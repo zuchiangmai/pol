@@ -107,18 +107,6 @@
       "disabled": false
     },
     {
-      "op": "config",
-      "id": "agent",
-      "config": {
-        "sandboxEnabled": true,
-        "sandboxAutoApprove": true,
-        "sandboxEgress": "all",
-        "maxSteps": 36,
-        "maxTokensPerJob": 240000,
-        "wallTimeMs": 600000
-      }
-    },
-    {
       "op": "disabled",
       "id": "agent",
       "disabled": false
