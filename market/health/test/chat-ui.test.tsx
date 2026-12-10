@@ -1380,3 +1380,37 @@ test("a suggestion saved with an earlier answer does not fill the box when the c
   expect(box.querySelector('.h-msg[data-role="assistant"]')?.textContent).toContain("Earlier answer.");
   expect((box.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
 });
+
+test("a library passage opens formatted in its cite card: tables, lists and bold text, and no link the answer did not earn", async () => {
+  const text = [
+    "Overview > Grades",
+    "| Grade | Systolic |",
+    "|---|---|",
+    "| Normal | below 120 |",
+    "| High | 140 or more |",
+    "",
+    "- **High normal** is not yet high",
+    "- see [here](https://evil.example/x)",
+  ].join("\n");
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({ session_uid: SID, uid: uid(1), role: "user", blocks: JSON.stringify([{ type: "text", text: "q" }]) });
+    await deps.db.rpc.chatAdd({
+      session_uid: SID,
+      uid: uid(2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "It depends [r1]." },
+        { type: "cites", map: { r1: { kind: "lib", doc: 1, name: "Hypertension", part: 0, text, from: "user" } } },
+        { type: "end", reason: "done" },
+      ]),
+    });
+  };
+  const { box } = await open(`chat/${SID}`, seed);
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-cite")?.click());
+  await tick();
+  const quote = document.querySelector(".h-cite-quote");
+  expect([...(quote?.querySelectorAll("td") ?? [])].map((c) => c.textContent)).toEqual(["Normal", "below 120", "High", "140 or more"]);
+  expect(quote?.querySelector("li strong")?.textContent).toBe("High normal");
+  expect(quote?.textContent).not.toContain("|---|");
+  expect(quote?.querySelector("a, .h-ai-link")).toBeNull();
+});
