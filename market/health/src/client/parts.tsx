@@ -19,7 +19,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { DEVICE_NAME } from "./device-names.ts";
+import { deviceTitle } from "./device-names.ts";
 import type { Live } from "./face.ts";
 import { unitLabel } from "./model.ts";
 import { codesNamed, lineCode, type MetricTerm, metricName, termLine, termTag } from "./names.ts";
@@ -243,10 +243,10 @@ export function SideNav({
       {reports.seca || reports.fd || reports.bike || reports.dynamo ? (
         <>
           <p className="h-side-g">{t("Reports")}</p>
-          {reports.seca ? item("seca", "health/seca", <PersonStanding />, DEVICE_NAME.seca) : null}
-          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, DEVICE_NAME.fd) : null}
-          {reports.bike ? item("bike", "health/bike", <Bike />, DEVICE_NAME.bike) : null}
-          {reports.dynamo ? item("dynamo", "health/dynamo", <Gauge />, DEVICE_NAME.dynamo) : null}
+          {reports.seca ? item("seca", "health/seca", <PersonStanding />, deviceTitle("seca")) : null}
+          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, deviceTitle("fd")) : null}
+          {reports.bike ? item("bike", "health/bike", <Bike />, deviceTitle("bike")) : null}
+          {reports.dynamo ? item("dynamo", "health/dynamo", <Gauge />, deviceTitle("dynamo")) : null}
         </>
       ) : null}
       <span className="h-side-sp" />

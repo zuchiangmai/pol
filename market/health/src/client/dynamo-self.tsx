@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clockOf } from "./bike-self.tsx";
 import type { Deps } from "./deps.ts";
-import { DEVICE_NAME } from "./device-names.ts";
+import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
 import { DevicePhoto } from "./device-photo.tsx";
 import {
   type DynamoCheck,
@@ -286,8 +286,8 @@ export function DynamoSelf({
 
   return (
     <div className="h-page h-self h-dyn">
-      <TopBar title={DEVICE_NAME.dynamo} back="page" onBack={back} />
-      {name === DEVICE_NAME.dynamo ? null : <p className="h-dev">{name}</p>}
+      <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={back} />
+      {name === DEVICE_MODEL.dynamo ? null : <p className="h-dev">{name}</p>}
       {measuring ? null : <DevicePhoto kind="dynamo" mark={page.hint === "no_device" ? "power" : undefined} />}
       {measuring && mine ? (
         <section className="h-card h-dyn-run" aria-live="polite">

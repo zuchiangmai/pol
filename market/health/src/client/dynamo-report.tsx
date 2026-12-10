@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { useEffect, useMemo, useState } from "react";
-import { DEVICE_NAME } from "./device-names.ts";
+import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
 import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { Choice, sideText, withUnit } from "./dynamo-self.tsx";
@@ -161,7 +161,7 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
   return (
     <button type="button" className="h-report" onClick={() => go("health/dynamo")}>
       <span className="h-report-t">
-        <b>{DEVICE_NAME.dynamo}</b>
+        <b>{deviceTitle("dynamo")}</b>
         <small>
           {fmt.date(test.start_ms, "short")} · {movementName(test.movement)} · {test.side ? sideText(test.side) : "–"}
         </small>
@@ -188,11 +188,11 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
   const shown = useMemo(() => (one ? [one] : [left, right].filter((x): x is DynamoTest => !!x)), [one, left, right]);
   return (
     <div className="h-page h-dyn h-dyn-report">
-      <TopBar title={DEVICE_NAME.dynamo} back="page" onBack={back} />
+      <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={back} />
       {tests === null ? <p className="h-note">{t("Loading…")}</p> : null}
       {tests !== null && !g ? (
         <div className="h-notice">
-          <p className="h-notice-t">{t("No VALD DynaMo Plus tests yet.")}</p>
+          <p className="h-notice-t">{t("No strength and mobility tests yet.")}</p>
           <p className="h-note">{t("Scan the code on the device in the testing room to start a test.")}</p>
         </div>
       ) : null}

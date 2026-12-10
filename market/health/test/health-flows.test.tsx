@@ -79,7 +79,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(8);
     expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
     expect(posts[0]).not.toHaveProperty("ethnicity");
-    expect(page.querySelector("h1")?.textContent).toBe("VALD ForceDecks");
+    expect(page.querySelector("h1")?.textContent).toBe("跳跃能力");
     expect(page.textContent).toContain("可以开始检测了");
     expect(deps.db.working()).toBe(false);
     devState = "in_use";

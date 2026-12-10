@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { BodyScan } from "./db/handlers.ts";
-import { DEVICE_NAME } from "./device-names.ts";
+import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
 import { TopBar } from "./parts.tsx";
 import {
   bivaPoint,
@@ -537,8 +537,8 @@ export function SecaReport({
   return (
     <div className="h-page h-seca">
       <TopBar
-        title={DEVICE_NAME.seca}
-        sub={cur ? when(cur.start_ms) : undefined}
+        title={deviceTitle("seca")}
+        sub={cur ? `${DEVICE_MODEL.seca} · ${when(cur.start_ms)}` : DEVICE_MODEL.seca}
         back="page"
         onBack={back}
         right={
@@ -607,7 +607,7 @@ export function SecaReportRow({ scan, go }: { scan: BodyScan; go: (path: string)
   return (
     <button type="button" className="h-report" onClick={() => go("health/seca")}>
       <span className="h-report-t">
-        <b>{DEVICE_NAME.seca}</b>
+        <b>{deviceTitle("seca")}</b>
         <small>{fmt.date(scan.start_ms, "short")}</small>
       </span>
       <span className="h-report-v">

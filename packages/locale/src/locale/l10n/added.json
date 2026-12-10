@@ -5762,9 +5762,6 @@
       "s": "Results appear here after a SECA mBCA Pro measurement in the testing room."
     },
     {
-      "s": "No VALD DynaMo Plus tests yet."
-    },
-    {
       "s": "Exporting the backup…"
     },
     {
@@ -5817,6 +5814,21 @@
     },
     {
       "s": "Scan the code on the device in the testing room to start a test."
+    },
+    {
+      "s": "Body Composition"
+    },
+    {
+      "s": "Jump Performance"
+    },
+    {
+      "s": "Cycling Power"
+    },
+    {
+      "s": "Strength & Mobility"
+    },
+    {
+      "s": "No strength and mobility tests yet."
     }
   ],
   "hall": [
