@@ -24,6 +24,8 @@ export const PHALA = {
     "3672176ea6df3e6f565235c867038991eb6ad8764a30d75b9fc96cc0ede40c9f",
     "7e1bbd1d88b07c688458ae9199644adf6ef8e81c77ee1819c2400de7a63ac579",
     "ba556e60fbd7dfde312211b064b1081ad26e65134df6254d8b9c3b8b6f5c1928",
+    "4727f9daa8304c86a8280fecd003d26ce5458a23c72da2e23495b9242fd4ccd2",
+    "5ea64412551b7167f06d9f6eeee5127fb3a8cdb024366ed85964e01f6cb41205",
   ],
   upstreamVerifier: "private-ai-verifier/phala-direct/v1",
   nrasProxy: `${HEALTH_BACKEND}/h/1/nras/gpu`,
