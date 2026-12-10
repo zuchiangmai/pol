@@ -1,5 +1,6 @@
-import { unwrapOutcome } from "@pol/app-kit";
+import { claimCode, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatLock, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
+import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as poap from "../src/index.ts";
 import type { PoapModel } from "../src/model.ts";
@@ -322,5 +323,60 @@ test("poap.list and poap.events support deterministic limit and cursor paginatio
       expect(e2.data.nextCursor).toBeUndefined();
     }
   }
+  device.dispose();
+});
+
+test("airdropped POAP on open did:seat transfers to claimer on seat/claim and later revoke overrides it", async () => {
+  const secret = new Uint8Array(32).fill(7);
+  const device = start(poap, {
+    me: HOST,
+    roles: ["coordinator"],
+    residents: [HOST],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const model = device.model<PoapModel>("poap");
+  device.seed(HOST, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("guest"),
+    to: CITY,
+    at: NOW,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: NOW + 86_400_000 },
+  });
+  const invCid = String(device.records(INVITE_TYPE)[0]?.cid);
+  const standIn = seatDid(invCid);
+  await device.settle();
+
+  expect(model.sources.poap.getSnapshot().city?.residents).toContain(standIn);
+  const dropId = (await unwrapOutcome(model.commands.issue.run({ title: "Reserved Seat Seal", mode: "manual", active: true }))).id;
+  await unwrapOutcome(model.commands.grant.run({ id: dropId, who: standIn, note: "Pre-arrival" }));
+  await device.settle();
+
+  expect(model.sources.poap.getSnapshot().drops[0]?.holders.map((h) => h.who)).toEqual([standIn]);
+
+  device.seed(GUEST, {
+    type: SEAT_CLAIM_TYPE,
+    key: invCid,
+    to: CITY,
+    at: NOW + 1_000,
+    body: { code: claimCode(secret) },
+  });
+  await device.settle();
+
+  const claimedSnap = model.sources.poap.getSnapshot();
+  expect(claimedSnap.drops[0]?.holders.map((h) => h.who)).toEqual([GUEST]);
+
+  device.as(GUEST);
+  await device.settle();
+  const guestDrop = model.sources.poap.getSnapshot().drops[0];
+  expect(guestDrop?.owned).toBe(true);
+  expect(guestDrop?.ownedVia).toBe("grant");
+
+  device.as(HOST, ["coordinator"]);
+  device.tick(2_000);
+  await unwrapOutcome(model.commands.revoke.run({ id: dropId, who: GUEST }));
+  await device.settle();
+  expect(model.sources.poap.getSnapshot().drops[0]?.holders).toEqual([]);
   device.dispose();
 });

@@ -97,6 +97,7 @@ export interface ZutalkProviderOptions {
   readonly meters?: ZutalkMeters;
   is(asker: string | undefined, who: Who): boolean;
   maySignGrant(by: string, at: number): boolean;
+  readonly resolveDid?: (did: string) => string;
   readonly now?: () => number;
   readonly fetcher?: typeof fetch;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -113,6 +114,7 @@ export function collectActiveGrants(
   maySign: (by: string, at: number) => boolean,
   nowMs: number,
   recipient?: string,
+  resolveDid: (did: string) => string = (d) => d,
 ): ActiveGrantPurse[] {
   const out: ActiveGrantPurse[] = [];
   for (const store of storage.holders({ type: GRANT_TYPE, to: city })) {
@@ -135,10 +137,10 @@ export function collectActiveGrants(
       }
       if (!isValueMap(decoded)) continue;
       const { to, cents, until } = decoded;
+      if (typeof to !== "string" || !to.startsWith("did:")) continue;
+      const target = resolveDid(to);
       if (
-        typeof to === "string" &&
-        to.startsWith("did:") &&
-        (recipient === undefined || to === recipient) &&
+        (recipient === undefined || target === recipient) &&
         typeof cents === "number" &&
         Number.isSafeInteger(cents) &&
         cents > 0 &&
@@ -148,7 +150,7 @@ export function collectActiveGrants(
         out.push({
           id: top.cid.toString(),
           by: store.did,
-          to,
+          to: target,
           key,
           at,
           micros: cents * MICROS_PER_CENT,
@@ -166,8 +168,9 @@ export function activeGrantMicrosFor(
   maySign: (by: string, at: number) => boolean,
   recipient: string,
   nowMs: number,
+  resolveDid?: (did: string) => string,
 ): number {
-  return collectActiveGrants(storage, city, maySign, nowMs, recipient).reduce((sum, g) => sum + g.micros, 0);
+  return collectActiveGrants(storage, city, maySign, nowMs, recipient, resolveDid).reduce((sum, g) => sum + g.micros, 0);
 }
 
 function wavDurationSeconds(wavPath: string, totalSize: number): number {
@@ -344,13 +347,14 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
   const now = opts.now ?? Date.now;
   const fetcher = opts.fetcher ?? fetch;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const resolveDid = opts.resolveDid ?? ((d: string) => d);
 
   const tmpDir = join(storage.root, "zutalk-tmp");
   const ledger = opts.ledger ?? zutalkLedger(storage, city, config, now, opts.warn);
   const meters =
     opts.meters ??
     registerZutalkMeters({ meter: (spec) => memoryQuota(now).register(spec).meter }, config, ledger, (t) =>
-      collectActiveGrants(storage, city, opts.maySignGrant, t),
+      collectActiveGrants(storage, city, opts.maySignGrant, t, undefined, resolveDid),
     );
 
   const mintGate = new Running(config.maxMintConcurrency);
@@ -394,12 +398,12 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
   const hasAccess = (asker: string | undefined): boolean => {
     if (asker === undefined) return false;
     if (is(asker, readLive(config.who)) || is(asker, "coordinator")) return true;
-    return collectActiveGrants(storage, city, opts.maySignGrant, now(), asker).length > 0;
+    return collectActiveGrants(storage, city, opts.maySignGrant, now(), asker, resolveDid).length > 0;
   };
 
   const balanceOf = (asker: string, nowMs: number) => {
     const isResident = is(asker, "resident");
-    const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
+    const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker, resolveDid);
     return {
       isResident,
       ...ledger.balance({
@@ -447,7 +451,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
   const chargeAiFor = (asker: string, micros: number): void => {
     const doneMs = now();
     const isResident = is(asker, "resident");
-    const grants = collectActiveGrants(storage, city, opts.maySignGrant, doneMs, asker);
+    const grants = collectActiveGrants(storage, city, opts.maySignGrant, doneMs, asker, resolveDid);
     meters.ai.add(asker, 1);
     ledger.chargeAi({ asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs: doneMs }, micros);
   };
@@ -484,7 +488,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           throw new SvcFailure("deny", "only coordinators view city ZuTalk usage");
         }
         const nowMs = now();
-        const allActiveGrants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs);
+        const allActiveGrants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, undefined, resolveDid);
         const snap = ledger.overview({
           allActiveGrants,
           residentMonthlyMicros: meters.money.perPerson(),
@@ -520,7 +524,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           typeof input.count === "number" || typeof input.count === "bigint" ? Math.max(1, Math.min(4, Number(input.count))) : 1;
         const warm = input.warm === true;
         const isResident = is(asker, "resident");
-        const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
+        const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker, resolveDid);
 
         const mintTicket = `${asker}:${randomBytes(6).toString("hex")}`;
         return mintGate.run(mintTicket, async () => {
@@ -672,7 +676,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           }
           const audioSeconds = audioDurationSeconds(job.wavPath, job.size);
           const isResident = is(asker, "resident");
-          const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
+          const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker, resolveDid);
           const receipt = ledger.chargeAsync(
             { asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs },
             audioSeconds,

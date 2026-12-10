@@ -704,6 +704,12 @@ export function HostsPicker({
   const customName = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
   const canCreateCustom =
     customName !== "" &&
+    !shown.some(
+      (who) =>
+        who.toLowerCase() === customName.toLowerCase() ||
+        k.nameOf(who).toLowerCase() === customName.toLowerCase() ||
+        (handleOf(k, who)?.toLowerCase() ?? "") === customName.toLowerCase(),
+    ) &&
     !hosts.some(
       (h) =>
         h.toLowerCase() === customName.toLowerCase() ||

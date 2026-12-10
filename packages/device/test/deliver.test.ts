@@ -327,9 +327,9 @@ test("while a queue goes out, an app that reads the city on every change of the 
   expect(reads).toBe(5);
   expect(count("POST zu-diff") - diffs).toBe(1);
   await town.refresh({ force: true });
-  expect(count("POST zu-diff") - diffs).toBe(3);
+  expect(count("POST zu-diff") - diffs).toBe(4);
   await town.refresh();
-  expect(count("POST zu-diff") - diffs).toBe(3);
+  expect(count("POST zu-diff") - diffs).toBe(4);
 });
 
 const writeAll = (keys: readonly string[]): Promise<Header[]> =>

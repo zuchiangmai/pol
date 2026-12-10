@@ -1,8 +1,9 @@
 import { fmt } from "@pol/ui/helpers";
+import { isSeatDid } from "@pol/zu";
 import { type ReactNode, useMemo } from "react";
 import type { EmbassyCity, EmbassyKey, EmbassyMotion } from "../model.ts";
 import { DAY, pipeline, residents } from "../people.ts";
-import { motionsOf, stewardsOf } from "../polis.ts";
+import { motionsOf, votersOf } from "../polis.ts";
 import {
   Card,
   daysLeft,
@@ -25,7 +26,7 @@ import { type Desk, type Names, personSegment, type T } from "./types.ts";
 
 export const myMotions = (c: EmbassyCity, me: string): EmbassyMotion[] => motionsOf(c, Date.now()).filter((m) => !m.votes.has(me));
 export function undecided(t: T, names: Names, c: EmbassyCity, m: EmbassyMotion, me: string): string[] {
-  const xs = stewardsOf(c).filter((w) => !m.votes.has(w));
+  const xs = votersOf(c).filter((w) => !m.votes.has(w));
   return [
     ...xs
       .filter((w) => w === me)
@@ -78,7 +79,7 @@ export function Today({ desk }: { readonly desk: Desk }): ReactNode {
   const log = useMemo(() => all.filter((e) => e.type !== "polis/join").slice(0, 5), [all]);
   const held = props.useEmbassy((s) => s.keys);
   const owner = useMemo(() => ({ sub: c.id }), [c.id]);
-  const week = people.filter((p) => now - p.at < 7 * DAY).length;
+  const week = people.filter((p) => !isSeatDid(p.id) && now - p.at < 7 * DAY).length;
   const oldest = c.pending.reduce((m, j) => Math.min(m, j.at), Number.POSITIVE_INFINITY);
   const motions = myMotions(c, me);
   const keys = keyStatus(held);

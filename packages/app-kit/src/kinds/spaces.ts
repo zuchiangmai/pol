@@ -1,4 +1,4 @@
-import type { CityView } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import type { AppServices } from "../context.ts";
@@ -272,7 +272,8 @@ export function spaceCategoryOf(
 /** Whether `person` holds a city office (`coordinator` or `curator`) that manages spaces across the city. */
 export function canManageSpaces(city: CityView, person: string | undefined): boolean {
   if (person === undefined || person === "") return false;
-  return city.holders.coordinator.includes(person) || city.holders.curator.includes(person);
+  const resolved = resolveCityDid(city, person);
+  return city.holders.coordinator.includes(resolved) || city.holders.curator.includes(resolved);
 }
 
 /** Whether `person` manages `spaceId` either via city office or via delegated `stewards` on `space/policy`. */
@@ -284,10 +285,11 @@ export function canManageSpace(
   person: string | undefined,
 ): boolean {
   if (!person) return false;
-  if (canManageSpaces(city, person)) return true;
+  const resolved = resolveCityDid(city, person);
+  if (canManageSpaces(city, resolved)) return true;
   const pol = policies?.get(spaceId);
   if (!pol?.stewards || !cohorts) return false;
-  return evalPersonCohort(pol.stewards, cohorts, person);
+  return evalPersonCohort(pol.stewards, cohorts, resolved);
 }
 
 /** Whether `person` manages at least one space in `spaces` (or holds a city space office). */
@@ -321,8 +323,9 @@ export function evaluateSpaceForPerson(
   cohorts: FoldedCohorts | undefined,
   person: string | undefined,
 ): SpacePersonAccess {
+  const resolved = person ? resolveCityDid(city, person) : undefined;
   const singleMap = policy ? new Map<string, SpacePolicyBody>([[space.id, policy]]) : undefined;
-  const canManage = canManageSpace(city, space.id, singleMap, cohorts, person);
+  const canManage = canManageSpace(city, space.id, singleMap, cohorts, resolved);
   const instantMax = policy?.instantMaxHours && policy.instantMaxHours > 0 ? policy.instantMaxHours : (space.maxHours ?? 4);
   const reviewMax = policy?.reviewMaxHours && policy.reviewMaxHours > 0 ? policy.reviewMaxHours : (space.reviewMaxHours ?? instantMax);
 
@@ -340,13 +343,13 @@ export function evaluateSpaceForPerson(
     if (!policy.instant) {
       return { canManage, instant: false, open: false, maxHours: reviewMax, blockedByCooldown: false, missingAny: [] };
     }
-    const okNow = person ? evalPersonCohort(policy.instant, cohorts, person) : false;
+    const okNow = resolved ? evalPersonCohort(policy.instant, cohorts, resolved) : false;
     if (okNow) {
       return { canManage, instant: true, open: false, maxHours: instantMax, blockedByCooldown: false, missingAny: [] };
     }
     let blockedByCooldown = false;
-    if (person) {
-      const pAtoms = cohorts.atomsByPerson.get(person);
+    if (resolved) {
+      const pAtoms = cohorts.atomsByPerson.get(resolved);
       if (pAtoms?.has("fact:spaces:cooldown")) {
         const withoutCooldown = new Set(pAtoms);
         withoutCooldown.delete("fact:spaces:cooldown");
@@ -357,8 +360,8 @@ export function evaluateSpaceForPerson(
     }
     const spec = inspectSimpleAccessPolicy(policy.instant);
     const missingAny =
-      !blockedByCooldown && spec.needAny.length > 0 && person
-        ? spec.needAny.every((id) => !(cohorts.atomsByPerson.get(person)?.has(id) ?? false))
+      !blockedByCooldown && spec.needAny.length > 0 && resolved
+        ? spec.needAny.every((id) => !(cohorts.atomsByPerson.get(resolved)?.has(id) ?? false))
           ? spec.needAny
           : []
         : [];
@@ -624,7 +627,12 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
     if (!sp) continue;
     const start = ev.body.start;
     const end = ev.body.end && ev.body.end > start ? ev.body.end : start + DEFAULT_SPACE_HOLD_MS;
-    slotOf.set(ev.ref, { space: sp, start, end, hosts: new Set(ev.hosts ?? [ev.host]) });
+    slotOf.set(ev.ref, {
+      space: sp,
+      start,
+      end,
+      hosts: new Set((ev.hosts ?? [ev.host]).map((d) => resolveCityDid(city, d))),
+    });
   }
   const standsFor = (h: Item<SpaceHoldBody>, refId: string): boolean => {
     const slot = slotOf.get(refId);
@@ -633,6 +641,7 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
   };
 
   const evaluateInstantForHold = (sp: CitySpace, who: string, start: number, end: number): boolean => {
+    const resolved = resolveCityDid(city, who);
     const pol = policiesMap.get(sp.id);
     const durHours = (end - start) / HOUR_MS;
     if (pol && input.cohorts) {
@@ -640,14 +649,14 @@ export function foldSpaces(city: CityView, input: FoldSpacesInput): FoldedSpaces
       const maxH = pol.instantMaxHours && pol.instantMaxHours > 0 ? pol.instantMaxHours : (sp.maxHours ?? 4);
       if (durHours > maxH + 1e-6) return false;
       if (input.cooldownAfterMs !== undefined && start <= input.cooldownAfterMs) {
-        const pAtoms = input.cohorts.atomsByPerson.get(who);
+        const pAtoms = input.cohorts.atomsByPerson.get(resolved);
         if (pAtoms?.has("fact:spaces:cooldown")) {
           const withoutCooldown = new Set(pAtoms);
           withoutCooldown.delete("fact:spaces:cooldown");
           return evalCohort(pol.instant, input.cohorts.knownAtoms, withoutCooldown, input.cohorts.cohorts, 1);
         }
       }
-      return evalPersonCohort(pol.instant, input.cohorts, who);
+      return evalPersonCohort(pol.instant, input.cohorts, resolved);
     }
     if (sp.rule === "direct") {
       if (sp.maxHours !== undefined && durHours > sp.maxHours + 1e-6) return false;

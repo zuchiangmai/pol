@@ -6,6 +6,7 @@ import {
   deriveKept,
   GARDEN_REVOKE_TYPE,
   handlesOf,
+  isSeatDid,
   localReady,
   newInviteSecret,
   type PAGE_SERVICES,
@@ -16,6 +17,7 @@ import {
   type Seat,
   type Seats,
   SITE_NAME,
+  seatDid,
   seatInviteKey,
   seatLinkKey,
   seatLock,
@@ -50,15 +52,19 @@ interface QuotaVisitor {
   readonly monthMicros: number;
 }
 
-function seatOf(s: Seat, now: number, pending: ReadonlySet<string>): WhoSeat {
+function seatOf(s: Seat, now: number, pending: ReadonlySet<string>, holders: CityView["holders"]): WhoSeat {
+  const state = seatState(s, now);
   const claim = s.claim ? { by: s.claim.by, at: s.claim.at, ...(s.claim.assigned ? { assigned: s.claim.assigned } : {}) } : undefined;
+  const standIn = seatDid(s.cid);
+  const roles = state === "open" ? ROLES.filter((r) => holders[r].includes(standIn)) : [];
   return {
     cid: s.cid,
     name: s.name,
     by: s.by,
     at: s.at,
     until: s.until,
-    state: seatState(s, now),
+    state,
+    ...(roles.length > 0 ? { roles } : {}),
     ...(claim ? { claim } : {}),
     pending: pending.has(s.cid),
   };
@@ -114,15 +120,17 @@ export function whoOf(ctx: Ctx): WhoModel {
       const revoked = revokedAtOf(from.held, city, office);
       const residentSet = new Set(view.residents);
       const pending = new Set(from.held.filter((r) => r.pending && r.header.type === INVITE_TYPE).map((r) => r.cid.toString()));
-      const residents = view.residents.map((did): WhoResident => {
-        const since = from.admitted.get(did);
-        return {
-          did,
-          roles: ROLES.filter((r) => view.holders[r].includes(did)),
-          ...(since === undefined ? {} : { since }),
-          handle: handles.get(did) ?? "",
-        };
-      });
+      const residents = view.residents
+        .filter((did) => !isSeatDid(did))
+        .map((did): WhoResident => {
+          const since = from.admitted.get(did);
+          return {
+            did,
+            roles: ROLES.filter((r) => view.holders[r].includes(did)),
+            ...(since === undefined ? {} : { since }),
+            handle: handles.get(did) ?? "",
+          };
+        });
 
       interface BuildingGuest {
         garden: boolean;
@@ -206,7 +214,7 @@ export function whoOf(ctx: Ctx): WhoModel {
         me: view.me ?? "",
         residents,
         guests,
-        seats: seats.list.map((s) => seatOf(s, now, pending)).reverse(),
+        seats: seats.list.map((s) => seatOf(s, now, pending, view.holders)).reverse(),
         old,
       };
     },

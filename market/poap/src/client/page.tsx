@@ -878,7 +878,7 @@ function StudioView({
                 />
                 <datalist id="poap-residents">
                   {(snap.city?.residents ?? []).map((did) => (
-                    <option key={did} value={did} />
+                    <ResidentOption key={did} did={did} useName={useName} />
                   ))}
                 </datalist>
                 <Button variant="primary" onClick={() => void onGrant()}>
@@ -914,6 +914,11 @@ function StudioView({
       </aside>
     </div>
   );
+}
+
+function ResidentOption({ did, useName }: { readonly did: string; readonly useName: PoapProps["useName"] }): ReactNode {
+  const name = useName(did);
+  return <option value={did}>{name}</option>;
 }
 
 function HolderRow({

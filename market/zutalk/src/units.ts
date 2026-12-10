@@ -17,7 +17,7 @@ import {
 import { MAX_GRANT_CENTS, MIN_GRANT_CENTS, type ZutalkEvent } from "./model.ts";
 import type { GrantBody } from "./records.ts";
 
-const DID_RE = /^did:(?:zu|web):[A-Za-z0-9._:%-]+$/;
+const DID_RE = /^did:(?:zu|web|seat):[A-Za-z0-9._:%-]+$/;
 
 export function isGrantDid(value: string): boolean {
   return value.length <= 256 && DID_RE.test(value);

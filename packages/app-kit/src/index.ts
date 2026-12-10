@@ -1,3 +1,4 @@
+export { citySeatMaps, resolveCityDid, resolveCityRef } from "@pol/contract/city";
 export { personSlug, type ResolvePersonOptions, resolvePersonSlug, shortName } from "@pol/contract/names";
 export { recordCodeMap, recordSlug, resolveRecordSlug, shortCodeOfId, titleSlug } from "@pol/contract/routes";
 export * from "./camera-photo.ts";

@@ -1,4 +1,4 @@
-import type { CityView } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
 import { fromHex, fromMultikey, publicKeyOf, signBytes, toHex, toMultikey, utf8, verify } from "@pol/zu";
 import { type Item, record } from "../record.ts";
@@ -284,15 +284,17 @@ export function baseCityAtomsFor(city: CityView, person: string): Set<string> {
 /** Evaluates whether `person` satisfies `expr` against a folded `FoldedCohorts` snapshot. */
 export function evalPersonCohort(expr: CohortExpr, folded: FoldedCohorts, person: string | undefined): boolean {
   if (!person) return false;
-  const atoms = folded.atomsByPerson.get(person) ?? baseCityAtomsFor(folded.city, person);
+  const resolved = resolveCityDid(folded.city, person);
+  const atoms = folded.atomsByPerson.get(resolved) ?? baseCityAtomsFor(folded.city, resolved);
   return evalCohort(expr, folded.knownAtoms, atoms, folded.cohorts, 1);
 }
 
 /** Whether `person` is authorized to issue or revoke `badge` in `folded`. */
 export function canIssueBadge(badge: Pick<FoldedBadge, "issuer">, folded: FoldedCohorts, person: string | undefined): boolean {
   if (!person) return false;
-  if (folded.city.holders.coordinator.includes(person)) return true;
-  return evalPersonCohort(badge.issuer, folded, person);
+  const resolved = resolveCityDid(folded.city, person);
+  if (folded.city.holders.coordinator.includes(resolved)) return true;
+  return evalPersonCohort(badge.issuer, folded, resolved);
 }
 
 /** Inputs accepted by `foldCohorts`. */
@@ -333,16 +335,16 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
   if (city.me) ensurePerson(city.me);
 
   for (const did of input.cooldownUsers ?? []) {
-    ensurePerson(did).add("fact:spaces:cooldown");
+    ensurePerson(resolveCityDid(city, did)).add("fact:spaces:cooldown");
   }
 
   const eventSeen = new Map<string, ReadonlySet<string>>();
   const eventHosts = new Map<string, ReadonlySet<string>>();
   for (const ev of input.events ?? []) {
     knownAtoms.add(`fact:events:attended:${ev.ref}`);
-    const seen = new Set(ev.seen ?? []);
+    const seen = new Set((ev.seen ?? []).map((d) => resolveCityDid(city, d)));
     eventSeen.set(ev.ref, seen);
-    eventHosts.set(ev.ref, new Set(ev.hosts ?? [ev.host]));
+    eventHosts.set(ev.ref, new Set((ev.hosts ?? [ev.host]).map((d) => resolveCityDid(city, d))));
     for (const who of seen) {
       const set = ensurePerson(who);
       set.add(`fact:events:attended:${ev.ref}`);
@@ -403,7 +405,7 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
       .filter((g) => canGrant(g.by))
       .sort((a, b) => (a.at !== b.at ? a.at - b.at : compareCid(a.cid, b.cid)));
     for (const g of validGrants) {
-      holderState.set(g.body.who, { ok: g.body.ok, at: g.at, cid: g.cid });
+      holderState.set(resolveCityDid(city, g.body.who), { ok: g.body.ok, at: g.at, cid: g.cid });
     }
     const holders = new Set<string>();
     for (const [who, st] of holderState) {
@@ -462,7 +464,7 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
   const allGrants = input.grants ?? [];
   for (const g of allGrants) {
     ensurePerson(g.by);
-    ensurePerson(g.body.subject);
+    ensurePerson(resolveCityDid(city, g.body.subject));
   }
 
   const activeHoldersByBadge = new Map<string, Map<string, FoldedBadgeHolder>>();
@@ -477,8 +479,9 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
         const signerAtoms = ensurePerson(g.by);
         const authorized = coordinators.has(g.by) || evalCohort(issuerExpr, knownAtoms, signerAtoms, cohorts, 1);
         if (!authorized) continue;
-        const had = newestPerSubject.get(g.body.subject);
-        if (!had || newer(g, had)) newestPerSubject.set(g.body.subject, g);
+        const subject = resolveCityDid(city, g.body.subject);
+        const had = newestPerSubject.get(subject);
+        if (!had || newer(g, had)) newestPerSubject.set(subject, g);
       }
       const holdersMap = new Map<string, FoldedBadgeHolder>();
       for (const [subject, g] of newestPerSubject) {
@@ -540,7 +543,8 @@ export function foldCohorts(city: CityView, input: FoldCohortsInput = {}): Folde
 export function withCooldownUsers(base: FoldedCohorts, cooldownUsers: ReadonlySet<string>): FoldedCohorts {
   if (cooldownUsers.size === 0) return base;
   const nextMap = new Map<string, ReadonlySet<string>>(base.atomsByPerson);
-  for (const did of cooldownUsers) {
+  for (const rawDid of cooldownUsers) {
+    const did = resolveCityDid(base.city, rawDid);
     const prev = nextMap.get(did) ?? baseCityAtomsFor(base.city, did);
     if (!prev.has("fact:spaces:cooldown")) {
       const copy = new Set(prev);

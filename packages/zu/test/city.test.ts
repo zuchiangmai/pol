@@ -6,22 +6,36 @@ import {
   CityFold,
   type CityState,
   cityState,
+  claimCode,
   extendsChain,
+  Governance,
   type GovernanceRecord,
   hasRole,
   heldAt,
   INVITE_TYPE,
   type Invitation,
+  isSeatDid,
   officeTerms,
   orderChain,
   PROPOSAL_MS,
+  parseInvitation,
   parseRoleBody,
   ROLE_TYPE,
   type RoleBody,
   randomSecretKey,
   recordCid,
+  resolveSeatDid,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_WITHDRAW_TYPE,
+  type SeatStep,
+  seatDid,
+  seatInviteKey,
+  seatLinkKey,
+  seatLock,
   secretKeySigner,
   signRecord,
+  type ValueMap,
 } from "../src/index.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -392,5 +406,156 @@ describe("offices over time", () => {
         expect(heldAt(terms, who, role, Number.MAX_SAFE_INTEGER)).toBe(hasRole(end, who, role));
       }
     }
+  });
+});
+
+async function reservedInvite(by: string, name: string, secret: Uint8Array, at: number, until = at + 100_000): Promise<Invitation> {
+  const body: ValueMap = { hash: sha256(secret), seat: seatLock(secret), until };
+  const header = await signRecord({ by, to: CITY, type: INVITE_TYPE, key: seatInviteKey(name), at, body: bodyCid(body) }, signer);
+  const parsed = parseInvitation(recordCid(header), header, body);
+  if (!parsed) throw new Error("expected valid reserved invitation");
+  return parsed;
+}
+
+async function reservedLink(by: string, targetCid: string, secret: Uint8Array, at: number, until = at + 100_000): Promise<Invitation> {
+  const body: ValueMap = { hash: sha256(secret), seat: seatLock(secret), for: targetCid, until };
+  const header = await signRecord({ by, to: CITY, type: INVITE_TYPE, key: seatLinkKey(targetCid), at, body: bodyCid(body) }, signer);
+  const parsed = parseInvitation(recordCid(header), header, body);
+  if (!parsed) throw new Error("expected valid seat-link invitation");
+  return parsed;
+}
+
+async function seatStep(by: string, type: string, key: string, at: number, body: ValueMap): Promise<SeatStep> {
+  const header = await signRecord({ by, to: CITY, type, key, at, body: bodyCid(body) }, signer);
+  return { cid: recordCid(header), header, body };
+}
+
+describe("reserved seats on the chain (specs/city.md & zumind 0199)", () => {
+  test("open reserved seat enters residents and openSeats, holds roles, and excludes unsettled did:seat from coordinator quorum n", async () => {
+    const c = await withCoordinator();
+    const joinInviter = await c.add(cai, { who: cai, kind: "resident", ok: true }, [], T0 + 2500);
+    await c.add(ana, { who: cai, kind: "resident", ok: true }, [joinInviter], T0 + 2600);
+    await c.add(ana, { who: cai, kind: "inviter", ok: true }, [], T0 + 2700);
+
+    const s1 = new Uint8Array(16).fill(11);
+    const s2 = new Uint8Array(16).fill(12);
+    const validSeat = await reservedInvite(ana, "lin", s1, T0 + 3000);
+    const inviterSeat = await reservedInvite(cai, "unauthorized", s2, T0 + 3100);
+    const standIn = seatDid(validSeat.cid.toString());
+    expect(isSeatDid(standIn)).toBe(true);
+    expect(isSeatDid(ana)).toBe(false);
+
+    await c.add(ana, { who: standIn, kind: "curator", ok: true }, [], T0 + 3500);
+    await c.add(ana, { who: standIn, kind: "inviter", ok: true }, [], T0 + 3600);
+    await c.add(ana, { who: standIn, kind: "coordinator", ok: true }, [], T0 + 3700);
+
+    const openState = cityState(CITY, c.chain, [validSeat, inviterSeat]);
+    expect(openState.residents.has(standIn)).toBe(true);
+    expect(openState.residents.has(seatDid(inviterSeat.cid.toString()))).toBe(false);
+    expect(openState.openSeats.get(standIn)).toMatchObject({ cid: validSeat.cid.toString(), by: ana, name: "lin" });
+    expect(hasRole(openState, standIn, "curator")).toBe(true);
+    expect(hasRole(openState, standIn, "inviter")).toBe(true);
+    expect(hasRole(openState, standIn, "coordinator")).toBe(true);
+
+    const joinBen = await c.add(ben, { who: ben, kind: "resident", ok: true }, [], T0 + 4000);
+    await c.add(ana, { who: ben, kind: "resident", ok: true }, [joinBen], T0 + 4100);
+    await c.add(ana, { who: ben, kind: "coordinator", ok: true }, [], T0 + 4200);
+
+    const afterVote = cityState(CITY, c.chain, [validSeat, inviterSeat]);
+    expect(hasRole(afterVote, ben, "coordinator")).toBe(true);
+    expect(afterVote.proposals).toEqual([]);
+  });
+
+  test("seat/claim and secondary seat-link transfer residency, roles, proposals, and OfficeTerms to claimer DID", async () => {
+    const c = await withCoordinator();
+    const joinCai = await c.add(cai, { who: cai, kind: "resident", ok: true }, [], T0 + 2100);
+    await c.add(ana, { who: cai, kind: "resident", ok: true }, [joinCai], T0 + 2200);
+    await c.add(CITY, { who: cai, kind: "coordinator", ok: true }, [], T0 + 2300);
+
+    const s1 = new Uint8Array(16).fill(21);
+    const s2 = new Uint8Array(16).fill(22);
+    const seat = await reservedInvite(ana, "mentor", s1, T0 + 3000, T0 + 50_000);
+    const cidText = seat.cid.toString();
+    const standIn = seatDid(cidText);
+    const link = await reservedLink(cai, cidText, s2, T0 + 3200, T0 + 50_000);
+
+    await c.add(ana, { who: standIn, kind: "curator", ok: true }, [], T0 + 4000);
+    await c.add(ana, { who: standIn, kind: "coordinator", ok: true }, [], T0 + 4500);
+
+    const beforeClaim = cityState(CITY, c.chain, [seat, link]);
+    expect(beforeClaim.proposals).toMatchObject([{ kind: "coordinator", who: standIn, ok: true, n: 2 }]);
+
+    const claim = await seatStep(ben, SEAT_CLAIM_TYPE, cidText, T0 + 5000, { code: claimCode(s2) });
+    await c.add(cai, { who: standIn, kind: "coordinator", ok: true }, [], T0 + 6000);
+
+    const settled = cityState(CITY, c.chain, [seat, link], [claim]);
+    expect(settled.residents.has(standIn)).toBe(false);
+    expect(settled.residents.has(ben)).toBe(true);
+    expect(settled.openSeats.has(standIn)).toBe(false);
+    expect(settled.seatDids.get(standIn)).toBe(ben);
+    expect(resolveSeatDid(settled, standIn)).toBe(ben);
+    expect(hasRole(settled, standIn, "curator")).toBe(false);
+    expect(hasRole(settled, ben, "curator")).toBe(true);
+    expect(hasRole(settled, ben, "coordinator")).toBe(true);
+    expect(settled.proposals).toEqual([]);
+
+    const terms = officeTerms(CITY, c.chain, [seat, link], [claim]);
+    expect(terms.filter((t) => t.role === "curator")).toEqual([
+      { who: standIn, role: "curator", from: T0 + 4000, until: T0 + 5000 },
+      { who: ben, role: "curator", from: T0 + 5000 },
+    ]);
+    expect(terms.find((t) => t.who === ben && t.role === "coordinator")).toEqual({
+      who: ben,
+      role: "coordinator",
+      from: T0 + 6000,
+    });
+  });
+
+  test("seat/assign settles to an existing identity and Governance matches cityState + officeTerms across arrival orders", async () => {
+    const c = await withCoordinator();
+    const s1 = new Uint8Array(16).fill(31);
+    const seat = await reservedInvite(ana, "guest", s1, T0 + 3000, T0 + 50_000);
+    const cidText = seat.cid.toString();
+    const standIn = seatDid(cidText);
+
+    await c.add(ana, { who: standIn, kind: "inviter", ok: true }, [], T0 + 3500);
+    const assign = await seatStep(ana, SEAT_ASSIGN_TYPE, cidText, T0 + 4200, { did: dan });
+
+    const gov = new Governance(CITY);
+    gov.invite([seat]);
+    gov.seats([assign]);
+    gov.add(c.chain.slice(0, 3));
+    gov.add(c.chain.slice(3));
+
+    const expectedState = cityState(CITY, c.chain, [seat], [assign]);
+    const expectedTerms = officeTerms(CITY, c.chain, [seat], [assign]);
+    const now = gov.now();
+    expect([...now.state.residents].sort()).toEqual([...expectedState.residents].sort());
+    expect(Object.fromEntries(now.state.seatDids)).toEqual({ [standIn]: dan });
+    expect(hasRole(now.state, dan, "inviter")).toBe(true);
+    expect(now.terms).toEqual(expectedTerms);
+  });
+
+  test("seat/withdraw removes open did:seat from residents, roles, and openSeats and blocks subsequent claims", async () => {
+    const c = await withCoordinator();
+    const s1 = new Uint8Array(16).fill(41);
+    const seat = await reservedInvite(ana, "temp-guest", s1, T0 + 3000, T0 + 50_000);
+    const cidText = seat.cid.toString();
+    const standIn = seatDid(cidText);
+
+    await c.add(ana, { who: standIn, kind: "curator", ok: true }, [], T0 + 3400);
+    const withdraw = await seatStep(ana, SEAT_WITHDRAW_TYPE, cidText, T0 + 4000, {});
+    const lateClaim = await seatStep(ben, SEAT_CLAIM_TYPE, cidText, T0 + 4500, { code: claimCode(s1) });
+
+    const s = cityState(CITY, c.chain, [seat], [withdraw, lateClaim]);
+    expect(s.residents.has(standIn)).toBe(false);
+    expect(s.residents.has(ben)).toBe(false);
+    expect(s.openSeats.has(standIn)).toBe(false);
+    expect(s.seatDids.has(standIn)).toBe(false);
+    expect(hasRole(s, standIn, "curator")).toBe(false);
+    expect(s.left.get(standIn)).toEqual({ at: T0 + 4000, voted: false });
+
+    const terms = officeTerms(CITY, c.chain, [seat], [withdraw, lateClaim]);
+    expect(terms.filter((t) => t.role === "curator")).toEqual([{ who: standIn, role: "curator", from: T0 + 3400, until: T0 + 4000 }]);
   });
 });

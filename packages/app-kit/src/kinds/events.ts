@@ -1,4 +1,4 @@
-import type { CityView } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { type InternalRoute, readSafeFrom, recordSlug, resolveRecordSlug } from "@pol/contract/routes";
@@ -313,7 +313,7 @@ export interface LiveRoomRecords {
 export function liveRoomOpen(r: LiveRoomRecords, city: Offices): boolean {
   const id = ref(r.event.by, r.event.key);
   const reviewers = reviewersOf(city);
-  const turns = hostsOf(r.event, r.hosts, reviewers);
+  const turns = hostsOf(r.event, r.hosts, reviewers, undefined, undefined, city.seatDids);
   const { body } = bodyOf(r.event, r.edits, turns, city);
   if (body.state === "removed" || body.state === "cancelled" || body.cancelled === true) return false;
   if (binnedOf(r.trash, reviewers).has(id)) return false;
@@ -445,7 +445,7 @@ export interface Happening {
 }
 
 /** The offices a record about an event is judged by: who holds them now, and who held them when. A CityView gives both. */
-export type Offices = Pick<CityView, "holders" | "terms">;
+export type Offices = Pick<CityView, "holders" | "terms" | "seatDids">;
 
 /** Who may review a city's events now: its curators and coordinators. */
 export const reviewersOf = (city: Offices): Set<string> => new Set([...city.holders.curator, ...city.holders.coordinator]);
@@ -499,6 +499,8 @@ export type SourceAccountBody = Infer<typeof SourceAccountBody>;
 /** Links an external platform account id (such as a Social Layer user id) to a resident DID. */
 export const SourceAccounts = record("sola/account", SourceAccountBody);
 
+const who = (city: Pick<CityView, "seatDids"> | undefined, links: V02Links, did: string): string => resolveCityDid(city, links.did(did));
+
 /** Active external-account-to-resident DID mappings signed by reviewers (newest per account id). */
 export function linkedSourceAccounts(
   city: CityView,
@@ -507,8 +509,8 @@ export function linkedSourceAccounts(
 ): ReadonlyMap<string, string> {
   const out = new Map<string, string>();
   for (const [id, rec] of newestByReviewers(city, accounts)) {
-    const who = links.did(rec.body.who);
-    if (rec.body.on === true && isAccountHost(who)) out.set(id, who);
+    const person = who(city, links, rec.body.who);
+    if (rec.body.on === true && isAccountHost(person)) out.set(id, person);
   }
   return out;
 }
@@ -566,13 +568,15 @@ export function hostsOf(
   reviewers: ReadonlySet<string>,
   linked?: ReadonlyMap<string, string>,
   city?: string,
+  seatDids?: Readonly<Record<string, string>>,
 ): HostTurn[] {
   const id = ref(event.by, event.key);
   let cur: readonly string[] = event.body.src ? sourceLinkedHosts(event.body, linked) : event.by === city ? [] : [event.by];
   const turns: HostTurn[] = [{ at: Number.NEGATIVE_INFINITY, by: event.by, hosts: cur }];
   const mine = lists.filter((l) => l.key === id).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
+  const seatCity = seatDids ? { seatDids } : undefined;
   for (const list of mine) {
-    const named = [...new Set(list.body.hosts.map((x) => x.trim()).filter((x) => x !== ""))];
+    const named = [...new Set(list.body.hosts.map((x) => resolveCityDid(seatCity, x.trim())).filter((x) => x !== ""))];
     if (reviewers.has(list.by)) cur = named;
     else if (isAccountHost(list.by) && cur.includes(list.by)) cur = named.some(isAccountHost) ? named : [list.by, ...named];
     else continue;
@@ -602,6 +606,24 @@ export function runsAt(turns: readonly HostTurn[], city: Offices, who: string, a
   return hostAt(turns, who, at) || coordinatorAt(city, who, at);
 }
 
+function resolveDidList(city: Offices, list: readonly string[] | undefined): readonly string[] | undefined {
+  if (!list || !city.seatDids) return undefined;
+  let changed = false;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of list) {
+    const next = isAccountHost(entry) ? resolveCityDid(city, entry) : entry;
+    if (next !== entry) changed = true;
+    if (seen.has(next)) {
+      changed = true;
+      continue;
+    }
+    seen.add(next);
+    out.push(next);
+  }
+  return changed ? out : undefined;
+}
+
 /** The event as those who run it last left it: the newest of its own record and the edits signed by someone who ran it then (runsAt). */
 export function bodyOf(
   event: Item<EventBody>,
@@ -615,7 +637,41 @@ export function bodyOf(
     if (edit.key !== id || !runsAt(turns, city, edit.by, edit.at)) continue;
     if (edit.at > best.at) best = { body: edit.body, at: edit.at };
   }
-  return best;
+  if (!city.seatDids) return best;
+  let agendaChanged = false;
+  const resolvedAgenda = best.body.agenda?.map((part) => {
+    if (!part.by || !isAccountHost(part.by)) return part;
+    const nextBy = resolveCityDid(city, part.by);
+    if (nextBy === part.by) return part;
+    agendaChanged = true;
+    return { ...part, by: nextBy };
+  });
+  let guestsChanged = false;
+  const seenGuests = new Set<string>();
+  const resolvedGuests: Guest[] = [];
+  for (const g of best.body.guests ?? []) {
+    const nextWho = resolveCityDid(city, g.who);
+    if (nextWho !== g.who) guestsChanged = true;
+    if (seenGuests.has(nextWho)) {
+      guestsChanged = true;
+      continue;
+    }
+    seenGuests.add(nextWho);
+    resolvedGuests.push(nextWho === g.who ? g : { ...g, who: nextWho });
+  }
+  const resolvedCrew = resolveDidList(city, best.body.crew);
+  const resolvedMods = resolveDidList(city, best.body.mods);
+  if (!agendaChanged && !guestsChanged && !resolvedCrew && !resolvedMods) return best;
+  return {
+    body: {
+      ...best.body,
+      ...(agendaChanged && resolvedAgenda ? { agenda: resolvedAgenda } : {}),
+      ...(guestsChanged ? { guests: resolvedGuests } : {}),
+      ...(resolvedCrew ? { crew: resolvedCrew } : {}),
+      ...(resolvedMods ? { mods: resolvedMods } : {}),
+    },
+    at: best.at,
+  };
 }
 
 /** `items` grouped by `keyOf`, each group in the order the items were given. */
@@ -669,8 +725,9 @@ export function checkedIn(
     .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
   const out = new Map<string, Item<SeenBody>>();
   for (const x of mine) {
-    if (x.body.undo === true) out.delete(x.body.who);
-    else if (!out.has(x.body.who)) out.set(x.body.who, x);
+    const person = resolveCityDid(city, x.body.who);
+    if (x.body.undo === true) out.delete(person);
+    else if (!out.has(person)) out.set(person, x);
   }
   return out;
 }
@@ -754,7 +811,7 @@ export function calendar(
       const id = ref(event.by, event.key);
       const archived = event.archived === true;
       if (archived && event.listed !== true) return undefined;
-      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked, city.did);
+      const turns = hostsOf(event, hostsBy.get(id) ?? NONE, mayReview, linked, city.did, city.seatDids);
       const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
       if (body.state === "removed" || body.kind === "season") return undefined;
       const binned = bin.get(id);
@@ -775,7 +832,7 @@ export function calendar(
       const cancelled = body.cancelled === true || body.state === "cancelled";
       const standing: Standing = reviewed === "on" && cancelled ? "cancelled" : reviewed;
       const rawJoined = [...(joinsBy.get(id) ?? NONE)].sort((a, b) => a.at - b.at);
-      const joinedList = [...new Set(rawJoined.map((j) => links.did(j.by)))];
+      const joinedList = [...new Set(rawJoined.map((j) => who(city, links, j.by)))];
       let approvedList: string[] | undefined;
       let pendingList: string[] | undefined;
       if (decisionsBy) {
@@ -784,11 +841,11 @@ export function calendar(
           .filter((d) => runsAt(turns, city, d.by, d.at))
           .sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
         const verdict = new Map<string, boolean>();
-        for (const d of hostDecisions) verdict.set(links.did(d.body.who), d.body.ok);
+        for (const d of hostDecisions) verdict.set(who(city, links, d.body.who), d.body.ok);
         const approved = new Set<string>();
-        for (const g of body.guests ?? []) approved.add(links.did(g.who));
+        for (const g of body.guests ?? []) approved.add(who(city, links, g.who));
         for (const j of rawJoined) {
-          const person = links.did(j.by);
+          const person = who(city, links, j.by);
           const v = verdict.get(person);
           if (v === true || (v === undefined && j.at < approveSince)) approved.add(person);
         }
@@ -800,7 +857,7 @@ export function calendar(
         const allowedSet = new Set(approvedList ?? joinedList);
         for (const sc of selfBy.get(id) ?? NONE) {
           if (sc.body.undo === true || sc.body.code !== body.checkinCode) continue;
-          const person = links.did(sc.by);
+          const person = who(city, links, sc.by);
           if (body.approve === true && !allowedSet.has(person)) continue;
           seenSet.add(person);
         }
@@ -916,12 +973,12 @@ export function uncheckedOf(city: CityView, r: EventRecords): ReadonlyMap<string
     const id = ref(event.by, event.key);
     const undos = seenBy.get(id);
     if (!undos) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did, city.seatDids);
     for (const x of undos) {
       const own = x.body.event === undefined ? x.by === event.by && x.key.startsWith(`${event.key}~`) : x.body.event === id;
       if (!own || !runsAt(turns, city, x.by, x.at)) continue;
       const set = out.get(id) ?? new Set<string>();
-      set.add(x.body.who);
+      set.add(resolveCityDid(city, x.body.who));
       out.set(id, set);
     }
   }
@@ -1003,7 +1060,7 @@ export function capabilitiesFromHeld(
     const id = ref(event.by, event.key);
     const archived = event.archived === true;
     if (archived && event.listed !== true) continue;
-    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did);
+    const turns = hostsOf(event, hostsBy.get(id) ?? NONE, reviewers, linked, city.did, city.seatDids);
     const { body } = archived ? { body: event.body } : bodyOf(event, editsBy.get(id) ?? NONE, turns, city);
     out.set(
       id,

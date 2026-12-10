@@ -1,9 +1,25 @@
-import { bodyCid, type Header, ROLE_TYPE, recordCid } from "@pol/zu";
+import {
+  bodyCid,
+  claimCode,
+  type Header,
+  INVITE_TYPE,
+  ROLE_TYPE,
+  recordCid,
+  SEAT_CLAIM_TYPE,
+  SEAT_STEP_TYPES,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  sha256,
+  type ValueMap,
+} from "@pol/zu";
 import { Context } from "cordis";
 import { expect, test } from "vitest";
 import { CityService, REFRESH_WAIT_MS } from "../src/city.ts";
 
 const CITY = "did:zu:q4cm5j2xk7hvn3oaz6t2wplb";
+const FOLD_QUERIES = 2 + SEAT_STEP_TYPES.length;
+const SYNC_CALLS_PER_ALIGN = 2;
 
 function device(sync: { now(q: object): Promise<void> }, freshMs = 5_000): { ctx: Context; city: CityService; queried: () => number } {
   const ctx = new Context();
@@ -44,7 +60,7 @@ test("the governance records that arrive together are folded once, not once for 
   ] as never);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(city.now().loaded).toBe(true);
-  expect(queried()).toBe(2);
+  expect(queried()).toBe(FOLD_QUERIES);
 });
 
 test("warm device refresh returns local state immediately while syncing in the background; force waits up to REFRESH_WAIT_MS", async () => {
@@ -62,7 +78,7 @@ test("warm device refresh returns local state immediately while syncing in the b
   const localView = await city.refresh();
   expect(localView.loaded).toBe(true);
   expect(Date.now() - localStarted).toBeLessThan(500);
-  expect(syncs).toBe(1);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN);
 
   const forcedStarted = Date.now();
   const [a, b] = await Promise.all([city.refresh({ force: true }), city.refresh({ force: true })]);
@@ -70,7 +86,7 @@ test("warm device refresh returns local state immediately while syncing in the b
   expect(a.loaded && b.loaded).toBe(true);
   expect(took).toBeGreaterThanOrEqual(REFRESH_WAIT_MS - 50);
   expect(took).toBeLessThan(REFRESH_WAIT_MS + 1500);
-  expect(syncs).toBe(1);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN);
 });
 
 test("with a warm local fold and a host that answers, non-forced refresh returns locally first and folds again after sync; force waits for host", async () => {
@@ -87,10 +103,10 @@ test("with a warm local fold and a host that answers, non-forced refresh returns
   const local = await city.refresh();
   expect(local.loaded).toBe(true);
   expect(done).toBe(false);
-  expect(queried() - before).toBe(2);
+  expect(queried() - before).toBe(FOLD_QUERIES);
   await new Promise((resolve) => setTimeout(resolve, 45));
   expect(done).toBe(true);
-  expect(queried() - before).toBe(4);
+  expect(queried() - before).toBe(FOLD_QUERIES * 2);
 
   let forcedDone = false;
   const second = device({
@@ -153,30 +169,30 @@ test("a burst of refreshes asks the host once; it is asked again when forced, wh
   );
   for (let i = 0; i < 20; i++) await city.refresh();
   await Promise.all(Array.from({ length: 20 }, () => city.refresh()));
-  expect(syncs).toBe(1);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN);
 
   expect((await city.refresh({ force: true })).loaded).toBe(true);
-  expect(syncs).toBe(2);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 2);
   await city.refresh();
-  expect(syncs).toBe(2);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 2);
 
   const role = { type: "city/role", to: CITY, key: "a" };
   ctx.emit("store/batch", [role] as never);
   await city.refresh();
-  expect(syncs).toBe(3);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 3);
   ctx.emit("store/batch", [role] as never);
   await city.refresh();
-  expect(syncs).toBe(3);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 3);
   ctx.emit("store/batch", [
     { type: "ev/event", to: CITY, key: "b" },
     { type: "city/role", to: "did:zu:other", key: "c" },
   ] as never);
   await city.refresh();
-  expect(syncs).toBe(3);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 3);
 
   await new Promise((resolve) => setTimeout(resolve, 450));
   await city.refresh();
-  expect(syncs).toBe(4);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 4);
 });
 
 test("with freshMs 0 every refresh asks the host, and with a host that cannot be asked the device still answers", async () => {
@@ -191,7 +207,7 @@ test("with freshMs 0 every refresh asks the host, and with a host that cannot be
     0,
   );
   for (let i = 0; i < 3; i++) expect((await city.refresh({ force: true })).loaded).toBe(true);
-  expect(syncs).toBe(3);
+  expect(syncs).toBe(SYNC_CALLS_PER_ALIGN * 3);
 });
 
 test("settled answers once what arrived is folded, and asks the host nothing; each fold says the city changed", async () => {
@@ -211,6 +227,61 @@ test("settled answers once what arrived is folded, and asks the host nothing; ea
   expect(asked).toBe(0);
   expect(changed).toBe(1);
   await city.refresh({ force: true });
-  expect(asked).toBe(1);
+  expect(asked).toBe(SYNC_CALLS_PER_ALIGN);
   expect(changed).toBe(2);
+});
+
+test("CityService exposes openSeats and seatDids on CityView and refolds when seat/* records arrive", async () => {
+  const ctx = new Context();
+  const BOB = "did:zu:bob";
+  const secret = new Uint8Array(16).fill(3);
+  const mk = (by: string, type: string, key: string, at: number, body: ValueMap) => {
+    const header: Header = {
+      $type: "record",
+      v: 1,
+      by,
+      to: CITY,
+      type,
+      key,
+      at,
+      prev: [],
+      body: bodyCid(body),
+      pub: "zpub",
+      sig: new Uint8Array(64),
+    };
+    return { cid: recordCid(header), header, body };
+  };
+  const invite = mk(CITY, INVITE_TYPE, seatInviteKey("bob"), 100, {
+    hash: sha256(secret),
+    seat: seatLock(secret),
+    until: 10_000,
+  });
+  const standIn = seatDid(invite.cid.toString());
+  const grant = mk(CITY, ROLE_TYPE, "r0", 150, { who: standIn, kind: "curator", ok: true });
+  const held = [invite, grant];
+  ctx.provide("store");
+  ctx.provide("keys");
+  ctx.set("keys", { did: () => BOB });
+  ctx.set("store", {
+    localQuery: async (q: { type?: string }) => held.filter((r) => r.header.type === q.type),
+    query: async (q: { type?: string }) => held.filter((r) => r.header.type === q.type),
+  });
+  const svc = new CityService(ctx, { city: CITY, label: "城", freshMs: 5_000 });
+  const openView = await svc.settled();
+  expect(openView.openSeats).toEqual({ [standIn]: "bob" });
+  expect(openView.seatDids).toBeUndefined();
+  expect(openView.residents).toContain(standIn);
+  expect(openView.holders.curator).toEqual([standIn]);
+  expect(openView.resident).toBe(false);
+
+  const claim = mk(BOB, SEAT_CLAIM_TYPE, invite.cid.toString(), 200, { code: claimCode(secret) });
+  held.push(claim);
+  ctx.emit("store/batch", [claim.header]);
+  const settledView = await svc.settled();
+  expect(settledView.openSeats).toBeUndefined();
+  expect(settledView.seatDids).toEqual({ [standIn]: BOB });
+  expect(settledView.residents).toEqual([BOB]);
+  expect(settledView.holders.curator).toEqual([BOB]);
+  expect(settledView.resident).toBe(true);
+  expect(settledView.roles).toEqual(["curator"]);
 });

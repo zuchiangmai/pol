@@ -1,6 +1,6 @@
 import type { CityView } from "@pol/device";
 import { expect, test } from "vitest";
-import { type AppServices, readArchive } from "../src/index.ts";
+import { type AppServices, archiveDecksFromHeld, archiveFilesFromHeld, archiveFromHeld, readArchive } from "../src/index.ts";
 
 const CITY = "did:zu:city";
 const AUTHOR = "did:zu:author";
@@ -70,4 +70,46 @@ test("an item is read unless its author or a coordinator put it away", async () 
 test("a coordinator cannot make another person's item theirs alone", async () => {
   const read = await readArchive(storeOf([note("a"), mark(COORDINATOR, "a", "mine")]), city);
   expect(read.map((item) => item.key)).toEqual(["a"]);
+});
+
+test("archive folds resolve sharer.by did:seat stand-ins once city.seatDids settles", async () => {
+  const seatDid = "did:seat:visa-arc-1";
+  const settledAuthor = "did:zu:settled-sharer";
+  const settledCity: CityView = {
+    ...city,
+    residents: [...city.residents, settledAuthor],
+    seatDids: { [seatDid]: settledAuthor },
+  };
+  const read = await readArchive(storeOf([note("shared-note", { sharer: { by: seatDid } })]), settledCity);
+  expect(read[0]?.body.sharer?.by).toBe(settledAuthor);
+
+  const held = [
+    {
+      cid: { toString: () => "cid-arc-item" },
+      header: { type: "arc/item", by: AUTHOR, key: "i1", at: 1000, to: CITY },
+      body: { kind: "note", title: "Seated Note", sharer: { by: seatDid } },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-arc-file" },
+      header: { type: "arc/file", by: AUTHOR, key: "f1", at: 1001, to: CITY },
+      body: { kind: "image", title: "Seated File", file: { cid: "bafy-f1", type: "image/png", size: 100 }, sharer: { by: seatDid } },
+      pending: false,
+    },
+    {
+      cid: { toString: () => "cid-arc-deck" },
+      header: { type: "arc/deck", by: AUTHOR, key: "d1", at: 1002, to: CITY },
+      body: {
+        title: "Seated Deck",
+        pages: 1,
+        files: [{ cid: "bafy-d1", type: "image/png", size: 100 }],
+        sharer: { by: seatDid },
+      },
+      pending: false,
+    },
+  ] as unknown as Parameters<typeof archiveFromHeld>[0];
+
+  expect(archiveFromHeld(held, settledCity)[0]?.body.sharer?.by).toBe(settledAuthor);
+  expect(archiveFilesFromHeld(held, settledCity)[0]?.body.sharer?.by).toBe(settledAuthor);
+  expect(archiveDecksFromHeld(held, settledCity)[0]?.body.sharer?.by).toBe(settledAuthor);
 });

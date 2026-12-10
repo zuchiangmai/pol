@@ -1,7 +1,23 @@
 import type { HeldRecord } from "@pol/contract/records";
-import { bodyCid, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import {
+  bodyCid,
+  claimCode,
+  INVITE_TYPE,
+  ROLE_TYPE,
+  randomSecretKey,
+  recordCid,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  secretKeySigner,
+  sha256,
+  signRecord,
+  type ValueMap,
+} from "@pol/zu";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { seatKey } from "../src/kinds/seat.ts";
 import { buildCardLink, Cards, type ContactKind, cardsUnit, Names, resolveContact } from "../src/kinds/site.ts";
 import { checkUnit } from "../src/projection.ts";
 import { record } from "../src/record.ts";
@@ -179,5 +195,37 @@ describe("cardsUnit pure order-invariant fold", () => {
     expect(bob?.name).toBe("阿博");
     expect(bob?.handle).toBe("bob");
     expect(bob?.hasGarden).toBe(false);
+  });
+
+  it("folds unsettled reserved visa cards and transfers them to the claimer on seat/claim", async () => {
+    const unit = cardsUnit(CITY);
+    const secret = new Uint8Array(16).fill(9);
+    const invite = await held(ALICE, CITY, INVITE_TYPE, seatInviteKey("dr-lin"), 100, {
+      hash: sha256(secret),
+      seat: seatLock(secret),
+      until: 50_000,
+    });
+    const seatCid = invite.cid.toString();
+    const standIn = seatDid(seatCid);
+    const records: HeldRecord[] = [
+      await held(CITY, CITY, ROLE_TYPE, "r0", 50, { who: ALICE, kind: "resident", ok: true }),
+      await held(CITY, CITY, ROLE_TYPE, "r1", 60, { who: ALICE, kind: "coordinator", ok: true }),
+      invite,
+      await held(ALICE, CITY, Cards.type, seatKey(seatCid, "card"), 120, { name: "Dr. Lin", bio: "Guest speaker", links: [] }),
+      await held(ALICE, CITY, SiteIndexes.type, seatKey(seatCid, "site"), 130, { kind: "garden", root: "home" }),
+    ];
+    let state = unit.init();
+    for (const r of records) state = unit.apply(state, r);
+    const openSnap = unit.view(state);
+    expect(openSnap.handles.get(standIn)).toBe("dr-lin");
+    expect(openSnap.people.get(standIn)).toMatchObject({ name: "Dr. Lin", handle: "dr-lin", hasGarden: true });
+
+    const claim = await held(BOB, CITY, SEAT_CLAIM_TYPE, seatCid, 200, { code: claimCode(secret) });
+    checkUnit(unit, [...records, claim], []);
+    state = unit.apply(state, claim);
+    const settledSnap = unit.view(state);
+    expect(settledSnap.people.has(standIn)).toBe(false);
+    expect(settledSnap.handles.get(BOB)).toBe("dr-lin");
+    expect(settledSnap.people.get(BOB)).toMatchObject({ name: "Dr. Lin", handle: "dr-lin", hasGarden: true });
   });
 });

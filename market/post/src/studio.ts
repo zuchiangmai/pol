@@ -20,6 +20,7 @@ import {
   readDeckArticle,
   readTranscript,
   refusal,
+  resolveCityDid,
   safeUrl,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -1894,7 +1895,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       const members: string[] = [];
       const seenMembers = new Set<string>();
       for (const raw of input.members) {
-        const did = raw.trim();
+        const did = resolveCityDid(cityView, raw.trim());
         if (!did) continue;
         if (!DID_PATTERN.test(did) || did.length > 256) {
           throw refusal("Enter a valid DID, such as did:zu:...");

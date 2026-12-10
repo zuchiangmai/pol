@@ -89,8 +89,8 @@ const overviewOf = (o: Wire<"overview">) => ({
   monthMicros: n(o.monthMicros),
 });
 
-const personOf = (p: Wire<"person">): QuotaPerson => ({
-  did: p.did,
+const personOf = (p: Wire<"person">, resolve: (did: string) => string): QuotaPerson => ({
+  did: resolve(p.did),
   resident: p.resident,
   meters: p.meters.map((u) => ({ key: u.key, used: n(u.used), limit: n(u.limit), granted: n(u.granted), full: u.full })),
   grants: p.grants.map((g) => ({
@@ -98,7 +98,7 @@ const personOf = (p: Wire<"person">): QuotaPerson => ({
     type: g.type,
     by: g.by,
     key: g.key,
-    to: g.to,
+    to: resolve(g.to),
     service: g.service,
     meter: g.meter,
     amount: n(g.amount),
@@ -106,8 +106,8 @@ const personOf = (p: Wire<"person">): QuotaPerson => ({
   })),
 });
 
-const rowOf = (p: Wire<"people">["people"][number]): QuotaPersonRow => ({
-  did: p.did,
+const rowOf = (p: Wire<"people">["people"][number], resolve: (did: string) => string): QuotaPersonRow => ({
+  did: resolve(p.did),
   resident: p.resident,
   full: p.full,
   grants: n(p.grants),
@@ -161,7 +161,13 @@ const EMPTY: EmbassyQuota = { offered: false, now: 0, meters: [], grants: 0, mon
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 const MICROS_PER_CENT = 10_000;
 
-export function quotaOf(ctx: QuotaCtx, city: () => string, me: () => string, coordinator: () => boolean): EmbassyQuotaModel {
+export function quotaOf(
+  ctx: QuotaCtx,
+  city: () => string,
+  me: () => string,
+  coordinator: () => boolean,
+  resolve: (did: string) => string = (did) => did,
+): EmbassyQuotaModel {
   const source = cell<EmbassyQuota>(EMPTY);
   const bridge = (): Bridge => {
     const got = ctx[QUOTA_SERVICE];
@@ -171,7 +177,8 @@ export function quotaOf(ctx: QuotaCtx, city: () => string, me: () => string, coo
   };
   const put = (next: Partial<EmbassyQuota>): void => source.set({ ...source.getSnapshot(), ...next });
   const readPerson = async (did: string): Promise<void> => {
-    put({ person: personOf(await bridge().call("person", { did })) });
+    const target = resolve(did);
+    put({ person: personOf(await bridge().call("person", { did: target }), resolve) });
   };
   const read = async (): Promise<void> => {
     if (!ctx[QUOTA_SERVICE] || !coordinator()) {
@@ -180,7 +187,23 @@ export function quotaOf(ctx: QuotaCtx, city: () => string, me: () => string, coo
     }
     if (!source.getSnapshot().offered) put({ offered: true });
     const [overview, people] = await Promise.all([bridge().call("overview", {}), bridge().call("people", {})]);
-    put({ offered: true, answered: true, ...overviewOf(overview), people: people.people.map(rowOf) });
+    const byDid = new Map<string, QuotaPersonRow>();
+    for (const raw of people.people) {
+      const row = rowOf(raw, resolve);
+      const prev = byDid.get(row.did);
+      if (!prev) {
+        byDid.set(row.did, row);
+      } else {
+        byDid.set(row.did, {
+          did: row.did,
+          resident: prev.resident || row.resident,
+          full: [...new Set([...prev.full, ...row.full])],
+          grants: prev.grants + row.grants,
+          monthMicros: prev.monthMicros + row.monthMicros,
+        });
+      }
+    }
+    put({ offered: true, answered: true, ...overviewOf(overview), people: [...byDid.values()] });
   };
   const after = async (did: string): Promise<void> => {
     await Promise.all([read(), readPerson(did)]);
@@ -200,14 +223,16 @@ export function quotaOf(ctx: QuotaCtx, city: () => string, me: () => string, coo
       if (person) await readPerson(person.did);
     },
     async reset(did) {
-      put({ person: personOf(await bridge().call("reset", { did })) });
+      const target = resolve(did);
+      put({ person: personOf(await bridge().call("reset", { did: target }), resolve) });
       await read();
     },
     async grant({ to, meter, amount, until }) {
       bridge();
+      const target = resolve(to);
       const m = source.getSnapshot().meters.find((x) => x.key === meter);
       if (!m) throw new Error("This quota is no longer counted.");
-      if (!DID.test(to)) throw new Error("This isn’t a DID.");
+      if (!DID.test(target)) throw new Error("This isn’t a DID.");
       if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Enter an amount above zero.");
       if (until <= ctx.clock.now()) throw new Error("Choose a date after today.");
       const talk = m.grantType === TALK_GRANT_TYPE;
@@ -215,18 +240,18 @@ export function quotaOf(ctx: QuotaCtx, city: () => string, me: () => string, coo
       if (talk && cents <= 0) throw new Error("Enter an amount above zero.");
       await ctx.store.write({
         type: talk ? TALK_GRANT_TYPE : QUOTA_GRANT_TYPE,
-        key: newKey(ctx.clock.now(), `${to}${meter}`),
+        key: newKey(ctx.clock.now(), `${target}${meter}`),
         to: city(),
-        body: talk ? { to, cents, until } : { to, service: m.service, meter: m.id, amount, until },
+        body: talk ? { to: target, cents, until } : { to: target, service: m.service, meter: m.id, amount, until },
         confirmed: true,
       });
-      await after(to);
+      await after(target);
     },
     async revoke(grant) {
       bridge();
       if (grant.by !== me()) throw new Error("Only the coordinator who gave this can take it back.");
       await ctx.store.remove({ type: grant.type, key: grant.key, to: city() });
-      await after(grant.to);
+      await after(resolve(grant.to));
     },
   };
 }

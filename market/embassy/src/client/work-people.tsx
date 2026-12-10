@@ -1,4 +1,5 @@
 import { fmt } from "@pol/ui/helpers";
+import { isSeatDid } from "@pol/zu";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyVisitor } from "../model.ts";
 import { ancestors, branchSize, DAY, type Lineage, lineage, type Resident, residents, toCsv } from "../people.ts";
@@ -115,7 +116,7 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
     [all, visitors],
   );
   const tree = useMemo(() => lineage(c), [c]);
-  const settles = (p: Resident): boolean => p.via.kind !== "found" && now - p.at < 30 * DAY;
+  const settles = (p: Resident): boolean => p.via.kind !== "found" && !isSeatDid(p.id) && now - p.at < 30 * DAY;
   const n = {
     coord: all.filter((p) => p.role === "coord").length,
     curator: all.filter((p) => p.curator).length,
@@ -480,7 +481,7 @@ function Person({ desk, p, tree }: { readonly desk: Desk; readonly p: Shown; rea
               {t("Remove from City", { $ctx: "Button: a coordinator proposes or confirms that this resident leave the city" })}
             </button>
           ) : null}
-          {steward ? (
+          {steward && !isSeatDid(p.id) ? (
             <button type="button" className="em-b ghost" onClick={() => open({ kind: "rekeyFor", from: p.id })}>
               {t("Change Identity", { $ctx: "Button: this person lost their identity; replace it with a newly created one" })}
             </button>

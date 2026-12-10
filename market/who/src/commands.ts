@@ -86,6 +86,7 @@ const seatSchema = s.object({
   at: s.doc(s.int(), "Issue timestamp in milliseconds"),
   until: s.doc(s.int(), "Expiry timestamp in milliseconds"),
   state: s.oneOf("open", "claimed", "expired"),
+  roles: s.optional(s.array(s.oneOf("coordinator", "curator", "inviter"))),
   claim: s.optional(seatClaimSchema),
   pending: s.boolean(),
 });
@@ -175,6 +176,7 @@ function serializeSeat(seat: WhoSeat, codes: ReadonlyMap<string, string>) {
     at: seat.at,
     until: seat.until,
     state: seat.state,
+    ...(seat.roles ? { roles: seat.roles } : {}),
     ...(seat.claim ? { claim: seat.claim } : {}),
     pending: seat.pending,
   };
@@ -384,6 +386,7 @@ export function whoCommands(ops: WhoCommandOps) {
                 slug: `@${seat.name}`,
                 name: `@${seat.name}`,
                 handle: seat.name,
+                ...(seat.roles ? { roles: seat.roles } : {}),
                 seatState: seat.state,
                 seatCid: seat.cid,
                 seatCode: code,

@@ -37,7 +37,7 @@ export function cityOf(
   seats: readonly Seat[] = [],
 ): Read {
   const did = town.did;
-  const history = historyOf(did, town.chain, town.invitations, town.state);
+  const history = historyOf(did, town.chain, town.invitations, town.state, town.seatSteps ?? []);
   const known = history.agrees;
   const pendingOf = new Map<string, boolean>();
 
@@ -157,7 +157,7 @@ export function cityOf(
     invites: inviteList,
     motions,
   };
-  const terms = known ? officeTerms(did, town.chain, town.invitations) : [];
+  const terms = known ? officeTerms(did, town.chain, town.invitations, town.seatSteps ?? []) : [];
   return { city, log: known ? logOf(history, inviteList, withdrawn, motions, now, card, keyChanges, elsewhere, terms) : [], history };
 }
 

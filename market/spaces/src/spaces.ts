@@ -33,6 +33,7 @@ import {
   type ResolvedFormDef,
   refusal,
   refused,
+  resolveCityDid,
   resolveSpaceScreenDef,
   reviewDecisionOf,
   SpaceCheckins,
@@ -706,7 +707,7 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     const badgeDef = snap.cohorts?.badges.find((b) => b.slug === input.badge);
     if (!badgeDef || !snap.cohorts) throw refusal(ERR_BADGE_MISSING);
     if (!canIssueBadge(badgeDef, snap.cohorts, view.me)) throw refusal(ERR_BADGE_ISSUE);
-    const subject = input.subject.trim();
+    const subject = resolveCityDid(view, input.subject.trim());
     if (!subject) throw refusal(ERR_PICK_RESIDENT);
     const note = (input.note ?? "").trim().slice(0, BADGE_NOTE_MAX);
     await BadgeGrants.put(ctx.store, {
@@ -730,12 +731,13 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     const badgeDef = snap.cohorts?.badges.find((b) => b.slug === badge);
     if (!badgeDef || !snap.cohorts) throw refusal(ERR_BADGE_MISSING);
     if (!canIssueBadge(badgeDef, snap.cohorts, view.me)) throw refusal(ERR_BADGE_ISSUE);
+    const cleanSubject = resolveCityDid(view, subject.trim());
     await BadgeGrants.put(ctx.store, {
-      key: badgeGrantKey(badgeDef.slug, subject.trim()),
+      key: badgeGrantKey(badgeDef.slug, cleanSubject),
       to: view.did,
       body: {
         badge: badgeDef.slug,
-        subject: subject.trim(),
+        subject: cleanSubject,
         active: false,
       },
     });

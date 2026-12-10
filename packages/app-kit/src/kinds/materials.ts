@@ -1,4 +1,4 @@
-import type { CityView } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import type { Paths } from "@pol/contract/projection";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
@@ -872,7 +872,7 @@ export function archiveMaterialsUnit(
           ): { authorDid: string; authorNameOverride?: string } => {
             const over = sharerByRef.get(itemRef) ?? inlineSharer;
             if (over?.who?.trim()) return { authorDid: byDid, authorNameOverride: over.who.trim() };
-            if (over?.by?.trim()) return { authorDid: over.by.trim() };
+            if (over?.by?.trim()) return { authorDid: resolveCityDid(cityView, mergedV02.links.did(over.by.trim())) };
             return { authorDid: byDid };
           };
 
@@ -986,7 +986,9 @@ export function archiveMaterialsUnit(
               }
             }
             const rawSharerDid = authorizedSharer?.by?.trim();
-            const resolvedSharerDid = rawSharerDid && rawSharerDid.startsWith("did:") ? mergedV02.links.did(rawSharerDid) : undefined;
+            const resolvedSharerDid = rawSharerDid?.startsWith("did:")
+              ? resolveCityDid(cityView, mergedV02.links.did(rawSharerDid))
+              : undefined;
 
             const deckEventRefs = new Set<string>();
             if (ctxInfo.eventRef) deckEventRefs.add(ctxInfo.eventRef);
@@ -996,7 +998,7 @@ export function archiveMaterialsUnit(
             const isDeckEventHost = (who: string): boolean => {
               for (const evRef of deckEventRefs) {
                 const ev: Happening | undefined = calByRef.get(evRef);
-                if (ev && (ev.host === who || (ev.hosts?.includes(who) ?? false))) return true;
+                if (ev && (ev.host === who || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === who) ?? false))) return true;
               }
               return false;
             };
@@ -1224,7 +1226,8 @@ export function archiveMaterialsUnit(
             if (!evRef || latestReportByEvent.has(evRef)) continue;
             const ev = calByRef.get(evRef);
             if (!ev) continue;
-            const canMod = ev.host === rep.by || (ev.hosts?.includes(rep.by) ?? false) || coordinators.has(rep.by);
+            const canMod =
+              ev.host === rep.by || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === rep.by) ?? false) || coordinators.has(rep.by);
             if (!canMod) continue;
             latestReportByEvent.set(evRef, rep);
           }

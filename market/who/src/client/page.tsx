@@ -159,7 +159,7 @@ interface TagBadge {
 }
 
 function tagsOf(t: T, row: Row): TagBadge[] {
-  if (row.seat) return [{ label: seatWord(t, row.seat) }];
+  if (row.seat) return [{ label: seatWord(t, row.seat) }, ...(row.seat.roles ?? []).map((r) => ({ label: roleWord(t, r) }))];
   if (row.old)
     return [{ label: t("Unclaimed (V0.2)", { $ctx: "Someone from the old city software who has not taken their identity over yet" }) }];
   if (row.guest) {
@@ -436,6 +436,12 @@ function Person({ tools, row, board }: { readonly tools: Tools; readonly row: Ro
           ) : null}
           {seat ? (
             <>
+              {seat.roles && seat.roles.length > 0 ? (
+                <>
+                  <dt>{t("Role")}</dt>
+                  <dd>{fmt.list(seat.roles.map((r) => roleWord(t, r)))}</dd>
+                </>
+              ) : null}
               <dt>{t("Issued by")}</dt>
               <dd>
                 <PersonLabel did={seat.by} useName={useName} />

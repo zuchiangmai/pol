@@ -16,6 +16,7 @@ import {
   Trash,
 } from "@pol/app-kit/kinds";
 import { field, fields, type LiveFields, type Volatile } from "@pol/boot/config";
+import { type CityView, citySeatMaps, resolveCityDid } from "@pol/contract/city";
 import type { HeldRecord } from "@pol/contract/records";
 import { description } from "@pol/contract/svc/live";
 import type { Stat, Storage } from "@pol/host";
@@ -150,7 +151,12 @@ function heldOf(storage: Storage, by: string, type: string, key: string, to: str
   return { cid: top.cid, header: top.header, body: decoded as ValueMap };
 }
 
-export function eventLiveInStorage(storage: Storage, city: string, eventRef: string, offices: Offices): boolean {
+export function eventLiveInStorage(
+  storage: Storage,
+  city: string,
+  eventRef: string,
+  offices: Offices & Pick<CityView, "seatDids">,
+): boolean {
   const at = parseRef(eventRef);
   if (!at) return false;
   const read = <T>(kind: RecordType<T>, by: string, key: string): Item<T>[] => {
@@ -164,8 +170,9 @@ export function eventLiveInStorage(storage: Storage, city: string, eventRef: str
   const hosts: Item<HostsBody>[] = [];
   for (const who of signers) {
     for (const list of read(HostLists, who, eventRef)) {
-      hosts.push(list);
-      for (const named of list.body.hosts) if (isAccountHost(named.trim())) signers.add(named.trim());
+      const resolvedHosts = list.body.hosts.map((named) => resolveCityDid(offices, named.trim()));
+      hosts.push({ ...list, body: { ...list.body, hosts: resolvedHosts } });
+      for (const target of resolvedHosts) if (isAccountHost(target)) signers.add(target);
     }
   }
   const all = <T>(kind: RecordType<T>, key: string): Item<T>[] => [...signers].flatMap((who) => read(kind, who, key));
@@ -350,12 +357,14 @@ export function apply(ctx: Context, config: Config): void {
       isResident: (asker) => isWho(ctx, city, asker, "resident"),
       isClosed: () => ctx.cities.closedAt() !== undefined,
       isEventLive: (eventRef) => {
-        const held = [...ctx.cities.state(city).roles];
+        const state = ctx.cities.state(city);
+        const held = [...state.roles];
         const holding = (role: "coordinator" | "curator" | "inviter"): string[] =>
           held.filter(([, roles]) => roles.has(role)).map(([did]) => did);
         return eventLiveInStorage(ctx.records.storage, city, eventRef, {
           holders: { coordinator: holding("coordinator"), curator: holding("curator"), inviter: holding("inviter") },
           terms: ctx.cities.terms(city),
+          ...citySeatMaps(state),
         });
       },
       readCityRecord: (type, key) => heldOf(ctx.records.storage, city, type, key, city)?.body,

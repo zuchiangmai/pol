@@ -10,6 +10,7 @@ import {
   newKey,
   type PAGE_SERVICES,
   type RecordType,
+  resolveCityDid,
 } from "@pol/app-kit";
 import { bulletinCommands } from "./commands.ts";
 import type { Board, BoardDay, BoardNotice, BulletinModel } from "./model.ts";
@@ -70,7 +71,7 @@ export function boardOf(ctx: Ctx, Notices: RecordType<NoticeBody>): BulletinMode
       const residents = new Set(view.residents);
       let joined = 0;
       for (const [who, at] of data.admittedAt) {
-        if (residents.has(who) && at >= from && at < to) joined++;
+        if (residents.has(resolveCityDid(view, who)) && at >= from && at < to) joined++;
       }
 
       const today: BoardDay = {

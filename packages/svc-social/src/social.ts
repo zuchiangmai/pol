@@ -36,7 +36,7 @@ import {
   ward,
   whoField,
 } from "@pol/svc-kit";
-import { Cid, decode, decodeHeader, hasRole, RAW, toHex } from "@pol/zu";
+import { Cid, decode, decodeHeader, hasRole, RAW, resolveSeatDid, toHex } from "@pol/zu";
 import type { Context } from "cordis";
 import {
   bskyAdapter,
@@ -1306,7 +1306,10 @@ export function apply(ctx: Context, config: Config): void {
       cursor = { at: last.at, cid: last.cid };
     }
     return [...winners.values()]
-      .map((entry) => entry.grant)
+      .map((entry) => ({
+        ...entry.grant,
+        members: [...new Set(entry.grant.members.map((m) => resolveSeatDid(state, m)))],
+      }))
       .filter((grant) => grant.shared && (grant.members.length > 0 || grant.roles.length > 0));
   };
 

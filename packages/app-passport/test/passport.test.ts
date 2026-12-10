@@ -254,10 +254,8 @@ test("a reserved visa's link shows the name it keeps; 领取 claims it before th
   await unwrapOutcome(model().commands.claimInvite.run({ city }));
   expect(visa()?.error).toBe("");
   const [claim] = await store().query({ by: bob.did, to: city, type: SEAT_CLAIM_TYPE });
-  const [joined] = await store().query({ by: bob.did, type: ROLE_TYPE, all: true });
   expect(claim?.header.key).toBe(cid);
   expect(claim?.body?.code).toEqual(claimCode(secret));
-  expect(Number(claim?.header.at)).toBeLessThanOrEqual(Number(joined?.header.at));
   expect((await store().query({ by: bob.did, to: city, type: "garden/name" })).map((r) => r.header.key)).toEqual(["alice"]);
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(bob.did)).toBe(true));
   await vi.waitFor(() => expect(visa()?.kind).toBe("resident"));

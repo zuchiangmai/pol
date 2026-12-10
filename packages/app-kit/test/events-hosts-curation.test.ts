@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { expect, test } from "vitest";
 import {
   calendar,
+  type DecisionBody,
   defaultHostApplyDef,
   type EventBody,
   type FoldedFormEntry,
@@ -12,6 +13,7 @@ import {
   type Item,
   isAccountHost,
   latestHostApplyOf,
+  type SeenBody,
   type SourceAccountBody,
   verifiedHostSinceOf,
   verifiedHostsOf,
@@ -245,4 +247,73 @@ test("imported events omit the importer from hosts and resolve linked sola/accou
     accounts: [...accounts, item(CURATOR, "u42", 130, { from: "Social Layer", who: "", on: false })],
   });
   expect(unlinkedAgain[0]?.hosts).toEqual([]);
+});
+
+test("hostsOf and calendar keep unsettled did:seat stand-ins and resolve them to personDid once city.seatDids settles", () => {
+  const seatDid = "did:seat:visa-42";
+  const personDid = "did:zu:settled-alice";
+  const ev = item<EventBody>(RESIDENT, "e-seat", 100, {
+    ...eventBody("Seated Gathering"),
+    approve: true,
+    approveSince: 0,
+    agenda: [
+      { at: 10_000, title: "Opening", who: "Alice", by: seatDid },
+      { at: 12_000, title: "Panel", who: "Guest" },
+    ],
+    guests: [{ who: seatDid, at: 110 }],
+  });
+  const hostLists: Item<HostsBody>[] = [item(RESIDENT, `${RESIDENT}~e-seat`, 120, { hosts: [RESIDENT, seatDid] })];
+  const decisions: Item<DecisionBody>[] = [
+    item(RESIDENT, `${RESIDENT}~e-seat~${seatDid}`, 130, { event: `${RESIDENT}~e-seat`, who: seatDid, ok: true }),
+  ];
+  const seen: Item<SeenBody>[] = [item(RESIDENT, `e-seat~${seatDid}`, 140, { who: seatDid, event: `${RESIDENT}~e-seat`, how: "manual" })];
+
+  expect(hostsOf(ev, hostLists, new Set([CURATOR])).at(-1)?.hosts).toEqual([RESIDENT, seatDid]);
+  const [unsettled] = calendar(city, [ev], [], seen, [], { hosts: hostLists, decisions });
+  expect(unsettled?.hosts).toEqual([RESIDENT, seatDid]);
+  expect(unsettled?.approved).toEqual([seatDid]);
+  expect(unsettled?.body.guests).toEqual([{ who: seatDid, at: 110 }]);
+  expect(unsettled?.body.agenda?.[0]?.by).toBe(seatDid);
+  expect(unsettled?.seen).toEqual([seatDid]);
+
+  const [unsettledNoDecisions] = calendar(city, [ev], [], seen, [], { hosts: hostLists });
+  expect(unsettledNoDecisions?.approved).toBeUndefined();
+  expect(unsettledNoDecisions?.body.guests).toEqual([{ who: seatDid, at: 110 }]);
+
+  const settledCity: CityView = {
+    ...city,
+    residents: [...city.residents, personDid],
+    seatDids: { [seatDid]: personDid },
+  };
+  expect(hostsOf(ev, hostLists, new Set([CURATOR]), undefined, settledCity.did, settledCity.seatDids).at(-1)?.hosts).toEqual([
+    RESIDENT,
+    personDid,
+  ]);
+  const [settled] = calendar(settledCity, [ev], [], seen, [], { hosts: hostLists, decisions });
+  expect(settled?.hosts).toEqual([RESIDENT, personDid]);
+  expect(settled?.approved).toEqual([personDid]);
+  expect(settled?.body.guests).toEqual([{ who: personDid, at: 110 }]);
+  expect(settled?.body.agenda?.[0]?.by).toBe(personDid);
+  expect(settled?.seen).toEqual([personDid]);
+
+  const [settledNoDecisions] = calendar(settledCity, [ev], [], seen, [], { hosts: hostLists });
+  expect(settledNoDecisions?.approved).toBeUndefined();
+  expect(settledNoDecisions?.body.guests).toEqual([{ who: personDid, at: 110 }]);
+
+  const afterPersonReplaces = hostsOf(
+    ev,
+    [...hostLists, item<HostsBody>(personDid, `${RESIDENT}~e-seat`, 150, { hosts: [personDid] })],
+    new Set([CURATOR]),
+    undefined,
+    settledCity.did,
+    settledCity.seatDids,
+  );
+  expect(afterPersonReplaces.at(-1)?.hosts).toEqual([personDid]);
+
+  const seenUndone = [
+    ...seen,
+    item<SeenBody>(RESIDENT, `e-seat~${personDid}~undo`, 150, { who: personDid, event: `${RESIDENT}~e-seat`, undo: true }),
+  ];
+  const [afterUndo] = calendar(settledCity, [ev], [], seenUndone, [], { hosts: hostLists, decisions });
+  expect(afterUndo?.seen).toEqual([]);
 });

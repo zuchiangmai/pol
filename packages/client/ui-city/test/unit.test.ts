@@ -1,6 +1,20 @@
 import { checkUnit } from "@pol/app-kit";
 import type { HeldRecord } from "@pol/contract/records";
-import { bodyCid, type Cid, type Header, ROLE_TYPE, recordCid, type ValueMap } from "@pol/zu";
+import {
+  bodyCid,
+  type Cid,
+  claimCode,
+  type Header,
+  INVITE_TYPE,
+  ROLE_TYPE,
+  recordCid,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  sha256,
+  type ValueMap,
+} from "@pol/zu";
 import { expect, test } from "vitest";
 import { cityRolesUnit } from "../src/unit.ts";
 
@@ -42,5 +56,22 @@ test("cityRolesUnit folds city/role records order-invariantly and ignores other 
   expect(view.state.residents.has("did:zu:ada")).toBe(true);
   expect(view.state.residents.has("did:zu:bob")).toBe(true);
   expect([...(view.state.roles.get("did:zu:ada") ?? [])]).toContain("coordinator");
+  expect([...(view.state.roles.get("did:zu:bob") ?? [])]).toContain("curator");
+});
+
+test("cityRolesUnit folds reserved seat invitations and seat/claim settlements order-invariantly", () => {
+  const unit = cityRolesUnit(CITY, 0);
+  const secret = new Uint8Array(16).fill(8);
+  const inv = mk(CITY, CITY, INVITE_TYPE, seatInviteKey("bob"), 100, {
+    hash: sha256(secret),
+    seat: seatLock(secret),
+    until: 9_000,
+  });
+  const standIn = seatDid(inv.cid.toString());
+  const grant = mk(CITY, CITY, ROLE_TYPE, "r0", 150, { who: standIn, kind: "curator", ok: true });
+  const claim = mk("did:zu:bob", CITY, SEAT_CLAIM_TYPE, inv.cid.toString(), 200, { code: claimCode(secret) });
+  const view = checkUnit(unit, [inv, grant, claim], []);
+  expect(view.state.residents.has("did:zu:bob")).toBe(true);
+  expect(view.state.seatDids.get(standIn)).toBe("did:zu:bob");
   expect([...(view.state.roles.get("did:zu:bob") ?? [])]).toContain("curator");
 });

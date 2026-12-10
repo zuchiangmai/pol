@@ -11,10 +11,12 @@ import {
   orderChain,
   PROPOSAL_MS,
   type Proposal,
-  parseInviteBody,
+  parseInvitation,
   parseRoleBody,
   ROLE_TYPE,
   type Role,
+  SEAT_STEP_TYPES,
+  type SeatStep,
 } from "@pol/zu";
 
 export interface Town {
@@ -22,6 +24,7 @@ export interface Town {
   readonly chain: readonly GovernanceRecord[];
   readonly state: CityState;
   readonly invitations: readonly Invitation[];
+  readonly seatSteps?: readonly SeatStep[];
   readonly notes?: ReadonlyMap<string, string>;
 }
 
@@ -33,9 +36,10 @@ export function noteOfRole(body: Readonly<Record<string, unknown>> | undefined):
 }
 
 export async function readTown(store: AppServices["store"], did: string): Promise<Town> {
-  const [roles, invites] = await Promise.all([
+  const [roles, invites, ...seatStepBatches] = await Promise.all([
     store.query({ to: did, type: ROLE_TYPE, all: true }),
     store.query({ to: did, type: INVITE_TYPE }),
+    ...SEAT_STEP_TYPES.map((type) => store.query({ to: did, type })),
   ]);
   const notes = new Map<string, string>();
   const records: GovernanceRecord[] = roles.map((r) => {
@@ -45,11 +49,19 @@ export async function readTown(store: AppServices["store"], did: string): Promis
   });
   const invitations: Invitation[] = [];
   for (const r of invites) {
-    const hash = r.body && parseInviteBody(r.body);
-    if (hash) invitations.push({ cid: r.cid, header: r.header, hash });
+    const invitation = parseInvitation(r.cid, r.header, r.body);
+    if (invitation) invitations.push(invitation);
   }
+  const seatSteps: SeatStep[] = seatStepBatches.flat().map((r) => ({ cid: r.cid, header: r.header, body: r.body }));
   const { chain } = orderChain(records);
-  return { did, chain, state: cityState(did, chain, invitations), invitations, ...(notes.size > 0 ? { notes } : {}) };
+  return {
+    did,
+    chain,
+    state: cityState(did, chain, invitations, seatSteps),
+    invitations,
+    seatSteps,
+    ...(notes.size > 0 ? { notes } : {}),
+  };
 }
 
 export const holders = (town: Town, role: Role): string[] => [...town.state.roles].filter(([, held]) => held.has(role)).map(([did]) => did);

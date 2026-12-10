@@ -27,6 +27,7 @@ import {
   maxFreeHoursFrom,
   type PoapClaimFactBody,
   type PoapDropFactBody,
+  type PoapGrantFactBody,
   parseVenueQrToken,
   type SpaceCheckinBody,
   type SpaceHoldBody,
@@ -436,4 +437,80 @@ test("citySpacesUnit satisfies checkUnit permutation and retraction invariants",
   expect(folded.spaces[0]?.exhibition).toBe("展出中 · 清迈建筑展");
   expect(folded.holds[0]?.note).toBe("需要投影仪");
   expect(folded.cohorts?.badges.map((b) => b.slug)).toEqual(["audio-cert"]);
+});
+
+test("foldCohorts resolves settled did:seat badge and POAP grants to personDid and applies later revocations", () => {
+  const seatDid = "did:seat:visa-badge-1";
+  const settledAlice = "did:zu:settled-badge-alice";
+  const badge = mkItem<BadgeDefBody>(COORD, "speaker", BASE - 5 * HOUR, { title: "Speaker" });
+  const grantOnSeat = mkItem<BadgeGrantBody>(COORD, badgeGrantKey("speaker", seatDid), BASE - 3 * HOUR, {
+    badge: "speaker",
+    subject: seatDid,
+    active: true,
+    note: "Reserved speaker",
+  });
+  const poapDrop = mkItem<PoapDropFactBody>(COORD, "opening-night", BASE - 5 * HOUR, {
+    title: "Opening Night",
+    mode: "manual",
+  });
+  const poapGrantOnSeat = mkItem<PoapGrantFactBody>(COORD, `grant~${seatDid}`, BASE - 3 * HOUR, {
+    drop: `${COORD}~opening-night`,
+    who: seatDid,
+    ok: true,
+  });
+
+  const openCity: CityView = {
+    ...city,
+    residents: [...city.residents, seatDid],
+    openSeats: { [seatDid]: "alice" },
+  };
+  const beforeSettle = foldCohorts(openCity, {
+    badges: [badge],
+    grants: [grantOnSeat],
+    poapDrops: [poapDrop],
+    poapGrants: [poapGrantOnSeat],
+    now: BASE,
+  });
+  expect(beforeSettle.badges[0]?.holders.map((h) => h.subject)).toEqual([seatDid]);
+  expect(evalPersonCohort({ op: "atom", id: "badge:speaker" }, beforeSettle, seatDid)).toBe(true);
+  expect(evalPersonCohort({ op: "atom", id: "badge:speaker" }, beforeSettle, settledAlice)).toBe(false);
+  expect(beforeSettle.poaps[0]?.holders.has(seatDid)).toBe(true);
+
+  const settledCity: CityView = {
+    ...city,
+    residents: [...city.residents, settledAlice],
+    seatDids: { [seatDid]: settledAlice },
+  };
+  const afterSettle = foldCohorts(settledCity, {
+    badges: [badge],
+    grants: [grantOnSeat],
+    poapDrops: [poapDrop],
+    poapGrants: [poapGrantOnSeat],
+    now: BASE,
+  });
+  expect(afterSettle.badges[0]?.holders.map((h) => h.subject)).toEqual([settledAlice]);
+  expect(evalPersonCohort({ op: "atom", id: "badge:speaker" }, afterSettle, settledAlice)).toBe(true);
+  expect(afterSettle.poaps[0]?.holders.has(settledAlice)).toBe(true);
+  expect(afterSettle.poaps[0]?.holders.has(seatDid)).toBe(false);
+
+  const revokeOnPerson = mkItem<BadgeGrantBody>(COORD, badgeGrantKey("speaker", settledAlice), BASE - HOUR, {
+    badge: "speaker",
+    subject: settledAlice,
+    active: false,
+  });
+  const revokePoapOnPerson = mkItem<PoapGrantFactBody>(COORD, `revoke~${settledAlice}`, BASE - HOUR, {
+    drop: `${COORD}~opening-night`,
+    who: settledAlice,
+    ok: false,
+  });
+  const afterRevoke = foldCohorts(settledCity, {
+    badges: [badge],
+    grants: [grantOnSeat, revokeOnPerson],
+    poapDrops: [poapDrop],
+    poapGrants: [poapGrantOnSeat, revokePoapOnPerson],
+    now: BASE,
+  });
+  expect(afterRevoke.badges[0]?.holders).toEqual([]);
+  expect(evalPersonCohort({ op: "atom", id: "badge:speaker" }, afterRevoke, settledAlice)).toBe(false);
+  expect(afterRevoke.poaps[0]?.holders.has(settledAlice)).toBe(false);
 });

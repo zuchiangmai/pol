@@ -1,8 +1,8 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, claimCode, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatLock } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { CityView } from "@pol/contract/city";
 import { grantKey, SOCIAL_GRANT_TYPE } from "@pol/contract/svc/social";
-import type { ValueMap } from "@pol/zu";
+import { INVITE_TYPE, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as postApp from "../src/index.ts";
 import type { PostModel } from "../src/model.ts";
@@ -394,4 +394,45 @@ test("delegated operator skips auto-selection in defaultTargets, publishes, sche
     replyToId: "rp-1",
     text: "Appreciate it!",
   });
+});
+
+test("delegated social grant naming did:seat transfers members to claimer after seat/claim", async () => {
+  const secret = new Uint8Array(32).fill(9);
+  const dev = start(postApp, { me: ADA, city: CITY, roles: ["coordinator"], residents: [ADA], now: NOW });
+  const model = drivePost(dev.model<PostModel>("post"));
+  dev.seed(ADA, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("sael"),
+    to: CITY,
+    at: NOW,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: NOW + 86_400_000 },
+  });
+  const invCid = String(dev.records(INVITE_TYPE)[0]?.cid);
+  const standIn = seatDid(invCid);
+  await dev.settle();
+
+  expect(model.sources.studio.getSnapshot().residents).toContain(standIn);
+  await model.setAccountGrant({
+    platform: "x",
+    owner: "me",
+    account: "x-longevity",
+    handle: "longevity_org",
+    shared: true,
+    members: [standIn],
+    roles: [],
+  });
+  await dev.settle();
+  expect(model.sources.studio.getSnapshot().grants?.[0]?.members).toEqual([standIn]);
+
+  dev.seed(SAEL, {
+    type: SEAT_CLAIM_TYPE,
+    key: invCid,
+    to: CITY,
+    at: NOW + 1_000,
+    body: { code: claimCode(secret) },
+  });
+  await dev.settle();
+
+  expect(model.sources.studio.getSnapshot().grants?.[0]?.members).toEqual([SAEL]);
+  dev.dispose();
 });

@@ -972,3 +972,84 @@ test("readDeckArticle and buildDeckChapters deterministically convert decks acro
     },
   ]);
 });
+
+test("archiveMaterialsUnit resolves settled did:seat sharer attribution and deck edit permissions", async () => {
+  const seatDid = "did:seat:visa-mat-1";
+  const settledSharer = "did:zu:settled-sharer";
+  const device = start(dummyApp, {
+    me: ADA,
+    residents: [HOST, ADA, BOB, COORD, settledSharer],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  device.seed(COORD, {
+    type: "arc/item",
+    key: "seat-note",
+    to: CITY,
+    at: NOW - 30_000,
+    body: { kind: "note", title: "Seated Note", text: "Body", sharer: { by: seatDid } },
+  });
+  device.seed(COORD, {
+    type: "arc/file",
+    key: "seat-file",
+    to: CITY,
+    at: NOW - 25_000,
+    body: {
+      kind: "image",
+      title: "Seated Photo",
+      file: { cid: "bafy-seat-img", type: "image/png", size: 2048 },
+      sharer: { by: seatDid },
+    },
+  });
+  device.seed(COORD, {
+    type: "arc/deck",
+    key: "seat-deck",
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      title: "Seated Deck",
+      pages: 2,
+      files: [
+        { cid: "bafy-slide-1", type: "image/png", size: 1024 },
+        { cid: "bafy-slide-2", type: "image/png", size: 1024 },
+      ],
+      sharer: { by: seatDid },
+    },
+  });
+  device.seed(settledSharer, {
+    type: "arc/flip",
+    key: `${COORD}~seat-deck`,
+    to: CITY,
+    at: NOW - 10_000,
+    body: {
+      flips: [
+        { t: 0, page: 1 },
+        { t: 4000, page: 2 },
+      ],
+      end: 9000,
+    },
+  });
+
+  await device.settle();
+  const all = await device.ctx.store.query({ to: CITY });
+  const folded = checkUnit(archiveMaterialsUnit(CITY), all);
+  const baseCity = device.ctx.city.now();
+  const unsettled = folded.resolve(baseCity);
+  expect(unsettled.archiveMaterials.find((m) => m.ref === `${COORD}~seat-note`)?.authorDid).toBe(seatDid);
+  expect(unsettled.archiveMaterials.find((m) => m.ref === `${COORD}~seat-file`)?.authorDid).toBe(seatDid);
+  const unsettledDeck = unsettled.archiveMaterials.find((m) => m.ref === `${COORD}~seat-deck`);
+  expect(unsettledDeck?.authorDid).toBe(seatDid);
+  expect(unsettledDeck?.deck?.flips).toBeUndefined();
+
+  const settled = folded.resolve({ ...baseCity, seatDids: { [seatDid]: settledSharer } });
+  expect(settled.archiveMaterials.find((m) => m.ref === `${COORD}~seat-note`)?.authorDid).toBe(settledSharer);
+  expect(settled.archiveMaterials.find((m) => m.ref === `${COORD}~seat-file`)?.authorDid).toBe(settledSharer);
+  const settledDeck = settled.archiveMaterials.find((m) => m.ref === `${COORD}~seat-deck`);
+  expect(settledDeck?.authorDid).toBe(settledSharer);
+  expect(settledDeck?.deck?.flips).toEqual([
+    { t: 0, page: 1 },
+    { t: 4000, page: 2 },
+  ]);
+  device.dispose();
+});

@@ -1,12 +1,25 @@
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths, retractPath, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import { type BlobRef, isValueMap } from "@pol/zu";
+import {
+  type BlobRef,
+  type GovernanceRecord,
+  heldAt,
+  INVITE_TYPE,
+  type Invitation,
+  isValueMap,
+  officeTerms,
+  orderChain,
+  parseInvitation,
+  parseRoleBody,
+  ROLE_TYPE,
+  type SeatStep,
+} from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { blobSchema } from "./archive.ts";
-import { assignable, type SeatOffice, type Seats, seatDid } from "./seat.ts";
-import { isStandIn, parseHeld, readV02, standIn, v02FromHeld } from "./v02.ts";
+import { assignable, isSeatDid, SEAT_STEP_TYPES, type SeatOffice, type Seats, seatDid, seatsOf } from "./seat.ts";
+import { isStandIn, parseHeld, readV02, standIn, type V02Held, v02FromHeld } from "./v02.ts";
 
 /** Supported structured contact channel identifiers on `site/card`. */
 export const CONTACT_KINDS = ["wechat", "telegram", "whatsapp", "x", "email", "discord", "signal", "github", "website", "other"] as const;
@@ -374,8 +387,17 @@ export interface CardSectionOwner {
   readonly did: string;
 }
 
+const SEAT_STEP_SET: ReadonlySet<string> = new Set(SEAT_STEP_TYPES);
 const V02_CARD_TYPES: ReadonlySet<string> = new Set(["v02/link", "v02/record", "v02-site/card", "v02-site/index", "v02-garden/name"]);
-const CARD_UNIT_TYPES: ReadonlySet<string> = new Set(["site/card", "site/index", "garden/name", ...V02_CARD_TYPES]);
+const CARD_UNIT_TYPES: ReadonlySet<string> = new Set([
+  "site/card",
+  "site/index",
+  "garden/name",
+  INVITE_TYPE,
+  ROLE_TYPE,
+  ...SEAT_STEP_TYPES,
+  ...V02_CARD_TYPES,
+]);
 
 function isCardUnitRecord(city: string, record: HeldRecord): boolean {
   const { to, type, by } = record.header;
@@ -392,12 +414,15 @@ export function cardsUnit(city: string): Unit<Paths<HeldRecord>, CityCardsSnapsh
       { to: city, type: "site/card" },
       { to: city, type: "site/index" },
       { to: city, type: "garden/name" },
+      { to: city, type: INVITE_TYPE },
+      { to: city, type: ROLE_TYPE },
+      ...SEAT_STEP_TYPES.map((type) => ({ to: city, type })),
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "v02-site/card" },
       { to: city, by: city, type: "v02-site/index" },
       { to: city, by: city, type: "v02-garden/name" },
     ],
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (!isCardUnitRecord(city, record)) return state;
@@ -415,49 +440,64 @@ export function cardsUnit(city: string): Unit<Paths<HeldRecord>, CityCardsSnapsh
         .map((e) => e.value)
         .sort((a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid));
       const v02 = v02FromHeld(held, city);
+      const governance: GovernanceRecord[] = [];
+      const invitations: Invitation[] = [];
+      const seatSteps: SeatStep[] = [];
+      for (const r of held) {
+        if (r.header.to !== city) continue;
+        if (r.header.type === ROLE_TYPE) {
+          governance.push({ cid: r.cid, header: r.header, body: r.body && parseRoleBody(r.body) });
+        } else if (r.header.type === INVITE_TYPE) {
+          const inv = parseInvitation(r.cid, r.header, r.body);
+          if (inv) invitations.push(inv);
+        } else if (SEAT_STEP_SET.has(r.header.type)) {
+          seatSteps.push({ cid: r.cid, header: r.header, body: r.body });
+        }
+      }
+      const terms = officeTerms(city, orderChain(governance).chain, invitations, seatSteps);
+      const office: SeatOffice = (did, at) => heldAt(terms, did, "coordinator", at) || did === city;
+      const seats = seatsOf(held as readonly V02Held[], city, office);
 
       const cards = v02
         .with(
           Cards,
-          parseHeld(held, Cards, city).filter((c) => c.key === "card"),
+          seats.with(parseHeld(held, Cards, city)).filter((c) => c.key === "card"),
         )
         .filter((c) => c.key === "card")
-        .sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
+        .sort((a, b) => Number(isSeatDid(a.by)) - Number(isSeatDid(b.by)) || b.at - a.at || compareCid(b.cid, a.cid));
 
       const indexes = v02
         .with(
           SiteSummaries,
-          parseHeld(held, SiteSummaries, city).filter((i) => i.key === "site"),
+          seats.with(parseHeld(held, SiteSummaries, city)).filter((i) => i.key === "site"),
         )
         .filter((i) => i.key === "site")
-        .sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid));
+        .sort((a, b) => Number(isSeatDid(a.by)) - Number(isSeatDid(b.by)) || b.at - a.at || compareCid(b.cid, a.cid));
 
-      const allNames = v02.with(Names, parseHeld(held, Names, city)).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
-
-      const taken = new Map<string, string>();
-      const handles = new Map<string, string>();
-      for (const n of allNames) {
-        const key = n.key.trim().toLowerCase();
-        if (key === "") continue;
-        const holder = v02.links.did(n.by);
-        const prev = taken.get(key);
-        if (prev !== undefined && prev !== holder) continue;
-        taken.set(key, holder);
-        handles.set(holder, key);
+      const handles = handlesOf(held, city, seats, office);
+      const taken = new Set(handles.values());
+      for (const seat of seats.list) {
+        if (seat.released) continue;
+        const holder = seats.did(v02.links.did(seatDid(seat.cid)));
+        const key = seat.name.trim().toLowerCase();
+        if (key !== "" && !handles.has(holder) && !taken.has(key)) {
+          taken.add(key);
+          handles.set(holder, key);
+        }
       }
 
       const cardByDid = new Map<string, Item<Card>>();
       for (const c of cards) {
-        const did = v02.links.did(c.by);
+        const did = seats.did(v02.links.did(c.by));
         const existing = cardByDid.get(did);
-        if (!existing || (existing.archived === true && c.archived !== true)) {
+        if (!existing || (existing.archived === true && c.archived !== true) || (isSeatDid(existing.by) && !isSeatDid(c.by))) {
           cardByDid.set(did, c);
         }
       }
 
       const gardenByDid = new Map<string, boolean>();
       for (const idx of indexes) {
-        const did = v02.links.did(idx.by);
+        const did = seats.did(v02.links.did(idx.by));
         if (gardenByDid.has(did)) continue;
         const active = idx.body.off !== true && (idx.body.kind === "static" || idx.body.root !== undefined);
         gardenByDid.set(did, active);

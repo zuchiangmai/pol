@@ -41,6 +41,7 @@ export interface WhoSeat {
   readonly at: number;
   readonly until: number;
   readonly state: "open" | "claimed" | "expired";
+  readonly roles?: readonly WhoRole[];
   readonly claim?: { readonly by: string; readonly at: number; readonly assigned?: string };
   readonly pending: boolean;
 }

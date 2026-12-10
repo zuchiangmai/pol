@@ -1,18 +1,48 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SocialGrant } from "@pol/contract/svc/social";
+import { Storage, SvcRegistry, staticKeys } from "@pol/host";
+import CitiesService from "@pol/host/cities";
+import QuotaService from "@pol/host/quota";
 import { memoryQuota, Running, SvcFailure, type Who } from "@pol/svc-kit";
-import { afterEach, expect, test } from "vitest";
+import {
+  bodyCid,
+  claimCode,
+  createGenesis,
+  encode,
+  INVITE_TYPE,
+  ROLE_TYPE,
+  randomRotationSecret,
+  randomSecretKey,
+  recordCid,
+  rotationKey,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  secretKeySigner,
+  sha256,
+  signRecord,
+  toHex,
+  utf8,
+  type ValueMap,
+} from "@pol/zu";
+import { Context, Service } from "cordis";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   type AdapterEnv,
+  apply as applySocial,
   bskyAdapter,
   descriptions,
   fileAccountCreds,
   fileQueueStore,
   fileSocialAuditLog,
+  grantKey,
   PendingAuthTable,
+  SOCIAL_GRANT_TYPE,
   type SocialAuditEntry,
+  Config as SocialConfig,
   socialPlatformProvider,
   startSocialScheduler,
 } from "../src/social.ts";
@@ -399,4 +429,153 @@ test("city account can be granted to non-coordinator and revoked", async () => {
   await expect(
     s.bsky.call("publish", { posts: [{ text: "city denied" }], owner: "city", account: "did:plc:cityofficial" }, s.as(BOB)),
   ).rejects.toMatchObject({ word: "deny" });
+});
+
+test("social/grant naming did:seat:<cid> authorizes claimer to view and publish after seat/claim", async () => {
+  const root = makeRoot();
+  const net = fakeBluesky();
+  const citySecret = randomSecretKey();
+  const citySigner = secretKeySigner(citySecret);
+  const rotSecret = randomRotationSecret("p256");
+  const { did: cityDid } = await createGenesis({
+    rotation: rotationKey("p256", rotSecret),
+    zuKeys: [citySigner.pub],
+  });
+  const keyFile = join(root, "city.json");
+  writeFileSync(
+    keyFile,
+    JSON.stringify({ did: cityDid, secret: toHex(citySecret), rotation: { curve: "p256", secret: toHex(rotSecret) } }),
+  );
+
+  const adaSigner = secretKeySigner(randomSecretKey());
+  const bobSigner = secretKeySigner(randomSecretKey());
+  staticKeys({ [cityDid]: [citySigner.pub], [ADA]: [adaSigner.pub], [BOB]: [bobSigner.pub] });
+
+  class Records extends Service {
+    readonly storage: Storage;
+    constructor(ctx: Context) {
+      super(ctx, "records");
+      this.storage = new Storage(root);
+    }
+  }
+  class HttpStub extends Service {
+    readonly origins: readonly string[] = [];
+    readonly port = 4100;
+    constructor(ctx: Context) {
+      super(ctx, "http");
+    }
+    mount() {}
+  }
+
+  const ctx = new Context();
+  await ctx.use(Records);
+  await ctx.use(HttpStub);
+  await ctx.use(SvcRegistry);
+  await ctx.use(CitiesService, { keyFile });
+  await ctx.use(QuotaService);
+
+  const storage = ctx.get("records")?.storage as Storage;
+  const nowMs = Date.now();
+  const put = async (
+    by: string,
+    signer: ReturnType<typeof secretKeySigner>,
+    type: string,
+    key: string,
+    body: ValueMap,
+    prev: ReturnType<typeof recordCid>[] = [],
+    at = nowMs,
+  ) => {
+    const header = await signRecord({ by, to: cityDid, type, key, at, prev, body: bodyCid(body) }, signer);
+    const cid = recordCid(header);
+    const store = storage.person(by);
+    store.putBody(bodyCid(body), encode(body));
+    store.put(cid, encode(header), header);
+    return cid;
+  };
+
+  vi.stubGlobal("fetch", net.fetcher);
+  try {
+    const joinAda = await put(ADA, adaSigner, ROLE_TYPE, "r1", { who: ADA, kind: "resident", ok: true }, [], nowMs - 5_000);
+    const admitAda = await put(cityDid, citySigner, ROLE_TYPE, "r2", { who: ADA, kind: "resident", ok: true }, [joinAda], nowMs - 4_000);
+    await put(cityDid, citySigner, ROLE_TYPE, "r3", { who: ADA, kind: "coordinator", ok: true }, [admitAda], nowMs - 3_000);
+
+    const secret = utf8("social-seat-secret-token-1234567");
+    const inviteCid = await put(
+      ADA,
+      adaSigner,
+      INVITE_TYPE,
+      seatInviteKey("bob-social"),
+      { hash: sha256(secret), seat: seatLock(secret), until: nowMs + 86_400_000 },
+      [],
+      nowMs - 2_000,
+    );
+    const standIn = seatDid(inviteCid.toString());
+
+    const creds = fileAccountCreds(root, cityDid);
+    creds.write("bsky", ADA, {
+      account: { id: "did:plc:longevity", handle: "longevity.bsky.social", name: "Official" },
+      token: "jwt-longevity",
+      refreshToken: "ref-longevity",
+      at: nowMs,
+      broken: false,
+    });
+
+    await put(
+      ADA,
+      adaSigner,
+      SOCIAL_GRANT_TYPE,
+      grantKey("bsky", ADA, "did:plc:longevity"),
+      {
+        platform: "bsky",
+        holder: ADA,
+        account: "did:plc:longevity",
+        handle: "longevity.bsky.social",
+        shared: true,
+        members: [standIn],
+        roles: [],
+      },
+      [],
+      nowMs - 1_000,
+    );
+
+    const cfgRes = SocialConfig["~standard"].validate({});
+    if (cfgRes instanceof Promise || "issues" in cfgRes) throw new Error("invalid social config");
+    applySocial(ctx, cfgRes.value);
+    const svc = ctx.get("svc")?.services;
+    const bsky = svc?.get(cityDid, "bsky");
+    expect(bsky).toBeDefined();
+
+    await expect(
+      bsky?.call(
+        "publish",
+        { posts: [{ text: "before claim" }], owner: "delegated", holder: ADA, account: "did:plc:longevity" },
+        { asker: BOB, to: cityDid },
+      ),
+    ).rejects.toMatchObject({ word: "deny" });
+
+    await put(BOB, bobSigner, SEAT_CLAIM_TYPE, inviteCid.toString(), { code: claimCode(secret) }, [], nowMs - 500);
+
+    const bobState = (await bsky?.call("state", {}, { asker: BOB, to: cityDid })) as { accounts: unknown[] };
+    expect(bobState.accounts).toEqual([
+      {
+        id: "did:plc:longevity",
+        handle: "longevity.bsky.social",
+        name: "Official",
+        owner: "delegated",
+        holder: ADA,
+        broken: false,
+      },
+    ]);
+
+    const pub = (await bsky?.call(
+      "publish",
+      { posts: [{ text: "after claim" }], owner: "delegated", holder: ADA, account: "did:plc:longevity" },
+      { asker: BOB, to: cityDid },
+    )) as { items: unknown[] };
+    expect(pub.items).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+    storage.close();
+    await ctx.fiber.dispose();
+  }
 });

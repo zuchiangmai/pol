@@ -1,15 +1,68 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import { equalBytes } from "./bytes.ts";
-import type { Cid } from "./cid.ts";
+import { concat, equalBytes, utf8 } from "./bytes.ts";
+import { Cid } from "./cid.ts";
 import type { ValueMap } from "./drisl.ts";
 import type { Header } from "./record.ts";
 
 export const ROLE_TYPE = "city/role";
 export const INVITE_TYPE = "city/invite";
+/** A claim of a reserved visa: its signer takes the visa's handle and garden. Key: the visa's invitation CID; body `{ code }`. */
+export const SEAT_CLAIM_TYPE = "seat/claim";
+/** A coordinator binds a reserved visa to someone who already has an identity. Key: the visa's invitation CID; body `{ did }`. */
+export const SEAT_ASSIGN_TYPE = "seat/assign";
+/** The person a reserved visa went to lets its handle go and keeps their own. Key: the visa's invitation CID; body `{}`. */
+export const SEAT_RELEASE_TYPE = "seat/release";
+/** A coordinator withdraws a reserved visa: its handle and garden are no longer held. Key: the visa's invitation CID; body `{}`. */
+export const SEAT_WITHDRAW_TYPE = "seat/withdraw";
+/** Every record type that settles a reserved visa after it was issued. */
+export const SEAT_STEP_TYPES = [SEAT_CLAIM_TYPE, SEAT_ASSIGN_TYPE, SEAT_RELEASE_TYPE, SEAT_WITHDRAW_TYPE] as const;
 /** How far a governance record's `at` may be from the host's clock, before or after. */
 export const CHAIN_SKEW_MS = 60_000;
 /** A proposal closes this long after its `at`. */
 export const PROPOSAL_MS = 14 * 24 * 60 * 60 * 1000;
+
+const SEAT_DID_PREFIX = "did:seat:";
+const SEAT_INVITE_KEY = /^seat:([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]))$/;
+const SEAT_LINK_KEY = /^seat-link:([a-z0-9]{8,128})$/;
+const SEAT_CID = /^[a-z0-9]{8,128}$/;
+const PERSON_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/;
+const CLAIM_SALT = utf8("pol/seat-claim:");
+
+/** The key of a city/invite that reserves `name` (a reserved visa); its body adds `seat` and `until` to `hash`. */
+export const seatInviteKey = (name: string): string => `seat:${name}`;
+
+/** The handle a city/invite key reserves; undefined for an invitation that reserves none. */
+export function reservedNameOf(inviteKey: string): string | undefined {
+  return SEAT_INVITE_KEY.exec(inviteKey)?.[1];
+}
+
+/** The key of a coordinator-signed city/invite that adds another invite link for an existing reserved visa `cid`. */
+export const seatLinkKey = (cid: string): string => `seat-link:${cid}`;
+
+/** The reserved visa CID a coordinator invite link points to; undefined for any other invitation key. */
+export function seatLinkOf(inviteKey: string): string | undefined {
+  return SEAT_LINK_KEY.exec(inviteKey)?.[1];
+}
+
+/** The stand-in a reserved visa is written as until someone claims it. */
+export const seatDid = (cid: string): string => `${SEAT_DID_PREFIX}${cid}`;
+
+/** The invitation CID a stand-in is written for; undefined for any other DID. */
+export function seatOfDid(did: string): string | undefined {
+  const cid = did.startsWith(SEAT_DID_PREFIX) ? did.slice(SEAT_DID_PREFIX.length) : "";
+  return SEAT_CID.test(cid) ? cid : undefined;
+}
+
+/** True when `did` is a `did:seat:<cid>` stand-in for a reserved invitation. */
+export const isSeatDid = (did: string): boolean => seatOfDid(did) !== undefined;
+
+/** What a claim shows of a visa's secret: a hash of it, so the claim does not give away the secret a join uses. */
+export const claimCode = (secret: Uint8Array): Uint8Array => sha256(concat(CLAIM_SALT, secret));
+
+/** What a reserved visa's invitation carries in `seat`: the hash of the claim code. */
+export const seatLock = (secret: Uint8Array): Uint8Array => sha256(claimCode(secret));
+
+const personAssignable = (did: string): boolean => PERSON_DID.test(did) && !isSeatDid(did) && !did.startsWith("did:v02:");
 
 export type Role = "coordinator" | "curator" | "inviter";
 export type Kind = "resident" | Role;
@@ -38,6 +91,24 @@ export function parseInviteBody(body: ValueMap): Uint8Array | undefined {
   return body.hash instanceof Uint8Array && body.hash.length === 32 ? body.hash : undefined;
 }
 
+/** Parses a `city/invite` record (general, reserved `seat:<name>`, or secondary `seat-link:<cid>`). */
+export function parseInvitation(cid: Cid, header: Header, body: ValueMap | undefined): Invitation | undefined {
+  if (!body || header.type !== INVITE_TYPE) return undefined;
+  const hash = parseInviteBody(body);
+  if (!hash) return undefined;
+  const seat = body.seat instanceof Uint8Array && body.seat.length === 32 ? body.seat : undefined;
+  const until = typeof body.until === "number" && Number.isSafeInteger(body.until) && body.until > 0 ? body.until : undefined;
+  const target = typeof body.for === "string" && body.for !== "" ? body.for : undefined;
+  return {
+    cid,
+    header,
+    hash,
+    ...(seat ? { seat } : {}),
+    ...(until === undefined ? {} : { until }),
+    ...(target === undefined ? {} : { for: target }),
+  };
+}
+
 /** One governance record; `body` is undefined when it was not delivered or software ignores it. */
 export interface GovernanceRecord {
   readonly cid: Cid;
@@ -49,6 +120,9 @@ export interface Invitation {
   readonly cid: Cid;
   readonly header: Header;
   readonly hash: Uint8Array;
+  readonly seat?: Uint8Array;
+  readonly until?: number;
+  readonly for?: string;
 }
 
 /** What ordering a governance record into the chain reads of it; a GovernanceRecord has it. */
@@ -63,11 +137,30 @@ export interface GovernanceStep extends ChainRecord {
   readonly body: RoleBody | undefined;
 }
 
-/** What admitting a join with an invitation reads of the invitation; an Invitation has it. */
+/** What admitting a join or opening a reserved seat reads of an invitation; an Invitation has it. */
 export interface InvitationStep {
   readonly cid: Cid;
-  readonly header: Pick<Header, "by" | "to">;
+  readonly header: Pick<Header, "by" | "to"> & Partial<Pick<Header, "key" | "at">>;
   readonly hash: Uint8Array;
+  readonly seat?: Uint8Array;
+  readonly until?: number;
+  readonly for?: string;
+}
+
+/** One `seat/*` settlement record read when working out a city's state. */
+export interface SeatStep {
+  readonly cid: Cid;
+  readonly header: Pick<Header, "by" | "to" | "type" | "key" | "at">;
+  readonly body: ValueMap | undefined;
+}
+
+/** Metadata of an unsettled, non-withdrawn reserved invitation on `CityState.openSeats`. */
+export interface ReservedSeat {
+  readonly cid: string;
+  readonly by: string;
+  readonly name: string;
+  readonly at: number;
+  readonly until: number;
 }
 
 /**
@@ -89,7 +182,7 @@ export function orderChain<R extends ChainRecord>(records: readonly R[]): { chai
   for (const [i, r] of records.entries())
     before.set(
       ids[i] as string,
-      r.header.prev.map(String).filter((id) => known.has(id)),
+      (r.header.prev ?? []).map(String).filter((id) => known.has(id)),
     );
   const first: number[] = [];
   const after = new Map<string, number[]>();
@@ -125,8 +218,15 @@ export function orderChain<R extends ChainRecord>(records: readonly R[]): { chai
   return { chain, forks };
 }
 
+function compareCids(a: Cid, b: Cid): number {
+  if (Cid.isCid(a) && Cid.isCid(b)) return a.compare(b);
+  const sa = a.toString();
+  const sb = b.toString();
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+
 function earlier(a: ChainRecord, b: ChainRecord): number {
-  return Number(a.header.at) - Number(b.header.at) || a.cid.compare(b.cid);
+  return Number(a.header.at) - Number(b.header.at) || compareCids(a.cid, b.cid);
 }
 
 /**
@@ -226,6 +326,10 @@ export interface CityState {
   readonly waiting: ReadonlyMap<string, Cid>;
   /** When each person last stopped being a resident, and whether the coordinators voted them out (rule 7). */
   readonly left: ReadonlyMap<string, Departure>;
+  /** Settled reserved invitation mapping `"did:seat:<cid>" -> personDid`. */
+  readonly seatDids: ReadonlyMap<string, string>;
+  /** Unsettled, non-withdrawn reserved invitations keyed by `"did:seat:<cid>"`. */
+  readonly openSeats: ReadonlyMap<string, ReservedSeat>;
 }
 
 export interface Departure {
@@ -238,9 +342,121 @@ export function hasRole(state: CityState, did: string, role: Role): boolean {
   return state.roles.get(did)?.has(role) ?? false;
 }
 
+/** Maps a settled `did:seat:<cid>` stand-in to its bound person DID, leaving unsettled or real DIDs unchanged. */
+export function resolveSeatDid(state: Pick<CityState, "seatDids">, did: string): string {
+  return state.seatDids.get(did) ?? did;
+}
+
 type MutableProposal = Omit<Proposal, "votes"> & { votes: Set<string> };
 
 const proposalKey = (kind: Proposal["kind"], who: string, ok: boolean): string => `${kind}\u0000${who}\u0000${ok}`;
+
+type SeatEvent =
+  | {
+      readonly id: string;
+      readonly phase: 0;
+      readonly cid: Cid;
+      readonly cidText: string;
+      readonly by: string;
+      readonly name: string;
+      readonly at: number;
+      readonly until: number;
+      readonly lock: Uint8Array;
+    }
+  | {
+      readonly id: string;
+      readonly phase: 1;
+      readonly cid: Cid;
+      readonly cidText: string;
+      readonly by: string;
+      readonly targetCid: string;
+      readonly at: number;
+      readonly rawAt: number;
+      readonly lock: Uint8Array;
+    }
+  | {
+      readonly id: string;
+      readonly phase: 2;
+      readonly cid: Cid;
+      readonly cidText: string;
+      readonly by: string;
+      readonly type: typeof SEAT_CLAIM_TYPE | typeof SEAT_ASSIGN_TYPE | typeof SEAT_WITHDRAW_TYPE;
+      readonly targetCid: string;
+      readonly at: number;
+      readonly rawAt: number;
+      readonly body: ValueMap;
+    };
+
+function collectSeatEvents(city: string, invitations: readonly InvitationStep[], seatSteps: readonly SeatStep[]): SeatEvent[] {
+  if (invitations.length === 0 && seatSteps.length === 0) return [];
+  const seen = new Set<string>();
+  const openAtByCid = new Map<string, number>();
+  const events: SeatEvent[] = [];
+  for (const inv of invitations) {
+    const { key, at: rawAt } = inv.header;
+    if (inv.header.to !== city || key === undefined || rawAt === undefined) continue;
+    const at = Number(rawAt);
+    if (!Number.isFinite(at)) continue;
+    if (!(inv.hash instanceof Uint8Array) || inv.hash.length !== 32) continue;
+    if (!(inv.seat instanceof Uint8Array) || inv.seat.length !== 32) continue;
+    const cidText = inv.cid.toString();
+    const name = reservedNameOf(key);
+    if (name === undefined) continue;
+    if (typeof inv.until !== "number" || !Number.isSafeInteger(inv.until) || inv.until <= 0) continue;
+    const id = `open:${cidText}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    openAtByCid.set(cidText, at);
+    events.push({ id, phase: 0, cid: inv.cid, cidText, by: inv.header.by, name, at, until: inv.until, lock: inv.seat });
+  }
+  for (const inv of invitations) {
+    const { key, at: headerAt } = inv.header;
+    if (inv.header.to !== city || key === undefined || headerAt === undefined) continue;
+    const rawAt = Number(headerAt);
+    if (!Number.isFinite(rawAt)) continue;
+    if (!(inv.hash instanceof Uint8Array) || inv.hash.length !== 32) continue;
+    if (!(inv.seat instanceof Uint8Array) || inv.seat.length !== 32) continue;
+    const targetCid = seatLinkOf(key);
+    if (targetCid === undefined || inv.for !== targetCid) continue;
+    const openAt = openAtByCid.get(targetCid);
+    if (openAt === undefined) continue;
+    const cidText = inv.cid.toString();
+    const id = `link:${cidText}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    events.push({ id, phase: 1, cid: inv.cid, cidText, by: inv.header.by, targetCid, at: Math.max(openAt, rawAt), rawAt, lock: inv.seat });
+  }
+  for (const step of seatSteps) {
+    const { header, body } = step;
+    if (header.to !== city || !body) continue;
+    const { type } = header;
+    if (type !== SEAT_CLAIM_TYPE && type !== SEAT_ASSIGN_TYPE && type !== SEAT_WITHDRAW_TYPE) continue;
+    const rawAt = Number(header.at);
+    if (!Number.isFinite(rawAt)) continue;
+    const openAt = openAtByCid.get(header.key);
+    if (openAt === undefined) continue;
+    const cidText = step.cid.toString();
+    const id = `step:${cidText}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    events.push({
+      id,
+      phase: 2,
+      cid: step.cid,
+      cidText,
+      by: header.by,
+      type,
+      targetCid: header.key,
+      at: Math.max(openAt, rawAt),
+      rawAt,
+      body,
+    });
+  }
+  return events.sort(
+    (a, b) =>
+      a.at - b.at || a.phase - b.phase || (a.phase === 0 ? a.at : a.rawAt) - (b.phase === 0 ? b.at : b.rawAt) || compareCids(a.cid, b.cid),
+  );
+}
 
 /**
  * A city's state worked out one governance record at a time, by the seven rules
@@ -251,11 +467,17 @@ const proposalKey = (kind: Proposal["kind"], who: string, ok: boolean): string =
 export class CityFold {
   readonly residents = new Set<string>();
   readonly roles = new Map<string, Set<Role>>();
+  readonly seatDids = new Map<string, string>();
+  readonly openSeats = new Map<string, ReservedSeat>();
   private readonly proposals = new Map<string, MutableProposal>();
   private readonly joins = new Map<string, string>();
   private readonly waiting = new Map<string, Cid>();
   private readonly left = new Map<string, Departure>();
   private readonly used = new Set<string>();
+  private readonly seatLocks = new Map<string, { readonly seat: ReservedSeat; readonly locks: Uint8Array[] }>();
+  private readonly settledSeats = new Set<string>();
+  private readonly processedSeats = new Set<string>();
+  private lastAt = Number.NEGATIVE_INFINITY;
   readonly city: string;
 
   constructor(city: string) {
@@ -273,27 +495,43 @@ export class CityFold {
       proposals: [...this.proposals.values()],
       waiting: this.waiting,
       left: this.left,
+      seatDids: this.seatDids,
+      openSeats: this.openSeats,
     };
   }
 
   /**
    * Applies the next record of the chain. `invitations` are the city/invite
-   * records current now; an invitation counts once, for the first join that
-   * carries its secret.
+   * records current now; `seatSteps` are the `seat/*` settlement records.
    */
-  apply(record: GovernanceStep, invitations: readonly InvitationStep[] = []): void {
+  apply(
+    record: GovernanceStep,
+    invitations: readonly InvitationStep[] = [],
+    seatSteps: readonly SeatStep[] = [],
+    onSeatApplied?: (at: number) => void,
+  ): void {
     const { header, body } = record;
     const city = this.city;
-    if (!body || header.to !== city) return;
+    const rawAt = Number(header.at);
+    const effAt = Math.max(this.lastAt, Number.isFinite(rawAt) ? rawAt : 0);
+    const seatEvents = collectSeatEvents(city, invitations, seatSteps);
+    this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
+    this.lastAt = effAt;
+    if (!body || header.to !== city) {
+      this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
+      return;
+    }
     const by = header.by;
-    const prev = new Set(header.prev.map(String));
-    const at = Number(header.at);
+    const prev = new Set((header.prev ?? []).map(String));
+    const at = rawAt;
+    const targetWho = this.seatDids.get(body.who) ?? body.who;
 
     if (by === city) {
       if (body.kind === "resident") {
-        if (body.ok && this.listsJoinOf(prev, body.who)) this.enter(body.who);
-      } else if (body.ok) this.grant(body.who, body.kind);
-      else this.revoke(body.who, body.kind);
+        if (body.ok && this.listsJoinOf(prev, targetWho)) this.enter(targetWho);
+      } else if (body.ok) this.grant(targetWho, body.kind);
+      else this.revoke(targetWho, body.kind);
+      this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
       return;
     }
 
@@ -308,27 +546,161 @@ export class CityFold {
         }
       } else if (by === body.who) {
         this.leave(by, at, false);
-      } else if (body.ok && this.holds(by, "coordinator") && this.listsJoinOf(prev, body.who)) {
-        this.enter(body.who);
-      } else if (!body.ok && this.holds(by, "coordinator") && this.residents.has(body.who)) {
-        this.vote(record, "resident", body.who, false, by, at);
+      } else if (body.ok && this.holds(by, "coordinator") && this.listsJoinOf(prev, targetWho)) {
+        this.enter(targetWho);
+      } else if (!body.ok && this.holds(by, "coordinator") && this.residents.has(targetWho)) {
+        this.vote(record, "resident", targetWho, false, by, at);
       }
+      this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
       return;
     }
 
-    if (by === body.who) {
+    if (by === body.who || by === targetWho) {
       if (!body.ok) this.revoke(by, body.kind);
+      this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
       return;
     }
-    if (!this.holds(by, "coordinator")) return;
+    if (!this.holds(by, "coordinator")) {
+      this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
+      return;
+    }
 
     if (body.kind !== "coordinator") {
-      if (body.ok) this.grant(body.who, body.kind);
-      else this.revoke(body.who, body.kind);
+      if (body.ok) this.grant(targetWho, body.kind);
+      else this.revoke(targetWho, body.kind);
+      this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
       return;
     }
 
-    this.vote(record, "coordinator", body.who, body.ok, by, at);
+    this.vote(record, "coordinator", targetWho, body.ok, by, at);
+    this.flushSeatEvents(seatEvents, effAt, effAt, onSeatApplied);
+  }
+
+  /** Applies any remaining seat events occurring after the last governance record on the chain. */
+  finish(invitations: readonly InvitationStep[] = [], seatSteps: readonly SeatStep[] = [], onSeatApplied?: (at: number) => void): boolean {
+    const seatEvents = collectSeatEvents(this.city, invitations, seatSteps);
+    if (seatEvents.length === 0) return false;
+    return this.flushSeatEvents(seatEvents, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, onSeatApplied);
+  }
+
+  private flushSeatEvents(
+    events: readonly SeatEvent[],
+    untilAt: number,
+    finalizeBefore: number,
+    onSeatApplied?: (at: number) => void,
+  ): boolean {
+    let touchedAny = false;
+    for (const ev of events) {
+      if (ev.at > untilAt) break;
+      if (this.processedSeats.has(ev.id)) continue;
+      if (this.tryApplySeatEvent(ev)) {
+        this.processedSeats.add(ev.id);
+        touchedAny = true;
+        onSeatApplied?.(ev.at);
+      } else if (ev.at < finalizeBefore) {
+        this.processedSeats.add(ev.id);
+        touchedAny = true;
+      }
+    }
+    return touchedAny;
+  }
+
+  private tryApplySeatEvent(ev: SeatEvent): boolean {
+    if (ev.phase === 0) {
+      if (ev.by !== this.city && !this.holds(ev.by, "coordinator")) return false;
+      const seat: ReservedSeat = { cid: ev.cidText, by: ev.by, name: ev.name, at: ev.at, until: ev.until };
+      const standIn = seatDid(ev.cidText);
+      this.openSeats.set(standIn, seat);
+      this.seatLocks.set(ev.cidText, { seat, locks: [ev.lock] });
+      this.enter(standIn);
+      return true;
+    }
+    if (ev.phase === 1) {
+      const target = this.seatLocks.get(ev.targetCid);
+      if (!target || this.settledSeats.has(ev.targetCid) || ev.rawAt > target.seat.until) return false;
+      if (ev.by !== target.seat.by && ev.by !== this.city && !this.holds(ev.by, "coordinator")) return false;
+      target.locks.push(ev.lock);
+      return true;
+    }
+    const target = this.seatLocks.get(ev.targetCid);
+    if (!target || this.settledSeats.has(ev.targetCid)) return false;
+    if (ev.type === SEAT_CLAIM_TYPE) {
+      const code = ev.body.code;
+      if (!(code instanceof Uint8Array) || code.length !== 32 || ev.rawAt > target.seat.until || !personAssignable(ev.by)) return false;
+      if (!target.locks.some((lock) => equalBytes(sha256(code), lock))) return false;
+      this.settleSeat(target.seat.cid, ev.by, ev.at);
+      return true;
+    }
+    if (ev.type === SEAT_ASSIGN_TYPE) {
+      const did = ev.body.did;
+      if (typeof did !== "string" || !personAssignable(did) || ev.rawAt > target.seat.until) return false;
+      if (ev.by !== this.city && !this.holds(ev.by, "coordinator")) return false;
+      this.settleSeat(target.seat.cid, did, ev.at);
+      return true;
+    }
+    if (ev.by !== target.seat.by && ev.by !== this.city && !this.holds(ev.by, "coordinator")) return false;
+    const standIn = seatDid(target.seat.cid);
+    this.settledSeats.add(target.seat.cid);
+    this.openSeats.delete(standIn);
+    this.leave(standIn, ev.at, false);
+    for (const ok of [true, false]) this.proposals.delete(proposalKey("coordinator", standIn, ok));
+    return true;
+  }
+
+  private settleSeat(cid: string, personDid: string, at: number): void {
+    const standIn = seatDid(cid);
+    this.settledSeats.add(cid);
+    this.openSeats.delete(standIn);
+    this.seatDids.set(standIn, personDid);
+    const wasRoles = this.roles.get(standIn);
+    this.residents.delete(standIn);
+    this.roles.delete(standIn);
+    this.enter(personDid);
+    for (const r of wasRoles ?? []) this.grant(personDid, r);
+    this.rekeyProposals(standIn, personDid, at);
+  }
+
+  private rekeyProposals(standIn: string, personDid: string, at: number): void {
+    const cases: readonly (readonly [Proposal["kind"], boolean])[] = [
+      ["coordinator", true],
+      ["coordinator", false],
+      ["resident", false],
+    ];
+    for (const [kind, ok] of cases) {
+      const oldKey = proposalKey(kind, standIn, ok);
+      const from = this.proposals.get(oldKey);
+      if (!from) continue;
+      this.proposals.delete(oldKey);
+      if (at > from.at + PROPOSAL_MS) continue;
+      const newKey = proposalKey(kind, personDid, ok);
+      let existing = this.proposals.get(newKey);
+      if (existing && at > existing.at + PROPOSAL_MS) {
+        this.proposals.delete(newKey);
+        existing = undefined;
+      }
+      if (existing) {
+        for (const v of from.votes) if (v !== personDid) existing.votes.add(v);
+        if (existing.votes.size >= Math.floor(existing.n / 2) + 1) {
+          this.proposals.delete(newKey);
+          this.enactProposal(kind, personDid, ok, at);
+        }
+        continue;
+      }
+      from.votes.delete(personDid);
+      if (from.votes.size === 0 || (kind === "resident" && !this.residents.has(personDid))) continue;
+      const moved: MutableProposal = { ...from, who: personDid };
+      if (moved.votes.size >= Math.floor(moved.n / 2) + 1) {
+        this.enactProposal(kind, personDid, ok, at);
+      } else {
+        this.proposals.set(newKey, moved);
+      }
+    }
+  }
+
+  private enactProposal(kind: Proposal["kind"], who: string, ok: boolean, at: number): void {
+    if (kind === "resident") this.leave(who, at, true);
+    else if (ok) this.grant(who, "coordinator");
+    else this.revoke(who, "coordinator");
   }
 
   private vote(record: GovernanceStep, kind: Proposal["kind"], who: string, ok: boolean, by: string, at: number): void {
@@ -339,7 +711,7 @@ export class CityFold {
       proposal = undefined;
     }
     if (!proposal) {
-      const n = this.coordinators() - (kind === "resident" && this.holds(who, "coordinator") ? 1 : 0);
+      const n = this.coordinators() - (kind === "resident" && !isSeatDid(who) && this.holds(who, "coordinator") ? 1 : 0);
       proposal = { cid: record.cid, kind, who, ok, at, n, votes: new Set([by]) };
       this.proposals.set(key, proposal);
     } else if (!proposal.votes.has(by)) {
@@ -349,9 +721,7 @@ export class CityFold {
     }
     if (proposal.votes.size < Math.floor(proposal.n / 2) + 1) return;
     this.proposals.delete(key);
-    if (kind === "resident") this.leave(who, at, true);
-    else if (ok) this.grant(who, "coordinator");
-    else this.revoke(who, "coordinator");
+    this.enactProposal(kind, who, ok, at);
   }
 
   private enter(did: string): void {
@@ -364,6 +734,11 @@ export class CityFold {
     this.residents.delete(did);
     this.roles.delete(did);
     this.waiting.delete(did);
+    const scid = seatOfDid(did);
+    if (scid !== undefined) {
+      this.openSeats.delete(did);
+      this.settledSeats.add(scid);
+    }
     this.proposals.delete(proposalKey("resident", did, false));
     for (const [id, who] of this.joins) if (who === did) this.joins.delete(id);
   }
@@ -384,18 +759,24 @@ export class CityFold {
   }
 
   private coordinators(): number {
-    return [...this.roles.values()].filter((held) => held.has("coordinator")).length;
+    return [...this.roles.entries()].filter(([did, held]) => !isSeatDid(did) && held.has("coordinator")).length;
   }
 }
 
 /**
  * Applies the seven rules of specs/city.md, from the first record of the chain
- * to the last. `invitations` are the city/invite records current now; an
- * invitation counts once, for the first join that carries its secret.
+ * to the last. `invitations` are the city/invite records current now;
+ * `seatSteps` are the `seat/*` settlement records.
  */
-export function cityState(city: string, chain: readonly GovernanceStep[], invitations: readonly InvitationStep[] = []): CityState {
+export function cityState(
+  city: string,
+  chain: readonly GovernanceStep[],
+  invitations: readonly InvitationStep[] = [],
+  seatSteps: readonly SeatStep[] = [],
+): CityState {
   const fold = new CityFold(city);
-  for (const record of chain) fold.apply(record, invitations);
+  for (const record of chain) fold.apply(record, invitations, seatSteps);
+  fold.finish(invitations, seatSteps);
   return fold.state();
 }
 
@@ -418,9 +799,15 @@ export interface OfficeTerm {
  * the chain. Were a record's `at` earlier than one before it, its change is
  * noted at the latest `at` so far, which keeps that so.
  */
-export function officeTerms(city: string, chain: readonly GovernanceStep[], invitations: readonly InvitationStep[] = []): OfficeTerm[] {
+export function officeTerms(
+  city: string,
+  chain: readonly GovernanceStep[],
+  invitations: readonly InvitationStep[] = [],
+  seatSteps: readonly SeatStep[] = [],
+): OfficeTerm[] {
   const fold = new TermsFold(city);
-  for (const record of chain) fold.apply(record, invitations);
+  for (const record of chain) fold.apply(record, invitations, seatSteps);
+  fold.finish(invitations, seatSteps);
   return fold.terms();
 }
 
@@ -434,10 +821,18 @@ class TermsFold {
     this.fold = new CityFold(city);
   }
 
-  apply(record: GovernanceStep, invitations: readonly InvitationStep[]): void {
+  apply(record: GovernanceStep, invitations: readonly InvitationStep[], seatSteps: readonly SeatStep[] = []): void {
+    this.fold.apply(record, invitations, seatSteps, (seatAt) => this.syncTerms(seatAt));
+    this.syncTerms(Number(record.header.at));
+  }
+
+  finish(invitations: readonly InvitationStep[], seatSteps: readonly SeatStep[] = []): boolean {
+    return this.fold.finish(invitations, seatSteps, (seatAt) => this.syncTerms(seatAt));
+  }
+
+  private syncTerms(at: number): void {
+    if (Number.isFinite(at)) this.at = Math.max(this.at, at);
     const fold = this.fold;
-    fold.apply(record, invitations);
-    this.at = Math.max(this.at, Number(record.header.at));
     for (const [id, term] of this.open) {
       if (fold.holds(term.who, term.role)) continue;
       this.done.push({ ...term, until: this.at });
@@ -456,13 +851,15 @@ class TermsFold {
   }
 
   state(): CityState {
-    const { residents, roles, proposals, waiting, left } = this.fold.state();
+    const { residents, roles, proposals, waiting, left, seatDids, openSeats } = this.fold.state();
     return {
       residents: new Set(residents),
       roles: new Map([...roles].map(([did, held]) => [did, new Set(held)] as const)),
       proposals: proposals.map((p) => ({ ...p, votes: new Set(p.votes) })),
       waiting: new Map(waiting),
       left: new Map(left),
+      seatDids: new Map(seatDids),
+      openSeats: new Map(openSeats),
     };
   }
 }
@@ -493,8 +890,11 @@ export class Governance {
   private order = new ChainOrder<GovernanceRecord>();
   private fold: TermsFold;
   private applied = 0;
+  private flushedPostChain = false;
   private invitations: readonly InvitationStep[] = [];
   private invited = "";
+  private seatSteps: readonly SeatStep[] = [];
+  private seated = "";
   private answer: Governed | undefined;
   private readonly names = new WeakMap<Cid, string>();
 
@@ -514,6 +914,15 @@ export class Governance {
     if (invited === this.invited) return;
     this.invitations = invitations;
     this.invited = invited;
+    this.refold();
+  }
+
+  /** The `seat/*` settlement records current now; others than before work the state out again. */
+  seats(steps: readonly SeatStep[]): void {
+    const seated = steps.map((s) => `${s.cid.toString()}:${s.body === undefined ? 0 : 1}`).join(" ");
+    if (seated === this.seated) return;
+    this.seatSteps = steps;
+    this.seated = seated;
     this.refold();
   }
 
@@ -597,12 +1006,21 @@ export class Governance {
   private refold(): void {
     this.fold = new TermsFold(this.city);
     this.applied = 0;
+    this.flushedPostChain = false;
     this.catchUp();
   }
 
   private catchUp(): void {
     const chain = this.order.chain;
-    for (; this.applied < chain.length; this.applied++) this.fold.apply(chain[this.applied] as GovernanceRecord, this.invitations);
+    if (this.flushedPostChain && this.applied < chain.length) {
+      this.fold = new TermsFold(this.city);
+      this.applied = 0;
+      this.flushedPostChain = false;
+    }
+    for (; this.applied < chain.length; this.applied++) {
+      this.fold.apply(chain[this.applied] as GovernanceRecord, this.invitations, this.seatSteps);
+    }
+    this.flushedPostChain = this.fold.finish(this.invitations, this.seatSteps) || this.flushedPostChain;
     this.answer = undefined;
   }
 }

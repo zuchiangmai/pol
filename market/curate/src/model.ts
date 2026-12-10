@@ -85,6 +85,7 @@ export interface CurateCity {
   readonly places: readonly string[];
   readonly members: ReadonlySet<string>;
   readonly allowVisitors: boolean;
+  readonly seatDids?: Readonly<Record<string, string>>;
 }
 
 export type CurateLog =

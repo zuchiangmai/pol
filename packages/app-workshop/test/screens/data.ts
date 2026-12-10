@@ -124,6 +124,8 @@ export function town(coordinator: boolean): City {
       proposals: [],
       waiting: new Map(),
       left: new Map(),
+      seatDids: new Map(),
+      openSeats: new Map(),
     },
   };
 }

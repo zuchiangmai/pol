@@ -1,7 +1,18 @@
-import { type ActionOutcome, claimCode, SEAT_CLAIM_TYPE, seatInviteKey, seatKey, seatLock } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  claimCode,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  SEAT_WITHDRAW_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatKey,
+  seatLock,
+} from "@pol/app-kit";
 import { type FakeService, start, type TestDevice } from "@pol/app-kit/testing";
-import { base32Encode, fromHex, INVITE_TYPE, ROLE_TYPE, sha256, utf8, type ValueMap } from "@pol/zu";
+import { base32Encode, fromHex, hasRole, INVITE_TYPE, ROLE_TYPE, sha256, utf8, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { cityOf } from "../src/city.ts";
 import * as embassy from "../src/index.ts";
 import type {
   Embassy,
@@ -14,6 +25,7 @@ import type {
   EmbassySocialLoginIn,
   SocialPlatform,
 } from "../src/model.ts";
+import { readTown } from "../src/town.ts";
 import { CITY, chained } from "./chain.ts";
 
 const [ADA, BOB, CY, DAN] = ["did:zu:ada", "did:zu:bob", "did:zu:cy", "did:zu:dan"] as const;
@@ -1263,4 +1275,205 @@ test("any coordinator can generate an invite link for another coordinator's open
   expect(await api.codeOf(inv)).toBe(code);
   expect(city(api).invites.filter((i) => i.seat?.name === "dr-lye")).toHaveLength(1);
   expect(city(api).invites).toHaveLength(1);
+});
+
+test("readTown and cityOf agree with CityFold when open reserved visas hold roles and coordinator proposals, then claim, assign, or withdraw", async () => {
+  const device = start(embassy, { me: ADA });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  chain.resident(BOB, "coordinator");
+  const api = await apiOf(device);
+  const until = device.ctx.clock.now() + 86_400_000;
+  const secretAlice = new Uint8Array(32).fill(11);
+  const secretDan = new Uint8Array(32).fill(12);
+  const secretEve = new Uint8Array(32).fill(13);
+  const secretGhost = new Uint8Array(32).fill(14);
+
+  const openSeat = (name: string, secret: Uint8Array): string => {
+    device.seed(ADA, {
+      type: INVITE_TYPE,
+      key: seatInviteKey(name),
+      to: CITY,
+      body: { hash: sha256(secret), seat: seatLock(secret), until },
+    });
+    const rec = device.records(INVITE_TYPE).find((r) => r.header.key === seatInviteKey(name));
+    if (!rec) throw new Error(`missing seat ${name}`);
+    return rec.cid.toString();
+  };
+
+  const aliceCid = openSeat("alice", secretAlice);
+  const aliceStandIn = seatDid(aliceCid);
+  const danCid = openSeat("dan", secretDan);
+  const danStandIn = seatDid(danCid);
+  const eveCid = openSeat("eve", secretEve);
+  const eveStandIn = seatDid(eveCid);
+  const ghostCid = openSeat("ghost", secretGhost);
+  const ghostStandIn = seatDid(ghostCid);
+
+  device.tick(1000);
+  chain.role(CITY, { who: ghostStandIn, kind: "coordinator", ok: true });
+  await apiOf(device);
+  let town = await readTown(device.ctx.store, CITY);
+  expect(town.state.residents.has(aliceStandIn)).toBe(true);
+  expect(hasRole(town.state, ghostStandIn, "coordinator")).toBe(true);
+  expect(cityOf(town, [], "city", device.ctx.clock.now()).history.agrees).toBe(true);
+
+  await api.appoint(aliceStandIn, "curator", true);
+  device.tick(500);
+  await api.appoint(aliceStandIn, "inviter", true);
+  device.tick(500);
+  await api.vote(aliceStandIn, true);
+  device.tick(500);
+  await api.appoint(danStandIn, "curator", true);
+  device.tick(500);
+  await api.appoint(eveStandIn, "curator", true);
+
+  let c = city(api);
+  expect(c.members.has(aliceStandIn)).toBe(true);
+  expect(c.curators.has(aliceStandIn)).toBe(true);
+  expect(c.inviters.has(aliceStandIn)).toBe(true);
+  expect(c.motions).toHaveLength(1);
+  expect(c.motions[0]).toMatchObject({ kind: "coord", who: aliceStandIn, on: true, n: 2, need: 2 });
+  town = await readTown(device.ctx.store, CITY);
+  expect(cityOf(town, [], "city", device.ctx.clock.now()).history.agrees).toBe(true);
+
+  device.tick(1000);
+  device.seed(CY, { type: SEAT_CLAIM_TYPE, key: aliceCid, to: CITY, body: { code: claimCode(secretAlice) } });
+  device.seed(ADA, { type: SEAT_ASSIGN_TYPE, key: danCid, to: CITY, body: { did: DAN } });
+  device.seed(ADA, { type: SEAT_WITHDRAW_TYPE, key: eveCid, to: CITY, body: {} });
+  await apiOf(device);
+
+  c = city(api);
+  expect(c.members.has(aliceStandIn)).toBe(false);
+  expect(c.members.has(CY)).toBe(true);
+  expect(c.curators.has(CY)).toBe(true);
+  expect(c.inviters.has(CY)).toBe(true);
+  expect(c.motions).toHaveLength(1);
+  expect(c.motions[0]).toMatchObject({ kind: "coord", who: CY, on: true, n: 2, need: 2 });
+  expect(c.members.has(DAN)).toBe(true);
+  expect(c.curators.has(DAN)).toBe(true);
+  expect(c.members.has(eveStandIn)).toBe(false);
+  expect(c.curators.has(eveStandIn)).toBe(false);
+
+  town = await readTown(device.ctx.store, CITY);
+  expect(town.seatSteps).toHaveLength(3);
+  expect(town.state.seatDids.get(aliceStandIn)).toBe(CY);
+  expect(town.state.seatDids.get(danStandIn)).toBe(DAN);
+  expect(cityOf(town, [], "city", device.ctx.clock.now()).history.agrees).toBe(true);
+
+  device.as(BOB, ["coordinator"]);
+  device.tick(60_000);
+  const bob = await apiOf(device);
+  await bob.vote(CY, true);
+  expect(city(bob).coords.has(CY)).toBe(true);
+  expect(city(bob).motions).toEqual([]);
+  town = await readTown(device.ctx.store, CITY);
+  expect(cityOf(town, [], "city", device.ctx.clock.now()).history.agrees).toBe(true);
+});
+
+test("socialGrants and quota views resolve did:seat:<cid> to the claiming person on seat/claim", async () => {
+  const xSvc: FakeService = async (call) =>
+    call === "state"
+      ? {
+          on: false,
+          broken: false,
+          authKind: "oauth",
+          queued: 0,
+          accounts: [{ id: "x-org-1", handle: "zuchiangmai", name: "ZuChiangMai", owner: "city", broken: false }],
+        }
+      : {};
+  let claimedOnServer = false;
+  const grantsWritten: ValueMap[] = [];
+  const quotaSvc: FakeService = async (call, input) => {
+    const targetDid = String(input.did ?? "");
+    if (call === "overview") {
+      return {
+        now: 1_700_000_000_000,
+        grants: grantsWritten.length,
+        monthMicros: 0,
+        meters: [
+          {
+            key: "ai.tokens",
+            service: "ai",
+            id: "tokens",
+            label: "AI",
+            unit: "tokens",
+            window: "day",
+            perPerson: 1000,
+            basePerPerson: 1000,
+            overridden: false,
+            editable: true,
+            grantType: "pol/grant",
+            cityUsed: 0,
+            full: 0,
+          },
+        ],
+      };
+    }
+    if (call === "people") {
+      const seatKeyDid = grantsWritten[0]?.to;
+      const did = typeof seatKeyDid === "string" ? seatKeyDid : ADA;
+      return {
+        people: [{ did, resident: true, full: [], grants: grantsWritten.length, monthMicros: 0 }],
+      };
+    }
+    if (call === "person") {
+      return {
+        did: claimedOnServer ? CY : targetDid,
+        resident: true,
+        meters: [{ key: "ai.tokens", used: 0, limit: 2000, granted: 1000, full: false }],
+        grants: grantsWritten.map((g, i) => ({
+          id: `g-${i}`,
+          type: "pol/grant",
+          by: ADA,
+          key: `k-${i}`,
+          to: String(g.to),
+          service: "ai",
+          meter: "tokens",
+          amount: Number(g.amount ?? 0),
+          until: Number(g.until ?? 0),
+        })),
+      };
+    }
+    return {};
+  };
+
+  const device = start(embassy, { me: ADA, services: { x: xSvc, quota: quotaSvc } });
+  const chain = chained(device);
+  chain.resident(ADA, "coordinator");
+  const secret = new Uint8Array(32).fill(15);
+  const until = device.ctx.clock.now() + 86_400_000;
+  device.seed(ADA, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("alice"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until },
+  });
+  const aliceCid = device.records(INVITE_TYPE)[0]?.cid.toString() ?? "";
+  const standIn = seatDid(aliceCid);
+
+  const api = await apiOf(device);
+  await settle();
+
+  await api.setSocialGrant({ platform: "x", account: "x-org-1", members: [standIn], roles: [] });
+  expect(api.now().socialGrants?.[0]?.members).toEqual([standIn]);
+
+  await unwrap(api.commands.quota.run({ refresh: true }));
+  const granted = await unwrap(api.commands.grantQuota.run({ who: "@alice", meter: "ai.tokens", amount: 1000, until }));
+  expect(granted.who).toBe(standIn);
+  const rawGrant = device.records("pol/grant")[0];
+  expect(rawGrant?.body).toMatchObject({ to: standIn, amount: 1000 });
+  if (rawGrant?.body) grantsWritten.push(rawGrant.body);
+
+  device.tick(1000);
+  device.seed(CY, { type: SEAT_CLAIM_TYPE, key: aliceCid, to: CITY, body: { code: claimCode(secret) } });
+  await apiOf(device);
+  claimedOnServer = true;
+
+  expect(api.now().socialGrants?.[0]?.members).toEqual([CY]);
+  const quotaRes = await unwrap(api.commands.quota.run({ refresh: true }));
+  expect(quotaRes.people.map((p) => p.did)).toEqual([CY]);
+  const personQuota = await unwrap(api.commands.quotaPerson.run({ who: standIn }));
+  expect(personQuota.person?.did).toBe(CY);
+  expect(personQuota.person?.grants[0]?.to).toBe(CY);
 });

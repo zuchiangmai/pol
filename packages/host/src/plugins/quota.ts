@@ -1,6 +1,6 @@
 import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
 import { fileLimits, type Meter, type MeterSpec, Quota, type QuotaGrant, QuotaLedger, quotaFiles } from "@pol/svc-kit";
-import { Cid, decode, hasRole, heldAt, resolvePath, type Value, type ValueMap } from "@pol/zu";
+import { Cid, decode, hasRole, heldAt, INVITE_TYPE, resolvePath, resolveSeatDid, type Value, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { Storage } from "../storage.ts";
 import type {} from "./cities.ts";
@@ -16,7 +16,12 @@ function isMap(value: Value | undefined): value is ValueMap {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) && !Cid.isCid(value);
 }
 
-export function collectQuotaGrants(storage: Storage, city: string, maySign: (by: string, at: number) => boolean): QuotaGrant[] {
+export function collectQuotaGrants(
+  storage: Storage,
+  city: string,
+  maySign: (by: string, at: number) => boolean,
+  resolveDid?: (did: string) => string,
+): QuotaGrant[] {
   const out: QuotaGrant[] = [];
   for (const store of storage.holders({ type: QUOTA_GRANT_TYPE, to: city })) {
     const keys = new Set<string>();
@@ -48,7 +53,18 @@ export function collectQuotaGrants(storage: Storage, city: string, maySign: (by:
         !Number.isSafeInteger(until)
       )
         continue;
-      out.push({ id: top.cid.toString(), type: QUOTA_GRANT_TYPE, by: store.did, key, at, to, service, meter, amount, until });
+      out.push({
+        id: top.cid.toString(),
+        type: QUOTA_GRANT_TYPE,
+        by: store.did,
+        key,
+        at,
+        to: resolveDid ? resolveDid(to) : to,
+        service,
+        meter,
+        amount,
+        until,
+      });
     }
   }
   return out;
@@ -64,7 +80,14 @@ export default class QuotaService extends Service {
     super(ctx, "quota");
     this.home = ctx;
     ctx.on("records/kept", (header) => {
-      if (header.type === QUOTA_GRANT_TYPE || header.type === "city/role") this.grants = undefined;
+      if (
+        header.type === QUOTA_GRANT_TYPE ||
+        header.type === "city/role" ||
+        header.type === INVITE_TYPE ||
+        header.type.startsWith("seat/")
+      ) {
+        this.grants = undefined;
+      }
     });
     ctx.on("records/check", (header) => {
       const city = ctx.cities.city();
@@ -94,7 +117,7 @@ export default class QuotaService extends Service {
       ledger: new QuotaLedger(files.ledger),
       limits: fileLimits(files.limits, (m) => log.warn(m)),
       grants: () => {
-        this.grants ??= collectQuotaGrants(storage, city, maySign);
+        this.grants ??= collectQuotaGrants(storage, city, maySign, (did) => resolveSeatDid(ctx.cities.state(city), did));
         return this.grants;
       },
       residents: () => ctx.cities.state(city).residents,

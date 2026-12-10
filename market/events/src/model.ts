@@ -450,6 +450,7 @@ export interface EvCity {
   readonly reviewer: boolean;
   readonly curators?: ReadonlySet<string>;
   readonly coordinators?: ReadonlySet<string>;
+  readonly seatDids?: Readonly<Record<string, string>>;
   readonly allowVisitors?: boolean;
   readonly spaces?: readonly CitySpace[];
   readonly spaceHolds?: readonly CityHold[];

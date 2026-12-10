@@ -12,6 +12,7 @@ import {
   formDefKey,
   HostLists,
   type Item,
+  isAccountHost,
   keepFields,
   latestHostApplyOf,
   localReady,
@@ -20,8 +21,12 @@ import {
   Reviews,
   refusal,
   refused,
+  reservedNameOf,
+  resolveCityDid,
   reviewDecisionOf,
+  SEAT_RELEASE_TYPE,
   sameData,
+  seatDid,
   summarizeEventFeedback,
   type Tile,
   Trash,
@@ -174,6 +179,7 @@ export function deskOf(ctx: Ctx): CurateModel {
           places: kept ? cleanPlaces(kept.body.places) : [],
           members: new Set(view.residents),
           allowVisitors: data.allowVisitors(view),
+          ...(view.seatDids ? { seatDids: view.seatDids } : {}),
         };
         const verifiedSince = formStatus.ready
           ? verifiedHostSinceOf(formData.fold(view).entries, verifiedEventSignalsOf(reviews, reviewers))
@@ -228,7 +234,12 @@ export function deskOf(ctx: Ctx): CurateModel {
             src: sourceOf(body),
             autoBy: "",
             hosts: [...(h.hosts ?? [h.host])],
-            going: new Map(h.joined.map((who) => [who, joins.find((j) => j.by === who && j.key === h.ref)?.at ?? 0])),
+            going: new Map(
+              h.joined.map((who) => [
+                who,
+                joins.find((j) => resolveCityDid(view, v02.links.did(j.by)) === who && j.key === h.ref)?.at ?? 0,
+              ]),
+            ),
             pending: item.pending,
             ...(h.archived ? { archived: true } : {}),
           });
@@ -481,7 +492,8 @@ export function deskOf(ctx: Ctx): CurateModel {
     await localReady(slice);
     const to = office();
     open(e);
-    const list = [...new Set(hosts)].filter((who) => who !== "");
+    const view = ctx.city.source.getSnapshot();
+    const list = [...new Set(hosts.map((who) => (isAccountHost(who) ? resolveCityDid(view, who) : who)))].filter((who) => who !== "");
     if (list.length === 0) return;
     await HostLists.put(ctx.store, { key: e.id, to, body: { hosts: list } });
     await localReady(slice);
@@ -538,6 +550,46 @@ export function deskOf(ctx: Ctx): CurateModel {
     async readForms(): Promise<CurateFormsSnap> {
       await readyAll();
       return formsSnap.getSnapshot();
+    },
+    async handles(): Promise<ReadonlyMap<string, string>> {
+      const view = ctx.city.source.getSnapshot();
+      const city = view.did;
+      if (city === "") return new Map();
+      const hasSettledSeats = view.seatDids !== undefined && Object.keys(view.seatDids).length > 0;
+      const [held, invites, releases] = await Promise.all([
+        ctx.store.query({ to: city, type: "garden/name" }).catch(() => []),
+        hasSettledSeats ? ctx.store.query({ to: city, type: "city/invite" }).catch(() => []) : Promise.resolve([]),
+        hasSettledSeats ? ctx.store.query({ to: city, type: SEAT_RELEASE_TYPE }).catch(() => []) : Promise.resolve([]),
+      ]);
+      const map = new Map<string, string>();
+      const atBy = new Map<string, number>();
+      for (const r of held) {
+        if (r.header.body === null) continue;
+        const by = resolveCityDid(view, r.header.by);
+        const at = Number(r.header.at);
+        const prev = atBy.get(by);
+        if (prev !== undefined && prev >= at) continue;
+        atBy.set(by, at);
+        map.set(by, r.header.key);
+      }
+      for (const [did, name] of Object.entries(view.openSeats ?? {})) {
+        if (![...map.values()].includes(name)) map.set(did, name);
+      }
+      if (hasSettledSeats && view.seatDids) {
+        const released = new Set(releases.map((r) => `${r.header.key}\u0000${r.header.by}`));
+        const sortedInvites = [...invites].sort(
+          (a, b) => Number(a.header.at) - Number(b.header.at) || a.cid.toString().localeCompare(b.cid.toString()),
+        );
+        for (const inv of sortedInvites) {
+          const name = reservedNameOf(inv.header.key);
+          if (!name) continue;
+          const cid = inv.cid.toString();
+          const person = view.seatDids[seatDid(cid)];
+          if (!person || released.has(`${cid}\u0000${person}`)) continue;
+          if (!map.has(person) && ![...map.values()].includes(name)) map.set(person, name);
+        }
+      }
+      return map;
     },
     isClosed: () => ctx.city.source.getSnapshot().closed !== undefined,
     pass,

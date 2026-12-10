@@ -6,7 +6,7 @@ import type {} from "@pol/host/cities";
 import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
 import { CityServiceHub, cityKeys, followKey, isWho, KeyState, operatedCity, readKey, whoField } from "@pol/svc-kit";
-import { Cid, decode, hasRole, heldAt, type Json, resolvePath, toJson, type Value, type ValueMap } from "@pol/zu";
+import { Cid, decode, hasRole, heldAt, type Json, resolvePath, resolveSeatDid, toJson, type Value, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { description } from "./contract.ts";
 import {
@@ -417,8 +417,11 @@ export function apply(ctx: Context, config: Config): void {
     return heldAt(ctx.cities.terms(city), by, "coordinator", at);
   };
 
+  const resolveDid = (did: string): string => resolveSeatDid(ctx.cities.state(city), did);
   const ledger = zutalkLedger(storage, city, config, Date.now, (msg) => logger.warn(msg));
-  const meters = registerZutalkMeters(ctx.quota, config, ledger, (now) => collectActiveGrants(storage, city, maySignGrant, now));
+  const meters = registerZutalkMeters(ctx.quota, config, ledger, (now) =>
+    collectActiveGrants(storage, city, maySignGrant, now, undefined, resolveDid),
+  );
 
   ctx.svc.provide(
     city,
@@ -433,6 +436,7 @@ export function apply(ctx: Context, config: Config): void {
       meters,
       is: (asker, who) => isWho(ctx, city, asker, who),
       maySignGrant,
+      resolveDid,
       warn: (msg) => logger.warn(msg),
     }),
   );

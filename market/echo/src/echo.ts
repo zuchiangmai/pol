@@ -13,6 +13,7 @@ import {
   newKey,
   type PAGE_SERVICES,
   ref,
+  resolveCityDid,
   reviewersOf,
   sameData,
   localReady as unitReady,
@@ -429,7 +430,8 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       const gardenHandleByDid = new Map<string, string>();
       for (const gn of [...data.gardenNames].sort((a, b) => a.at - b.at)) {
-        if (residents.has(gn.by)) gardenHandleByDid.set(gn.by, gn.key);
+        const by = resolveCityDid(view, gn.by);
+        if (residents.has(by)) gardenHandleByDid.set(by, gn.key);
       }
 
       const allCalendar = sharedCalendar ? cal.happenings : data.calendar(view);
@@ -499,8 +501,10 @@ export function echoOf(ctx: Ctx): EchoModel {
         const cover = coverOf(h, pictures);
         if (cover) covers.set(h.ref, cover);
         const evItem = eventItemsByRef.get(h.ref);
-        const hostTurns = evItem ? hostsOf(evItem, data.hosts, reviewers) : undefined;
-        const evHosts = hostTurns ? (hostTurns.at(-1)?.hosts ?? [h.host]) : (h.hosts ?? [h.host]);
+        const hostTurns = evItem ? hostsOf(evItem, data.hosts, reviewers, undefined, undefined, view.seatDids) : undefined;
+        const evHosts = [
+          ...new Set((hostTurns ? (hostTurns.at(-1)?.hosts ?? [h.host]) : (h.hosts ?? [h.host])).map((d) => resolveCityDid(view, d))),
+        ];
         evHostsByRef.set(h.ref, evHosts);
         const managers = new Set([...evHosts, ...coordinators]);
         const canManage = me !== undefined && managers.has(me);
@@ -541,7 +545,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             : h.seen.map((who) => ({ who }));
         const turnout = turnoutOf(ev.start, evJoins, evChecks, zone);
 
-        const moderators = new Set([...evHosts, ...(h.body.mods ?? []), ...reviewers]);
+        const moderators = new Set([...evHosts, ...(h.body.mods ?? []).map((m) => resolveCityDid(view, m)), ...reviewers]);
         const computedCity = cityRipplesOf(ev, {
           residents,
           moderators,
@@ -690,7 +694,8 @@ export function echoOf(ctx: Ctx): EchoModel {
             const linkedHosts = item.body.eventRef ? (evHostsByRef.get(item.body.eventRef) ?? []) : [];
             return linkedHosts.includes(item.by);
           }
-          return residents.has(item.by) && item.body.did !== undefined && item.body.did === item.by;
+          const targetDid = item.body.did ? resolveCityDid(view, item.body.did) : undefined;
+          return residents.has(item.by) && targetDid !== undefined && targetDid === item.by;
         };
 
         const valid = rawRecords.filter(isAuthorizedSigner).sort((a, b) => a.at - b.at);
@@ -700,7 +705,10 @@ export function echoOf(ctx: Ctx): EchoModel {
         const scoped = valid.filter((item) => {
           if (coordinators.has(item.by)) return true;
           if (first.body.kind === "creator") {
-            return item.body.kind === "creator" && item.body.did === first.body.did && item.by === first.body.did;
+            if (item.body.kind !== "creator") return false;
+            const firstTarget = first.body.did ? resolveCityDid(view, first.body.did) : undefined;
+            const itemTarget = item.body.did ? resolveCityDid(view, item.body.did) : undefined;
+            return itemTarget === firstTarget && item.by === firstTarget;
           }
           const linkedRef = first.body.eventRef;
           const linkedHosts = linkedRef ? (evHostsByRef.get(linkedRef) ?? []) : [];
@@ -805,7 +813,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             ...(body.eventRef ? { eventRef: body.eventRef } : {}),
           });
         } else {
-          const creatorDid = body.did;
+          const creatorDid = body.did ? resolveCityDid(view, body.did) : undefined;
           const managers = new Set([...coordinators, ...(creatorDid && residents.has(creatorDid) ? [creatorDid] : [])]);
           const canManage = me !== undefined && (isSteward || managers.has(me));
           const canAddLink = canManage;
@@ -1344,7 +1352,8 @@ export function echoOf(ctx: Ctx): EchoModel {
       const w = requireWatch(targetId);
 
       if (w.kind === "creator") {
-        const isCreatorSelf = view.residents.includes(view.me) && w.did !== undefined && w.did === view.me;
+        const creatorDid = w.did ? resolveCityDid(view, w.did) : undefined;
+        const isCreatorSelf = view.residents.includes(view.me) && creatorDid !== undefined && creatorDid === view.me;
         if (!view.roles.includes("coordinator") && !isCreatorSelf) {
           throw new Error(REFUSED.creatorOrCoord);
         }
