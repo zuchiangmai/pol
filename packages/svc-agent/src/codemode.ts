@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { asObject } from "@pol/svc-kit";
-import type { AgentTool, ToolRunContext } from "./tools.ts";
+import { PUBLIC_SCOPE } from "./taint.ts";
+import { type AgentTool, checkToolDestinationFlow, type ToolRunContext } from "./tools.ts";
 
 export const MAX_SCRATCHPAD_KEY_BYTES = 256 * 1024;
 export const MAX_SCRATCHPAD_JOB_BYTES = 1024 * 1024;
@@ -485,6 +486,17 @@ export function runCodemode(opts: CodemodeRunOptions): Promise<CodemodeRunResult
           id,
           ok: false,
           error: `tool "${toolName}" requires user approval; invoke "${toolName}" directly instead of inside codemode`,
+        });
+        return;
+      }
+      const scope = opts.ctx.getTaint ? opts.ctx.getTaint() : PUBLIC_SCOPE;
+      const flow = checkToolDestinationFlow(tool, args, opts.ctx, scope);
+      if (!flow.ok) {
+        writeToChild({
+          type: "result",
+          id,
+          ok: false,
+          error: flow.reason,
         });
         return;
       }

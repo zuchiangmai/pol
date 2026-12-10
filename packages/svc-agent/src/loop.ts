@@ -4,7 +4,15 @@ import type { AgentJobState } from "@pol/contract/svc/agent";
 import { asArray, asFailure, asObject, type CityServiceHub, type KeyState, type Meter, SvcFailure } from "@pol/svc-kit";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentEventRow, AgentJobRow, AgentStore, PendingApproval, StoredMessage, ToolCallItem } from "./store.ts";
-import { type AgentTool, type ToolRegistry, type ToolRunContext, toOpenAiTool } from "./tools.ts";
+import { type ReaderScope, type SessionTaintTracker, TaintFlowError } from "./taint.ts";
+import {
+  type AgentTool,
+  buildProposedDraft,
+  checkToolDestinationFlow,
+  type ToolRegistry,
+  type ToolRunContext,
+  toOpenAiTool,
+} from "./tools.ts";
 
 export interface AgentChatRequest {
   readonly messages: readonly StoredMessage[];
@@ -69,6 +77,7 @@ export interface AgentRunnerOptions {
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
+  readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly now?: () => number;
 }
@@ -155,6 +164,7 @@ export class AgentRunner {
   private readonly hub?: CityServiceHub;
   private readonly meter: Meter;
   private readonly getSandbox: () => SandboxBackend | undefined;
+  private readonly taint: SessionTaintTracker;
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
@@ -170,8 +180,13 @@ export class AgentRunner {
     if (opts.hub) this.hub = opts.hub;
     this.meter = opts.meter;
     this.getSandbox = opts.getSandbox;
+    this.taint = opts.taint ?? opts.tools.taint;
     if (opts.onJobClosed) this.onJobClosed = opts.onJobClosed;
     this.now = opts.now ?? Date.now;
+  }
+
+  getSessionTaint(jobId: string): ReaderScope {
+    return this.taint.current(jobId);
   }
 
   hasModelBackend(): boolean {
@@ -330,6 +345,7 @@ export class AgentRunner {
   }
 
   private releaseJobSession(jobId: string): void {
+    this.taint.deleteSession(jobId);
     const sandbox = this.getSandbox();
     if (sandbox?.closeSession) {
       void sandbox.closeSession(jobId).catch(() => undefined);
@@ -391,6 +407,7 @@ export class AgentRunner {
 
     this.store.updateJob(jobId, { state: "running", updatedAt: this.now() });
     let messages: StoredMessage[] = [...job.messages];
+    this.rehydrateTaint(jobId, messages);
     let stepsUsed = job.stepsUsed;
     let tokensUsed = job.tokensUsed;
     let model = job.model;
@@ -574,6 +591,7 @@ export class AgentRunner {
       jobId: job.id,
       signal: run.controller.signal,
       includeSandbox,
+      getTaint: () => this.taint.current(job.id),
     };
 
     for (let i = 0; i < calls.length; i++) {
@@ -623,6 +641,19 @@ export class AgentRunner {
         continue;
       }
 
+      const flow = checkToolDestinationFlow(tool, parsedArgs, toolCtx, this.taint.current(job.id));
+      if (!flow.ok) {
+        const result = {
+          blocked: true,
+          code: flow.code,
+          error: flow.reason,
+          taintSources: [...flow.sources],
+        };
+        this.store.appendEvent(job.id, "tool_result", { callId: call.id, tool: call.name, result }, this.now());
+        messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
+        continue;
+      }
+
       if (!matchedDecision && needsToolApproval(tool, parsedArgs, toolCtx)) {
         const pending: PendingApproval = {
           callId: call.id,
@@ -630,6 +661,8 @@ export class AgentRunner {
           input: JSON.stringify(parsedArgs),
           remainingCalls: calls.slice(i + 1),
         };
+        const draftPreview =
+          pending.tool === "propose_draft" ? buildProposedDraft(parsedArgs, toolCtx, this.taint.current(job.id)) : undefined;
         this.store.appendEvent(
           job.id,
           "approval_req",
@@ -637,7 +670,7 @@ export class AgentRunner {
             callId: pending.callId,
             tool: pending.tool,
             input: pending.input,
-            ...(pending.tool === "propose_draft" ? { draft: parsedArgs } : {}),
+            ...(draftPreview ? { draft: draftPreview } : {}),
           },
           this.now(),
         );
@@ -649,12 +682,56 @@ export class AgentRunner {
       try {
         result = await tool.execute(parsedArgs, toolCtx);
       } catch (err) {
-        result = { error: err instanceof Error ? err.message : String(err) };
+        if (err instanceof TaintFlowError) {
+          result = {
+            blocked: true,
+            code: err.code,
+            error: err.message,
+            taintSources: [...err.sources],
+          };
+        } else {
+          result = { error: err instanceof Error ? err.message : String(err) };
+        }
       }
       this.store.appendEvent(job.id, "tool_result", { callId: call.id, tool: call.name, result }, this.now());
       messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
     }
     return undefined;
+  }
+
+  private rehydrateTaint(jobId: string, messages: readonly StoredMessage[]): void {
+    for (const msg of messages) {
+      if (msg.role !== "tool" || !msg.content) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(msg.content);
+      } catch {
+        continue;
+      }
+      const obj = asObject(parsed);
+      if (!obj) continue;
+      if (obj.found === true && typeof obj.by === "string" && typeof obj.type === "string") {
+        const bodyObj = asObject(obj.body);
+        this.taint.observe(jobId, {
+          by: obj.by,
+          type: obj.type,
+          ...(bodyObj ? { body: bodyObj } : {}),
+        });
+      }
+      const records = asArray(obj.records);
+      if (records) {
+        for (const item of records) {
+          const rec = asObject(item);
+          if (!rec || typeof rec.by !== "string" || typeof rec.type !== "string") continue;
+          const bodyObj = asObject(rec.body);
+          this.taint.observe(jobId, {
+            by: rec.by,
+            type: rec.type,
+            ...(bodyObj ? { body: bodyObj } : {}),
+          });
+        }
+      }
+    }
   }
 
   private finishStopped(
