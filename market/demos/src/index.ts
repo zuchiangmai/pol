@@ -1,0 +1,22 @@
+import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { type DemosCtx, demosStudio } from "./studio.ts";
+
+export { types } from "./types.ts";
+
+export const name = "demos";
+export const inject = {
+  required: [...PAGE_SERVICES, "data", "random"],
+  optional: ["svc.agent", "svc.ai", "commandBus"],
+} as const;
+
+export const grants: Grants = {
+  keys: { types: ["demos/bot", "demos/receipt", "post/note", "arc/item", "notice/post"] },
+  data: {
+    read: ["demos/bots", "demos/tasks", "post/draft"],
+    write: ["demos/bots", "demos/tasks", "post/draft"],
+  },
+};
+
+export function apply(ctx: DemosCtx): void {
+  ctx.provide("model.demos", demosStudio(ctx));
+}

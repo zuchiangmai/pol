@@ -8,6 +8,7 @@ export const marketObjectModules = {
   "@pol-market/card": () => import("@pol-market/card"),
   "@pol-market/clock": () => import("@pol-market/clock"),
   "@pol-market/curate": () => import("@pol-market/curate"),
+  "@pol-market/demos": () => import("@pol-market/demos"),
   "@pol-market/echo": () => import("@pol-market/echo"),
   "@pol-market/embassy": () => import("@pol-market/embassy"),
   "@pol-market/events": () => import("@pol-market/events"),

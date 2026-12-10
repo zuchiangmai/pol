@@ -46,13 +46,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("pol --help and pol --list expose all 32 non-health apps cleanly with exit 0", () => {
-  expect(APP_CATALOG).toHaveLength(32);
+test("pol --help and pol --list expose all 33 non-health apps cleanly with exit 0", () => {
+  expect(APP_CATALOG).toHaveLength(33);
 
   const help = runPol(["--help"]);
   expect(help.status).toBe(0);
   expect(help.stdout).toContain("System Apps (10):");
-  expect(help.stdout).toContain("Market Apps (22):");
+  expect(help.stdout).toContain("Market Apps (23):");
   expect(help.stdout).toContain("events");
   expect(help.stdout).toContain("bulletin");
   expect(help.stderr).not.toContain("ERR_PARSE_ARGS");
@@ -67,7 +67,7 @@ test("pol --help and pol --list expose all 32 non-health apps cleanly with exit 
   const listJson = runPol(["--list", "--json"]);
   expect(listJson.status).toBe(0);
   const parsed = JSON.parse(listJson.stdout) as { apps: { app: string }[] };
-  expect(parsed.apps).toHaveLength(32);
+  expect(parsed.apps).toHaveLength(33);
 });
 
 test("pol <app> --help and pol <app> <cmd> --help never execute commands or touch filesystem", () => {
@@ -300,9 +300,9 @@ test("stateful CLI subprocess suppresses Node SQLite ExperimentalWarning while p
   expect(isSqliteExperimentalWarning("Something went wrong", "Warning")).toBe(false);
 });
 
-test("SSOT catalog derives descriptors for all 32 plugins and human formatters render tables, kv, and errors cleanly", async () => {
+test("SSOT catalog derives descriptors for all 33 plugins and human formatters render tables, kv, and errors cleanly", async () => {
   const schemas = await loadAllAppSchemas();
-  expect(schemas).toHaveLength(32);
+  expect(schemas).toHaveLength(33);
   for (const entry of schemas) {
     expect(Object.keys(entry.commands).length).toBeGreaterThan(0);
     expect(entry.tools.length).toBe(Object.keys(entry.commands).length);

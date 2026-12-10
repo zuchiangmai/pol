@@ -26,6 +26,7 @@ const MARKET_APPS = [
   "card",
   "clock",
   "curate",
+  "demos",
   "echo",
   "embassy",
   "events",
@@ -622,10 +623,10 @@ test("stdio MCP server handles initialize, tools/list, tools/call, pass scoping,
   expect(await serverPromise).toBe(0);
 });
 
-test("loadAllAppSchemas exposes all 32 catalog apps and pol --schema includes all 5 operational tool suites (37 total, 0 health)", async () => {
+test("loadAllAppSchemas exposes all 33 catalog apps and pol --schema includes all operational tool suites (0 health)", async () => {
   const schemas = await loadAllAppSchemas();
   const names = schemas.map((entry) => entry.app);
-  expect(schemas).toHaveLength(32);
+  expect(schemas).toHaveLength(33);
   expect(names).toEqual(ALL_NON_HEALTH_APPS);
   expect(names.filter((name) => name === "health" || name.startsWith("health-"))).toEqual([]);
 
@@ -643,7 +644,7 @@ test("loadAllAppSchemas exposes all 32 catalog apps and pol --schema includes al
   }
 });
 
-test("MCP tools/list covers all 37 CLI/MCP apps (32 catalog + 5 ops) and tools/call executes read commands on all 8 newly wired system apps", async () => {
+test("MCP tools/list covers all CLI/MCP apps (33 catalog + ops) and tools/call executes read commands on all 8 newly wired system apps", async () => {
   const { cityDid } = await seedCoordinator(dir);
 
   const stdin = new PassThrough();

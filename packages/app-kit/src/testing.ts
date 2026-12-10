@@ -120,6 +120,8 @@ export interface TestOptions {
    * a topic the app's grants do not name is refused before it reaches the fake, as the kernel refuses it.
    */
   readonly near?: AppServices["near"];
+  /** Optional in-memory cross-plugin command bus fake for testing cross-app command discovery and sign-off. */
+  readonly commandBus?: AppServices["commandBus"];
 }
 
 /** A file on the test device. `state` is "pending" while the device is offline, "sent" once it is back. */
@@ -134,7 +136,10 @@ interface Kept {
   readonly removed: boolean;
 }
 
-export type TestAppContext = AppContext<Exclude<keyof AppServices, `svc.${string}` | "near">, `svc.${string}` | "near">;
+export type TestAppContext = AppContext<
+  Exclude<keyof AppServices, `svc.${string}` | "near" | "commandBus">,
+  `svc.${string}` | "near" | "commandBus"
+>;
 
 export interface TestDevice {
   readonly ctx: TestAppContext;
@@ -1069,6 +1074,10 @@ export function start(app: AppModule, options: TestOptions = {}): TestDevice {
       },
     };
     Object.defineProperty(ctx, "near", { value: near, enumerable: true });
+  }
+  const commandBusFake = options.commandBus;
+  if (commandBusFake && [...(needed as readonly string[]), ...optional].includes("commandBus")) {
+    Object.defineProperty(ctx, "commandBus", { value: commandBusFake, enumerable: true });
   }
 
   (app.apply as (ctx: TestAppContext) => void)(ctx);

@@ -1,0 +1,31 @@
+{
+  "name": "@pol-market/demos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal and community administrative studio powered by ephemeral cloud sandboxes, specialist roles, checkpoints, and local device sign-off.",
+  "pol": {
+    "name": "demos",
+    "title": "行政助手",
+    "summary": "个人与社区云端行政工作室：长文配图成稿、素材归档整理、公告简报起草与存档点续做",
+    "category": "AI",
+    "icon": "p-grammateus",
+    "color": "clay",
+    "default": true
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts"
+  },
+  "devDependencies": {
+    "@pol/app-kit": "*",
+    "@pol/contract": "*",
+    "@pol/device": "*",
+    "@pol/page-testing": "*",
+    "@pol/ui": "*",
+    "@pol/ui-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*",
+    "react": "19.3.0"
+  }
+}

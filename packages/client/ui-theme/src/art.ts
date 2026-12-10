@@ -341,6 +341,18 @@ const PICTURES = {
 
   asklepios: svg(rod()),
 
+  grammateus: svg(
+    `<ellipse cx="48" cy="87" rx="32" ry="3.5" fill="#000" opacity=".3"/>` +
+      `<rect x="14" y="54" width="68" height="28" rx="3" fill="${WOOD}"/>` +
+      `<rect x="12" y="50" width="72" height="6" rx="2" fill="${BRONZE_DARK}"/>` +
+      `<rect x="20" y="18" width="44" height="34" rx="3" fill="${PAPYRUS}" stroke="${PAPYRUS_SHADE}" stroke-width="1.8"/>` +
+      [26, 33, 40]
+        .map((y, i) => `<rect x="26" y="${y}" width="${i === 2 ? 22 : 32}" height="2.6" rx="1.3" fill="${WOOD}" opacity=".85"/>`)
+        .join("") +
+      `<circle cx="72" cy="36" r="10" fill="${BRONZE}"/><circle cx="72" cy="36" r="6.5" fill="none" stroke="${BRONZE_DARK}" stroke-width="1.6"/>` +
+      `<circle cx="48" cy="68" r="7" fill="${CLAY}"/><circle cx="48" cy="68" r="3.5" fill="${CLAY_LIGHT}"/>`,
+  ),
+
   health: svg(
     `<g transform="scale(.09375) translate(0 -22)">` +
       `<ellipse cx="512" cy="838" rx="270" ry="26" fill="#000" fill-opacity="0.14"/><polygon points="212,650 512,800 512,828 212,678" fill="#F4A697"/><polygon points="212,650 512,800 512,828 212,678" fill="#000" fill-opacity="0.12"/><polygon points="512,800 812,650 812,678 512,828" fill="#F4A697"/><polygon points="512,800 812,650 812,678 512,828" fill="#000" fill-opacity="0.24"/><polygon points="512,500 812,650 512,800 212,650" fill="#F4A697"/><polygon points="212,530 512,680 512,708 212,558" fill="#F7CCBE"/><polygon points="212,530 512,680 512,708 212,558" fill="#000" fill-opacity="0.12"/><polygon points="512,680 812,530 812,558 512,708" fill="#F7CCBE"/><polygon points="512,680 812,530 812,558 512,708" fill="#000" fill-opacity="0.24"/><polygon points="512,380 812,530 512,680 212,530" fill="#F7CCBE"/><polygon points="212,390 512,540 512,568 212,418" fill="#FBF4E6"/><polygon points="212,390 512,540 512,568 212,418" fill="#000" fill-opacity="0.1"/><polygon points="512,540 812,390 812,418 512,568" fill="#FBF4E6"/><polygon points="512,540 812,390 812,418 512,568" fill="#000" fill-opacity="0.2"/><polygon points="512,240 812,390 512,540 212,390" fill="#FBF4E6"/><polygon points="512,274 744,390 512,506 280,390" fill="none" stroke="#000" stroke-opacity="0.06" stroke-width="8" stroke-linejoin="round"/><polyline points="332,390 440,390 470,336 520,450 556,360 582,390 692,390" fill="none" stroke="#E5484D" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>` +
@@ -430,6 +442,7 @@ export const TILE: Readonly<Record<ArtName, { readonly c: string; readonly l: st
   lampas: { c: "#23445E", l: "#D6E7F5" },
   clepsydra: { c: "#1E4E5C", l: "#CFE6EA" },
   asklepios: { c: "#0B6B63", l: "#DFF0ED" },
+  grammateus: { c: "#7A4B1E", l: "#F8E9CE" },
   health: { c: "#EE6656", l: "#FBF4E6" },
   deskstaff: { c: "#5B4A1F", l: "#F0E8D2" },
   kline: { c: "#1C2541", l: "#F3D98B" },

@@ -1,0 +1,1027 @@
+import {
+  type ActionOutcome,
+  type AppCommandSummary,
+  type CommandConfirm,
+  type CommandEffect,
+  type CommandEnv,
+  defineCommands,
+  type IdempotencyEntry,
+  type IdempotencyStore,
+  type Schema,
+  s,
+} from "@pol/app-kit";
+import type { AdoptResult } from "./adopt.ts";
+import {
+  type AdoptTarget,
+  type AgentRoleId,
+  DEMOS_ROLES,
+  type DemosAttachment,
+  type DemosBot,
+  type DemosCheckpoint,
+  type DemosScope,
+  type DemosSnapshot,
+  type DemosTaskDetail,
+  isAdoptTarget,
+  isAgentRole,
+  isDemosScope,
+} from "./model.ts";
+
+function cmd<A = Record<never, never>, R = never>(spec: {
+  readonly doc: string;
+  readonly effect: CommandEffect;
+  readonly confirm?: CommandConfirm<NoInfer<A>>;
+  readonly args?: Schema<A>;
+  readonly ret?: Schema<unknown>;
+  readonly errs?: Readonly<Record<string, string>>;
+  readonly nextStep?: string;
+  readonly run: (args: NoInfer<A>, env?: CommandEnv) => Promise<ActionOutcome<R>>;
+}) {
+  return spec;
+}
+
+type ArgsOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly args?: Schema<infer A> }
+    ? [A] extends [never]
+      ? Record<never, never>
+      : A
+    : Record<never, never>;
+};
+
+type RetOf<D> = {
+  readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
+};
+
+export interface DispatchOptions {
+  readonly ask: string;
+  readonly bot?: string;
+  readonly role?: AgentRoleId;
+  readonly scope?: DemosScope;
+  readonly includeLocalPluginContext?: boolean;
+  readonly attachments?: readonly DemosAttachment[];
+  readonly sandbox?: boolean;
+  readonly fromJob?: string;
+  readonly fromCheckpoint?: number;
+  readonly idempotencyKey?: string;
+}
+
+export interface DispatchResult {
+  readonly job: string;
+  readonly bot: string;
+  readonly state: string;
+  readonly mode: "agent" | "ai";
+  readonly owner: string;
+  readonly scope: DemosScope;
+  readonly role: AgentRoleId;
+}
+
+export interface SaveBotInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly icon?: string;
+  readonly scope?: DemosScope;
+  readonly role?: AgentRoleId;
+  readonly prompt?: string;
+  readonly plugins?: readonly string[];
+  readonly remove?: boolean;
+}
+
+export interface RunPluginActionInput {
+  readonly app: string;
+  readonly command: string;
+  readonly argsJson?: string;
+  readonly deliverableId?: string;
+  readonly actionId?: string;
+  readonly job?: string;
+  readonly dryRun?: boolean;
+}
+
+export interface RunPluginActionResult {
+  readonly executed: boolean;
+  readonly app: string;
+  readonly command: string;
+  readonly deliverableId?: string;
+  readonly actionId?: string;
+  readonly resultJson: string;
+  readonly receiptKey?: string;
+  readonly dryRun?: boolean;
+}
+
+export interface DemosCommandOps {
+  ensureReady(): Promise<void>;
+  snapshot(): DemosSnapshot;
+  listPlugins(): Promise<readonly AppCommandSummary[]>;
+  saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
+  configure(input: {
+    readonly bot?: string;
+    readonly scope?: DemosScope;
+    readonly role?: AgentRoleId;
+    readonly clearActive?: boolean;
+    readonly refresh?: boolean;
+  }): Promise<ActionOutcome<{ readonly activeBot: string; readonly scope: DemosScope; readonly activeRole: AgentRoleId }>>;
+  open(jobId: string): Promise<DemosTaskDetail | undefined>;
+  dispatch(options: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
+  answer(input: {
+    readonly choice: string;
+    readonly job?: string;
+    readonly callId?: string;
+    readonly allow?: boolean;
+  }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
+  steer(input: {
+    readonly text: string;
+    readonly job?: string;
+  }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>>;
+  checkpoints(jobId?: string): Promise<ActionOutcome<{ readonly job?: string; readonly checkpoints: readonly DemosCheckpoint[] }>>;
+  restore(input: {
+    readonly seq: number;
+    readonly ask?: string;
+    readonly job?: string;
+  }): Promise<ActionOutcome<{ readonly job: string; readonly restoredSeq: number; readonly state: string }>>;
+  runAction(input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>>;
+  adopt(input: {
+    readonly deliverableId: string;
+    readonly target?: AdoptTarget;
+    readonly job?: string;
+  }): Promise<ActionOutcome<AdoptResult>>;
+  stop(jobId?: string): Promise<ActionOutcome<{ readonly stopped: boolean; readonly job: string; readonly state: string }>>;
+  remove(
+    jobId: string,
+    dryRun?: boolean,
+  ): Promise<ActionOutcome<{ readonly removed: boolean; readonly job: string; readonly dryRun?: boolean }>>;
+}
+
+const MAX_IDEMPOTENCY_ITEMS = 128;
+
+function memoryIdempotencyStore(): IdempotencyStore {
+  const map = new Map<string, IdempotencyEntry>();
+  return {
+    get(app, command, key) {
+      return map.get(`${app}\u0000${command}\u0000${key}`);
+    },
+    set(record) {
+      if (!record.outcome.ok) return;
+      const composite = `${record.app}\u0000${record.command}\u0000${record.key}`;
+      if (map.size >= MAX_IDEMPOTENCY_ITEMS && !map.has(composite)) {
+        const oldest = map.keys().next().value;
+        if (oldest !== undefined) map.delete(oldest);
+      }
+      map.set(composite, {
+        requestHash: record.requestHash,
+        outcome: record.outcome,
+        createdAt: record.createdAt,
+      });
+    },
+  };
+}
+
+const attachmentSchema = s.object({
+  name: s.doc(s.string(200), "Attachment filename staged in the cloud workspace"),
+  mime: s.doc(s.string(120), "Attachment MIME media type"),
+  text: s.optional(s.doc(s.string(200_000), "UTF-8 text content for text attachments")),
+  base64: s.optional(s.doc(s.string(2_000_000), "Base64 payload for binary attachments")),
+  cid: s.optional(s.doc(s.string(200), "Existing city blob CID string")),
+});
+
+const planStepSchema = s.object({
+  title: s.doc(s.string(300), "Plan step label"),
+  status: s.doc(s.oneOf("pending", "in_progress", "done", "skipped"), "Plan step execution status"),
+});
+
+const checkpointSchema = s.object({
+  seq: s.doc(s.int(), "Monotonic checkpoint sequence number"),
+  label: s.doc(s.string(300), "Checkpoint summary label"),
+  createdAt: s.doc(s.int(), "Creation timestamp in epoch milliseconds"),
+  bytes: s.doc(s.int(), "Compressed .tar.zst checkpoint size in bytes"),
+});
+
+const blobItemSchema = s.object({
+  path: s.doc(s.string(300), "Workspace output path"),
+  cid: s.doc(s.string(200), "Promoted host blob CID"),
+  mime: s.doc(s.string(120), "Verified media MIME type"),
+  size: s.doc(s.int(), "Blob byte size"),
+  alt: s.optional(s.doc(s.string(400), "Optional image accessibility caption")),
+});
+
+const deliverableSchema = s.object({
+  id: s.doc(s.string(120), "Stable deliverable identifier"),
+  kind: s.doc(s.oneOf("post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"), "Structured deliverable kind"),
+  title: s.doc(s.string(300), "Human-readable deliverable title"),
+  summary: s.doc(s.string(1000), "Brief deliverable summary"),
+  body: s.doc(s.string(200_000), "JSON-encoded structured deliverable payload"),
+  createdAt: s.doc(s.int(), "Creation timestamp in epoch milliseconds"),
+  blobs: s.array(blobItemSchema, 40),
+});
+
+const questionSchema = s.object({
+  callId: s.doc(s.string(120), "Pending callId awaiting an answer"),
+  prompt: s.doc(s.string(2000), "Clarifying question for the task owner"),
+  options: s.array(s.string(300), 12),
+});
+
+const pendingSchema = s.object({
+  callId: s.doc(s.string(120), "Pending tool call identifier"),
+  tool: s.doc(s.string(120), "Tool name awaiting approval"),
+  input: s.doc(s.string(20_000), "JSON-encoded tool arguments"),
+});
+
+const botSchema = s.object({
+  id: s.doc(s.string(64), "Persistent Demos bot identifier"),
+  name: s.doc(s.string(120), "Display name of the Demos bot"),
+  icon: s.doc(s.string(16), "Avatar glyph for the Demos bot"),
+  scope: s.doc(s.oneOf("self", "city"), "Personal or City Demos ownership scope"),
+  role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template"),
+  prompt: s.doc(s.string(4000), "Custom standing instructions for this Demos bot"),
+  plugins: s.array(s.string(64), 32),
+  updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
+  custom: s.optional(s.boolean()),
+});
+
+const pluginSummarySchema = s.object({
+  app: s.doc(s.string(64), "Plugin short name or identifier"),
+  title: s.doc(s.string(120), "Human-readable plugin title"),
+  summary: s.doc(s.string(400), "Plugin description"),
+  commandCount: s.doc(s.int(), "Number of exposed commands"),
+  commands: s.array(s.string(64), 64),
+});
+
+const taskSummarySchema = s.object({
+  job: s.doc(s.string(120), "Job identifier"),
+  bot: s.doc(s.string(80), "Demos bot identifier"),
+  owner: s.doc(s.string(256), "Owner DID (resident or city)"),
+  scope: s.doc(s.oneOf("self", "city"), "Personal or City Office task scope"),
+  role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role profile"),
+  state: s.doc(s.string(40), "Current lifecycle state"),
+  ask: s.doc(s.string(10_000), "Initial task instruction"),
+  steps: s.doc(s.int(), "Completed step count"),
+  tokens: s.doc(s.int(), "Tokens consumed"),
+  model: s.optional(s.doc(s.string(120), "Model identifier")),
+  deliverableCount: s.doc(s.int(), "Number of ready deliverables"),
+  checkpointCount: s.doc(s.int(), "Number of saved checkpoints"),
+  createdAt: s.doc(s.int(), "Creation timestamp in milliseconds"),
+  updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
+});
+
+const roleSpecSchema = s.object({
+  id: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role identifier"),
+  title: s.doc(s.string(80), "Display title of the role"),
+  summary: s.doc(s.string(300), "Role responsibility summary"),
+  defaultDeliverable: s.doc(
+    s.oneOf("post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"),
+    "Default deliverable kind produced by this role",
+  ),
+});
+
+function paginateByKey<T>(
+  all: readonly T[],
+  keyOf: (item: T) => string,
+  limit: number | undefined,
+  cursor: string | undefined,
+): { readonly items: readonly T[]; readonly nextCursor?: string } {
+  const trimmed = cursor?.trim() ?? "";
+  let start = 0;
+  if (trimmed !== "") {
+    const matched = all.findIndex((item) => keyOf(item) === trimmed);
+    if (matched >= 0) {
+      start = matched + 1;
+    } else {
+      const match = /^(?:offset:)?(\d+)$/.exec(trimmed);
+      start = match ? Math.min(all.length, Number.parseInt(match[1] ?? "0", 10)) : all.length;
+    }
+  }
+  if (limit === undefined && trimmed === "") {
+    return { items: all };
+  }
+  const cap = limit !== undefined ? Math.max(0, Math.trunc(limit)) : all.length;
+  const page = cap === 0 ? [] : all.slice(start, start + cap);
+  if (cap === 0 || start + page.length >= all.length) {
+    return { items: page };
+  }
+  const last = page.at(-1);
+  const lastKey = last !== undefined ? keyOf(last) : "";
+  return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
+}
+
+export function demosCommands(ops: DemosCommandOps, now?: () => number) {
+  const idempotency = memoryIdempotencyStore();
+  const dispatchCache = new Map<string, ActionOutcome<DispatchResult>>();
+
+  const defs = {
+    status: cmd({
+      doc: "Return local studio mode, active Demos bot, task scope, and task count offline.",
+      effect: "read",
+      ret: s.object({
+        mode: s.oneOf("agent", "ai", "none"),
+        busy: s.boolean(),
+        scope: s.oneOf("self", "city"),
+        canManageCity: s.boolean(),
+        activeBot: s.string(),
+        activeRole: s.oneOf("editor", "curator", "clerk", "general"),
+        totalBots: s.int(),
+        totalTasks: s.int(),
+        activeJob: s.optional(s.string()),
+        activeState: s.optional(s.string()),
+        error: s.optional(s.string()),
+      }),
+      async run() {
+        await ops.ensureReady();
+        const snap = ops.snapshot();
+        return {
+          ok: true,
+          data: {
+            mode: snap.mode,
+            busy: snap.busy,
+            scope: snap.scope,
+            canManageCity: snap.canManageCity,
+            activeBot: snap.activeBot.id,
+            activeRole: snap.activeRole,
+            totalBots: snap.bots.length,
+            totalTasks: snap.tasks.length,
+            ...(snap.active ? { activeJob: snap.active.job, activeState: snap.active.state } : {}),
+            ...(snap.error !== undefined ? { error: snap.error } : {}),
+          },
+        };
+      },
+    }),
+
+    bots: cmd({
+      doc: "List visible Personal Demos and (for coordinators) City Demos bots.",
+      effect: "read",
+      args: s.object({
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter bots by personal or city scope")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of bots to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        bots: s.array(botSchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        await ops.ensureReady();
+        const filtered = ops.snapshot().bots.filter((bot) => args.scope === undefined || bot.scope === args.scope);
+        const page = paginateByKey(filtered, (b) => b.id, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: filtered.length,
+            bots: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    saveBot: cmd({
+      doc: "Create, update, or remove a Personal Demos bot or coordinator City Demos bot and its granted plugins.",
+      effect: "write",
+      args: s.object({
+        id: s.optional(s.doc(s.string(64), "Existing bot identifier to update (generated automatically when omitted)")),
+        name: s.doc(s.string(120), "Display name of the Demos bot"),
+        icon: s.optional(s.doc(s.string(16), "Avatar icon glyph")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Demos (city) scope")),
+        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template")),
+        prompt: s.optional(s.doc(s.string(4000), "Standing instructions for this Demos bot")),
+        plugins: s.optional(s.array(s.string(64), 32)),
+        remove: s.optional(s.doc(s.boolean(), "Remove a custom Demos bot")),
+      }),
+      ret: s.object({
+        bot: botSchema,
+        removed: s.optional(s.boolean()),
+      }),
+      errs: {
+        invalid: "Enter a name for the Demos bot.",
+        forbidden: "Only coordinators can manage City Demos bots.",
+      },
+      nextStep: "Run demos dispatch --bot <id> --ask <prompt> to message this Demos bot.",
+      async run(args) {
+        await ops.ensureReady();
+        if (!args.remove && !args.name.trim()) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "name",
+              retryable: false,
+              messageKey: "Enter a name for the Demos bot.",
+            },
+          };
+        }
+        return ops.saveBot({
+          ...(args.id !== undefined ? { id: args.id } : {}),
+          name: args.name.trim(),
+          ...(args.icon !== undefined ? { icon: args.icon } : {}),
+          ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          ...(args.role !== undefined ? { role: args.role } : {}),
+          ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
+          ...(args.plugins !== undefined ? { plugins: args.plugins } : {}),
+          ...(args.remove !== undefined ? { remove: args.remove } : {}),
+        });
+      },
+    }),
+
+    plugins: cmd({
+      doc: "List available device plugins and their local command counts via the cross-plugin command bus.",
+      effect: "read",
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of plugins to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        plugins: s.array(pluginSummarySchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        await ops.ensureReady();
+        const all = (await ops.listPlugins()).map((entry) => {
+          const commandNames = Object.keys(entry.commands).sort();
+          return {
+            app: entry.app,
+            title: entry.title,
+            summary: entry.summary,
+            commandCount: commandNames.length,
+            commands: commandNames.slice(0, 64),
+          };
+        });
+        const page = paginateByKey(all, (p) => p.app, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: all.length,
+            plugins: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    roles: cmd({
+      doc: "List the four specialist administrative roles and their default deliverables.",
+      effect: "read",
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of roles to return")),
+        cursor: s.optional(s.doc(s.string(64), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        roles: s.array(roleSpecSchema, 8),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        const page = paginateByKey(DEMOS_ROLES, (r) => r.id, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            roles: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    list: cmd({
+      doc: "List locally cached and synced personal or City Demos tasks.",
+      effect: "read",
+      args: s.object({
+        bot: s.optional(s.doc(s.string(80), "Filter tasks by Demos bot identifier")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter tasks by personal or city ownership")),
+        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Filter tasks by specialist role")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of newest tasks to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        tasks: s.array(taskSummarySchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        await ops.ensureReady();
+        const filtered = ops.snapshot().tasks.filter((item) => {
+          if (args.bot !== undefined && item.bot !== args.bot) return false;
+          if (args.scope !== undefined && item.scope !== args.scope) return false;
+          if (args.role !== undefined && item.role !== args.role) return false;
+          return true;
+        });
+        const page = paginateByKey(filtered, (t) => t.job, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: filtered.length,
+            tasks: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    open: cmd({
+      doc: "Open a task and return its live plan, checkpoints, deliverables, and questions.",
+      effect: "read",
+      args: s.object({
+        job: s.doc(s.string(120), "Task job identifier to open"),
+        limit: s.optional(s.doc(s.int(), "Optional maximum number of deliverables to return")),
+        cursor: s.optional(s.doc(s.string(256), "Optional deliverable pagination cursor")),
+      }),
+      ret: s.object({
+        job: s.string(),
+        bot: s.string(),
+        owner: s.string(),
+        scope: s.oneOf("self", "city"),
+        role: s.oneOf("editor", "curator", "clerk", "general"),
+        state: s.string(),
+        steps: s.int(),
+        tokens: s.int(),
+        model: s.optional(s.string()),
+        plan: s.array(planStepSchema),
+        checkpoints: s.array(checkpointSchema),
+        deliverables: s.array(deliverableSchema),
+        question: s.optional(questionSchema),
+        pending: s.optional(pendingSchema),
+        text: s.optional(s.string()),
+        error: s.optional(s.string()),
+        nextCursor: s.optional(s.string()),
+      }),
+      errs: {
+        not_found: "No task matches that job identifier.",
+      },
+      nextStep: "Run demos list to inspect available task job identifiers.",
+      async run(args) {
+        await ops.ensureReady();
+        const detail = await ops.open(args.job);
+        if (!detail) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              retryable: false,
+              messageKey: "No task matches that job identifier.",
+              nextStep: "Run demos list to inspect available task job identifiers.",
+            },
+          };
+        }
+        const delivPage = paginateByKey(detail.deliverables, (d) => d.id, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            job: detail.job,
+            bot: detail.bot,
+            owner: detail.owner,
+            scope: detail.scope,
+            role: detail.role,
+            state: detail.state,
+            steps: detail.steps,
+            tokens: detail.tokens,
+            ...(detail.model !== undefined ? { model: detail.model } : {}),
+            plan: [...detail.plan],
+            checkpoints: [...detail.checkpoints],
+            deliverables: [...delivPage.items],
+            ...(detail.question !== undefined ? { question: detail.question } : {}),
+            ...(detail.pending !== undefined ? { pending: detail.pending } : {}),
+            ...(detail.text !== undefined ? { text: detail.text } : {}),
+            ...(detail.error !== undefined ? { error: detail.error } : {}),
+            ...(delivPage.nextCursor !== undefined ? { nextCursor: delivPage.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    dispatch: cmd({
+      doc: "Send a message or task to a Personal or City Demos bot in an ephemeral cloud sandbox.",
+      effect: "write",
+      args: s.object({
+        ask: s.doc(s.string(20_000), "Message or instruction for the Demos bot"),
+        bot: s.optional(s.doc(s.string(80), "Target Demos bot identifier (defaults to active bot)")),
+        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
+        includeLocalPluginContext: s.optional(
+          s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins and mark session tainted"),
+        ),
+        attachments: s.optional(s.array(attachmentSchema, 20)),
+        sandbox: s.optional(s.doc(s.boolean(), "Run inside an isolated cloud sandbox (true by default)")),
+        fromJob: s.optional(s.doc(s.string(120), "Source job identifier when continuing from a checkpoint")),
+        fromCheckpoint: s.optional(s.doc(s.int(), "Checkpoint sequence number to branch from")),
+        idempotencyKey: s.optional(s.doc(s.string(120), "Client idempotency key for safe retries")),
+      }),
+      ret: s.object({
+        job: s.string(),
+        bot: s.string(),
+        state: s.string(),
+        mode: s.oneOf("agent", "ai"),
+        owner: s.string(),
+        scope: s.oneOf("self", "city"),
+        role: s.oneOf("editor", "curator", "clerk", "general"),
+      }),
+      errs: {
+        invalid: "Enter a task instruction.",
+        forbidden: "Only coordinators can dispatch City Demos tasks.",
+        offline: "Cloud Agent and AI services are unavailable.",
+      },
+      nextStep: "Run demos open --job <job> to inspect progress and deliverables.",
+      async run(args) {
+        await ops.ensureReady();
+        const ask = args.ask.trim();
+        if (!ask) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "ask",
+              retryable: false,
+              messageKey: "Enter a task instruction.",
+              nextStep: "Provide a non-empty ask prompt and retry.",
+            },
+          };
+        }
+        if (args.role !== undefined && !isAgentRole(args.role)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "role",
+              retryable: false,
+              messageKey: "Choose a valid specialist role.",
+            },
+          };
+        }
+        if (args.scope !== undefined && !isDemosScope(args.scope)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "scope",
+              retryable: false,
+              messageKey: "Choose Personal or City Office scope.",
+            },
+          };
+        }
+        const idemKey = args.idempotencyKey?.trim();
+        if (idemKey) {
+          const cached = dispatchCache.get(idemKey);
+          if (cached?.ok) return cached;
+        }
+        const outcome = await ops.dispatch({
+          ask,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.role !== undefined ? { role: args.role } : {}),
+          ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
+          ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
+          sandbox: args.sandbox ?? true,
+          ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
+          ...(args.fromCheckpoint !== undefined ? { fromCheckpoint: args.fromCheckpoint } : {}),
+          ...(idemKey ? { idempotencyKey: idemKey } : {}),
+        });
+        if (idemKey && outcome.ok) {
+          if (dispatchCache.size >= MAX_IDEMPOTENCY_ITEMS) {
+            const oldest = dispatchCache.keys().next().value;
+            if (oldest !== undefined) dispatchCache.delete(oldest);
+          }
+          dispatchCache.set(idemKey, outcome);
+        }
+        return outcome;
+      },
+    }),
+
+    answer: cmd({
+      doc: "Answer a parked clarifying question or approve a pending tool call.",
+      effect: "write",
+      args: s.object({
+        choice: s.doc(s.string(2000), "Selected answer choice or approval note"),
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+        callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),
+        allow: s.optional(s.doc(s.boolean(), "Whether to approve and continue (true by default)")),
+      }),
+      ret: s.object({
+        job: s.string(),
+        callId: s.string(),
+        allow: s.boolean(),
+        state: s.string(),
+      }),
+      errs: {
+        invalid: "Choose or enter an answer.",
+        not_found: "No parked question or approval request was found.",
+        offline: "Cloud Agent service is not connected.",
+      },
+      nextStep: "Run demos open --job <job> to follow the resumed run.",
+      async run(args) {
+        await ops.ensureReady();
+        const allow = args.allow ?? true;
+        if (allow && !args.choice.trim()) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "choice",
+              retryable: false,
+              messageKey: "Choose or enter an answer.",
+            },
+          };
+        }
+        return ops.answer({
+          choice: args.choice.trim(),
+          ...(args.job !== undefined ? { job: args.job } : {}),
+          ...(args.callId !== undefined ? { callId: args.callId } : {}),
+          allow,
+        });
+      },
+    }),
+
+    steer: cmd({
+      doc: "Send a mid-run steering instruction or follow-up message in the active conversation.",
+      effect: "write",
+      args: s.object({
+        text: s.doc(s.string(10_000), "Steering instruction or follow-up message"),
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+      }),
+      ret: s.object({
+        sent: s.boolean(),
+        job: s.string(),
+        state: s.string(),
+      }),
+      errs: {
+        invalid: "Enter a steering message.",
+        not_found: "No active task to steer.",
+        offline: "Cloud Agent service is not connected.",
+      },
+      nextStep: "Run demos open --job <job> to inspect updated steps and deliverables.",
+      async run(args) {
+        await ops.ensureReady();
+        const text = args.text.trim();
+        if (!text) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "text",
+              retryable: false,
+              messageKey: "Enter a steering message.",
+            },
+          };
+        }
+        return ops.steer({
+          text,
+          ...(args.job !== undefined ? { job: args.job } : {}),
+        });
+      },
+    }),
+
+    checkpoints: cmd({
+      doc: "List saved workspace and session checkpoints for the active or specified task.",
+      effect: "read",
+      args: s.object({
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of checkpoints to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        job: s.optional(s.string()),
+        total: s.int(),
+        checkpoints: s.array(checkpointSchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      errs: {
+        not_found: "No task matches that job identifier.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const outcome = await ops.checkpoints(args.job);
+        if (!outcome.ok) return outcome;
+        const page = paginateByKey(outcome.data.checkpoints, (c) => String(c.seq), args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            ...(outcome.data.job !== undefined ? { job: outcome.data.job } : {}),
+            total: outcome.data.checkpoints.length,
+            checkpoints: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    restore: cmd({
+      doc: "Restore a task workspace from a checkpoint archive and optionally continue with a new prompt.",
+      effect: "write",
+      args: s.object({
+        seq: s.doc(s.int(), "Checkpoint sequence number to restore"),
+        ask: s.optional(s.doc(s.string(10_000), "Optional instruction to run immediately after restoring")),
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+      }),
+      ret: s.object({
+        job: s.string(),
+        restoredSeq: s.int(),
+        state: s.string(),
+      }),
+      errs: {
+        invalid: "Checkpoint sequence number must be at least 1.",
+        not_found: "No task or checkpoint matches that identifier.",
+        offline: "Cloud Agent service is not connected.",
+      },
+      nextStep: "Run demos open --job <job> to inspect the restored workspace run.",
+      async run(args) {
+        await ops.ensureReady();
+        if (args.seq < 1) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "seq",
+              retryable: false,
+              messageKey: "Checkpoint sequence number must be at least 1.",
+            },
+          };
+        }
+        return ops.restore({
+          seq: args.seq,
+          ...(args.ask !== undefined ? { ask: args.ask } : {}),
+          ...(args.job !== undefined ? { job: args.job } : {}),
+        });
+      },
+    }),
+
+    runAction: cmd({
+      doc: "Sign and execute a proposed cross-plugin command action locally on this device via commandBus.",
+      effect: "write",
+      args: s.object({
+        app: s.doc(s.string(64), "Target device plugin short name or identifier"),
+        command: s.doc(s.string(64), "Target plugin command name"),
+        argsJson: s.optional(s.doc(s.string(100_000), "JSON-encoded arguments object for the target plugin command")),
+        deliverableId: s.optional(s.doc(s.string(120), "Deliverable identifier associated with this action")),
+        actionId: s.optional(s.doc(s.string(120), "Action item identifier inside plugin_actions")),
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+        dryRun: s.optional(s.doc(s.boolean(), "Validate arguments against target plugin schema without mutating")),
+      }),
+      ret: s.object({
+        executed: s.boolean(),
+        app: s.string(),
+        command: s.string(),
+        deliverableId: s.optional(s.string()),
+        actionId: s.optional(s.string()),
+        resultJson: s.string(),
+        receiptKey: s.optional(s.string()),
+        dryRun: s.optional(s.boolean()),
+      }),
+      errs: {
+        invalid: "Pass a valid plugin name, command name, and JSON arguments object.",
+        not_found: "Target plugin or command was not found on this device.",
+        unavailable: "Device command bus is unavailable.",
+      },
+      nextStep: "Run demos plugins to inspect installed plugins and available commands.",
+      async run(args) {
+        await ops.ensureReady();
+        if (!args.app.trim() || !args.command.trim()) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: "Pass a valid plugin name, command name, and JSON arguments object.",
+            },
+          };
+        }
+        return ops.runAction({
+          app: args.app.trim(),
+          command: args.command.trim(),
+          ...(args.argsJson !== undefined ? { argsJson: args.argsJson } : {}),
+          ...(args.deliverableId !== undefined ? { deliverableId: args.deliverableId } : {}),
+          ...(args.actionId !== undefined ? { actionId: args.actionId } : {}),
+          ...(args.job !== undefined ? { job: args.job } : {}),
+          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+        });
+      },
+    }),
+
+    adopt: cmd({
+      doc: "Sign and adopt a deliverable locally into Post drafts, Post notes, Archive, or Bulletin.",
+      effect: "write",
+      args: s.object({
+        deliverableId: s.doc(s.string(120), "Deliverable identifier to sign off locally"),
+        target: s.optional(
+          s.doc(
+            s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice", "plugin_command"),
+            "Destination store or public record type",
+          ),
+        ),
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+      }),
+      ret: s.object({
+        adopted: s.boolean(),
+        job: s.string(),
+        deliverableId: s.string(),
+        target: s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice", "plugin_command"),
+        keys: s.array(s.string()),
+        receiptKey: s.optional(s.string()),
+      }),
+      errs: {
+        invalid: "Choose a valid deliverable and destination.",
+        forbidden: "Only coordinators can post notices to Bulletin.",
+        not_found: "No deliverable matches that identifier.",
+      },
+      nextStep: "Open Post, Archive, or Bulletin to view the adopted record.",
+      async run(args) {
+        await ops.ensureReady();
+        if (!args.deliverableId.trim()) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "deliverableId",
+              retryable: false,
+              messageKey: "Choose a valid deliverable and destination.",
+            },
+          };
+        }
+        if (args.target !== undefined && !isAdoptTarget(args.target)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "target",
+              retryable: false,
+              messageKey: "Choose a valid deliverable and destination.",
+            },
+          };
+        }
+        return ops.adopt({
+          deliverableId: args.deliverableId.trim(),
+          ...(args.target !== undefined ? { target: args.target } : {}),
+          ...(args.job !== undefined ? { job: args.job } : {}),
+        });
+      },
+    }),
+
+    stop: cmd({
+      doc: "Stop the active or specified Cloud Agent task.",
+      effect: "write",
+      args: s.object({
+        job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+      }),
+      ret: s.object({
+        stopped: s.boolean(),
+        job: s.string(),
+        state: s.string(),
+      }),
+      errs: {
+        not_found: "No active task to stop.",
+        offline: "Cloud Agent service is not connected.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        return ops.stop(args.job);
+      },
+    }),
+
+    remove: cmd({
+      doc: "Remove a locally cached task record from this device.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        job: s.doc(s.string(120), "Task job identifier to remove from local cache"),
+        dryRun: s.optional(s.doc(s.boolean(), "Preview removal without deleting local cache")),
+      }),
+      ret: s.object({
+        removed: s.boolean(),
+        job: s.string(),
+        dryRun: s.optional(s.boolean()),
+      }),
+      errs: {
+        not_found: "No cached task matches that job identifier.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        return ops.remove(args.job, args.dryRun);
+      },
+    }),
+
+    configure: cmd({
+      doc: "Select active Demos bot, clear active chat to start a fresh thread, or sync remote tasks.",
+      effect: "write",
+      args: s.object({
+        bot: s.optional(s.doc(s.string(80), "Demos bot identifier to activate")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
+        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Default specialist role")),
+        clearActive: s.optional(s.doc(s.boolean(), "Start a fresh conversation thread on the active bot")),
+        refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks and device plugin schemas")),
+      }),
+      ret: s.object({
+        activeBot: s.string(),
+        scope: s.oneOf("self", "city"),
+        activeRole: s.oneOf("editor", "curator", "clerk", "general"),
+      }),
+      errs: {
+        forbidden: "Only coordinators can switch to City Demos bots.",
+        not_found: "No Demos bot matches that identifier.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        return ops.configure(args);
+      },
+    }),
+  };
+
+  return defineCommands<ArgsOf<typeof defs>, RetOf<typeof defs>>(defs, {
+    app: "demos",
+    idempotencyStore: idempotency,
+    ...(now ? { now } : {}),
+  });
+}
+
+export type DemosCommands = ReturnType<typeof demosCommands>;

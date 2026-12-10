@@ -161,6 +161,18 @@
       "offlineReady": true
     },
     {
+      "id": "demos",
+      "package": "@pol-market/demos",
+      "route": "/demos",
+      "title": "Demos",
+      "summary": "Personal and community administrative studio for illustrated articles, archive curation, notices, and checkpoints",
+      "category": "AI",
+      "audience": ["resident"],
+      "defaultInstalled": true,
+      "bundledClient": true,
+      "offlineReady": true
+    },
+    {
       "id": "echo",
       "package": "@pol-market/echo",
       "route": "/echo",

@@ -17,6 +17,7 @@
     "@pol-market/card": "*",
     "@pol-market/clock": "*",
     "@pol-market/curate": "*",
+    "@pol-market/demos": "*",
     "@pol-market/echo": "*",
     "@pol-market/embassy": "*",
     "@pol-market/events": "*",

@@ -234,6 +234,7 @@ export const POL_APPS: readonly string[] = [
   "card",
   "clock",
   "curate",
+  "demos",
   "echo",
   "embassy",
   "events",

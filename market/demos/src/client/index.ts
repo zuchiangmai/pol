@@ -1,0 +1,29 @@
+import { bindCommands, withSaid } from "@pol/ui/helpers";
+import type { Context } from "cordis";
+import type { DemosModel } from "../model.ts";
+import { type DemosFace, DemosPage } from "./page.tsx";
+import { demosUiStore } from "./store.ts";
+
+export const inject = ["slots", "model.demos"];
+
+export function apply(ctx: Context): void {
+  const raw = ctx["model.demos"];
+  const model: DemosModel = withSaid(raw, "demos");
+  const cmds = bindCommands(raw.commands, "demos");
+  const face = (): DemosFace => ({
+    hooks: { demos: model.sources.state },
+    configure: (input) => cmds.configure(input),
+    saveBot: (input) => cmds.saveBot(input),
+    open: (job) => cmds.open({ job }),
+    dispatch: (input) => cmds.dispatch(input),
+    answer: (input) => cmds.answer(input),
+    steer: (input) => cmds.steer(input),
+    restore: (input) => cmds.restore(input),
+    runAction: (input) => cmds.runAction(input),
+    adopt: (input) => cmds.adopt(input),
+    stop: (job) => cmds.stop(job !== undefined ? { job } : {}),
+    remove: (job) => cmds.remove({ job }),
+  });
+  const store = demosUiStore();
+  ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "demos", locale: "demos", store, inject: face }, DemosPage));
+}
