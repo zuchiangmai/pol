@@ -2332,7 +2332,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         .join("\n\n")
         .slice(0, 175_000);
 
-      let normalizedResult: ReturnType<typeof normalizePolishedArticleDeliverable>;
+      let normalizedResult: ReturnType<typeof normalizePolishedArticleDeliverable> = undefined;
 
       if (agent) {
         try {

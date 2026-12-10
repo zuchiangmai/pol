@@ -728,7 +728,16 @@ const ALLOWED_EDITORIAL_TAGS = /^(?:strong|b|em|i|code|a|br|ul|ol|li|p)$/i;
 function sanitizeEditorialHtml(raw: string): string {
   return raw
     .replace(/<\s*(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
-    .replace(/<\/?([a-z0-9-]+)([^>]*)>/gi, (full, tag: string) => (ALLOWED_EDITORIAL_TAGS.test(tag) ? full : ""));
+    .replace(/<\/?([a-z0-9-]+)([^>]*)>/gi, (full, tag: string, attrs: string) => {
+      if (!ALLOWED_EDITORIAL_TAGS.test(tag)) return "";
+      const name = tag.toLowerCase();
+      if (full.startsWith("</")) return `</${name}>`;
+      if (name !== "a") return `<${name}>`;
+      const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+      const href = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? "").trim();
+      if (!/^(?:https?:\/\/|mailto:|\/)/i.test(href)) return "";
+      return `<a href="${escHtml(href)}">`;
+    });
 }
 
 function stripHtmlToPlain(html: string): string {

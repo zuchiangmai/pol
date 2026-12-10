@@ -1175,10 +1175,8 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handlePolishArticle = async (): Promise<void> => {
     if (!activeDraft || activeDraft.format !== "article" || polishingArticle) return;
+    if (!draftHasArticleContent(activeDraft)) return;
     const blocks = activeDraft.blocks ?? [];
-    const hasContent =
-      blocks.some((b) => (b.text ?? "").trim().length > 0 || Boolean(b.html?.trim())) || (activeDraft.title ?? "").trim().length > 0;
-    if (!hasContent) return;
     setPolishingArticle(true);
     try {
       if (polishArticle) {
