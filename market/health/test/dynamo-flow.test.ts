@@ -94,6 +94,7 @@ function rig() {
     ingested,
     scratch,
     answer: (feed: string, body: unknown) => answers.set(`/h/1/dynamo/${feed}`, json(body)),
+    raw: (feed: string, res: Response) => answers.set(`/h/1/dynamo/${feed}`, res),
     session,
   };
 }
@@ -149,6 +150,23 @@ describe("handheld dynamometer test, against the backend", () => {
     expect(second).toMatchObject({ ok: true, taken: 1, older: 0 });
     expect(r.ingested.map((d) => d.id)).toEqual([S1]);
     expect((await r.dynamo.check(DEV)).ok && r.ingested.length).toBe(1);
+  });
+
+  it("lets go of a feed the backend doesn't know, for an older side and for the current one, instead of asking again", async () => {
+    const r = rig();
+    const unknown = () =>
+      new Response(JSON.stringify({ err: "unknown" }), { status: 404, headers: { "content-type": "application/json" } });
+    r.replies.push({ ok: true, body: { session: S1, feed: FEED1 } });
+    await r.dynamo.start(DEV, PICK);
+    r.replies.push({ ok: true, body: { session: S2, feed: FEED2, closed: S1 } });
+    await r.dynamo.start(DEV, { ...PICK, side: "right" });
+    r.raw(FEED1, unknown());
+    r.answer(FEED2, { session: r.session(S2, "right"), items: [], more: false });
+    expect(await r.dynamo.check(DEV)).toMatchObject({ ok: true, older: 0 });
+    r.raw(FEED2, unknown());
+    expect(await r.dynamo.check(DEV)).toEqual({ ok: false, code: "none" });
+    expect(await r.dynamo.saved(DEV)).toBeNull();
+    expect(await r.dynamo.catchUp()).toEqual({ taken: 0, following: false });
   });
 
   it("only opens results sealed for the dynamometer", async () => {

@@ -323,7 +323,7 @@ export function createLabSelf<S extends LabSession>(
         }
         const done = r.ok
           ? !r.stuck && r.session.state === "closed" && (r.session.result === "ready" || r.session.result === "empty")
-          : r.code === "gone";
+          : r.code === "gone" || r.code === "unknown";
         if (done)
           await update((k) => {
             const e = k.devices[device];
@@ -332,6 +332,12 @@ export function createLabSelf<S extends LabSession>(
         else older++;
       }
       const r = await drain(device, h.feed);
+      if (!r.ok && (r.code === "gone" || r.code === "unknown") && older === 0) {
+        await update((k) => {
+          if (k.devices[device]?.feed === h.feed) delete k.devices[device];
+        });
+        return { ok: false, code: "none" };
+      }
       if (!r.ok) return r;
       return { ok: true, session: r.session, taken: taken + r.taken, bad: bad + r.bad, unsaved: stuck || r.stuck, older };
     },
