@@ -208,6 +208,7 @@ export const description = service({
           done: { type: "boolean" },
           model: { type: "string" },
           spoken: { type: "list", items: { type: "string" } },
+          strictHints: { type: "boolean" },
           topic: { type: "string" },
           terms: { type: "list", items: { type: "string" } },
           general: { type: "list", items: KV_PAIR },

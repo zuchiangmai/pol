@@ -98,7 +98,7 @@ test("Config validates optional http(s) relay server URLs and service defaults",
     maxAsyncRunning: 20,
     maxAsyncPerUser: 5,
     maxAiRunning: 24,
-    maxAiPerUser: 5,
+    maxAiPerUser: 8,
     pollMs: 1_500,
   });
   expect("issues" in (validate({ maxAsyncPerUser: 0 }) as object)).toBe(true);

@@ -5,7 +5,9 @@ import { Readable } from "node:stream";
 import { asArray, asObject, type CityServiceHub, int, type KeyState, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import type { ValueMap } from "@pol/zu";
 
-const MAX_TOKENS = 120_000;
+const MAX_TOKENS = 500_000;
+const AI_TRANSLATE_MAX_TOKENS = 8_192;
+const MAX_CONTEXT_LINES = 20;
 const CONTEXT_MAX_TERMS = 200;
 const CONTEXT_MAX_GENERAL_ITEMS = 16;
 const CONTEXT_MAX_TEXT_CHARS = 4_000;
@@ -52,6 +54,7 @@ export interface ZutalkToken extends ValueMap {
 export interface TranscribeContext {
   readonly model: string;
   readonly spoken: readonly string[];
+  readonly strictHints?: boolean;
   readonly topic: string;
   readonly terms: readonly string[];
   readonly general: ReadonlyArray<{ readonly key: string; readonly value: string }>;
@@ -187,14 +190,35 @@ async function multipartWavFile(filePath: string): Promise<{
   }
 }
 
-function buildSonioxTranscriptionBody(fileId: string, jobName: string, ctx: TranscribeContext): Record<string, unknown> {
+export interface SonioxWebhookTarget {
+  readonly url: string;
+  readonly headerName: string;
+  readonly headerValue: string;
+  waitNext(ms: number): Promise<void>;
+  dispose(): void;
+}
+
+function buildSonioxTranscriptionBody(
+  fileId: string,
+  jobName: string,
+  ctx: TranscribeContext,
+  webhook?: SonioxWebhookTarget,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: ctx.model,
     file_id: fileId,
     client_reference_id: jobName,
     language_hints: ctx.spoken,
+    ...(ctx.strictHints === true && ctx.spoken.length > 0 ? { language_hints_strict: true } : {}),
     enable_language_identification: true,
     enable_speaker_diarization: true,
+    ...(webhook
+      ? {
+          webhook_url: webhook.url,
+          webhook_auth_header_name: webhook.headerName,
+          webhook_auth_header_value: webhook.headerValue,
+        }
+      : {}),
   };
   const contextObj: Record<string, unknown> = {};
   const terms = ctx.terms.filter((t) => t.trim() !== "").slice(0, CONTEXT_MAX_TERMS);
@@ -237,6 +261,7 @@ export async function transcribeSonioxFile(opts: {
   readonly pollMs: number;
   readonly fetcher: typeof fetch;
   readonly sleep: (ms: number) => Promise<void>;
+  readonly webhook?: SonioxWebhookTarget;
 }): Promise<ZutalkToken[]> {
   const provider = "Soniox";
   const url = (path: string) => `${trimBase(opts.base)}${path}`;
@@ -263,7 +288,7 @@ export async function transcribeSonioxFile(opts: {
   }
 
   try {
-    const reqBody = buildSonioxTranscriptionBody(fileId, opts.jobName, opts.context);
+    const reqBody = buildSonioxTranscriptionBody(fileId, opts.jobName, opts.context, opts.webhook);
     const created = asObject(
       await providerJson(
         provider,
@@ -304,7 +329,12 @@ export async function transcribeSonioxFile(opts: {
       if (Date.now() >= deadline) throw new ProviderError(provider, 504, "transcription timed out");
       const delayMs = polls < 2 ? base : polls < 6 ? base * 2 : base >= 500 ? Math.max(base * 2, Math.min(base * 4, 5_000)) : base * 4;
       polls += 1;
-      await opts.sleep(delayMs);
+      if (opts.webhook) {
+        const fallbackMs = base >= 500 ? Math.max(delayMs * 4, 20_000) : delayMs;
+        await opts.webhook.waitNext(fallbackMs);
+      } else {
+        await opts.sleep(delayMs);
+      }
     }
 
     const transcript = asObject(
@@ -332,6 +362,7 @@ export async function transcribeSonioxFile(opts: {
     }
     return out;
   } finally {
+    opts.webhook?.dispose();
     const del = (path: string) =>
       timedFetch(provider, opts.fetcher, url(path), { method: "DELETE", headers: auth }, 15_000).catch(() => {});
     if (sonioxJobId) await del(`/v1/transcriptions/${sonioxJobId}`);
@@ -350,7 +381,9 @@ function sanitizeLine(raw: string, maxChars: number): string {
   return [...stripped].slice(0, maxChars).join("");
 }
 
-function extractChatJson(provider: string, reply: unknown): Record<string, unknown> {
+class MalformedChatJsonError extends ProviderError {}
+
+function extractChatJson(provider: string, reply: unknown): { json: Record<string, unknown>; cut: boolean } {
   const root = asObject(reply);
   if (!root || (root.error !== undefined && root.error !== null)) {
     throw new ProviderError(provider, 502, `${provider} returned an error`);
@@ -360,18 +393,19 @@ function extractChatJson(provider: string, reply: unknown): Record<string, unkno
   if (!first || (first.error !== undefined && first.error !== null) || first.finish_reason === "error") {
     throw new ProviderError(provider, 502, `${provider} choice failed`);
   }
+  const cut = first.finish_reason === "length";
   const msg = asObject(first.message);
   const content = typeof msg?.content === "string" ? msg.content.trim() : "";
-  if (!content) throw new ProviderError(provider, 502, `${provider} returned empty content`);
+  if (!content) throw new MalformedChatJsonError(provider, 502, `${provider} returned empty content`);
   const cleaned = content.startsWith("```") ? content.replace(/^```(?:json)?\s*|\s*```$/g, "") : content;
   try {
     const parsed: unknown = JSON.parse(cleaned);
     const obj = asObject(parsed);
-    if (!obj) throw new ProviderError(provider, 502, `${provider} returned non-object JSON`);
-    return obj;
+    if (!obj) throw new MalformedChatJsonError(provider, 502, `${provider} returned non-object JSON`);
+    return { json: obj, cut };
   } catch (err) {
     if (err instanceof ProviderError) throw err;
-    throw new ProviderError(provider, 502, `${provider} returned malformed JSON`);
+    throw new MalformedChatJsonError(provider, 502, `${provider} returned malformed JSON`);
   }
 }
 
@@ -385,13 +419,13 @@ async function runDeepSeekJson(opts: {
   readonly schema: Record<string, unknown>;
   readonly timeoutMs: number;
   readonly fetcher: typeof fetch;
-}): Promise<{ model: string; json: Record<string, unknown> }> {
+}): Promise<{ model: string; json: Record<string, unknown>; cut: boolean }> {
   const systemPrompt = `${opts.system}\nReturn strictly valid JSON matching this schema: ${JSON.stringify(opts.schema)}`;
   if (opts.hub && opts.hub.aiChain("fast").length > 0) {
     const res = await opts.hub.chat({
       slot: "fast",
       json: true,
-      maxTokens: 4_096,
+      maxTokens: AI_TRANSLATE_MAX_TOKENS,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: opts.user },
@@ -401,11 +435,11 @@ async function runDeepSeekJson(opts: {
     try {
       const parsed: unknown = JSON.parse(cleaned);
       const obj = asObject(parsed);
-      if (!obj) throw new ProviderError(res.provider, 502, `${res.provider} returned non-object JSON`);
-      return { model: res.model, json: obj };
+      if (!obj) throw new MalformedChatJsonError(res.provider, 502, `${res.provider} returned non-object JSON`);
+      return { model: res.model, json: obj, cut: Boolean(res.cut) };
     } catch (err) {
       if (err instanceof ProviderError) throw err;
-      throw new ProviderError(res.provider, 502, `${res.provider} returned malformed JSON`);
+      throw new MalformedChatJsonError(res.provider, 502, `${res.provider} returned malformed JSON`);
     }
   }
   const dsKey = opts.aiKeys.need("DeepSeek");
@@ -419,7 +453,7 @@ async function runDeepSeekJson(opts: {
       },
       { role: "user", content: opts.user },
     ],
-    max_tokens: 4_096,
+    max_tokens: AI_TRANSLATE_MAX_TOKENS,
     response_format: { type: "json_object" },
     stream: false,
   };
@@ -449,10 +483,10 @@ async function runDeepSeekJson(opts: {
       if (!(err instanceof ProviderError) || err.status !== 400) throw err;
       answer = await post({ ...baseBody, reasoning_effort: "low" });
     }
-    const json = extractChatJson("DeepSeek", answer);
+    const { json, cut } = extractChatJson("DeepSeek", answer);
     const model = typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : opts.aiModel;
     opts.aiKeys.worked();
-    return { model, json };
+    return { model, json, cut };
   } catch (err) {
     if (err instanceof ProviderError) opts.aiKeys.failed(err.status);
     throw err;
@@ -601,15 +635,46 @@ export async function translateBatchWithAi(
     },
   };
 
-  const { model, json } = await runDeepSeekJson({
-    ...deps,
-    system,
-    user: userPayload,
-    schema,
-  });
+  let result: { model: string; json: Record<string, unknown>; cut: boolean };
+  try {
+    result = await runDeepSeekJson({
+      ...deps,
+      system,
+      user: userPayload,
+      schema,
+    });
+  } catch (err) {
+    if (!(err instanceof MalformedChatJsonError)) throw err;
+    if (req.lines.length > 1) {
+      const mid = Math.ceil(req.lines.length / 2);
+      const firstHalf = req.lines.slice(0, mid);
+      const secondHalf = req.lines.slice(mid);
+      const left = await translateBatchWithAi({ ...req, lines: firstHalf }, deps);
+      const rightBefore = [...req.before, ...firstHalf.map(({ speaker, lang, text }) => ({ speaker, lang, text }))].slice(
+        -MAX_CONTEXT_LINES,
+      );
+      const right = await translateBatchWithAi({ ...req, before: rightBefore, lines: secondHalf }, deps);
+      return { model: right.model || left.model, answers: [...left.answers, ...right.answers] };
+    }
+    return { model: deps.aiModel, answers: [] };
+  }
 
+  const { model, json, cut } = result;
   const rawLines = asArray(json.lines);
-  if (!rawLines) throw new ProviderError("DeepSeek", 502, "missing translation lines");
+  if (!rawLines || (cut && rawLines.length < req.lines.length)) {
+    if (req.lines.length > 1) {
+      const mid = Math.ceil(req.lines.length / 2);
+      const firstHalf = req.lines.slice(0, mid);
+      const secondHalf = req.lines.slice(mid);
+      const left = await translateBatchWithAi({ ...req, lines: firstHalf }, deps);
+      const rightBefore = [...req.before, ...firstHalf.map(({ speaker, lang, text }) => ({ speaker, lang, text }))].slice(
+        -MAX_CONTEXT_LINES,
+      );
+      const right = await translateBatchWithAi({ ...req, before: rightBefore, lines: secondHalf }, deps);
+      return { model: right.model || left.model, answers: [...left.answers, ...right.answers] };
+    }
+    if (!rawLines) return { model, answers: [] };
+  }
   const answers: Array<{ id: number; unclear: boolean; facts: string[]; to: Record<string, string> }> = [];
   for (const item of rawLines) {
     const o = asObject(item);
