@@ -24,7 +24,9 @@ import {
 import { moneySource, registerZutalkMeters, TALK_GRANT_TYPE } from "./meters.ts";
 import {
   activeGrantMicrosFor,
+  audioDurationSeconds,
   collectActiveGrants,
+  oggOpusDurationSeconds,
   type ZutalkMeters,
   type ZutalkProviderOptions,
   type ZutalkServiceConfig,
@@ -46,12 +48,14 @@ export type {
 };
 export {
   activeGrantMicrosFor,
+  audioDurationSeconds,
   collectActiveGrants,
   description,
   LedgerBook,
   moneySource,
   nextUtcMidnightMs,
   nextUtcMonthMs,
+  oggOpusDurationSeconds,
   registerZutalkMeters,
   zutalkLedger,
   zutalkProvider,

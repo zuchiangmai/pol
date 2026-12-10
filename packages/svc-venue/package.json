@@ -1,0 +1,18 @@
+{
+  "name": "@pol/svc-venue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Autonomous venue audio capture ingestion, Ogg Opus multi-part streamer & packet slicer, event reconciler, and dual-draft publisher.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pol/app-kit": "*",
+    "@pol/boot": "*",
+    "@pol/host": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

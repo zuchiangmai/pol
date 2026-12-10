@@ -27,6 +27,12 @@ export interface HostOptions {
   maxBlobBytes?: number;
   /** The most the blobs of one individual may add up to, in bytes. Default 50 GiB. */
   maxBlobTotalBytes?: number;
+  /** Total blob allowance for the operated city DID and its coordinators or curators. Default 500 GiB. */
+  recorderBlobTotalBytes?: number;
+  /** Whether `did` receives `recorderBlobTotalBytes` when storing referred blobs. */
+  isRecorder?: (did: string) => boolean;
+  /** Told whenever `putBlob` stores a new blob on disk. */
+  blobStored?: (cid: Cid, size: number) => void;
   /** Accept did:web:localhost, for tests and development. */
   dev?: boolean;
   /** Where new records are announced for zu-live; none, no announcements. */

@@ -1,3 +1,4 @@
+import { type DeckArticleContent, readDeckArticle } from "@pol/app-kit";
 import type {
   MaterialItem,
   PostDraft,
@@ -9,6 +10,57 @@ import type {
 } from "../model.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
+
+interface CityEventSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly at: number;
+  readonly place?: string;
+}
+
+interface CityDeckSectionSummary {
+  readonly slide: number;
+  readonly t: number;
+  readonly timeMs: number;
+  readonly text: string;
+  readonly paragraphs: readonly string[];
+  readonly imageCid?: string;
+  readonly imageMime?: string;
+}
+
+interface CityAssetSummary {
+  readonly cid: string;
+  readonly name: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly origin: "archive" | "pod" | "local";
+  readonly fromRef?: string;
+  readonly source: { readonly kind: "url"; readonly url: string };
+}
+
+interface CityDraftSummary {
+  readonly id: string;
+  readonly format: "article" | "short";
+  readonly title: string;
+  readonly lead: string;
+  readonly plainText: string;
+  readonly eventId?: string;
+  readonly fromRefs?: readonly string[];
+  readonly mediaCount: number;
+  readonly updatedAt: number;
+  readonly deckSections?: readonly CityDeckSectionSummary[];
+  readonly assetCids?: readonly string[];
+  readonly assets?: readonly CityAssetSummary[];
+  readonly pairedDraftId?: string;
+}
+
+interface BuildCityPayloadOptions {
+  readonly events?: PostEvents;
+  readonly viewerName?: string;
+  readonly deckArticles?: ReadonlyMap<string, DeckArticleContent>;
+}
 
 interface ZuPostBridgeRpc {
   readonly readFile: (cid: string) => Promise<Uint8Array | undefined>;
@@ -87,7 +139,7 @@ function parseUpsertPayload(raw: unknown): UpsertExternalReceiptInput | null {
   const owner = obj.owner === "city" || obj.owner === "me" || obj.owner === "delegated" ? obj.owner : undefined;
   const title = typeof obj.title === "string" ? obj.title : undefined;
   const text = typeof obj.text === "string" ? obj.text : undefined;
-  const event = typeof obj.event === "string" ? obj.event : undefined;
+  const event = typeof obj.event === "string" ? obj.event : typeof obj.eventId === "string" ? obj.eventId : undefined;
   const from = Array.isArray(obj.from) ? obj.from.filter((v): v is string => typeof v === "string") : undefined;
   const archiveDraft = typeof obj.archiveDraft === "boolean" ? obj.archiveDraft : undefined;
   return {
@@ -158,7 +210,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
   };
 }
 
-function mapDraftForZuPost(draft: PostDraft): Readonly<Record<string, unknown>> {
+function mapDraftForZuPost(draft: PostDraft): CityDraftSummary {
   const segText = draft.segments
     .map((s) => s.text.trim())
     .filter(Boolean)
@@ -169,7 +221,15 @@ function mapDraftForZuPost(draft: PostDraft): Readonly<Record<string, unknown>> 
     .join("\n\n");
   const plainText = draft.format === "article" ? blockText || segText : segText || blockText;
   const title = draft.title?.trim() || plainText.split("\n")[0]?.slice(0, 80) || "";
-  const media = draft.segments.flatMap((s) => s.media);
+  const cids = new Set<string>();
+  for (const b of draft.blocks ?? []) {
+    if (b.media?.cid) cids.add(b.media.cid);
+    for (const g of b.gallery ?? []) if (g.cid) cids.add(g.cid);
+  }
+  for (const s of draft.segments) {
+    for (const m of s.media) if (m.cid) cids.add(m.cid);
+  }
+  const assetCids = [...cids];
   return {
     id: draft.id,
     format: draft.format === "article" ? "article" : "short",
@@ -178,8 +238,9 @@ function mapDraftForZuPost(draft: PostDraft): Readonly<Record<string, unknown>> 
     plainText,
     ...(draft.event ? { eventId: draft.event } : {}),
     ...(draft.from && draft.from.length > 0 ? { fromRefs: draft.from } : {}),
-    mediaCount: media.length,
+    mediaCount: assetCids.length,
     updatedAt: draft.updatedAt,
+    ...(assetCids.length > 0 ? { assetCids } : {}),
   };
 }
 
@@ -202,7 +263,133 @@ function mapPostedForZuPost(note: PublishedNote): Readonly<Record<string, unknow
   };
 }
 
-export function buildZuPostCityPayload(snap: PostSnapshot, events?: PostEvents, viewerName?: string): Readonly<Record<string, unknown>> {
+function buildArchiveAssetSummary(cid: string, mime: string, name: string, size: number, fromRef: string): CityAssetSummary {
+  const ext = mimeExtension(mime);
+  return {
+    cid,
+    name: `${name || "media"}.${ext}`,
+    mime,
+    size,
+    origin: "archive",
+    fromRef,
+    source: { kind: "url", url: `/.well-known/pol-social/media/${cid}.${ext}` },
+  };
+}
+
+function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: ReadonlyMap<string, DeckArticleContent>): CityDraftSummary[] {
+  const materials = snap.archiveMaterials ?? [];
+  const imageAssetsByEvent = new Map<string, CityAssetSummary[]>();
+  for (const m of materials) {
+    if (m.kind !== "image" || !m.eventRef) continue;
+    const cid = m.cid ?? m.fileCid;
+    if (!cid) continue;
+    const list = imageAssetsByEvent.get(m.eventRef) ?? [];
+    if (!list.some((a) => a.cid === cid)) {
+      list.push(buildArchiveAssetSummary(cid, m.mime ?? m.fileMime ?? "image/jpeg", m.title || "photo", m.size ?? 0, m.ref));
+    }
+    imageAssetsByEvent.set(m.eventRef, list);
+  }
+
+  const raw: CityDraftSummary[] = [];
+  const deckIdByEvent = new Map<string, string>();
+  const textIdByEvent = new Map<string, string>();
+
+  for (const item of materials) {
+    if (item.deck) {
+      const deckFiles = item.deck.files.filter((f) => f.cid !== "");
+      const assets = deckFiles.map((f, idx) =>
+        buildArchiveAssetSummary(f.cid, f.type || "image/jpeg", f.name || `${item.title || "slide"}-${idx + 1}`, f.size ?? 0, item.ref),
+      );
+      const primaryArtRef = item.deck.articles.find((a) => a.lang === "") ?? item.deck.articles[0];
+      const hydrated = primaryArtRef ? deckArticles?.get(primaryArtRef.cid) : undefined;
+      const deckSections: CityDeckSectionSummary[] | undefined = hydrated
+        ? hydrated.sections.map((s) => {
+            const paragraphs = s.paragraphs.map((p) => p.text);
+            const slideFile = s.slide > 0 ? deckFiles[s.slide - 1] : undefined;
+            return {
+              slide: s.slide,
+              t: s.t,
+              timeMs: s.t,
+              text: paragraphs.join("\n\n"),
+              paragraphs,
+              ...(slideFile?.cid ? { imageCid: slideFile.cid, imageMime: slideFile.type || "image/jpeg" } : {}),
+            };
+          })
+        : undefined;
+      const hydratedText = deckSections ? deckSections.flatMap((s) => s.paragraphs).join("\n\n") : "";
+      const fallbackQuotes = (item.inlineQuotes ?? [])
+        .map((q) => q.text.trim())
+        .filter((t) => t !== "")
+        .join("\n\n");
+      const plainText = (hydratedText || item.fullText || item.excerpt || fallbackQuotes).trim();
+      if (!plainText && item.deck.articles.length === 0 && (item.inlineQuotes?.length ?? 0) === 0) continue;
+      const assetCids = deckFiles.map((f) => f.cid);
+      const lead = (deckSections?.[0]?.paragraphs[0] ?? item.excerpt ?? plainText.split("\n")[0] ?? "").slice(0, 220);
+      if (item.eventRef && !deckIdByEvent.has(item.eventRef)) deckIdByEvent.set(item.eventRef, item.ref);
+      raw.push({
+        id: item.ref,
+        format: "article",
+        title: item.title,
+        lead,
+        plainText,
+        ...(item.eventRef ? { eventId: item.eventRef } : {}),
+        fromRefs: [item.ref],
+        mediaCount: assetCids.length,
+        updatedAt: item.at,
+        ...(deckSections ? { deckSections } : {}),
+        ...(assetCids.length > 0 ? { assetCids } : {}),
+        ...(assets.length > 0 ? { assets } : {}),
+      });
+      continue;
+    }
+
+    if (item.kind === "text") {
+      const plainText = (item.fullText ?? item.excerpt ?? "").trim();
+      if (!plainText) continue;
+      const paragraphs = plainText
+        .split(/\n{2,}/)
+        .map((p) => p.trim())
+        .filter((p) => p !== "");
+      const format: "article" | "short" = plainText.length >= 240 || paragraphs.length >= 2 ? "article" : "short";
+      const eventAssets = item.eventRef ? (imageAssetsByEvent.get(item.eventRef) ?? []) : [];
+      const ownCid = item.cid ?? (item.fileMime?.startsWith("image/") ? item.fileCid : undefined);
+      const ownAsset = ownCid
+        ? [buildArchiveAssetSummary(ownCid, item.mime ?? item.fileMime ?? "image/jpeg", item.title || "cover", item.size ?? 0, item.ref)]
+        : [];
+      const assets = [...ownAsset, ...eventAssets.filter((a) => a.cid !== ownCid)];
+      const assetCids = assets.map((a) => a.cid);
+      const lead = (paragraphs[0] ?? item.excerpt ?? plainText).slice(0, 220);
+      if (item.eventRef && format === "article" && !textIdByEvent.has(item.eventRef)) textIdByEvent.set(item.eventRef, item.ref);
+      raw.push({
+        id: item.ref,
+        format,
+        title: item.title,
+        lead,
+        plainText,
+        ...(item.eventRef ? { eventId: item.eventRef } : {}),
+        fromRefs: [item.ref],
+        mediaCount: assetCids.length,
+        updatedAt: item.at,
+        ...(assetCids.length > 0 ? { assetCids } : {}),
+        ...(assets.length > 0 ? { assets } : {}),
+      });
+    }
+  }
+
+  return raw.map((draft) => {
+    if (!draft.eventId) return draft;
+    const isDeck = deckIdByEvent.get(draft.eventId) === draft.id;
+    const paired = isDeck ? textIdByEvent.get(draft.eventId) : deckIdByEvent.get(draft.eventId);
+    return paired && paired !== draft.id ? { ...draft, pairedDraftId: paired } : draft;
+  });
+}
+
+export function buildZuPostCityPayload(
+  snap: PostSnapshot,
+  events?: PostEvents,
+  viewerName?: string,
+  deckArticles?: ReadonlyMap<string, DeckArticleContent>,
+): Readonly<Record<string, unknown>> {
   const allAccounts = snap.platforms.flatMap((p) => p.accounts);
   const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city"));
   const meHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "me"));
@@ -254,7 +441,7 @@ export function buildZuPostCityPayload(snap: PostSnapshot, events?: PostEvents, 
     entitiesList.find((e) => e.kind === "city") ??
     entitiesList[0];
 
-  const eventMap = new Map<string, { readonly id: string; readonly title: string; readonly at: number; readonly place?: string }>();
+  const eventMap = new Map<string, CityEventSummary>();
   if (events) {
     for (const row of events.rows.values()) {
       if (row.cancelled) continue;
@@ -276,13 +463,18 @@ export function buildZuPostCityPayload(snap: PostSnapshot, events?: PostEvents, 
       eventMap.set(item.eventRef, { id: item.eventRef, title: item.eventTitle, at: item.eventStart ?? item.at });
     }
   }
-  const eventList = [...eventMap.values()].sort((a, b) => b.at - a.at).slice(0, 80);
+  const eventList = [...eventMap.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, 80);
 
   const archiveItems = (snap.archiveMaterials ?? []).map((m) => mapMaterialForZuPost(m, "archive"));
   const privateItems = (snap.privateMaterials ?? []).map((m) => mapMaterialForZuPost(m, "private"));
-  const drafts = snap.drafts
-    .filter((d) => d.title?.trim() || d.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0))
+  const ownDrafts = snap.drafts
+    .filter((d) => !d.withdrawn && (d.title?.trim() || d.segments.some((s) => s.text.trim().length > 0 || s.media.length > 0)))
     .map(mapDraftForZuPost);
+  const archiveDrafts = collectArchiveDraftSummaries(snap, deckArticles);
+  const seenDraftIds = new Set(ownDrafts.map((d) => d.id));
+  const drafts: CityDraftSummary[] = [...ownDrafts, ...archiveDrafts.filter((d) => !seenDraftIds.has(d.id))].sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
   const posted = snap.posted.slice(0, 60).map(mapPostedForZuPost);
 
   return {
@@ -308,6 +500,10 @@ export function buildZuPostCityPayload(snap: PostSnapshot, events?: PostEvents, 
   };
 }
 
+export function buildCityPayload(snap: PostSnapshot, options: BuildCityPayloadOptions = {}): Readonly<Record<string, unknown>> {
+  return buildZuPostCityPayload(snap, options.events, options.viewerName, options.deckArticles);
+}
+
 export function attachZuPostBridge(
   readSnap: () => PostSnapshot,
   subscribeSnap: (fn: () => void) => () => void,
@@ -320,15 +516,42 @@ export function attachZuPostBridge(
 ): () => void {
   if (typeof window === "undefined") return () => {};
 
+  const deckArticles = new Map<string, DeckArticleContent>();
+  const loadingArticles = new Set<string>();
+  let disposed = false;
+
+  const hydrateDeckArticles = (snap: PostSnapshot): void => {
+    for (const item of snap.archiveMaterials ?? []) {
+      const primary = item.deck?.articles.find((a) => a.lang === "") ?? item.deck?.articles[0];
+      if (!primary || deckArticles.has(primary.cid) || loadingArticles.has(primary.cid)) continue;
+      loadingArticles.add(primary.cid);
+      void rpc
+        .readFile(primary.cid)
+        .then((bytes) => {
+          loadingArticles.delete(primary.cid);
+          if (disposed || !bytes) return;
+          const parsed = readDeckArticle(bytes);
+          if (!parsed) return;
+          deckArticles.set(primary.cid, parsed);
+          pushState();
+        })
+        .catch(() => {
+          loadingArticles.delete(primary.cid);
+        });
+    }
+  };
+
   const pushState = (): void => {
+    if (disposed) return;
     const snap = readSnap();
     if (!snap.me && !(snap.entities && snap.entities.length > 0)) return;
+    hydrateDeckArticles(snap);
     window.postMessage(
       {
         channel: BRIDGE_CHANNEL,
         direction: "from-city",
         type: "ZUPOST_CITY_STATE",
-        payload: buildZuPostCityPayload(snap, extras?.readEvents?.(), extras?.readViewerName?.()),
+        payload: buildZuPostCityPayload(snap, extras?.readEvents?.(), extras?.readViewerName?.(), deckArticles),
       },
       window.location.origin,
     );
@@ -446,6 +669,7 @@ export function attachZuPostBridge(
   pushState();
 
   return () => {
+    disposed = true;
     window.removeEventListener("message", onMessage);
     window.removeEventListener("zupost:ready", pushState);
     unsubStudio();

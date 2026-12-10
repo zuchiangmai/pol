@@ -38,6 +38,8 @@ const MAX_CONTEXT_LINES = 20;
 const UPLOAD_IDLE_TTL_MS = 30 * 60_000;
 const DEFAULT_WAV_BYTE_RATE = 32_000;
 const WAV_HEADER_BYTES = 44;
+const OGG_OPUS_SAMPLE_RATE = 48_000;
+const OGG_MAX_PAGE_SCAN_BYTES = 65_536;
 
 interface UploadJob {
   readonly id: string;
@@ -201,6 +203,69 @@ function wavDurationSeconds(wavPath: string, totalSize: number): number {
   }
   const pcmBytes = Math.max(0, totalSize - WAV_HEADER_BYTES);
   return Math.max(1, Math.ceil(pcmBytes / byteRate));
+}
+
+export function oggOpusDurationSeconds(filePath: string, totalSize: number): number | undefined {
+  if (totalSize < 28) return undefined;
+  let fd: number | undefined;
+  try {
+    fd = openSync(filePath, "r");
+    const headLen = Math.min(totalSize, 512);
+    const head = new Uint8Array(headLen);
+    const nHead = readSync(fd, head, 0, headLen, 0);
+    if (nHead < 28 || head[0] !== 0x4f || head[1] !== 0x67 || head[2] !== 0x67 || head[3] !== 0x53 || head[4] !== 0x00) {
+      return undefined;
+    }
+    const firstSegs = head[26] ?? 0;
+    const payloadStart = 27 + firstSegs;
+    let preSkip = 0;
+    if (
+      payloadStart + 12 <= nHead &&
+      head[payloadStart] === 0x4f &&
+      head[payloadStart + 1] === 0x70 &&
+      head[payloadStart + 2] === 0x75 &&
+      head[payloadStart + 3] === 0x73 &&
+      head[payloadStart + 4] === 0x48 &&
+      head[payloadStart + 5] === 0x65 &&
+      head[payloadStart + 6] === 0x61 &&
+      head[payloadStart + 7] === 0x64
+    ) {
+      preSkip = new DataView(head.buffer, head.byteOffset + payloadStart + 10, 2).getUint16(0, true);
+    }
+
+    const tailLen = Math.min(totalSize, OGG_MAX_PAGE_SCAN_BYTES);
+    const tailOffset = totalSize - tailLen;
+    const tail = new Uint8Array(tailLen);
+    const nTail = readSync(fd, tail, 0, tailLen, tailOffset);
+    const tailView = new DataView(tail.buffer, tail.byteOffset, nTail);
+    for (let pos = nTail - 27; pos >= 0; pos--) {
+      if (tail[pos] !== 0x4f || tail[pos + 1] !== 0x67 || tail[pos + 2] !== 0x67 || tail[pos + 3] !== 0x53 || tail[pos + 4] !== 0x00) {
+        continue;
+      }
+      const segCount = tail[pos + 26] ?? 0;
+      if (pos + 27 + segCount > nTail) continue;
+      let bodyBytes = 0;
+      for (let s = 0; s < segCount; s++) bodyBytes += tail[pos + 27 + s] ?? 0;
+      if (pos + 27 + segCount + bodyBytes > nTail) continue;
+      const granule = tailView.getBigInt64(pos + 6, true);
+      if (granule <= 0n) continue;
+      const samples = granule > BigInt(preSkip) ? granule - BigInt(preSkip) : 0n;
+      return Math.max(1, Math.ceil(Number(samples) / OGG_OPUS_SAMPLE_RATE));
+    }
+    return Math.max(1, Math.ceil(totalSize / 4_000));
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {}
+    }
+  }
+}
+
+export function audioDurationSeconds(filePath: string, totalSize: number): number {
+  return oggOpusDurationSeconds(filePath, totalSize) ?? wavDurationSeconds(filePath, totalSize);
 }
 
 function asStrings(raw: unknown, maxItems: number, maxLen = 64): string[] {
@@ -605,7 +670,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             jobs.delete(job.id);
             throw new SvcFailure("bad", "recording audio is empty");
           }
-          const audioSeconds = wavDurationSeconds(job.wavPath, job.size);
+          const audioSeconds = audioDurationSeconds(job.wavPath, job.size);
           const isResident = is(asker, "resident");
           const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker);
           const receipt = ledger.chargeAsync(

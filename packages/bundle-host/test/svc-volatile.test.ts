@@ -16,6 +16,7 @@ import * as svcShot from "@pol/svc-shot";
 import * as svcSocial from "@pol/svc-social";
 import * as svcSola from "@pol/svc-sola";
 import * as svcStt from "@pol/svc-stt";
+import * as svcVenue from "@pol/svc-venue";
 import * as svcZutalk from "@pol/svc-zutalk";
 import { Context, createVolatile, updateVolatile } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
@@ -147,6 +148,20 @@ test("all 12 svc-* Config schemas wrap operational knobs in Volatile while keepi
     isVolatile(zutalk.maxAiPerUser),
     isVolatile(zutalk.maxAiRunning),
   ]).toEqual([true, true, true, true, true, true, true, true]);
+
+  const venue = svcVenue.Config({});
+  expect([isVolatile(venue.sonioxBase), isVolatile(venue.sonioxKeyEnv)]).toEqual([false, false]);
+  expect([
+    isVolatile(venue.enabled),
+    isVolatile(venue.who),
+    isVolatile(venue.langs),
+    isVolatile(venue.sonioxModel),
+    isVolatile(venue.holdBreakMs),
+    isVolatile(venue.photoDebounceMs),
+    isVolatile(venue.waitMs),
+    isVolatile(venue.pollMs),
+    isVolatile(venue.timeoutMs),
+  ]).toEqual([true, true, true, true, true, true, true, true, true]);
 });
 
 test("svc-kit Running, Allowance, Quota, ward, and watchKey react immediately to Volatile updates", async () => {

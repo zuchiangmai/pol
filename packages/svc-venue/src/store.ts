@@ -1,0 +1,507 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { TakePart } from "@pol/app-kit/kinds";
+
+export type VenueReelSttState = "pending" | "running" | "done" | "failed" | "duplicate_backup";
+export type VenueWindowStatus = "transcribing" | "holding_break" | "settled" | "unlinked_draft" | "duplicate_backup";
+
+export interface StoredVenueReel {
+  readonly reelRef: string;
+  readonly byDid: string;
+  readonly reelKey: string;
+  readonly recordCid: string;
+  readonly spaceRef: string;
+  readonly spaceName: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly state: "recording" | "sealed";
+  readonly parts: readonly TakePart[];
+  readonly blobsReady: boolean;
+  readonly sttState: VenueReelSttState;
+  readonly lastError?: string;
+  readonly updatedAtMs: number;
+}
+
+export interface StoredVenueUtterance {
+  readonly id: number;
+  readonly reelRef: string;
+  readonly spaceRef: string;
+  readonly wallStartMs: number;
+  readonly wallEndMs: number;
+  readonly speaker: string;
+  readonly lang: string;
+  readonly text: string;
+  readonly assignedWindowId?: string;
+}
+
+export interface NewVenueUtterance {
+  readonly wallStartMs: number;
+  readonly wallEndMs: number;
+  readonly speaker: string;
+  readonly lang: string;
+  readonly text: string;
+}
+
+export interface StoredVenueWindow {
+  readonly windowId: string;
+  readonly spaceRef: string;
+  readonly spaceName: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly status: VenueWindowStatus;
+  readonly holdUntilMs?: number;
+  readonly eventRef?: string;
+  readonly confidence: number;
+  readonly title: string;
+  readonly takeKey?: string;
+  readonly deckKey?: string;
+  readonly noteKey?: string;
+  readonly partIndex: number;
+  readonly reelRefs: readonly string[];
+  readonly photoCids: readonly string[];
+  readonly updatedAtMs: number;
+}
+
+function parseJsonArray<T>(raw: unknown): T[] {
+  if (typeof raw !== "string" || raw.trim() === "") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapReelRow(row: Record<string, unknown>): StoredVenueReel {
+  const lastError = typeof row.last_error === "string" && row.last_error !== "" ? row.last_error : undefined;
+  return {
+    reelRef: String(row.reel_ref ?? ""),
+    byDid: String(row.by_did ?? ""),
+    reelKey: String(row.reel_key ?? ""),
+    recordCid: String(row.record_cid ?? ""),
+    spaceRef: String(row.space_ref ?? ""),
+    spaceName: String(row.space_name ?? ""),
+    startMs: Number(row.start_ms ?? 0),
+    endMs: Number(row.end_ms ?? 0),
+    state: row.state === "sealed" ? "sealed" : "recording",
+    parts: parseJsonArray<TakePart>(row.parts_json),
+    blobsReady: Number(row.blobs_ready ?? 0) === 1,
+    sttState:
+      row.stt_state === "running" || row.stt_state === "done" || row.stt_state === "failed" || row.stt_state === "duplicate_backup"
+        ? row.stt_state
+        : "pending",
+    ...(lastError !== undefined ? { lastError } : {}),
+    updatedAtMs: Number(row.updated_at_ms ?? 0),
+  };
+}
+
+function mapUtteranceRow(row: Record<string, unknown>): StoredVenueUtterance {
+  const assigned = typeof row.assigned_window_id === "string" && row.assigned_window_id !== "" ? row.assigned_window_id : undefined;
+  return {
+    id: Number(row.id ?? 0),
+    reelRef: String(row.reel_ref ?? ""),
+    spaceRef: String(row.space_ref ?? ""),
+    wallStartMs: Number(row.wall_start_ms ?? 0),
+    wallEndMs: Number(row.wall_end_ms ?? 0),
+    speaker: String(row.speaker ?? "1"),
+    lang: String(row.lang ?? ""),
+    text: String(row.text ?? ""),
+    ...(assigned !== undefined ? { assignedWindowId: assigned } : {}),
+  };
+}
+
+function mapWindowRow(row: Record<string, unknown>): StoredVenueWindow {
+  const holdUntilMs = typeof row.hold_until_ms === "number" ? row.hold_until_ms : undefined;
+  const eventRef = typeof row.event_ref === "string" && row.event_ref !== "" ? row.event_ref : undefined;
+  const takeKey = typeof row.take_key === "string" && row.take_key !== "" ? row.take_key : undefined;
+  const deckKey = typeof row.deck_key === "string" && row.deck_key !== "" ? row.deck_key : undefined;
+  const noteKey = typeof row.note_key === "string" && row.note_key !== "" ? row.note_key : undefined;
+  const rawStatus = row.status;
+  const status: VenueWindowStatus =
+    rawStatus === "holding_break" || rawStatus === "settled" || rawStatus === "unlinked_draft" || rawStatus === "duplicate_backup"
+      ? rawStatus
+      : "transcribing";
+  return {
+    windowId: String(row.window_id ?? ""),
+    spaceRef: String(row.space_ref ?? ""),
+    spaceName: String(row.space_name ?? ""),
+    fromMs: Number(row.from_ms ?? 0),
+    toMs: Number(row.to_ms ?? 0),
+    status,
+    ...(holdUntilMs !== undefined ? { holdUntilMs } : {}),
+    ...(eventRef !== undefined ? { eventRef } : {}),
+    confidence: Number(row.confidence ?? 0),
+    title: String(row.title ?? ""),
+    ...(takeKey !== undefined ? { takeKey } : {}),
+    ...(deckKey !== undefined ? { deckKey } : {}),
+    ...(noteKey !== undefined ? { noteKey } : {}),
+    partIndex: Math.max(1, Number(row.part_index ?? 1)),
+    reelRefs: parseJsonArray<string>(row.reel_refs_json),
+    photoCids: parseJsonArray<string>(row.photo_cids_json),
+    updatedAtMs: Number(row.updated_at_ms ?? 0),
+  };
+}
+
+export class VenueStore {
+  private readonly db: DatabaseSync;
+  private closed = false;
+
+  constructor(filePath: string) {
+    mkdirSync(dirname(filePath), { recursive: true });
+    this.db = new DatabaseSync(filePath);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS venue_reels (
+        reel_ref TEXT PRIMARY KEY,
+        by_did TEXT NOT NULL,
+        reel_key TEXT NOT NULL,
+        record_cid TEXT NOT NULL,
+        space_ref TEXT NOT NULL,
+        space_name TEXT NOT NULL,
+        start_ms INTEGER NOT NULL,
+        end_ms INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        parts_json TEXT NOT NULL,
+        blobs_ready INTEGER NOT NULL,
+        stt_state TEXT NOT NULL,
+        last_error TEXT,
+        updated_at_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_venue_reels_space_time ON venue_reels (space_ref, start_ms);
+      CREATE INDEX IF NOT EXISTS idx_venue_reels_stt ON venue_reels (stt_state, blobs_ready);
+
+      CREATE TABLE IF NOT EXISTS venue_utterances (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reel_ref TEXT NOT NULL,
+        space_ref TEXT NOT NULL,
+        wall_start_ms INTEGER NOT NULL,
+        wall_end_ms INTEGER NOT NULL,
+        speaker TEXT NOT NULL,
+        lang TEXT NOT NULL,
+        text TEXT NOT NULL,
+        assigned_window_id TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_venue_utterances_space_time ON venue_utterances (space_ref, wall_start_ms);
+      CREATE INDEX IF NOT EXISTS idx_venue_utterances_reel ON venue_utterances (reel_ref);
+      CREATE INDEX IF NOT EXISTS idx_venue_utterances_win ON venue_utterances (assigned_window_id);
+
+      CREATE TABLE IF NOT EXISTS venue_windows (
+        window_id TEXT PRIMARY KEY,
+        space_ref TEXT NOT NULL,
+        space_name TEXT NOT NULL,
+        from_ms INTEGER NOT NULL,
+        to_ms INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        hold_until_ms INTEGER,
+        event_ref TEXT,
+        confidence REAL NOT NULL DEFAULT 0,
+        title TEXT NOT NULL DEFAULT '',
+        take_key TEXT,
+        deck_key TEXT,
+        note_key TEXT,
+        part_index INTEGER NOT NULL DEFAULT 1,
+        reel_refs_json TEXT NOT NULL DEFAULT '[]',
+        photo_cids_json TEXT NOT NULL DEFAULT '[]',
+        updated_at_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_venue_windows_space_time ON venue_windows (space_ref, from_ms);
+      CREATE INDEX IF NOT EXISTS idx_venue_windows_status ON venue_windows (status);
+    `);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.db.close();
+  }
+
+  getReel(reelRef: string): StoredVenueReel | undefined {
+    const row = this.db.prepare("SELECT * FROM venue_reels WHERE reel_ref = ?").get(reelRef) as Record<string, unknown> | undefined;
+    return row ? mapReelRow(row) : undefined;
+  }
+
+  upsertReel(input: {
+    readonly reelRef: string;
+    readonly byDid: string;
+    readonly reelKey: string;
+    readonly recordCid: string;
+    readonly spaceRef: string;
+    readonly spaceName: string;
+    readonly startMs: number;
+    readonly endMs: number;
+    readonly state: "recording" | "sealed";
+    readonly parts: readonly TakePart[];
+    readonly blobsReady: boolean;
+    readonly sttState?: VenueReelSttState;
+    readonly updatedAtMs: number;
+  }): StoredVenueReel {
+    const existing = this.getReel(input.reelRef);
+    const nextStt: VenueReelSttState =
+      input.sttState ??
+      (existing && (existing.sttState === "done" || existing.sttState === "running" || existing.sttState === "duplicate_backup")
+        ? existing.sttState
+        : "pending");
+    const strippedParts = input.parts.map((p) => ({
+      n: p.n,
+      file: p.file,
+      size: p.size,
+      t0: p.t0,
+      dur: p.dur,
+      mime: p.mime,
+      lv: p.lv,
+    }));
+    this.db
+      .prepare(
+        `INSERT INTO venue_reels (
+          reel_ref, by_did, reel_key, record_cid, space_ref, space_name,
+          start_ms, end_ms, state, parts_json, blobs_ready, stt_state, last_error, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(reel_ref) DO UPDATE SET
+          record_cid = excluded.record_cid,
+          space_ref = excluded.space_ref,
+          space_name = excluded.space_name,
+          start_ms = excluded.start_ms,
+          end_ms = excluded.end_ms,
+          state = excluded.state,
+          parts_json = excluded.parts_json,
+          blobs_ready = excluded.blobs_ready,
+          stt_state = excluded.stt_state,
+          updated_at_ms = excluded.updated_at_ms`,
+      )
+      .run(
+        input.reelRef,
+        input.byDid,
+        input.reelKey,
+        input.recordCid,
+        input.spaceRef,
+        input.spaceName,
+        input.startMs,
+        input.endMs,
+        input.state,
+        JSON.stringify(strippedParts),
+        input.blobsReady ? 1 : 0,
+        nextStt,
+        existing?.lastError ?? null,
+        input.updatedAtMs,
+      );
+    const saved = this.getReel(input.reelRef);
+    if (!saved) throw new Error(`Failed to persist venue reel ${input.reelRef}.`);
+    return saved;
+  }
+
+  markReelBlobsReady(reelRef: string, ready: boolean, nowMs: number): void {
+    this.db.prepare("UPDATE venue_reels SET blobs_ready = ?, updated_at_ms = ? WHERE reel_ref = ?").run(ready ? 1 : 0, nowMs, reelRef);
+  }
+
+  markReelSttState(reelRef: string, sttState: VenueReelSttState, nowMs: number, lastError?: string): void {
+    this.db
+      .prepare("UPDATE venue_reels SET stt_state = ?, last_error = ?, updated_at_ms = ? WHERE reel_ref = ?")
+      .run(sttState, lastError ?? null, nowMs, reelRef);
+  }
+
+  listReelsWaitingOnBlobs(): StoredVenueReel[] {
+    const rows = this.db.prepare("SELECT * FROM venue_reels WHERE blobs_ready = 0 ORDER BY start_ms ASC").all() as Record<
+      string,
+      unknown
+    >[];
+    return rows.map(mapReelRow);
+  }
+
+  listReadySealedPendingReels(): StoredVenueReel[] {
+    const rows = this.db
+      .prepare("SELECT * FROM venue_reels WHERE state = 'sealed' AND blobs_ready = 1 AND stt_state = 'pending' ORDER BY start_ms ASC")
+      .all() as Record<string, unknown>[];
+    return rows.map(mapReelRow);
+  }
+
+  listSpaceReels(spaceRef: string): StoredVenueReel[] {
+    const rows = this.db
+      .prepare("SELECT * FROM venue_reels WHERE space_ref = ? ORDER BY start_ms ASC, reel_ref ASC")
+      .all(spaceRef) as Record<string, unknown>[];
+    return rows.map(mapReelRow);
+  }
+
+  hasActiveRecordingInSpace(spaceRef: string): boolean {
+    const row = this.db.prepare("SELECT 1 AS ok FROM venue_reels WHERE space_ref = ? AND state = 'recording' LIMIT 1").get(spaceRef) as
+      | Record<string, unknown>
+      | undefined;
+    return row !== undefined;
+  }
+
+  hasTranscribedOrPendingReelInSpace(spaceRef: string): boolean {
+    const row = this.db
+      .prepare("SELECT 1 AS ok FROM venue_reels WHERE space_ref = ? AND state = 'sealed' AND stt_state IN ('pending', 'running') LIMIT 1")
+      .get(spaceRef) as Record<string, unknown> | undefined;
+    return row !== undefined;
+  }
+
+  hasAudioInSpaceRange(spaceRef: string, spaceName: string, fromMs: number, toMs: number): boolean {
+    const rows = this.db
+      .prepare("SELECT space_ref, space_name FROM venue_reels WHERE end_ms > ? AND start_ms < ? AND stt_state != 'duplicate_backup'")
+      .all(fromMs, toMs) as Record<string, unknown>[];
+    const targetName = spaceName.trim().toLowerCase();
+    for (const r of rows) {
+      const sRef = String(r.space_ref ?? "");
+      const sName = String(r.space_name ?? "")
+        .trim()
+        .toLowerCase();
+      if (spaceRef !== "" && (sRef === spaceRef || sRef.endsWith(`~${spaceRef}`) || spaceRef.endsWith(`~${sRef}`))) {
+        return true;
+      }
+      if (targetName !== "" && sName !== "" && sName === targetName) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  replaceReelUtterances(reelRef: string, spaceRef: string, utterances: readonly NewVenueUtterance[]): StoredVenueUtterance[] {
+    this.db.exec("BEGIN");
+    try {
+      this.db.prepare("DELETE FROM venue_utterances WHERE reel_ref = ?").run(reelRef);
+      const ins = this.db.prepare(
+        `INSERT INTO venue_utterances (
+          reel_ref, space_ref, wall_start_ms, wall_end_ms, speaker, lang, text, assigned_window_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+      );
+      for (const u of utterances) {
+        ins.run(reelRef, spaceRef, u.wallStartMs, u.wallEndMs, u.speaker, u.lang, u.text);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    return this.listReelUtterances(reelRef);
+  }
+
+  deleteReelUtterances(reelRef: string): void {
+    this.db.prepare("DELETE FROM venue_utterances WHERE reel_ref = ?").run(reelRef);
+  }
+
+  listReelUtterances(reelRef: string): StoredVenueUtterance[] {
+    const rows = this.db
+      .prepare("SELECT * FROM venue_utterances WHERE reel_ref = ? ORDER BY wall_start_ms ASC, id ASC")
+      .all(reelRef) as Record<string, unknown>[];
+    return rows.map(mapUtteranceRow);
+  }
+
+  listUnassignedSpaceUtterances(spaceRef: string): StoredVenueUtterance[] {
+    const rows = this.db
+      .prepare(
+        `SELECT u.* FROM venue_utterances u
+         JOIN venue_reels r ON r.reel_ref = u.reel_ref
+         WHERE u.space_ref = ? AND u.assigned_window_id IS NULL AND r.stt_state = 'done'
+         ORDER BY u.wall_start_ms ASC, u.id ASC`,
+      )
+      .all(spaceRef) as Record<string, unknown>[];
+    return rows.map(mapUtteranceRow);
+  }
+
+  listWindowUtterances(windowId: string): StoredVenueUtterance[] {
+    const rows = this.db
+      .prepare("SELECT * FROM venue_utterances WHERE assigned_window_id = ? ORDER BY wall_start_ms ASC, id ASC")
+      .all(windowId) as Record<string, unknown>[];
+    return rows.map(mapUtteranceRow);
+  }
+
+  assignUtterancesToWindow(utteranceIds: readonly number[], windowId: string | null): void {
+    if (utteranceIds.length === 0) return;
+    this.db.exec("BEGIN");
+    try {
+      const stmt = this.db.prepare("UPDATE venue_utterances SET assigned_window_id = ? WHERE id = ?");
+      for (const id of utteranceIds) {
+        stmt.run(windowId, id);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  deleteWindow(windowId: string): void {
+    this.db.exec("BEGIN");
+    try {
+      this.db.prepare("UPDATE venue_utterances SET assigned_window_id = NULL WHERE assigned_window_id = ?").run(windowId);
+      this.db.prepare("DELETE FROM venue_windows WHERE window_id = ?").run(windowId);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  getWindow(windowId: string): StoredVenueWindow | undefined {
+    const row = this.db.prepare("SELECT * FROM venue_windows WHERE window_id = ?").get(windowId) as Record<string, unknown> | undefined;
+    return row ? mapWindowRow(row) : undefined;
+  }
+
+  upsertWindow(win: StoredVenueWindow): void {
+    this.db
+      .prepare(
+        `INSERT INTO venue_windows (
+          window_id, space_ref, space_name, from_ms, to_ms, status, hold_until_ms,
+          event_ref, confidence, title, take_key, deck_key, note_key, part_index,
+          reel_refs_json, photo_cids_json, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(window_id) DO UPDATE SET
+          space_ref = excluded.space_ref,
+          space_name = excluded.space_name,
+          from_ms = excluded.from_ms,
+          to_ms = excluded.to_ms,
+          status = excluded.status,
+          hold_until_ms = excluded.hold_until_ms,
+          event_ref = excluded.event_ref,
+          confidence = excluded.confidence,
+          title = excluded.title,
+          take_key = excluded.take_key,
+          deck_key = excluded.deck_key,
+          note_key = excluded.note_key,
+          part_index = excluded.part_index,
+          reel_refs_json = excluded.reel_refs_json,
+          photo_cids_json = excluded.photo_cids_json,
+          updated_at_ms = excluded.updated_at_ms`,
+      )
+      .run(
+        win.windowId,
+        win.spaceRef,
+        win.spaceName,
+        win.fromMs,
+        win.toMs,
+        win.status,
+        win.holdUntilMs ?? null,
+        win.eventRef ?? null,
+        win.confidence,
+        win.title,
+        win.takeKey ?? null,
+        win.deckKey ?? null,
+        win.noteKey ?? null,
+        win.partIndex,
+        JSON.stringify(win.reelRefs),
+        JSON.stringify(win.photoCids),
+        win.updatedAtMs,
+      );
+  }
+
+  listWindowsByStatus(status: VenueWindowStatus): StoredVenueWindow[] {
+    const rows = this.db.prepare("SELECT * FROM venue_windows WHERE status = ? ORDER BY from_ms ASC").all(status) as Record<
+      string,
+      unknown
+    >[];
+    return rows.map(mapWindowRow);
+  }
+
+  listSpaceWindows(spaceRef: string): StoredVenueWindow[] {
+    const rows = this.db
+      .prepare("SELECT * FROM venue_windows WHERE space_ref = ? ORDER BY from_ms ASC, window_id ASC")
+      .all(spaceRef) as Record<string, unknown>[];
+    return rows.map(mapWindowRow);
+  }
+
+  listAllWindows(): StoredVenueWindow[] {
+    const rows = this.db.prepare("SELECT * FROM venue_windows ORDER BY from_ms ASC, window_id ASC").all() as Record<string, unknown>[];
+    return rows.map(mapWindowRow);
+  }
+}
