@@ -3,10 +3,11 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { BookOpen, Check, ChevronDown, ChevronRight, Info, Link as LinkIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { LibSub } from "./lib/health/db/lib-sub.ts";
-import type { LibPack } from "./lib/health/db/library.ts";
-import type { Catalog, CatPack } from "./lib/health/packs.ts";
+import type { Deps } from "../deps.ts";
+import type { LibSub } from "../lib/health/db/lib-sub.ts";
+import type { LibPack } from "../lib/health/db/library.ts";
+import type { Catalog, CatPack } from "../lib/health/packs.ts";
+import { Banner, TopBar } from "../parts.tsx";
 import { MineSection } from "./library.tsx";
 import { LibraryAbout } from "./library-about.tsx";
 import { familyFacts, PackPage, reviewText, sizeText } from "./library-pack.tsx";
@@ -27,7 +28,6 @@ import {
   uiLangOf,
 } from "./library-view.ts";
 import { storedCatalog } from "./pack-flow.ts";
-import { Banner, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

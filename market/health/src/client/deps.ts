@@ -35,7 +35,7 @@ import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
 import { WITHINGS } from "./lib/health/withings/provider.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
-import { createLibrarySync, type LibrarySync } from "./library-sync.ts";
+import { createLibrarySync, type LibrarySync } from "./library/library-sync.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createLinkLog, type Listed } from "./link-log.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";

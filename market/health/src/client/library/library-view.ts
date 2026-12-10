@@ -1,6 +1,6 @@
-import type { LibSub } from "./lib/health/db/lib-sub.ts";
-import type { LibPack } from "./lib/health/db/library.ts";
-import { type Catalog, type CatPack, isPackId } from "./lib/health/packs.ts";
+import type { LibSub } from "../lib/health/db/lib-sub.ts";
+import type { LibPack } from "../lib/health/db/library.ts";
+import { type Catalog, type CatPack, isPackId } from "../lib/health/packs.ts";
 
 export type UiLang = "en" | "zh-Hans" | "zh-Hant";
 

@@ -1,5 +1,5 @@
-import type { LibDoc } from "./lib/health/db/library.ts";
-import { sha256Hex } from "./lib/health/packs.ts";
+import type { LibDoc } from "../lib/health/db/library.ts";
+import { sha256Hex } from "../lib/health/packs.ts";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_CHARS = 8_000_000;

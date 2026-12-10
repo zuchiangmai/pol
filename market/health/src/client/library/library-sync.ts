@@ -1,4 +1,4 @@
-import type { Net } from "./lib/health/proto/request.ts";
+import type { Net } from "../lib/health/proto/request.ts";
 import { type PackRpc, type SyncReport, syncLibrary } from "./pack-flow.ts";
 
 const BACKOFF = 3_600_000;

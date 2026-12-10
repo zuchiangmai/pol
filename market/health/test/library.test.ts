@@ -19,7 +19,7 @@ import {
   staleDocs,
   wasCleared,
 } from "../src/client/lib/health/db/library.ts";
-import { addToLibrary, type LibraryRpc } from "../src/client/library-flow.ts";
+import { addToLibrary, type LibraryRpc } from "../src/client/library/library-flow.ts";
 import { nodeDb } from "./sqlite.ts";
 
 const HIT = {

@@ -2,9 +2,9 @@ import { domain, fmt, lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
 import { useId, useMemo } from "react";
-import type { Catalog, CatPack } from "./lib/health/packs.ts";
+import type { Catalog, CatPack } from "../lib/health/packs.ts";
+import { Banner, TopBar } from "../parts.tsx";
 import { chapterTree, type FamilyStatus, familyBytes, familyPack, liveMembers, type PackFamily, type UiLang } from "./library-view.ts";
-import { Banner, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

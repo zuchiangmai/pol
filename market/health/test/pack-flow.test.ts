@@ -14,7 +14,7 @@ import {
   searchLibrary,
 } from "../src/client/lib/health/db/library.ts";
 import { sha256Hex } from "../src/client/lib/health/packs.ts";
-import { applyCatalog, fetchCatalog, installPack, LIB_PATH, type PackRpc, syncLibrary } from "../src/client/pack-flow.ts";
+import { applyCatalog, fetchCatalog, installPack, LIB_PATH, type PackRpc, syncLibrary } from "../src/client/library/pack-flow.ts";
 import { nodeDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 11, 9, 4);

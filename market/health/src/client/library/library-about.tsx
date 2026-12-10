@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { TopBar } from "./parts.tsx";
+import { TopBar } from "../parts.tsx";
 
 const t = domain("health");
 

@@ -2,9 +2,9 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { BookOpen, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LibDoc } from "./lib/health/db/library.ts";
+import type { LibDoc } from "../lib/health/db/library.ts";
+import { Banner, Confirm } from "../parts.tsx";
 import { addToLibrary, type LibraryAdded, type LibraryFail, type LibraryRpc } from "./library-flow.ts";
-import { Banner, Confirm } from "./parts.tsx";
 
 const t = domain("health");
 

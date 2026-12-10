@@ -2,7 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
-import { packLink } from "../library-view.ts";
+import { packLink } from "../library/library-view.ts";
 import { TopBar } from "../parts.tsx";
 import { RoomSelf } from "../room/room-self.tsx";
 import { BikeSelf } from "./bike/bike-self.tsx";

@@ -1,5 +1,5 @@
-import type { LibSub } from "./lib/health/db/lib-sub.ts";
-import type { LibPack } from "./lib/health/db/library.ts";
+import type { LibSub } from "../lib/health/db/lib-sub.ts";
+import type { LibPack } from "../lib/health/db/library.ts";
 import {
   type Catalog,
   type CatPack,
@@ -11,8 +11,8 @@ import {
   parseManifest,
   planCatalog,
   sha256Hex,
-} from "./lib/health/packs.ts";
-import type { Net } from "./lib/health/proto/request.ts";
+} from "../lib/health/packs.ts";
+import type { Net } from "../lib/health/proto/request.ts";
 
 export const LIB_PATH = "/h/1/lib";
 const MARK = "X-Zu-Lib";
