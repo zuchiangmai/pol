@@ -196,6 +196,12 @@ export class PersonStore {
     return this.catalog().atPathRows(this.did, type, key).map(toHeld);
   }
 
+  /** The active record that `(type, key)` currently refers to for this person, or `undefined` when none or removed. */
+  current(type: string, key: string): Held | undefined {
+    const row = this.catalog().currentOf(this.did, type, key);
+    return row ? toHeld(row) : undefined;
+  }
+
   /** Records of this person matching `filter`, most recent first. */
   select(filter: Filter): Held[] {
     return this.catalog().selectByRows(this.did, filter).map(toHeld);

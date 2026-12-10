@@ -736,6 +736,11 @@ export class Catalog {
     return this.headRows("select cid, header from heads where by_did = ? and type = ? and key = ?", by, type, key);
   }
 
+  currentOf(by: string, type: string, key: string): { cid: Uint8Array; header: Uint8Array } | undefined {
+    const row = this.stmt("select cid, header from current where by_did = ? and type = ? and key = ?").get(by, type, key);
+    return row ? { cid: row.cid as Uint8Array, header: row.header as Uint8Array } : undefined;
+  }
+
   maturedAtPathRows(by: string, type: string, key: string, minAt: bigint, maxAt: bigint): { cid: Uint8Array; header: Uint8Array }[] {
     return this.headRows(
       "select cid, header from heads where by_did = ? and type = ? and key = ? and at >= ? and at <= ? order by at asc, cid asc",

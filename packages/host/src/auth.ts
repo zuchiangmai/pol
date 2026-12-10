@@ -1,4 +1,4 @@
-import { checkStatement, NonceStore, originOf, readAuthorization } from "@pol/zu";
+import { type Cid, checkStatement, NonceStore, originOf, readAuthorization } from "@pol/zu";
 import { problem } from "./respond.ts";
 
 export interface AuthOptions {
@@ -23,6 +23,7 @@ export function isPrivateType(type: string | undefined): boolean {
 export interface AuthenticatedCaller {
   readonly did: string;
   readonly pub: string;
+  readonly cap?: Cid;
 }
 
 export interface PrivateGateResult {
@@ -53,6 +54,7 @@ export async function gatePrivateStream(
     ...(opts.origins ? { origins: opts.origins } : {}),
     ...(opts.dev ? { dev: true } : {}),
   });
+  if (caller?.cap !== undefined) throw new Unauthorized("passes are only valid for service calls");
   if (explicitPrivate) {
     if (caller === undefined) throw new Unauthorized("this request needs an authentication statement");
     if (filter.by !== caller.did) throw new Forbidden("private records belong to their writer");
@@ -81,11 +83,18 @@ export function newNonceStore(): NonceStore {
   return new NonceStore();
 }
 
-export async function askingAuth(req: Request, opts: AuthOptions): Promise<AuthenticatedCaller | undefined> {
+export async function askingAuth(
+  req: Request,
+  opts: AuthOptions,
+  options?: { allowPass?: boolean },
+): Promise<AuthenticatedCaller | undefined> {
   const header = req.headers.get("authorization");
   if (header === null) return undefined;
   const statement = readAuthorization(header);
   if (!statement) throw new Unauthorized("the Authorization header is not a Zu statement");
+  if (statement.cap !== undefined && !options?.allowPass) {
+    throw new Unauthorized("passes are only valid for service calls");
+  }
   const check = await checkStatement(statement, {
     origins: [originOf(req.url), ...(opts.origins ?? [])],
     isCurrentKey: opts.isCurrentKey,
@@ -93,11 +102,13 @@ export async function askingAuth(req: Request, opts: AuthOptions): Promise<Authe
     ...(opts.dev ? { dev: true } : {}),
   });
   if (!check.ok) throw new Unauthorized(check.why);
-  return { did: check.by, pub: statement.pub };
+  return statement.cap === undefined ? { did: check.by, pub: statement.pub } : { did: check.by, pub: statement.pub, cap: statement.cap };
 }
 
 export async function askingDid(req: Request, opts: AuthOptions): Promise<string | undefined> {
-  return (await askingAuth(req, opts))?.did;
+  const caller = await askingAuth(req, opts);
+  if (caller?.cap !== undefined) throw new Unauthorized("passes are only valid for service calls");
+  return caller?.did;
 }
 
 export async function requireDid(req: Request, opts: AuthOptions): Promise<string> {
