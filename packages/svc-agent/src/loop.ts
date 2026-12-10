@@ -181,6 +181,12 @@ export class AgentRunner {
     this.meter = opts.meter;
     this.getSandbox = opts.getSandbox;
     this.taint = opts.taint ?? opts.tools.taint;
+    this.taint.bindPersistence({
+      load: (jobId) => this.store.getJobTaint(jobId),
+      save: (jobId, scope) => {
+        this.store.setJobTaint(jobId, scope);
+      },
+    });
     if (opts.onJobClosed) this.onJobClosed = opts.onJobClosed;
     this.now = opts.now ?? Date.now;
   }
@@ -407,6 +413,9 @@ export class AgentRunner {
 
     this.store.updateJob(jobId, { state: "running", updatedAt: this.now() });
     let messages: StoredMessage[] = [...job.messages];
+    if (job.taint.kind === "readers") {
+      this.taint.hydrate(jobId, job.taint);
+    }
     this.rehydrateTaint(jobId, messages);
     let stepsUsed = job.stepsUsed;
     let tokensUsed = job.tokensUsed;

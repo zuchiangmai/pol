@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AgentEventKind, AgentJobState } from "@pol/contract/svc/agent";
+import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
 
 export interface StoredMessage {
   readonly role: string;
@@ -41,6 +42,7 @@ export interface AgentJobRow {
   readonly text?: string;
   readonly error?: string;
   readonly pending?: PendingApproval;
+  readonly taint: ReaderScope;
   readonly messages: readonly StoredMessage[];
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -74,6 +76,7 @@ export interface UpdateJobPatch {
   readonly text?: string | null;
   readonly error?: string | null;
   readonly pending?: PendingApproval | null;
+  readonly taint?: ReaderScope;
   readonly messages?: readonly StoredMessage[];
   readonly updatedAt: number;
 }
@@ -96,6 +99,7 @@ const SCHEMA = `
     text            text,
     error           text,
     pending_json    text,
+    taint_json      text,
     messages_json   text not null,
     created_at      integer not null,
     updated_at      integer not null
@@ -159,6 +163,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(typeof row.error === "string" ? { error: row.error } : {}),
     ...(pending ? { pending } : {}),
+    taint: deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null),
     messages: parseMessages(String(row.messages_json)),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -174,6 +179,8 @@ export class AgentStore {
   private readonly getByClientStmt: StatementSync;
   private readonly getByOwnerStmt: StatementSync;
   private readonly getByIdStmt: StatementSync;
+  private readonly getTaintStmt: StatementSync;
+  private readonly setTaintStmt: StatementSync;
   private readonly insertJobStmt: StatementSync;
   private readonly listOwnerStmt: StatementSync;
   private readonly maxSeqStmt: StatementSync;
@@ -187,14 +194,20 @@ export class AgentStore {
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
+    const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
+    if (!cols.some((c) => c.name === "taint_json")) {
+      this.db.exec("alter table agent_jobs add column taint_json text");
+    }
     this.getByClientStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? and client_id = ?");
     this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and asker = ?");
     this.getByIdStmt = this.db.prepare("select * from agent_jobs where id = ?");
+    this.getTaintStmt = this.db.prepare("select taint_json from agent_jobs where id = ?");
+    this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
         id, city, asker, client_id, ask, state, slot, think, sandbox_allowed, max_steps,
-        model, steps_used, tokens_used, text, error, pending_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, ?, ?, ?)
+        model, steps_used, tokens_used, text, error, pending_json, taint_json, messages_json, created_at, updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? order by updated_at desc, id desc limit ?");
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
@@ -241,6 +254,24 @@ export class AgentStore {
   getJob(id: string): AgentJobRow | undefined {
     const row = this.getByIdStmt.get(id) as Record<string, unknown> | undefined;
     return row ? rowToJob(row) : undefined;
+  }
+
+  getJobTaint(id: string): ReaderScope {
+    if (!this.db.isOpen) return PUBLIC_SCOPE;
+    const row = this.getTaintStmt.get(id) as Record<string, unknown> | undefined;
+    if (!row) return PUBLIC_SCOPE;
+    return deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null);
+  }
+
+  setJobTaint(id: string, scope: ReaderScope): ReaderScope {
+    if (!this.db.isOpen) return scope;
+    return this.tx(() => {
+      const existing = this.getJobTaint(id);
+      const merged = intersectReaderScopes(existing, scope);
+      const serialized = merged.kind === "public" ? null : serializeReaderScope(merged);
+      this.setTaintStmt.run(serialized, id);
+      return merged;
+    });
   }
 
   listOwnedJobs(city: string, asker: string, limit: number): AgentJobRow[] {
@@ -297,6 +328,11 @@ export class AgentStore {
     if (patch.pending !== undefined) {
       sets.push("pending_json = ?");
       args.push(patch.pending === null ? null : JSON.stringify(patch.pending));
+    }
+    if (patch.taint !== undefined) {
+      const merged = intersectReaderScopes(this.getJobTaint(id), patch.taint);
+      sets.push("taint_json = ?");
+      args.push(merged.kind === "public" ? null : serializeReaderScope(merged));
     }
     if (patch.messages !== undefined) {
       sets.push("messages_json = ?");

@@ -24,6 +24,11 @@ export interface ClassifiedRecordScope {
   readonly label: string;
 }
 
+export interface TaintPersistence {
+  load(sessionId: string): ReaderScope | undefined;
+  save(sessionId: string, scope: ReaderScope): void;
+}
+
 export type FlowDecision =
   | { readonly ok: true }
   | {
@@ -209,6 +214,76 @@ export function assertCanFlowTo(current: ReaderScope, destination: "public" | Re
   }
 }
 
+export function serializeReaderScope(scope: ReaderScope): string {
+  if (scope.kind === "public") {
+    return JSON.stringify({ kind: "public" });
+  }
+  return JSON.stringify({
+    kind: "readers",
+    dids: [...scope.dids],
+    sources: [...scope.sources],
+  });
+}
+
+export function deserializeReaderScope(raw: string | null | undefined, maxSources = MAX_TAINT_SOURCES): ReaderScope {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return PUBLIC_SCOPE;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return Object.freeze({
+      kind: "readers",
+      dids: new Set<string>(),
+      sources: Object.freeze(["corrupted_taint_state"]),
+    });
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return Object.freeze({
+      kind: "readers",
+      dids: new Set<string>(),
+      sources: Object.freeze(["corrupted_taint_state"]),
+    });
+  }
+  const rec = parsed as Record<string, unknown>;
+  if (rec.kind === "public") {
+    return PUBLIC_SCOPE;
+  }
+  if (rec.kind === "readers" && Array.isArray(rec.dids)) {
+    const dids = new Set<string>();
+    for (const item of rec.dids) {
+      if (typeof item === "string" && item.trim() !== "") {
+        dids.add(item.trim());
+      }
+    }
+    const rawSources = Array.isArray(rec.sources) ? rec.sources.filter((s): s is string => typeof s === "string") : [];
+    return Object.freeze({
+      kind: "readers",
+      dids,
+      sources: mergeSources([], rawSources, maxSources),
+    });
+  }
+  return Object.freeze({
+    kind: "readers",
+    dids: new Set<string>(),
+    sources: Object.freeze(["corrupted_taint_state"]),
+  });
+}
+
+function scopesEqual(a: ReaderScope, b: ReaderScope): boolean {
+  if (a.kind === "public" && b.kind === "public") return true;
+  if (a.kind !== "readers" || b.kind !== "readers") return false;
+  if (a.dids.size !== b.dids.size || a.sources.length !== b.sources.length) return false;
+  for (const did of a.dids) {
+    if (!b.dids.has(did)) return false;
+  }
+  for (let i = 0; i < a.sources.length; i++) {
+    if (a.sources[i] !== b.sources[i]) return false;
+  }
+  return true;
+}
+
 export class SessionTaint {
   private scope: ReaderScope;
   private readonly maxSources: number;
@@ -235,6 +310,11 @@ export class SessionTaint {
     return this.scope;
   }
 
+  merge(scope: ReaderScope): ReaderScope {
+    this.scope = intersectReaderScopes(this.scope, scope, this.maxSources);
+    return this.scope;
+  }
+
   canFlowTo(destination: "public" | ReadonlySet<string>): FlowDecision {
     return canFlowTo(this.scope, destination);
   }
@@ -248,19 +328,39 @@ export class SessionTaintTracker {
   private readonly sessions = new Map<string, SessionTaint>();
   private readonly maxSessions: number;
   private readonly maxSources: number;
+  private persistence: TaintPersistence | undefined;
 
-  constructor(maxSessions = MAX_TAINT_SESSIONS, maxSources = MAX_TAINT_SOURCES) {
+  constructor(maxSessions = MAX_TAINT_SESSIONS, maxSources = MAX_TAINT_SOURCES, persistence?: TaintPersistence) {
     this.maxSessions = Math.max(1, Math.trunc(maxSessions));
     this.maxSources = Math.max(1, Math.trunc(maxSources));
+    this.persistence = persistence;
+  }
+
+  bindPersistence(persistence: TaintPersistence): void {
+    this.persistence = persistence;
+    for (const [sessionId, entry] of this.sessions) {
+      if (entry.isTainted) {
+        persistence.save(sessionId, entry.current);
+      }
+    }
   }
 
   current(sessionId: string): ReaderScope {
     const key = sessionId.trim();
     if (!key) return PUBLIC_SCOPE;
     const entry = this.sessions.get(key);
-    if (!entry) return PUBLIC_SCOPE;
-    this.touch(key, entry);
-    return entry.current;
+    if (entry) {
+      this.touch(key, entry);
+      return entry.current;
+    }
+    const persisted = this.persistence?.load(key);
+    if (persisted && persisted.kind === "readers") {
+      this.evictIfFull();
+      const hydrated = new SessionTaint(persisted, this.maxSources);
+      this.sessions.set(key, hydrated);
+      return hydrated.current;
+    }
+    return PUBLIC_SCOPE;
   }
 
   isTainted(sessionId: string): boolean {
@@ -272,8 +372,9 @@ export class SessionTaintTracker {
     if (!key) return new SessionTaint(PUBLIC_SCOPE, this.maxSources);
     let entry = this.sessions.get(key);
     if (!entry) {
+      const persisted = this.persistence?.load(key) ?? PUBLIC_SCOPE;
       this.evictIfFull();
-      entry = new SessionTaint(PUBLIC_SCOPE, this.maxSources);
+      entry = new SessionTaint(persisted, this.maxSources);
       this.sessions.set(key, entry);
     } else {
       this.touch(key, entry);
@@ -281,21 +382,46 @@ export class SessionTaintTracker {
     return entry;
   }
 
+  hydrate(sessionId: string, scope: ReaderScope): ReaderScope {
+    const key = sessionId.trim();
+    if (!key) return intersectReaderScopes(PUBLIC_SCOPE, scope, this.maxSources);
+    const prev = this.current(key);
+    const next = intersectReaderScopes(prev, scope, this.maxSources);
+    if (next.kind === "public") return PUBLIC_SCOPE;
+    let entry = this.sessions.get(key);
+    if (!entry) {
+      this.evictIfFull();
+      entry = new SessionTaint(next, this.maxSources);
+      this.sessions.set(key, entry);
+    } else {
+      entry.merge(next);
+      this.touch(key, entry);
+    }
+    if (!scopesEqual(prev, entry.current)) {
+      this.persistence?.save(key, entry.current);
+    }
+    return entry.current;
+  }
+
   observe(sessionId: string, record: RecordScopeInput): ReaderScope {
     const key = sessionId.trim();
     if (!key) return observeRecord(PUBLIC_SCOPE, record, this.maxSources);
-    const existing = this.sessions.get(key);
-    if (existing) {
-      const updated = existing.observe(record);
-      this.touch(key, existing);
-      return updated;
-    }
-    const next = observeRecord(PUBLIC_SCOPE, record, this.maxSources);
+    const prev = this.current(key);
+    const next = observeRecord(prev, record, this.maxSources);
     if (next.kind === "public") return PUBLIC_SCOPE;
-    this.evictIfFull();
-    const created = new SessionTaint(next, this.maxSources);
-    this.sessions.set(key, created);
-    return created.current;
+    let entry = this.sessions.get(key);
+    if (!entry) {
+      this.evictIfFull();
+      entry = new SessionTaint(next, this.maxSources);
+      this.sessions.set(key, entry);
+    } else {
+      entry.merge(next);
+      this.touch(key, entry);
+    }
+    if (!scopesEqual(prev, entry.current)) {
+      this.persistence?.save(key, entry.current);
+    }
+    return entry.current;
   }
 
   canFlowTo(sessionId: string, destination: "public" | ReadonlySet<string>): FlowDecision {

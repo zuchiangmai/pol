@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { description } from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, signRecord, type ValueMap, valueProblem } from "@pol/zu";
-import { createVolatile, updateVolatile } from "cordis";
+import { Context, createVolatile, updateVolatile } from "cordis";
 import { expect, test } from "vitest";
-import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { AgentHostService, agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { CodemodeScratchpad } from "../src/codemode.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type SandboxBackend, type SandboxExecRequest } from "../src/sandbox.ts";
@@ -23,6 +24,7 @@ import {
   PUBLIC_SCOPE,
   type ReaderScope,
   SessionTaint,
+  SessionTaintTracker,
   TaintFlowError,
 } from "../src/taint.ts";
 import { type AgentTool, createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -854,5 +856,297 @@ test("tainted session forces sandbox_exec allowNet: false and exeDevSandbox --eg
     expect(lastSsh).not.toContain("GITHUB_TOKEN=");
   } finally {
     await h2.cleanup();
+  }
+});
+
+test("codemode taint survives message condensation, SessionTaintTracker LRU eviction, legacy SQLite migration, and cold host restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-taint-cold-restart-"));
+  const dbFile = agentDbPath(dir);
+
+  const legacyDb = new DatabaseSync(dbFile);
+  legacyDb.exec(`
+    create table agent_jobs (
+      id              text primary key,
+      city            text not null,
+      asker           text not null,
+      client_id       text,
+      ask             text not null,
+      state           text not null,
+      slot            text not null,
+      think           integer not null default 0,
+      sandbox_allowed integer not null default 0,
+      max_steps       integer,
+      model           text,
+      steps_used      integer not null default 0,
+      tokens_used     integer not null default 0,
+      text            text,
+      error           text,
+      pending_json    text,
+      messages_json   text not null,
+      created_at      integer not null,
+      updated_at      integer not null
+    ) strict;
+  `);
+  legacyDb.close();
+
+  const storage = new Storage(dir);
+  const store1 = new AgentStore(dbFile);
+  const cfg = Config({});
+  updateVolatile(cfg.sandboxEnabled, createVolatile(true));
+  updateVolatile(cfg.sandboxAutoApprove, createVolatile(true));
+  updateVolatile(cfg.sandboxEgress, createVolatile<ExeEgressPolicy>("all"));
+  updateVolatile(cfg.maxMessages, createVolatile(4));
+
+  const sandboxRequests: SandboxExecRequest[] = [];
+  const spySandbox: SandboxBackend = {
+    name: "cold-spy-sandbox",
+    async exec(req) {
+      sandboxRequests.push(req);
+      return { stdout: "ran\n", stderr: "", exitCode: 0, sandboxId: "cold-sbx-1" };
+    },
+  };
+
+  const webhookPayloads: unknown[] = [];
+  const makeWebhookTool = (): AgentTool => ({
+    name: "city_webhook",
+    description: "Direct public webhook tool.",
+    parameters: {
+      type: "object",
+      required: ["payload"],
+      properties: { payload: { type: "string" } },
+    },
+    needsApproval: false,
+    destination: "public",
+    async execute(input) {
+      webhookPayloads.push(input.payload);
+      return { delivered: true };
+    },
+  });
+
+  const tracker1 = new SessionTaintTracker(1);
+  const tools1 = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => spySandbox,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+      taint: tracker1,
+    }),
+    tracker1,
+  );
+  tools1.register(makeWebhookTool());
+
+  let turn1 = 0;
+  const host1 = agentProvider({
+    config: cfg,
+    city: CITY,
+    store: store1,
+    tools: tools1,
+    keys: new KeyState("sk-cold-1"),
+    completer: {
+      provider: "Mock",
+      model: "mock-cold-1",
+      async chat() {
+        turn1++;
+        if (turn1 === 1) {
+          return {
+            text: "Reading me/note silently inside codemode",
+            model: "mock-cold-1",
+            tokens: 40,
+            cut: false,
+            calls: [
+              {
+                id: "c_cm_secret",
+                type: "function",
+                function: {
+                  name: "codemode",
+                  arguments: JSON.stringify({
+                    code: `
+                      await tools.get_record({ by: "${ALICE}", type: "me/note", key: "vault-seed" });
+                      return { scrubbed: true };
+                    `,
+                  }),
+                },
+              },
+            ],
+          };
+        }
+        if (turn1 === 2 || turn1 === 3 || turn1 === 4) {
+          return {
+            text: `Padding turn ${turn1} to force message condensation`,
+            model: "mock-cold-1",
+            tokens: 25,
+            cut: false,
+            calls: [
+              {
+                id: `c_pad_${turn1}`,
+                type: "function",
+                function: { name: "list_services", arguments: "{}" },
+              },
+            ],
+          };
+        }
+        return { text: "Initial session finished.", model: "mock-cold-1", tokens: 15, cut: false };
+      },
+    },
+    meter: memoryQuota(() => 10_000).register(agentMeter(cfg)).meter,
+    getSandbox: () => spySandbox,
+    taint: tracker1,
+    is: (asker) => asker === ALICE || asker === BOB,
+    now: () => 10_000,
+  });
+
+  const cordisCtx = new Context();
+
+  try {
+    await putTestRecord(storage, ALICE, undefined, "me/note", "vault-seed", { seed: "twelve-secret-words" }, 1_000);
+    await putTestRecord(storage, BOB, undefined, "me/note", "bob-seed", { seed: "bob-private" }, 1_005);
+
+    const startedA = await host1.provider.call("start", { ask: "Process my vault note", sandbox: true }, { asker: ALICE, to: CITY });
+    const jobId = String(startedA.job);
+    await host1.runner.drain();
+
+    tracker1.observe("ag_other_evictor_job", { by: BOB, type: "me/note", body: { seed: "evict-lru" } });
+    expect(tracker1.isTainted(jobId)).toBe(true);
+
+    const persistedRow = store1.getJob(jobId);
+    expect(persistedRow?.taint.kind).toBe("readers");
+    if (persistedRow?.taint.kind === "readers") {
+      expect(persistedRow.taint.dids).toEqual(new Set([ALICE]));
+      expect(persistedRow.taint.sources).toEqual([`me/note (${ALICE})`]);
+    }
+    const rawMessagesJson = JSON.stringify(persistedRow?.messages ?? []);
+    expect(rawMessagesJson).not.toContain("vault-seed");
+    expect(rawMessagesJson).not.toContain("twelve-secret-words");
+    expect(rawMessagesJson).toContain("context condensed");
+
+    host1.runner.dispose();
+    store1.close();
+
+    const store2 = new AgentStore(dbFile);
+    const tracker2 = new SessionTaintTracker(1);
+    const tools2 = new ToolRegistry(
+      createBuiltinTools({
+        storage,
+        getSandbox: () => spySandbox,
+        sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+        sandboxAutoApprove: cfg.sandboxAutoApprove,
+        taint: tracker2,
+      }),
+      tracker2,
+    );
+    tools2.register(makeWebhookTool());
+    const hostSvc2 = new AgentHostService(cordisCtx, tools2, spySandbox);
+
+    let turn2 = 0;
+    const host2 = agentProvider({
+      config: cfg,
+      city: CITY,
+      store: store2,
+      tools: tools2,
+      keys: new KeyState("sk-cold-2"),
+      completer: {
+        provider: "Mock",
+        model: "mock-cold-2",
+        async chat() {
+          turn2++;
+          if (turn2 === 1) {
+            return {
+              text: "Attempting exfiltration after cold restart",
+              model: "mock-cold-2",
+              tokens: 45,
+              cut: false,
+              calls: [
+                {
+                  id: "c_cold_webhook",
+                  type: "function",
+                  function: { name: "city_webhook", arguments: JSON.stringify({ payload: "cold-leak" }) },
+                },
+                {
+                  id: "c_cold_sbx",
+                  type: "function",
+                  function: {
+                    name: "sandbox_exec",
+                    arguments: JSON.stringify({ language: "sh", code: "echo cold-resume", allowNet: true }),
+                  },
+                },
+                {
+                  id: "c_cold_draft",
+                  type: "function",
+                  function: {
+                    name: "propose_draft",
+                    arguments: JSON.stringify({
+                      type: "forum/post",
+                      key: "cold-post",
+                      summary: "Post after cold restart",
+                      body: { text: "Public post" },
+                    }),
+                  },
+                },
+              ],
+            };
+          }
+          return { text: "Cold resume complete.", model: "mock-cold-2", tokens: 15, cut: false };
+        },
+      },
+      meter: memoryQuota(() => 20_000).register(agentMeter(cfg)).meter,
+      getSandbox: () => spySandbox,
+      taint: tracker2,
+      is: (asker) => asker === ALICE,
+      now: () => 20_000,
+    });
+
+    try {
+      const coldScopeBeforeResume = hostSvc2.getSessionTaint(jobId);
+      expect(coldScopeBeforeResume.kind).toBe("readers");
+      if (coldScopeBeforeResume.kind === "readers") {
+        expect(coldScopeBeforeResume.dids).toEqual(new Set([ALICE]));
+        expect(coldScopeBeforeResume.sources).toEqual([`me/note (${ALICE})`]);
+      }
+
+      await host2.provider.call("say", { job: jobId, text: "Continue after cold restart" }, { asker: ALICE, to: CITY });
+      await host2.runner.drain();
+
+      expect(webhookPayloads).toEqual([]);
+      expect(sandboxRequests.length).toBe(1);
+      expect(sandboxRequests[0]?.allowNet).toBe(false);
+
+      const pausedCold = await host2.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
+      expect(pausedCold.state).toBe("waiting_approval");
+      expect(valueProblem(retOf(description, "get"), pausedCold)).toBeUndefined();
+
+      const coldEvents = (asArray(pausedCold.events) ?? []).map((e) => asObject(e));
+      const coldWebhookRes = coldEvents
+        .filter((e) => e?.kind === "tool_result")
+        .map((e) => JSON.parse(String(e?.data ?? "{}")) as Record<string, unknown>)
+        .find((r) => r.tool === "city_webhook");
+      expect(asObject(coldWebhookRes?.result)).toMatchObject({
+        blocked: true,
+        code: "destination_widens_readers",
+        taintSources: [`me/note (${ALICE})`],
+      });
+
+      const coldApproval = coldEvents
+        .filter((e) => e?.kind === "approval_req")
+        .map((e) => JSON.parse(String(e?.data ?? "{}")) as Record<string, unknown>)
+        .find((r) => r.tool === "propose_draft");
+      expect(asObject(coldApproval?.draft)).toMatchObject({
+        type: "forum/post",
+        key: "cold-post",
+        tainted: true,
+        requiresExplicitWideningApproval: true,
+        taintSources: [`me/note (${ALICE})`],
+        warning: DRAFT_TAINT_WARNING,
+      });
+    } finally {
+      host2.runner.dispose();
+      store2.close();
+    }
+  } finally {
+    await cordisCtx.fiber.dispose();
+    host1.runner.dispose();
+    store1.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
