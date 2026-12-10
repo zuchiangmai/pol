@@ -1,6 +1,5 @@
 import type { Cell } from "@pol/app-kit";
 import type { HealthModel } from "../model.ts";
-import type { AppleState } from "./apple-state.ts";
 import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import { createHandoff, type TakeState } from "./db/handoff.ts";
@@ -9,6 +8,7 @@ import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import { createPageStore, idbKv, mapKv, type PageStore, pageLocks } from "./page-store.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
+import type { AppleState } from "./sources/apple-state.ts";
 import { clearOpfsHealth } from "./wipe.ts";
 
 export interface Sinks {

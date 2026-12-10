@@ -2,11 +2,11 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
-import type { Deps } from "./deps.ts";
+import type { Deps } from "../deps.ts";
+import { GROUPS, type GroupKey, groupOf, isSensitive } from "../export-groups.ts";
+import { metricName, resultText } from "../names.ts";
+import { Confirm, TopBar } from "../parts.tsx";
 import { buildCsv, type CsvLabels, type ExportRow } from "./export-csv.ts";
-import { GROUPS, type GroupKey, groupOf, isSensitive } from "./export-groups.ts";
-import { metricName, resultText } from "./names.ts";
-import { Confirm, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 const DAY = 86_400_000;

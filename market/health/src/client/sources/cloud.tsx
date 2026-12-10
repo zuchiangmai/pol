@@ -4,9 +4,9 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Bike, Circle, HeartPulse, Weight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { Link, LinkCode, LinkStatus, LinkSync } from "./lib/health/cloud/link.ts";
-import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import type { Link, LinkCode, LinkStatus, LinkSync } from "../lib/health/cloud/link.ts";
+import { RowButton, TopBar, useSheetHost } from "../parts.tsx";
 
 const t = domain("health");
 

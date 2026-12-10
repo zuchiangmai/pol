@@ -2,7 +2,6 @@
 
 import { cell } from "@pol/app-kit";
 import { describe, expect, it } from "vitest";
-import type { AppleState } from "../src/client/apple-state.ts";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import type { DbStatus } from "../src/client/db/client.ts";
 import type { TakeState } from "../src/client/db/handoff.ts";
@@ -13,6 +12,7 @@ import type { Live as LanLive } from "../src/client/lib/health/sync/lan.ts";
 import { createPageStore, type Kv, mapKv } from "../src/client/page-store.ts";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import { spaceScratch } from "../src/client/scratch.ts";
+import type { AppleState } from "../src/client/sources/apple-state.ts";
 import { type Sinks, wire } from "../src/client/wire.ts";
 import type { HealthModel } from "../src/model.ts";
 

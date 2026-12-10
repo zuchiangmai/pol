@@ -3,9 +3,9 @@ import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Heart } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import type { Deps } from "../deps.ts";
+import { RowButton, useLive, useSheetHost } from "../parts.tsx";
 import type { AppleState } from "./apple-state.ts";
-import type { Deps } from "./deps.ts";
-import { RowButton, useLive, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 

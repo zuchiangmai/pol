@@ -4,9 +4,9 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Activity } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { SyncResult, WhoopCode, WhoopStatus } from "./lib/health/whoop/sync.ts";
-import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import type { SyncResult, WhoopCode, WhoopStatus } from "../lib/health/whoop/sync.ts";
+import { RowButton, TopBar, useSheetHost } from "../parts.tsx";
 
 const t = domain("health");
 const WHOOP_DASHBOARD = "https://developer-dashboard.whoop.com/";

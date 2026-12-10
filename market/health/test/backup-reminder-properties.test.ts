@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type BackupNote, backupNotes, dueOf, tallyOf } from "../src/client/backup-reminder.ts";
+import { type BackupNote, backupNotes, dueOf, tallyOf } from "../src/client/export/backup-reminder.ts";
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 1);

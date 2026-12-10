@@ -1,8 +1,8 @@
 import { domain } from "@pol/locale/words";
 import { useEffect, useRef, useState } from "react";
+import type { Deps } from "../deps.ts";
+import { Confirm } from "../parts.tsx";
 import { type Due, dueOf, tallyOf } from "./backup-reminder.ts";
-import type { Deps } from "./deps.ts";
-import { Confirm } from "./parts.tsx";
 
 const t = domain("health");
 

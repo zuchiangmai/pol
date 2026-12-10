@@ -1,7 +1,7 @@
-import type { DbClient } from "./db/client.ts";
-import type { MergeReport } from "./lib/health/db/merge.ts";
-import { collect, PackError, type PackOptions, packExport, unpackExport } from "./lib/health/export/pack.ts";
-import { sha256Hex } from "./lib/health/packs.ts";
+import type { DbClient } from "../db/client.ts";
+import type { MergeReport } from "../lib/health/db/merge.ts";
+import { collect, PackError, type PackOptions, packExport, unpackExport } from "../lib/health/export/pack.ts";
+import { sha256Hex } from "../lib/health/packs.ts";
 
 type Db = { rpc: Pick<DbClient["rpc"], "exportPlain" | "libMine" | "libAdd" | "mergeBackup">; longOp: DbClient["longOp"] };
 

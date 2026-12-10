@@ -1,7 +1,7 @@
 import { accountOf, b64u, base32, LINK_PREFIX, linkCheck, linkCode, readLinkCode, unb64u } from "@pol/health-kit/account";
-import type { HealthAccount } from "./lib/account.ts";
-import { hpkeOpen, hpkeSeal } from "./lib/health/proto/hpke.ts";
-import { type Code, type Net, readReply } from "./lib/health/proto/request.ts";
+import type { HealthAccount } from "../lib/account.ts";
+import { hpkeOpen, hpkeSeal } from "../lib/health/proto/hpke.ts";
+import { type Code, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { LinkLog } from "./link-log.ts";
 
 const enc = new TextEncoder();

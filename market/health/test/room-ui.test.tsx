@@ -7,7 +7,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
-import type { AppleState } from "../src/client/apple-state.ts";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
@@ -17,6 +16,7 @@ import { comfortOf, RoomChart, zoneOf } from "../src/client/room/room-chart.tsx"
 import type { RoomStay } from "../src/client/room/room-flow.ts";
 import { nightsOf } from "../src/client/room/room-history.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
+import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
 

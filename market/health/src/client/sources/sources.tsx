@@ -2,11 +2,11 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { BatchPreview, BatchRow, SourceSummary } from "./lib/health/db/batches.ts";
-import { unitLabel } from "./model.ts";
-import { metricName, metricTerm } from "./names.ts";
-import { Confirm, copier, MetricName, RowButton, TopBar, useSheetHost } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
+import { unitLabel } from "../model.ts";
+import { metricName, metricTerm } from "../names.ts";
+import { Confirm, copier, MetricName, RowButton, TopBar, useSheetHost } from "../parts.tsx";
 
 const t = domain("health");
 

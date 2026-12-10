@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ASK_GAP_MS, type BackupNote, backupNotes, dueOf, readNote, tallyOf } from "../src/client/backup-reminder.ts";
+import { ASK_GAP_MS, type BackupNote, backupNotes, dueOf, readNote, tallyOf } from "../src/client/export/backup-reminder.ts";
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 1);

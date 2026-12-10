@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boxOf } from "../src/client/lib/box.ts";
-import { createLinkLog } from "../src/client/link-log.ts";
+import { createLinkLog } from "../src/client/link/link-log.ts";
 
 function store() {
   const kept = new Map<string, unknown>();

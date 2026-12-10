@@ -1,4 +1,4 @@
-import type { SourceSummary } from "./lib/health/db/batches.ts";
+import type { SourceSummary } from "../lib/health/db/batches.ts";
 
 const DAY = 86_400_000;
 const REMIND_AFTER_DAYS = 5;

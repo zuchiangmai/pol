@@ -1,6 +1,5 @@
 import { cell, type Source } from "@pol/app-kit";
 import type { Context } from "cordis";
-import type { AppleState } from "./apple-state.ts";
 import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
@@ -11,6 +10,7 @@ import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import { HealthSlotPage } from "./opening.tsx";
 import type { ScanAsk } from "./scan-sheet.tsx";
+import type { AppleState } from "./sources/apple-state.ts";
 import type { Wired } from "./wire.ts";
 
 export const inject = ["slots", "layout"];

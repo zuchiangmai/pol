@@ -8,7 +8,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AiError } from "../src/client/ai/ai-client.ts";
 import type { AiService } from "../src/client/ai/ai-flow.ts";
 import { HealthApp } from "../src/client/app.tsx";
-import type { AppleState } from "../src/client/apple-state.ts";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
@@ -16,6 +15,7 @@ import type { Live } from "../src/client/face.ts";
 import type { Step } from "../src/client/lib/ai/protocol.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
+import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
 

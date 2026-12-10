@@ -1,9 +1,9 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
+import type { Deps } from "../deps.ts";
+import { Banner, QrBox, TopBar } from "../parts.tsx";
 import type { Fail, Join, Received } from "./link-flow.ts";
-import { Banner, QrBox, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

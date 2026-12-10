@@ -10,7 +10,6 @@ import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
-import type { AppleState } from "../src/client/apple-state.ts";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
@@ -19,6 +18,7 @@ import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
 import { HealthPage } from "../src/client/page.tsx";
 import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
+import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";
 import { loopback } from "./loopback.ts";
 

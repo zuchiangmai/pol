@@ -1,5 +1,5 @@
 import { b64u } from "@pol/health-kit/account";
-import type { Scratch } from "./lib/account.ts";
+import type { Scratch } from "../lib/account.ts";
 
 export interface LinkEntry {
   readonly id: string;

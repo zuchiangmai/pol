@@ -1,5 +1,5 @@
-import { type GroupKey, groupOf } from "./export-groups.ts";
-import { unitLabel } from "./model.ts";
+import { type GroupKey, groupOf } from "../export-groups.ts";
+import { unitLabel } from "../model.ts";
 
 export interface ExportRow {
   code: string;
