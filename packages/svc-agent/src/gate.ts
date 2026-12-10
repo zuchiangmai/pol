@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { asArray, asObject, type Meter } from "@pol/svc-kit";
+import { type AiSlot, asArray, asObject, type Meter } from "@pol/svc-kit";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage, ToolCallItem } from "./store.ts";
@@ -32,9 +32,11 @@ export interface GateRunSession {
   readonly owner: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
+  readonly allowedTools?: ReadonlySet<string>;
   readonly is?: ToolRunContext["is"];
-  readonly slot: "main" | "fast" | "vision";
+  readonly slot: AiSlot;
   readonly think: boolean;
+  readonly timeoutMs?: number;
   readonly stepCap: number;
   readonly tokenCap: number;
   readonly defaultStepTokens: number;
@@ -514,6 +516,9 @@ export class AgentGate {
     const canonical = rawTool.startsWith("pol_") ? rawTool.slice(4) : rawTool;
     if (!canonical || !ALLOWED_GATE_RPC_TOOLS.has(canonical)) {
       return jsonResponse(403, { ok: false, error: `tool "${rawTool}" is not exposed via pol-agent-gate` });
+    }
+    if (session.allowedTools && !session.allowedTools.has(canonical)) {
+      return jsonResponse(403, { ok: false, error: `tool "${canonical}" is disabled by this job's capability profile` });
     }
     const toolDef = this.opts.tools.get(canonical);
     if (!toolDef) {

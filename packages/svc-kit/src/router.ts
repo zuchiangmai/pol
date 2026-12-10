@@ -2,7 +2,15 @@ import { join } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
 import {
+  AI_ACCESS_STANDINGS,
+  AI_CAPABILITY_PROFILE_IDS,
+  AI_CAPABILITY_PROFILES,
+  type AiAccessStanding,
+  type AiCapabilityPolicy,
+  type AiCapabilityProfileId,
+  type AiQueryablePlugin,
   type AiSlot,
+  type AiSubCapability,
   type CapabilityId,
   type CityRoutes,
   type CustomProviderDef,
@@ -11,6 +19,8 @@ import {
   PROVIDER_BY_ID,
   PROVIDER_CATALOG,
   type ProviderMeta,
+  type ResolvedAiCapabilityProfile,
+  resolveAiCapabilityProfile,
   resolveAiChain,
 } from "./catalog.ts";
 import { SvcFailure } from "./provider.ts";
@@ -57,6 +67,7 @@ export interface RoutedChatRequest {
   readonly think?: boolean;
   readonly tools?: readonly unknown[];
   readonly temperature?: number;
+  readonly timeoutMs?: number;
   readonly user?: string;
 }
 
@@ -102,6 +113,41 @@ function parseCustomProvider(raw: unknown): CustomProviderDef | undefined {
   return { id, label, baseUrl, models };
 }
 
+function parseCapabilityProfiles(raw: unknown): Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>> | undefined {
+  const o = asObject(raw);
+  if (!o) return undefined;
+  const out: Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>> = {};
+  let count = 0;
+  for (const id of AI_CAPABILITY_PROFILE_IDS) {
+    const rawPolicy = asObject(o[id]);
+    if (!rawPolicy) continue;
+    const spec = AI_CAPABILITY_PROFILES[id];
+    const who =
+      typeof rawPolicy.who === "string" && (AI_ACCESS_STANDINGS as readonly string[]).includes(rawPolicy.who)
+        ? (rawPolicy.who as AiAccessStanding)
+        : undefined;
+    const think = typeof rawPolicy.think === "boolean" ? rawPolicy.think : undefined;
+    const rawCaps = asArray(rawPolicy.capabilities);
+    const capabilities: readonly AiSubCapability[] | undefined = rawCaps
+      ? spec.defaultUses.maxCapabilities.filter((cap) => rawCaps.some((x) => typeof x === "string" && x.trim().toLowerCase() === cap))
+      : undefined;
+    const rawPlugins = asArray(rawPolicy.plugins);
+    const plugins: readonly AiQueryablePlugin[] | undefined = rawPlugins
+      ? spec.defaultUses.maxPlugins.filter((pl) => rawPlugins.some((x) => typeof x === "string" && x.trim().toLowerCase() === pl))
+      : undefined;
+    if (who !== undefined || think !== undefined || capabilities !== undefined || plugins !== undefined) {
+      out[id] = {
+        ...(who !== undefined ? { who } : {}),
+        ...(think !== undefined ? { think } : {}),
+        ...(capabilities !== undefined ? { capabilities } : {}),
+        ...(plugins !== undefined ? { plugins } : {}),
+      };
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
 /** Validates and normalizes persisted `CityRoutes` JSON. */
 export function parseCityRoutes(raw: unknown): CityRoutes | undefined {
   const base = defaultCityRoutes();
@@ -115,22 +161,26 @@ export function parseCityRoutes(raw: unknown): CityRoutes | undefined {
   });
   const fast = parseTarget(aiObj?.fast);
   const vision = parseTarget(aiObj?.vision);
+  const writing = parseTarget(aiObj?.writing);
   const art = parseTarget(o.art) ?? base.art;
   const stt = parseTarget(o.stt) ?? base.stt;
   const customProviders = (asArray(o.customProviders) ?? []).flatMap((x) => {
     const c = parseCustomProvider(x);
     return c ? [c] : [];
   });
+  const profiles = parseCapabilityProfiles(o.profiles);
   return {
     ai: {
       main,
       fallbacks,
       ...(fast ? { fast } : {}),
       ...(vision ? { vision } : {}),
+      ...(writing ? { writing } : {}),
     },
     art,
     stt,
     customProviders,
+    ...(profiles ? { profiles } : {}),
   };
 }
 
@@ -614,6 +664,16 @@ export class CityServiceHub {
     );
   }
 
+  /** Resolves an Embassy-governed AI capability profile with monotonic sub-capability ceilings. */
+  capabilityProfile(id: AiCapabilityProfileId): ResolvedAiCapabilityProfile {
+    return resolveAiCapabilityProfile(
+      this.routes(),
+      id,
+      (p) => this.hasUsableKey(p),
+      (p) => this.hasConfiguredKey(p),
+    );
+  }
+
   /** Executes a multi-model chat completion across the resolved primary + fallback chain. */
   async chat(req: RoutedChatRequest): Promise<RoutedChatAnswer> {
     const slot: AiSlot = req.slot ?? "main";
@@ -655,7 +715,8 @@ export class CityServiceHub {
   }
 
   private async invokeTarget(target: ModelTarget, req: RoutedChatRequest, key: string): Promise<RoutedChatAnswer> {
-    const timeoutMs = typeof this.timeoutMs === "function" ? this.timeoutMs() : readLive(this.timeoutMs);
+    const baseTimeoutMs = typeof this.timeoutMs === "function" ? this.timeoutMs() : readLive(this.timeoutMs);
+    const timeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseTimeoutMs, req.timeoutMs) : baseTimeoutMs;
     if (target.provider.startsWith("custom:")) {
       const id = target.provider.slice(7);
       const custom = this.routes().customProviders.find((c) => c.id === id);
@@ -775,14 +836,83 @@ async function callAnthropic(opts: {
   readonly fetcher: typeof fetch;
 }): Promise<RoutedChatAnswer> {
   const systemParts: string[] = [];
-  const messages: Array<{ role: "user" | "assistant"; content: string }> = [];
+  const messages: Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [];
   for (const m of opts.req.messages) {
-    if (m.role === "system") systemParts.push(m.content);
-    else if (m.role === "assistant") messages.push({ role: "assistant", content: m.content });
-    else messages.push({ role: "user", content: m.content });
+    if (m.role === "system") {
+      systemParts.push(m.content);
+      continue;
+    }
+    if (m.role === "assistant") {
+      const rawCalls = asArray(m.tool_calls);
+      if (rawCalls && rawCalls.length > 0) {
+        const blocks: Array<Record<string, unknown>> = [];
+        if (m.content.trim() !== "") blocks.push({ type: "text", text: m.content });
+        for (const rawCall of rawCalls) {
+          const callObj = asObject(rawCall);
+          const fnObj = asObject(callObj?.function);
+          const id = typeof callObj?.id === "string" && callObj.id.trim() !== "" ? callObj.id : "call_0";
+          const name = typeof fnObj?.name === "string" ? fnObj.name : "";
+          if (!name) continue;
+          let parsedInput: Record<string, unknown> = {};
+          if (typeof fnObj?.arguments === "string" && fnObj.arguments.trim() !== "") {
+            try {
+              parsedInput = asObject(JSON.parse(fnObj.arguments)) ?? {};
+            } catch {
+              parsedInput = {};
+            }
+          } else if (asObject(fnObj?.arguments)) {
+            parsedInput = asObject(fnObj?.arguments) ?? {};
+          }
+          blocks.push({ type: "tool_use", id, name, input: parsedInput });
+        }
+        messages.push({ role: "assistant", content: blocks.length > 0 ? blocks : m.content });
+      } else {
+        messages.push({ role: "assistant", content: m.content });
+      }
+      continue;
+    }
+    if (m.role === "tool" && typeof m.tool_call_id === "string" && m.tool_call_id.trim() !== "") {
+      const resultBlock = {
+        type: "tool_result",
+        tool_use_id: m.tool_call_id,
+        content: m.content,
+      };
+      const prev = messages.at(-1);
+      if (prev && prev.role === "user" && Array.isArray(prev.content)) {
+        prev.content.push(resultBlock);
+      } else {
+        messages.push({ role: "user", content: [resultBlock] });
+      }
+      continue;
+    }
+    messages.push({ role: "user", content: m.content });
   }
   if (opts.req.json) systemParts.push("Respond strictly with a single valid JSON object and no surrounding prose.");
-  const res = await timedFetch(
+  const anthropicTools = (opts.req.tools ?? []).flatMap((rawTool) => {
+    const tObj = asObject(rawTool);
+    const fn = asObject(tObj?.function);
+    const name = typeof fn?.name === "string" ? fn.name.trim() : "";
+    if (!name) return [];
+    const schema = asObject(fn?.parameters) ?? { type: "object", properties: {} };
+    return [
+      {
+        name,
+        ...(typeof fn?.description === "string" && fn.description.trim() !== "" ? { description: fn.description } : {}),
+        input_schema: schema.type ? schema : { type: "object", ...schema },
+      },
+    ];
+  });
+  const maxTokens = opts.req.maxTokens ?? 4_096;
+  const thinkingBudget = opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
+  const requestBody: Record<string, unknown> = {
+    model: opts.model,
+    max_tokens: thinkingBudget > 0 ? maxTokens + thinkingBudget : maxTokens,
+    ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
+    ...(anthropicTools.length > 0 ? { tools: anthropicTools } : {}),
+    ...(thinkingBudget >= 1_024 ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
+    messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
+  };
+  let res = await timedFetch(
     "Anthropic",
     opts.fetcher,
     `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
@@ -793,27 +923,54 @@ async function callAnthropic(opts: {
         "x-api-key": opts.key,
         "anthropic-version": "2023-06-01",
       },
-      body: JSON.stringify({
-        model: opts.model,
-        max_tokens: opts.req.maxTokens ?? 4_096,
-        ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
-        messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
-      }),
+      body: JSON.stringify(requestBody),
     },
     opts.timeoutMs,
   );
+  if (!res.ok && res.status === 400 && thinkingBudget >= 1_024) {
+    const fallbackBody: Record<string, unknown> = { ...requestBody, max_tokens: maxTokens };
+    delete fallbackBody.thinking;
+    res = await timedFetch(
+      "Anthropic",
+      opts.fetcher,
+      `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": opts.key,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify(fallbackBody),
+      },
+      opts.timeoutMs,
+    );
+  }
   const answer = asObject(await providerJson("Anthropic", res));
   const blocks = asArray(answer?.content) ?? [];
-  const text = blocks
-    .map((b) => {
-      const o = asObject(b);
-      return o?.type === "text" && typeof o.text === "string" ? o.text : "";
-    })
-    .join("");
+  const textParts: string[] = [];
+  const calls: Array<Record<string, unknown>> = [];
+  for (const b of blocks) {
+    const o = asObject(b);
+    if (!o) continue;
+    if (o.type === "text" && typeof o.text === "string") {
+      textParts.push(o.text);
+    } else if (o.type === "tool_use" && typeof o.name === "string") {
+      calls.push({
+        id: typeof o.id === "string" && o.id.trim() !== "" ? o.id : `call_${calls.length + 1}`,
+        type: "function",
+        function: {
+          name: o.name,
+          arguments: JSON.stringify(asObject(o.input) ?? {}),
+        },
+      });
+    }
+  }
   const usage = asObject(answer?.usage);
   const tokens = int(usage?.input_tokens) + int(usage?.output_tokens);
   return {
-    text,
+    text: textParts.join(""),
+    ...(calls.length > 0 ? { calls } : {}),
     provider: "Anthropic",
     model: typeof answer?.model === "string" ? answer.model : opts.model,
     tokens,

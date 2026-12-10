@@ -43,12 +43,17 @@ import {
   deckChaptersToArticle,
   deckChaptersToThreadSegments,
   draftHasArticleContent,
+  EDITORIAL_ARTICLE_PROMPT_RUBRIC,
+  type EditorialCandidateMedia,
   isXLongPostTierRejection,
+  normalizePolishedArticleDeliverable,
+  threadSegmentsToArticle,
 } from "./article.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
   type AccountOwner,
+  type ArticleBlock,
   accountOf,
   type CreateDeckDraftInput,
   DEFAULT_MATERIAL_PREFS,
@@ -107,7 +112,16 @@ import { MAX_POST_IMAGE_BYTES, MAX_POST_VIDEO_BYTES, SOCIAL_UPLOAD_CHUNK_BYTES, 
 import { formatXPosts, measureXPost } from "./x-text.ts";
 
 type PostRequired = (typeof PAGE_SERVICES)[number] | "data" | "files" | "pod";
-type PostOptional = "svc.x" | "svc.ins" | "svc.fb" | "svc.threads" | "svc.bsky" | "svc.farcaster" | "svc.ai" | "domain.events";
+type PostOptional =
+  | "svc.x"
+  | "svc.ins"
+  | "svc.fb"
+  | "svc.threads"
+  | "svc.bsky"
+  | "svc.farcaster"
+  | "svc.ai"
+  | "svc.agent"
+  | "domain.events";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
 
 const SLOT_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -414,7 +428,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     materialPrefs: DEFAULT_MATERIAL_PREFS,
     tapeQuotes: {},
     platforms: initialPlatforms(),
-    aiAvailable: ctx["svc.ai"] !== undefined,
+    aiAvailable: ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined,
     replies: [],
     loadingReplies: false,
     replyErrors: {},
@@ -827,8 +841,8 @@ export function postStudio(ctx: PostCtx): PostModel {
   void refreshConnections();
 
   const stopHearing = ctx.on?.("services/changed", (name) => {
-    if (name === "ai") {
-      updateLocal({ aiAvailable: ctx["svc.ai"] !== undefined });
+    if (name === "ai" || name === "agent") {
+      updateLocal({ aiAvailable: ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined });
       return;
     }
     const platform = SOCIAL_PLATFORMS.find((p) => p === name);
@@ -2145,7 +2159,8 @@ export function postStudio(ctx: PostCtx): PostModel {
 
     async polishSegment(text, mode) {
       const ai = ctx["svc.ai"];
-      if (!ai) throw new Error("AI isn’t turned on in this city.");
+      const agent = ctx["svc.agent"];
+      if (!ai && !agent) throw new Error("AI isn’t turned on in this city.");
       const trimmed = text.trim();
       if (!trimmed) throw new Error("Write something first.");
       const prompt =
@@ -2154,8 +2169,318 @@ export function postStudio(ctx: PostCtx): PostModel {
           : mode === "polish"
             ? `Polish the following social media post in its original language. Preserve its meaning and keep a restrained, measured tone within 260 Latin characters (or 130 CJK characters). Output only the rewritten post text:\n\n${trimmed}`
             : `Write the next segment of a social media thread continuing directly from the text below, in the same language as the input. Keep a natural, restrained tone within 260 Latin characters (or 130 CJK characters). Output only the continuation text:\n\n${trimmed}`;
-      const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
-      return res.text.trim();
+      if (ai) {
+        const res = await ai.call("chat", { messages: [{ role: "user", content: prompt }] });
+        return res.text.trim();
+      }
+      if (!agent) throw new Error("AI isn’t turned on in this city.");
+      const started = await agent.call("start", { ask: prompt, slot: "fast", maxSteps: 2 });
+      let cursor = 0;
+      for (let attempt = 0; attempt < 120; attempt++) {
+        const snap = await agent.call("get", { job: started.job, after: cursor });
+        for (const ev of snap.events) {
+          const seq = Number(ev.seq);
+          if (seq > cursor) cursor = seq;
+        }
+        if (snap.state === "done") return (snap.text ?? "").trim();
+        if (snap.state === "failed" || snap.state === "stopped") break;
+        if (snap.state === "waiting_approval") {
+          await agent.call("stop", { job: started.job }).catch(() => {});
+          break;
+        }
+        if (ctx.clock.pause) await ctx.clock.pause(350);
+        else await Promise.resolve();
+      }
+      throw new Error("Couldn’t finish. Try again.");
+    },
+
+    async polishArticle(draftId) {
+      await Promise.all([
+        loaded,
+        localReady(materialsSlice).catch(() => undefined),
+        eventsSlice
+          ? localReady(eventsSlice).catch(() => undefined)
+          : sharedCalendar
+            ? domainCalendarReady(sharedCalendar).catch(() => undefined)
+            : Promise.resolve(),
+      ]);
+      const agent = ctx["svc.agent"];
+      const ai = ctx["svc.ai"];
+      if (!agent && !ai) throw new Error("AI isn’t turned on in this city.");
+      const found = localCell.getSnapshot().drafts.find((d) => d.id === draftId);
+      if (!found) throw new Error("Couldn’t find this draft.");
+      if (!draftHasArticleContent(found)) throw new Error("Write something first.");
+
+      const now = ctx.clock.now();
+      const converted =
+        found.blocks && found.blocks.length > 0
+          ? { title: (found.title ?? "").trim(), lead: (found.lead ?? "").trim(), blocks: found.blocks }
+          : threadSegmentsToArticle(found, now);
+
+      const cityView = ctx.city.now();
+      const resolvedMats = materialsSlice.getSnapshot().resolve(cityView, sharedCalendar?.getSnapshot());
+      const allPool: readonly MaterialItem[] = [...resolvedMats.archiveMaterials, ...resolvedMats.ownPrivateMaterials];
+      const fromSet = new Set(found.from ?? []);
+      const linkedMaterials = allPool.filter((m) => fromSet.has(m.ref) || fromSet.has(m.id));
+      const eventRef = found.event ?? linkedMaterials.find((m) => m.eventRef)?.eventRef;
+      const eventRow = eventRef ? events.getSnapshot().rows.get(eventRef) : undefined;
+      const siblingEventPhotos = eventRef
+        ? resolvedMats.archiveMaterials.filter((m) => m.eventRef === eventRef && m.kind === "image" && m.cid)
+        : [];
+
+      const candidates: EditorialCandidateMedia[] = [];
+      const seenCandidateCids = new Set<string>();
+      const pushCandidate = (cand: EditorialCandidateMedia): void => {
+        if (!cand.media.cid || seenCandidateCids.has(cand.media.cid)) return;
+        seenCandidateCids.add(cand.media.cid);
+        candidates.push(cand);
+      };
+
+      for (const photo of siblingEventPhotos) {
+        if (!photo.cid) continue;
+        pushCandidate({
+          role: "photo",
+          label: photo.title || "Event stage photo",
+          media: {
+            cid: photo.cid,
+            mime: photo.mime ?? "image/jpeg",
+            alt: photo.title,
+            origin: "archive",
+            fromRef: photo.ref,
+          },
+        });
+      }
+      for (const blk of converted.blocks) {
+        if (blk.kind === "image" && blk.media) {
+          pushCandidate({
+            role: blk.slide !== undefined ? "slide" : "figure",
+            ...(blk.slide !== undefined ? { slide: blk.slide } : {}),
+            label: blk.caption || blk.media.alt || (blk.slide !== undefined ? `Slide ${blk.slide}` : "Figure"),
+            media: blk.media,
+          });
+        }
+        for (const gm of blk.gallery ?? []) {
+          pushCandidate({
+            role: "figure",
+            label: gm.alt || "Gallery figure",
+            media: gm,
+          });
+        }
+      }
+      for (const seg of found.segments) {
+        for (const m of seg.media) {
+          pushCandidate({ role: "figure", label: m.alt || "Segment figure", media: m });
+        }
+      }
+
+      const transcriptChunks: string[] = [];
+      for (const mat of linkedMaterials) {
+        const take = resolvedMats.takesByItemId.get(mat.id);
+        if (take?.body.text?.file) {
+          const bytes = await ctx.files.read(take.body.text.file).catch(() => undefined);
+          const parsedTranscript = bytes ? readTranscript(bytes) : undefined;
+          if (parsedTranscript && parsedTranscript.segs.length > 0) {
+            const formattedSegs = parsedTranscript.segs
+              .map((s) => `${s.sp ? `[${s.sp}] ` : ""}${s.text.trim()}`)
+              .filter(Boolean)
+              .join("\n");
+            if (formattedSegs) transcriptChunks.push(`### Full Diarized Transcript (${mat.title})\n${formattedSegs}`);
+          }
+        }
+      }
+
+      const draftLines: string[] = [];
+      if (converted.title) draftLines.push(`Draft Title: ${converted.title}`);
+      if (converted.lead) draftLines.push(`Draft Lead: ${converted.lead}`);
+      if (eventRow) {
+        const when = stampOf(eventRow.start, eventRow.tz, ctx.clock.zone(eventRow.start));
+        draftLines.push(`Event Title: ${eventRow.title}`);
+        draftLines.push(`Event Date & Time: ${when}`);
+        if (eventRow.place) draftLines.push(`Event Venue: ${eventRow.place}`);
+      }
+      for (const mat of linkedMaterials) {
+        if (mat.authorNameOverride) draftLines.push(`Speaker / Author Name: ${mat.authorNameOverride}`);
+        if (mat.channelTitle) draftLines.push(`Series / Collection: ${mat.channelTitle}`);
+        if (mat.excerpt) draftLines.push(`Material Summary: ${mat.excerpt}`);
+        if (mat.fullText) transcriptChunks.push(`### Source Text (${mat.title})\n${mat.fullText}`);
+      }
+      if (candidates.length > 0) {
+        draftLines.push(
+          `Candidate Media Assets (reference exact \`cid\` or \`slide\` in image blocks; pick 1 real stage photo cover when available + 3-4 high-signal diagram slides):\n${candidates
+            .map(
+              (c) =>
+                `- role=${c.role}${c.slide !== undefined ? ` slide=${c.slide}` : ""} cid=${c.media.cid} mime=${c.media.mime}${c.label ? ` label=${JSON.stringify(c.label)}` : ""}`,
+            )
+            .join("\n")}`,
+        );
+      }
+
+      const blockTextSections = converted.blocks
+        .map((b: ArticleBlock, idx: number) => {
+          const tag = b.slide !== undefined ? `[Slide ${b.slide}${b.timeLabel ? ` @ ${b.timeLabel}` : ""}] ` : "";
+          if (b.kind === "heading") return `## ${tag}${b.text ?? ""}`;
+          if (b.kind === "quote") return `> ${tag}${b.text ?? ""}${b.cite ? ` — ${b.cite}` : ""}`;
+          if (b.kind === "image" && b.media)
+            return `[Figure #${idx + 1}: cid=${b.media.cid}${b.slide !== undefined ? ` slide=${b.slide}` : ""}${b.caption ? ` caption=${JSON.stringify(b.caption)}` : ""}]`;
+          return `${tag}${b.text ?? ""}`;
+        })
+        .filter((line: string) => line.trim().length > 0)
+        .join("\n\n");
+
+      const manuscript = [draftLines.join("\n"), "## Draft Blocks\n" + blockTextSections, ...transcriptChunks]
+        .filter(Boolean)
+        .join("\n\n")
+        .slice(0, 175_000);
+
+      let normalizedResult: ReturnType<typeof normalizePolishedArticleDeliverable>;
+
+      if (agent) {
+        try {
+          const agentAsk = [
+            EDITORIAL_ARTICLE_PROMPT_RUBRIC,
+            eventRef
+              ? `Event reference: ${eventRef}. You may query granted plugins (\`events\`, \`who\`, \`archive\`) if additional speaker bio, series framing, or archive URL details are recorded in this city.`
+              : "Use the attached manuscript and candidate media assets to produce the publication-ready article.",
+            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, lead, hookTweet, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, width? }] }`.',
+          ].join("\n\n");
+
+          const started = await agent.call("start", {
+            role: "editor",
+            profile: "writing",
+            uses: ["records", "blobs", "vision"],
+            plugins: ["events", "archive", "who", "post"],
+            ask: agentAsk,
+            attachments: [{ name: "manuscript.md", mime: "text/markdown", text: manuscript }],
+            maxSteps: 10,
+          });
+
+          let cursor = 0;
+          for (let attempt = 0; attempt < 360; attempt++) {
+            const snap = await agent.call("get", { job: started.job, after: cursor });
+            for (const ev of snap.events) {
+              const seq = Number(ev.seq);
+              if (seq > cursor) cursor = seq;
+            }
+            if (snap.state === "waiting_approval" && snap.pending) {
+              if (snap.pending.tool === "ask_owner") {
+                await agent.call("approve", {
+                  job: started.job,
+                  callId: snap.pending.callId,
+                  allow: true,
+                  input: JSON.stringify({ answer: "Use the third-person flagship conference recap format with numbered sections." }),
+                });
+                continue;
+              }
+              await agent.call("approve", { job: started.job, callId: snap.pending.callId, allow: false }).catch(() => {});
+              continue;
+            }
+            if (snap.state === "done") {
+              const postDeliverable = [...(snap.deliverables ?? [])].reverse().find((d) => d.kind === "post_article");
+              if (postDeliverable) {
+                let parsedBody: unknown;
+                try {
+                  parsedBody = JSON.parse(postDeliverable.body);
+                } catch {
+                  parsedBody = undefined;
+                }
+                normalizedResult = normalizePolishedArticleDeliverable({
+                  rawBody: parsedBody,
+                  fallbackTitle: converted.title,
+                  fallbackLead: converted.lead,
+                  candidates,
+                  ...(postDeliverable.blobs
+                    ? {
+                        promotedBlobs: postDeliverable.blobs.map((b) => ({
+                          path: b.path,
+                          cid: b.cid,
+                          mime: b.mime,
+                          ...(b.alt ? { alt: b.alt } : {}),
+                        })),
+                      }
+                    : {}),
+                  now,
+                });
+              }
+              if (!normalizedResult && snap.text) {
+                const jsonMatch = /\{[\s\S]*\}/.exec(snap.text);
+                if (jsonMatch?.[0]) {
+                  try {
+                    normalizedResult = normalizePolishedArticleDeliverable({
+                      rawBody: JSON.parse(jsonMatch[0]),
+                      fallbackTitle: converted.title,
+                      fallbackLead: converted.lead,
+                      candidates,
+                      now,
+                    });
+                  } catch {}
+                }
+              }
+              break;
+            }
+            if (snap.state === "failed") {
+              if (!ai) throw new Error(snap.error || "Couldn’t finish. Try again.");
+              break;
+            }
+            if (snap.state === "stopped") break;
+            if (ctx.clock.pause) await ctx.clock.pause(500);
+            else await Promise.resolve();
+          }
+        } catch (err) {
+          if (!ai) throw err;
+        }
+      }
+
+      if (!normalizedResult && ai) {
+        const aiPrompt = [
+          EDITORIAL_ARTICLE_PROMPT_RUBRIC,
+          'Return strictly one valid JSON object matching `{ "title": string, "lead": string, "hookTweet": string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
+          "Manuscript & Candidate Assets:\n" + manuscript.slice(0, 96_000),
+        ].join("\n\n");
+        const res = await ai.call("chat", {
+          json: true,
+          max: 12_000,
+          think: true,
+          messages: [{ role: "user", content: aiPrompt }],
+        });
+        const cleanedJson = res.text
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/, "");
+        let parsedAi: unknown;
+        try {
+          parsedAi = JSON.parse(cleanedJson);
+        } catch {
+          const match = /\{[\s\S]*\}/.exec(cleanedJson);
+          if (match?.[0]) {
+            try {
+              parsedAi = JSON.parse(match[0]);
+            } catch {}
+          }
+        }
+        normalizedResult = normalizePolishedArticleDeliverable({
+          rawBody: parsedAi,
+          fallbackTitle: converted.title,
+          fallbackLead: converted.lead,
+          candidates,
+          now,
+        });
+      }
+
+      if (!normalizedResult) {
+        throw new Error("Couldn’t finish. Try again.");
+      }
+
+      const nextDraft: PostDraft = {
+        ...found,
+        format: "article",
+        title: normalizedResult.title,
+        lead: normalizedResult.lead,
+        blocks: normalizedResult.blocks,
+        segments: normalizedResult.segments,
+        updatedAt: now,
+      };
+      await putDraft(nextDraft);
+      return nextDraft;
     },
 
     async loadTapeQuotes(itemId) {

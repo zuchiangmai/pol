@@ -53,6 +53,26 @@ const CUSTOM_PROVIDER_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const PROFILE_POLICY_SHAPE = {
+  type: "map",
+  fields: {
+    who: { type: "string" },
+    think: { type: "boolean" },
+    capabilities: { type: "list", items: { type: "string" } },
+    plugins: { type: "list", items: { type: "string" } },
+  },
+} as const satisfies FieldShape;
+
+const PROFILES_SHAPE = {
+  type: "map",
+  fields: {
+    writing: PROFILE_POLICY_SHAPE,
+    assistant: PROFILE_POLICY_SHAPE,
+    curation: PROFILE_POLICY_SHAPE,
+    operations: PROFILE_POLICY_SHAPE,
+  },
+} as const satisfies FieldShape;
+
 const ROUTES_SHAPE = {
   type: "map",
   req: ["ai", "art", "stt", "customProviders"],
@@ -65,11 +85,13 @@ const ROUTES_SHAPE = {
         fallbacks: { type: "list", items: TARGET_SHAPE },
         fast: TARGET_SHAPE,
         vision: TARGET_SHAPE,
+        writing: TARGET_SHAPE,
       },
     },
     art: TARGET_SHAPE,
     stt: TARGET_SHAPE,
     customProviders: { type: "list", items: CUSTOM_PROVIDER_SHAPE },
+    profiles: PROFILES_SHAPE,
   },
 } as const satisfies FieldShape;
 
@@ -80,6 +102,7 @@ const RESOLVED_SHAPE = {
     aiMain: { type: "list", items: TARGET_SHAPE },
     aiFast: { type: "list", items: TARGET_SHAPE },
     aiVision: { type: "list", items: TARGET_SHAPE },
+    aiWriting: { type: "list", items: TARGET_SHAPE },
     art: { type: "list", items: TARGET_SHAPE },
     stt: { type: "list", items: TARGET_SHAPE },
   },
@@ -135,8 +158,11 @@ export const description = service({
           clearAiFast: { type: "boolean" },
           aiVision: TARGET_SHAPE,
           clearAiVision: { type: "boolean" },
+          aiWriting: TARGET_SHAPE,
+          clearAiWriting: { type: "boolean" },
           art: TARGET_SHAPE,
           stt: TARGET_SHAPE,
+          profiles: PROFILES_SHAPE,
         },
       },
       ret: STATE_RET,

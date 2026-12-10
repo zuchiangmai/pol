@@ -463,6 +463,7 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-route-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 @media (min-width: 520px) { .em-route-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } }
 .em-route-check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.em-cap-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 0; padding: 0; border: 0; min-width: 0; }
 
 .em-matrix-wrap { overflow-x: auto; margin: 4px -16px -14px; padding: 0 16px 14px; }
 .em-matrix { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; }

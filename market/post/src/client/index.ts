@@ -269,6 +269,9 @@ export function apply(ctx: Context): void {
       await cmds.markRepliesSeen({ uids });
     },
     polishSegment: async (text, mode) => (await cmds.polish({ text, mode })).text,
+    polishArticle: async (draftId) => {
+      await cmds.polishArticle({ id: draftId });
+    },
     copyLink: (path: string) => {
       const basePath = window.location.pathname || "/post";
       const resolved = path.startsWith("/post?") ? `${basePath}${path.slice("/post".length)}` : path;

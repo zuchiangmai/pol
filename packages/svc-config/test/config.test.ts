@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CityServiceHub, SvcFailure } from "@pol/svc-kit";
+import { CityServiceHub, narrowAiCapabilityUses, SvcFailure } from "@pol/svc-kit";
 import { afterEach, describe, expect, test } from "vitest";
 import { configProvider } from "../src/index.ts";
 
@@ -120,5 +120,106 @@ describe("@pol/svc-config control plane", () => {
         { asker: "did:zu:c", to: "did:zu:city1" },
       ),
     ).rejects.toBeInstanceOf(SvcFailure);
+  });
+
+  test("persists dedicated writing route, clamps profile policies to ceilings, and translates Anthropic tool calls", async () => {
+    const root = makeTempDir();
+    let capturedAnthropicBody: Record<string, unknown> | undefined;
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("anthropic.com/v1/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "claude-opus-4-6" }] }), { status: 200 });
+      }
+      if (url.includes("anthropic.com/v1/messages")) {
+        capturedAnthropicBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            model: "claude-opus-4-6",
+            stop_reason: "tool_use",
+            usage: { input_tokens: 120, output_tokens: 80 },
+            content: [
+              { type: "text", text: "Drafting article." },
+              {
+                type: "tool_use",
+                id: "toolu_1",
+                name: "deliver_draft",
+                input: {
+                  kind: "post_article",
+                  title: "Rest & Cognition",
+                  summary: "Recap",
+                  body: { title: "Rest & Cognition", blocks: [] },
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:city1",
+      env: { DEEPSEEK_API_KEY: "ds-key", ANTHROPIC_API_KEY: "ant-key" },
+      fetcher: fakeFetch,
+    });
+    const svc = configProvider({ hub, is: () => true });
+
+    const updated = await svc.call(
+      "set-routes",
+      {
+        aiMain: { provider: "deepseek", model: "deepseek-chat" },
+        aiWriting: { provider: "anthropic", model: "claude-opus-4-6" },
+        profiles: {
+          writing: {
+            who: "curator",
+            think: true,
+            capabilities: ["records", "blobs", "vision"],
+            plugins: ["events", "archive", "who", "spaces"],
+          },
+        },
+      },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+
+    const resolved = updated.resolved as Record<string, Array<{ provider: string; model: string }>>;
+    expect(resolved.aiMain?.[0]).toEqual({ provider: "deepseek", model: "deepseek-chat" });
+    expect(resolved.aiWriting?.[0]).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
+
+    const writingProfile = hub.capabilityProfile("writing");
+    expect(writingProfile.who).toBe("curator");
+    expect(writingProfile.think).toBe(true);
+    expect(writingProfile.capabilities).toEqual(["records", "blobs", "vision"]);
+    expect(writingProfile.plugins).toEqual(["events", "archive", "who"]);
+
+    const narrowed = narrowAiCapabilityUses(writingProfile, ["records", "blobs", "art", "sandbox"], ["events", "who", "embassy"]);
+    expect(narrowed.capabilities).toEqual(["records", "blobs"]);
+    expect(narrowed.plugins).toEqual(["events", "who"]);
+
+    const chatRes = await hub.chat({
+      slot: "writing",
+      maxTokens: 16_384,
+      think: true,
+      timeoutMs: 180_000,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "deliver_draft",
+            description: "Deliver structured draft",
+            parameters: { type: "object", properties: { kind: { type: "string" } } },
+          },
+        },
+      ],
+      messages: [
+        { role: "system", content: "You are an editor." },
+        { role: "user", content: "Polish this talk." },
+      ],
+    });
+    expect(chatRes.provider).toBe("Anthropic");
+    expect(chatRes.model).toBe("claude-opus-4-6");
+    expect(chatRes.calls).toHaveLength(1);
+    expect(Array.isArray(capturedAnthropicBody?.tools)).toBe(true);
   });
 });

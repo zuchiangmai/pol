@@ -4,6 +4,12 @@ import type {} from "@pol/host/cities";
 import type {} from "@pol/host/records";
 import type {} from "@pol/host/registry";
 import {
+  AI_ACCESS_STANDINGS,
+  AI_CAPABILITY_PROFILE_IDS,
+  AI_CAPABILITY_PROFILES,
+  type AiAccessStanding,
+  type AiCapabilityPolicy,
+  type AiCapabilityProfileId,
   asArray,
   asObject,
   type CityRoutes,
@@ -71,6 +77,58 @@ function readTargetInput(raw: unknown): ModelTarget | undefined {
   return { provider: p, model: m, ...(o.zdr === true ? { zdr: true } : {}) };
 }
 
+function toProfilePolicyValue(policy: AiCapabilityPolicy) {
+  return {
+    ...(policy.who !== undefined ? { who: policy.who } : {}),
+    ...(policy.think !== undefined ? { think: policy.think } : {}),
+    ...(policy.capabilities !== undefined ? { capabilities: [...policy.capabilities] } : {}),
+    ...(policy.plugins !== undefined ? { plugins: [...policy.plugins] } : {}),
+  };
+}
+
+function mergeProfilePolicies(
+  prev: Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>> | undefined,
+  raw: unknown,
+): Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>> | undefined {
+  const inputObj = asObject(raw);
+  if (!inputObj) return prev;
+  const out: Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>> = { ...(prev ?? {}) };
+  for (const id of AI_CAPABILITY_PROFILE_IDS) {
+    if (!(id in inputObj)) continue;
+    const rawEntry = asObject(inputObj[id]);
+    if (!rawEntry) {
+      delete out[id];
+      continue;
+    }
+    const spec = AI_CAPABILITY_PROFILES[id];
+    const prior = out[id] ?? {};
+    const who =
+      typeof rawEntry.who === "string" && (AI_ACCESS_STANDINGS as readonly string[]).includes(rawEntry.who)
+        ? (rawEntry.who as AiAccessStanding)
+        : prior.who;
+    const think = typeof rawEntry.think === "boolean" ? rawEntry.think : prior.think;
+    const rawCaps = asArray(rawEntry.capabilities);
+    const capabilities = rawCaps
+      ? spec.defaultUses.maxCapabilities.filter((c) => rawCaps.some((x) => typeof x === "string" && x.trim().toLowerCase() === c))
+      : prior.capabilities;
+    const rawPlugins = asArray(rawEntry.plugins);
+    const plugins = rawPlugins
+      ? spec.defaultUses.maxPlugins.filter((p) => rawPlugins.some((x) => typeof x === "string" && x.trim().toLowerCase() === p))
+      : prior.plugins;
+    if (who !== undefined || think !== undefined || capabilities !== undefined || plugins !== undefined) {
+      out[id] = {
+        ...(who !== undefined ? { who } : {}),
+        ...(think !== undefined ? { think } : {}),
+        ...(capabilities !== undefined ? { capabilities } : {}),
+        ...(plugins !== undefined ? { plugins } : {}),
+      };
+    } else {
+      delete out[id];
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function buildStatePayload(hub: CityServiceHub) {
   const providers = hub.listProviders().map((p) => ({
     id: p.id,
@@ -95,6 +153,11 @@ function buildStatePayload(hub: CityServiceHub) {
   }));
   const routes = hub.routes();
   const hasKey = (id: string) => hub.hasUsableKey(id);
+  const profilesOut: Record<string, ReturnType<typeof toProfilePolicyValue>> = {};
+  for (const id of AI_CAPABILITY_PROFILE_IDS) {
+    const p = routes.profiles?.[id];
+    if (p) profilesOut[id] = toProfilePolicyValue(p);
+  }
   return {
     providers,
     routes: {
@@ -103,6 +166,7 @@ function buildStatePayload(hub: CityServiceHub) {
         fallbacks: routes.ai.fallbacks.map(toTargetValue),
         ...(routes.ai.fast ? { fast: toTargetValue(routes.ai.fast) } : {}),
         ...(routes.ai.vision ? { vision: toTargetValue(routes.ai.vision) } : {}),
+        ...(routes.ai.writing ? { writing: toTargetValue(routes.ai.writing) } : {}),
       },
       art: toTargetValue(routes.art),
       stt: toTargetValue(routes.stt),
@@ -112,11 +176,13 @@ function buildStatePayload(hub: CityServiceHub) {
         baseUrl: c.baseUrl,
         models: [...c.models],
       })),
+      ...(Object.keys(profilesOut).length > 0 ? { profiles: profilesOut } : {}),
     },
     resolved: {
       aiMain: hub.aiChain("main").map(toTargetValue),
       aiFast: hub.aiChain("fast").map(toTargetValue),
       aiVision: hub.aiChain("vision").map(toTargetValue),
+      aiWriting: hub.aiChain("writing").map(toTargetValue),
       art: resolveArtChain(routes, hasKey).map(toTargetValue),
       stt: resolveSttChain(routes, hasKey).map(toTargetValue),
     },
@@ -173,8 +239,10 @@ export function configProvider(opts: ConfigProviderOptions): Provider {
             : prev.ai.fallbacks;
         const fast = input.clearAiFast === true ? undefined : (readTargetInput(input.aiFast) ?? prev.ai.fast);
         const vision = input.clearAiVision === true ? undefined : (readTargetInput(input.aiVision) ?? prev.ai.vision);
+        const writing = input.clearAiWriting === true ? undefined : (readTargetInput(input.aiWriting) ?? prev.ai.writing);
         const art = input.art !== undefined ? (readTargetInput(input.art) ?? prev.art) : prev.art;
         const stt = input.stt !== undefined ? (readTargetInput(input.stt) ?? prev.stt) : prev.stt;
+        const profiles = input.profiles !== undefined ? mergeProfilePolicies(prev.profiles, input.profiles) : prev.profiles;
 
         const next: CityRoutes = {
           ai: {
@@ -182,10 +250,12 @@ export function configProvider(opts: ConfigProviderOptions): Provider {
             fallbacks,
             ...(fast ? { fast } : {}),
             ...(vision ? { vision } : {}),
+            ...(writing ? { writing } : {}),
           },
           art,
           stt,
           customProviders: prev.customProviders,
+          ...(profiles ? { profiles } : {}),
         };
         hub.saveRoutes(next, ctx);
         return buildStatePayload(hub);
@@ -234,6 +304,7 @@ export function configProvider(opts: ConfigProviderOptions): Provider {
               fallbacks: prev.ai.fallbacks.filter((f) => f.provider !== pid),
               ...(prev.ai.fast && prev.ai.fast.provider !== pid ? { fast: prev.ai.fast } : {}),
               ...(prev.ai.vision && prev.ai.vision.provider !== pid ? { vision: prev.ai.vision } : {}),
+              ...(prev.ai.writing && prev.ai.writing.provider !== pid ? { writing: prev.ai.writing } : {}),
             },
             customProviders,
           },

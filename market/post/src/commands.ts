@@ -91,6 +91,7 @@ interface PostCommandOps {
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   markRepliesSeen(uids: readonly string[]): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue" | "article"): Promise<string>;
+  polishArticle?(draftId: string): Promise<PostDraft>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
@@ -1187,6 +1188,53 @@ export function postCommands(ops: PostCommandOps) {
           return { ok: true, data: { text: await ops.polishSegment(text, mode) } };
         });
       },
+    }),
+    polishArticle: cmd({
+      doc: "Synthesize and polish an article draft into a publication-ready editorial article via the city writing agent.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(160), "Draft ID"),
+      }),
+      ret: s.object({
+        id: s.string(),
+        title: s.string(),
+        blockCount: s.int(),
+      }),
+      run: ({ id }) =>
+        guard("Verify svc.agent or svc.ai availability and retry post.polishArticle.", async () => {
+          const snap = await ops.readStudio();
+          if (!snap.aiAvailable) {
+            return {
+              ok: false,
+              error: {
+                code: "unavailable",
+                retryable: false,
+                messageKey: "AI isn’t turned on in this city.",
+                nextStep: "Enable svc.agent or svc.ai on the city host before calling post.polishArticle.",
+              },
+            };
+          }
+          if (!ops.polishArticle) {
+            return {
+              ok: false,
+              error: {
+                code: "unavailable",
+                retryable: false,
+                messageKey: "AI isn’t turned on in this city.",
+                nextStep: "Upgrade the Post app to use post.polishArticle.",
+              },
+            };
+          }
+          const updated = await ops.polishArticle(id);
+          return {
+            ok: true,
+            data: {
+              id: updated.id,
+              title: updated.title ?? "",
+              blockCount: updated.blocks?.length ?? 0,
+            },
+          };
+        }),
     }),
     loadTapeQuotes: cmd({
       doc: "Extract timestamped transcript quotes from an archived audio material item.",

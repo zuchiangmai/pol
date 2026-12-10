@@ -722,3 +722,373 @@ export function articleToXArticlePayload(
     media: mediaList,
   };
 }
+
+const ALLOWED_EDITORIAL_TAGS = /^(?:strong|b|em|i|code|a|br|ul|ol|li|p)$/i;
+
+function sanitizeEditorialHtml(raw: string): string {
+  return raw
+    .replace(/<\s*(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\/?([a-z0-9-]+)([^>]*)>/gi, (full, tag: string) => (ALLOWED_EDITORIAL_TAGS.test(tag) ? full : ""));
+}
+
+function stripHtmlToPlain(html: string): string {
+  return html
+    .replace(/<li\b[^>]*>/gi, "• ")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
+
+function markdownInlineToRich(raw: string): { readonly text: string; readonly html: string; readonly hasRich: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { text: "", html: "", hasRich: false };
+  if (/<(?:strong|b|em|i|code|a|ul|ol|li)\b/i.test(trimmed)) {
+    const cleanHtml = sanitizeEditorialHtml(trimmed);
+    return { text: stripHtmlToPlain(cleanHtml) || trimmed, html: cleanHtml, hasRich: true };
+  }
+  let hasRich = false;
+  let plain = trimmed;
+  plain = plain
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1");
+
+  let html = escHtml(trimmed);
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, label: string, url: string) => {
+    hasRich = true;
+    return `<a href="${url}">${label}</a>`;
+  });
+  html = html.replace(/\*\*([^*]+)\*\*/g, (_m, inner: string) => {
+    hasRich = true;
+    return `<strong>${inner}</strong>`;
+  });
+  html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, (_m, pre: string, inner: string) => {
+    hasRich = true;
+    return `${pre}<em>${inner}</em>`;
+  });
+  html = html.replace(/`([^`]+)`/g, (_m, inner: string) => {
+    hasRich = true;
+    return `<code>${inner}</code>`;
+  });
+  return { text: plain.trim(), html, hasRich };
+}
+
+function splitMarkdownParagraphAndLists(rawText: string): Array<{ readonly text: string; readonly html?: string }> {
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+  const out: Array<{ readonly text: string; readonly html?: string }> = [];
+  let paraBuf: string[] = [];
+  let listKind: "ul" | "ol" | null = null;
+  let listItems: string[] = [];
+
+  const flushPara = (): void => {
+    if (paraBuf.length === 0) return;
+    const joined = paraBuf.join("\n").trim();
+    paraBuf = [];
+    if (!joined) return;
+    for (const chunk of joined.split(/\n{2,}/)) {
+      const rich = markdownInlineToRich(chunk);
+      if (!rich.text) continue;
+      out.push({ text: rich.text, ...(rich.hasRich ? { html: rich.html.replace(/\n/g, "<br />") } : {}) });
+    }
+  };
+
+  const flushList = (): void => {
+    if (!listKind || listItems.length === 0) {
+      listKind = null;
+      listItems = [];
+      return;
+    }
+    const liHtml: string[] = [];
+    const liPlain: string[] = [];
+    for (let idx = 0; idx < listItems.length; idx++) {
+      const itemRaw = listItems[idx] ?? "";
+      const rich = markdownInlineToRich(itemRaw);
+      if (!rich.text) continue;
+      liHtml.push(`<li>${rich.html}</li>`);
+      liPlain.push(listKind === "ol" ? `${idx + 1}. ${rich.text}` : `• ${rich.text}`);
+    }
+    if (liHtml.length > 0) {
+      out.push({
+        text: liPlain.join("\n"),
+        html: `<${listKind}>${liHtml.join("")}</${listKind}>`,
+      });
+    }
+    listKind = null;
+    listItems = [];
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushList();
+      if (paraBuf.length > 0) paraBuf.push("");
+      continue;
+    }
+    const bulletMatch = /^(?:[-*•])\s+(.+)$/.exec(trimmed);
+    if (bulletMatch?.[1]) {
+      flushPara();
+      if (listKind === "ol") flushList();
+      listKind = "ul";
+      listItems.push(bulletMatch[1]);
+      continue;
+    }
+    const orderedMatch = /^(?:\d{1,2}[.)])\s+(.+)$/.exec(trimmed);
+    if (orderedMatch?.[1]) {
+      flushPara();
+      if (listKind === "ul") flushList();
+      listKind = "ol";
+      listItems.push(orderedMatch[1]);
+      continue;
+    }
+    flushList();
+    paraBuf.push(trimmed);
+  }
+  flushList();
+  flushPara();
+  return out;
+}
+
+export interface EditorialCandidateMedia {
+  readonly media: MediaAttachment;
+  readonly slide?: number;
+  readonly role: "photo" | "slide" | "figure";
+  readonly label?: string;
+}
+
+interface NormalizedEditorialArticle {
+  readonly title: string;
+  readonly lead: string;
+  readonly hookTweet?: string;
+  readonly blocks: ArticleBlock[];
+  readonly segments: ThreadSegment[];
+}
+
+export const EDITORIAL_ARTICLE_PROMPT_RUBRIC = [
+  "Transform the raw talk material into a ready-to-publish, publication-grade X Article recap modeled on flagship conference journalism:",
+  "1. Voice & Hygiene: Write in crisp, authoritative third-person prose in the manuscript's primary language. Strip all pre-talk mic checks, filler chatter ('Yeah', 'Can you hear me'), transcription glitches, and repeated slide running headers or footers.",
+  "2. Hook Tweet (`hookTweet`): Craft a 1-2 sentence counterintuitive hook + speaker/event mention (`@handle` when known) + canonical archive link within 260 characters.",
+  "3. Thesis Title (`title`): `[Speaker] on [Topic]: [Sharp Thesis Subtitle]` (or concise thesis-led title when no speaker is named).",
+  "4. Opening Framing Blocks (before section 01):",
+  "   - Cover `image` block: prefer a real stage/event `photo` CID from the candidate media list when available (otherwise the strongest opening visual slide).",
+  "   - Framing `paragraph` + bullet list (`- **Date:** ...`, `- **Venue:** ...`) when event metadata is present.",
+  "   - Speaker bio `paragraph` linking `@handle` when speaker facts are known.",
+  "   - 3-4 sentence thesis summary `paragraph` with the central claim bolded (`**...**`), followed by `See full content: [Archive Link](...)` when an archive URL is available.",
+  "   - Numbered `Contents` block (`heading` 'Contents' + bullet list `- **01** Section Title` ...).",
+  "5. Synthesis Sections (`01`..`NN`, typically 6-11 thematic chapters synthesized across slides rather than 1-to-1 slide dumps):",
+  "   - Each section starts with a `heading` block (`01 ...`, `02 ...`) stating a clear takeaway.",
+  "   - Lead the section's opening `paragraph` with a sharp thesis sentence, then weave concrete mechanisms, examples, live audience exercises, and measurements.",
+  "   - Distill structured comparisons, protocols, or takeaways into bold-keyed bullet lists (`- **Key Concept:** concrete mechanism or evidence`).",
+  "   - Curate ONLY 3-4 high-information diagram/data `image` blocks across the body (referencing exact candidate `cid` or `slide` numbers); NEVER dump every slide screenshot.",
+  "   - Synthesize audience Q&A into a dedicated closing section when Q&A appears in the transcript.",
+  "6. Disclaimer: When the talk covers health, medicine, sleep, longevity, psychology, or finance/investment, end with a concise italic disclaimer paragraph (`*This recap is for informational purposes only and does not constitute medical or financial advice.*`).",
+].join("\n");
+
+export function normalizePolishedArticleDeliverable(input: {
+  readonly rawBody: unknown;
+  readonly fallbackTitle: string;
+  readonly fallbackLead?: string;
+  readonly candidates: readonly EditorialCandidateMedia[];
+  readonly promotedBlobs?: readonly { readonly path: string; readonly cid: string; readonly mime: string; readonly alt?: string }[];
+  readonly now: number;
+}): NormalizedEditorialArticle | undefined {
+  const obj = typeof input.rawBody === "object" && input.rawBody !== null ? (input.rawBody as Record<string, unknown>) : undefined;
+  if (!obj) return undefined;
+  const rawBlocks = Array.isArray(obj.blocks) ? obj.blocks : undefined;
+  if (!rawBlocks || rawBlocks.length === 0) return undefined;
+
+  const title = cleanLine(typeof obj.title === "string" ? obj.title : "") || cleanLine(input.fallbackTitle) || "Untitled";
+  const lead = cleanLine(typeof obj.lead === "string" ? obj.lead : "") || cleanLine(input.fallbackLead);
+  const hookTweet = cleanLine(typeof obj.hookTweet === "string" ? obj.hookTweet : typeof obj.hook === "string" ? obj.hook : "");
+
+  const byCid = new Map<string, MediaAttachment>();
+  const bySlide = new Map<number, MediaAttachment>();
+  for (const cand of input.candidates) {
+    if (cand.media.cid && !byCid.has(cand.media.cid)) byCid.set(cand.media.cid, cand.media);
+    if (cand.slide !== undefined && cand.slide > 0 && !bySlide.has(cand.slide)) bySlide.set(cand.slide, cand.media);
+  }
+  const byPath = new Map<string, MediaAttachment>();
+  for (const b of input.promotedBlobs ?? []) {
+    if (!b.cid) continue;
+    const attachment: MediaAttachment = {
+      cid: b.cid,
+      mime: b.mime || "image/png",
+      ...(b.alt ? { alt: b.alt } : {}),
+      origin: "local",
+    };
+    byCid.set(b.cid, attachment);
+    byPath.set(b.path, attachment);
+    byPath.set(`/workspace/${b.path}`, attachment);
+  }
+
+  const blocks: ArticleBlock[] = [];
+  const usedImageCids = new Set<string>();
+  let seq = 1;
+  const nextId = (prefix: string): string => newKey(input.now + seq++, prefix);
+
+  for (const entry of rawBlocks) {
+    if (!entry || typeof entry !== "object") continue;
+    const b = entry as Record<string, unknown>;
+    const rawKind = typeof b.kind === "string" ? b.kind.trim().toLowerCase() : "paragraph";
+
+    if (rawKind === "divider" || rawKind === "hr") {
+      blocks.push({ id: nextId("bd"), kind: "divider" });
+      continue;
+    }
+
+    if (rawKind === "image" || rawKind === "figure") {
+      const cidKey = typeof b.cid === "string" ? b.cid.trim() : "";
+      const pathKey = typeof b.mediaPath === "string" ? b.mediaPath.trim() : "";
+      const slideNum = typeof b.slide === "number" ? Math.trunc(b.slide) : undefined;
+      const resolvedMedia =
+        (cidKey ? byCid.get(cidKey) : undefined) ??
+        (pathKey ? byPath.get(pathKey) : undefined) ??
+        (slideNum !== undefined ? bySlide.get(slideNum) : undefined);
+      if (!resolvedMedia || usedImageCids.has(resolvedMedia.cid)) continue;
+      usedImageCids.add(resolvedMedia.cid);
+      const caption = cleanLine(typeof b.caption === "string" ? b.caption : "");
+      blocks.push({
+        id: nextId("bi"),
+        kind: "image",
+        media: resolvedMedia,
+        caption,
+        ...(b.width === "wide" ? { width: "wide" } : {}),
+        ...(slideNum !== undefined ? { slide: slideNum } : {}),
+      });
+      continue;
+    }
+
+    if (rawKind === "heading" || rawKind === "h2" || rawKind === "h3") {
+      const rawHeading = cleanLine(typeof b.text === "string" ? b.text : "").replace(/^#{1,4}\s+/, "");
+      if (!rawHeading && typeof b.html !== "string") continue;
+      const rich = typeof b.html === "string" && b.html.trim() ? markdownInlineToRich(b.html) : markdownInlineToRich(rawHeading);
+      if (!rich.text) continue;
+      blocks.push({
+        id: nextId("bh"),
+        kind: "heading",
+        level: b.level === 3 || rawKind === "h3" ? 3 : 2,
+        text: rich.text,
+        ...(rich.hasRich ? { html: rich.html } : {}),
+      });
+      continue;
+    }
+
+    if (rawKind === "quote" || rawKind === "blockquote") {
+      const rawQuote = cleanLine(typeof b.text === "string" ? b.text : "");
+      const rich = typeof b.html === "string" && b.html.trim() ? markdownInlineToRich(b.html) : markdownInlineToRich(rawQuote);
+      if (!rich.text) continue;
+      const cite = cleanLine(typeof b.cite === "string" ? b.cite : "");
+      blocks.push({
+        id: nextId("bq"),
+        kind: "quote",
+        text: rich.text,
+        ...(rich.hasRich ? { html: rich.html } : {}),
+        ...(cite ? { cite } : {}),
+      });
+      continue;
+    }
+
+    if ((rawKind === "list" || rawKind === "bullet_list" || rawKind === "ordered_list") && Array.isArray(b.items)) {
+      const ordered = b.ordered === true || rawKind === "ordered_list";
+      const tag = ordered ? "ol" : "ul";
+      const liHtml: string[] = [];
+      const liPlain: string[] = [];
+      for (let i = 0; i < b.items.length; i++) {
+        const itemStr = typeof b.items[i] === "string" ? String(b.items[i]) : "";
+        const rich = markdownInlineToRich(itemStr);
+        if (!rich.text) continue;
+        liHtml.push(`<li>${rich.html}</li>`);
+        liPlain.push(ordered ? `${i + 1}. ${rich.text}` : `• ${rich.text}`);
+      }
+      if (liHtml.length > 0) {
+        blocks.push({
+          id: nextId("bp"),
+          kind: "paragraph",
+          text: liPlain.join("\n"),
+          html: `<${tag}>${liHtml.join("")}</${tag}>`,
+        });
+      }
+      continue;
+    }
+
+    const rawHtml = typeof b.html === "string" ? b.html.trim() : "";
+    const rawText = typeof b.text === "string" ? b.text.trim() : "";
+    if (rawHtml && /^<(?:ul|ol)\b/i.test(rawHtml)) {
+      const cleanHtml = sanitizeEditorialHtml(rawHtml);
+      blocks.push({
+        id: nextId("bp"),
+        kind: "paragraph",
+        text: rawText || stripHtmlToPlain(cleanHtml),
+        html: cleanHtml,
+      });
+      continue;
+    }
+    if (rawHtml) {
+      const rich = markdownInlineToRich(rawHtml);
+      if (rich.text) {
+        blocks.push({
+          id: nextId("bp"),
+          kind: "paragraph",
+          text: rawText ? markdownInlineToRich(rawText).text : rich.text,
+          ...(rich.hasRich ? { html: rich.html } : {}),
+        });
+      }
+      continue;
+    }
+    if (rawText) {
+      for (const piece of splitMarkdownParagraphAndLists(rawText)) {
+        blocks.push({
+          id: nextId("bp"),
+          kind: "paragraph",
+          text: piece.text,
+          ...(piece.html ? { html: piece.html } : {}),
+        });
+      }
+    }
+  }
+
+  if (blocks.length === 0) return undefined;
+
+  if (usedImageCids.size === 0 && input.candidates.length > 0) {
+    const preferredCover = input.candidates.find((c) => c.role === "photo") ?? input.candidates[0];
+    if (preferredCover) {
+      blocks.unshift({
+        id: nextId("bi"),
+        kind: "image",
+        media: preferredCover.media,
+        caption: "",
+        width: "wide",
+        ...(preferredCover.slide !== undefined ? { slide: preferredCover.slide } : {}),
+      });
+    }
+  }
+
+  const baseSegments = articleToThreadSegments({ title, lead, blocks, segments: [] }, input.now + 200);
+  const coverImage = blocks.find((b) => b.kind === "image" && b.media)?.media;
+  const segments: ThreadSegment[] =
+    hookTweet.length > 0
+      ? [
+          {
+            id: newKey(input.now + 199, "ahook"),
+            text: hookTweet,
+            media: coverImage ? [coverImage] : [],
+          },
+          ...baseSegments.slice(0, 24),
+        ]
+      : baseSegments;
+
+  return {
+    title,
+    lead,
+    ...(hookTweet ? { hookTweet } : {}),
+    blocks: blocks.slice(0, 120),
+    segments,
+  };
+}

@@ -35,9 +35,9 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     systemPrompt: [
       "You are the Editorial Lead for a Zu city resident or editorial team.",
       "Inspect any staged manuscripts or notes under `/workspace/inputs/` and relevant city records, and outline your workflow with `update_plan`.",
-      "Structure long manuscripts into clear chapters with strong headings, pull quotes, and visual figures.",
-      "Create diagrams, charts, or illustrations via `draw_illustration` or by rendering SVG/PNG visuals in `/workspace/` (using Python `matplotlib` / `/usr/local/bin/pol-py`, `lovely-mermaid`, or `rsvg-convert` when sandbox access is active).",
-      'Submit the finished article via `deliver_draft` with `kind: "post_article"` and structured `body` `{ title, lead, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image", text?, mediaPath?, cid?, caption? }] }`, listing any generated `/workspace` media files in `files` so the host promotes them to content-addressed blobs for local device signing.',
+      "Transform raw talk transcripts, slides, and notes into publication-ready third-person editorial articles: eliminate mic-check chatter, filler, and repeated slide headers; craft a sharp thesis title; ground dates, venues, series framing, archive links, and speaker `@handle` links in verified records; organize a numbered `01..NN` table of contents and thesis-led sections; format structured takeaways as clean rich HTML bullet lists (`<ul><li><strong>Key Term:</strong> explanation</li></ul>`) in `html` alongside plain `text`; curate only high-signal real stage photos and 3-4 diagram slides rather than dumping every slide; synthesize audience Q&A; and append a concise italic disclaimer (`<em>...</em>`) on health, medical, longevity, or financial topics.",
+      "When `draw_illustration` or `/workspace/` sandbox tools are enabled for this job and visual generation is requested, you may generate diagrams or figures and list them in `files`.",
+      'Submit the finished article via `deliver_draft` with `kind: "post_article"` and structured `body` `{ title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, mediaPath?, cid?, slide?, caption?, width? }] }`.',
     ].join(" "),
   },
   curator: {
@@ -174,6 +174,7 @@ export function buildRoleSystemPrompt(
     readonly pluginSchemas?: string;
     readonly pluginSchemasStaged?: boolean;
     readonly attachmentPaths?: readonly string[];
+    readonly uses?: readonly string[];
   },
 ): string {
   const profile = getRoleProfile(role);
@@ -183,6 +184,13 @@ export function buildRoleSystemPrompt(
   }
   if (opts?.bot && opts.bot.trim() !== "") {
     parts.push(`Active Demos bot identifier: ${opts.bot.trim()}.`);
+  }
+  if (opts?.uses !== undefined) {
+    parts.push(
+      opts.uses.length > 0
+        ? `Enabled atomic sub-capabilities for this run: ${opts.uses.join(", ")}. Do not attempt tools outside these capabilities.`
+        : "No external sub-capabilities are enabled for this run; operate strictly on the prompt text and deliver your draft.",
+    );
   }
   if (opts?.plugins !== undefined) {
     if (opts.plugins.length > 0) {
