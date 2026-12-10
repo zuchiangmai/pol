@@ -144,3 +144,87 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
     if (doc.visibilityState === "visible") check();
   }, CHECK_EVERY);
 }
+
+const STALE_CHUNK_KEY = "pol.stale-chunk";
+const DYNAMIC_IMPORT_ERR = /dynamically imported module|Importing a module script failed|Unable to preload CSS/i;
+
+function isDynamicImportError(err: unknown): boolean {
+  const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  return DYNAMIC_IMPORT_ERR.test(text);
+}
+
+export interface StaleChunkRecoveryOptions {
+  readonly buildId: string;
+  readonly isCurrent: () => Promise<boolean>;
+  readonly reload: () => void;
+  readonly refreshShell?: (() => Promise<void>) | undefined;
+  readonly session?: Pick<Storage, "getItem" | "setItem"> | undefined;
+  readonly win?: Pick<EventTarget, "addEventListener"> | undefined;
+  readonly beforeReload?: (() => void) | undefined;
+}
+
+export interface StaleChunkRecovery {
+  readonly recover: (err: unknown) => Promise<boolean>;
+  readonly guard: <T>(load: () => Promise<T>) => Promise<T>;
+  readonly wrap: <T extends Record<string, () => Promise<unknown>>>(modules: T) => T;
+}
+
+export function createStaleChunkRecovery(options: StaleChunkRecoveryOptions): StaleChunkRecovery {
+  let reloading: Promise<boolean> | null = null;
+
+  const claimSlot = (): boolean => {
+    if (!options.buildId || !options.session) return false;
+    try {
+      if (options.session.getItem(STALE_CHUNK_KEY) === options.buildId) return false;
+      options.session.setItem(STALE_CHUNK_KEY, options.buildId);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const recover = (err: unknown): Promise<boolean> => {
+    if (!options.buildId || !isDynamicImportError(err)) return Promise.resolve(false);
+    if (reloading) return reloading;
+    const attempt = (async (): Promise<boolean> => {
+      const current = await options.isCurrent().catch(() => true);
+      if (current || !claimSlot()) return false;
+      if (options.refreshShell) {
+        await options.refreshShell().catch(() => undefined);
+      }
+      options.beforeReload?.();
+      options.reload();
+      return true;
+    })();
+    reloading = attempt.then((didReload) => {
+      if (!didReload) reloading = null;
+      return didReload;
+    });
+    return reloading;
+  };
+
+  const guard = <T>(load: () => Promise<T>): Promise<T> =>
+    load().catch(async (err: unknown) => {
+      if (await recover(err)) {
+        return new Promise<never>(() => {});
+      }
+      throw err;
+    });
+
+  const wrap = <T extends Record<string, () => Promise<unknown>>>(modules: T): T => {
+    const out: Record<string, () => Promise<unknown>> = {};
+    for (const [name, load] of Object.entries(modules)) {
+      out[name] = () => guard(load);
+    }
+    return out as T;
+  };
+
+  options.win?.addEventListener("vite:preloadError", (event: Event) => {
+    const payload: unknown = "payload" in event ? event.payload : new Error("Unable to preload CSS");
+    void recover(payload).then((didReload) => {
+      if (didReload) event.preventDefault();
+    });
+  });
+
+  return { recover, guard, wrap };
+}

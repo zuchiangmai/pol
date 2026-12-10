@@ -8,7 +8,7 @@ import { ViewService } from "@pol/views";
 import { Context, Service } from "cordis";
 import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { keepFresh } from "../src/fresh.ts";
+import { createStaleChunkRecovery, keepFresh } from "../src/fresh.ts";
 import { type MainProps, tilesOf } from "../src/index.ts";
 import * as renderer from "../src/renderer.ts";
 import { avatarsOf, filesOf, namesOf } from "../src/standard.ts";
@@ -628,4 +628,93 @@ test("keepFresh reloads on foreground check and pol:stale message when isCurrent
   } finally {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
   }
+});
+
+test("createStaleChunkRecovery refreshes shell and reloads once when a deferred chunk 404s across a new release, while rethrowing offline or same-release errors", async () => {
+  const store = new Map<string, string>();
+  const session = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      store.set(key, val);
+    },
+  };
+  const win = new EventTarget();
+  const reload = vi.fn();
+  const refreshShell = vi.fn(async () => undefined);
+  const beforeReload = vi.fn();
+  let isCurrentImpl: () => Promise<boolean> = async () => {
+    throw new TypeError("offline");
+  };
+
+  const recovery = createStaleChunkRecovery({
+    buildId: "sha-old",
+    isCurrent: () => isCurrentImpl(),
+    reload,
+    refreshShell,
+    session,
+    win,
+    beforeReload,
+  });
+
+  const wrapped = recovery.wrap({
+    "@pol-market/echo/client": async () => {
+      throw new TypeError("Failed to fetch dynamically imported module: https://polis.exe.xyz/assets/routes/client-DifaG1hM.js");
+    },
+    "@pol-market/echo": async () => {
+      throw new TypeError("Importing a module script failed.");
+    },
+  });
+
+  await expect(wrapped["@pol-market/echo/client"]()).rejects.toThrow("Failed to fetch dynamically imported module");
+  expect(reload).not.toHaveBeenCalled();
+
+  isCurrentImpl = async () => true;
+  await expect(wrapped["@pol-market/echo/client"]()).rejects.toThrow("Failed to fetch dynamically imported module");
+  expect(reload).not.toHaveBeenCalled();
+
+  isCurrentImpl = async () => false;
+  let clientSettled = false;
+  void wrapped["@pol-market/echo/client"]().finally(() => {
+    clientSettled = true;
+  });
+  void wrapped["@pol-market/echo"]();
+  await settle();
+
+  expect(refreshShell).toHaveBeenCalledTimes(1);
+  expect(beforeReload).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(store.get("pol.stale-chunk")).toBe("sha-old");
+  expect(clientSettled).toBe(false);
+
+  const secondWindow = createStaleChunkRecovery({
+    buildId: "sha-old",
+    isCurrent: async () => false,
+    reload,
+    refreshShell,
+    session,
+  });
+  const secondWrapped = secondWindow.wrap({
+    "@pol-market/echo/client": async () => {
+      throw new TypeError("Failed to fetch dynamically imported module");
+    },
+  });
+  await expect(secondWrapped["@pol-market/echo/client"]()).rejects.toThrow("Failed to fetch dynamically imported module");
+  expect(reload).toHaveBeenCalledTimes(1);
+
+  const preloadTarget = new EventTarget();
+  const preloadReload = vi.fn();
+  createStaleChunkRecovery({
+    buildId: "sha-preload",
+    isCurrent: async () => false,
+    reload: preloadReload,
+    session,
+    win: preloadTarget,
+  });
+  const preloadEvent = Object.assign(new Event("vite:preloadError", { cancelable: true }), {
+    payload: new Error("Unable to preload CSS for /assets/routes/client-old.css"),
+  });
+  preloadTarget.dispatchEvent(preloadEvent);
+  await settle();
+  expect(preloadReload).toHaveBeenCalledTimes(1);
+  expect(preloadEvent.defaultPrevented).toBe(true);
 });

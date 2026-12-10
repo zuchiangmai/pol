@@ -4,7 +4,7 @@ import { healthModules } from "@pol/bundle-page/health-modules";
 import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
 import { profiles } from "@pol/profiles";
-import { keepFresh } from "@pol/ui/fresh";
+import { createStaleChunkRecovery, keepFresh } from "@pol/ui/fresh";
 import type { Named, Running } from "@pol/ui-city/start";
 import type { Context } from "cordis";
 import { CITY, CITY_INDEX, DEV, DIRECTORY, HOST } from "./config.ts";
@@ -72,6 +72,45 @@ const storage = ((): Storage | undefined => {
   }
 })();
 
+const session = ((): Storage | undefined => {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+})();
+
+let quietBoot: (() => void) | undefined;
+
+const refreshShellCache = async (): Promise<void> => {
+  try {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.controller?.postMessage({ type: "pol:refresh" });
+    }
+  } catch {}
+  try {
+    const res = await fetch("/", { cache: "reload" });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !type.toLowerCase().includes("text/html")) return;
+    const html = await res.clone().text();
+    if (!html.includes('id="app"')) return;
+    if (typeof caches !== "undefined") {
+      const cache = await caches.open("pol-page-v1");
+      await cache.put("/", res);
+    }
+  } catch {}
+};
+
+const staleChunks = createStaleChunkRecovery({
+  buildId: DEV ? "" : buildCommit,
+  isCurrent: isCurrentRelease,
+  reload: () => location.reload(),
+  refreshShell: refreshShellCache,
+  session,
+  win: globalThis,
+  beforeReload: () => quietBoot?.(),
+});
+
 const markBootStart = (): void => {
   setBootProgress(0.3);
   try {
@@ -80,7 +119,8 @@ const markBootStart = (): void => {
 };
 
 const bootHealthPage = async (): Promise<App> => {
-  for (const load of Object.values(healthModules)) void load().catch(() => undefined);
+  const wrappedHealth = staleChunks.wrap(healthModules);
+  for (const load of Object.values(wrappedHealth)) void load().catch(() => undefined);
   markBootStart();
   return boot(
     profiles.health,
@@ -100,7 +140,7 @@ const bootHealthPage = async (): Promise<App> => {
         ],
       },
     ],
-    { modules: healthModules },
+    { modules: wrappedHealth },
   );
 };
 
@@ -132,16 +172,19 @@ const bootCityPage = async (): Promise<App> => {
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
     { shownCity },
     { default: shippedCatalog },
-  ] = await Promise.all([
-    import("@pol/bundle-device/modules"),
-    import("@pol/bundle-page/modules"),
-    import("@pol/ui-theme"),
-    import("@pol/ui-city"),
-    import("@pol/ui-city/start"),
-    import("@pol/ui-identity/start"),
-    import("@pol/ui-layout/place"),
-    import("virtual:pol-shipped"),
-  ]);
+  ] = await staleChunks.guard(() =>
+    Promise.all([
+      import("@pol/bundle-device/modules"),
+      import("@pol/bundle-page/modules"),
+      import("@pol/ui-theme"),
+      import("@pol/ui-city"),
+      import("@pol/ui-city/start"),
+      import("@pol/ui-identity/start"),
+      import("@pol/ui-layout/place"),
+      import("virtual:pol-shipped"),
+    ]),
+  );
+  quietBoot = markQuietBoot;
   const devMode = readDeveloperMode(storage);
   const onPolis = isPolisOrigin(location.hostname, DIRECTORY, DEV);
 
@@ -283,7 +326,7 @@ const bootCityPage = async (): Promise<App> => {
         },
       ],
       {
-        modules: {
+        modules: staleChunks.wrap({
           ...deviceModules,
           ...(preopenedKeyring && bindKeyring
             ? {
@@ -298,7 +341,7 @@ const bootCityPage = async (): Promise<App> => {
           ...pageModules,
           "@pol/ui-widgets/client": () =>
             import("@pol/bundle-page/preview-modules").then((m) => m.previewModules["@pol/ui-widgets/client"]()),
-        },
+        }),
       },
     );
     if (bootAccount.resolved && account !== undefined) {
