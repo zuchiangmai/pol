@@ -1,11 +1,11 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { DevicePhoto } from "./device-photo.tsx";
+import type { Deps } from "../../deps.ts";
+import { TopBar } from "../../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { DevicePhoto } from "../device-photo.tsx";
 import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
-import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

@@ -1,4 +1,4 @@
-import type { BodyScan, LatestRow } from "./db/handlers.ts";
+import type { BodyScan, LatestRow } from "../../db/handlers.ts";
 
 export const C = {
   weight: "loinc:29463-7",

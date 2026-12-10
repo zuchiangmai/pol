@@ -9,9 +9,9 @@ import {
   openLive,
   readinessOf,
   readSession,
-} from "../src/client/bike-flow.ts";
-import { bikePage, ENDED_SHOWN_MS, normalizedPower } from "../src/client/bike-model.ts";
-import { KEEP_MS } from "../src/client/fd-self-flow.ts";
+} from "../src/client/devices/bike/bike-flow.ts";
+import { bikePage, ENDED_SHOWN_MS, normalizedPower } from "../src/client/devices/bike/bike-model.ts";
+import { KEEP_MS } from "../src/client/devices/forcedecks/fd-self-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 import type { Failure } from "../src/client/lib/health/proto/request.ts";
 

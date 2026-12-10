@@ -1,6 +1,6 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it, vi } from "vitest";
-import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS, KEEP_MS } from "../src/client/fd-self-flow.ts";
+import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS, KEEP_MS } from "../src/client/devices/forcedecks/fd-self-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 import type { Failure } from "../src/client/lib/health/proto/request.ts";
 

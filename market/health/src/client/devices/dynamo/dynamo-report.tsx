@@ -1,10 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { useEffect, useMemo, useState } from "react";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
+import { TopBar } from "../../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { Choice, sideText, withUnit } from "./dynamo-self.tsx";
-import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

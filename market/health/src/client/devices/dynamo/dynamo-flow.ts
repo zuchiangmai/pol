@@ -1,4 +1,4 @@
-import type { DynamoMode, DynamoSecond, DynamoSide } from "./dynamo-model.ts";
+import type { Failure, Net } from "../../lib/health/proto/request.ts";
 import {
   createLabSelf,
   type EventSourceLike,
@@ -14,8 +14,8 @@ import {
   reading,
   readLabSession,
   str,
-} from "./lab-session-flow.ts";
-import type { Failure, Net } from "./lib/health/proto/request.ts";
+} from "../lab-session-flow.ts";
+import type { DynamoMode, DynamoSecond, DynamoSide } from "./dynamo-model.ts";
 
 export const DYNAMO_INFO = new TextEncoder().encode("zu-health-dynamo-1");
 export const LOW_BATTERY = 20;

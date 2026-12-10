@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { FdTrial, LatestRow } from "../src/client/db/handlers.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { bestOf, deltaOf, GAP_MS, sessionsOf, trendOf, withBestJump } from "../src/client/fd-model.ts";
+import { bestOf, deltaOf, GAP_MS, sessionsOf, trendOf, withBestJump } from "../src/client/devices/forcedecks/fd-model.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
 

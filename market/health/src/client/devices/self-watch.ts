@@ -1,5 +1,5 @@
-import type { Deps } from "./deps.ts";
-import { WAIT_MS } from "./seca-self-flow.ts";
+import type { Deps } from "../deps.ts";
+import { WAIT_MS } from "./seca/seca-self-flow.ts";
 
 const WATCH_MS = 5_000;
 

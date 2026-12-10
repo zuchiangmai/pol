@@ -1,7 +1,7 @@
-import dynamoPlus from "./devices/dynamo-plus.webp";
-import forcedecks from "./devices/forcedecks.webp";
-import kickrBike from "./devices/kickr-bike.webp";
-import secaMbca from "./devices/seca-mbca.webp";
+import dynamoPlus from "./dynamo-plus.webp";
+import forcedecks from "./forcedecks.webp";
+import kickrBike from "./kickr-bike.webp";
+import secaMbca from "./seca-mbca.webp";
 
 const PHOTOS = {
   forcedecks: { src: forcedecks, alt: "VALD ForceDecks", width: 720, height: 403 },

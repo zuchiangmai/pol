@@ -1,13 +1,13 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { DevicePhoto } from "./device-photo.tsx";
-import { failText } from "./identity.tsx";
-import { Confirm, TopBar } from "./parts.tsx";
-import { ethnicityLabel } from "./personal.tsx";
-import { isComplete } from "./profile.ts";
+import type { Deps } from "../../deps.ts";
+import { failText } from "../../identity.tsx";
+import { Confirm, TopBar } from "../../parts.tsx";
+import { ethnicityLabel } from "../../personal.tsx";
+import { isComplete } from "../../profile.ts";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { DevicePhoto } from "../device-photo.tsx";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
 
 const t = domain("health");

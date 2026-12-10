@@ -1,13 +1,13 @@
-import { hpkeOpen } from "./lib/health/proto/hpke.ts";
-import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
-import type { KeyStore } from "./lib/health/store/keys.ts";
-import { unb64url } from "./lib/sig.ts";
+import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
+import { type Failure, type Net, readReply } from "../../lib/health/proto/request.ts";
+import type { KeyStore } from "../../lib/health/store/keys.ts";
+import { unb64url } from "../../lib/sig.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
 
-import type { Ethnicity } from "./lib/health/profile-values.ts";
+import type { Ethnicity } from "../../lib/health/profile-values.ts";
 
-export { ETHNICITIES, type Ethnicity } from "./lib/health/profile-values.ts";
+export { ETHNICITIES, type Ethnicity } from "../../lib/health/profile-values.ts";
 export interface Profile {
   birth: string;
   gender: "Male" | "Female";

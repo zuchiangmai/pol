@@ -1,7 +1,7 @@
-import { BACKOFF_MS, bytesOf, KEEP_MS, POLL_MS } from "./fd-self-flow.ts";
-import { hpkeOpen } from "./lib/health/proto/hpke.ts";
-import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
-import type { KeyStore } from "./lib/health/store/keys.ts";
+import { hpkeOpen } from "../lib/health/proto/hpke.ts";
+import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
+import type { KeyStore } from "../lib/health/store/keys.ts";
+import { BACKOFF_MS, bytesOf, KEEP_MS, POLL_MS } from "./forcedecks/fd-self-flow.ts";
 import { DEVICE } from "./self-flow.ts";
 
 const FEED = /^[A-Za-z0-9_-]{43}$/;

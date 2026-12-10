@@ -1,9 +1,9 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
-import type { Deps } from "./deps.ts";
-import { failText } from "./identity.tsx";
-import { Banner, TopBar } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import { failText } from "../identity.tsx";
+import { Banner, TopBar } from "../parts.tsx";
 import { requestSelfCode } from "./self-flow.ts";
 
 const t = domain("health");

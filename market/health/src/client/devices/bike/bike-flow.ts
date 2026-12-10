@@ -1,3 +1,4 @@
+import type { Failure, Net } from "../../lib/health/proto/request.ts";
 import {
   createLabSelf,
   type EventSourceLike,
@@ -12,8 +13,7 @@ import {
   openLabLive,
   reading,
   readLabSession,
-} from "./lab-session-flow.ts";
-import type { Failure, Net } from "./lib/health/proto/request.ts";
+} from "../lab-session-flow.ts";
 
 export type { EventSourceLike };
 

@@ -2,10 +2,10 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Check, ChevronRight, History } from "lucide-react";
 import { useEffect, useState } from "react";
+import { TopBar } from "../../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { clockOf } from "./bike-self.tsx";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

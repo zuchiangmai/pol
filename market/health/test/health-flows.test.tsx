@@ -18,7 +18,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
   try {
     const { x25519 } = await import("@noble/curves/ed25519.js");
     const { hpkeSeal } = await import("../src/client/lib/health/proto/hpke.ts");
-    const { createFdSelf, FD_INFO } = await import("../src/client/fd-self-flow.ts");
+    const { createFdSelf, FD_INFO } = await import("../src/client/devices/forcedecks/fd-self-flow.ts");
     const { deps, went } = await openDeps();
     deps.profile = { ...deps.profile, get: async () => ({ birth: "1990-05", gender: "Female" }) };
     const sk = x25519.utils.randomSecretKey();

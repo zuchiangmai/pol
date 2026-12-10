@@ -1,15 +1,15 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
-import { BikeSelf } from "./bike-self.tsx";
-import type { Deps } from "./deps.ts";
-import { DynamoSelf } from "./dynamo-self.tsx";
-import { FdSelf } from "./fd-self.tsx";
-import type { DeviceKind } from "./fd-self-flow.ts";
-import { packLink } from "./library-view.ts";
-import { TopBar } from "./parts.tsx";
-import { RoomSelf } from "./room-self.tsx";
-import { SecaSelf } from "./seca-self.tsx";
+import type { Deps } from "../deps.ts";
+import { packLink } from "../library-view.ts";
+import { TopBar } from "../parts.tsx";
+import { RoomSelf } from "../room-self.tsx";
+import { BikeSelf } from "./bike/bike-self.tsx";
+import { DynamoSelf } from "./dynamo/dynamo-self.tsx";
+import { FdSelf } from "./forcedecks/fd-self.tsx";
+import type { DeviceKind } from "./forcedecks/fd-self-flow.ts";
+import { SecaSelf } from "./seca/seca-self.tsx";
 import { scanTarget } from "./self-flow.ts";
 
 const t = domain("health");

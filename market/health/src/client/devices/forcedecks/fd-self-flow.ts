@@ -1,7 +1,7 @@
-import { hpkeOpen } from "./lib/health/proto/hpke.ts";
-import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
-import type { KeyStore } from "./lib/health/store/keys.ts";
-import { DEVICE } from "./self-flow.ts";
+import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
+import { type Failure, type Net, readReply } from "../../lib/health/proto/request.ts";
+import type { KeyStore } from "../../lib/health/store/keys.ts";
+import { DEVICE } from "../self-flow.ts";
 
 export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
 export const POLL_MS = 3_000;

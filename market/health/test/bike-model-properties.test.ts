@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { bikePage, ENDED_SHOWN_MS } from "../src/client/bike-model.ts";
+import { bikePage, ENDED_SHOWN_MS } from "../src/client/devices/bike/bike-model.ts";
 
 type PageIn = Parameters<typeof bikePage>[0];
 

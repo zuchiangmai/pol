@@ -1,4 +1,4 @@
-import type { FdTrial, LatestRow } from "./db/handlers.ts";
+import type { FdTrial, LatestRow } from "../../db/handlers.ts";
 
 export const GAP_MS = 15 * 60_000;
 

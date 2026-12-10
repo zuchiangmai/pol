@@ -7,8 +7,8 @@ import type { HealthProps } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import { sentToApp, staysOnWeb } from "./get-app.ts";
 import "./health.css";
+import { roomDeviceOf } from "./devices/self-flow.ts";
 import { writeClip } from "./lib/clip.ts";
-import { roomDeviceOf } from "./self-flow.ts";
 
 const t = domain("health");
 

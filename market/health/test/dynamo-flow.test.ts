@@ -10,9 +10,9 @@ import {
   openDynamoLive,
   readDynamoSession,
   STILL_REMIND_MS,
-} from "../src/client/dynamo-flow.ts";
-import { dynamoPage } from "../src/client/dynamo-model.ts";
-import type { EventSourceLike } from "../src/client/lab-session-flow.ts";
+} from "../src/client/devices/dynamo/dynamo-flow.ts";
+import { dynamoPage } from "../src/client/devices/dynamo/dynamo-model.ts";
+import type { EventSourceLike } from "../src/client/devices/lab-session-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 import type { Failure } from "../src/client/lib/health/proto/request.ts";
 
@@ -269,7 +269,7 @@ describe("handheld dynamometer page", () => {
 
 describe("movement list", () => {
   it("shows all seven movements in production too, grip first, each with one mode and a pose", async () => {
-    const { movementsFor } = await import("../src/client/dynamo-movements.ts");
+    const { movementsFor } = await import("../src/client/devices/dynamo/dynamo-movements.ts");
     const all = movementsFor(false);
     expect(movementsFor(true).map((m) => m.id)).toEqual(all.map((m) => m.id));
     expect(all.map((m) => m.id)).toEqual([

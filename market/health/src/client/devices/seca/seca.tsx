@@ -2,9 +2,9 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import type { BodyScan } from "./db/handlers.ts";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { TopBar } from "./parts.tsx";
+import type { BodyScan } from "../../db/handlers.ts";
+import { TopBar } from "../../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import {
   bivaPoint,
   C,

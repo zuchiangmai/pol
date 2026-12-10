@@ -19,7 +19,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { deviceTitle } from "./device-names.ts";
+import { deviceTitle } from "./devices/device-names.ts";
 import type { Live } from "./face.ts";
 import { unitLabel } from "./model.ts";
 import { codesNamed, lineCode, type MetricTerm, metricName, termLine, termTag } from "./names.ts";

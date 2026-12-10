@@ -5,9 +5,9 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Deps } from "./deps.ts";
+import type { Ethnicity } from "./devices/seca/seca-self-flow.ts";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
-import type { Ethnicity } from "./seca-self-flow.ts";
 
 const t = domain("health");
 const HEIGHT = "loinc:8302-2";

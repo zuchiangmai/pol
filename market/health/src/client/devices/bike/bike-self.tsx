@@ -1,12 +1,12 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Deps } from "../../deps.ts";
+import { TopBar } from "../../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { DevicePhoto } from "../device-photo.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage } from "./bike-model.ts";
-import type { Deps } from "./deps.ts";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { DevicePhoto } from "./device-photo.tsx";
-import { TopBar } from "./parts.tsx";
 import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
 
 const t = domain("health");

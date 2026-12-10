@@ -1,4 +1,4 @@
-import type { KeyStore } from "./lib/health/store/keys.ts";
+import type { KeyStore } from "../lib/health/store/keys.ts";
 
 export const DEVICE = /^[a-z0-9-]{1,64}$/;
 

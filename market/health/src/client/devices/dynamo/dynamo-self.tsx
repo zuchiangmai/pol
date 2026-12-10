@@ -1,10 +1,11 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clockOf } from "./bike-self.tsx";
-import type { Deps } from "./deps.ts";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { DevicePhoto } from "./device-photo.tsx";
+import type { Deps } from "../../deps.ts";
+import { TopBar } from "../../parts.tsx";
+import { clockOf } from "../bike/bike-self.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { DevicePhoto } from "../device-photo.tsx";
 import {
   type DynamoCheck,
   type DynamoSample,
@@ -16,7 +17,6 @@ import {
 } from "./dynamo-flow.ts";
 import { asymmetry, type DynamoMode, type DynamoSide, dynamoPage, repsOf } from "./dynamo-model.ts";
 import { MOVEMENTS, movementName, movementPose } from "./dynamo-movements.ts";
-import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

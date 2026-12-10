@@ -2,13 +2,13 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { useState } from "react";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
+import { FD_BY_TEST } from "../../lib/health/metrics/fd.ts";
+import { digits, unitLabel } from "../../model.ts";
+import { metricName } from "../../names.ts";
+import { TopBar } from "../../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { TREND_MIN, trendXY } from "../seca/seca-model.ts";
 import { deltaOf, type FdSession, figureOf, KEY, startOf, trendOf } from "./fd-model.ts";
-import { FD_BY_TEST } from "./lib/health/metrics/fd.ts";
-import { digits, unitLabel } from "./model.ts";
-import { metricName } from "./names.ts";
-import { TopBar } from "./parts.tsx";
-import { TREND_MIN, trendXY } from "./seca-model.ts";
 
 const t = domain("health");
 
