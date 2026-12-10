@@ -18,6 +18,47 @@ export type EchoVerdict = "y" | "n" | "u";
 export type EchoMentionRole = "own" | "org" | "person";
 export type EchoWatchKind = "event" | "creator";
 export type EchoStance = "support" | "extend" | "critique" | "question";
+export type EchoSentiment = "positive" | "neutral" | "negative";
+
+export interface EchoSnapPoint {
+  readonly at: number;
+  readonly eng: number;
+  readonly views?: number;
+}
+
+export interface EchoSentimentSummary {
+  readonly positive: number;
+  readonly neutral: number;
+  readonly negative: number;
+  readonly total: number;
+  readonly positivePct: number;
+  readonly neutralPct: number;
+  readonly negativePct: number;
+}
+
+export interface EchoLiveViewpoint {
+  readonly id: string;
+  readonly slot: 0 | 1 | 2 | 3;
+  readonly title: string;
+  readonly thesis: string;
+  readonly sentiment: EchoSentiment;
+  readonly count: number;
+  readonly authors: number;
+  readonly sharePct: number;
+  readonly quote: string;
+  readonly quoteAuthor: string;
+  readonly platforms: readonly string[];
+}
+
+export interface EchoLiveSummary {
+  readonly totalPosts: number;
+  readonly totalAuthors: number;
+  readonly sentiment: EchoSentimentSummary;
+  readonly consensus: string | null;
+  readonly viewpoints: readonly EchoLiveViewpoint[];
+  readonly emergingCount: number;
+  readonly emergingSample: string | null;
+}
 
 export interface EchoProcessStep {
   readonly id: string;
@@ -55,8 +96,14 @@ export interface EchoCreatorWorkView {
   readonly url: string;
   readonly ownEng: number;
   readonly ownViews?: number;
+  readonly deltaEng?: number;
+  readonly snapCount?: number;
+  readonly snaps?: readonly EchoSnapPoint[];
+  readonly baselineMultiple?: number | null;
   readonly replyCount: number;
   readonly replyEng: number;
+  readonly sentiment?: EchoSentimentSummary;
+  readonly liveSummary?: EchoLiveSummary;
 }
 
 export interface EchoCreatorDailyBin {
@@ -180,6 +227,7 @@ export interface EchoMentionView {
   readonly human?: EchoVerdict;
   readonly verdict: EchoVerdict;
   readonly stance?: EchoStance;
+  readonly sentiment?: EchoSentiment;
   readonly step?: string;
   readonly topic?: string;
   readonly replyTo?: string;
@@ -194,6 +242,7 @@ export interface EchoMentionView {
   readonly firstSnapAt?: number;
   readonly lastSnapAt?: number;
   readonly snapCount: number;
+  readonly snaps?: readonly EchoSnapPoint[];
   readonly archived: boolean;
 }
 
@@ -270,6 +319,8 @@ export interface EchoEventReport {
   readonly headline: string;
   readonly note: string;
   readonly ageDays: number;
+  readonly sentiment?: EchoSentimentSummary;
+  readonly liveSummary?: EchoLiveSummary;
 }
 
 export interface EchoWatchSummary {
@@ -323,6 +374,8 @@ export interface EchoEventWatchView {
   readonly headline: string;
   readonly note: string;
   readonly ageDays: number;
+  readonly sentiment?: EchoSentimentSummary;
+  readonly liveSummary?: EchoLiveSummary;
 }
 
 export interface EchoCreatorWatchView {
@@ -356,6 +409,66 @@ export interface EchoCreatorWatchView {
   readonly excludedCount: number;
   readonly outward: EchoOutwardSummary;
   readonly note: string;
+  readonly sentiment?: EchoSentimentSummary;
+  readonly liveSummary?: EchoLiveSummary;
+}
+
+export interface EchoAccountSummary {
+  readonly key: string;
+  readonly pf: string;
+  readonly handle: string;
+  readonly url?: string;
+  readonly ownerTitle: string;
+  readonly watchId?: string;
+  readonly postCount: number;
+  readonly views: number;
+  readonly viewsFloor: boolean;
+  readonly eng: number;
+  readonly topMetrics: readonly (readonly [string, number])[];
+  readonly replyCount: number;
+  readonly latestAt?: number;
+  readonly baselineMultiple: number | null;
+  readonly sentiment: EchoSentimentSummary;
+}
+
+export interface EchoContentItem {
+  readonly key: string;
+  readonly watchId: string;
+  readonly ownerTitle: string;
+  readonly pf: string;
+  readonly account: string;
+  readonly title: string;
+  readonly url: string;
+  readonly at?: number;
+  readonly topicKey: string;
+  readonly topicLabel: string;
+  readonly views: number;
+  readonly viewsFloor: boolean;
+  readonly eng: number;
+  readonly deltaEng: number;
+  readonly snapCount: number;
+  readonly snaps: readonly EchoSnapPoint[];
+  readonly baselineMultiple: number | null;
+  readonly replyCount: number;
+  readonly replyEng: number;
+  readonly replyAuthors: number;
+  readonly sentiment: EchoSentimentSummary;
+  readonly liveSummary: EchoLiveSummary;
+  readonly replies: readonly EchoMentionView[];
+}
+
+export interface EchoTopicSummary {
+  readonly key: string;
+  readonly title: string;
+  readonly ownPostCount: number;
+  readonly externalCount: number;
+  readonly views: number;
+  readonly eng: number;
+  readonly baselineMultiple: number | null;
+  readonly sentiment: EchoSentimentSummary;
+  readonly liveSummary: EchoLiveSummary;
+  readonly contentKeys: readonly string[];
+  readonly mentions: readonly EchoMentionView[];
 }
 
 export type EchoWatchView = EchoEventWatchView | EchoCreatorWatchView;
@@ -506,6 +619,10 @@ export interface Echo {
   readonly covers: ReadonlyMap<string, EchoCover>;
   readonly service: EchoServiceView | null;
   readonly jobs: ReadonlyMap<string, EchoJobView>;
+  readonly accounts?: readonly EchoAccountSummary[];
+  readonly contents?: readonly EchoContentItem[];
+  readonly topics?: readonly EchoTopicSummary[];
+  readonly sentiment?: EchoSentimentSummary;
 }
 
 export interface EchoRecapRow {

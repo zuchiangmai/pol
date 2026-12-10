@@ -632,7 +632,28 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                 });
               }
             } else if (watchKind === "creator" && rawFinalYes.length > 0) {
-              finalYes = assignCreatorReplies(rawFinalYes);
+              const linked = assignCreatorReplies(rawFinalYes);
+              const externalOnly = linked.filter((c) => c.role !== "own");
+              if (externalOnly.length > 0) {
+                const drafted = await synthesizeEventDraft(externalOnly, summaryText, now(), adapterEnv);
+                const byKey = new Map(drafted.items.map((it) => [it.key, it]));
+                finalYes = linked.map((it) => {
+                  const hit = byKey.get(it.key);
+                  return hit ? { ...it, ...(hit.stance ? { stance: hit.stance } : {}), ...(hit.topic ? { topic: hit.topic } : {}) } : it;
+                });
+                if (opts.signCityDraft && drafted.viewpoints.length > 0) {
+                  await opts.signCityDraft(eventRef, {
+                    viewpoints: drafted.viewpoints.map((v) => ({
+                      id: v.id,
+                      stance: v.stance,
+                      title: v.title,
+                      ...(v.desc ? { desc: v.desc } : {}),
+                    })),
+                  });
+                }
+              } else {
+                finalYes = linked;
+              }
             }
 
             const survivors = [...finalYes, ...finalUnsure];

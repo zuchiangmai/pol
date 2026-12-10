@@ -1,5 +1,6 @@
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
+import { liveSummaryOf, sentimentOfMention } from "../followup.ts";
 import type {
   EchoAddLinkOptions,
   EchoCategoryBand,
@@ -19,6 +20,7 @@ import type {
   EchoViewpoint,
   EchoWatchView,
 } from "../model.ts";
+import { LiveViewpointsBar, SentimentBadge, SentimentBar } from "./followup-views.tsx";
 import { platformName, stepDateText, stepDescText, stepTitleText, viewpointText, ymdLabel } from "./lib/ev.ts";
 import type { T } from "./page.tsx";
 import { dayBadgeText, InlineLinkAdder, MetricChips, PlatformPill, pctText, QuoteHighlight, RolePill, StancePill } from "./parts.tsx";
@@ -467,30 +469,33 @@ export function EventViewpointsSection({
       ) : watch.viewpoints.length === 0 ? (
         <p className="ec-muted-line">{t("Viewpoints are drafted automatically once posts are added or a search finishes.")}</p>
       ) : (
-        <div className="ec-vp-grid">
-          {watch.viewpoints.map((vp) => {
-            const vpPosts = watch.confirmed.filter((m) => m.topic === vp.id);
-            const share = watch.confirmed.length > 0 ? Math.round((vpPosts.length / watch.confirmed.length) * 100) : 0;
-            const pfs = [...new Set(vpPosts.map((m) => platformName(m.pf, t)))].slice(0, 3).join(" · ");
-            const active = selectedVp === vp.id;
-            return (
-              <button
-                key={vp.id}
-                type="button"
-                className={`ec-vp-card${active ? " on" : ""}`}
-                onClick={() => onSelectVp(active ? "" : vp.id)}
-              >
-                <div className="ec-step-top">
-                  <StancePill stance={vp.stance} t={t} />
-                  <span className="ec-vp-share">{t("{pct}% · {n} posts", { pct: share, n: vpPosts.length })}</span>
-                </div>
-                <strong className="ec-step-title">{viewpointText(vp.title, t)}</strong>
-                {vp.desc ? <span className="ec-muted">{viewpointText(vp.desc, t)}</span> : null}
-                {pfs ? <span className="ec-vp-pfs">{pfs}</span> : null}
-              </button>
-            );
-          })}
-        </div>
+        <>
+          <LiveViewpointsBar summary={watch.liveSummary ?? liveSummaryOf(watch.confirmed, watch.viewpoints)} t={t} />
+          <div className="ec-vp-grid">
+            {watch.viewpoints.map((vp) => {
+              const vpPosts = watch.confirmed.filter((m) => m.topic === vp.id);
+              const share = watch.confirmed.length > 0 ? Math.round((vpPosts.length / watch.confirmed.length) * 100) : 0;
+              const pfs = [...new Set(vpPosts.map((m) => platformName(m.pf, t)))].slice(0, 3).join(" · ");
+              const active = selectedVp === vp.id;
+              return (
+                <button
+                  key={vp.id}
+                  type="button"
+                  className={`ec-vp-card${active ? " on" : ""}`}
+                  onClick={() => onSelectVp(active ? "" : vp.id)}
+                >
+                  <div className="ec-step-top">
+                    <StancePill stance={vp.stance} t={t} />
+                    <span className="ec-vp-share">{t("{pct}% · {n} posts", { pct: share, n: vpPosts.length })}</span>
+                  </div>
+                  <strong className="ec-step-title">{viewpointText(vp.title, t)}</strong>
+                  {vp.desc ? <span className="ec-muted">{viewpointText(vp.desc, t)}</span> : null}
+                  {pfs ? <span className="ec-vp-pfs">{pfs}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
     </section>
   );
@@ -538,6 +543,9 @@ export function CreatorWorksSection({
               >
                 <div className="ec-step-top">
                   <PlatformPill pf={wk.pf} />
+                  {wk.baselineMultiple !== undefined && wk.baselineMultiple !== null ? (
+                    <span className="ec-sent-pill ec-sent-positive">{t("{m}× usual", { m: wk.baselineMultiple })}</span>
+                  ) : null}
                   <span className="ec-vp-share">{t("{n} echoes", { n: wk.replyCount })}</span>
                 </div>
                 <strong className="ec-step-title">{wk.title}</strong>
@@ -546,7 +554,9 @@ export function CreatorWorksSection({
                     o: fmt.number(wk.ownEng),
                     r: fmt.number(wk.replyEng),
                   })}
+                  {wk.deltaEng && wk.deltaEng > 0 ? ` (+${fmt.number(wk.deltaEng)})` : ""}
                 </span>
+                {wk.sentiment && wk.sentiment.total > 0 ? <SentimentBar sentiment={wk.sentiment} t={t} /> : null}
               </button>
             );
           })}
@@ -809,6 +819,7 @@ export function WatchPostLedgerSection({
                   <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("Ongoing")) : dayBadgeText(m.day, t)}</span>
                   {stepObj ? <span className="ec-prec">{stepTitleText(stepObj.title, t)}</span> : null}
                   {vpObj ? <StancePill stance={vpObj.stance} t={t} /> : m.stance ? <StancePill stance={m.stance} t={t} /> : null}
+                  {m.role !== "own" ? <SentimentBadge sentiment={sentimentOfMention(m)} t={t} /> : null}
                   {m.via === "post" ? <span className="ec-prec">{t("Confirmed by Post")}</span> : null}
                   <span className="grow" />
                   <MetricChips m={m} t={t} />

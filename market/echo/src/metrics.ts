@@ -1,4 +1,5 @@
 import { type Item, ref, type SitePage, shortCodeOfId, type Take } from "@pol/app-kit";
+import { inferSentiment, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
 import type {
   EchoCategoryBand,
   EchoCityRipples,
@@ -15,6 +16,7 @@ import type {
   EchoPlatformStat,
   EchoProcessStep,
   EchoSeed,
+  EchoSnapPoint,
   EchoSpike,
   EchoStance,
   EchoTimelineBin,
@@ -454,6 +456,14 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
     const step = judge?.body.step ?? primary.body.step;
     const topic = judge?.body.topic ?? primary.body.topic;
     const replyTo = judge?.body.replyTo ?? primary.body.replyTo;
+    const cleanTitle = (primary.body.title ?? "").trim();
+    const cleanQuote = (primary.body.quote ?? "").trim();
+    const sentiment = inferSentiment(`${cleanTitle} ${cleanQuote}`, stance);
+    const snapPoints: EchoSnapPoint[] = dedupSnaps.map((sn) => ({
+      at: sn.at,
+      eng: sumPairs(sn.n),
+      ...(sn.views !== undefined ? { views: sn.views } : {}),
+    }));
 
     out.push({
       key,
@@ -463,8 +473,8 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       day,
       author: authorClean,
       role,
-      title: (primary.body.title ?? "").trim(),
-      quote: (primary.body.quote ?? "").trim(),
+      title: cleanTitle,
+      quote: cleanQuote,
       via: primary.body.via,
       ...(primary.body.q ? { q: primary.body.q } : {}),
       by: earliest.by,
@@ -472,6 +482,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       ...(judge ? { human: judge.body.v } : {}),
       verdict,
       ...(stance ? { stance } : {}),
+      sentiment,
       ...(step ? { step } : {}),
       ...(topic ? { topic } : {}),
       ...(replyTo ? { replyTo } : {}),
@@ -486,6 +497,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       ...(firstSnap ? { firstSnapAt: firstSnap.at } : {}),
       ...(latestSnap ? { lastSnapAt: latestSnap.at } : {}),
       snapCount: dedupSnaps.length,
+      snaps: snapPoints,
       archived: ctx.archivedUrls.has(canonicalUrl),
     });
   }
@@ -496,6 +508,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
     const isOwn = hostSet.has(syn.by) || ownAccounts.has(syn.author.toLowerCase().replace(/^@/, ""));
     const role: EchoMentionRole = judge?.body.role ?? (isOwn ? "own" : "person");
     const day = start !== null ? dayOf(syn.at, start, zone) : null;
+    const synStance = judge?.body.stance;
     out.push({
       key,
       url: syn.url,
@@ -510,7 +523,8 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       by: syn.by,
       ...(judge ? { human: judge.body.v } : {}),
       verdict,
-      ...(judge?.body.stance ? { stance: judge.body.stance } : {}),
+      ...(synStance ? { stance: synStance } : {}),
+      sentiment: inferSentiment(syn.quote, synStance),
       ...(judge?.body.step ? { step: judge.body.step } : {}),
       ...(judge?.body.topic ? { topic: judge.body.topic } : {}),
       ...(judge?.body.replyTo ? { replyTo: judge.body.replyTo } : {}),
@@ -522,6 +536,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       gone: false,
       precision: "exact",
       snapCount: 0,
+      snaps: [],
       archived: ctx.archivedUrls.has(syn.url),
     });
   }
@@ -1016,8 +1031,19 @@ export function creatorWorksAndDualOf(
   });
 
   const externalPosts = resolved.filter((m) => m.role !== "own");
+  const sortedScores = owns.map((o) => o.eng + Math.round((o.views ?? 0) * 0.02)).sort((a, b) => a - b);
+  const midIdx = Math.floor(sortedScores.length / 2);
+  const medianOwnScore =
+    sortedScores.length === 0
+      ? 0
+      : sortedScores.length % 2 === 1
+        ? (sortedScores[midIdx] ?? 0)
+        : ((sortedScores[midIdx - 1] ?? 0) + (sortedScores[midIdx] ?? 0)) / 2;
+
   const works: EchoCreatorWorkView[] = owns.map((o) => {
     const replies = externalPosts.filter((e) => e.replyTo === o.key);
+    const score = o.eng + Math.round((o.views ?? 0) * 0.02);
+    const baselineMultiple = owns.length >= 2 && medianOwnScore > 0 && score > 0 ? Math.round((score / medianOwnScore) * 10) / 10 : null;
     return {
       key: o.key,
       pf: o.pf,
@@ -1026,8 +1052,14 @@ export function creatorWorksAndDualOf(
       url: o.url,
       ownEng: o.eng,
       ...(o.views !== undefined ? { ownViews: o.views } : {}),
+      deltaEng: o.deltaEng,
+      snapCount: o.snapCount,
+      ...(o.snaps ? { snaps: o.snaps } : {}),
+      baselineMultiple,
       replyCount: replies.length,
       replyEng: replies.reduce((s, r) => s + r.eng, 0),
+      sentiment: sentimentSummaryOf(replies),
+      liveSummary: liveSummaryOf(replies),
     };
   });
 
