@@ -451,16 +451,16 @@ export class AgentRunner {
     const role = parseAgentRole(input.role);
     const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
     const bot = input.bot !== undefined && input.bot.trim() !== "" ? input.bot.trim() : undefined;
-    const plugins = input.plugins
+    const plugins = Array.isArray(input.plugins)
       ? [
           ...new Set(
             input.plugins
               .filter((p): p is string => typeof p === "string")
-              .map((p) => p.trim())
+              .map((p) => p.trim().toLowerCase())
               .filter((p) => p !== ""),
           ),
         ]
-      : [];
+      : undefined;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
     this.meter.check(owner, 1);
@@ -561,7 +561,7 @@ export class AgentRunner {
       city: this.city,
       owner,
       ...(bot !== undefined ? { bot } : {}),
-      ...(plugins.length > 0 ? { plugins } : {}),
+      ...(plugins !== undefined ? { plugins } : {}),
       ...(pluginSchemas !== undefined ? { pluginSchemas, pluginSchemasStaged: sandboxWillRun } : {}),
       ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
     });
@@ -585,7 +585,7 @@ export class AgentRunner {
       owner,
       role,
       ...(bot !== undefined ? { bot } : {}),
-      ...(plugins.length > 0 ? { plugins } : {}),
+      ...(plugins !== undefined ? { plugins } : {}),
       ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ask,
@@ -1190,7 +1190,7 @@ export class AgentRunner {
           city: this.city,
           asker: run.asker,
           owner: job.owner,
-          ...(job.plugins.length > 0 ? { plugins: job.plugins } : {}),
+          ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
           ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
           ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(job.slot),
@@ -1433,7 +1433,7 @@ export class AgentRunner {
       jobId: job.id,
       signal: run.controller.signal,
       includeSandbox,
-      ...(job.plugins.length > 0 ? { allowedPlugins: job.plugins } : {}),
+      ...(job.plugins !== undefined ? { allowedPlugins: job.plugins } : {}),
       ...(this.isFn ? { is: this.isFn } : {}),
       getTaint: () => this.taint.current(job.id),
       onPlanUpdated: (steps) => {

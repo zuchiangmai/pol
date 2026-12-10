@@ -517,12 +517,11 @@ const walkFiles = (startReal, out = []) => {
 
 const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
 const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "skipped"]);
-const VALID_DELIVERABLE_KINDS = new Set<AgentDeliverableKind>([
+const DELIVER_DRAFT_KINDS = new Set<Exclude<AgentDeliverableKind, "plugin_actions">>([
   "post_article",
   "archive_batch",
   "bulletin_notice",
   "report",
-  "plugin_actions",
 ]);
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
@@ -542,7 +541,7 @@ export function deliverDraftDestination(input: Record<string, unknown>, ctx: Too
   const kind = typeof input.kind === "string" ? input.kind.trim() : "";
   const ownerDid = (ctx.owner ?? ctx.asker).trim();
   const bodyObj = parseBodyObject(input.body);
-  if ((kind === "report" || kind === "plugin_actions") && bodyObj?.visibility !== "public") {
+  if (kind === "report" && bodyObj?.visibility !== "public") {
     if (!ownerDid || ownerDid === ctx.city) return "public";
     return new Set([ownerDid]);
   }
@@ -1104,7 +1103,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         kind: {
           type: "string",
-          enum: ["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"],
+          enum: ["post_article", "archive_batch", "bulletin_notice", "report"],
           description: "Structured deliverable kind.",
         },
         title: { type: "string", description: "Human-readable deliverable title." },
@@ -1132,10 +1131,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     destination: deliverDraftDestination,
     async execute(input, ctx) {
       const rawKind = typeof input.kind === "string" ? input.kind.trim() : "";
-      if (!VALID_DELIVERABLE_KINDS.has(rawKind as AgentDeliverableKind)) {
-        throw new Error(`deliver_draft kind must be one of ${[...VALID_DELIVERABLE_KINDS].join(", ")}`);
+      if (rawKind === "plugin_actions") {
+        throw new Error("plugin_actions deliverables must be created via propose_actions");
       }
-      const kind = rawKind as AgentDeliverableKind;
+      if (!DELIVER_DRAFT_KINDS.has(rawKind as Exclude<AgentDeliverableKind, "plugin_actions">)) {
+        throw new Error(`deliver_draft kind must be one of ${[...DELIVER_DRAFT_KINDS].join(", ")}`);
+      }
+      const kind = rawKind as Exclude<AgentDeliverableKind, "plugin_actions">;
       const title = typeof input.title === "string" ? input.title.trim() : "";
       if (!title) throw new Error("deliver_draft requires a non-empty title");
       const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
@@ -1270,7 +1272,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           owner: ctx.owner ?? ctx.asker,
           jobId: ctx.jobId,
           taint,
-          ...(ctx.allowedPlugins ? { allowedPlugins: ctx.allowedPlugins } : {}),
+          ...(ctx.allowedPlugins !== undefined ? { allowedPlugins: ctx.allowedPlugins } : {}),
           ...(isFn ? { is: isFn } : {}),
           now: () => readNow(ctx),
         },
@@ -1317,7 +1319,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         throw new Error("propose_actions requires a non-empty actions array");
       }
 
-      const allowedSet = ctx.allowedPlugins && ctx.allowedPlugins.length > 0 ? new Set(ctx.allowedPlugins) : undefined;
+      const allowedSet =
+        ctx.allowedPlugins !== undefined
+          ? new Set(ctx.allowedPlugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))
+          : undefined;
       const normalizedActions: Array<{
         readonly id: string;
         readonly app: string;
@@ -1329,7 +1334,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       for (let i = 0; i < rawActions.length; i++) {
         const item = asObject(rawActions[i]);
         if (!item) throw new Error(`actions[${i}] must be an object`);
-        const app = typeof item.app === "string" ? item.app.trim() : "";
+        const app = typeof item.app === "string" ? item.app.trim().toLowerCase() : "";
         const command = typeof item.command === "string" ? item.command.trim() : "";
         if (!app || !command) {
           throw new Error(`actions[${i}] requires non-empty app and command strings`);

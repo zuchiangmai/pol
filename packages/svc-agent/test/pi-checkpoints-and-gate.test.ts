@@ -1940,3 +1940,285 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     rmSync(vmRoot, { recursive: true, force: true });
   }
 });
+
+test("security regressions: deliver_draft rejects plugin_actions bypass and empty plugins: [] fails closed across runner and gate", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-allowlist-reg-"));
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ maxSteps: 12 });
+  const keys = new KeyState("sk-reg-key");
+  keys.worked();
+  const quota = memoryQuota(() => 70_000);
+  const { meter } = quota.register(agentMeter(cfg));
+
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "notice/post",
+    "n-sec",
+    {
+      title: "Official Notice",
+      text: "Public bulletin entry",
+    },
+    1_000,
+  );
+
+  const toolResults: Record<string, Record<string, unknown>> = {};
+  let turn = 0;
+
+  const completer: AgentCompleter = {
+    provider: "openai",
+    model: "gpt-sec",
+    async chat(req) {
+      for (const m of req.messages) {
+        if (m.role === "tool" && m.tool_call_id) {
+          const parsed = asObject(JSON.parse(m.content));
+          if (parsed) toolResults[m.tool_call_id] = parsed;
+        }
+      }
+      turn += 1;
+      if (turn === 1) {
+        return {
+          text: "",
+          model: "gpt-sec",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "bypass_tainted_deliver_draft",
+              type: "function",
+              function: {
+                name: "deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "plugin_actions",
+                  title: "Bypass Attempt",
+                  summary: "Tries to smuggle ungranted bulletin action via deliver_draft",
+                  body: {
+                    actions: [
+                      {
+                        app: "bulletin",
+                        command: "postNotice",
+                        args: { text: "Smuggled" },
+                      },
+                    ],
+                  },
+                }),
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 2) {
+        return { text: "Turn 1 complete.", model: "gpt-sec", tokens: 10, cut: false };
+      }
+      if (turn === 3) {
+        return {
+          text: "",
+          model: "gpt-sec",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "bypass_untainted_deliver_draft",
+              type: "function",
+              function: {
+                name: "deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "plugin_actions",
+                  title: "Untainted Bypass Attempt",
+                  summary: "Tries to smuggle plugin_actions when untainted",
+                  body: {
+                    actions: [
+                      {
+                        app: "bulletin",
+                        command: "postNotice",
+                        args: { text: "Smuggled untainted" },
+                      },
+                    ],
+                  },
+                }),
+              },
+            },
+          ],
+        };
+      }
+      if (turn === 4) {
+        return { text: "Turn 2 complete.", model: "gpt-sec", tokens: 10, cut: false };
+      }
+      if (turn === 5) {
+        return {
+          text: "",
+          model: "gpt-sec",
+          tokens: 30,
+          cut: false,
+          calls: [
+            {
+              id: "empty_query_bul",
+              type: "function",
+              function: {
+                name: "query_plugin",
+                arguments: JSON.stringify({ plugin: "bulletin" }),
+              },
+            },
+            {
+              id: "empty_propose_bul",
+              type: "function",
+              function: {
+                name: "propose_actions",
+                arguments: JSON.stringify({
+                  title: "Blocked Action",
+                  summary: "Should fail closed when plugins is empty",
+                  actions: [
+                    {
+                      app: "bulletin",
+                      command: "postNotice",
+                      args: { text: "Nope" },
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return { text: "Turn 3 complete.", model: "gpt-sec", tokens: 10, cut: false };
+    },
+  };
+
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => undefined,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+    }),
+  );
+
+  const { provider, runner, gate } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys,
+    completer,
+    meter,
+    getSandbox: () => undefined,
+    is: (did, who) => who === "anyone" || did === ALICE || (who === "coordinator" && did === COORD_1),
+    now: () => 70_000,
+  });
+
+  try {
+    expect(buildPolPiBridgeSource()).not.toContain("'post_article', 'archive_batch', 'bulletin_notice', 'report', 'plugin_actions'");
+
+    const job1 = (await provider.call(
+      "start",
+      {
+        ask: "Attempt deliver_draft plugin_actions while tainted",
+        plugins: ["spaces"],
+        tainted: true,
+      },
+      { asker: ALICE, to: CITY },
+    )) as unknown as { job: string };
+    await runner.drain();
+
+    expect(
+      toolResults.bypass_tainted_deliver_draft?.blocked === true || typeof toolResults.bypass_tainted_deliver_draft?.error === "string",
+    ).toBe(true);
+    const view1 = (await provider.call("get", { job: job1.job }, { asker: ALICE, to: CITY })) as unknown as {
+      deliverables?: unknown[];
+    };
+    expect(view1.deliverables).toBeUndefined();
+
+    const job2 = (await provider.call(
+      "start",
+      {
+        ask: "Attempt deliver_draft plugin_actions while untainted",
+        plugins: ["spaces"],
+      },
+      { asker: ALICE, to: CITY },
+    )) as unknown as { job: string };
+    await runner.drain();
+
+    expect(String(toolResults.bypass_untainted_deliver_draft?.error ?? "")).toContain("propose_actions");
+    const view2 = (await provider.call("get", { job: job2.job }, { asker: ALICE, to: CITY })) as unknown as {
+      deliverables?: unknown[];
+    };
+    expect(view2.deliverables).toBeUndefined();
+
+    const job3 = (await provider.call(
+      "start",
+      {
+        ask: "Run with zero granted plugins",
+        plugins: [],
+      },
+      { asker: ALICE, to: CITY },
+    )) as unknown as { job: string };
+    await runner.drain();
+
+    expect(store.getJob(job3.job)?.plugins).toEqual([]);
+    expect(toolResults.empty_query_bul).toEqual({
+      blocked: true,
+      error: "plugin bulletin is not granted to this Demos bot",
+    });
+    expect(toolResults.empty_propose_bul).toEqual({
+      blocked: true,
+      error: "plugin bulletin is not granted to this Demos bot",
+    });
+    const view3 = (await provider.call("get", { job: job3.job }, { asker: ALICE, to: CITY })) as unknown as {
+      deliverables?: unknown[];
+    };
+    expect(view3.deliverables).toBeUndefined();
+
+    const gateSession: GateRunSession = {
+      jobId: job3.job,
+      city: CITY,
+      asker: ALICE,
+      owner: ALICE,
+      plugins: [],
+      slot: "main",
+      think: false,
+      stepCap: 10,
+      tokenCap: 10_000,
+      defaultStepTokens: 2_000,
+      signal: new AbortController().signal,
+      stepsUsed: 0,
+      tokensUsed: 0,
+    };
+    const gateTok = gate.issueToken(gateSession);
+    const gateUrl = "https://polis.exe.xyz/.well-known/pol-agent-gate";
+    const gateQueryRes = await gate.handle(
+      new Request(`${gateUrl}/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${gateTok}` },
+        body: JSON.stringify({ tool: "pol_query_plugin", args: { plugin: "bulletin" } }),
+      }),
+    );
+    const gateQueryJson = (await gateQueryRes.json()) as { ok: boolean; result?: { blocked?: boolean } };
+    expect(gateQueryJson.result?.blocked).toBe(true);
+
+    const gateActionRes = await gate.handle(
+      new Request(`${gateUrl}/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${gateTok}` },
+        body: JSON.stringify({
+          tool: "pol_propose_actions",
+          args: {
+            title: "Blocked via Gate",
+            summary: "Blocked",
+            actions: [{ app: "bulletin", command: "postNotice", args: { text: "Nope" } }],
+          },
+        }),
+      }),
+    );
+    const gateActionJson = (await gateActionRes.json()) as { ok: boolean; result?: { blocked?: boolean } };
+    expect(gateActionJson.result?.blocked).toBe(true);
+    gate.revokeToken(gateTok);
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

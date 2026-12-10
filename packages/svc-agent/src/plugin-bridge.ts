@@ -390,11 +390,14 @@ export async function queryCityPlugin(ctx: PluginBridgeContext, rawInput: Record
     throw new Error("query_plugin requires a non-empty plugin name");
   }
 
-  if (ctx.allowedPlugins && ctx.allowedPlugins.length > 0 && !ctx.allowedPlugins.includes(plugin)) {
-    return {
-      blocked: true,
-      error: `plugin ${plugin} is not granted to this Demos bot`,
-    };
+  if (ctx.allowedPlugins !== undefined) {
+    const allowed = new Set(ctx.allowedPlugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""));
+    if (!allowed.has(plugin)) {
+      return {
+        blocked: true,
+        error: `plugin ${plugin} is not granted to this Demos bot`,
+      };
+    }
   }
 
   if (!(QUERYABLE_PLUGINS as readonly string[]).includes(plugin)) {

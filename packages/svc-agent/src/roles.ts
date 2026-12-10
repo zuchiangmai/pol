@@ -184,10 +184,14 @@ export function buildRoleSystemPrompt(
   if (opts?.bot && opts.bot.trim() !== "") {
     parts.push(`Active Demos bot identifier: ${opts.bot.trim()}.`);
   }
-  if (opts?.plugins && opts.plugins.length > 0) {
-    parts.push(
-      `Granted plugins for semantic reads (\`query_plugin\`) and action proposals (\`propose_actions\`): ${opts.plugins.join(", ")}. Only query or propose commands for these granted plugins.`,
-    );
+  if (opts?.plugins !== undefined) {
+    if (opts.plugins.length > 0) {
+      parts.push(
+        `Granted plugins for semantic reads (\`query_plugin\`) and action proposals (\`propose_actions\`): ${opts.plugins.join(", ")}. Only query or propose commands for these granted plugins.`,
+      );
+    } else {
+      parts.push("No plugins are granted to this Demos bot; do not call `query_plugin` or `propose_actions`.");
+    }
   }
   if (opts?.pluginSchemas && opts.pluginSchemas.trim() !== "") {
     parts.push(summarizePluginSchemas(opts.pluginSchemas));

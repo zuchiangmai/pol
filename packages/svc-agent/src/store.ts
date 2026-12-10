@@ -74,7 +74,7 @@ export interface AgentJobRow {
   readonly owner: string;
   readonly role: AgentRoleId;
   readonly bot?: string;
-  readonly plugins: readonly string[];
+  readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly clientId?: string;
   readonly ask: string;
@@ -360,8 +360,8 @@ function parseRoleOrGeneral(raw: unknown): AgentRoleId {
   return "general";
 }
 
-function parsePlugins(raw: string | null): string[] {
-  if (!raw) return [];
+function parsePlugins(raw: string | null): string[] | undefined {
+  if (raw === null) return undefined;
   try {
     const arr = asArray(JSON.parse(raw));
     if (!arr) return [];
@@ -369,7 +369,7 @@ function parsePlugins(raw: string | null): string[] {
     const seen = new Set<string>();
     for (const item of arr) {
       if (typeof item !== "string") continue;
-      const clean = item.trim();
+      const clean = item.trim().toLowerCase();
       if (!clean || seen.has(clean)) continue;
       seen.add(clean);
       out.push(clean);
@@ -386,6 +386,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const asker = String(row.asker);
   const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
+  const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
   const pluginSchemas =
     typeof row.plugin_schemas_json === "string" && row.plugin_schemas_json.trim() !== "" ? row.plugin_schemas_json : undefined;
   return {
@@ -395,7 +396,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     owner,
     role: parseRoleOrGeneral(row.role_id),
     ...(bot !== undefined ? { bot } : {}),
-    plugins: parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null),
+    ...(plugins !== undefined ? { plugins } : {}),
     ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
     ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
     ask: String(row.ask),
@@ -500,8 +501,10 @@ export class AgentStore {
       const ownerDid = input.owner?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
       const botId = input.bot?.trim() || null;
-      const cleanPlugins = input.plugins ? [...new Set(input.plugins.map((p) => p.trim()).filter((p) => p !== ""))] : [];
-      const serializedPlugins = cleanPlugins.length > 0 ? JSON.stringify(cleanPlugins) : null;
+      const serializedPlugins =
+        input.plugins !== undefined
+          ? JSON.stringify([...new Set(input.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))])
+          : null;
       const serializedSchemas = input.pluginSchemas?.trim() ? input.pluginSchemas.trim() : null;
       const serializedTaint = input.taint && input.taint.kind === "readers" ? serializeReaderScope(input.taint) : null;
       const serializedPlan = input.plan && input.plan.length > 0 ? JSON.stringify(input.plan) : null;
