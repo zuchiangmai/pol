@@ -89,11 +89,44 @@ export function secondsOf(from: number, points: readonly [number, number][]): Dy
   return [...by].map(([at, v]) => ({ at, v, peak: Math.max(...v), bad: false }));
 }
 
-export function pairsOf(tests: readonly DynamoTest[]): { left: DynamoTest | null; right: DynamoTest | null; asym: number | null } {
-  const last = (side: DynamoSide) => tests.find((x) => x.side === side && x.best !== null) ?? null;
-  const left = last("left");
-  const right = last("right");
-  return { left, right, asym: asymmetry(left?.best ?? null, right?.best ?? null) };
+interface DynamoSideView {
+  test: DynamoTest;
+  delta: number | null;
+}
+
+interface DynamoCompare {
+  left: DynamoSideView | null;
+  right: DynamoSideView | null;
+  asym: number | null;
+  stronger: DynamoSide | "even" | null;
+}
+
+export function compareOf(tests: readonly DynamoTest[]): DynamoCompare {
+  const view = (side: DynamoSide): DynamoSideView | null => {
+    const mine = tests.filter((x) => x.side === side && x.best !== null).sort((a, b) => b.start_ms - a.start_ms);
+    const [now, before] = mine;
+    if (!now || now.best === null) return null;
+    return { test: now, delta: before?.best === null || before?.best === undefined ? null : now.best - before.best };
+  };
+  const left = view("left");
+  const right = view("right");
+  const asym = asymmetry(left?.test.best ?? null, right?.test.best ?? null);
+  const l = left?.test.best ?? null;
+  const r = right?.test.best ?? null;
+  const stronger = l === null || r === null || asym === null ? null : asym === 0 ? "even" : l > r ? "left" : "right";
+  return { left, right, asym, stronger };
+}
+
+export function groupsOf(tests: readonly DynamoTest[]): { key: string; movement: string | null; mode: DynamoMode; tests: DynamoTest[] }[] {
+  const out = new Map<string, { key: string; movement: string | null; mode: DynamoMode; tests: DynamoTest[] }>();
+  for (const x of [...tests].sort((a, b) => b.start_ms - a.start_ms)) {
+    if (!x.mode) continue;
+    const key = `${x.movement ?? ""}:${x.mode}`;
+    const g = out.get(key);
+    if (g) g.tests.push(x);
+    else out.set(key, { key, movement: x.movement, mode: x.mode, tests: [x] });
+  }
+  return [...out.values()];
 }
 
 type DynamoPhase = "idle" | "prep" | "measuring" | "sorting" | "unsaved" | "saved" | "empty";

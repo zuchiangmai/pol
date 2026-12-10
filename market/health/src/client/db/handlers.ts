@@ -459,6 +459,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       });
     },
 
+    dynamoSeries(a: { source_id: number; start_ms: number; end_ms: number; mode: DynamoMode }): [number, number][] {
+      return seriesOf(a, `x:dynamo/${a.mode}_5hz`);
+    },
+
     bikeSeries(a: { source_id: number; start_ms: number }): BikeSeries | null {
       const end = db.all<{ end_ms: number }>(
         `SELECT o.end_ms FROM v_observation o JOIN metric m ON m.id = o.metric_id

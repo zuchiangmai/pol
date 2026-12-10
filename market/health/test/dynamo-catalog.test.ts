@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { pairsOf } from "../src/client/dynamo-model.ts";
+import { compareOf } from "../src/client/dynamo-model.ts";
 import { groupOf } from "../src/client/export-groups.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { DYNAMO_METRICS } from "../src/client/lib/health/metrics/dynamo.ts";
@@ -84,6 +84,11 @@ describe("handheld dynamometer metrics", () => {
       ["left", "shoulder_flexion", "force", 244.1, 1, 1],
     ]);
     expect(tests[1]).toMatchObject({ device: "dynamo-01", start_ms: fixture.at, end_ms: fixture.at + 3000, tz_min: 480 });
-    expect(pairsOf(tests)).toMatchObject({ asym: 18 });
+    expect(compareOf(tests)).toMatchObject({ asym: 18, stronger: "left" });
+    const left = tests[1];
+    if (!left) throw new Error("no left test");
+    const points = h.dynamoSeries({ ...left, mode: "force" });
+    expect(points).toHaveLength(fixture.obs.filter((o) => o.code === "x:dynamo/force_5hz").length);
+    expect(points[0]?.[0]).toBe(fixture.at);
   });
 });

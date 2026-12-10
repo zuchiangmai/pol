@@ -5663,9 +5663,6 @@
       "s": "Side"
     },
     {
-      "s": "Some data was lost in this test. Consider testing again."
-    },
-    {
       "s": "Some data was lost this time. Please test this side again."
     },
     {
@@ -5784,6 +5781,42 @@
     },
     {
       "s": "The device may be off. Press and hold the rightmost of its three orange buttons for about 1 second. When the screen lights up, wait about 15 seconds. If it doesn’t turn on, ask the staff."
+    },
+    {
+      "s": "Same as last time"
+    },
+    {
+      "s": "{value} vs last time"
+    },
+    {
+      "s": "Left and right are even."
+    },
+    {
+      "s": "Left is {n, number}% stronger than right."
+    },
+    {
+      "s": "Right is {n, number}% stronger than left."
+    },
+    {
+      "s": "Left moves {n, number}% further than right."
+    },
+    {
+      "s": "Right moves {n, number}% further than left."
+    },
+    {
+      "s": "Not tested yet"
+    },
+    {
+      "s": "{n, number} s"
+    },
+    {
+      "s": "All tests"
+    },
+    {
+      "s": "Some data was lost"
+    },
+    {
+      "s": "Scan the code on the device in the testing room to start a test."
     }
   ],
   "hall": [

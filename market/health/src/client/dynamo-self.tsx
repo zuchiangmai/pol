@@ -25,7 +25,7 @@ const valueText = (v: number | null): string => (v === null ? "–" : fmt.number
 export const withUnit = (mode: DynamoMode, v: number | null): string =>
   v === null ? "–" : `${valueText(v)}${mode === "force" ? " N" : "°"}`;
 
-export const modeText = (mode: DynamoMode): string => (mode === "force" ? t("Strength") : t("Range of motion"));
+const modeText = (mode: DynamoMode): string => (mode === "force" ? t("Strength") : t("Range of motion"));
 
 export const sideText = (side: DynamoSide): string => (side === "left" ? t("Left") : t("Right"));
 
@@ -92,7 +92,7 @@ const failText = (code: string): string => {
   }
 };
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
   label,
   options,
   value,
