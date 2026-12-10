@@ -118,6 +118,21 @@ export async function runCommandCli(
   const prepared = await prepareCliCommand(argv, STATIC_SCHEMA_RESOLVER, io);
   if (prepared.kind === "done") return prepared.code;
 
+  if (prepared.pass?.brokerToken !== undefined) {
+    const { execViaDaemonBroker, stripDaemonFlag, stripPassFlag } = await import("@pol/command/daemon-client");
+    const remoteResult = await execViaDaemonBroker({
+      brokerToken: prepared.pass.brokerToken,
+      argv: stripPassFlag(stripDaemonFlag(argv)),
+      ...(prepared.pass.brokerSocket !== undefined ? { socket: prepared.pass.brokerSocket } : {}),
+      dataDir: prepared.pass.brokerDataDir ?? prepared.dataDir,
+      ...(prepared.flags.input === "-" && prepared.baseInput !== undefined ? { stdin: stringifyJson(prepared.baseInput) } : {}),
+      jsonMode: prepared.flags.json,
+    });
+    for (const line of remoteResult.stdout) io.stdout(line);
+    for (const line of remoteResult.stderr) io.stderr(line);
+    return remoteResult.code;
+  }
+
   if (prepared.effectiveDaemon && prepared.nonInteractive) {
     const { stripDaemonFlag, tryExecViaDaemon } = await import("@pol/command/daemon-client");
     const remoteResult = await tryExecViaDaemon({
@@ -141,7 +156,12 @@ export async function runCommandCli(
     ...(prepared.effectiveCity !== undefined ? { city: prepared.effectiveCity } : {}),
     local: prepared.effectiveLocal,
     target: prepared.appName,
-    confirmPolicy: prepared.flags.yes ? "approve" : prepared.flags.json || io.isTTY !== true ? "deny" : "prompt",
+    confirmPolicy:
+      prepared.flags.yes && !prepared.pass
+        ? "approve"
+        : prepared.flags.json || io.isTTY !== true || prepared.pass !== undefined
+          ? "deny"
+          : "prompt",
   });
   const app = await boot(bootSpec.profile, [bootSpec.overlay], { modules: bootSpec.modules });
   try {

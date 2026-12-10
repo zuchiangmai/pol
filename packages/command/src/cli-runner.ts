@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { CommandProgressEvent } from "@pol/app-kit";
@@ -116,9 +117,20 @@ export const DEFAULT_CLI_IO: CliIo = {
   stdoutIsTTY: Boolean(process.stdout.isTTY),
 };
 
-const EXTRA_TOP_LEVEL_COMMANDS = ["host-agent", "config", "resume", "mcp", "svc", "host", "daemon", "plugin", "completion"] as const;
+const EXTRA_TOP_LEVEL_COMMANDS = [
+  "host-agent",
+  "config",
+  "resume",
+  "mcp",
+  "svc",
+  "host",
+  "pass",
+  "daemon",
+  "plugin",
+  "completion",
+] as const;
 
-const RESUME_USAGE = `Usage: pol resume <token> [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--json]
+const RESUME_USAGE = `Usage: pol resume <token> [--dir <path>] [--city <did-or-url>] [--local] [--json]
 
 Approve and execute a command that returned a needs_approval token.`;
 
@@ -599,6 +611,42 @@ export function parseResumePreflight(
     io.stdout(RESUME_USAGE);
     return { kind: "done", code: 0 };
   }
+  if (flags.pass !== undefined) {
+    return {
+      kind: "done",
+      code: emitOutcome(
+        {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: "Scoped passes cannot approve resume tokens.",
+            nextStep: 'Run "pol resume <token>" directly as the account owner without --pass.',
+          },
+        },
+        flags.json,
+        io,
+      ),
+    };
+  }
+  if (nonEmptyEnv(process.env.POL_DAEMON_BROKER) !== undefined) {
+    return {
+      kind: "done",
+      code: emitOutcome(
+        {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: "Broker tokens cannot stop the daemon or approve resume tokens.",
+            nextStep: 'Run "pol resume <token>" directly as the account owner without POL_DAEMON_BROKER.',
+          },
+        },
+        flags.json,
+        io,
+      ),
+    };
+  }
   const [token, extraToken] = flags.rest;
   if (!token) {
     return {
@@ -637,49 +685,14 @@ export function parseResumePreflight(
   };
 }
 
-/** Consumes a pending approval token and verifies any `--pass` credential before execution. */
+/** Consumes a pending approval token for human owner execution. */
 export async function consumeResumePreflight(
   preflight: Extract<ResumePreflightResult, { readonly kind: "ready" }>,
-  resolver: CliSchemaResolver,
+  _resolver: CliSchemaResolver,
   io: CliIo = DEFAULT_CLI_IO,
 ): Promise<PreparedCliResume> {
   const { flags, token, dataDir, effectiveCity, effectiveLocal } = preflight;
-  const consumed = consumeApprovalToken(dataDir, token);
-  if (!consumed.ok) {
-    return { kind: "done", code: emitOutcome(consumed, flags.json, io) };
-  }
-  const pending = consumed.data;
-
-  let pass: ScopedPass | undefined;
   if (flags.pass !== undefined) {
-    const { enforcePass, formatPassError, parsePass } = await import("./pass.ts");
-    try {
-      pass = parsePass(flags.pass);
-    } catch (err) {
-      return {
-        kind: "done",
-        code: emitOutcome(
-          {
-            ok: false,
-            error: {
-              code: "forbidden",
-              retryable: false,
-              messageKey: formatPassError(err),
-              nextStep: "Provide a valid cap/grant pass token or file.",
-            },
-          },
-          flags.json,
-          io,
-        ),
-      };
-    }
-    if (pending.passDigest === undefined || pass.rawDigest === pending.passDigest) {
-      const staticDescriptor = (await resolver.loadAppSchema(pending.app))?.commands[pending.command];
-      const precheck = await enforcePass(pass, pending.app, pending.command, staticDescriptor?.effect);
-      if (!precheck.ok) return { kind: "done", code: emitOutcome(precheck, flags.json, io) };
-    }
-  }
-  if (pending.passDigest !== undefined && (!pass || pass.rawDigest !== pending.passDigest)) {
     return {
       kind: "done",
       code: emitOutcome(
@@ -688,8 +701,8 @@ export async function consumeResumePreflight(
           error: {
             code: "forbidden",
             retryable: false,
-            messageKey: "Approval token requires the matching --pass credential.",
-            nextStep: "Pass the same --pass credential used when creating this approval token.",
+            messageKey: "Scoped passes cannot approve resume tokens.",
+            nextStep: 'Run "pol resume <token>" directly as the account owner without --pass.',
           },
         },
         flags.json,
@@ -697,12 +710,34 @@ export async function consumeResumePreflight(
       ),
     };
   }
+  if (nonEmptyEnv(process.env.POL_DAEMON_BROKER) !== undefined) {
+    return {
+      kind: "done",
+      code: emitOutcome(
+        {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: "Broker tokens cannot stop the daemon or approve resume tokens.",
+            nextStep: 'Run "pol resume <token>" directly as the account owner without POL_DAEMON_BROKER.',
+          },
+        },
+        flags.json,
+        io,
+      ),
+    };
+  }
+  const consumed = consumeApprovalToken(dataDir, token);
+  if (!consumed.ok) {
+    return { kind: "done", code: emitOutcome(consumed, flags.json, io) };
+  }
+  const pending = consumed.data;
 
   return {
     kind: "execute",
     flags,
     pending,
-    ...(pass ? { pass } : {}),
     dataDir,
     ...(effectiveCity !== undefined ? { effectiveCity } : {}),
     effectiveLocal,
@@ -714,7 +749,7 @@ export async function prepareCliCommand(
   argv: readonly string[],
   resolver: CliSchemaResolver,
   io: CliIo = DEFAULT_CLI_IO,
-  overrides?: { readonly dataDir?: string; readonly defaultLocal?: boolean },
+  overrides?: { readonly dataDir?: string; readonly defaultLocal?: boolean; readonly brokerPass?: ScopedPass },
 ): Promise<PreparedCliCommand> {
   let flags: GlobalCliFlags;
   try {
@@ -841,8 +876,28 @@ export async function prepareCliCommand(
     };
   }
 
+  let baseInput: Record<string, unknown> | undefined;
+  if (flags.input !== undefined) {
+    try {
+      baseInput = defaultReadInput(flags.input, io);
+    } catch (err) {
+      return {
+        kind: "done",
+        code: emitUsageError(err instanceof Error ? err.message : String(err), "Pass a valid JSON object to --input.", flags.json, io),
+      };
+    }
+  }
+
+  const specFields = staticDescriptor.args.fields ?? {};
+  const routePassToCommand =
+    appName === "pass" &&
+    cmdName === "inspect" &&
+    flags.pass !== undefined &&
+    cmdTokens.length === 0 &&
+    (baseInput === undefined || !Object.hasOwn(baseInput, "pass"));
+
   let pass: ScopedPass | undefined;
-  if (flags.pass !== undefined) {
+  if (!routePassToCommand && flags.pass !== undefined) {
     const { formatPassError, parsePass } = await import("./pass.ts");
     try {
       pass = parsePass(flags.pass);
@@ -864,22 +919,25 @@ export async function prepareCliCommand(
         ),
       };
     }
-  }
-
-  let baseInput: Record<string, unknown> | undefined;
-  if (flags.input !== undefined) {
-    try {
-      baseInput = defaultReadInput(flags.input, io);
-    } catch (err) {
-      return {
-        kind: "done",
-        code: emitUsageError(err instanceof Error ? err.message : String(err), "Pass a valid JSON object to --input.", flags.json, io),
-      };
+  } else if (!routePassToCommand && !overrides?.brokerPass) {
+    const envBroker = nonEmptyEnv(process.env.POL_DAEMON_BROKER);
+    if (envBroker !== undefined) {
+      const { parsePass } = await import("./pass.ts");
+      try {
+        pass = parsePass(envBroker);
+      } catch {
+        pass = {
+          rawDigest: createHash("sha256").update(envBroker).digest("hex").slice(0, 32),
+          allow: ["*.*"],
+          brokerToken: envBroker,
+          signed: false,
+        };
+      }
     }
   }
 
-  const specFields = staticDescriptor.args.fields ?? {};
   const routeCursorToCommand = flags.cursorRaw !== undefined && flags.maxItems === undefined && Object.hasOwn(specFields, "cursor");
+  const routeOutToCommand = flags.out !== undefined && Object.hasOwn(specFields, "out");
   let shapingCursor: number | undefined;
   if (flags.cursorRaw !== undefined && !routeCursorToCommand) {
     try {
@@ -891,12 +949,18 @@ export async function prepareCliCommand(
       };
     }
   }
-  const effectiveCmdTokens =
-    routeCursorToCommand && flags.cursorRaw !== undefined ? ["--cursor", flags.cursorRaw, ...cmdTokens] : cmdTokens;
-  const { cursor: _origCursor, ...flagsWithoutCursor } = flags;
+  const forwardedTokens: string[] = [];
+  if (routeCursorToCommand && flags.cursorRaw !== undefined) forwardedTokens.push("--cursor", flags.cursorRaw);
+  if (routeOutToCommand && flags.out !== undefined) forwardedTokens.push("--out", flags.out);
+  if (routePassToCommand && flags.pass !== undefined) forwardedTokens.push("--pass", flags.pass);
+  const effectiveCmdTokens = forwardedTokens.length > 0 ? [...forwardedTokens, ...cmdTokens] : cmdTokens;
+  const { cursor: _origCursor, out: origOut, pass: origPass, ...flagsBase } = flags;
   const effectiveFlags: GlobalCliFlags = {
-    ...(routeCursorToCommand ? flagsWithoutCursor : flags),
+    ...flagsBase,
+    ...(!routeCursorToCommand && _origCursor !== undefined ? { cursor: _origCursor } : {}),
     ...(shapingCursor !== undefined ? { cursor: shapingCursor } : {}),
+    ...(!routeOutToCommand && origOut !== undefined ? { out: origOut } : {}),
+    ...(!routePassToCommand && origPass !== undefined ? { pass: origPass } : {}),
   };
 
   let parsedArgs: Record<string, unknown>;
@@ -960,6 +1024,11 @@ export async function prepareCliCommand(
   }
 
   if (flags.dryRun) {
+    if (overrides?.brokerPass) {
+      const { enforcePass } = await import("./pass.ts");
+      const checked = await enforcePass(overrides.brokerPass, appName, cmdName, staticDescriptor.effect);
+      if (!checked.ok) return { kind: "done", code: emitOutcome(checked, flags.json, io) };
+    }
     if (pass) {
       const { enforcePass } = await import("./pass.ts");
       const checked = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
@@ -988,20 +1057,26 @@ export async function prepareCliCommand(
     };
   }
 
-  if (pass) {
+  if (overrides?.brokerPass) {
+    const { enforcePass } = await import("./pass.ts");
+    const precheck = await enforcePass(overrides.brokerPass, appName, cmdName, staticDescriptor.effect);
+    if (!precheck.ok) return { kind: "done", code: emitOutcome(precheck, flags.json, io) };
+  }
+  const forwardToDaemonBroker = !overrides?.brokerPass && pass?.brokerToken !== undefined;
+  if (pass && !forwardToDaemonBroker) {
     const { enforcePass } = await import("./pass.ts");
     const precheck = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
     if (!precheck.ok) return { kind: "done", code: emitOutcome(precheck, flags.json, io) };
   }
 
-  if (flags.out !== undefined) {
-    const precheckErr = precheckOutputFile(flags.out);
+  if (effectiveFlags.out !== undefined) {
+    const precheckErr = precheckOutputFile(effectiveFlags.out);
     if (precheckErr) {
       return { kind: "done", code: emitOutcome(precheckErr, flags.json, io) };
     }
   }
 
-  const nonInteractive = flags.json || flags.yes || io.isTTY !== true;
+  const nonInteractive = forwardToDaemonBroker || flags.json || flags.yes || io.isTTY !== true;
   return {
     kind: "execute",
     argv,
@@ -1014,7 +1089,7 @@ export async function prepareCliCommand(
     dataDir,
     ...(effectiveCity !== undefined ? { effectiveCity } : {}),
     effectiveLocal,
-    effectiveDaemon,
+    effectiveDaemon: forwardToDaemonBroker || effectiveDaemon,
     nonInteractive,
   };
 }
@@ -1161,9 +1236,13 @@ export class CliRunnerService extends Service {
   async executePreparedCommand(
     prepared: Extract<PreparedCliCommand, { readonly kind: "execute" }>,
     io: CliIo = this.ctx.get("cliIo", false) ?? DEFAULT_CLI_IO,
-    options?: { readonly signal?: AbortSignal; readonly warm?: boolean },
+    options?: { readonly signal?: AbortSignal; readonly warm?: boolean; readonly brokerPass?: ScopedPass },
   ): Promise<number> {
     const { flags, appName, cmdName, parsedArgs, pass, effectiveCity } = prepared;
+    const brokerPass = options?.brokerPass;
+    const activePass = pass ?? brokerPass;
+    const restrictedSession = activePass !== undefined;
+    const autoApprove = flags.yes && !restrictedSession;
     const warm = options?.warm === true;
     const commands = this.ctx.commands;
     let didWrite = false;
@@ -1176,6 +1255,11 @@ export class CliRunnerService extends Service {
       const spec = cmds[cmdName];
       if (!spec) return emitOutcome(missingCommandOutcome(appName, cmdName), flags.json, io);
 
+      if (brokerPass) {
+        const { enforcePass } = await import("./pass.ts");
+        const checked = await enforcePass(brokerPass, appName, cmdName, spec.effect, { store: this.ctx.get("store", false) });
+        if (!checked.ok) return emitOutcome(checked, flags.json, io);
+      }
       if (pass) {
         const { enforcePass } = await import("./pass.ts");
         const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: this.ctx.get("store", false) });
@@ -1187,8 +1271,8 @@ export class CliRunnerService extends Service {
       }
 
       const descriptor = commandDescriptorOf(spec);
-      if (descriptor.confirm && !flags.yes) {
-        const nonInteractive = flags.json || io.isTTY !== true;
+      if (descriptor.confirm && !autoApprove) {
+        const nonInteractive = restrictedSession || flags.json || io.isTTY !== true;
         const prompt = buildConfirmPrompt(spec, parsedArgs);
         if (nonInteractive) {
           const approval = createApprovalToken(commands.dataDir, {
@@ -1197,7 +1281,7 @@ export class CliRunnerService extends Service {
             args: normalizeForJson(parsedArgs) as Record<string, unknown>,
             ...(effectiveCity !== undefined ? { city: effectiveCity } : commands.cityDid !== "" ? { city: commands.cityDid } : {}),
             local: commands.local,
-            ...(pass ? { passDigest: pass.rawDigest } : {}),
+            ...(activePass ? { passDigest: activePass.rawDigest } : {}),
             ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
             ...(prompt ? { prompt } : {}),
           });
@@ -1250,7 +1334,7 @@ export class CliRunnerService extends Service {
       let capturedApproval: CreatedApproval | undefined;
       const confirm = this.ctx.get("confirm", false);
       const restoreConfirm =
-        confirm && (flags.json || io.isTTY !== true) && !flags.yes
+        confirm && (restrictedSession || ((flags.json || io.isTTY !== true) && !autoApprove))
           ? confirm.setHandler((req) => {
               capturedApproval = createApprovalToken(commands.dataDir, {
                 app: appName,
@@ -1258,13 +1342,13 @@ export class CliRunnerService extends Service {
                 args: normalizeForJson(parsedArgs) as Record<string, unknown>,
                 ...(effectiveCity !== undefined ? { city: effectiveCity } : commands.cityDid !== "" ? { city: commands.cityDid } : {}),
                 local: commands.local,
-                ...(pass ? { passDigest: pass.rawDigest } : {}),
+                ...(activePass ? { passDigest: activePass.rawDigest } : {}),
                 ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
                 ...(req.prompt ? { prompt: req.prompt } : {}),
               });
               return false;
             })
-          : confirm && flags.yes && warm
+          : confirm && autoApprove && warm
             ? confirm.setHandler(() => true)
             : undefined;
 
@@ -1276,6 +1360,7 @@ export class CliRunnerService extends Service {
             idempotencyKey: flags.idempotencyKey,
             signal,
             emit,
+            ...(activePass ? { pass: activePass } : {}),
           }),
         );
         if (!outcome.ok && capturedApproval) {
@@ -1330,11 +1415,12 @@ export class CliRunnerService extends Service {
   async runCommand(
     argv: readonly string[],
     io: CliIo = this.ctx.get("cliIo", false) ?? DEFAULT_CLI_IO,
-    options?: { readonly signal?: AbortSignal; readonly warm?: boolean },
+    options?: { readonly signal?: AbortSignal; readonly warm?: boolean; readonly brokerPass?: ScopedPass },
   ): Promise<number> {
     const prepared = await prepareCliCommand(argv, this.resolver(), io, {
       dataDir: this.ctx.commands.dataDir,
       defaultLocal: this.ctx.commands.local,
+      ...(options?.brokerPass ? { brokerPass: options.brokerPass } : {}),
     });
     if (prepared.kind === "done") return prepared.code;
     return this.executePreparedCommand(prepared, io, options);

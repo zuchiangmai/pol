@@ -99,7 +99,12 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
     }
     const isSystemTarget = systemApps.has(target);
     const isCliToolTarget =
-      target === "host-agent" || target === "svc" || target === "host" || target === "plugin" || target === "completion";
+      target === "host-agent" ||
+      target === "svc" ||
+      target === "host" ||
+      target === "pass" ||
+      target === "plugin" ||
+      target === "completion";
     if (!isCliToolTarget) excluded.add("cli-tools");
     const needsMarketServices = !isSystemTarget && !isCliToolTarget && target !== "bulletin";
     const needsIdentity = target === "identity" || target === "upgrade" || hasKeyring;
@@ -128,6 +133,9 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
   const configuredDir = options.explicitDir === false ? "" : dataDir;
   const patches: Patch[] = [
     ...[...excluded].map((id): Patch => ({ op: "disabled", id, disabled: true })),
+    ...(!excluded.has("cli-tools")
+      ? ([{ op: "intercept", id: "cli-tools", intercept: { keys: { types: ["cap/grant"] } } }] as Patch[])
+      : []),
     ...(configuredDir !== "" ? [{ op: "config" as const, id: "node-storage", config: { dir: configuredDir } }] : []),
     { op: "config", id: "city", config: { city: cityInfo.did, label: cityInfo.label } },
     { op: "config", id: "apps", config: { key: "", target: "", lazy: true, shipped: readShippedEntries(marketDistDir) } },

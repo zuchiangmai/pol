@@ -46,9 +46,9 @@ export interface DaemonMeta {
 
 export type DaemonRequest =
   | { readonly op: "ping" }
-  | { readonly op: "stop" }
-  | { readonly op: "exec"; readonly argv: readonly string[]; readonly stdin?: string }
-  | { readonly op: "resume"; readonly argv: readonly string[] };
+  | { readonly op: "stop"; readonly brokerToken?: string }
+  | { readonly op: "exec"; readonly argv: readonly string[]; readonly stdin?: string; readonly brokerToken?: string }
+  | { readonly op: "resume"; readonly argv: readonly string[]; readonly brokerToken?: string };
 
 export interface PingResponse {
   readonly ok: true;
@@ -473,6 +473,105 @@ export function stripDaemonFlag(argv: readonly string[]): string[] {
   return out;
 }
 
+export function stripPassFlag(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") {
+      out.push(...argv.slice(i));
+      break;
+    }
+    if (token === "--pass") {
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("--pass=")) continue;
+    out.push(token);
+  }
+  return out;
+}
+
+export async function execViaDaemonBroker(options: {
+  readonly brokerToken: string;
+  readonly argv: readonly string[];
+  readonly socket?: string;
+  readonly dataDir: string;
+  readonly stdin?: string;
+  readonly jsonMode: boolean;
+}): Promise<DaemonExecResult> {
+  const candidates: string[] = [];
+  if (options.socket && options.socket.trim() !== "") {
+    candidates.push(options.socket.trim());
+  }
+  const resolvedDir = resolve(options.dataDir);
+  try {
+    const meta = readDaemonMeta(resolvedDir);
+    if (meta && !candidates.includes(meta.socket)) candidates.push(meta.socket);
+  } catch {}
+  const derived = deriveSocketPath(resolvedDir);
+  if (!candidates.includes(derived)) candidates.push(derived);
+
+  for (const sock of candidates) {
+    let safe = false;
+    try {
+      safe = inspectSocketSafety(sock) === "ok";
+    } catch {
+      safe = false;
+    }
+    if (!safe) continue;
+    let response: unknown;
+    try {
+      response = await sendSocketRequest<unknown>(
+        sock,
+        {
+          op: "exec",
+          argv: options.argv,
+          ...(options.stdin !== undefined ? { stdin: options.stdin } : {}),
+          brokerToken: options.brokerToken,
+        },
+        EXEC_TIMEOUT_MS,
+      );
+    } catch {
+      continue;
+    }
+    if (response === null || typeof response !== "object" || Array.isArray(response)) continue;
+    const rec = response as Record<string, unknown>;
+    if (
+      typeof rec.code === "number" &&
+      Array.isArray(rec.stdout) &&
+      Array.isArray(rec.stderr) &&
+      rec.stdout.every((item) => typeof item === "string") &&
+      rec.stderr.every((item) => typeof item === "string")
+    ) {
+      return {
+        code: rec.code,
+        stdout: rec.stdout,
+        stderr: rec.stderr,
+      };
+    }
+  }
+
+  const messageKey = "Local Pol daemon is not running for this broker credential.";
+  const nextStep = 'Ask the account owner to start the daemon with "pol daemon start".';
+  return {
+    code: 1,
+    stdout: options.jsonMode
+      ? [
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "unavailable",
+              retryable: true,
+              messageKey,
+              nextStep,
+            },
+          }),
+        ]
+      : [],
+    stderr: options.jsonMode ? [] : [`Error (unavailable): ${messageKey}`, `Next: ${nextStep}`],
+  };
+}
+
 export async function tryExecViaDaemon(options: {
   readonly dataDir: string;
   readonly argv: readonly string[];
@@ -635,6 +734,7 @@ function readFastSavedConfig(dataDir: string): { readonly city?: string; readonl
 }
 
 export async function tryFastDaemonCli(argv: readonly string[]): Promise<number | undefined> {
+  if ((process.env.POL_DAEMON_BROKER?.trim() ?? "") !== "") return undefined;
   const nonInteractive = argv.includes("--json") || argv.includes("--yes") || process.stdout.isTTY !== true;
   if (!nonInteractive) return undefined;
 
@@ -1051,6 +1151,16 @@ async function handleDaemonStart(
   if (parsed.values.dir !== undefined && containsControlChar(parsed.values.dir)) {
     return emitDaemonError("invalid", "--dir contains invalid control characters.", "Pass a valid directory path.", jsonMode, io, 2);
   }
+  if ((process.env.POL_DAEMON_BROKER?.trim() ?? "") !== "") {
+    return emitDaemonError(
+      "forbidden",
+      "Broker tokens cannot stop the daemon or approve resume tokens.",
+      'Run "pol daemon stop" directly as the account owner without POL_DAEMON_BROKER.',
+      jsonMode,
+      io,
+      1,
+    );
+  }
   if (parsed.values.city !== undefined && containsControlChar(parsed.values.city)) {
     return emitDaemonError("invalid", "--city contains invalid control characters.", "Pass a valid city DID or URL.", jsonMode, io, 2);
   }
@@ -1233,6 +1343,16 @@ async function handleDaemonStatus(args: readonly string[], io: DaemonCliIo, json
   if (parsed.values.dir !== undefined && containsControlChar(parsed.values.dir)) {
     return emitDaemonError("invalid", "--dir contains invalid control characters.", "Pass a valid directory path.", jsonMode, io, 2);
   }
+  if ((process.env.POL_DAEMON_BROKER?.trim() ?? "") !== "") {
+    return emitDaemonError(
+      "forbidden",
+      "Broker tokens cannot stop the daemon or approve resume tokens.",
+      'Run "pol daemon stop" directly as the account owner without POL_DAEMON_BROKER.',
+      jsonMode,
+      io,
+      1,
+    );
+  }
 
   const dataDir = resolveDaemonDataDir(parsed.values.dir);
   try {
@@ -1299,6 +1419,16 @@ async function handleDaemonStop(args: readonly string[], io: DaemonCliIo, jsonHi
   }
   if (parsed.values.dir !== undefined && containsControlChar(parsed.values.dir)) {
     return emitDaemonError("invalid", "--dir contains invalid control characters.", "Pass a valid directory path.", jsonMode, io, 2);
+  }
+  if ((process.env.POL_DAEMON_BROKER?.trim() ?? "") !== "") {
+    return emitDaemonError(
+      "forbidden",
+      "Broker tokens cannot stop the daemon or approve resume tokens.",
+      'Run "pol daemon stop" directly as the account owner without POL_DAEMON_BROKER.',
+      jsonMode,
+      io,
+      1,
+    );
   }
 
   const dataDir = resolveDaemonDataDir(parsed.values.dir);

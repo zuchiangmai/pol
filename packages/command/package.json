@@ -20,12 +20,14 @@
     "./keyring-auth": "./src/keyring-auth.ts",
     "./mcp": "./src/mcp.ts",
     "./pass": "./src/pass.ts",
+    "./pass-ops": "./src/pass-ops.ts",
     "./plugin-dev": "./src/plugin-dev.ts",
     "./resume": "./src/resume.ts",
     "./service": "./src/service.ts",
     "./shaping": "./src/shaping.ts",
     "./suggest": "./src/suggest.ts",
-    "./svc": "./src/svc.ts"
+    "./svc": "./src/svc.ts",
+    "./taint": "./src/taint.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",

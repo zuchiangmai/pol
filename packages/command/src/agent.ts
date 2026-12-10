@@ -5,7 +5,8 @@ import { type ActionErrorCode, type ActionOutcome, type CommandMap, type Command
 import { authorize, callService, fromHex, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { stringifyJson } from "./json-codec.ts";
-import { type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
+import { identityFromScopedPass, type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
+import { enforcePass, formatPassError, parsePass, type ScopedPass } from "./pass.ts";
 import { containsControlChar } from "./shaping.ts";
 
 interface AgentCliIo {
@@ -113,7 +114,12 @@ async function invokeAgent(
   if (!opts.identity) {
     return send(undefined);
   }
-  const auth = await authorize(opts.identity.did, host, secretKeySigner(opts.identity.secret));
+  const auth = await authorize(
+    opts.identity.did,
+    host,
+    secretKeySigner(opts.identity.secret),
+    opts.identity.cap !== undefined ? { cap: opts.identity.cap } : undefined,
+  );
   try {
     return await send(auth);
   } catch (err) {
@@ -193,11 +199,22 @@ async function watchJob(
   }
 }
 
+function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
+  if (argv[0] === "--pass" && argv.length >= 3) {
+    return [...argv.slice(2), "--pass", argv[1] ?? ""];
+  }
+  if (typeof argv[0] === "string" && argv[0].startsWith("--pass=") && argv.length >= 2) {
+    return [...argv.slice(1), argv[0]];
+  }
+  return argv;
+}
+
 /** Runs the `pol host-agent` subcommand against a host zu-svc endpoint. */
 export async function runAgentCli(
-  argv: readonly string[],
+  rawArgv: readonly string[],
   io: AgentCliIo = { stdout: (line) => console.log(line), stderr: (line) => console.error(line) },
 ): Promise<number> {
+  const argv = normalizeLeadingPassArgs(rawArgv);
   const [sub, ...rest] = argv;
   const jsonHint = argv.includes("--json");
 
@@ -254,6 +271,7 @@ export async function runAgentCli(
         city: { type: "string" },
         dir: { type: "string" },
         "key-file": { type: "string" },
+        pass: { type: "string" },
         id: { type: "string" },
         ask: { type: "string" },
         slot: { type: "string" },
@@ -351,18 +369,6 @@ export async function runAgentCli(
       );
     }
 
-    const effectiveCity = values.city ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
-    if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
-      return emitAgentError(
-        "invalid",
-        "--city contains invalid control characters.",
-        "Pass a valid city DID to --city.",
-        false,
-        jsonMode,
-        io,
-        2,
-      );
-    }
     if (values["key-file"] !== undefined && containsControlChar(values["key-file"])) {
       return emitAgentError(
         "invalid",
@@ -374,9 +380,52 @@ export async function runAgentCli(
         2,
       );
     }
+    if (values.pass !== undefined && containsControlChar(values.pass)) {
+      return emitAgentError(
+        "invalid",
+        "--pass contains invalid control characters.",
+        "Pass a valid credential path or token to --pass.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
 
-    const identity = values["key-file"] ? loadIdentity(values["key-file"]) : await loadDefaultKeyringIdentity(values.dir);
-    const fromKeyring = !values["key-file"] && identity !== undefined;
+    let parsedPass: ScopedPass | undefined;
+    if (values.pass !== undefined) {
+      try {
+        parsedPass = parsePass(values.pass);
+      } catch (err) {
+        return emitAgentError("forbidden", formatPassError(err), "Provide a valid cap/grant assistant credential.", false, jsonMode, io, 1);
+      }
+    }
+
+    const effectiveCity = values.city ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city ?? parsedPass?.city;
+    if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
+      return emitAgentError(
+        "invalid",
+        "--city contains invalid control characters.",
+        "Pass a valid city DID to --city.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    let identity: KeyringIdentity | undefined = identityFromScopedPass(parsedPass);
+    let fromKeyring = false;
+    if (!identity) {
+      if (parsedPass) {
+        const check = await enforcePass(parsedPass, "host-agent", sub);
+        if (!check.ok) {
+          return emitAgentError(check.error.code, check.error.messageKey, check.error.nextStep ?? "", false, jsonMode, io, 1);
+        }
+      }
+      identity = values["key-file"] ? loadIdentity(values["key-file"]) : await loadDefaultKeyringIdentity(values.dir);
+      fromKeyring = !values["key-file"] && identity !== undefined;
+    }
     const callOpts = {
       ...(effectiveCity !== undefined ? { city: effectiveCity } : {}),
       ...(identity !== undefined ? { identity, ...(fromKeyring ? { fromKeyring: true } : {}) } : {}),
@@ -603,14 +652,21 @@ function mapSvcActionCode(err: SvcError): { readonly code: ActionErrorCode; read
   return { code: "unavailable", retryable: false };
 }
 
+function envPassOf(env: CommandRunContext | undefined): ScopedPass | undefined {
+  if (!env || typeof env !== "object") return undefined;
+  return (env as { readonly pass?: ScopedPass }).pass;
+}
+
 async function resolveAgentConnection(
   args: {
     readonly host?: string | undefined;
     readonly city?: string | undefined;
     readonly keyFile?: string | undefined;
+    readonly pass?: string | undefined;
     readonly dir?: string | undefined;
   },
   defaults: HostAgentCommandDefaults,
+  env?: CommandRunContext,
 ): Promise<
   | {
       readonly ok: true;
@@ -696,12 +752,43 @@ async function resolveAgentConnection(
     };
   }
 
+  let activePass: ScopedPass | undefined = envPassOf(env);
+  if (args.pass !== undefined && args.pass.trim() !== "") {
+    if (containsControlChar(args.pass)) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid",
+          field: "pass",
+          retryable: false,
+          messageKey: "Pass credential contains invalid control characters.",
+          nextStep: "Pass a valid cap/grant assistant credential token or file path.",
+        },
+      };
+    }
+    try {
+      activePass = parsePass(args.pass);
+    } catch (err) {
+      return {
+        ok: false,
+        error: {
+          code: "forbidden",
+          field: "pass",
+          retryable: false,
+          messageKey: formatPassError(err),
+          nextStep: "Provide a valid cap/grant assistant credential token or file.",
+        },
+      };
+    }
+  }
+
   const fallbackCity = defaults.getCity?.();
   const effectiveCity =
     args.city?.trim() ||
     nonEmptyEnv(process.env.POL_CITY) ||
     savedConfig.city ||
-    (fallbackCity && fallbackCity !== "" ? fallbackCity : undefined);
+    (fallbackCity && fallbackCity !== "" ? fallbackCity : undefined) ||
+    activePass?.city;
   if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
     return {
       ok: false,
@@ -727,26 +814,28 @@ async function resolveAgentConnection(
     };
   }
 
-  let identity: KeyringIdentity | undefined;
+  let identity: KeyringIdentity | undefined = identityFromScopedPass(activePass);
   let fromKeyring = false;
-  if (args.keyFile !== undefined && args.keyFile.trim() !== "") {
-    try {
-      identity = loadIdentity(args.keyFile.trim());
-    } catch (err) {
-      return {
-        ok: false,
-        error: {
-          code: "invalid",
-          field: "keyFile",
-          retryable: false,
-          messageKey: err instanceof Error ? err.message : String(err),
-          nextStep: "Provide a readable JSON key file containing string fields did and hex secret.",
-        },
-      };
+  if (!identity) {
+    if (args.keyFile !== undefined && args.keyFile.trim() !== "") {
+      try {
+        identity = loadIdentity(args.keyFile.trim());
+      } catch (err) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "keyFile",
+            retryable: false,
+            messageKey: err instanceof Error ? err.message : String(err),
+            nextStep: "Provide a readable JSON key file containing string fields did and hex secret.",
+          },
+        };
+      }
+    } else {
+      identity = await loadDefaultKeyringIdentity(effectiveDir);
+      fromKeyring = identity !== undefined;
     }
-  } else {
-    identity = await loadDefaultKeyringIdentity(effectiveDir);
-    fromKeyring = identity !== undefined;
   }
 
   const fetchImpl = defaults.getFetch?.();
@@ -886,6 +975,7 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
     host: s.optional(s.doc(s.string(2048), "Target Pol host http(s) URL (falls back to POL_HOST or saved config.host)")),
     city: s.optional(s.doc(s.string(256), "Optional target city DID")),
     keyFile: s.optional(s.doc(s.string(4096), "Optional JSON key file containing did and hex secret")),
+    pass: s.optional(s.doc(s.string(16384), "Optional cap/grant assistant credential token or file")),
     dir: s.optional(s.doc(s.string(4096), "Optional local CLI data directory for saved config and keyring lookup")),
   };
 
@@ -911,7 +1001,7 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         forbidden: "Host rejected caller credentials or permissions.",
         unavailable: "Host agent service is unreachable or busy.",
       },
-      async run(args) {
+      async run(args, env?: CommandRunContext) {
         if (args.maxSteps !== undefined && args.maxSteps < 1) {
           return {
             ok: false,
@@ -924,7 +1014,7 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
             },
           };
         }
-        const conn = await resolveAgentConnection(args, defaults);
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const res = await invokeAgent(
@@ -963,8 +1053,8 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         not_found: "Agent job was not found on the host.",
         unavailable: "Host agent service is unreachable.",
       },
-      async run(args) {
-        const conn = await resolveAgentConnection(args, defaults);
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const res = await invokeAgent(conn.host, "get", { job: args.job, after: args.after ?? 0 }, conn.callOpts);
@@ -993,7 +1083,7 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         unavailable: "Host agent service is unreachable or watch was cancelled.",
       },
       async run(args, env?: CommandRunContext) {
-        const conn = await resolveAgentConnection(args, defaults);
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         const intervalMs = Math.max(50, args.intervalMs ?? 400);
         let seqCursor = args.after ?? 0;
@@ -1070,8 +1160,8 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         not_found: "Agent job or pending tool call was not found.",
         unavailable: "Host agent service is unreachable.",
       },
-      async run(args) {
-        const conn = await resolveAgentConnection(args, defaults);
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const res = await invokeAgent(
@@ -1109,8 +1199,8 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         not_found: "Agent job was not found on the host.",
         unavailable: "Host agent service is unreachable.",
       },
-      async run(args) {
-        const conn = await resolveAgentConnection(args, defaults);
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const res = await invokeAgent(conn.host, "say", { job: args.job, text: args.text }, conn.callOpts);
@@ -1137,8 +1227,8 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         not_found: "Agent job was not found on the host.",
         unavailable: "Host agent service is unreachable.",
       },
-      async run(args) {
-        const conn = await resolveAgentConnection(args, defaults);
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const res = await invokeAgent(conn.host, "stop", { job: args.job }, conn.callOpts);
@@ -1165,8 +1255,8 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         forbidden: "Host rejected caller credentials.",
         unavailable: "Host agent service is unreachable.",
       },
-      async run(args) {
-        const conn = await resolveAgentConnection(args, defaults);
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveAgentConnection(args, defaults, env);
         if (!conn.ok) return conn;
         const cap = args.limit !== undefined ? Math.max(1, Math.min(100, Math.trunc(args.limit))) : 20;
         const hasCursor = args.cursor !== undefined && args.cursor.trim() !== "";

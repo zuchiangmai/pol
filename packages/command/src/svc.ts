@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { type ActionErrorCode, type ActionOutcome, type CommandMap, defineCommands, type Schema, s } from "@pol/app-kit";
+import {
+  type ActionErrorCode,
+  type ActionOutcome,
+  type CommandMap,
+  type CommandRunContext,
+  defineCommands,
+  type Schema,
+  s,
+} from "@pol/app-kit";
 import {
   argsOf,
   authorize,
@@ -21,7 +29,8 @@ import {
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
 import { formatHumanData, formatTable } from "./format.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
-import { type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
+import { identityFromScopedPass, type KeyringIdentity, loadDefaultKeyringIdentity } from "./keyring-auth.ts";
+import { enforcePass, formatPassError, parsePass, type ScopedPass } from "./pass.ts";
 import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag, type ShapingMeta, shapeOutputData } from "./shaping.ts";
 
 export interface SvcCliIo {
@@ -107,7 +116,12 @@ async function runWithOptionalKeyringAuth<T>(
   if (!identity) {
     return fn(undefined);
   }
-  const auth = await authorize(identity.did, host, secretKeySigner(identity.secret));
+  const auth = await authorize(
+    identity.did,
+    host,
+    secretKeySigner(identity.secret),
+    identity.cap !== undefined ? { cap: identity.cap } : undefined,
+  );
   try {
     return await fn(auth);
   } catch (err) {
@@ -205,8 +219,19 @@ function formatSchemaHuman(
   return lines.join("\n");
 }
 
+function normalizeLeadingPassArgs(argv: readonly string[]): readonly string[] {
+  if (argv[0] === "--pass" && argv.length >= 3) {
+    return [...argv.slice(2), "--pass", argv[1] ?? ""];
+  }
+  if (typeof argv[0] === "string" && argv[0].startsWith("--pass=") && argv.length >= 2) {
+    return [...argv.slice(1), argv[0]];
+  }
+  return argv;
+}
+
 /** Runs the `pol svc` subcommand to inspect and call host zu-svc endpoints. */
-export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_IO): Promise<number> {
+export async function runSvcCli(rawArgv: readonly string[], io: SvcCliIo = DEFAULT_IO): Promise<number> {
+  const argv = normalizeLeadingPassArgs(rawArgv);
   const [sub, ...rest] = argv;
   const jsonHint = argv.includes("--json");
 
@@ -245,6 +270,7 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
         city: { type: "string" },
         dir: { type: "string" },
         "key-file": { type: "string" },
+        pass: { type: "string" },
         input: { type: "string" },
         "dry-run": { type: "boolean" },
         fields: { type: "string" },
@@ -301,18 +327,6 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
       );
     }
 
-    const effectiveCity = values.city ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
-    if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
-      return emitError(
-        "invalid",
-        "--city contains invalid control characters.",
-        "Pass a valid city DID to --city.",
-        false,
-        jsonMode,
-        io,
-        2,
-      );
-    }
     if (values["key-file"] !== undefined && containsControlChar(values["key-file"])) {
       return emitError(
         "invalid",
@@ -324,26 +338,67 @@ export async function runSvcCli(argv: readonly string[], io: SvcCliIo = DEFAULT_
         2,
       );
     }
+    if (values.pass !== undefined && containsControlChar(values.pass)) {
+      return emitError(
+        "invalid",
+        "--pass contains invalid control characters.",
+        "Pass a valid credential path or token to --pass.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
 
-    let identity: KeyringIdentity | undefined;
-    let fromKeyring = false;
-    if (values["key-file"] !== undefined) {
+    let parsedPass: ScopedPass | undefined;
+    if (values.pass !== undefined) {
       try {
-        identity = loadIdentity(values["key-file"]);
+        parsedPass = parsePass(values.pass);
       } catch (err) {
-        return emitError(
-          "invalid",
-          err instanceof Error ? err.message : String(err),
-          "Provide a readable JSON key file with did and hex secret.",
-          false,
-          jsonMode,
-          io,
-          1,
-        );
+        return emitError("forbidden", formatPassError(err), "Provide a valid cap/grant assistant credential.", false, jsonMode, io, 1);
       }
-    } else {
-      identity = await loadDefaultKeyringIdentity(values.dir);
-      fromKeyring = identity !== undefined;
+    }
+
+    const effectiveCity = values.city ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city ?? parsedPass?.city;
+    if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
+      return emitError(
+        "invalid",
+        "--city contains invalid control characters.",
+        "Pass a valid city DID to --city.",
+        false,
+        jsonMode,
+        io,
+        2,
+      );
+    }
+
+    let identity: KeyringIdentity | undefined = identityFromScopedPass(parsedPass);
+    let fromKeyring = false;
+    if (!identity) {
+      if (parsedPass) {
+        const check = await enforcePass(parsedPass, "svc", sub === "schema" ? "describe" : sub);
+        if (!check.ok) {
+          return emitError(check.error.code, check.error.messageKey, check.error.nextStep ?? "", false, jsonMode, io, 1);
+        }
+      }
+      if (values["key-file"] !== undefined) {
+        try {
+          identity = loadIdentity(values["key-file"]);
+        } catch (err) {
+          return emitError(
+            "invalid",
+            err instanceof Error ? err.message : String(err),
+            "Provide a readable JSON key file with did and hex secret.",
+            false,
+            jsonMode,
+            io,
+            1,
+          );
+        }
+      } else {
+        identity = await loadDefaultKeyringIdentity(values.dir);
+        fromKeyring = identity !== undefined;
+      }
     }
 
     const truncateHuman = io === DEFAULT_IO ? Boolean(process.stdout.isTTY) : Boolean(io.isTTY);
@@ -758,14 +813,21 @@ function catchSvcCallError(err: unknown): ActionOutcome<never> {
   };
 }
 
+function envPassOf(env: CommandRunContext | undefined): ScopedPass | undefined {
+  if (!env || typeof env !== "object") return undefined;
+  return (env as { readonly pass?: ScopedPass }).pass;
+}
+
 async function resolveSvcConnection(
   args: {
     readonly host?: string | undefined;
     readonly city?: string | undefined;
     readonly keyFile?: string | undefined;
+    readonly pass?: string | undefined;
     readonly dir?: string | undefined;
   },
   defaults: SvcCommandDefaults,
+  env?: CommandRunContext,
 ): Promise<
   | {
       readonly ok: true;
@@ -825,12 +887,43 @@ async function resolveSvcConnection(
     };
   }
 
+  let activePass: ScopedPass | undefined = envPassOf(env);
+  if (args.pass !== undefined && args.pass.trim() !== "") {
+    if (containsControlChar(args.pass)) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid",
+          field: "pass",
+          retryable: false,
+          messageKey: "Pass credential contains invalid control characters.",
+          nextStep: "Pass a valid cap/grant assistant credential token or file path.",
+        },
+      };
+    }
+    try {
+      activePass = parsePass(args.pass);
+    } catch (err) {
+      return {
+        ok: false,
+        error: {
+          code: "forbidden",
+          field: "pass",
+          retryable: false,
+          messageKey: formatPassError(err),
+          nextStep: "Provide a valid cap/grant assistant credential token or file.",
+        },
+      };
+    }
+  }
+
   const fallbackCity = defaults.getCity?.();
   const effectiveCity =
     args.city?.trim() ||
     nonEmptyEnv(process.env.POL_CITY) ||
     savedConfig.city ||
-    (fallbackCity && fallbackCity !== "" ? fallbackCity : undefined);
+    (fallbackCity && fallbackCity !== "" ? fallbackCity : undefined) ||
+    activePass?.city;
   if (effectiveCity !== undefined && containsControlChar(effectiveCity)) {
     return {
       ok: false,
@@ -856,26 +949,28 @@ async function resolveSvcConnection(
     };
   }
 
-  let identity: KeyringIdentity | undefined;
+  let identity: KeyringIdentity | undefined = identityFromScopedPass(activePass);
   let fromKeyring = false;
-  if (args.keyFile !== undefined && args.keyFile.trim() !== "") {
-    try {
-      identity = loadIdentity(args.keyFile.trim());
-    } catch (err) {
-      return {
-        ok: false,
-        error: {
-          code: "invalid",
-          field: "keyFile",
-          retryable: false,
-          messageKey: err instanceof Error ? err.message : String(err),
-          nextStep: "Provide a readable JSON key file with did and hex secret.",
-        },
-      };
+  if (!identity) {
+    if (args.keyFile !== undefined && args.keyFile.trim() !== "") {
+      try {
+        identity = loadIdentity(args.keyFile.trim());
+      } catch (err) {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "keyFile",
+            retryable: false,
+            messageKey: err instanceof Error ? err.message : String(err),
+            nextStep: "Provide a readable JSON key file with did and hex secret.",
+          },
+        };
+      }
+    } else {
+      identity = await loadDefaultKeyringIdentity(effectiveDir);
+      fromKeyring = identity !== undefined;
     }
-  } else {
-    identity = await loadDefaultKeyringIdentity(effectiveDir);
-    fromKeyring = identity !== undefined;
   }
 
   const fetchImpl = defaults.getFetch?.();
@@ -894,6 +989,7 @@ export function createSvcCommands(defaults: SvcCommandDefaults = {}): CommandMap
     host: s.optional(s.doc(s.string(2048), "Target Pol host http(s) URL (falls back to POL_HOST or saved config.host)")),
     city: s.optional(s.doc(s.string(256), "Optional target city DID")),
     keyFile: s.optional(s.doc(s.string(4096), "Optional JSON key file with did and hex secret")),
+    pass: s.optional(s.doc(s.string(16384), "Optional cap/grant assistant credential token or file")),
     dir: s.optional(s.doc(s.string(4096), "Optional local CLI data directory")),
   };
 
@@ -924,8 +1020,8 @@ export function createSvcCommands(defaults: SvcCommandDefaults = {}): CommandMap
         forbidden: "Host rejected caller credentials.",
         unavailable: "Host zu-svc endpoint is unreachable.",
       },
-      async run(args) {
-        const conn = await resolveSvcConnection(args, defaults);
+      async run(args, env?: CommandRunContext) {
+        const conn = await resolveSvcConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const listed = await runWithOptionalKeyringAuth(conn.identity, conn.fromKeyring, conn.host, (auth) =>
@@ -992,7 +1088,7 @@ export function createSvcCommands(defaults: SvcCommandDefaults = {}): CommandMap
         not_found: "Service is not advertised by the host.",
         unavailable: "Host service description block is missing or invalid.",
       },
-      async run(args) {
+      async run(args, env?: CommandRunContext) {
         const serviceName = args.service.trim();
         if (containsControlChar(serviceName) || !isServiceName(serviceName)) {
           return {
@@ -1006,7 +1102,7 @@ export function createSvcCommands(defaults: SvcCommandDefaults = {}): CommandMap
             },
           };
         }
-        const conn = await resolveSvcConnection(args, defaults);
+        const conn = await resolveSvcConnection(args, defaults, env);
         if (!conn.ok) return conn;
         try {
           const listed = await runWithOptionalKeyringAuth(conn.identity, conn.fromKeyring, conn.host, (auth) =>
@@ -1102,7 +1198,7 @@ export function createSvcCommands(defaults: SvcCommandDefaults = {}): CommandMap
         not_found: "Service or call was not found on the host.",
         unavailable: "Host service call failed or timed out.",
       },
-      async run(args) {
+      async run(args, env?: CommandRunContext) {
         const serviceName = args.service.trim();
         const callName = args.call.trim();
         if (containsControlChar(serviceName) || !isServiceName(serviceName)) {
@@ -1129,7 +1225,7 @@ export function createSvcCommands(defaults: SvcCommandDefaults = {}): CommandMap
             },
           };
         }
-        const conn = await resolveSvcConnection(args, defaults);
+        const conn = await resolveSvcConnection(args, defaults, env);
         if (!conn.ok) return conn;
         let drislInput: ValueMap = {};
         if (args.input !== undefined) {

@@ -20,6 +20,7 @@ const BUILTIN_SUBCOMMANDS = [
   { name: "mcp", summary: "Start the stdio Model Context Protocol server" },
   { name: "svc", summary: "Inspect and call host zu-svc services" },
   { name: "host", summary: "Inspect, back up, verify, restore, copy, and sync host data directories" },
+  { name: "pass", summary: "Issue, list, inspect, and revoke capability passes" },
   { name: "daemon", summary: "Manage local warm CLI daemon" },
   { name: "plugin", summary: "Scaffold, build, and check workshop plugins" },
   { name: "completion", summary: "Generate bash, zsh, or fish shell completions" },
@@ -54,6 +55,7 @@ const CONFIG_SUBS = ["set", "get", "list", "unset"] as const;
 const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
 const SVC_SUBS = ["list", "schema", "call"] as const;
 export const HOST_SUBS = ["status", "backup", "verify", "restore", "copy", "push"] as const;
+export const PASS_SUBS = ["grant", "list", "revoke", "inspect"] as const;
 const DAEMON_SUBS = ["start", "status", "stop"] as const;
 const PLUGIN_SUBS = ["init", "build", "check"] as const;
 const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
@@ -123,6 +125,12 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
     host)
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "${HOST_SUBS.join(" ")} --help" -- "\${cur}") )
+        return 0
+      fi
+      ;;
+    pass)
+      if [[ \${COMP_CWORD} -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "${PASS_SUBS.join(" ")} --help --schema" -- "\${cur}") )
         return 0
       fi
       ;;
@@ -211,6 +219,12 @@ ${flagItems}
         return
       fi
       ;;
+    pass)
+      if (( CURRENT == 3 )); then
+        compadd -- ${PASS_SUBS.join(" ")} --help --schema
+        return
+      fi
+      ;;
     daemon)
       if (( CURRENT == 3 )); then
         compadd -- ${DAEMON_SUBS.join(" ")} --help
@@ -263,6 +277,9 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
   }
   for (const sub of HOST_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from host' -a '${sub}'`);
+  }
+  for (const sub of PASS_SUBS) {
+    lines.push(`complete -c pol -n '__fish_seen_subcommand_from pass' -a '${sub}'`);
   }
   for (const sub of DAEMON_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from daemon' -a '${sub}'`);
