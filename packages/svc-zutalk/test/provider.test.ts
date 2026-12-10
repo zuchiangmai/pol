@@ -1126,3 +1126,137 @@ test("talk/grant written to did:seat:<cid> grants access, balance, and overview 
     await ctx.fiber.dispose();
   }
 });
+
+test("translate bisects batch on finish_reason length or malformed JSON instead of failing busy, and handles >120k tokens + strictHints + webhook", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-zutalk-12h-features-"));
+  const storage = new Storage(dir);
+  try {
+    let receivedBody: Record<string, unknown> | undefined;
+    let webhookWoken = false;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/auth/temporary-api-key") return jsonResponse(201, { api_key: "k-live" });
+      if (url.pathname === "/v1/files") return jsonResponse(201, { id: "f-long" });
+      if (url.pathname === "/v1/transcriptions") {
+        const raw = await readInitBody(init);
+        receivedBody = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
+        return jsonResponse(201, { id: "j-long" });
+      }
+      if (url.pathname === "/v1/transcriptions/j-long") {
+        return jsonResponse(200, { status: webhookWoken ? "completed" : "processing" });
+      }
+      if (url.pathname === "/v1/transcriptions/j-long/transcript") {
+        const tokens = Array.from({ length: 130_000 }, (_, i) => ({ text: "w", start_ms: i * 10, end_ms: i * 10 + 5 }));
+        return jsonResponse(200, { tokens });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      if (url.pathname === "/deepseek/chat/completions") {
+        const raw = await readInitBody(init);
+        const parsed = JSON.parse(new TextDecoder().decode(raw)) as {
+          max_tokens?: number;
+          messages?: Array<{ content?: string }>;
+        };
+        expect(parsed.max_tokens).toBe(8_192);
+        const userMsg = JSON.parse(parsed.messages?.[1]?.content ?? "{}") as {
+          lines: Array<{ id: number; line: { text: string } }>;
+        };
+        if (userMsg.lines.length > 2) {
+          return jsonResponse(200, {
+            model: "deepseek-flash",
+            choices: [{ finish_reason: "length", message: { content: '{"lines":[{"id":0' } }],
+          });
+        }
+        return jsonResponse(200, {
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  lines: userMsg.lines.map((l) => ({ id: l.id, unclear: false, facts: [], to: { zh: `译-${l.id}` } })),
+                }),
+              },
+            },
+          ],
+        });
+      }
+      return jsonResponse(404, {});
+    };
+
+    const { writeFileSync } = await import("node:fs");
+    const wavPath = join(dir, "long.wav");
+    writeFileSync(wavPath, makeWavBytes(2));
+    const tokens = await transcribeSonioxFile({
+      base: "https://soniox.test",
+      key: "k",
+      wavPath,
+      jobName: "long-job",
+      context: { model: "stt-async-v6", spoken: ["en"], strictHints: true, topic: "", terms: [], general: [], text: "", pairs: [] },
+      waitMs: 60_000,
+      pollMs: 500,
+      fetcher,
+      sleep: async () => {},
+      webhook: {
+        url: "https://city.example/.well-known/zutalk-webhook/long-job",
+        headerName: "x-zutalk-webhook",
+        headerValue: "sec-123",
+        async waitNext() {
+          webhookWoken = true;
+        },
+        dispose() {},
+      },
+    });
+    expect(tokens).toHaveLength(130_000);
+    expect(receivedBody?.language_hints_strict).toBe(true);
+    expect(receivedBody?.webhook_url).toBe("https://city.example/.well-known/zutalk-webhook/long-job");
+    expect(receivedBody?.webhook_auth_header_name).toBe("x-zutalk-webhook");
+    expect(receivedBody?.webhook_auth_header_value).toBe("sec-123");
+
+    const nowMs = Date.UTC(2026, 10, 28, 4, 0, 0);
+    const ledger = new LedgerBook(join(dir, "ledger.json"), { microsPerSecond: 50, now: () => nowMs });
+    const svc = zutalkProvider({
+      config: defaultConfig({
+        sonioxBase: "https://soniox.test",
+        aiBase: "https://ai.test/deepseek",
+        residentMonthlyMicros: 100_000,
+      }),
+      storage,
+      city: CITY,
+      ledger,
+      sttKeys: new KeyState("soniox-key"),
+      aiKeys: new KeyState("ds-key"),
+      is: (asker, who) => who === "resident" && asker === RESIDENT,
+      maySignGrant: () => false,
+      now: () => nowMs,
+      fetcher,
+      sleep: async () => {},
+    });
+
+    const out = await svc.call(
+      "translate",
+      {
+        into: ["zh"],
+        lines: [
+          { id: 0, speaker: "1", lang: "en", text: "a" },
+          { id: 1, speaker: "1", lang: "en", text: "b" },
+          { id: 2, speaker: "1", lang: "en", text: "c" },
+          { id: 3, speaker: "1", lang: "en", text: "d" },
+        ],
+      },
+      { asker: RESIDENT, to: CITY },
+    );
+    expect(out.answers).toEqual([
+      { id: 0, unclear: false, facts: [], to: { zh: "译-0" } },
+      { id: 1, unclear: false, facts: [], to: { zh: "译-1" } },
+      { id: 2, unclear: false, facts: [], to: { zh: "译-2" } },
+      { id: 3, unclear: false, facts: [], to: { zh: "译-3" } },
+    ]);
+
+    await svc.call("live", { lanes: 1, count: 1 }, { asker: RESIDENT, to: CITY });
+    await expect(svc.call("upload", { chunk: makeWavBytes(1), done: true }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({
+      word: "busy",
+    });
+  } finally {
+    storage.close();
+  }
+});

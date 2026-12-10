@@ -638,6 +638,12 @@ export class LedgerBook {
     return report;
   }
 
+  hasOpenLive(asker: string, nowMs: number): boolean {
+    this.expireStale(nowMs);
+    const state = this.file.load();
+    return Object.values(state.sessions).some((s) => s.asker === asker && s.settledSeconds === null);
+  }
+
   chargeAsync(q: BalanceQuery, audioSeconds: number, asyncMicrosPerSecond: number): AsyncChargeReceipt | undefined {
     this.expireStale(q.nowMs);
     const state = this.file.load();

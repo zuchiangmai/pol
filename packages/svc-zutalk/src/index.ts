@@ -1,8 +1,10 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigIssue, field, fields, type Live, readLive } from "@pol/boot/config";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
+import type {} from "@pol/host/http";
 import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
 import { CityServiceHub, cityKeys, followKey, isWho, KeyState, operatedCity, readKey, whoField } from "@pol/svc-kit";
@@ -30,6 +32,7 @@ import {
   type ZutalkMeters,
   type ZutalkProviderOptions,
   type ZutalkServiceConfig,
+  type ZutalkWebhookSource,
   zutalkLedger,
   zutalkProvider,
 } from "./provider.ts";
@@ -111,7 +114,7 @@ export const Config = fields<Config>({
   maxAsyncRunning: field.volatile(field.integer(1, 500, 20)),
   maxAsyncPerUser: field.volatile(field.integer(1, 32, 5)),
   maxAiRunning: field.volatile(field.integer(1, 500, 24)),
-  maxAiPerUser: field.volatile(field.integer(1, 32, 5)),
+  maxAiPerUser: field.volatile(field.integer(1, 32, 8)),
   maxAudioBytes: field.volatile(field.integer(1_024, 2_000_000_000, 512 * 1024 * 1024)),
   waitMs: field.volatile(field.integer(1_000, 86_400_000, 3_600_000)),
   pollMs: field.volatile(field.integer(10, 60_000, 1_500)),
@@ -381,6 +384,90 @@ function bindCityKey(ctx: Context, store: ReturnType<typeof cityKeys>, keyName: 
   return keys;
 }
 
+function publicWebhookOrigin(endpoint: string | undefined): string | undefined {
+  if (!endpoint) return undefined;
+  try {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol !== "https:") return undefined;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function tokensEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+function mountSonioxWebhook(ctx: Context, origin: string): ZutalkWebhookSource | undefined {
+  const http = ctx.get("http");
+  if (!http) return undefined;
+  const headerName = "x-zutalk-webhook";
+  const pending = new Map<string, { readonly token: string; wake: () => void }>();
+  http.mount({
+    path: "zutalk-webhook/",
+    methods: ["POST"],
+    async handle(req, rest) {
+      const id = rest.trim();
+      const entry = pending.get(id);
+      if (!entry) return new Response("not found\n", { status: 404 });
+      const given = req.headers.get(headerName) ?? "";
+      if (!tokensEqual(given, entry.token)) return new Response("unauthorized\n", { status: 401 });
+      await req.arrayBuffer().catch(() => {});
+      entry.wake();
+      return new Response("ok\n", { status: 200 });
+    },
+  });
+  return {
+    register(callbackId: string) {
+      const token = randomBytes(16).toString("hex");
+      let signaled = false;
+      let waiter: (() => void) | undefined;
+      pending.set(callbackId, {
+        token,
+        wake() {
+          signaled = true;
+          const w = waiter;
+          waiter = undefined;
+          w?.();
+        },
+      });
+      return {
+        url: `${origin}/.well-known/zutalk-webhook/${encodeURIComponent(callbackId)}`,
+        headerName,
+        headerValue: token,
+        waitNext(ms: number) {
+          if (signaled) {
+            signaled = false;
+            return Promise.resolve();
+          }
+          return new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              if (waiter === finish) waiter = undefined;
+              signaled = false;
+              resolve();
+            };
+            const timer = setTimeout(finish, ms);
+            waiter = finish;
+          });
+        },
+        dispose() {
+          pending.delete(callbackId);
+          waiter = undefined;
+        },
+      };
+    },
+  };
+}
+
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const { storage } = ctx.records;
@@ -422,6 +509,8 @@ export function apply(ctx: Context, config: Config): void {
   const meters = registerZutalkMeters(ctx.quota, config, ledger, (now) =>
     collectActiveGrants(storage, city, maySignGrant, now, undefined, resolveDid),
   );
+  const siteOrigin = publicWebhookOrigin(ctx.cities.site());
+  const webhook = siteOrigin ? mountSonioxWebhook(ctx, siteOrigin) : undefined;
 
   ctx.svc.provide(
     city,
@@ -434,6 +523,7 @@ export function apply(ctx: Context, config: Config): void {
       hub,
       ledger,
       meters,
+      ...(webhook ? { webhook } : {}),
       is: (asker, who) => isWho(ctx, city, asker, who),
       maySignGrant,
       resolveDid,

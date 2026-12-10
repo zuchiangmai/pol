@@ -24,6 +24,7 @@ import { registerZutalkMeters } from "./meters.ts";
 import {
   generateTitlesWithAi,
   mintSonioxKeys,
+  type SonioxWebhookTarget,
   type TranscribeContext,
   transcribeSonioxFile,
   translateBatchWithAi,
@@ -86,6 +87,10 @@ export interface ZutalkServiceConfig {
   readonly keepMs: Volatile<number>;
 }
 
+export interface ZutalkWebhookSource {
+  register(callbackId: string): SonioxWebhookTarget;
+}
+
 export interface ZutalkProviderOptions {
   readonly config: LiveFields<ZutalkServiceConfig>;
   readonly storage: Storage;
@@ -95,6 +100,7 @@ export interface ZutalkProviderOptions {
   readonly hub?: CityServiceHub;
   readonly ledger?: LedgerBook;
   readonly meters?: ZutalkMeters;
+  readonly webhook?: ZutalkWebhookSource;
   is(asker: string | undefined, who: Who): boolean;
   maySignGrant(by: string, at: number): boolean;
   readonly resolveDid?: (did: string) => string;
@@ -631,6 +637,9 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           }
           const bal = balanceOf(asker, nowMs);
           if (bal.left < readLive(config.asyncMicrosPerSecond)) {
+            if (ledger.hasOpenLive(asker, nowMs)) {
+              throw new SvcFailure("busy", "balance temporarily reserved by an active live session");
+            }
             throw new SvcFailure("quota", "no quota remains for transcription");
           }
           const id = randomBytes(12).toString("hex");
@@ -685,6 +694,9 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           if (!receipt) {
             rmSync(job.wavPath, { force: true });
             jobs.delete(job.id);
+            if (ledger.hasOpenLive(asker, nowMs)) {
+              throw new SvcFailure("busy", "balance temporarily reserved by an active live session");
+            }
             throw new SvcFailure("quota", "no quota remains for transcription");
           }
           meters.soniox.add(asker, 1);
@@ -697,6 +709,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           const context: TranscribeContext = {
             model,
             spoken: asStrings(input.spoken, 12, 16),
+            strictHints: input.strictHints === true,
             topic: typeof input.topic === "string" ? input.topic.slice(0, 200) : "",
             terms: asStrings(input.terms, 200, 128),
             general: asKvList(input.general, 16),
@@ -705,16 +718,19 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           };
           const target = job;
           const startedDay = Math.floor(nowMs / 86_400_000);
+          const jobName = `zutalk-${target.id}`;
+          const webhook = opts.webhook?.register(target.id);
           const task = transcribeSonioxFile({
             base: config.sonioxBase,
             key: sonioxKey,
             wavPath: target.wavPath,
-            jobName: `zutalk-${target.id}`,
+            jobName,
             context,
             waitMs: readLive(config.waitMs),
             pollMs: readLive(config.pollMs),
             fetcher,
             sleep,
+            ...(webhook ? { webhook } : {}),
           })
             .then(
               (tokens) => {
@@ -852,7 +868,11 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
         const chars = lines.reduce((sum, line) => sum + line.text.length, 0);
         const preCost = aiTranslateCostMicros(chars, readLive(config.aiMicrosPerKChars));
-        if (preCost > 0 && balanceOf(asker, now()).left <= 0) {
+        const translateNowMs = now();
+        if (preCost > 0 && balanceOf(asker, translateNowMs).left <= 0) {
+          if (ledger.hasOpenLive(asker, translateNowMs)) {
+            throw new SvcFailure("busy", "balance temporarily reserved by an active live session");
+          }
           throw new SvcFailure("quota", "no quota remains");
         }
 
@@ -874,7 +894,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 aiModel: readLive(config.aiModel),
                 aiKeys,
                 ...(opts.hub ? { hub: opts.hub } : {}),
-                timeoutMs: Math.max(readLive(config.timeoutMs), 60_000),
+                timeoutMs: Math.max(readLive(config.timeoutMs), 90_000),
                 fetcher,
               },
             );
