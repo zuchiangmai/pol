@@ -40,13 +40,17 @@ export function checkLabel(id: string): string {
     case "up-3":
       return t("The gateway connects to exactly this verified model node");
     case "up-4":
-      return t("The model node's code is on the allow list");
+      return t("The model node runs exactly the code its hardware measured");
+    case "up-c0":
+      return t("The model node is one of Phala's known node apps");
+    case "up-c1":
+      return t("This code version is on the on-chain allow list");
+    case "up-c2":
+      return t("The allow-list contract is owned by Phala's multisig");
     case "up-k1":
       return t("The model node's keys come from an allowed KMS");
     case "up-k2":
       return t("The model node's certificate chain is bound to its app");
-    case "up-k3":
-      return t("Phala's KMS is run centrally by Phala: which code may get keys is decided by Phala, with no on-chain record");
     case "up-5":
       return t("The model node's GPUs pass NVIDIA attestation");
     case "receipt-1":

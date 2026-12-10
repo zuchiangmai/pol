@@ -28,7 +28,7 @@ function recover(msg: Uint8Array, sigHex: string): string {
 
 const compressed = (pub: string) => secp256k1.Point.fromHex(strip(pub)).toHex(true);
 
-export function rtmr3(eventLog: string): (name: string) => string[] {
+function rtmr3(eventLog: string): (name: string) => string[] {
   const events = JSON.parse(eventLog) as Event[];
   return (name) => events.filter((e) => e.imr === 3 && e.event === name).map((e) => e.event_payload);
 }

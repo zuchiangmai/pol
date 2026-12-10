@@ -36,8 +36,8 @@ describe("verification steps as shown", () => {
 
   it("keeps a note a note", () => {
     const [row] = fold([
-      { id: "up-k3", status: "info", node: "n1" },
-      { id: "up-k3", status: "info", node: "n2" },
+      { id: "up-5", status: "info", node: "n1" },
+      { id: "up-5", status: "info", node: "n2" },
     ]);
     expect(row?.status).toBe("info");
   });

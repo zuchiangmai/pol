@@ -10,7 +10,7 @@ import {
 import { custody } from "./custody.ts";
 import type { Step } from "./protocol.ts";
 import { type Check, PHALA, reviewed } from "./trust.ts";
-import { type SessionRecord, verifyUpstream } from "./upstream.ts";
+import { CHAIN_DOWN, type SessionRecord, verifyUpstream } from "./upstream.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -107,6 +107,7 @@ export async function nodesFor(
   const refused: Check[] = [];
   const unreachable: unknown[] = [];
   const failed: string[] = [];
+  let chainDown = 0;
   const candidates: SessionRecord[] = [];
   const round = async (group: readonly SessionRecord[]) => {
     candidates.push(...group);
@@ -133,12 +134,15 @@ export async function nodesFor(
       if (bad.length) {
         refused.push(...bad.map((c) => ({ ...c, detail: `${model} ${where}: ${c.detail ?? ""}` })));
         failed.push(`${where} failed ${bad.map((c) => `${c.id}${c.detail ? ` (${c.detail})` : ""}`).join(", ")}`);
+        if (bad.every((c) => (c.id === "up-c1" || c.id === "up-c2") && c.detail?.startsWith(CHAIN_DOWN))) chainDown++;
       } else pinned.push({ id, endpoint: record.endpoint ?? "", expiresAt: (record.expires_at ?? 0) * 1000, checks });
     }
   };
   await round(live.slice(0, MAX_NODES));
   if (!pinned.length) await round(ending.slice(0, MAX_NODES));
   if (candidates.length && unreachable.length === candidates.length) throw unreachable[0];
+  if (!pinned.length && chainDown && unreachable.length + chainDown === candidates.length)
+    throw new ChannelError("network", `${model}: ${CHAIN_DOWN}, so no model node could be checked`, refused);
   const others = [...new Set(all.filter((s) => s.verifier_id !== PHALA.upstreamVerifier).map((s) => s.verifier_id ?? "?"))];
   const why = [
     `${model}: ${all.length} session(s) listed`,
