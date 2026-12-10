@@ -271,7 +271,15 @@
   "0j2ewrgthen": "Social posting",
   "0skif7j97sv": "Residents won’t be able to post or schedule, and scheduled posts won’t go out.",
   "0n142ru0j2t": "Events will no longer sync from Social Layer.",
-  "2c0xmgjqv9i": "{i} / {n}"
+  "2c0xmgjqv9i": "{i} / {n}",
+  "142jsz1wnhp": "Curation",
+  "1jf35y5k67x": "Operations",
+  "20eg4pfau52": "Pin a dedicated model",
+  "21rdvulhkm4": "{profile} provider",
+  "06lan85xh84": "{profile} model",
+  "0jacf7fcxv1": "{profile} access",
+  "12citegf406": "{profile} capabilities",
+  "25wtckd4e84": "{profile} data access"
  },
  "events": {
   "0rc6zqa14ey": "Events",
@@ -808,7 +816,9 @@
   "1mx9whpfdb9": "ZuTalk Live Captions & Quota",
   "0a9enxvonin": "Echo Multi-Channel Discovery",
   "0t28rf9pt35": "Live Anonymous Pass",
-  "1r90cq4nb3q": "All"
+  "1r90cq4nb3q": "All",
+  "16kxi2if396": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama. It is used only after you turn it on here.",
+  "26gfgkk49fc": "Use this personal key for AI on this device"
  },
  "pol-shell": {
   "0fc5zb5r0ll": "Services",
@@ -908,7 +918,8 @@
   "177ocrgt1bb": "Back",
   "1ct3dh9pvyz": "Live recording",
   "1j6l5yzzuvg": "Links",
-  "2cknufxpuuk": "Couldn’t finish. Try again."
+  "2cknufxpuuk": "Couldn’t finish. Try again.",
+  "13nsss1wf12": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key."
  },
  "spaces": {
   "13ifropim7h": "Spaces",

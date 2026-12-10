@@ -162,6 +162,9 @@ export function parseCityRoutes(raw: unknown): CityRoutes | undefined {
   const fast = parseTarget(aiObj?.fast);
   const vision = parseTarget(aiObj?.vision);
   const writing = parseTarget(aiObj?.writing);
+  const assistant = parseTarget(aiObj?.assistant);
+  const curation = parseTarget(aiObj?.curation);
+  const operations = parseTarget(aiObj?.operations);
   const art = parseTarget(o.art) ?? base.art;
   const stt = parseTarget(o.stt) ?? base.stt;
   const customProviders = (asArray(o.customProviders) ?? []).flatMap((x) => {
@@ -176,6 +179,9 @@ export function parseCityRoutes(raw: unknown): CityRoutes | undefined {
       ...(fast ? { fast } : {}),
       ...(vision ? { vision } : {}),
       ...(writing ? { writing } : {}),
+      ...(assistant ? { assistant } : {}),
+      ...(curation ? { curation } : {}),
+      ...(operations ? { operations } : {}),
     },
     art,
     stt,

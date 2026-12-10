@@ -167,6 +167,9 @@ function buildStatePayload(hub: CityServiceHub) {
         ...(routes.ai.fast ? { fast: toTargetValue(routes.ai.fast) } : {}),
         ...(routes.ai.vision ? { vision: toTargetValue(routes.ai.vision) } : {}),
         ...(routes.ai.writing ? { writing: toTargetValue(routes.ai.writing) } : {}),
+        ...(routes.ai.assistant ? { assistant: toTargetValue(routes.ai.assistant) } : {}),
+        ...(routes.ai.curation ? { curation: toTargetValue(routes.ai.curation) } : {}),
+        ...(routes.ai.operations ? { operations: toTargetValue(routes.ai.operations) } : {}),
       },
       art: toTargetValue(routes.art),
       stt: toTargetValue(routes.stt),
@@ -183,6 +186,9 @@ function buildStatePayload(hub: CityServiceHub) {
       aiFast: hub.aiChain("fast").map(toTargetValue),
       aiVision: hub.aiChain("vision").map(toTargetValue),
       aiWriting: hub.aiChain("writing").map(toTargetValue),
+      aiAssistant: hub.aiChain("assistant").map(toTargetValue),
+      aiCuration: hub.aiChain("curation").map(toTargetValue),
+      aiOperations: hub.aiChain("operations").map(toTargetValue),
       art: resolveArtChain(routes, hasKey).map(toTargetValue),
       stt: resolveSttChain(routes, hasKey).map(toTargetValue),
     },
@@ -240,6 +246,9 @@ export function configProvider(opts: ConfigProviderOptions): Provider {
         const fast = input.clearAiFast === true ? undefined : (readTargetInput(input.aiFast) ?? prev.ai.fast);
         const vision = input.clearAiVision === true ? undefined : (readTargetInput(input.aiVision) ?? prev.ai.vision);
         const writing = input.clearAiWriting === true ? undefined : (readTargetInput(input.aiWriting) ?? prev.ai.writing);
+        const assistant = input.clearAiAssistant === true ? undefined : (readTargetInput(input.aiAssistant) ?? prev.ai.assistant);
+        const curation = input.clearAiCuration === true ? undefined : (readTargetInput(input.aiCuration) ?? prev.ai.curation);
+        const operations = input.clearAiOperations === true ? undefined : (readTargetInput(input.aiOperations) ?? prev.ai.operations);
         const art = input.art !== undefined ? (readTargetInput(input.art) ?? prev.art) : prev.art;
         const stt = input.stt !== undefined ? (readTargetInput(input.stt) ?? prev.stt) : prev.stt;
         const profiles = input.profiles !== undefined ? mergeProfilePolicies(prev.profiles, input.profiles) : prev.profiles;
@@ -251,6 +260,9 @@ export function configProvider(opts: ConfigProviderOptions): Provider {
             ...(fast ? { fast } : {}),
             ...(vision ? { vision } : {}),
             ...(writing ? { writing } : {}),
+            ...(assistant ? { assistant } : {}),
+            ...(curation ? { curation } : {}),
+            ...(operations ? { operations } : {}),
           },
           art,
           stt,
@@ -305,6 +317,9 @@ export function configProvider(opts: ConfigProviderOptions): Provider {
               ...(prev.ai.fast && prev.ai.fast.provider !== pid ? { fast: prev.ai.fast } : {}),
               ...(prev.ai.vision && prev.ai.vision.provider !== pid ? { vision: prev.ai.vision } : {}),
               ...(prev.ai.writing && prev.ai.writing.provider !== pid ? { writing: prev.ai.writing } : {}),
+              ...(prev.ai.assistant && prev.ai.assistant.provider !== pid ? { assistant: prev.ai.assistant } : {}),
+              ...(prev.ai.curation && prev.ai.curation.provider !== pid ? { curation: prev.ai.curation } : {}),
+              ...(prev.ai.operations && prev.ai.operations.provider !== pid ? { operations: prev.ai.operations } : {}),
             },
             customProviders,
           },

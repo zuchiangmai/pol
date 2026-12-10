@@ -199,6 +199,9 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
   const fastTarget = parseTarget(aiObj?.fast);
   const visionTarget = parseTarget(aiObj?.vision);
   const writingTarget = parseTarget(aiObj?.writing);
+  const assistantTarget = parseTarget(aiObj?.assistant);
+  const curationTarget = parseTarget(aiObj?.curation);
+  const operationsTarget = parseTarget(aiObj?.operations);
   const rawProfiles = asRec(rawRoutes.profiles);
   const profiles: Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>> = {};
   if (rawProfiles) {
@@ -236,6 +239,9 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
       ...(fastTarget ? { fast: fastTarget } : {}),
       ...(visionTarget ? { vision: visionTarget } : {}),
       ...(writingTarget ? { writing: writingTarget } : {}),
+      ...(assistantTarget ? { assistant: assistantTarget } : {}),
+      ...(curationTarget ? { curation: curationTarget } : {}),
+      ...(operationsTarget ? { operations: operationsTarget } : {}),
     },
     art: parseTarget(rawRoutes.art) ?? base.art,
     stt: parseTarget(rawRoutes.stt) ?? base.stt,
@@ -257,6 +263,9 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
       aiFast: parseTargets(rawResolved.aiFast),
       aiVision: parseTargets(rawResolved.aiVision),
       aiWriting: Array.isArray(rawResolved.aiWriting) ? parseTargets(rawResolved.aiWriting) : aiMain,
+      aiAssistant: Array.isArray(rawResolved.aiAssistant) ? parseTargets(rawResolved.aiAssistant) : aiMain,
+      aiCuration: Array.isArray(rawResolved.aiCuration) ? parseTargets(rawResolved.aiCuration) : aiMain,
+      aiOperations: Array.isArray(rawResolved.aiOperations) ? parseTargets(rawResolved.aiOperations) : aiMain,
       art: parseTargets(rawResolved.art),
       stt: parseTargets(rawResolved.stt),
     },
@@ -879,6 +888,12 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         ...(input.clearAiVision ? { clearAiVision: true } : {}),
         ...(input.aiWriting ? { aiWriting: toMap(input.aiWriting) } : {}),
         ...(input.clearAiWriting ? { clearAiWriting: true } : {}),
+        ...(input.aiAssistant ? { aiAssistant: toMap(input.aiAssistant) } : {}),
+        ...(input.clearAiAssistant ? { clearAiAssistant: true } : {}),
+        ...(input.aiCuration ? { aiCuration: toMap(input.aiCuration) } : {}),
+        ...(input.clearAiCuration ? { clearAiCuration: true } : {}),
+        ...(input.aiOperations ? { aiOperations: toMap(input.aiOperations) } : {}),
+        ...(input.clearAiOperations ? { clearAiOperations: true } : {}),
         ...(input.art ? { art: toMap(input.art) } : {}),
         ...(input.stt ? { stt: toMap(input.stt) } : {}),
         ...(Object.keys(profilesMap).length > 0 ? { profiles: profilesMap } : {}),

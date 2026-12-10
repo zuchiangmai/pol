@@ -19,6 +19,7 @@ import {
   type KeyState,
   type Meter,
   narrowAiCapabilityUses,
+  parseAiSlot,
   resolveAiCapabilityProfile,
   SvcFailure,
   type Who,
@@ -183,7 +184,7 @@ const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 60_000;
 
 function parseSlot(raw: string | undefined): AiSlot {
-  return raw === "fast" || raw === "vision" || raw === "writing" ? raw : "main";
+  return parseAiSlot(raw);
 }
 
 function parseCapabilityProfile(raw: string | undefined): AiCapabilityProfileId | undefined {

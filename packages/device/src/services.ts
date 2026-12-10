@@ -41,6 +41,8 @@ export async function checkedCall(service: string, bridge: SvcBridge, call: stri
   return output;
 }
 
+export const PERSONAL_AI_SOURCE_ID = "personal-ai";
+
 export type SourceKind = "city" | "local" | "app";
 
 export interface Source {
@@ -65,7 +67,8 @@ export function pick(sources: readonly Source[], chosen: string | undefined): st
   if (chosen !== undefined) return sources.some((s) => s.id === chosen) ? chosen : undefined;
   const city = sources.find((s) => s.kind === "city");
   if (city) return city.id;
-  return sources.length === 1 ? sources[0]?.id : undefined;
+  const automatic = sources.filter((s) => s.id !== PERSONAL_AI_SOURCE_ID);
+  return automatic.length === 1 ? automatic[0]?.id : undefined;
 }
 
 export class ServiceTable extends Service {

@@ -1,11 +1,15 @@
 import {
+  AI_CAPABILITY_PROFILE_IDS,
   AI_CAPABILITY_PROFILES,
   type AiAccessStanding,
+  type AiCapabilityProfileId,
   type AiQueryablePlugin,
+  type AiSlot,
   type AiSubCapability,
   CAPABILITY_BY_ID,
   CAPABILITY_CATALOG,
   type CityRoutes,
+  dedicatedAiTarget,
   defaultCityRoutes,
   type ModelTarget,
   PROVIDER_BY_ID,
@@ -143,6 +147,9 @@ function buildFallbackConfig(
       aiFast: resolveAiChain(routes, "fast", hasKey),
       aiVision: resolveAiChain(routes, "vision", hasKey),
       aiWriting: resolveAiChain(routes, "writing", hasKey),
+      aiAssistant: resolveAiChain(routes, "assistant", hasKey),
+      aiCuration: resolveAiChain(routes, "curation", hasKey),
+      aiOperations: resolveAiChain(routes, "operations", hasKey),
       art: resolveArtChain(routes, hasKey),
       stt: resolveSttChain(routes, hasKey),
     },
@@ -220,6 +227,77 @@ function pluginDomainLabel(t: T, plugin: AiQueryablePlugin): string {
       return t("Embassy");
     case "role":
       return t("Roles");
+  }
+}
+
+interface ProfileForm {
+  readonly pin: boolean;
+  readonly provider: string;
+  readonly model: string;
+  readonly who: AiAccessStanding;
+  readonly think: boolean;
+  readonly caps: readonly AiSubCapability[];
+  readonly plugins: readonly AiQueryablePlugin[];
+}
+
+function initialProfileForm(id: AiCapabilityProfileId, routes: CityRoutes): ProfileForm {
+  const spec = AI_CAPABILITY_PROFILES[id];
+  const resolved = resolveAiCapabilityProfile(routes, id, () => true);
+  const pinned = dedicatedAiTarget(routes, spec.slot);
+  const provider = pinned?.provider ?? routes.ai.main.provider;
+  const model = pinned?.model ?? modelSuggestionsFor(provider, spec.slot, routes)[0] ?? routes.ai.main.model;
+  return {
+    pin: Boolean(pinned),
+    provider,
+    model,
+    who: resolved.who,
+    think: resolved.think,
+    caps: resolved.capabilities,
+    plugins: resolved.plugins,
+  };
+}
+
+function pinnedTarget(form: ProfileForm): { readonly provider: string; readonly model: string; readonly zdr?: boolean } {
+  return {
+    provider: form.provider,
+    model: form.model.trim(),
+    ...(form.provider === "openrouter" ? { zdr: true } : {}),
+  };
+}
+
+function profileRouteUpdate(forms: Readonly<Record<AiCapabilityProfileId, ProfileForm>>): EmbassyRoutesUpdate {
+  const writing = forms.writing;
+  const assistant = forms.assistant;
+  const curation = forms.curation;
+  const operations = forms.operations;
+  const pinned = (form: ProfileForm): boolean => form.pin && Boolean(form.provider) && form.model.trim() !== "";
+  return {
+    ...(pinned(writing) ? { aiWriting: pinnedTarget(writing) } : { clearAiWriting: true }),
+    ...(pinned(assistant) ? { aiAssistant: pinnedTarget(assistant) } : { clearAiAssistant: true }),
+    ...(pinned(curation) ? { aiCuration: pinnedTarget(curation) } : { clearAiCuration: true }),
+    ...(pinned(operations) ? { aiOperations: pinnedTarget(operations) } : { clearAiOperations: true }),
+  };
+}
+
+function profilePolicyUpdate(forms: Readonly<Record<AiCapabilityProfileId, ProfileForm>>): NonNullable<EmbassyRoutesUpdate["profiles"]> {
+  const profiles: { -readonly [K in AiCapabilityProfileId]?: NonNullable<EmbassyRoutesUpdate["profiles"]>[K] } = {};
+  for (const id of AI_CAPABILITY_PROFILE_IDS) {
+    const form = forms[id];
+    profiles[id] = { who: form.who, think: form.think, capabilities: form.caps, plugins: form.plugins };
+  }
+  return profiles;
+}
+
+function resolvedKey(id: AiCapabilityProfileId): "aiWriting" | "aiAssistant" | "aiCuration" | "aiOperations" {
+  switch (id) {
+    case "writing":
+      return "aiWriting";
+    case "assistant":
+      return "aiAssistant";
+    case "curation":
+      return "aiCuration";
+    case "operations":
+      return "aiOperations";
   }
 }
 
@@ -363,22 +441,25 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
               providers={config.providers}
               base={base}
             />
-            {(() => {
-              const writingProfile = resolveAiCapabilityProfile(config.routes, "writing", () => true);
-              const capsSummary = writingProfile.capabilities.map((c) => subCapabilityLabel(t, c)).join(", ");
-              const writingMeta = `${standingLabel(t, writingProfile.who)} · ${capsSummary || t("Text only")}`;
+            {AI_CAPABILITY_PROFILE_IDS.map((id) => {
+              const spec = AI_CAPABILITY_PROFILES[id];
+              const profile = resolveAiCapabilityProfile(config.routes, id, () => true);
+              const capsSummary = profile.capabilities.map((c) => subCapabilityLabel(t, c)).join(", ");
+              const meta = `${standingLabel(t, profile.who)} · ${capsSummary || t("Text only")}`;
+              const chainKey = resolvedKey(id);
               return (
                 <RouteSlot
+                  key={id}
                   t={t}
-                  label={t("Writing")}
-                  hint={writingMeta}
-                  configured={config.routes.ai.writing}
-                  chain={config.resolved.aiWriting}
+                  label={t(spec.title)}
+                  hint={meta}
+                  configured={dedicatedAiTarget(config.routes, spec.slot)}
+                  chain={config.resolved[chainKey]}
                   providers={config.providers}
                   base={base}
                 />
               );
-            })()}
+            })}
             <RouteSlot
               t={t}
               label={t("Fast & Batch")}
@@ -905,11 +986,7 @@ export function ProviderKeySheet({
   );
 }
 
-function modelSuggestionsFor(
-  providerId: string,
-  slot: "main" | "writing" | "fast" | "vision" | "art" | "stt",
-  routes: CityRoutes,
-): readonly string[] {
+function modelSuggestionsFor(providerId: string, slot: AiSlot | "art" | "stt", routes: CityRoutes): readonly string[] {
   if (providerId.startsWith("custom:")) {
     const shortId = providerId.slice(7);
     return routes.customProviders.find((c) => c.id === shortId)?.models ?? [];
@@ -941,22 +1018,15 @@ export function RouteSheet({
   const artProviders = config.providers.filter((p) => p.powers.includes("art"));
   const sttProviders = config.providers.filter((p) => p.powers.includes("stt"));
 
-  const writingSpec = AI_CAPABILITY_PROFILES.writing;
-  const resolvedWriting = resolveAiCapabilityProfile(routes, "writing", () => true);
-
   const [mainProvider, setMainProvider] = useState(routes.ai.main.provider);
   const [mainModel, setMainModel] = useState(routes.ai.main.model);
   const [fbProvider, setFbProvider] = useState(routes.ai.fallbacks[0]?.provider ?? "");
   const [fbModel, setFbModel] = useState(routes.ai.fallbacks[0]?.model ?? "");
-  const [writingCustom, setWritingCustom] = useState(Boolean(routes.ai.writing));
-  const [writingProvider, setWritingProvider] = useState(routes.ai.writing?.provider ?? routes.ai.main.provider);
-  const [writingModel, setWritingModel] = useState(
-    routes.ai.writing?.model ?? modelSuggestionsFor(routes.ai.main.provider, "writing", routes)[0] ?? routes.ai.main.model,
-  );
-  const [writingWho, setWritingWho] = useState<AiAccessStanding>(resolvedWriting.who);
-  const [writingThink, setWritingThink] = useState<boolean>(resolvedWriting.think);
-  const [writingCaps, setWritingCaps] = useState<readonly AiSubCapability[]>(resolvedWriting.capabilities);
-  const [writingPlugins, setWritingPlugins] = useState<readonly AiQueryablePlugin[]>(resolvedWriting.plugins);
+  const [profileForms, setProfileForms] = useState<Readonly<Record<AiCapabilityProfileId, ProfileForm>>>(() => {
+    const out = {} as Record<AiCapabilityProfileId, ProfileForm>;
+    for (const id of AI_CAPABILITY_PROFILE_IDS) out[id] = initialProfileForm(id, routes);
+    return out;
+  });
   const [fastCustom, setFastCustom] = useState(Boolean(routes.ai.fast));
   const [fastProvider, setFastProvider] = useState(routes.ai.fast?.provider ?? routes.ai.main.provider);
   const [fastModel, setFastModel] = useState(routes.ai.fast?.model ?? routes.ai.main.model);
@@ -972,7 +1042,7 @@ export function RouteSheet({
 
   const changeProvider = (
     nextProvider: string,
-    slot: "main" | "writing" | "fast" | "vision" | "art" | "stt",
+    slot: AiSlot | "art" | "stt",
     setP: (v: string) => void,
     setM: (v: string) => void,
   ): void => {
@@ -981,20 +1051,30 @@ export function RouteSheet({
     if (first) setM(first);
   };
 
-  const toggleWritingCap = (cap: AiSubCapability): void => {
-    setWritingCaps((prev) =>
-      prev.includes(cap)
-        ? prev.filter((c) => c !== cap)
-        : writingSpec.defaultUses.maxCapabilities.filter((c) => c === cap || prev.includes(c)),
-    );
+  const patchProfile = (id: AiCapabilityProfileId, patch: Partial<ProfileForm>): void => {
+    setProfileForms((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   };
 
-  const toggleWritingPlugin = (plugin: AiQueryablePlugin): void => {
-    setWritingPlugins((prev) =>
-      prev.includes(plugin)
-        ? prev.filter((p) => p !== plugin)
-        : writingSpec.defaultUses.maxPlugins.filter((p) => p === plugin || prev.includes(p)),
-    );
+  const toggleProfileCap = (id: AiCapabilityProfileId, cap: AiSubCapability): void => {
+    const spec = AI_CAPABILITY_PROFILES[id];
+    setProfileForms((prev) => {
+      const form = prev[id];
+      const caps = form.caps.includes(cap)
+        ? form.caps.filter((c) => c !== cap)
+        : spec.defaultUses.maxCapabilities.filter((c) => c === cap || form.caps.includes(c));
+      return { ...prev, [id]: { ...form, caps } };
+    });
+  };
+
+  const toggleProfilePlugin = (id: AiCapabilityProfileId, plugin: AiQueryablePlugin): void => {
+    const spec = AI_CAPABILITY_PROFILES[id];
+    setProfileForms((prev) => {
+      const form = prev[id];
+      const plugins = form.plugins.includes(plugin)
+        ? form.plugins.filter((p) => p !== plugin)
+        : spec.defaultUses.maxPlugins.filter((p) => p === plugin || form.plugins.includes(p));
+      return { ...prev, [id]: { ...form, plugins } };
+    });
   };
 
   const onSave = async (): Promise<void> => {
@@ -1008,15 +1088,7 @@ export function RouteSheet({
         fbProvider && fbModel.trim()
           ? [{ provider: fbProvider, model: fbModel.trim(), ...(fbProvider === "openrouter" ? { zdr: true } : {}) }]
           : [],
-      ...(writingCustom && writingProvider && writingModel.trim()
-        ? {
-            aiWriting: {
-              provider: writingProvider,
-              model: writingModel.trim(),
-              ...(writingProvider === "openrouter" ? { zdr: true } : {}),
-            },
-          }
-        : { clearAiWriting: true }),
+      ...profileRouteUpdate(profileForms),
       ...(fastCustom && fastProvider && fastModel.trim()
         ? { aiFast: { provider: fastProvider, model: fastModel.trim(), ...(fastProvider === "openrouter" ? { zdr: true } : {}) } }
         : { clearAiFast: true }),
@@ -1031,14 +1103,7 @@ export function RouteSheet({
         : { clearAiVision: true }),
       ...(artProvider && artModel.trim() ? { art: { provider: artProvider, model: artModel.trim() } } : {}),
       ...(sttProvider && sttModel.trim() ? { stt: { provider: sttProvider, model: sttModel.trim() } } : {}),
-      profiles: {
-        writing: {
-          who: writingWho,
-          think: writingThink,
-          capabilities: writingCaps,
-          plugins: writingPlugins,
-        },
-      },
+      profiles: profilePolicyUpdate(profileForms),
     };
     setBusy(true);
     setErr("");
@@ -1095,6 +1160,12 @@ export function RouteSheet({
                 <option key={m} value={m} />
               ))}
             </datalist>
+            <p className="em-route-full" title={`${mainProvider} · ${mainModel}`}>
+              {`${(() => {
+                const found = aiProviders.find((p) => p.id === mainProvider);
+                return found ? optionLabel(found) : mainProvider;
+              })()} · ${mainModel}`}
+            </p>
           </div>
         </div>
 
@@ -1105,6 +1176,7 @@ export function RouteSheet({
               className="em-sheet-in"
               aria-label={t("Fallback Provider")}
               data-route="fb-provider"
+              title={fbProvider ? fbProvider : t("Auto-chain remaining configured providers")}
               value={fbProvider}
               onChange={(e) => changeProvider(e.target.value, "main", setFbProvider, setFbModel)}
             >
@@ -1120,106 +1192,132 @@ export function RouteSheet({
                 className="em-sheet-in"
                 aria-label={t("Fallback Model Name")}
                 data-route="fb-model"
+                title={fbModel}
                 value={fbModel}
                 onChange={(e) => setFbModel(e.target.value)}
               />
             ) : null}
+            <p className="em-route-full" title={fbProvider ? `${fbProvider} · ${fbModel}` : t("Auto-chain remaining configured providers")}>
+              {fbProvider ? `${fbProvider} · ${fbModel}` : t("Auto-chain remaining configured providers")}
+            </p>
           </div>
         </div>
 
-        <div className="em-route-field" data-writing-policy="">
-          <p className="em-sheet-meta">{t("Writing")}</p>
-          <label className="em-route-check">
-            <input type="checkbox" data-route="writing-pin" checked={writingCustom} onChange={(e) => setWritingCustom(e.target.checked)} />
-            <span>{t("Pin a dedicated writing model")}</span>
-          </label>
-          {writingCustom ? (
-            <div className="em-route-pair">
-              <select
-                className="em-sheet-in"
-                aria-label={t("Writing Provider")}
-                data-route="writing-provider"
-                value={writingProvider}
-                onChange={(e) => changeProvider(e.target.value, "writing", setWritingProvider, setWritingModel)}
-              >
-                {aiProviders.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {optionLabel(p)}
-                  </option>
-                ))}
-              </select>
-              <input
-                className="em-sheet-in"
-                aria-label={t("Writing Model")}
-                data-route="writing-model"
-                list="em-models-writing"
-                value={writingModel}
-                onChange={(e) => setWritingModel(e.target.value)}
-              />
-              <datalist id="em-models-writing">
-                {modelSuggestionsFor(writingProvider, "writing", routes).map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
+        {AI_CAPABILITY_PROFILE_IDS.map((id) => {
+          const spec = AI_CAPABILITY_PROFILES[id];
+          const form = profileForms[id];
+          const providerName = aiProviders.find((p) => p.id === form.provider);
+          const providerText = providerName ? optionLabel(providerName) : form.provider;
+          return (
+            <div key={id} className="em-route-field" data-profile-policy={id}>
+              <p className="em-sheet-meta">{t(spec.title)}</p>
+              <label className="em-route-check">
+                <input
+                  type="checkbox"
+                  data-route={`${id}-pin`}
+                  checked={form.pin}
+                  onChange={(e) => patchProfile(id, { pin: e.target.checked })}
+                />
+                <span>{t("Pin a dedicated model")}</span>
+              </label>
+              {form.pin ? (
+                <div className="em-route-pair">
+                  <select
+                    className="em-sheet-in"
+                    aria-label={t("{profile} provider", { profile: spec.title })}
+                    data-route={`${id}-provider`}
+                    title={providerText}
+                    value={form.provider}
+                    onChange={(e) => {
+                      const nextProvider = e.target.value;
+                      const first = modelSuggestionsFor(nextProvider, spec.slot, routes)[0];
+                      patchProfile(id, { provider: nextProvider, ...(first ? { model: first } : {}) });
+                    }}
+                  >
+                    {aiProviders.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {optionLabel(p)}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="em-sheet-in"
+                    aria-label={t("{profile} model", { profile: spec.title })}
+                    data-route={`${id}-model`}
+                    title={form.model}
+                    list={`em-models-${id}`}
+                    value={form.model}
+                    onChange={(e) => patchProfile(id, { model: e.target.value })}
+                  />
+                  <datalist id={`em-models-${id}`}>
+                    {modelSuggestionsFor(form.provider, spec.slot, routes).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                  <p className="em-route-full" title={`${providerText} · ${form.model}`}>
+                    {`${providerText} · ${form.model}`}
+                  </p>
+                </div>
+              ) : null}
+              <div className="em-route-pair">
+                <select
+                  className="em-sheet-in"
+                  aria-label={t("{profile} access", { profile: spec.title })}
+                  data-route={`${id}-who`}
+                  value={form.who}
+                  onChange={(e) => patchProfile(id, { who: e.target.value as AiAccessStanding })}
+                >
+                  <option value="resident">{t("Residents")}</option>
+                  <option value="curator">{t("Curators")}</option>
+                  <option value="coordinator">{t("Coordinators")}</option>
+                </select>
+                <label className="em-route-check">
+                  <input
+                    type="checkbox"
+                    data-route={`${id}-think`}
+                    checked={form.think}
+                    onChange={(e) => patchProfile(id, { think: e.target.checked })}
+                  />
+                  <span>{t("Extended Thinking")}</span>
+                </label>
+              </div>
+              <fieldset className="em-chips em-cap-toggles" aria-label={t("{profile} capabilities", { profile: spec.title })}>
+                {spec.defaultUses.maxCapabilities.map((cap) => {
+                  const activeCap = form.caps.includes(cap);
+                  return (
+                    <button
+                      key={cap}
+                      type="button"
+                      data-profile-cap={`${id}:${cap}`}
+                      aria-pressed={activeCap}
+                      className={`em-chip${activeCap ? " on" : ""}`}
+                      onClick={() => toggleProfileCap(id, cap)}
+                    >
+                      {subCapabilityLabel(t, cap)}
+                    </button>
+                  );
+                })}
+              </fieldset>
+              <fieldset className="em-chips em-cap-toggles" aria-label={t("{profile} data access", { profile: spec.title })}>
+                {spec.defaultUses.maxPlugins.map((pl) => {
+                  const activePl = form.plugins.includes(pl);
+                  return (
+                    <button
+                      key={pl}
+                      type="button"
+                      data-profile-plugin={`${id}:${pl}`}
+                      aria-pressed={activePl}
+                      className={`em-chip${activePl ? " on" : ""}`}
+                      onClick={() => toggleProfilePlugin(id, pl)}
+                    >
+                      {pluginDomainLabel(t, pl)}
+                    </button>
+                  );
+                })}
+              </fieldset>
             </div>
-          ) : null}
-          <div className="em-route-pair">
-            <select
-              className="em-sheet-in"
-              aria-label={t("Writing Access")}
-              data-route="writing-who"
-              value={writingWho}
-              onChange={(e) => setWritingWho(e.target.value as AiAccessStanding)}
-            >
-              <option value="resident">{t("Residents")}</option>
-              <option value="curator">{t("Curators")}</option>
-              <option value="coordinator">{t("Coordinators")}</option>
-            </select>
-            <label className="em-route-check">
-              <input
-                type="checkbox"
-                data-route="writing-think"
-                checked={writingThink}
-                onChange={(e) => setWritingThink(e.target.checked)}
-              />
-              <span>{t("Extended Thinking")}</span>
-            </label>
-          </div>
-          <fieldset className="em-chips em-cap-toggles" aria-label={t("Writing Capabilities")}>
-            {writingSpec.defaultUses.maxCapabilities.map((cap) => {
-              const activeCap = writingCaps.includes(cap);
-              return (
-                <button
-                  key={cap}
-                  type="button"
-                  data-writing-cap={cap}
-                  aria-pressed={activeCap}
-                  className={`em-chip${activeCap ? " on" : ""}`}
-                  onClick={() => toggleWritingCap(cap)}
-                >
-                  {subCapabilityLabel(t, cap)}
-                </button>
-              );
-            })}
-          </fieldset>
-          <fieldset className="em-chips em-cap-toggles" aria-label={t("Writing Data Access")}>
-            {writingSpec.defaultUses.maxPlugins.map((pl) => {
-              const activePl = writingPlugins.includes(pl);
-              return (
-                <button
-                  key={pl}
-                  type="button"
-                  data-writing-plugin={pl}
-                  aria-pressed={activePl}
-                  className={`em-chip${activePl ? " on" : ""}`}
-                  onClick={() => toggleWritingPlugin(pl)}
-                >
-                  {pluginDomainLabel(t, pl)}
-                </button>
-              );
-            })}
-          </fieldset>
-        </div>
+          );
+        })}
 
         <div className="em-route-field">
           <label className="em-route-check">

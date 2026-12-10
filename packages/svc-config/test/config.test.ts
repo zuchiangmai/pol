@@ -222,4 +222,46 @@ describe("@pol/svc-config control plane", () => {
     expect(chatRes.calls).toHaveLength(1);
     expect(Array.isArray(capturedAnthropicBody?.tools)).toBe(true);
   });
+
+  test("assistant profile policy narrows uses and pins its own model slot", async () => {
+    const root = makeTempDir();
+    let seenModel = "";
+    const fetcher: typeof fetch = async (_input, init) => {
+      const body = init?.body ? (JSON.parse(String(init.body)) as { model?: string }) : {};
+      seenModel = body.model ?? "";
+      return new Response(JSON.stringify({ model: body.model, choices: [{ message: { content: "ok" } }], usage: { total_tokens: 3 } }), {
+        status: 200,
+      });
+    };
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:city1",
+      env: { DEEPSEEK_API_KEY: "ds-key" },
+      fetcher,
+    });
+    const svc = configProvider({ hub, is: () => true });
+    await svc.call(
+      "set-routes",
+      {
+        aiMain: { provider: "deepseek", model: "deepseek-chat" },
+        aiAssistant: { provider: "deepseek", model: "deepseek-reasoner" },
+        profiles: {
+          assistant: {
+            who: "resident",
+            think: false,
+            capabilities: ["records"],
+            plugins: ["events", "not-a-plugin"],
+          },
+        },
+      },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+    const assistant = hub.capabilityProfile("assistant");
+    expect(assistant.slot).toBe("assistant");
+    expect(assistant.capabilities).toEqual(["records"]);
+    expect(assistant.plugins).toEqual(["events"]);
+    expect(hub.aiChain("assistant")[0]).toEqual({ provider: "deepseek", model: "deepseek-reasoner" });
+    await hub.chat({ slot: "assistant", maxTokens: 32, messages: [{ role: "user", content: "hi" }] });
+    expect(seenModel).toBe("deepseek-reasoner");
+  });
 });

@@ -195,6 +195,28 @@ function troubleOf(err: unknown): string {
   return typeof err === "object" && err !== null && "word" in err && typeof err.word === "string" ? err.word : "broken";
 }
 
+const CITY_AI_QUOTA = "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key.";
+
+function isAiQuotaFailure(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return isAiQuotaText(msg);
+}
+
+function isAiQuotaText(text: string | undefined): boolean {
+  if (!text) return false;
+  return /allowance for this period is used up|usage limit/i.test(text);
+}
+
+function personalAiOptedIn(ctx: PostCtx): boolean {
+  const probe = ctx as PostCtx & {
+    services?: { list: () => readonly { name: string; chosen?: string; active?: string }[] };
+    get?: (name: string, required?: boolean) => { list?: () => readonly { name: string; chosen?: string; active?: string }[] } | undefined;
+  };
+  const table = probe.services ?? (typeof probe.get === "function" ? probe.get("services", false) : undefined);
+  const row = table?.list?.().find((item) => item.name === "ai");
+  return row?.chosen === "personal-ai" && row.active === "personal-ai";
+}
+
 const LATE_ASKS = 15;
 const X_DRAFT_LATE_ASKS = 4;
 const STAGE_MEDIA_CONCURRENCY = 4;
@@ -2332,7 +2354,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         .join("\n\n")
         .slice(0, 175_000);
 
-      let normalizedResult: ReturnType<typeof normalizePolishedArticleDeliverable> = undefined;
+      let normalizedResult: ReturnType<typeof normalizePolishedArticleDeliverable>;
 
       if (agent) {
         try {
@@ -2418,6 +2440,7 @@ export function postStudio(ctx: PostCtx): PostModel {
               break;
             }
             if (snap.state === "failed") {
+              if (isAiQuotaText(snap.error) && !personalAiOptedIn(ctx)) throw new Error(CITY_AI_QUOTA);
               if (!ai) throw new Error(snap.error || "Couldn’t finish. Try again.");
               break;
             }
@@ -2426,6 +2449,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             else await Promise.resolve();
           }
         } catch (err) {
+          if (isAiQuotaFailure(err) && !personalAiOptedIn(ctx)) throw new Error(CITY_AI_QUOTA);
           if (!ai) throw err;
         }
       }

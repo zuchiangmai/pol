@@ -225,3 +225,90 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     storage.close();
   }
 });
+
+test("assistant profile uses its pinned model and the Embassy capability ceiling", async () => {
+  const dir = makeTempDir();
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ sandboxEnabled: false });
+  const quota = memoryQuota(() => 500_000);
+  const { meter } = quota.register(agentMeter(cfg));
+  let seenModel = "";
+  let seenTools: string[] = [];
+  const fakeFetch: typeof fetch = async (_input, init) => {
+    const body = init?.body ? (JSON.parse(String(init.body)) as { model?: string; tools?: Array<{ function: { name: string } }> }) : {};
+    seenModel = body.model ?? "";
+    seenTools = (body.tools ?? []).map((tool) => tool.function.name);
+    return new Response(
+      JSON.stringify({
+        model: body.model,
+        usage: { total_tokens: 20 },
+        choices: [{ finish_reason: "stop", message: { content: "Answered." } }],
+      }),
+      { status: 200 },
+    );
+  };
+  const hub = new CityServiceHub({
+    root: dir,
+    city: CITY,
+    env: { DEEPSEEK_API_KEY: "ds-main-key" },
+    fetcher: fakeFetch,
+  });
+  hub.saveRoutes({
+    ai: {
+      main: { provider: "deepseek", model: "deepseek-chat" },
+      fallbacks: [],
+      assistant: { provider: "deepseek", model: "deepseek-reasoner" },
+    },
+    art: { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
+    stt: { provider: "soniox", model: "stt-async-v5" },
+    customProviders: [],
+    profiles: {
+      assistant: { who: "resident", think: false, capabilities: ["records"], plugins: ["events"] },
+    },
+  });
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => undefined,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: false,
+      drawIllustration: async () => ({ bytes: new Uint8Array([1]), mime: "image/png" }),
+    }),
+  );
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys: new KeyState("ds-main-key"),
+    hub,
+    meter,
+    completer: { provider: "Mock", model: "unused", chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }) },
+    getSandbox: () => undefined,
+    is: (_asker, who) => who === "anyone" || who === "resident",
+    now: () => 20_000,
+  });
+  try {
+    const started = await provider.call(
+      "start",
+      { profile: "assistant", uses: ["records", "art", "sandbox"], plugins: ["events", "embassy"], ask: "Answer briefly." },
+      { asker: RESIDENT, to: CITY },
+    );
+    const jobId = String(started.job);
+    let snap = await provider.call("get", { job: jobId }, { asker: RESIDENT, to: CITY });
+    for (let i = 0; i < 40 && snap.state !== "done" && snap.state !== "failed"; i++) {
+      await new Promise((r) => setTimeout(r, 15));
+      snap = await provider.call("get", { job: jobId }, { asker: RESIDENT, to: CITY });
+    }
+    expect(snap.state).toBe("done");
+    expect(seenModel).toBe("deepseek-reasoner");
+    expect(seenTools).not.toContain("draw_illustration");
+    expect(seenTools).toContain("search_records");
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+  }
+});

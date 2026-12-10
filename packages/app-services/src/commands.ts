@@ -257,7 +257,12 @@ export function servicesCommands(ops: ServicesCommandOps) {
           baseUrl: s.doc(txt(512), "OpenAI-compatible base URL starting with http:// or https://"),
           model: s.doc(txt(128), "Default model identifier (for example qwen3:8b)"),
           key: opt(s.doc(str(2048), "Optional API key for the endpoint")),
-          activate: opt(s.doc(s.boolean(), "Set true to immediately select this personal AI provider")),
+          activate: opt(
+            s.doc(
+              s.boolean(),
+              "Set true only when the person explicitly opts in to use this personal key. Omitted or false keeps the city source.",
+            ),
+          ),
         }),
         ret: obj({ configured: s.boolean(), baseUrl: str(2048), model: str() }),
         async run(args) {

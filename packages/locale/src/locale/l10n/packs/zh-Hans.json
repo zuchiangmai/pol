@@ -1821,13 +1821,15 @@
   "0lisp7yir4i": "协调者",
   "06et5lagrtk": "仅纯文本",
   "0g13n59mh9i": "深度成文",
-  "1ce7yhmebu2": "指定独立深度成文模型",
-  "2ftwgos7rsr": "深度成文服务商",
-  "1fvpgiuwxsu": "深度成文模型",
-  "1zn2p2x9vw7": "深度成文可用身份",
   "21oqzuws2j4": "深度思考",
-  "1v9ham0v2d0": "深度成文子能力",
-  "2cvrixfijx0": "深度成文可读范围"
+  "142jsz1wnhp": "策展整理",
+  "1jf35y5k67x": "城务",
+  "20eg4pfau52": "指定独立模型",
+  "21rdvulhkm4": "{profile}服务商",
+  "06lan85xh84": "{profile}模型",
+  "0jacf7fcxv1": "{profile}可用身份",
+  "12citegf406": "{profile}子能力",
+  "25wtckd4e84": "{profile}可读范围"
  },
  "health": {
   "06chrc7njl4": "PhysiMind",
@@ -4248,7 +4250,8 @@
   "24afed3lz2n": "确认解绑",
   "1frt858qxb4": "撤销全部共享",
   "1jtq7i9a5jb": "长文超出 X 的 100,000 字上限。",
-  "2cknufxpuuk": "未能完成，请重试。"
+  "2cknufxpuuk": "未能完成，请重试。",
+  "13nsss1wf12": "本城本期的 AI 额度已经用完。可在设置里打开个人 AI，改用自己的密钥。"
  },
  "sola": {
   "1xu1om2fkis": "Social Layer",
@@ -6350,7 +6353,6 @@
   "20lry0dctaa": "{n} 项",
   "1ms3xk31juc": "个人或本机 AI 来源 (BYOK / Ollama)",
   "2cauccyw1mo": "已配置 {label} · {model}（仅保存在本机，可离线独立工作）",
-  "176efj4m6im": "自带 OpenRouter / OpenAI / DeepSeek 密钥或连接本机 Ollama，优先于城邦默认",
   "1giuusf73tx": "已配置",
   "06mf30qwpw0": "未配置",
   "1ff5wh6qarv": "本机导入的密钥与变量仅保存在当前设备，不会同步到服务器。",
@@ -6423,9 +6425,10 @@
   "15qw6n54dh6": "保存连接",
   "1z3htbtrc4q": "PDS 地址（可选）",
   "1tcrjm0sx22": "FID（可选）",
-  "0ju4c8lsynl": "保存后立即让 AI 使用此来源",
   "2a6toxi4a99": "请输入有效的 http:// 或 https:// 接口地址",
-  "18s3jsq55o4": "请填写模型名称"
+  "18s3jsq55o4": "请填写模型名称",
+  "16kxi2if396": "自备 OpenRouter / OpenAI / DeepSeek 密钥，或连接本机 Ollama。只有在这里打开后才会使用。",
+  "26gfgkk49fc": "在本机使用这把个人密钥"
  },
  "pol-hall": {
   "0gcudn3ffs8": "这台设备上还没有安装应用。",

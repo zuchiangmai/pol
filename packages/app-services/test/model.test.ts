@@ -219,3 +219,29 @@ test("personal BYOK / Ollama AI source offers svc.ai offline with host-scoped ke
   expect(table().personalAi).toBeUndefined();
   expect(table().rows.find((r) => r.name === "ai")?.active).toBe("city");
 });
+
+test("saving a personal AI key without opting in does not replace the city source", async () => {
+  await app.ctx.use({
+    name: "city-ai-stub",
+    inject: ["services"],
+    apply(ctx: Context) {
+      ctx.services.offer("ai", {
+        id: "city",
+        kind: "city",
+        label: "city-host",
+        bridge: { name: "ai", spec: undefined as never, description: undefined, call: async () => ({ text: "city" }) },
+      });
+    },
+  });
+  await app.ctx.get("services")?.settled();
+  await unwrapOutcome(
+    model().commands.configurePersonalAi.run({
+      label: "本机 Ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "qwen3:8b",
+      activate: false,
+    }),
+  );
+  expect(table().personalAi?.model).toBe("qwen3:8b");
+  expect(table().rows.find((r) => r.name === "ai")).toMatchObject({ chosen: undefined, active: "city" });
+});

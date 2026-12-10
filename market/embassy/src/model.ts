@@ -219,6 +219,9 @@ interface EmbassyResolvedRoutes {
   readonly aiFast: readonly ModelTarget[];
   readonly aiVision: readonly ModelTarget[];
   readonly aiWriting: readonly ModelTarget[];
+  readonly aiAssistant: readonly ModelTarget[];
+  readonly aiCuration: readonly ModelTarget[];
+  readonly aiOperations: readonly ModelTarget[];
   readonly art: readonly ModelTarget[];
   readonly stt: readonly ModelTarget[];
 }
@@ -238,6 +241,12 @@ export interface EmbassyRoutesUpdate {
   readonly clearAiVision?: boolean;
   readonly aiWriting?: ModelTarget;
   readonly clearAiWriting?: boolean;
+  readonly aiAssistant?: ModelTarget;
+  readonly clearAiAssistant?: boolean;
+  readonly aiCuration?: ModelTarget;
+  readonly clearAiCuration?: boolean;
+  readonly aiOperations?: ModelTarget;
+  readonly clearAiOperations?: boolean;
   readonly art?: ModelTarget;
   readonly stt?: ModelTarget;
   readonly profiles?: Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>>;
