@@ -5768,6 +5768,21 @@
       "s": "No VALD DynaMo Plus tests yet."
     },
     {
+      "s": "Exporting the backup…"
+    },
+    {
+      "s": "Importing the backup…"
+    },
+    {
+      "s": "This can take a minute. Keep this page open and don’t reload it, or the export stops."
+    },
+    {
+      "s": "This can take a minute. Keep this page open and don’t reload it, or the import stops."
+    },
+    {
+      "s": "{n, number} s so far"
+    },
+    {
       "s": "The device may be off. Press and hold the rightmost of its three orange buttons for about 1 second. When the screen lights up, wait about 15 seconds. If it doesn’t turn on, ask the staff."
     }
   ],

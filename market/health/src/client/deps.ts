@@ -112,6 +112,7 @@ export interface Deps {
   wipe(): Promise<WipeResult>;
   onWipe(fn: (m: WipeMsg) => void): () => void;
   reload(): void;
+  keepOpen(): () => void;
   count: Counter;
   runCount(): () => void;
   library: LibrarySync;
@@ -511,6 +512,11 @@ export function createDeps(
       return () => wipeHeard.delete(fn);
     },
     reload: () => location.reload(),
+    keepOpen: () => {
+      const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+      addEventListener("beforeunload", stay);
+      return () => removeEventListener("beforeunload", stay);
+    },
     save(name, blob) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
