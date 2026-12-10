@@ -3,6 +3,7 @@ import type { CityView, RefreshOptions } from "./city.ts";
 import type { FileState, KeptFile } from "./files.ts";
 import type { NextStep } from "./link.ts";
 import type { NearOpen, NearRole, NearSession } from "./near.ts";
+import type { ActionOutcome, CommandDescriptorMap } from "./outcome.ts";
 import type { ProjectionSource, Unit } from "./projection.ts";
 import type { HeldRecord, RecordQuery, WriteInput } from "./records.ts";
 import type { Model, Source } from "./source.ts";
@@ -93,9 +94,37 @@ export interface AppNear {
   open(role: NearRole, how?: NearOpen): Promise<NearSession>;
 }
 
+/** Serializable command catalog summary for one installed or shipped device plugin. */
+export interface AppCommandSummary {
+  readonly app: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly commands: CommandDescriptorMap;
+}
+
+/** Invocation flags for cross-plugin local command execution on this device. */
+export interface AppCommandInvokeOptions {
+  readonly dryRun?: boolean;
+  readonly confirmed?: boolean;
+  readonly idempotencyKey?: string;
+}
+
+/** In-memory browser and device command bus for discovering and invoking plugin commands locally. */
+export interface AppCommandBus {
+  listApps(): Promise<readonly AppCommandSummary[]>;
+  describeApp(app: string): Promise<AppCommandSummary | undefined>;
+  invoke(
+    app: string,
+    command: string,
+    args?: Readonly<Record<string, unknown>>,
+    options?: AppCommandInvokeOptions,
+  ): Promise<ActionOutcome<unknown>>;
+}
+
 export interface AppServices {
   readonly views: AppViews;
   readonly store: AppStore;
+  readonly commandBus: AppCommandBus;
   /** `now` and `settled` answer from this device; `refresh` first asks the host (an opening's first reading, not a reading again). */
   readonly city: AppCity;
   /** The time; and `pause`, a moment for the page to answer a tap in a long reading (left out by some tests' clocks). */

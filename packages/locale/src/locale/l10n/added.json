@@ -17859,5 +17859,17 @@
       "ctx": "manifest.about",
       "en": "Asynchronous cloud assistant: search city records, approve drafts, steer mid-run, and run code sandboxes"
     }
+  ],
+  "demos": [
+    {
+      "s": "行政助手",
+      "ctx": "manifest.name",
+      "en": "Demos"
+    },
+    {
+      "s": "个人与社区云端行政工作室：长文配图成稿、素材归档整理、公告简报起草与存档点续做",
+      "ctx": "manifest.about",
+      "en": "Personal and community administrative studio for illustrated articles, archive curation, notices, and checkpoints"
+    }
   ]
 }

@@ -8,6 +8,7 @@ import {
   prepareWorkerPlugin,
   type WorkerCommandDescriptor,
 } from "@pol/boot/sandbox";
+import type { AppCommandBus } from "@pol/contract/app";
 import {
   type Audience,
   appId,
@@ -38,6 +39,7 @@ import {
   laterArranged,
   mergeChoices,
 } from "./choices.ts";
+import { DeviceCommandBus } from "./command-bus.ts";
 import { grantsBeyond, servicesBeyond } from "./covers.ts";
 import { VERSION } from "./version.ts";
 
@@ -48,6 +50,7 @@ const homeIn = (arranged: Arranged | undefined): { readonly home?: HomeLayout } 
 declare module "cordis" {
   interface Context {
     apps: AppsService;
+    commandBus: AppCommandBus;
   }
   interface Events {
     "apps/changed"(): void;
@@ -371,6 +374,7 @@ export class AppsService extends Service {
   private unheard = false;
   private holding: ReturnType<typeof setTimeout> | undefined;
   private readonly home: Context;
+  private readonly commandBus: DeviceCommandBus;
 
   constructor(ctx: Context, config: AppsConfig) {
     super(ctx, "apps");
@@ -380,6 +384,7 @@ export class AppsService extends Service {
     this.lazy = config.lazy;
     this.workerTimeoutMs = config.workerTimeoutMs ?? 0;
     this.shippedEntries = shippedCatalogOf(config.shipped);
+    this.commandBus = new DeviceCommandBus(ctx, this);
   }
 
   /** Precompiled built-in app catalogue carried by this build. */
@@ -442,7 +447,10 @@ export class AppsService extends Service {
     const loader = this.ctx.get("loader") as PolLoader | undefined;
     if (!loader) throw new AppsError("the apps service runs in a tree started by a profile");
     this.loader = loader;
+    this.roster = this.read();
+    this.reconcileShipped();
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
+    yield this.ctx.provide("commandBus", this.commandBus);
     yield () => {
       this.disposed = true;
       this.warmAgain = false;
@@ -457,8 +465,6 @@ export class AppsService extends Service {
       this.idleCancel?.();
       this.idleCancel = undefined;
     };
-    this.roster = this.read();
-    this.reconcileShipped();
     if (this.target !== "" || this.lazy) {
       if (this.target !== "") {
         this.ctx.inject(["apps"], () => {

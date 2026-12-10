@@ -992,5 +992,9 @@
  "agent": {
   "1fpg1yn0lr8": "Assistant",
   "15xqf3zcm8s": "Asynchronous cloud assistant: search city records, approve drafts, steer mid-run, and run code sandboxes"
+ },
+ "demos": {
+  "17k9ukxawdw": "Demos",
+  "01v6di4jxxh": "Personal and community administrative studio for illustrated articles, archive curation, notices, and checkpoints"
  }
 }

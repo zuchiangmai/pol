@@ -241,6 +241,7 @@ export const APP_ART = [
   "p-lampas",
   "p-clepsydra",
   "p-asklepios",
+  "p-grammateus",
   "p-health",
   "p-deskstaff",
   "p-kline",
