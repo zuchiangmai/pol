@@ -11093,9 +11093,6 @@
       "s": "Configured {label} · {model} (stored locally, works offline)"
     },
     {
-      "s": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama, overriding city default"
-    },
-    {
       "s": "Configured"
     },
     {
@@ -11310,9 +11307,6 @@
     },
     {
       "s": "FID (optional)"
-    },
-    {
-      "s": "Use this source for AI right after saving"
     },
     {
       "s": "Enter a valid http:// or https:// address."
