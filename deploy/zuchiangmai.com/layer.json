@@ -122,6 +122,11 @@
       "disabled": false
     },
     {
+      "op": "disabled",
+      "id": "venue",
+      "disabled": false
+    },
+    {
       "op": "config",
       "id": "switch",
       "config": {
