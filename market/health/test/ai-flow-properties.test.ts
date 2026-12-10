@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { AiClient } from "../src/client/ai-client.ts";
-import { createAiService } from "../src/client/ai-flow.ts";
+import type { AiClient } from "../src/client/ai/ai-client.ts";
+import { createAiService } from "../src/client/ai/ai-flow.ts";
 import type { Receipt, Turn } from "../src/client/lib/ai/call.ts";
 import type { ChannelInfo } from "../src/client/lib/ai/protocol.ts";
 

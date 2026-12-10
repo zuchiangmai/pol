@@ -1,0 +1,64 @@
+import { domain } from "@pol/locale/words";
+import { useEffect, useRef, useState } from "react";
+import type { Deps } from "../deps.ts";
+import { Confirm } from "../parts.tsx";
+import { type Due, dueOf, tallyOf } from "./backup-reminder.ts";
+
+const t = domain("health");
+
+export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolean; toBackup: () => void }) {
+  const [due, setDue] = useState<Due | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!ready) return setDue(null);
+    let live = true;
+    const check = () => {
+      if (asked.current || !deps.visible()) return;
+      Promise.all([deps.backups.read(), deps.db.rpc.sources()]).then(
+        ([note, list]) => {
+          if (!live || asked.current) return;
+          const d = dueOf(note, tallyOf(list), deps.now());
+          if (!d) return;
+          asked.current = true;
+          void deps.backups.asked(deps.now()).catch(() => {});
+          setDue(d);
+        },
+        () => {},
+      );
+    };
+    check();
+    const off = deps.onVisible(check);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [deps, ready]);
+  return (
+    <Confirm
+      open={!!due}
+      onOpenChange={(open) => {
+        if (!open) setDue(null);
+      }}
+      title={t("Back up your data")}
+      description={
+        due
+          ? due.never
+            ? t(
+                "You haven’t backed up yet, and you have {n, plural, one {# record} other {# records}} so far. Your data is lost if the browser’s cache is cleared, so back it up now.",
+                { n: due.added },
+              )
+            : t(
+                "It’s been {days, plural, one {# day} other {# days}} since your last backup, and {n, plural, one {# record was} other {# records were}} added since. Your data is stored only in this browser, so back it up now.",
+                { days: due.days, n: due.added },
+              )
+          : ""
+      }
+      cancelLabel={t("Later")}
+      actionLabel={t("Back Up Now")}
+      onAction={() => {
+        setDue(null);
+        toBackup();
+      }}
+    />
+  );
+}

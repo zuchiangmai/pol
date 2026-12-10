@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAccount } from "../src/client/lib/account.ts";
-import { type LinkDeps, linkFlow } from "../src/client/link-flow.ts";
-import { createLinkLog, type LinkLog } from "../src/client/link-log.ts";
+import { type LinkDeps, linkFlow } from "../src/client/link/link-flow.ts";
+import { createLinkLog, type LinkLog } from "../src/client/link/link-log.ts";
 
 function relay() {
   const kept = new Map<string, string>();

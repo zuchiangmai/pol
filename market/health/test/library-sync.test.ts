@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createLibrarySync } from "../src/client/library-sync.ts";
-import type { PackRpc } from "../src/client/pack-flow.ts";
+import { createLibrarySync } from "../src/client/library/library-sync.ts";
+import type { PackRpc } from "../src/client/library/pack-flow.ts";
 
 const NOW = Date.UTC(2026, 11, 9, 4);
 

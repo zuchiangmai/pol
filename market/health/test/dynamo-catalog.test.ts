@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { compareOf } from "../src/client/dynamo-model.ts";
+import { compareOf } from "../src/client/devices/dynamo/dynamo-model.ts";
 import { groupOf } from "../src/client/export-groups.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { DYNAMO_METRICS } from "../src/client/lib/health/metrics/dynamo.ts";

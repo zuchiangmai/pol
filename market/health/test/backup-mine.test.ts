@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeBackup, restoreBackup } from "../src/client/export-flow.ts";
+import { makeBackup, restoreBackup } from "../src/client/export/export-flow.ts";
 import { addDoc, exportMine, initLibrary, listDocs, packBegin, packDone } from "../src/client/lib/health/db/library.ts";
 import type { MergeReport } from "../src/client/lib/health/db/merge.ts";
 import { collect, unpackExport } from "../src/client/lib/health/export/pack.ts";

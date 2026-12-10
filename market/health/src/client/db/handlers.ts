@@ -1,6 +1,6 @@
-import { type BikeRide, type BikeSeries, normalizedPower } from "../bike-model.ts";
-import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } from "../dynamo-model.ts";
-import type { ExportRow } from "../export-csv.ts";
+import { type BikeRide, type BikeSeries, normalizedPower } from "../devices/bike/bike-model.ts";
+import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } from "../devices/dynamo/dynamo-model.ts";
+import type { ExportRow } from "../export/export-csv.ts";
 import {
   findMetrics,
   listReports,

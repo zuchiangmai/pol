@@ -1,13 +1,13 @@
 import type { MainProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
-import type { AppleState } from "./apple-state.ts";
-import type { ChatRun } from "./chat-run.ts";
+import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { Deps } from "./deps.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
+import type { AppleState } from "./sources/apple-state.ts";
 
 export type Wiring =
   | { readonly k: "idle" }

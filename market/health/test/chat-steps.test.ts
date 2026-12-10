@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addStep, type StepRow } from "../src/client/chat-run.ts";
+import { addStep, type StepRow } from "../src/client/chat/chat-run.ts";
 import type { Step } from "../src/client/lib/ai/protocol.ts";
 
 const fold = (steps: Step[]): StepRow[] => steps.reduce<StepRow[]>(addStep, []);

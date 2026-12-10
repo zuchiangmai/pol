@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { TREND_MIN, trendOf, trendXY } from "../src/client/seca-model.ts";
+import { TREND_MIN, trendOf, trendXY } from "../src/client/devices/seca/seca-model.ts";
 
 const scan = (start_ms: number, values: Record<string, number | string | null>) => ({
   start_ms,

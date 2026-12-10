@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import type { OcrCandidates } from "../src/client/lib/health/db/ocr.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
-import { renamePending, saveReport } from "../src/client/ocr-flow.ts";
+import { renamePending, saveReport } from "../src/client/ocr/ocr-flow.ts";
 import { freshDb } from "./sqlite.ts";
 
 const NOON = new Date(2026, 2, 23, 12).getTime();

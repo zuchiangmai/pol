@@ -1,7 +1,7 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it } from "vitest";
+import { createSecaSelf, needsWarning, SECA_INFO } from "../src/client/devices/seca/seca-self-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
-import { createSecaSelf, needsWarning, SECA_INFO } from "../src/client/seca-self-flow.ts";
 
 const SK = x25519.utils.randomSecretKey();
 const PK = Buffer.from(x25519.getPublicKey(SK)).toString("base64url");

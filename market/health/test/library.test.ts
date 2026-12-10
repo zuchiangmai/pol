@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runTurn } from "../src/client/chat-flow.ts";
+import { runTurn } from "../src/client/chat/chat-flow.ts";
 import type { CallRequest } from "../src/client/lib/ai/call.ts";
 import { createToolbox, type ToolDb } from "../src/client/lib/ai/tools.ts";
 import type { ObsHit } from "../src/client/lib/health/db/ai-query.ts";
@@ -19,7 +19,7 @@ import {
   staleDocs,
   wasCleared,
 } from "../src/client/lib/health/db/library.ts";
-import { addToLibrary, type LibraryRpc } from "../src/client/library-flow.ts";
+import { addToLibrary, type LibraryRpc } from "../src/client/library/library-flow.ts";
 import { nodeDb } from "./sqlite.ts";
 
 const HIT = {

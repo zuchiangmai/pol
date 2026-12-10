@@ -1,0 +1,219 @@
+import { domain, fmt } from "@pol/locale/words";
+import { BedDouble, ChevronRight, Info } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import type { Deps } from "../deps.ts";
+import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import { metricName } from "../names.ts";
+import { RowButton, TopBar } from "../parts.tsx";
+import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
+import { Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
+
+const t = domain("health");
+
+const DAY = 86_400_000;
+const SMALL_HOURS = DAY / 4;
+const MINUTE = 60_000;
+
+const localDay = (ms: number, tzMin: number): number => Math.floor((ms + tzMin * MINUTE) / DAY);
+
+export const nightsOf = (s: RoomPastStay): number => Math.max(1, localDay(s.to, s.tz_min) - localDay(s.from - SMALL_HOURS, s.tz_min));
+
+const endOf = (to: number): number => Math.floor((to + MINUTE) / MINUTE) * MINUTE;
+
+const spanOf = (s: RoomPastStay): RoomSpan => ({ room: s.room, from: s.from, to: endOf(s.to), tz: zoneOf(s.tz_min) });
+
+function datesOf(s: RoomPastStay): string {
+  const zone = zoneOf(s.tz_min);
+  const year = (ms: number) => fmt.dateTime(ms, { year: "numeric", timeZone: zone });
+  const old = year(s.from) !== year(Date.now()) || year(s.to) !== year(Date.now());
+  const day = (ms: number) => fmt.dateTime(ms, { ...(old ? { year: "numeric" } : {}), month: "short", day: "numeric", timeZone: zone });
+  const a = day(s.from);
+  const b = day(s.to);
+  return a === b ? a : t("{from} – {to}", { from: a, to: b });
+}
+
+const stayLine = (s: RoomPastStay): string =>
+  t("{dates} · {n, plural, one {# night} other {# nights}}", { dates: datesOf(s), n: nightsOf(s) });
+
+function useAverages(deps: Deps, s: RoomPastStay | null): Map<string, number> | null {
+  const [got, setGot] = useState<{ stay: string; avg: Map<string, number> } | null>(null);
+  const stay = s?.stay;
+  const room = s?.room;
+  const from = s?.from;
+  const until = s?.to;
+  useEffect(() => {
+    if (stay === undefined || room === undefined || from === undefined || until === undefined) return;
+    let live = true;
+    const to = endOf(until);
+    void deps.db.rpc
+      .roomSeries({ room, from, to, size: sizeFor(to - from) })
+      .then(
+        (series: RoomSeries[]) => {
+          const avg = new Map<string, number>();
+          for (const x of series) {
+            if (x.side !== null) continue;
+            const sum = summaryOf(x.buckets);
+            if (sum) avg.set(x.code, sum.avg);
+          }
+          return avg;
+        },
+        () => new Map<string, number>(),
+      )
+      .then((avg) => live && setGot({ stay, avg }));
+    return () => {
+      live = false;
+    };
+  }, [deps, stay, room, from, until]);
+  return got && stay !== undefined && got.stay === stay ? got.avg : null;
+}
+
+function Averages({ avg }: { avg: Map<string, number> }) {
+  const codes = AIR_CODES.filter((c) => avg.has(c)).slice(0, 3);
+  if (!codes.length) return null;
+  return (
+    <span className="h-report-v">
+      {codes.map((code) => {
+        const v = avg.get(code) ?? 0;
+        return (
+          <span key={code}>
+            <small>{metricName(code, code)}</small>
+            <b>{withUnit(code, v)}</b>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
+  const avg = useAverages(deps, stay);
+  return (
+    <button type="button" className="h-report" onClick={() => go(`health/sleep-room/history/${stay.stay}`)}>
+      <span className="h-report-t">
+        <b>{stay.name}</b>
+        <small>{stayLine(stay)}</small>
+      </span>
+      {avg ? <Averages avg={avg} /> : null}
+      <ChevronRight aria-hidden="true" className="h-report-go" />
+    </button>
+  );
+}
+
+export function RoomPastCard({ deps, stays, go }: { deps: Deps; stays: RoomPastStay[]; go: (path: string) => void }) {
+  const last = stays[0];
+  if (!last) return null;
+  return (
+    <section className="h-cat" data-cat="room" aria-label={t("Sleep Room")}>
+      <header className="h-cat-h">
+        <span className="h-ico" aria-hidden="true">
+          <BedDouble />
+        </span>
+        <h2>{t("Sleep Room")}</h2>
+        <span className="h-cat-d">{t("{n, plural, one {# stay} other {# stays}}", { n: stays.length })}</span>
+      </header>
+      <StayRow deps={deps} stay={last} go={go} />
+      <button type="button" className="h-cat-more" onClick={() => go("health/sleep-room/history")}>
+        {t("All stays")}
+        <ChevronRight aria-hidden="true" />
+      </button>
+    </section>
+  );
+}
+
+export function RoomHistory({
+  deps,
+  stays,
+  current,
+  back,
+  go,
+}: {
+  deps: Deps;
+  stays: RoomPastStay[] | null;
+  current: { room: string; name: string } | null;
+  back: () => void;
+  go: (path: string) => void;
+}) {
+  return (
+    <div className="h-page h-room-hist">
+      <TopBar
+        title={t("Stay History")}
+        sub={stays?.length ? t("{n, plural, one {# stay} other {# stays}}", { n: stays.length }) : undefined}
+        back="page"
+        onBack={back}
+      />
+      {current ? (
+        <ul className="h-rows">
+          <li>
+            <RowButton icon={<BedDouble />} label={current.name} value={t("Checked in")} onClick={() => go(`health/s/${current.room}`)} />
+          </li>
+        </ul>
+      ) : null}
+      {stays === null ? <p className="h-note">{t("Loading…")}</p> : null}
+      {stays && !stays.length ? (
+        <div className="h-notice">
+          <p className="h-notice-t">{t("No past stays on this device")}</p>
+          <p className="h-note">{t("After you check out, the stay’s data stays in this browser.")}</p>
+        </div>
+      ) : null}
+      {stays?.length ? (
+        <section className="h-hist-list" aria-label={t("Past stays")}>
+          {stays.map((s) => (
+            <StayRow key={s.stay} deps={deps} stay={s} go={go} />
+          ))}
+        </section>
+      ) : null}
+      <ul className="h-rows">
+        <li>
+          <RowButton icon={<Info />} label={t("About the Sleep Room")} onClick={() => go("health/sleep-room")} />
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+export function PastStayPage({ deps, stay, back }: { deps: Deps; stay: RoomPastStay | null | undefined; back: () => void }) {
+  const avg = useAverages(deps, stay ?? null);
+  const [code, setCode] = useState("x:room_temperature");
+  const end = stay?.to ?? 0;
+  const readings = useMemo<RoomReading[]>(
+    () => (avg ? [...avg].filter(([c]) => AIR_CODES.includes(c)).map(([c, v]) => ({ side: null, code: c, value: v, at: end })) : []),
+    [avg, end],
+  );
+  if (stay === undefined)
+    return (
+      <div className="h-page h-room-page">
+        <TopBar title={t("Sleep Room")} back="page" onBack={back} />
+        <p className="h-note">{t("Loading…")}</p>
+      </div>
+    );
+  if (stay === null)
+    return (
+      <div className="h-page h-room-page">
+        <TopBar title={t("Sleep Room")} back="page" onBack={back} />
+        <div className="h-notice">
+          <p className="h-notice-t">{t("Can’t find this stay")}</p>
+        </div>
+      </div>
+    );
+  const shown = readings.some((r) => r.code === code) ? code : (readings[0]?.code ?? code);
+  const span = spanOf(stay);
+  return (
+    <div className="h-page h-self h-room-page">
+      <TopBar title={stay.name} sub={stayLine(stay)} back="page" onBack={back} />
+      <div className="h-stay">
+        {readings.length ? (
+          <section className="h-past-avg" aria-labelledby="h-past-avg-h">
+            <h2 id="h-past-avg-h">{t("Averages for this stay")}</h2>
+            <Now readings={readings} pick={setCode} picked={shown} />
+          </section>
+        ) : avg && !stay.bed ? (
+          <p className="h-help">{t("No data in this period yet.")}</p>
+        ) : avg ? null : (
+          <p className="h-note">{t("Loading…")}</p>
+        )}
+        {readings.length ? <Trend key={stay.stay} deps={deps} stay={span} code={shown} readings={readings} past /> : null}
+        {stay.bed ? <Beds deps={deps} stay={span} readings={readings} first={[]} setFirst={null} past /> : null}
+      </div>
+    </div>
+  );
+}

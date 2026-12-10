@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { type AiClient, AiError } from "../src/client/ai-client.ts";
-import { createAiService, type ReadPage } from "../src/client/ai-flow.ts";
-import { type Block, basePrompt, callKey, historyOf, runTurn, scenePrompt } from "../src/client/chat-flow.ts";
-import { reportPrompt } from "../src/client/chat-report.ts";
+import { type AiClient, AiError } from "../src/client/ai/ai-client.ts";
+import { createAiService, type ReadPage } from "../src/client/ai/ai-flow.ts";
+import { type Block, basePrompt, callKey, historyOf, runTurn, scenePrompt } from "../src/client/chat/chat-flow.ts";
+import { reportPrompt } from "../src/client/chat/chat-report.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import type { CallRequest, Receipt, Turn } from "../src/client/lib/ai/call.ts";
 import {
@@ -23,7 +23,7 @@ import { turnImg } from "../src/client/lib/ai/turn.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { codeFor } from "../src/client/lib/health/ocr/codes.ts";
 import type { Img } from "../src/client/lib/health/ocr/types.ts";
-import { importReport, type Stage } from "../src/client/ocr-flow.ts";
+import { importReport, type Stage } from "../src/client/ocr/ocr-flow.ts";
 import { freshDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 11, 2, 4);

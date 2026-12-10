@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { hintAt } from "../src/client/chat-hint.ts";
+import { hintAt } from "../src/client/chat/chat-hint.ts";
 
 const LINES = ["我的体重", "血糖？"];
 

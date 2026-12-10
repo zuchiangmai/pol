@@ -3,8 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { BikeRide } from "../src/client/bike-model.ts";
-import { BikeReport, BikeReportRow } from "../src/client/bike-report.tsx";
+import type { BikeRide } from "../src/client/devices/bike/bike-model.ts";
+import { BikeReport, BikeReportRow } from "../src/client/devices/bike/bike-report.tsx";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";

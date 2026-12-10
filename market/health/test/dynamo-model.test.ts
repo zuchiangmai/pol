@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asymmetry, type DynamoSecond, repsOf } from "../src/client/dynamo-model.ts";
+import { asymmetry, type DynamoSecond, repsOf } from "../src/client/devices/dynamo/dynamo-model.ts";
 
 const sec = (k: number, v: number[], peak = Math.max(...v), bad = false): DynamoSecond => ({ at: 1_000_000 + k * 1000, v, peak, bad });
 

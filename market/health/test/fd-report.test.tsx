@@ -4,8 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { FdTrial } from "../src/client/db/handlers.ts";
-import { sessionsOf } from "../src/client/fd-model.ts";
-import { FdReport, FdReportRow } from "../src/client/fd-report.tsx";
+import { sessionsOf } from "../src/client/devices/forcedecks/fd-model.ts";
+import { FdReport, FdReportRow } from "../src/client/devices/forcedecks/fd-report.tsx";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";

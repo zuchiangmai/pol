@@ -1,20 +1,20 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { HealthApp } from "./app.tsx";
-import { type LiveHandlers, openLive } from "./bike-flow.ts";
-import { BikeRoom, RoomGuard } from "./bike-room.tsx";
+import { type LiveHandlers, openLive } from "./devices/bike/bike-flow.ts";
+import { BikeRoom, RoomGuard } from "./devices/bike/bike-room.tsx";
 import { envOf, isFramed, osOf } from "./env.ts";
 import type { HealthProps, Live } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import { appPageOf, latestApk, sentToApp, stayOnWeb, staysOnWeb, webPageOf } from "./get-app.ts";
 import { GetApp } from "./get-app-page.tsx";
 import "./health.css";
+import { keepLive, keepScreen, restartSoon } from "./devices/bike/room-live.ts";
+import { savedSpeed, saveSpeed, speedUnitOf } from "./devices/bike/speed.ts";
+import { DEVICE, roomDeviceOf } from "./devices/self-flow.ts";
 import { writeClip } from "./lib/clip.ts";
 import { net } from "./lib/net.ts";
 import { HealthLoadFailed, HealthOpeningFallback } from "./opening.tsx";
 import { LiveCtx } from "./parts.tsx";
-import { keepLive, keepScreen, restartSoon } from "./room-live.ts";
-import { DEVICE, roomDeviceOf } from "./self-flow.ts";
-import { savedSpeed, saveSpeed, speedUnitOf } from "./speed.ts";
 
 const roomLive = (device: string, on: LiveHandlers): (() => void) => keepLive((h) => openLive(net, device, h), on);
 

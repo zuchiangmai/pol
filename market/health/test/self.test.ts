@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { accountKeyStore } from "../src/client/account-keys.ts";
+import { deviceOf, requestSelfCode, scanTarget } from "../src/client/devices/self-flow.ts";
 import { createAccount } from "../src/client/lib/account.ts";
-import { deviceOf, requestSelfCode, scanTarget } from "../src/client/self-flow.ts";
 import { type FakeOs, fakeOs } from "./fake-os.ts";
 
 function createKeyStore(os: FakeOs, n: { fetch: typeof fetch; base: string; aud: string }) {

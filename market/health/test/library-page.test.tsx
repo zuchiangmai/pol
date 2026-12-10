@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import type { LibSub } from "../src/client/lib/health/db/lib-sub.ts";
 import type { LibPack } from "../src/client/lib/health/db/library.ts";
-import { ChatLibraryAsk, LibraryPage } from "../src/client/library-page.tsx";
+import { ChatLibraryAsk, LibraryPage } from "../src/client/library/library-page.tsx";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

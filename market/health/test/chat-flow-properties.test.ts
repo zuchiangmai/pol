@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { runTurn } from "../src/client/chat-flow.ts";
+import { runTurn } from "../src/client/chat/chat-flow.ts";
 import type { CallRequest, Receipt, Turn } from "../src/client/lib/ai/call.ts";
 import type { ToolDb } from "../src/client/lib/ai/tools.ts";
 

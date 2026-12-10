@@ -20,21 +20,21 @@ import {
   SmartphoneNfc,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type BikeRide, cardRow } from "./bike-model.ts";
-import { BikeReportRow } from "./bike-report.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
-import type { DynamoTest } from "./dynamo-model.ts";
-import { DynamoHomeRow } from "./dynamo-report.tsx";
-import { type FdSession, withBestJump } from "./fd-model.ts";
-import { FdReportRow } from "./fd-report.tsx";
+import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
+import { BikeReportRow } from "./devices/bike/bike-report.tsx";
+import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
+import { DynamoHomeRow } from "./devices/dynamo/dynamo-report.tsx";
+import { type FdSession, withBestJump } from "./devices/forcedecks/fd-model.ts";
+import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
+import { SecaReportRow } from "./devices/seca/seca.tsx";
+import { withoutScans } from "./devices/seca/seca-model.ts";
 import { placeCards } from "./masonry.ts";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm, resultText } from "./names.ts";
 import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
-import { ROOM_CODES } from "./room-chart.tsx";
-import { SecaReportRow } from "./seca.tsx";
-import { withoutScans } from "./seca-model.ts";
+import { ROOM_CODES } from "./room/room-chart.tsx";
 
 const t = domain("health");
 

@@ -14,7 +14,7 @@ import {
   statusOf,
   topicNames,
   uiLangOf,
-} from "../src/client/library-view.ts";
+} from "../src/client/library/library-view.ts";
 
 const H = (c: string) => c.repeat(64);
 const DAY = 86_400_000;

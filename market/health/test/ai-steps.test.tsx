@@ -3,8 +3,8 @@
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { createAiClient } from "../src/client/ai-client.ts";
-import { AiSteps, useSteps } from "../src/client/ai-steps.tsx";
+import { createAiClient } from "../src/client/ai/ai-client.ts";
+import { AiSteps, useSteps } from "../src/client/ai/ai-steps.tsx";
 import type { AiRequest, Step } from "../src/client/lib/ai/protocol.ts";
 
 afterEach(() => {

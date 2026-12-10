@@ -9,9 +9,9 @@ import type { ResultCandidates } from "./lib/health/db/ingest.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
+import { OcrCard } from "./ocr/review-ocr.tsx";
 import { Confirm, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx";
 import { duplicateLines, initLines, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
-import { OcrCard } from "./review-ocr.tsx";
 
 const t = domain("health");
 

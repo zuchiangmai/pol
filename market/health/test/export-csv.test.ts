@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCsv, type ExportRow } from "../src/client/export-csv.ts";
+import { buildCsv, type ExportRow } from "../src/client/export/export-csv.ts";
 import { GROUPS, groupOf } from "../src/client/export-groups.ts";
 
 const m = (code: string, name: string, unit = "") => ({ code, name, unit });
