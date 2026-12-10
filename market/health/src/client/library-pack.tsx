@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import type { LibSub } from "./lib/health/db/lib-sub.ts";
 import type { Catalog, CatPack } from "./lib/health/packs.ts";
-import { type ChapterGroup, chapterTree, onlyElsewhere, type PackStatus, pickedCount, related, type UiLang } from "./library-view.ts";
+import { type ChapterGroup, chapterTree, onlyElsewhere, type PackStatus, related, type UiLang } from "./library-view.ts";
 import { Banner, TopBar } from "./parts.tsx";
 
 const t = domain("health");
@@ -183,6 +183,7 @@ export function PackPage({
     t("{n, plural, one {# disease} other {# diseases}}", { n: files }),
     sizeText(bytes),
     langText(pack.lang),
+    t("Version {n, number}", { n: pack.version }),
     pack.updated ? t("Updated {date}", { date: fmt.date(Date.parse(pack.updated)) }) : null,
     pack.license || null,
   ].filter(Boolean);
@@ -268,17 +269,4 @@ export function PackPage({
       )}
     </div>
   );
-}
-
-export function packFacts(p: CatPack, status: PackStatus): string {
-  const parts: string[] = [p.publisher.name];
-  if (status.s === "on") {
-    parts.push(
-      `v${status.version}`,
-      t("{n, plural, one {# disease} other {# diseases}}", { n: pickedCount(status.picked, p) }),
-      sizeText(status.bytes),
-    );
-    if (status.updated) parts.push(fmt.date(status.updated));
-  } else parts.push(sizeText(p.bundle?.bytes ?? 0));
-  return parts.join(" · ");
 }

@@ -36,7 +36,7 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
   const [has, setHas] = useState<{ model: string } | null | undefined>(undefined);
   const [shared, setShared] = useState(false);
   const [usage, setUsage] = useState<AiUsage | null>(null);
-  const [docs, setDocs] = useState<number | null>(null);
+  const [lib, setLib] = useState<{ docs: number; packs: number } | null>(null);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [step, setStep] = useState<VerifyStep | null>(null);
@@ -46,9 +46,9 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
     setHas(k ? { model: k.model } : null);
     setShared(await deps.ai.hasShared().catch(() => false));
     setUsage(await deps.ai.usage());
-    setDocs(
-      await deps.db.rpc.libList().then(
-        (l) => l.length,
+    setLib(
+      await Promise.all([deps.db.rpc.libList(), deps.db.rpc.libSubs()]).then(
+        ([l, subs]) => ({ docs: l.length, packs: subs.filter((x) => x.picked !== null).length }),
         () => null,
       ),
     );
@@ -187,7 +187,18 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
           <RowButton
             icon={<BookOpen />}
             label={t("Reference Library")}
-            value={docs === null ? "" : docs ? t("{n, plural, one {# document} other {# documents}}", { n: docs }) : t("Add")}
+            value={
+              lib === null
+                ? ""
+                : lib.docs || lib.packs
+                  ? [
+                      lib.packs ? t("{n, plural, one {# library} other {# libraries}}", { n: lib.packs }) : null,
+                      lib.docs ? t("{n, plural, one {# document} other {# documents}}", { n: lib.docs }) : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : t("Add")
+            }
             onClick={() => deps.shell.go("health/ai/library")}
           />
         </li>

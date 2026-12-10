@@ -104,6 +104,31 @@ export function onlyElsewhere(cat: Catalog, p: CatPack, ui: UiLang): Elsewhere[]
   return [...out.values()];
 }
 
+export interface PackFamily {
+  main: CatPack;
+  others: CatPack[];
+}
+
+const familyId = (p: CatPack): string => {
+  const suffix = `.${p.lang.toLowerCase()}`;
+  return p.id.endsWith(suffix) ? p.id.slice(0, -suffix.length) : p.id;
+};
+
+export function families(packs: readonly CatPack[], ui: UiLang): PackFamily[] {
+  const by = new Map<string, CatPack[]>();
+  for (const p of packs) by.set(familyId(p), [...(by.get(familyId(p)) ?? []), p]);
+  const want = ui === "en" ? "en" : "zh-Hans";
+  return [...by.values()].flatMap((g) => {
+    const main = g.find((p) => p.lang === want) ?? g[0];
+    return main ? [{ main, others: g.filter((p) => p !== main) }] : [];
+  });
+}
+
+export function topicNames(cat: Catalog, p: CatPack, ui: UiLang, picked: LibSub["picked"] = "all"): string[] {
+  const shown = picked === "all" || picked === null ? p.topics : p.topics.filter((x) => picked.includes(x.id));
+  return shown.map((x) => topicName(cat, p, x.id, x.title, ui));
+}
+
 export function related(groups: readonly ChapterGroup[], flagged: ReadonlySet<string>): string[] {
   return groups.flatMap((g) => g.topics.filter((t) => t.metrics.some((m) => flagged.has(m))).map((t) => t.id));
 }
@@ -123,9 +148,6 @@ export function statusOf(id: string, packs: readonly LibPack[], subs: readonly L
   if (!h || h.state === "installing") return { s: failed.includes(id) ? "failed" : "installing", picked: sub.picked };
   return { s: "on", version: h.version, updated: h.updated, docs: h.docs, bytes: h.bytes, picked: sub.picked };
 }
-
-export const pickedCount = (picked: LibSub["picked"], p: CatPack): number =>
-  picked === "all" ? p.topics.length : picked === null ? 0 : picked.filter((t) => p.topics.some((x) => x.id === t)).length;
 
 export const staleDays = (fetched: number | null, now: number): number | null =>
   fetched === null || now - fetched < 2 * 86_400_000 ? null : Math.floor((now - fetched) / 86_400_000);

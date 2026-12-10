@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpFromLine,
   BedDouble,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   CircleCheck,
@@ -1513,6 +1514,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const trust = () => deps.shell.go("health/ai");
   const right = (
     <>
+      <Button variant="ghost" aria-label={t("Reference Library")} onClick={() => deps.shell.go("health/chat/library")}>
+        <BookOpen />
+      </Button>
       <Button variant="ghost" aria-label={t("Past conversations")} onClick={() => deps.shell.go("health/chat/list")}>
         <History />
       </Button>

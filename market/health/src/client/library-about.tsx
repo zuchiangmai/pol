@@ -12,17 +12,12 @@ export function LibraryAbout({ notices, back }: { notices: readonly string[]; ba
         <ul>
           <li>
             {t(
-              "Libraries are stored on this device in plain text, outside your encrypted health data. Which diseases you chose is stored here too. Files you import yourself go into your encrypted backup; library content does not, and is downloaded again after a restore.",
+              "Libraries are stored on this device in plain text, and searching them happens on this device too, so your search words never reveal anything about you.",
             )}
           </li>
           <li>
             {t(
-              "The library catalog is downloaded whole, so finding a library happens on this device and your search words are never sent.",
-            )}
-          </li>
-          <li>
-            {t(
-              "The library service keeps no record of downloads. The network provider (Cloudflare) can see your IP address and which library you download while it is in transit. When a library updates, PhysiMind downloads the new version automatically, and the provider can see that too.",
+              "The library service keeps no record of downloads. But the network provider (such as Cloudflare) can see your IP address and which library you download while it is in transit.",
             )}
           </li>
           <li>{t("Public disease libraries are downloaded whole, so a download does not show which diseases you chose.")}</li>
@@ -31,11 +26,7 @@ export function LibraryAbout({ notices, back }: { notices: readonly string[]; ba
               "When the Health Assistant answers, it sends the relevant passages, your question and the health data it needs, encrypted, to an AI model in a verified confidential computing environment. Neither PhysiMind nor the cloud provider can see them.",
             )}
           </li>
-          <li>
-            {t(
-              "Public libraries show whether they were reviewed and by whom. Expert libraries are the expert's own opinion and are not reviewed; the publisher states the expert's identity and qualifications. No library replaces a doctor's diagnosis or treatment advice.",
-            )}
-          </li>
+          <li>{t("Note: no library replaces a doctor's diagnosis or treatment advice.")}</li>
         </ul>
       </section>
       {notices.length ? (

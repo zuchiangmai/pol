@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type Catalog, parseCatalog } from "../src/client/lib/health/packs.ts";
 import {
   chapterTree,
+  families,
   onlyElsewhere,
   packLink,
   packOfHash,
@@ -9,6 +10,7 @@ import {
   related,
   staleDays,
   statusOf,
+  topicNames,
   uiLangOf,
 } from "../src/client/library-view.ts";
 
@@ -134,5 +136,28 @@ describe("library page logic", () => {
     expect(staleDays(null, 10 * DAY)).toBeNull();
     expect(staleDays(9 * DAY, 10 * DAY)).toBeNull();
     expect(staleDays(6 * DAY, 10 * DAY)).toBe(4);
+  });
+
+  it("shows each library once, in the interface language, with its other language versions under it", () => {
+    const expert = CAT.packs.map((p) => ({ ...p, id: "expert.lee", kind: "expert" as const }))[0];
+    if (!expert) throw new Error("no pack");
+    const shape = (ui: "en" | "zh-Hans" | "zh-Hant") =>
+      families([...CAT.packs, expert], ui).map((f) => [f.main.id, f.others.map((o) => o.id)]);
+    expect(shape("zh-Hans")).toEqual([
+      ["public.zh-hans", ["public.en"]],
+      ["expert.lee", []],
+    ]);
+    expect(shape("zh-Hant")[0]).toEqual(["public.zh-hans", ["public.en"]]);
+    expect(shape("en")[0]).toEqual(["public.en", ["public.zh-hans"]]);
+    const onlyEn = CAT.packs.filter((p) => p.lang === "en");
+    expect(families(onlyEn, "zh-Hans").map((f) => [f.main.id, f.others.length])).toEqual([["public.en", 0]]);
+  });
+
+  it("names a library's diseases in the interface language, or only the chosen ones", () => {
+    const en = CAT.packs.find((p) => p.id === "public.en");
+    if (!en) throw new Error("no pack");
+    expect(topicNames(CAT, en, "en")).toEqual(["Gout", "Asthma", "misc title"]);
+    expect(topicNames(CAT, en, "zh-Hans")).toEqual(["\u75db\u98ce", "\u54ee\u5598", "misc title"]);
+    expect(topicNames(CAT, en, "en", ["asthma"])).toEqual(["Asthma"]);
   });
 });
