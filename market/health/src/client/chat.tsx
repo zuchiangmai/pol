@@ -965,6 +965,7 @@ const quiet = (m: Msg): boolean => m.blocks.length > 0 && m.blocks.every((b) => 
 const isOcr = (c: ReviewItem["candidates"] | undefined): c is OcrCandidates => c?.kind === "ocr";
 
 const RESUME_MS = 12 * 3600_000;
+const offeredNext = new Set<string>();
 const msOf = (uid: string): number => Number.parseInt(uid.slice(0, 8) + uid.slice(9, 13), 16);
 const NEAR = 24;
 
@@ -1213,6 +1214,24 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       el.animate?.([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 380, easing: "cubic-bezier(.2,.8,.2,1)" });
   });
   const last = msgs.at(-1);
+  const nextOf = !live && arrived && last?.uid === arrived.uid ? arrived.uid : null;
+  const suggested = nextOf && last ? (find(last.blocks, "next")?.text ?? null) : null;
+  const filled = useRef<string | null>(null);
+  const filledIn = useRef(sid);
+  useEffect(() => {
+    if (filledIn.current === sid) return;
+    filledIn.current = sid;
+    const auto = filled.current;
+    filled.current = null;
+    if (auto) setDraft((d) => (d === auto ? "" : d));
+  }, [sid]);
+  useEffect(() => {
+    if (!suggested || !nextOf || offeredNext.has(nextOf)) return;
+    offeredNext.add(nextOf);
+    if (draft && draft !== filled.current) return;
+    filled.current = suggested;
+    setDraft(suggested);
+  }, [suggested, nextOf, draft]);
   const question = msgs.findLast((m) => m.role === "user");
   const retry =
     sid && !run?.live && last?.role === "assistant" && find(last.blocks, "error") && question && !find(question.blocks, "file")

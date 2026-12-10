@@ -1316,3 +1316,67 @@ test("asked about the bedroom, the assistant calls query_sleep_room, gets each n
   expect(meta).toContain("E1 West");
   expect(meta).not.toContain("/left");
 });
+
+test("a finished answer puts its suggested next message in an empty box once; it never overwrites typing, follows to another conversation, or comes back", async () => {
+  const { box, deps, went, draw } = await open("chat");
+  const field = () => box.querySelector("textarea") as HTMLTextAreaElement;
+  let release: () => void = () => {};
+  const gate = () => new Promise<void>((r) => (release = r));
+  let wait = Promise.resolve();
+  deps.ai.call = async () => {
+    await wait;
+    return answer("Uric acid is high once.\n<<next: Explain the uric acid result in more detail.>>");
+  };
+  await type(box, "What stands out?");
+  await submit(box);
+  await until(() => field().value !== "");
+  expect(field().value).toBe("Explain the uric acid result in more detail.");
+  expect([...box.querySelectorAll(".h-md")].at(-1)?.textContent).toBe("Uric acid is high once.");
+  expect(box.textContent).not.toContain("<<next");
+  expect(document.activeElement).not.toBe(field());
+
+  const here = (went.at(-1) ?? "").replace(/^health\//, "");
+  await draw("chat/new");
+  await tick();
+  expect(field().value).toBe("");
+  await draw(here);
+  await tick();
+  expect(field().value).toBe("");
+  await draw("more");
+  await draw(here);
+  await tick();
+  expect(field().value).toBe("");
+
+  wait = gate();
+  await type(box, "And my lipids?");
+  await submit(box);
+
+  await type(box, "half typed");
+  release();
+  await until(() => box.querySelectorAll('.h-msg[data-role="assistant"]').length === 2);
+  await tick();
+  expect(field().value).toBe("half typed");
+});
+
+test("a suggestion saved with an earlier answer does not fill the box when the conversation is opened again", async () => {
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: hoursAgo(1),
+      uid: hoursAgo(1),
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "Earlier question" }]),
+    });
+    await deps.db.rpc.chatAdd({
+      session_uid: hoursAgo(1),
+      uid: hoursAgo(1, 2),
+      role: "assistant",
+      blocks: JSON.stringify([
+        { type: "text", text: "Earlier answer." },
+        { type: "next", text: "Tell me more." },
+      ]),
+    });
+  };
+  const { box } = await open("chat", seed);
+  expect(box.querySelector('.h-msg[data-role="assistant"]')?.textContent).toContain("Earlier answer.");
+  expect((box.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+});
