@@ -15,6 +15,7 @@ import {
   shortCodeOfId,
 } from "@pol/app-kit";
 import type { EchoProviderId } from "@pol/contract/svc/echo";
+import { deriveEchoFollowup, EMPTY_SENTIMENT } from "./followup.ts";
 import {
   CAT_MAX,
   type Echo,
@@ -97,8 +98,104 @@ const processStepSchema = s.object({
 });
 
 const stanceSchema = s.oneOf("support", "extend", "critique", "question");
+const sentimentSchema = s.oneOf("positive", "neutral", "negative");
 const roleSchema = s.oneOf("own", "org", "person");
 const verdictSchema = s.oneOf("y", "n", "u");
+
+const sentimentSummarySchema = s.object({
+  positive: s.int(),
+  neutral: s.int(),
+  negative: s.int(),
+  total: s.int(),
+  positivePct: s.int(),
+  neutralPct: s.int(),
+  negativePct: s.int(),
+});
+
+const liveViewpointSchema = s.object({
+  id: s.string(),
+  slot: s.int(),
+  title: s.string(),
+  thesis: s.string(),
+  sentiment: sentimentSchema,
+  count: s.int(),
+  authors: s.int(),
+  sharePct: s.int(),
+  quote: s.string(),
+  quoteAuthor: s.string(),
+  platforms: s.array(s.string()),
+});
+
+const liveSummarySchema = s.object({
+  totalPosts: s.int(),
+  totalAuthors: s.int(),
+  sentiment: sentimentSummarySchema,
+  consensus: s.optional(s.string()),
+  viewpoints: s.array(liveViewpointSchema),
+  emergingCount: s.int(),
+  emergingSample: s.optional(s.string()),
+});
+
+const snapPointSchema = s.object({
+  at: s.int(),
+  eng: s.int(),
+  views: s.optional(s.int()),
+});
+
+const accountSummarySchema = s.object({
+  key: s.string(),
+  pf: s.string(),
+  handle: s.string(),
+  url: s.optional(s.string()),
+  ownerTitle: s.string(),
+  watchId: s.optional(s.string()),
+  postCount: s.int(),
+  views: s.int(),
+  viewsFloor: s.boolean(),
+  eng: s.int(),
+  replyCount: s.int(),
+  latestAt: s.optional(s.int()),
+  baselineMultiple: s.optional(s.number()),
+  sentiment: sentimentSummarySchema,
+});
+
+const contentFollowupSchema = s.object({
+  key: s.string(),
+  watchId: s.string(),
+  ownerTitle: s.string(),
+  pf: s.string(),
+  account: s.string(),
+  title: s.string(),
+  url: s.string(),
+  at: s.optional(s.int()),
+  topicKey: s.string(),
+  topicLabel: s.string(),
+  views: s.int(),
+  viewsFloor: s.boolean(),
+  eng: s.int(),
+  deltaEng: s.int(),
+  snapCount: s.int(),
+  snaps: s.array(snapPointSchema),
+  baselineMultiple: s.optional(s.number()),
+  replyCount: s.int(),
+  replyEng: s.int(),
+  replyAuthors: s.int(),
+  sentiment: sentimentSummarySchema,
+  liveSummary: liveSummarySchema,
+});
+
+const topicSummarySchema = s.object({
+  key: s.string(),
+  title: s.string(),
+  ownPostCount: s.int(),
+  externalCount: s.int(),
+  views: s.int(),
+  eng: s.int(),
+  baselineMultiple: s.optional(s.number()),
+  sentiment: sentimentSummarySchema,
+  liveSummary: liveSummarySchema,
+  contentKeys: s.array(s.string()),
+});
 
 const viewpointSchema = s.object({
   id: s.string(32),
@@ -157,6 +254,7 @@ const ledgerItemSchema = s.object({
   via: s.oneOf("hand", "search", "post", "backlink"),
   verdict: verdictSchema,
   stance: s.optional(stanceSchema),
+  sentiment: s.optional(sentimentSchema),
   step: s.optional(s.string()),
   topic: s.optional(s.string()),
   replyTo: s.optional(s.string()),
@@ -309,6 +407,7 @@ function serializeMention(targetId: string, targetCode: string, m: EchoMentionVi
     via: m.via,
     verdict: m.verdict,
     ...(m.stance !== undefined ? { stance: m.stance } : {}),
+    ...(m.sentiment !== undefined ? { sentiment: m.sentiment } : {}),
     ...(m.step !== undefined ? { step: m.step } : {}),
     ...(m.topic !== undefined ? { topic: m.topic } : {}),
     ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}),
@@ -624,6 +723,162 @@ export function echoCommands(ops: EchoCommandOps) {
             total,
             items: page.items,
             ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+    content: cmd({
+      doc: "Read published content follow-up snapshots, independent account stats, sentiment breakdown, and Live-style viewpoint summaries.",
+      effect: "read",
+      args: s.object({
+        target: s.optional(s.doc(s.string(600), "Filter by watch or event ID, slug, or short code")),
+        platform: s.optional(s.doc(s.string(24), "Filter by platform identifier")),
+        topic: s.optional(s.doc(s.string(120), "Filter by topic key or title substring")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of content items and accounts to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        totalContents: s.int(),
+        totalAccounts: s.int(),
+        sentiment: sentimentSummarySchema,
+        accounts: s.array(accountSummarySchema),
+        items: s.array(contentFollowupSchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      errs: {
+        not_found: "No tracked watch or event matches the given code or ID.",
+      },
+      nextStep: "Run echo.summary to inspect tracked watches and retry echo.content.",
+      async run(args) {
+        const snap = await ops.readEcho();
+        let targetFilter: string | undefined;
+        if (args.target !== undefined && args.target.trim() !== "") {
+          targetFilter = resolveTarget(snap, args.target);
+          if (!targetFilter) return targetNotFound("target");
+        }
+        const followup =
+          snap.contents && snap.accounts && snap.sentiment
+            ? { accounts: snap.accounts, contents: snap.contents, sentiment: snap.sentiment }
+            : deriveEchoFollowup(snap.watchReports, snap.reports);
+        const pfLower = args.platform?.trim().toLowerCase() ?? "";
+        const topicLower = args.topic?.trim().toLowerCase() ?? "";
+
+        const accountsAll = followup.accounts
+          .filter((a) => (!targetFilter || a.watchId === targetFilter) && (!pfLower || a.pf === pfLower))
+          .map((a) => ({
+            key: a.key,
+            pf: a.pf,
+            handle: a.handle,
+            ...(a.url ? { url: a.url } : {}),
+            ownerTitle: a.ownerTitle,
+            ...(a.watchId ? { watchId: a.watchId } : {}),
+            postCount: a.postCount,
+            views: a.views,
+            viewsFloor: a.viewsFloor,
+            eng: a.eng,
+            replyCount: a.replyCount,
+            ...(a.latestAt !== undefined ? { latestAt: a.latestAt } : {}),
+            ...(a.baselineMultiple !== null ? { baselineMultiple: a.baselineMultiple } : {}),
+            sentiment: a.sentiment,
+          }));
+
+        const contentsAll = followup.contents
+          .filter((c) => {
+            if (targetFilter && c.watchId !== targetFilter) return false;
+            if (pfLower && c.pf.toLowerCase() !== pfLower) return false;
+            if (topicLower && !c.topicKey.includes(topicLower) && !c.topicLabel.toLowerCase().includes(topicLower)) return false;
+            return true;
+          })
+          .map((c) => ({
+            key: c.key,
+            watchId: c.watchId,
+            ownerTitle: c.ownerTitle,
+            pf: c.pf,
+            account: c.account,
+            title: c.title,
+            url: c.url,
+            ...(c.at !== undefined ? { at: c.at } : {}),
+            topicKey: c.topicKey,
+            topicLabel: c.topicLabel,
+            views: c.views,
+            viewsFloor: c.viewsFloor,
+            eng: c.eng,
+            deltaEng: c.deltaEng,
+            snapCount: c.snapCount,
+            snaps: c.snaps.map((sn) => ({ at: sn.at, eng: sn.eng, ...(sn.views !== undefined ? { views: sn.views } : {}) })),
+            ...(c.baselineMultiple !== null ? { baselineMultiple: c.baselineMultiple } : {}),
+            replyCount: c.replyCount,
+            replyEng: c.replyEng,
+            replyAuthors: c.replyAuthors,
+            sentiment: c.sentiment,
+            liveSummary: {
+              totalPosts: c.liveSummary.totalPosts,
+              totalAuthors: c.liveSummary.totalAuthors,
+              sentiment: c.liveSummary.sentiment,
+              ...(c.liveSummary.consensus !== null ? { consensus: c.liveSummary.consensus } : {}),
+              viewpoints: [...c.liveSummary.viewpoints],
+              emergingCount: c.liveSummary.emergingCount,
+              ...(c.liveSummary.emergingSample !== null ? { emergingSample: c.liveSummary.emergingSample } : {}),
+            },
+          }));
+
+        const paged = paginatePair(accountsAll, contentsAll, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            totalContents: contentsAll.length,
+            totalAccounts: accountsAll.length,
+            sentiment: followup.sentiment ?? EMPTY_SENTIMENT,
+            accounts: paged.first,
+            items: paged.second,
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+    topics: cmd({
+      doc: "Read NLP-grouped hot topics across published content and external echoes with sentiment ratios and Live-style viewpoint consensus.",
+      effect: "read",
+      args: s.object({
+        limit: s.optional(s.doc(s.int(), "Maximum number of topics to return")),
+        cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        items: s.array(topicSummarySchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      nextStep: "Check local device storage and retry echo.topics.",
+      async run(args) {
+        const snap = await ops.readEcho();
+        const rawTopics = snap.topics ?? deriveEchoFollowup(snap.watchReports, snap.reports).topics;
+        const mapped = rawTopics.map((tp) => ({
+          key: tp.key,
+          title: tp.title,
+          ownPostCount: tp.ownPostCount,
+          externalCount: tp.externalCount,
+          views: tp.views,
+          eng: tp.eng,
+          ...(tp.baselineMultiple !== null ? { baselineMultiple: tp.baselineMultiple } : {}),
+          sentiment: tp.sentiment,
+          liveSummary: {
+            totalPosts: tp.liveSummary.totalPosts,
+            totalAuthors: tp.liveSummary.totalAuthors,
+            sentiment: tp.liveSummary.sentiment,
+            ...(tp.liveSummary.consensus !== null ? { consensus: tp.liveSummary.consensus } : {}),
+            viewpoints: [...tp.liveSummary.viewpoints],
+            emergingCount: tp.liveSummary.emergingCount,
+            ...(tp.liveSummary.emergingSample !== null ? { emergingSample: tp.liveSummary.emergingSample } : {}),
+          },
+          contentKeys: [...tp.contentKeys],
+        }));
+        const paged = paginateItems(mapped, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: mapped.length,
+            items: paged.items,
+            ...(paged.nextCursor !== undefined ? { nextCursor: paged.nextCursor } : {}),
           },
         };
       },

@@ -444,3 +444,27 @@ test("in a closed city an event's report shows its echoes and no way to change t
   expect(labels()).toContain("公开收入活动档案");
   expect(document.body.querySelector(".ec-sheet-wide")).not.toBeNull();
 });
+
+test("Published Posts, Accounts, and Hot Topics views render follow-up snapshot sheet, independent platform accounts, and Live viewpoints", async () => {
+  const { box: postsBox } = await draw("posts");
+  expect(postsBox.textContent).toContain("已发内容与后续表现");
+  expect(postsBox.textContent).toContain("ZuChiangMai Autumn Residency Open");
+  const firstRow = postsBox.querySelector(".ec-followup-row");
+  expect(firstRow).not.toBeNull();
+  await press(firstRow);
+  const followupSheet = document.body.querySelector(".ec-sheet-wide");
+  expect(followupSheet?.textContent).toContain("后续流量快照曲线");
+  expect(followupSheet?.textContent).toContain("正负向倾向与观点归纳");
+
+  const { box: accBox, went } = await draw("accounts");
+  expect(accBox.textContent).toContain("独立平台账号");
+  expect(accBox.textContent).toContain("@zuchiangmai");
+  expect(accBox.textContent).toContain("@4Seas清迈");
+  const accRow = accBox.querySelector(".ec-acc-row");
+  await press(accRow);
+  expect(went.some((u) => u.startsWith("/echo/accounts/"))).toBe(true);
+
+  const { box: topicsBox } = await draw("topics");
+  expect(topicsBox.textContent).toContain("正负向倾向与观点归纳");
+  expect(topicsBox.textContent).toContain("正向");
+});

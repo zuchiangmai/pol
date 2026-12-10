@@ -8075,6 +8075,183 @@
     },
     {
       "s": "No name"
+    },
+    {
+      "s": "{m}× usual"
+    },
+    {
+      "s": "Positive"
+    },
+    {
+      "s": "Negative"
+    },
+    {
+      "s": "Neutral"
+    },
+    {
+      "s": "Positive {pos}%, neutral {neu}%, negative {neg}%"
+    },
+    {
+      "s": "Positive {pct}% ({n})"
+    },
+    {
+      "s": "Neutral {pct}% ({n})"
+    },
+    {
+      "s": "Negative {pct}% ({n})"
+    },
+    {
+      "s": "Positive endorsement"
+    },
+    {
+      "s": "Follow-up & extensions"
+    },
+    {
+      "s": "Critiques & friction points"
+    },
+    {
+      "s": "Readers highlight concrete takeaways and endorse the core direction."
+    },
+    {
+      "s": "Readers ask practical questions or connect the topic with adjacent ideas."
+    },
+    {
+      "s": "Readers point out adoption barriers, trade-offs, or areas to simplify."
+    },
+    {
+      "s": "Feedback viewpoints ({a} authors · {n} posts)"
+    },
+    {
+      "s": "Positive {pct}%"
+    },
+    {
+      "s": "Neutral {pct}%"
+    },
+    {
+      "s": "Negative {pct}%"
+    },
+    {
+      "s": "Emerging {n}"
+    },
+    {
+      "s": "Shared Consensus"
+    },
+    {
+      "s": "Reader Tendency & Viewpoints"
+    },
+    {
+      "s": "Summarized from {n} echoes across {a} authors"
+    },
+    {
+      "s": "{n} posts · {pct}%"
+    },
+    {
+      "s": "{n} posts"
+    },
+    {
+      "s": "Emerging"
+    },
+    {
+      "s": "New angles"
+    },
+    {
+      "s": "Early feedback from single authors before enough voices form a distinct group."
+    },
+    {
+      "s": "Follow-up Snapshot Curve"
+    },
+    {
+      "s": "{n} snapshots sampled"
+    },
+    {
+      "s": "Known reads and plays"
+    },
+    {
+      "s": "+{n} since first snapshot"
+    },
+    {
+      "s": "Pace vs usual"
+    },
+    {
+      "s": "Compared with account median"
+    },
+    {
+      "s": "{pct}% positive"
+    },
+    {
+      "s": "{a} authors"
+    },
+    {
+      "s": "Related Outside Echoes ({n})"
+    },
+    {
+      "s": "Published posts"
+    },
+    {
+      "s": "Across {n} independent accounts"
+    },
+    {
+      "s": "{e} native interactions"
+    },
+    {
+      "s": "Hot topics"
+    },
+    {
+      "s": "Grouped across platforms"
+    },
+    {
+      "s": "Feedback tendency"
+    },
+    {
+      "s": "All topics"
+    },
+    {
+      "s": "No published posts tracked yet."
+    },
+    {
+      "s": "Published Posts & Follow-up ({n})"
+    },
+    {
+      "s": "Follow-up Curve →"
+    },
+    {
+      "s": "Accounts"
+    },
+    {
+      "s": "Peak {m}× usual"
+    },
+    {
+      "s": "Independent platform account"
+    },
+    {
+      "s": "All platforms ({n})"
+    },
+    {
+      "s": "No independent accounts tracked yet."
+    },
+    {
+      "s": "Independent Platform Accounts ({n})"
+    },
+    {
+      "s": "Account"
+    },
+    {
+      "s": "Owner"
+    },
+    {
+      "s": "Platform interactions"
+    },
+    {
+      "s": "Topics appear automatically once posts and outside echoes are collected."
+    },
+    {
+      "s": "Published Posts in This Topic ({n})"
+    },
+    {
+      "s": "Published Posts"
+    },
+    {
+      "s": "Hot Topics"
     }
   ],
   "health-desk": [

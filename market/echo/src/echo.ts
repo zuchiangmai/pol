@@ -19,6 +19,7 @@ import {
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
+import { deriveEchoFollowup, EMPTY_SENTIMENT, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
@@ -158,6 +159,10 @@ const EMPTY: Echo = {
   covers: new Map(),
   service: null,
   jobs: new Map(),
+  accounts: [],
+  contents: [],
+  topics: [],
+  sentiment: EMPTY_SENTIMENT,
 };
 
 const json = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v instanceof Map ? [...v] : v));
@@ -200,6 +205,10 @@ function kept(was: Echo, next: Echo): Echo {
     covers: keepRef(was.covers, next.covers),
     service: keepRef(was.service, next.service),
     jobs: keptMap(was.jobs, next.jobs),
+    ...(next.accounts !== undefined ? { accounts: keepRef(was.accounts ?? [], next.accounts) } : {}),
+    ...(next.contents !== undefined ? { contents: keepRef(was.contents ?? [], next.contents) } : {}),
+    ...(next.topics !== undefined ? { topics: keepRef(was.topics ?? [], next.topics) } : {}),
+    ...(next.sentiment !== undefined ? { sentiment: keepRef(was.sentiment ?? EMPTY_SENTIMENT, next.sentiment) } : {}),
   };
   return (Object.keys(out) as (keyof Echo)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -658,6 +667,8 @@ export function echoOf(ctx: Ctx): EchoModel {
           headline,
           note: noteOf.get(p.event.id) ?? "",
           ageDays: p.ageDays,
+          sentiment: sentimentSummaryOf(p.confirmed.filter((m) => m.role !== "own")),
+          liveSummary: liveSummaryOf(p.confirmed, p.viewpoints),
         });
       }
 
@@ -778,6 +789,8 @@ export function echoOf(ctx: Ctx): EchoModel {
             headline,
             note: noteOf.get(watchKey) ?? "",
             ageDays,
+            sentiment: sentimentSummaryOf(structured.confirmed.filter((m) => m.role !== "own")),
+            liveSummary: liveSummaryOf(structured.confirmed, structured.viewpoints),
           };
           watchReports.set(watchKey, viewObj);
           watchSummaries.push({
@@ -797,6 +810,23 @@ export function echoOf(ctx: Ctx): EchoModel {
           const canManage = me !== undefined && (isSteward || managers.has(me));
           const canAddLink = canManage;
 
+          const creatorPostReceipts = creatorDid
+            ? data.postNotes
+                .filter((n) => n.by === creatorDid)
+                .flatMap((n) =>
+                  (n.body.receipts ?? [])
+                    .filter((r) => Boolean(r.url))
+                    .map((r) => ({
+                      by: n.by,
+                      at: n.at,
+                      text: n.body.text.slice(0, 180),
+                      platform: r.platform,
+                      url: r.url,
+                      ...(r.handle ? { handle: r.handle } : {}),
+                    })),
+                )
+            : [];
+
           const rawMentions = foldMentionsForTarget({
             cityDid: to,
             targetId: watchKey,
@@ -809,11 +839,16 @@ export function echoOf(ctx: Ctx): EchoModel {
             mentions: data.mentions,
             judges: data.judges,
             archivedUrls: allCityArchivedUrls,
+            postReceipts: creatorPostReceipts,
           });
 
           const rawConfirmed = rawMentions.filter((m) => m.verdict === "y");
           const pending = rawMentions.filter((m) => m.verdict === "u");
           const excluded = rawMentions.filter((m) => m.verdict === "n");
+          const creatorDraft = data.drafts
+            .filter((d) => d.key === watchKey && (d.by === to || managers.has(d.by)))
+            .sort((a, b) => a.at - b.at)
+            .at(-1)?.body;
           const creatorFold = creatorWorksAndDualOf(rawConfirmed, zone);
           const confirmedByKey = new Map(creatorFold.confirmed.map((m) => [m.key, m]));
           const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
@@ -855,6 +890,8 @@ export function echoOf(ctx: Ctx): EchoModel {
             excludedCount: excluded.length,
             outward,
             note: noteOf.get(watchKey) ?? "",
+            sentiment: sentimentSummaryOf(creatorFold.externalPosts),
+            liveSummary: liveSummaryOf(creatorFold.externalPosts, creatorDraft?.viewpoints),
           };
           watchReports.set(watchKey, viewObj);
           watchSummaries.push({
@@ -913,6 +950,8 @@ export function echoOf(ctx: Ctx): EchoModel {
           headline: rep.headline,
           note: rep.note,
           ageDays: rep.ageDays,
+          ...(rep.sentiment ? { sentiment: rep.sentiment } : {}),
+          ...(rep.liveSummary ? { liveSummary: rep.liveSummary } : {}),
         };
         watchReports.set(rep.event.id, evView);
         if (triggeredEventIds.has(rep.event.id)) {
@@ -987,6 +1026,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             : "visitor";
 
       siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
+      const followup = deriveEchoFollowup(watchReports, reports);
 
       last = kept(last, {
         loaded: true,
@@ -1012,6 +1052,10 @@ export function echoOf(ctx: Ctx): EchoModel {
         covers,
         service: svcState,
         jobs,
+        accounts: followup.accounts,
+        contents: followup.contents,
+        topics: followup.topics,
+        sentiment: followup.sentiment,
       });
       return last;
     },

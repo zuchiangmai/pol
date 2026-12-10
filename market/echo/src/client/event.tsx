@@ -1,6 +1,7 @@
 import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
+import { liveSummaryOf } from "../followup.ts";
 import type { Echo, EchoEventWatchView, EchoWatchView } from "../model.ts";
 import {
   BenchmarkAndNoteSection,
@@ -12,6 +13,7 @@ import {
   WatchPostLedgerSection,
 } from "./event-panels.tsx";
 import { CreatorDualTrackChart, TurnoutAndCitySection, UnifiedTimelineChart } from "./event-timeline.tsx";
+import { LiveViewpointsSection } from "./followup-views.tsx";
 import { creatorRoleText, eventHeadlineText, mdLabel, platformName, wall, watchHeadlineLabel } from "./lib/ev.ts";
 import type { EchoProps } from "./page.tsx";
 import { CreatorSigil } from "./parts.tsx";
@@ -432,6 +434,10 @@ export function WatchReportView(
           </section>
 
           <CreatorWorksSection works={watch.works} selectedWork={workFilter} onSelectWork={actions.setWorkFilter} t={t} />
+
+          {watch.externalCount > 0 ? (
+            <LiveViewpointsSection summary={watch.liveSummary ?? liveSummaryOf(watch.externalPosts)} t={t} />
+          ) : null}
         </>
       )}
 

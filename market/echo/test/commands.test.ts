@@ -307,6 +307,44 @@ describe("echo headless commands", () => {
     expect(q2.data.channels).toHaveLength(1);
     expect(q2.data.nextCursor).toBeUndefined();
 
+    device.seed(COORD, {
+      type: "echo/mention",
+      key: "x:own-1",
+      to: CITY,
+      at: START,
+      body: {
+        of: TALK,
+        url: "https://x.com/zuchiangmai/status/2001",
+        pf: "x",
+        author: "zuchiangmai",
+        role: "own",
+        title: "Protocol Night Notes",
+        quote: "Local-first protocol recap",
+        via: "hand",
+        snaps: [
+          { at: START + 1_800_000, views: 500, n: [["like", 12]] },
+          { at: START + 7_200_000, views: 1800, n: [["like", 46]] },
+        ],
+      },
+    });
+    await device.settle();
+
+    const cf = await model.commands.content.run({ limit: 1 });
+    expect(cf.ok).toBe(true);
+    if (cf.ok) {
+      expect(cf.data.totalContents).toBe(1);
+      expect(cf.data.items[0]?.deltaEng).toBe(34);
+      expect(cf.data.items[0]?.snaps).toHaveLength(2);
+      expect(cf.data.sentiment.total).toBeGreaterThan(0);
+    }
+
+    const tp = await model.commands.topics.run({ limit: 5 });
+    expect(tp.ok).toBe(true);
+    if (tp.ok) {
+      expect(tp.data.total).toBeGreaterThan(0);
+      expect(tp.data.items[0]?.liveSummary.viewpoints.length).toBeGreaterThan(0);
+    }
+
     device.dispose();
   });
 });

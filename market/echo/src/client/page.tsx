@@ -23,6 +23,7 @@ import type {
   EchoWatchInput,
 } from "../model.ts";
 import { echoCodeMap, WatchReportView, watchRouteOf } from "./event.tsx";
+import { AccountsFollowupPage, ContentFollowupPage, HotTopicsPage } from "./followup-views.tsx";
 import { mdLabel, wall, watchSubLabel } from "./lib/ev.ts";
 import { CreatorSigil, MiniTrendSvg } from "./parts.tsx";
 import { NewWatchSheet, RulesSheet } from "./sheets.tsx";
@@ -121,7 +122,7 @@ export function EchoPage(props: EchoProps): ReactNode {
       <p className="ec-empty">{t("Choose a city first.")}</p>
     ) : isDirectReport ? (
       <SectionSkeleton variant="reader" label={subTitle ?? title} />
-    ) : kind === "pulse" ? (
+    ) : kind === "pulse" || kind === "posts" || kind === "accounts" || kind === "topics" ? (
       <div className="ec-home">
         <SectionSkeleton variant="rows" rows={4} label={title} />
       </div>
@@ -130,11 +131,19 @@ export function EchoPage(props: EchoProps): ReactNode {
     )
   ) : isDirectReport ? (
     <WatchReportView key={id} {...props} id={id} panel={panel} />
+  ) : kind === "posts" ? (
+    <ContentFollowupPage {...props} />
+  ) : kind === "accounts" ? (
+    <AccountsFollowupPage {...props} accountKey={id} />
+  ) : kind === "topics" ? (
+    <HotTopicsPage {...props} />
   ) : kind === "pulse" ? (
     <PulseOverview {...props} closed={closed} />
   ) : (
     <WatchWorkspace {...props} closed={closed} />
   );
+
+  const isWatchesTab = kind !== "pulse" && kind !== "posts" && kind !== "accounts" && kind !== "topics";
 
   return (
     <div className="frame ec-frame" ref={frameRef}>
@@ -143,8 +152,17 @@ export function EchoPage(props: EchoProps): ReactNode {
       {(city || loading) && !isDirectReport ? (
         <header className="ec-topbar no-print">
           <nav className="ec-topnav" aria-label={t("Switch view")}>
-            <a className={`ec-nav-pill${kind !== "pulse" ? " on" : ""}`} href="/echo" data-replace="">
+            <a className={`ec-nav-pill${isWatchesTab ? " on" : ""}`} href="/echo" data-replace="">
               {t("Watches")}
+            </a>
+            <a className={`ec-nav-pill${kind === "posts" ? " on" : ""}`} href="/echo/posts" data-replace="">
+              {t("Published Posts")}
+            </a>
+            <a className={`ec-nav-pill${kind === "accounts" ? " on" : ""}`} href="/echo/accounts" data-replace="">
+              {t("Accounts")}
+            </a>
+            <a className={`ec-nav-pill${kind === "topics" ? " on" : ""}`} href="/echo/topics" data-replace="">
+              {t("Hot Topics")}
             </a>
             <a className={`ec-nav-pill${kind === "pulse" ? " on" : ""}`} href="/echo/pulse" data-replace="">
               {t("City Pulse")}
