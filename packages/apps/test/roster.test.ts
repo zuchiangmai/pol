@@ -114,8 +114,9 @@ test("taken off on one device, it is off on the other: the later choice stands",
 
 test("with no network a choice is made all the same; two devices that chose meanwhile both keep what they chose", async () => {
   r = await rig({ offline: true });
+  const other = await r.another();
   const phone = await withRoster(r.device);
-  const laptop = await withRoster(await r.another());
+  const laptop = await withRoster(other);
 
   phone.choose(AIDE, on(T));
   laptop.choose(NOTES, on(T + 5));
@@ -128,10 +129,24 @@ test("with no network a choice is made all the same; two devices that chose mean
   await vi.waitFor(() => expect(Object.keys(phone.chosen).sort()).toEqual([AIDE, NOTES].sort()), { timeout: 5_000 });
   expect(phone.chosen).toEqual(laptop.chosen);
 
-  await vi.waitFor(() => expect((r as Rig).device.sync.status().syncing).toBe(false));
+  await vi.waitFor(
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect((r as Rig).device.sync.status().syncing).toBe(false);
+      expect(other.sync.status().syncing).toBe(false);
+      const onPhone = await (r as Rig).device.store.query({ by: ALICE, type: SEALED_TYPE, all: true });
+      const onLaptop = await other.store.query({ by: ALICE, type: SEALED_TYPE, all: true });
+      expect(onPhone.some((rec) => rec.pending)).toBe(false);
+      expect(onLaptop.some((rec) => rec.pending)).toBe(false);
+      expect(onPhone.length).toBeGreaterThanOrEqual(3);
+      expect(onPhone.length).toBeLessThanOrEqual(4);
+      expect(onPhone.length).toBe(onLaptop.length);
+    },
+    { timeout: 5_000 },
+  );
   const versions = async (): Promise<number> => (await (r as Rig).device.store.query({ by: ALICE, type: SEALED_TYPE, all: true })).length;
   const settled = await versions();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await new Promise((resolve) => setTimeout(resolve, 350));
   expect(await versions()).toBe(settled);
 });
 
