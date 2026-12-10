@@ -63,7 +63,17 @@
       "op": "config",
       "id": "switch",
       "config": {
-        "offer": { "ai": false, "agent": true, "stt": false, "art": false, "link": true, "shot": false, "geo": false, "social": true }
+        "offer": {
+          "ai": false,
+          "agent": true,
+          "stt": false,
+          "art": false,
+          "link": true,
+          "echo": true,
+          "shot": false,
+          "geo": false,
+          "social": true
+        }
       }
     },
     {

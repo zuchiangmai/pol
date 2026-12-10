@@ -516,9 +516,21 @@ export function deriveEchoFollowup(
     for (const own of ownPosts) {
       if (seenContentUrls.has(own.url)) continue;
       seenContentUrls.add(own.url);
+      const urlHandle = inferHandleFromUrl(own.url);
+      const authorHandle = own.author.trim().replace(/^@/, "");
+      const matchedBound =
+        w.kind === "creator"
+          ? w.handles.find(
+              (h) =>
+                h.pf.toLowerCase() === own.pf.toLowerCase() &&
+                (normalizeHandle(h.handle) === normalizeHandle(urlHandle ?? "") ||
+                  normalizeHandle(h.handle) === normalizeHandle(authorHandle)),
+            )?.handle
+          : undefined;
       const handleLabel =
-        own.author.trim().replace(/^@/, "") ||
-        inferHandleFromUrl(own.url) ||
+        matchedBound ||
+        (urlHandle && urlHandle.toLowerCase() !== "i" ? urlHandle : "") ||
+        authorHandle ||
         (w.kind === "creator" ? (w.handles.find((h) => h.pf === own.pf)?.handle ?? w.title) : w.title);
       const linkedReplies = extPosts.filter(
         (e) => e.replyTo === own.key || (own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url)),

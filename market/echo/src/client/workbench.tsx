@@ -1608,9 +1608,8 @@ export function EchoWorkbench(
   const onSync = (): void => {
     if (!canSync || syncBusy) return;
     setSyncBusy(true);
-    const id = targetWatchIds[0] ?? "";
-    const job = steward ? listenWatch(id, maxCalls) : revisit(id);
-    void Promise.resolve(job)
+    const jobs = targetWatchIds.map((id) => Promise.resolve(steward ? listenWatch(id, maxCalls) : revisit(id)));
+    void Promise.all(jobs)
       .then(() => setSyncBusy(false))
       .catch((err: unknown) => {
         setSyncBusy(false);
@@ -1703,11 +1702,18 @@ export function EchoWorkbench(
         <div className="ec-wb-pane">
           <div className="ec-wb-head">
             <h2 className="ec-wb-h1">{t("Accounts")}</h2>
-            {canCreate ? (
-              <a className="ec-btn primary" href="/echo/new">
-                {t("New Profile")}
-              </a>
-            ) : null}
+            <div className="ec-wb-head-ops">
+              {canSync ? (
+                <button type="button" className="ec-btn" disabled={syncBusy} onClick={onSync}>
+                  {syncBusy ? t("Syncing…") : t("Sync")}
+                </button>
+              ) : null}
+              {canCreate ? (
+                <a className="ec-btn primary" href="/echo/new">
+                  {t("New Profile")}
+                </a>
+              ) : null}
+            </div>
           </div>
 
           {scopedAccounts.length === 0 ? (
@@ -1816,6 +1822,13 @@ export function EchoWorkbench(
         <div className="ec-wb-pane">
           <div className="ec-wb-head">
             <h2 className="ec-wb-h1">{t("Published Posts")}</h2>
+            {canSync ? (
+              <div className="ec-wb-head-ops">
+                <button type="button" className="ec-btn" disabled={syncBusy} onClick={onSync}>
+                  {syncBusy ? t("Syncing…") : t("Sync")}
+                </button>
+              </div>
+            ) : null}
           </div>
           <PostsStream posts={scopedContents} showPlatformCol echoProps={props} />
         </div>

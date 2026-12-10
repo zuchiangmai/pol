@@ -563,7 +563,9 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                 const chQueries =
                   ch === "bocha" || ch === "brave" || ch === "tavily" || ch === "exa" || ch === "sogou"
                     ? searchTerms.slice(0, 3)
-                    : [...terms.slice(0, 2), ...accounts.slice(0, 1)].filter(Boolean);
+                    : watchKind === "creator"
+                      ? [...new Set([...accounts.slice(0, 4), ...terms.slice(0, 2)])].filter(Boolean)
+                      : [...terms.slice(0, 2), ...accounts.slice(0, 1)].filter(Boolean);
                 const effectiveQueries = chQueries.length > 0 ? chQueries : [title];
 
                 for (let qi = 0; qi < effectiveQueries.length; qi++) {

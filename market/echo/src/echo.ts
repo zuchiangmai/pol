@@ -18,7 +18,7 @@ import {
   sameData,
   localReady as unitReady,
 } from "@pol/app-kit";
-import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
+import { ECHO_CHANNELS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
 import { deriveEchoFollowup, discoverUntrackedPostAccounts, EMPTY_SENTIMENT, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
 import {
@@ -111,6 +111,11 @@ export const REFUSED = {
 } as const;
 
 const DEFAULT_SOURCES = ["bsky", "hn", "github", "mastodon", "reddit"] as const;
+const ECHO_CHANNEL_SET: ReadonlySet<string> = new Set(ECHO_CHANNELS);
+
+function handleChannelsOf(handles: readonly { readonly pf: string }[]): string[] {
+  return [...new Set(handles.map((h) => h.pf.toLowerCase()).filter((pf) => ECHO_CHANNEL_SET.has(pf)))];
+}
 
 const EMPTY_SEED: EchoSeed = {
   cat: "",
@@ -1305,6 +1310,10 @@ export function echoOf(ctx: Ctx): EchoModel {
         }
         const handles = cleanHandles(input.handles);
         const safeHandles = handles.length > 0 ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
+        const creatorSources =
+          input.sources && input.sources.length > 0
+            ? sources
+            : cleanStrings([...handleChannelsOf(safeHandles), ...DEFAULT_SOURCES], 24, 30);
         const domains = cleanStrings(input.domains, 120, 8);
         const body: WatchBody = {
           kind: "creator",
@@ -1317,7 +1326,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           terms,
           ...(exclude.length > 0 ? { exclude } : {}),
           ...(queries.length > 0 ? { queries } : {}),
-          ...(sources.length > 0 ? { sources } : {}),
+          ...(creatorSources.length > 0 ? { sources: creatorSources } : {}),
         };
         await Watches.put(ctx.store, { key: watchKey, to: view.did, body });
       }
@@ -1633,7 +1642,7 @@ export function echoOf(ctx: Ctx): EchoModel {
               ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
               links: w.handles.map((h) => h.url ?? "").filter(Boolean),
               queries: [...w.queries],
-              channels: w.sources.length > 0 ? [...w.sources] : [...DEFAULT_SOURCES],
+              channels: [...new Set([...handleChannelsOf(w.handles), ...(w.sources.length > 0 ? w.sources : DEFAULT_SOURCES)])],
               max: Math.max(1, Math.min(200, Math.round(maxCalls))),
             });
 
