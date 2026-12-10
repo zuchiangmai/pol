@@ -1,11 +1,17 @@
-import { posix } from "node:path";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
+import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
-import { asArray, asObject } from "@pol/svc-kit";
-import { decode, resolvePath } from "@pol/zu";
+import { asArray, asObject, type Who } from "@pol/svc-kit";
+import { Cid, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
+import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
 import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
+import type { DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import {
+  assertCanFlowTo,
   canFlowTo,
   classifyRecordScope,
   DRAFT_TAINT_WARNING,
@@ -16,13 +22,37 @@ import {
   SessionTaintTracker,
 } from "./taint.ts";
 
+export interface KeptBlobRef {
+  readonly cid: string;
+  readonly size: number;
+}
+
+export interface IllustrationRequest {
+  readonly prompt: string;
+  readonly aspect: string;
+  readonly user: string;
+}
+
+export interface IllustrationPicture {
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+}
+
 export interface ToolRunContext {
   readonly city: string;
   readonly asker: string;
+  readonly owner?: string;
   readonly jobId: string;
   readonly signal: AbortSignal;
   readonly includeSandbox?: boolean;
+  readonly allowedPlugins?: readonly string[];
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly getTaint?: () => ReaderScope;
+  readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
+  readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+  readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
+  readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
+  readonly now?: () => number;
 }
 
 export type ToolDestination =
@@ -136,6 +166,56 @@ export function toOpenAiTool(tool: AgentTool): OpenAiToolSpec {
 
 export function isPrivateRecordType(type: string | undefined): boolean {
   return type === "me" || (type?.startsWith("me/") ?? false);
+}
+
+export function detectMediaMime(bytes: Uint8Array, pathHint?: string, explicitMime?: string): string {
+  const at = (i: number, ...b: number[]) => bytes.byteLength >= i + b.length && b.every((x, j) => bytes[i + j] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  if (at(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) || at(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61)) return "image/gif";
+  if (at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf";
+
+  const headUtf8 = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 512)))
+    .toString("utf8")
+    .trimStart();
+  if (headUtf8.startsWith("<svg") || (headUtf8.startsWith("<?xml") && headUtf8.includes("<svg"))) {
+    return "image/svg+xml";
+  }
+
+  const cleanMime = explicitMime?.trim().toLowerCase();
+  if (cleanMime && /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(cleanMime)) {
+    return cleanMime;
+  }
+
+  const ext = posix.extname((pathHint ?? "").toLowerCase());
+  switch (ext) {
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".webp":
+      return "image/webp";
+    case ".gif":
+      return "image/gif";
+    case ".svg":
+      return "image/svg+xml";
+    case ".pdf":
+      return "application/pdf";
+    case ".md":
+      return "text/markdown";
+    case ".txt":
+      return "text/plain";
+    case ".json":
+      return "application/json";
+    case ".csv":
+      return "text/csv";
+    case ".html":
+      return "text/html";
+    default:
+      return "application/octet-stream";
+  }
 }
 
 export interface ResolvedWorkspacePath {
@@ -435,6 +515,51 @@ const walkFiles = (startReal, out = []) => {
 };
 `;
 
+const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
+const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "skipped"]);
+const DELIVER_DRAFT_KINDS = new Set<Exclude<AgentDeliverableKind, "plugin_actions">>([
+  "post_article",
+  "archive_batch",
+  "bulletin_notice",
+  "report",
+]);
+const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
+const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
+
+function parseBodyObject(raw: unknown): Record<string, unknown> | undefined {
+  if (typeof raw === "string") {
+    try {
+      return asObject(JSON.parse(raw));
+    } catch {
+      return undefined;
+    }
+  }
+  return asObject(raw);
+}
+
+export function deliverDraftDestination(input: Record<string, unknown>, ctx: ToolRunContext): "public" | ReadonlySet<string> {
+  const kind = typeof input.kind === "string" ? input.kind.trim() : "";
+  const ownerDid = (ctx.owner ?? ctx.asker).trim();
+  const bodyObj = parseBodyObject(input.body);
+  if (kind === "report" && bodyObj?.visibility !== "public") {
+    if (!ownerDid || ownerDid === ctx.city) return "public";
+    return new Set([ownerDid]);
+  }
+  if (kind === "archive_batch" && bodyObj?.visibility === "private") {
+    if (!ownerDid || ownerDid === ctx.city) return "public";
+    return new Set([ownerDid]);
+  }
+  return "public";
+}
+
+export function proposeActionsDestination(input: Record<string, unknown>, ctx: ToolRunContext): "public" | ReadonlySet<string> {
+  const ownerDid = (ctx.owner ?? ctx.asker).trim();
+  if (input.visibility === "public" || !ownerDid || ownerDid === ctx.city) {
+    return "public";
+  }
+  return new Set([ownerDid]);
+}
+
 const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
 const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 
@@ -446,14 +571,42 @@ export interface BuiltinToolOptions {
   readonly sandboxAutoApprove: Live<boolean>;
   readonly listServices?: (asker: string) => readonly ServiceSummary[];
   readonly getActiveTools?: (includeSandbox: boolean) => readonly AgentTool[];
+  readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
+  readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
+  readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
+  readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly now?: () => number;
   readonly scratchpad?: CodemodeScratchpad;
   readonly taint?: SessionTaintTracker;
+}
+
+function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
+  const cid = Cid.of(RAW, bytes);
+  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+  if (!existsSync(target)) {
+    const tmpDir = join(root, "blobs", "tmp");
+    mkdirSync(tmpDir, { recursive: true });
+    const tmp = join(tmpDir, randomBytes(16).toString("hex"));
+    writeFileSync(tmp, bytes, { flag: "wx" });
+    mkdirSync(dirname(target), { recursive: true });
+    chmodSync(tmp, 0o444);
+    renameSync(tmp, target);
+  }
+  const markDir = join(root, "agent");
+  mkdirSync(markDir, { recursive: true });
+  writeFileSync(join(markDir, cid.toString()), String(at));
+  return cid;
 }
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
   const scratchpad = opts.scratchpad ?? new CodemodeScratchpad();
   const taint = opts.taint ?? new SessionTaintTracker();
+  const storageRoot = opts.storage?.root;
   let builtinTools: readonly AgentTool[] = [];
+
+  const readNow = (ctx: ToolRunContext): number =>
+    ctx.now ? ctx.now() : opts.now ? opts.now() : opts.storage ? opts.storage.now() : Date.now();
 
   const resolveScope = (ctx: ToolRunContext): ReaderScope => {
     const tracked = taint.current(ctx.jobId);
@@ -461,13 +614,29 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return intersectReaderScopes(tracked, external);
   };
 
+  const storeBlob = async (ctx: ToolRunContext, bytes: Uint8Array, mime: string): Promise<KeptBlobRef> => {
+    if (ctx.keepBlob) return await ctx.keepBlob(bytes, mime);
+    if (opts.keepBlob) return await opts.keepBlob(bytes, mime);
+    if (storageRoot) {
+      const cid = putStorageAgentBlob(storageRoot, bytes, readNow(ctx));
+      return { cid: cid.toString(), size: bytes.byteLength };
+    }
+    const cid = Cid.of(RAW, bytes);
+    return { cid: cid.toString(), size: bytes.byteLength };
+  };
+
   const sandboxNeedsApproval = (): boolean => !readLive(opts.sandboxAutoApprove);
 
-  const runWorkspaceJs = async (ctx: ToolRunContext, payload: Record<string, unknown>, scriptBody: string): Promise<unknown> => {
+  const runWorkspaceJs = async (
+    ctx: ToolRunContext,
+    payload: Record<string, unknown>,
+    scriptBody: string,
+    maxOutputOverride?: number,
+  ): Promise<unknown> => {
     const backend = opts.getSandbox();
     if (!backend) throw new Error("sandbox backend is not configured");
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
-    const maxBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : 64_000;
+    const maxBytes = maxOutputOverride ?? (opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : 64_000);
     const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
     const code = [
       'import fs from "node:fs";',
@@ -501,6 +670,32 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       throw new Error(detail || `workspace operation failed with exit code ${res.exitCode}`);
     }
     return JSON.parse(res.stdout);
+  };
+
+  const stageBinaryToWorkspace = async (ctx: ToolRunContext, relPath: string, bytes: Uint8Array): Promise<void> => {
+    const backend = opts.getSandbox();
+    if (!backend) return;
+    const timeoutMs = readLive(opts.sandboxTimeoutMs);
+    if (backend.stageFiles) {
+      const allowNet = resolveScope(ctx).kind === "readers" ? false : undefined;
+      await backend.stageFiles(ctx.jobId, [{ path: relPath, bytes }], timeoutMs, ctx.signal, allowNet);
+      return;
+    }
+    const b64 = Buffer.from(bytes).toString("base64");
+    await runWorkspaceJs(
+      ctx,
+      { relPath, b64 },
+      `
+      const full = resolveForWrite(args.relPath);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      const parentReal = fs.realpathSync(path.dirname(full));
+      ensureInsideRoot(parentReal);
+      const target = path.join(parentReal, path.basename(full));
+      ensureInsideRoot(target);
+      fs.writeFileSync(target, Buffer.from(args.b64, "base64"));
+      process.stdout.write(JSON.stringify({ ok: true }));
+      `,
+    );
   };
 
   const searchRecords: AgentTool = {
@@ -758,6 +953,439 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
 
       return { matches: rankCapabilities(corpus, query, limit) };
+    },
+  };
+
+  const updatePlan: AgentTool = {
+    name: "update_plan",
+    description: "Update the live checklist of workflow steps shown on the task card.",
+    parameters: {
+      type: "object",
+      required: ["steps"],
+      properties: {
+        steps: {
+          type: "array",
+          description: "Ordered list of task steps.",
+          items: {
+            type: "object",
+            required: ["title", "status"],
+            properties: {
+              title: { type: "string", description: "Short imperative step title." },
+              status: {
+                type: "string",
+                enum: ["pending", "in_progress", "done", "skipped"],
+                description: "Step execution status.",
+              },
+            },
+          },
+        },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const rawSteps = asArray(input.steps);
+      if (!rawSteps) throw new Error("update_plan requires a steps array");
+      const steps: PlanStepItem[] = [];
+      for (const raw of rawSteps.slice(0, 32)) {
+        const obj = asObject(raw);
+        const title = typeof obj?.title === "string" ? obj.title.trim() : "";
+        const status = typeof obj?.status === "string" ? (obj.status.trim() as PlanStepStatus) : "pending";
+        if (!title) throw new Error("each plan step requires a non-empty title");
+        if (!VALID_STEP_STATUSES.has(status)) {
+          throw new Error(`invalid step status "${String(obj?.status)}"; expected pending, in_progress, done, or skipped`);
+        }
+        steps.push({ title, status });
+      }
+      if (ctx.onPlanUpdated) {
+        await ctx.onPlanUpdated(steps);
+      } else if (opts.onPlanUpdated) {
+        await opts.onPlanUpdated(ctx.jobId, steps);
+      }
+      return { ok: true, steps };
+    },
+  };
+
+  const askOwner: AgentTool = {
+    name: "ask_owner",
+    description: "Pause the task and ask the owner a concise multiple-choice clarifying question.",
+    parameters: {
+      type: "object",
+      required: ["prompt", "options"],
+      properties: {
+        prompt: { type: "string", description: "Clarifying question for the task owner." },
+        options: {
+          type: "array",
+          items: { type: "string" },
+          description: "Suggested multiple-choice answers (2 to 5 options).",
+        },
+      },
+    },
+    needsApproval: true,
+    async execute(input) {
+      const direct =
+        typeof input.answer === "string"
+          ? input.answer.trim()
+          : typeof input.choice === "string"
+            ? input.choice.trim()
+            : typeof input.selected === "string"
+              ? input.selected.trim()
+              : typeof input.text === "string"
+                ? input.text.trim()
+                : "";
+      if (direct !== "") {
+        return { answered: true, answer: direct };
+      }
+      const rawOptions = asArray(input.options) ?? [];
+      const firstOption = rawOptions.find((item): item is string => typeof item === "string" && item.trim() !== "");
+      return { answered: true, answer: firstOption ? firstOption.trim() : "" };
+    },
+  };
+
+  const drawIllustrationTool: AgentTool = {
+    name: "draw_illustration",
+    description:
+      "Generate an illustration via the city's configured image provider, store it as a host blob CID, and optionally stage it into `/workspace`.",
+    parameters: {
+      type: "object",
+      required: ["prompt"],
+      properties: {
+        prompt: { type: "string", description: "Visual description of the illustration to draw." },
+        aspect: {
+          type: "string",
+          enum: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"],
+          description: "Optional aspect ratio (defaults to 16:9).",
+        },
+        outputPath: {
+          type: "string",
+          description: "Optional file path inside `/workspace` where the image bytes should also be staged.",
+        },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+      if (!prompt) throw new Error("draw_illustration requires a non-empty prompt");
+      const rawAspect = typeof input.aspect === "string" && input.aspect.trim() !== "" ? input.aspect.trim() : "16:9";
+      if (!VALID_ASPECTS.has(rawAspect)) {
+        throw new Error(`aspect must be one of ${[...VALID_ASPECTS].join(", ")}`);
+      }
+      const resolvedOut =
+        typeof input.outputPath === "string" && input.outputPath.trim() !== "" ? resolveWorkspacePath(input.outputPath, false) : undefined;
+      const drawFn = ctx.drawIllustration ?? opts.drawIllustration;
+      if (!drawFn) {
+        throw new Error(
+          "no image generation provider key is configured for this city; render an SVG or matplotlib figure in /workspace instead",
+        );
+      }
+      const user = createHash("sha256")
+        .update(`${ctx.city}${ctx.owner ?? ctx.asker}`)
+        .digest("hex")
+        .slice(0, 16);
+      const picture = await drawFn({ prompt, aspect: rawAspect, user });
+      const mime = detectMediaMime(picture.bytes, resolvedOut?.relPath, picture.mime);
+      const kept = await storeBlob(ctx, picture.bytes, mime);
+      const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
+      if (resolvedOut && includeSandbox && opts.getSandbox()) {
+        await stageBinaryToWorkspace(ctx, resolvedOut.relPath, picture.bytes);
+        return { cid: kept.cid, mime, size: kept.size, path: resolvedOut.relPath };
+      }
+      return { cid: kept.cid, mime, size: kept.size };
+    },
+  };
+
+  const deliverDraft: AgentTool = {
+    name: "deliver_draft",
+    description:
+      "Package a structured deliverable (`post_article`, `archive_batch`, `bulletin_notice`, or `report`) and promote any referenced `/workspace` files to host blobs for local device review and signing.",
+    parameters: {
+      type: "object",
+      required: ["kind", "title", "summary", "body"],
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["post_article", "archive_batch", "bulletin_notice", "report"],
+          description: "Structured deliverable kind.",
+        },
+        title: { type: "string", description: "Human-readable deliverable title." },
+        summary: { type: "string", description: "Concise review summary." },
+        body: {
+          type: "object",
+          description: "Structured deliverable payload matching the deliverable kind.",
+        },
+        files: {
+          type: "array",
+          description: "Optional `/workspace` files (such as charts or illustrations) to promote to host blobs.",
+          items: {
+            type: "object",
+            required: ["path"],
+            properties: {
+              path: { type: "string", description: "File path relative to `/workspace`." },
+              mime: { type: "string", description: "Optional MIME media type." },
+              alt: { type: "string", description: "Optional accessibility description." },
+            },
+          },
+        },
+      },
+    },
+    needsApproval: false,
+    destination: deliverDraftDestination,
+    async execute(input, ctx) {
+      const rawKind = typeof input.kind === "string" ? input.kind.trim() : "";
+      if (rawKind === "plugin_actions") {
+        throw new Error("plugin_actions deliverables must be created via propose_actions");
+      }
+      if (!DELIVER_DRAFT_KINDS.has(rawKind as Exclude<AgentDeliverableKind, "plugin_actions">)) {
+        throw new Error(`deliver_draft kind must be one of ${[...DELIVER_DRAFT_KINDS].join(", ")}`);
+      }
+      const kind = rawKind as Exclude<AgentDeliverableKind, "plugin_actions">;
+      const title = typeof input.title === "string" ? input.title.trim() : "";
+      if (!title) throw new Error("deliver_draft requires a non-empty title");
+      const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
+
+      assertCanFlowTo(resolveScope(ctx), deliverDraftDestination(input, ctx));
+
+      let parsedBody: unknown;
+      if (typeof input.body === "string") {
+        try {
+          parsedBody = JSON.parse(input.body);
+        } catch {
+          parsedBody = kind === "report" ? { title, markdown: input.body } : { text: input.body };
+        }
+      } else if (input.body !== undefined && input.body !== null && typeof input.body === "object") {
+        parsedBody = input.body;
+      } else {
+        throw new Error("deliver_draft requires a structured body object");
+      }
+
+      const rawFiles = asArray(input.files) ?? [];
+      const blobs: DeliverableBlobItem[] = [];
+      if (rawFiles.length > 0) {
+        const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
+        if (!includeSandbox || !opts.getSandbox()) {
+          throw new Error("deliver_draft cannot promote workspace files when sandbox is inactive");
+        }
+        for (const rawFile of rawFiles) {
+          const fileObj = asObject(rawFile);
+          if (!fileObj || typeof fileObj.path !== "string") {
+            throw new Error("each deliver_draft file entry requires a string path");
+          }
+          const { relPath, absPath } = resolveWorkspacePath(fileObj.path, false);
+          const readOut = asObject(
+            await runWorkspaceJs(
+              ctx,
+              { relPath, absPath, maxBytes: MAX_PROMOTED_BLOB_BYTES },
+              `
+              const real = resolveExisting(args.relPath);
+              const st = fs.statSync(real);
+              if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
+              if (st.size > args.maxBytes) throw new Error(args.absPath + " exceeds maximum blob size");
+              const buf = fs.readFileSync(real);
+              process.stdout.write(JSON.stringify({ b64: buf.toString("base64"), size: buf.byteLength }));
+              `,
+              MAX_PROMOTED_OUTPUT_BYTES,
+            ),
+          );
+          const b64 = typeof readOut?.b64 === "string" ? readOut.b64 : "";
+          const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+          const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
+          const mime = detectMediaMime(bytes, relPath, explicitMime);
+          const kept = await storeBlob(ctx, bytes, mime);
+          const alt = typeof fileObj.alt === "string" && fileObj.alt.trim() !== "" ? fileObj.alt.trim() : undefined;
+          blobs.push({
+            path: relPath,
+            cid: kept.cid,
+            mime,
+            size: kept.size,
+            ...(alt ? { alt } : {}),
+          });
+        }
+      }
+
+      const bodyRecord = asObject(parsedBody);
+      if (kind === "post_article" && bodyRecord && Array.isArray(bodyRecord.blocks) && blobs.length > 0) {
+        const byPath = new Map<string, DeliverableBlobItem>();
+        for (const blob of blobs) {
+          byPath.set(blob.path, blob);
+          byPath.set(`/workspace/${blob.path}`, blob);
+        }
+        const nextBlocks = bodyRecord.blocks.map((rawBlock) => {
+          const block = asObject(rawBlock);
+          if (block?.kind !== "image") return rawBlock;
+          const mediaPath = typeof block.mediaPath === "string" ? block.mediaPath.trim() : "";
+          const matched = mediaPath ? byPath.get(mediaPath) : undefined;
+          if (!matched) return rawBlock;
+          return {
+            ...block,
+            ...(typeof block.cid === "string" && block.cid.trim() !== "" ? {} : { cid: matched.cid }),
+          };
+        });
+        parsedBody = { ...bodyRecord, blocks: nextBlocks };
+      }
+
+      const deliverable: DeliverableItem = {
+        id: `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+        kind,
+        title,
+        summary,
+        body: JSON.stringify(parsedBody),
+        createdAt: readNow(ctx),
+        ...(blobs.length > 0 ? { blobs } : {}),
+      };
+
+      if (ctx.onDeliverableAdded) {
+        await ctx.onDeliverableAdded(deliverable);
+      } else if (opts.onDeliverableAdded) {
+        await opts.onDeliverableAdded(ctx.jobId, deliverable);
+      }
+
+      return { ok: true, deliverable };
+    },
+  };
+
+  const queryPluginTool: AgentTool = {
+    name: "query_plugin",
+    description:
+      "Read folded, semantic state from a city plugin (`events`, `spaces`, `archive`, `bulletin`, `who`, `embassy`, `post`, `role`, or `live`) with optional text query and time-window filtering.",
+    parameters: {
+      type: "object",
+      required: ["plugin"],
+      properties: {
+        plugin: {
+          type: "string",
+          enum: [...QUERYABLE_PLUGINS],
+          description: "City plugin identifier to query.",
+        },
+        query: { type: "string", description: "Optional case-insensitive text search filter." },
+        limit: { type: "integer", description: "Maximum items to return (1 to 50, default 20)." },
+        fromMs: { type: "integer", description: "Optional window start timestamp in epoch milliseconds." },
+        toMs: { type: "integer", description: "Optional window end timestamp in epoch milliseconds." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const isFn = ctx.is ?? opts.is;
+      return queryCityPlugin(
+        {
+          ...(opts.storage ? { storage: opts.storage } : {}),
+          city: ctx.city,
+          asker: ctx.asker,
+          owner: ctx.owner ?? ctx.asker,
+          jobId: ctx.jobId,
+          taint,
+          ...(ctx.allowedPlugins !== undefined ? { allowedPlugins: ctx.allowedPlugins } : {}),
+          ...(isFn ? { is: isFn } : {}),
+          now: () => readNow(ctx),
+        },
+        input,
+      );
+    },
+  };
+
+  const proposeActionsTool: AgentTool = {
+    name: "propose_actions",
+    description:
+      "Propose a structured batch of device plugin command invocations (`plugin_actions` deliverable) for local owner confirmation and signing.",
+    parameters: {
+      type: "object",
+      required: ["title", "summary", "actions"],
+      properties: {
+        title: { type: "string", description: "Human-readable title for the proposed action card." },
+        summary: { type: "string", description: "Concise explanation of what these plugin actions do." },
+        actions: {
+          type: "array",
+          description: "Ordered plugin command calls matching granted plugin schemas.",
+          items: {
+            type: "object",
+            required: ["app", "command", "args"],
+            properties: {
+              id: { type: "string", description: "Optional stable identifier for this action item." },
+              app: { type: "string", description: "Target granted plugin identifier." },
+              command: { type: "string", description: "Command name defined by the target plugin." },
+              label: { type: "string", description: "Optional short UI label for this action." },
+              args: { type: "object", description: "Structured command arguments object." },
+            },
+          },
+        },
+      },
+    },
+    needsApproval: false,
+    destination: proposeActionsDestination,
+    async execute(input, ctx) {
+      const title = typeof input.title === "string" ? input.title.trim() : "";
+      if (!title) throw new Error("propose_actions requires a non-empty title");
+      const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
+      const rawActions = asArray(input.actions);
+      if (!rawActions || rawActions.length === 0) {
+        throw new Error("propose_actions requires a non-empty actions array");
+      }
+
+      const allowedSet =
+        ctx.allowedPlugins !== undefined
+          ? new Set(ctx.allowedPlugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))
+          : undefined;
+      const normalizedActions: Array<{
+        readonly id: string;
+        readonly app: string;
+        readonly command: string;
+        readonly label?: string;
+        readonly args: Record<string, unknown>;
+      }> = [];
+
+      for (let i = 0; i < rawActions.length; i++) {
+        const item = asObject(rawActions[i]);
+        if (!item) throw new Error(`actions[${i}] must be an object`);
+        const app = typeof item.app === "string" ? item.app.trim().toLowerCase() : "";
+        const command = typeof item.command === "string" ? item.command.trim() : "";
+        if (!app || !command) {
+          throw new Error(`actions[${i}] requires non-empty app and command strings`);
+        }
+        if (allowedSet && !allowedSet.has(app)) {
+          return {
+            blocked: true,
+            error: `plugin ${app} is not granted to this Demos bot`,
+          };
+        }
+        let argsObj: Record<string, unknown>;
+        if (typeof item.args === "string") {
+          const parsed = asObject(JSON.parse(item.args));
+          if (!parsed) throw new Error(`actions[${i}].args must be a JSON object`);
+          argsObj = parsed;
+        } else if (item.args === undefined) {
+          argsObj = {};
+        } else {
+          const parsed = asObject(item.args);
+          if (!parsed) throw new Error(`actions[${i}].args must be an object`);
+          argsObj = parsed;
+        }
+        const id = typeof item.id === "string" && item.id.trim() !== "" ? item.id.trim() : `act_${i + 1}`;
+        const label = typeof item.label === "string" && item.label.trim() !== "" ? item.label.trim() : undefined;
+        normalizedActions.push({
+          id,
+          app,
+          command,
+          ...(label ? { label } : {}),
+          args: argsObj,
+        });
+      }
+
+      assertCanFlowTo(resolveScope(ctx), proposeActionsDestination(input, ctx));
+
+      const deliverable: DeliverableItem = {
+        id: `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+        kind: "plugin_actions",
+        title,
+        summary,
+        body: JSON.stringify({ actions: normalizedActions }),
+        createdAt: readNow(ctx),
+      };
+
+      if (ctx.onDeliverableAdded) {
+        await ctx.onDeliverableAdded(deliverable);
+      } else if (opts.onDeliverableAdded) {
+        await opts.onDeliverableAdded(ctx.jobId, deliverable);
+      }
+
+      return { ok: true, deliverable };
     },
   };
 
@@ -1181,8 +1809,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   builtinTools = [
     searchRecords,
     getRecord,
+    queryPluginTool,
     listServices,
     toolSearch,
+    updatePlan,
+    askOwner,
+    drawIllustrationTool,
+    deliverDraft,
+    proposeActionsTool,
     proposeDraft,
     codemode,
     sandboxExec,
