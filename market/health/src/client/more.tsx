@@ -15,7 +15,7 @@ import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export
 import { LinkRecordsRow } from "./link-records.tsx";
 import { RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
-import { RoomRow } from "./room-self.tsx";
+import { RoomRow } from "./room/room-self.tsx";
 import { SyncRow } from "./sync-page.tsx";
 import { VERSION } from "./version.ts";
 import { WhoopRow } from "./whoop.tsx";

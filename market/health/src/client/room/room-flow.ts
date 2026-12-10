@@ -1,7 +1,7 @@
-import type { RoomImport } from "./lib/health/db/room.ts";
-import { type Failure, type Net, readReply } from "./lib/health/proto/request.ts";
-import type { KeyStore } from "./lib/health/store/keys.ts";
-import { offsetIn } from "./lib/health/withings/decode.ts";
+import type { RoomImport } from "../lib/health/db/room.ts";
+import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
+import type { KeyStore } from "../lib/health/store/keys.ts";
+import { offsetIn } from "../lib/health/withings/decode.ts";
 
 const ROOM_KEEP_MS = 30 * 86_400_000;
 const SETTLE_MS = 86_400_000;

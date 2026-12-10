@@ -39,7 +39,7 @@ import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createLinkLog, type Listed } from "./link-log.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
 import { type ReportTerms, reportTerms } from "./report-terms.ts";
-import { createRoomSelf, type RoomSelf } from "./room-flow.ts";
+import { createRoomSelf, type RoomSelf } from "./room/room-flow.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import { spaceScratch } from "./scratch.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";

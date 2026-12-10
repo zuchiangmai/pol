@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import type { MetricHit, ReviewItem } from "../src/client/db/handlers.ts";
 import type { Deps } from "../src/client/deps.ts";
 import type { OcrCandidates } from "../src/client/lib/health/db/ocr.ts";
-import { OcrCard } from "../src/client/review-ocr.tsx";
+import { OcrCard } from "../src/client/ocr/review-ocr.tsx";
 
 const roots: Root[] = [];
 afterEach(() => {

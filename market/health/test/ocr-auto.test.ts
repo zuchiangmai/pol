@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MetricHit } from "../src/client/db/handlers.ts";
 import type { OcrCandidates, OcrItem } from "../src/client/lib/health/db/ocr.ts";
 import { allowedUnits } from "../src/client/lib/health/metrics/units.ts";
-import { autoSave } from "../src/client/ocr-review-form.ts";
+import { autoSave } from "../src/client/ocr/ocr-review-form.ts";
 
 const hit = (code: string, unit: string): MetricHit => ({ code, name: code, unit, agg: "instant", units: allowedUnits({ code, unit }) });
 const known = new Map([hit("loinc:14957-5", "ug/mL"), hit("loinc:2161-8", "mg/dL"), hit("loinc:14959-1", "mg/g")].map((m) => [m.code, m]));

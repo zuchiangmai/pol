@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import type { Failure } from "../src/client/lib/health/proto/request.ts";
-import { createRoomSelf, type RoomDeps } from "../src/client/room-flow.ts";
+import { createRoomSelf, type RoomDeps } from "../src/client/room/room-flow.ts";
 import { freshDb } from "./sqlite.ts";
 
 interface Step {

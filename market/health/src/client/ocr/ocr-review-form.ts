@@ -1,8 +1,8 @@
-import type { MetricHit } from "./db/handlers.ts";
-import { type NewMetric, newMetricOf, type OcrCandidates, type OcrItem } from "./lib/health/db/ocr.ts";
-import type { ObsRow } from "./lib/health/db/write.ts";
-import { dimensionless, unitless } from "./lib/health/ocr/loinc.ts";
-import { pickUnit } from "./lib/health/ocr/unit.ts";
+import type { MetricHit } from "../db/handlers.ts";
+import { type NewMetric, newMetricOf, type OcrCandidates, type OcrItem } from "../lib/health/db/ocr.ts";
+import type { ObsRow } from "../lib/health/db/write.ts";
+import { dimensionless, unitless } from "../lib/health/ocr/loinc.ts";
+import { pickUnit } from "../lib/health/ocr/unit.ts";
 
 export interface OcrLineState {
   metric: MetricHit | null;

@@ -1,14 +1,14 @@
-import { AiError } from "./ai-client.ts";
-import type { AiService } from "./ai-flow.ts";
-import type { Deps } from "./deps.ts";
-import type { Extracted } from "./lib/ai/extract.ts";
-import type { CheckAsk, MapAsk } from "./lib/ai/map.ts";
-import type { AiFailCode, Step } from "./lib/ai/protocol.ts";
-import { indexOf, type Lexicon, matchRow, type Row } from "./lib/health/ocr/loinc.ts";
-import { REPORT_METRICS } from "./lib/health/ocr/metrics.ts";
-import { candidatesFor, choicesOf, type Resolver, resolverOf, settle } from "./lib/health/ocr/resolve.ts";
-import { groupRows } from "./lib/health/ocr/rows.ts";
-import type { OcrLine } from "./lib/health/ocr/types.ts";
+import { AiError } from "../ai-client.ts";
+import type { AiService } from "../ai-flow.ts";
+import type { Deps } from "../deps.ts";
+import type { Extracted } from "../lib/ai/extract.ts";
+import type { CheckAsk, MapAsk } from "../lib/ai/map.ts";
+import type { AiFailCode, Step } from "../lib/ai/protocol.ts";
+import { indexOf, type Lexicon, matchRow, type Row } from "../lib/health/ocr/loinc.ts";
+import { REPORT_METRICS } from "../lib/health/ocr/metrics.ts";
+import { candidatesFor, choicesOf, type Resolver, resolverOf, settle } from "../lib/health/ocr/resolve.ts";
+import { groupRows } from "../lib/health/ocr/rows.ts";
+import type { OcrLine } from "../lib/health/ocr/types.ts";
 import { type Decoders, type Input, InputFail, readInput } from "./ocr-input.ts";
 
 export type Stage = "reading" | "verifying" | "sending" | "saving";
@@ -167,7 +167,7 @@ async function namesFor(
   d: Pick<FlowDeps, "signal"> & { db: { rpc: Pick<Deps["db"]["rpc"], "aliasCodes"> }; ai?: Pick<AiService, "map" | "check"> | null },
   got: Extracted,
 ): Promise<{ items: NamedItem[]; failed?: AiFailCode }> {
-  const lex: Lexicon = (await import("./lib/health/ocr/loinc.json")).default;
+  const lex: Lexicon = (await import("../lib/health/ocr/loinc.json")).default;
   const r = resolverOf(indexOf(lex, REPORT_METRICS));
   const rows: Row[] = got.items.map(({ page: _page, unverified: _u, ...it }) => it);
   const learned = await d.db.rpc.aliasCodes({

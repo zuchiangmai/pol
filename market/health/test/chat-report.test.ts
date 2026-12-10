@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cardRows, reportPrompt } from "../src/client/chat-report.ts";
 import type { Extracted } from "../src/client/lib/ai/extract.ts";
-import { readReport, saveReport } from "../src/client/ocr-flow.ts";
+import { readReport, saveReport } from "../src/client/ocr/ocr-flow.ts";
 
 const GOT: Extracted = {
   items: [

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { packLink } from "../library-view.ts";
 import { TopBar } from "../parts.tsx";
-import { RoomSelf } from "../room-self.tsx";
+import { RoomSelf } from "../room/room-self.tsx";
 import { BikeSelf } from "./bike/bike-self.tsx";
 import { DynamoSelf } from "./dynamo/dynamo-self.tsx";
 import { FdSelf } from "./forcedecks/fd-self.tsx";

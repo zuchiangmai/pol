@@ -3,10 +3,10 @@ import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { BedDouble, ChevronRight, Droplets, Haze, History, Lock, RefreshCw, ScanLine, Thermometer, Wind } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { RoomPastStay, RoomReading, RoomSeries } from "./lib/health/db/room.ts";
-import { metricName } from "./names.ts";
-import { Banner, Confirm, RowButton, TopBar, useLive, useSheetHost } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import { metricName } from "../names.ts";
+import { Banner, Confirm, RowButton, TopBar, useLive, useSheetHost } from "../parts.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
 

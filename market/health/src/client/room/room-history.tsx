@@ -1,10 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { Deps } from "./deps.ts";
-import type { RoomPastStay, RoomReading, RoomSeries } from "./lib/health/db/room.ts";
-import { metricName } from "./names.ts";
-import { RowButton, TopBar } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import { metricName } from "../names.ts";
+import { RowButton, TopBar } from "../parts.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
 

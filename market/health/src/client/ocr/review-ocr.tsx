@@ -3,11 +3,12 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Check, ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
 import { useState } from "react";
-import type { MetricHit, ReviewItem } from "./db/handlers.ts";
-import type { Deps } from "./deps.ts";
-import type { OcrCandidates, OcrItem } from "./lib/health/db/ocr.ts";
-import { unitLabel } from "./model.ts";
-import { metricName } from "./names.ts";
+import type { MetricHit, ReviewItem } from "../db/handlers.ts";
+import type { Deps } from "../deps.ts";
+import type { OcrCandidates, OcrItem } from "../lib/health/db/ocr.ts";
+import { unitLabel } from "../model.ts";
+import { metricName } from "../names.ts";
+import { Confirm, MetricPicker, UnitChoice } from "../parts.tsx";
 import {
   dayToMs,
   duplicateTargets,
@@ -22,7 +23,6 @@ import {
   ocrSave,
   unitFor,
 } from "./ocr-review-form.ts";
-import { Confirm, MetricPicker, UnitChoice } from "./parts.tsx";
 
 const t = domain("health");
 

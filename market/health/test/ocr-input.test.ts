@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { File } from "node:buffer";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Decoders, readInput } from "../src/client/ocr-input.ts";
+import { type Decoders, readInput } from "../src/client/ocr/ocr-input.ts";
 
 const pdf = () =>
   new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "report.pdf", { type: "application/pdf" }) as unknown as globalThis.File;

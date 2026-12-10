@@ -1,6 +1,6 @@
 import { domain } from "@pol/locale/words";
-import { failLabel } from "./ai-trust.tsx";
-import type { AiFailCode } from "./lib/ai/protocol.ts";
+import { failLabel } from "../ai-trust.tsx";
+import type { AiFailCode } from "../lib/ai/protocol.ts";
 import type { Failure } from "./ocr-flow.ts";
 
 const t = domain("health");

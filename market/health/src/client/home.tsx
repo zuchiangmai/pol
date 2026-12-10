@@ -34,7 +34,7 @@ import { placeCards } from "./masonry.ts";
 import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm, resultText } from "./names.ts";
 import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
-import { ROOM_CODES } from "./room-chart.tsx";
+import { ROOM_CODES } from "./room/room-chart.tsx";
 
 const t = domain("health");
 

@@ -23,7 +23,7 @@ import { turnImg } from "../src/client/lib/ai/turn.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { codeFor } from "../src/client/lib/health/ocr/codes.ts";
 import type { Img } from "../src/client/lib/health/ocr/types.ts";
-import { importReport, type Stage } from "../src/client/ocr-flow.ts";
+import { importReport, type Stage } from "../src/client/ocr/ocr-flow.ts";
 import { freshDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 11, 2, 4);

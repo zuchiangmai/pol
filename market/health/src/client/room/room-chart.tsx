@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
-import type { RoomBucket } from "./lib/health/db/room.ts";
-import { digits, unitLabel } from "./model.ts";
+import type { RoomBucket } from "../lib/health/db/room.ts";
+import { digits, unitLabel } from "../model.ts";
 
 const t = domain("health");
 

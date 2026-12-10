@@ -1,6 +1,6 @@
 import { createPdfWorker } from "@pol/ui-kit/pdf-worker";
-import { imageShare, type TextRun, textLines, usable } from "./lib/health/ocr/pdf-text.ts";
-import type { Img, OcrLine } from "./lib/health/ocr/types.ts";
+import { imageShare, type TextRun, textLines, usable } from "../lib/health/ocr/pdf-text.ts";
+import type { Img, OcrLine } from "../lib/health/ocr/types.ts";
 
 const MAX_SIDE = 3200;
 
