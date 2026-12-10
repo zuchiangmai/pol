@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Offices } from "@pol/app-kit/kinds";
+import type { CityView } from "@pol/contract/city";
 import { Storage } from "@pol/host";
-import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import { bodyCid, encode, randomSecretKey, recordCid, seatDid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { eventLiveInStorage } from "../src/live.ts";
 
@@ -49,10 +50,12 @@ function room() {
     store.putBody(b, encode(body));
     store.put(recordCid(header), encode(header), header);
   };
+  const open = (event = EVENT, offices: Offices & Pick<CityView, "seatDids"> = OFFICES) =>
+    eventLiveInStorage(storage, CITY, event, offices);
   return {
     put,
     capability: (by: string, enabled: boolean) => put(by, "ev/capability", `${EVENT}~live`, { event: EVENT, capability: "live", enabled }),
-    open: (event = EVENT) => eventLiveInStorage(storage, CITY, event, OFFICES),
+    open,
   };
 }
 
@@ -130,4 +133,18 @@ test("a ref to no event, or no ref at all, is shut", async () => {
   await r.capability(ALICE, true);
   expect(r.open()).toBe(false);
   expect(r.open("nonsense")).toBe(false);
+});
+
+test("a settled did:seat:<cid> co-host on ev/hosts authorizes the claimer's live capability switch", async () => {
+  const r = room();
+  const standIn = seatDid("bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq");
+  await r.put(ALICE, "ev/event", "talk", BODY);
+  await r.put(ALICE, "ev/hosts", EVENT, { hosts: [ALICE, standIn] });
+  await r.capability(CAROL, true);
+
+  expect(r.open(EVENT, OFFICES)).toBe(false);
+  expect(r.open(EVENT, { ...OFFICES, seatDids: { [standIn]: CAROL } })).toBe(true);
+
+  await r.capability(CAROL, false);
+  expect(r.open(EVENT, { ...OFFICES, seatDids: { [standIn]: CAROL } })).toBe(false);
 });

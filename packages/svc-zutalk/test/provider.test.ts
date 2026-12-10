@@ -2,11 +2,40 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
+import CitiesService from "@pol/host/cities";
 import { CityServiceHub, KeyState } from "@pol/svc-kit";
-import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
+import {
+  bodyCid,
+  claimCode,
+  encode,
+  INVITE_TYPE,
+  ROLE_TYPE,
+  randomSecretKey,
+  recordCid,
+  resolveSeatDid,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
+  secretKeySigner,
+  sha256,
+  signRecord,
+  utf8,
+  type ValueMap,
+} from "@pol/zu";
+import { Context, Service } from "cordis";
 import fc from "fast-check";
 import { afterEach, expect, test } from "vitest";
-import { type ActiveGrantPurse, Config, GRANT_TYPE, LedgerBook, nextUtcMonthMs, zutalkProvider } from "../src/index.ts";
+import {
+  type ActiveGrantPurse,
+  activeGrantMicrosFor,
+  Config,
+  collectActiveGrants,
+  GRANT_TYPE,
+  LedgerBook,
+  nextUtcMonthMs,
+  zutalkProvider,
+} from "../src/index.ts";
 import { moneySource } from "../src/meters.ts";
 import { transcribeSonioxFile } from "../src/upstreams.ts";
 
@@ -1015,4 +1044,85 @@ test("transcribeSonioxFile steps polling progressively 1.5s -> 3s -> 5s in produ
 
   expect(await runSchedule(1_500)).toEqual([1_500, 1_500, 3_000, 3_000, 3_000, 3_000, 5_000, 5_000, 5_000]);
   expect(await runSchedule(10)).toEqual([10, 10, 20, 20, 20, 20, 40, 40, 40]);
+});
+
+test("talk/grant written to did:seat:<cid> grants access, balance, and overview accounting to claimer after seat/claim", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-zutalk-seat-"));
+  class Records extends Service {
+    readonly storage: Storage;
+    constructor(ctx: Context, config: { dir: string }) {
+      super(ctx, "records");
+      this.storage = new Storage(config.dir);
+    }
+  }
+  const ctx = new Context();
+  await ctx.use(Records, { dir });
+  await ctx.use(CitiesService);
+
+  const storage = ctx.get("records")?.storage as Storage;
+  const cities = ctx.get("cities") as CitiesService;
+  const signer = secretKeySigner(randomSecretKey());
+  const nowMs = Date.now();
+
+  const put = async (by: string, type: string, key: string, body: ValueMap, prev: ReturnType<typeof recordCid>[] = [], at = nowMs) => {
+    const header = await signRecord({ by, to: CITY, type, key, at, prev, body: bodyCid(body) }, signer);
+    const cid = recordCid(header);
+    const store = storage.person(by);
+    store.putBody(bodyCid(body), encode(body));
+    store.put(cid, encode(header), header);
+    return cid;
+  };
+
+  try {
+    const join = await put(COORD, ROLE_TYPE, "r1", { who: COORD, kind: "resident", ok: true }, [], nowMs - 5_000);
+    const admit = await put(CITY, ROLE_TYPE, "r2", { who: COORD, kind: "resident", ok: true }, [join], nowMs - 4_000);
+    await put(CITY, ROLE_TYPE, "r3", { who: COORD, kind: "coordinator", ok: true }, [admit], nowMs - 3_000);
+
+    const secret = utf8("zutalk-seat-secret-token-1234567");
+    const inviteCid = await put(
+      COORD,
+      INVITE_TYPE,
+      seatInviteKey("guest-seat"),
+      { hash: sha256(secret), seat: seatLock(secret), until: nowMs + 86_400_000 },
+      [],
+      nowMs - 2_000,
+    );
+    const standIn = seatDid(inviteCid.toString());
+    await put(COORD, GRANT_TYPE, "seat-talk-grant", { to: standIn, cents: 250, until: nowMs + 86_400_000 }, [], nowMs - 1_000);
+
+    const resolveDid = (did: string) => resolveSeatDid(cities.state(CITY), did);
+    const svc = zutalkProvider({
+      config: defaultConfig({ residentMonthlyMicros: 0 }),
+      storage,
+      city: CITY,
+      sttKeys: new KeyState("soniox-key"),
+      aiKeys: new KeyState("ds-key"),
+      is: (asker, who) => who === "coordinator" && asker === COORD,
+      maySignGrant: (by) => by === COORD,
+      resolveDid,
+      now: () => nowMs,
+    });
+
+    expect(svc.allows?.(GUEST)).toBe(false);
+    expect(activeGrantMicrosFor(storage, CITY, (by) => by === COORD, GUEST, nowMs, resolveDid)).toBe(0);
+
+    await put(GUEST, SEAT_CLAIM_TYPE, inviteCid.toString(), { code: claimCode(secret) }, [], nowMs - 500);
+
+    expect(resolveDid(standIn)).toBe(GUEST);
+    expect(svc.allows?.(GUEST)).toBe(true);
+    expect(activeGrantMicrosFor(storage, CITY, (by) => by === COORD, GUEST, nowMs, resolveDid)).toBe(2_500_000);
+    expect(collectActiveGrants(storage, CITY, (by) => by === COORD, nowMs, undefined, resolveDid).map((g) => g.to)).toEqual([GUEST]);
+
+    const quota = await svc.call("quota", {}, { asker: GUEST, to: CITY });
+    expect(quota.grantTotal).toBe(2_500_000);
+    expect(quota.grantLeft).toBe(2_500_000);
+
+    const overview = await svc.call("overview", {}, { asker: COORD, to: CITY });
+    expect(overview.recipientUsage).toEqual([
+      expect.objectContaining({ did: GUEST, grantTotalMicros: 2_500_000, grantLeftMicros: 2_500_000 }),
+    ]);
+  } finally {
+    storage.close();
+    await ctx.fiber.dispose();
+  }
 });

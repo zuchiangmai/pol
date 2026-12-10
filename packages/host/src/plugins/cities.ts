@@ -24,14 +24,17 @@ import {
   nextAt,
   normalizeHandle,
   type OfficeTerm,
-  parseInviteBody,
+  parseInvitation,
   parseRoleBody,
   ROLE_TYPE,
   randomRotationSecret,
   randomSecretKey,
   recordCid,
   resolvePath,
+  resolveSeatDid,
   rotationKey,
+  SEAT_STEP_TYPES,
+  type SeatStep,
   type Signer,
   secretKeySigner,
   signRecord,
@@ -566,7 +569,16 @@ export default class CitiesService extends Service {
     const catalog = this.storage.catalog;
     let kept = this.kept.get(city);
     if (!kept) {
-      kept = { governance: new Governance(city), roles: undefined, invites: undefined, invitations: [], counted: 0, bodiless: new Map() };
+      kept = {
+        governance: new Governance(city),
+        roles: undefined,
+        invites: undefined,
+        invitations: [],
+        seatsVersion: undefined,
+        seatSteps: [],
+        counted: 0,
+        bodiless: new Map(),
+      };
       this.kept.set(city, kept);
     }
     const invites = catalog.version(city, INVITE_TYPE);
@@ -574,6 +586,12 @@ export default class CitiesService extends Service {
       kept.invitations = this.readInvitations(city);
       kept.governance.invite(kept.invitations);
       kept.invites = invites;
+    }
+    const seatsVersion = SEAT_STEP_TYPES.map((type) => catalog.version(city, type)).join(",");
+    if (kept.seatsVersion !== seatsVersion) {
+      kept.seatSteps = this.readSeatSteps(city);
+      kept.governance.seats(kept.seatSteps);
+      kept.seatsVersion = seatsVersion;
     }
     const roles = catalog.version(city, ROLE_TYPE);
     if (kept.roles !== roles) {
@@ -668,8 +686,26 @@ export default class CitiesService extends Service {
         const { refersTo } = resolvePath(activeAtPath, lookup);
         if (!refersTo?.cid.equals(cid)) continue;
         const body = bodyOf(store, header);
-        const hash = body && parseInviteBody(body);
-        if (hash) found.push({ cid, header, hash });
+        const inv = parseInvitation(cid, header, body);
+        if (inv) found.push(inv);
+      }
+    }
+    return found;
+  }
+
+  private readSeatSteps(city: string): SeatStep[] {
+    const nowInt = Math.trunc(this.storage.now());
+    const lookup = (id: string) => this.storage.activeLookup(id, nowInt);
+    const found: SeatStep[] = [];
+    for (const type of SEAT_STEP_TYPES) {
+      for (const store of this.storage.holders({ type, to: city })) {
+        for (const { cid, header } of store.select({ type, to: city })) {
+          if (isHeldBack(header.at, nowInt)) continue;
+          const activeAtPath = store.atPath(header.type, header.key).filter((r) => !isHeldBack(r.header.at, nowInt));
+          const { refersTo } = resolvePath(activeAtPath, lookup);
+          if (!refersTo?.cid.equals(cid)) continue;
+          found.push({ cid, header, body: bodyOf(store, header) });
+        }
       }
     }
     return found;
@@ -678,6 +714,11 @@ export default class CitiesService extends Service {
   /** Who is a resident of the city and who holds which role. */
   state(city: string): CityState {
     return this.governed(city).state;
+  }
+
+  /** Maps a settled `did:seat:<cid>` stand-in to its bound person DID, leaving unsettled or real DIDs unchanged. */
+  resolveDid(city: string, did: string): string {
+    return resolveSeatDid(this.state(city), did);
   }
 
   /** Who held which role when (officeTerms), to judge a record by the offices of the time it was signed. */
@@ -691,6 +732,8 @@ interface Kept {
   roles: number | undefined;
   invites: number | undefined;
   invitations: readonly Invitation[];
+  seatsVersion: string | undefined;
+  seatSteps: readonly SeatStep[];
   counted: number;
   readonly bodiless: Map<string, { readonly by: string; readonly cid: Cid; readonly header: Header }>;
 }

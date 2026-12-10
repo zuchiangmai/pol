@@ -5,6 +5,7 @@ import {
   bodyCid,
   type Cid,
   cityState,
+  claimCode,
   decode,
   encode,
   type GovernanceRecord,
@@ -17,6 +18,11 @@ import {
   ROLE_TYPE,
   randomSecretKey,
   recordCid,
+  SEAT_ASSIGN_TYPE,
+  SEAT_CLAIM_TYPE,
+  seatDid,
+  seatInviteKey,
+  seatLock,
   secretKeySigner,
   sha256,
   signRecord,
@@ -31,8 +37,10 @@ import CitiesService, { cardChange } from "../src/plugins/cities.ts";
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BEN = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+const CAROL = "did:zu:dddddddddddddddddddddddd";
+const DAN = "did:zu:eeeeeeeeeeeeeeeeeeeeeeee";
 const signer = secretKeySigner(randomSecretKey());
-const keys = staticKeys({ [CITY]: [signer.pub], [ANA]: [signer.pub], [BEN]: [signer.pub] });
+const keys = staticKeys({ [CITY]: [signer.pub], [ANA]: [signer.pub], [BEN]: [signer.pub], [CAROL]: [signer.pub], [DAN]: [signer.pub] });
 
 class Records extends Service {
   readonly storage: Storage;
@@ -298,4 +306,113 @@ test("future-dated governance and invitation records do not take effect in Citie
     await ctx.fiber.dispose();
     rmSync(localDir, { recursive: true, force: true });
   }
+});
+
+test("reserved seats enter residents and roles, exclude unsettled did:seat coordinators from quorum n, and settle via seat/claim and seat/assign", async () => {
+  const cities = root.get("cities") as CitiesService;
+  const t = Date.now() - 20_000;
+  let seq = 0;
+  const nextTime = () => {
+    seq += 100;
+    return t + seq;
+  };
+
+  const anaJoinBody = { who: ANA, kind: "resident", ok: true };
+  const anaJoin = await role(ANA, anaJoinBody, [], nextTime());
+  expect(await send(anaJoin, anaJoinBody)).toBe("ok");
+
+  const anaAdmit = await role(CITY, anaJoinBody, [recordCid(anaJoin)], nextTime());
+  expect(await send(anaAdmit, anaJoinBody)).toBe("ok");
+
+  const anaCoordBody = { who: ANA, kind: "coordinator", ok: true };
+  const anaCoord = await role(CITY, anaCoordBody, [recordCid(anaAdmit)], nextTime());
+  expect(await send(anaCoord, anaCoordBody)).toBe("ok");
+
+  const benJoinBody = { who: BEN, kind: "resident", ok: true };
+  const benJoin = await role(BEN, benJoinBody, [recordCid(anaCoord)], nextTime());
+  expect(await send(benJoin, benJoinBody)).toBe("ok");
+
+  const benAdmit = await role(CITY, benJoinBody, [recordCid(benJoin)], nextTime());
+  expect(await send(benAdmit, benJoinBody)).toBe("ok");
+
+  const benCoordBody = { who: BEN, kind: "coordinator", ok: true };
+  const benCoord = await role(CITY, benCoordBody, [recordCid(benAdmit)], nextTime());
+  expect(await send(benCoord, benCoordBody)).toBe("ok");
+
+  const mentorSecret = utf8("mentor-seat-secret-token-1234567");
+  const mentorInviteBody: ValueMap = { hash: sha256(mentorSecret), seat: seatLock(mentorSecret), until: t + 1_000_000 };
+  const mentorInvite = await signRecord(
+    { by: ANA, to: CITY, type: INVITE_TYPE, key: seatInviteKey("mentor"), at: nextTime(), body: bodyCid(mentorInviteBody) },
+    signer,
+  );
+  expect(await send(mentorInvite, mentorInviteBody)).toBe("ok");
+  const mentorCid = recordCid(mentorInvite).toString();
+  const mentorStandIn = seatDid(mentorCid);
+
+  const coordSecret = utf8("coord-seat-secret-token-12345678");
+  const coordInviteBody: ValueMap = { hash: sha256(coordSecret), seat: seatLock(coordSecret), until: t + 1_000_000 };
+  const coordInvite = await signRecord(
+    { by: ANA, to: CITY, type: INVITE_TYPE, key: seatInviteKey("lead"), at: nextTime(), body: bodyCid(coordInviteBody) },
+    signer,
+  );
+  expect(await send(coordInvite, coordInviteBody)).toBe("ok");
+  const leadCid = recordCid(coordInvite).toString();
+  const leadStandIn = seatDid(leadCid);
+
+  expect(cities.state(CITY).residents.has(mentorStandIn)).toBe(true);
+  expect(cities.state(CITY).openSeats.has(mentorStandIn)).toBe(true);
+  expect(cities.resolveDid(CITY, mentorStandIn)).toBe(mentorStandIn);
+
+  const appointCuratorBody = { who: mentorStandIn, kind: "curator", ok: true };
+  const appointCurator = await role(ANA, appointCuratorBody, [recordCid(benCoord)], nextTime());
+  expect(await send(appointCurator, appointCuratorBody)).toBe("ok");
+  expect(cities.state(CITY).roles.get(mentorStandIn)?.has("curator")).toBe(true);
+
+  const voteLeadA = await role(ANA, { who: leadStandIn, kind: "coordinator", ok: true }, [recordCid(appointCurator)], nextTime());
+  expect(await send(voteLeadA, { who: leadStandIn, kind: "coordinator", ok: true })).toBe("ok");
+  const voteLeadB = await role(BEN, { who: leadStandIn, kind: "coordinator", ok: true }, [recordCid(voteLeadA)], nextTime());
+  expect(await send(voteLeadB, { who: leadStandIn, kind: "coordinator", ok: true })).toBe("ok");
+  expect(cities.state(CITY).roles.get(leadStandIn)?.has("coordinator")).toBe(true);
+
+  const danJoinBody = { who: DAN, kind: "resident", ok: true };
+  const danJoin = await role(DAN, danJoinBody, [recordCid(voteLeadB)], nextTime());
+  expect(await send(danJoin, danJoinBody)).toBe("ok");
+  const danAdmit = await role(CITY, danJoinBody, [recordCid(danJoin)], nextTime());
+  expect(await send(danAdmit, danJoinBody)).toBe("ok");
+
+  const voteDanCoord = await role(ANA, { who: DAN, kind: "coordinator", ok: true }, [recordCid(danAdmit)], nextTime());
+  expect(await send(voteDanCoord, { who: DAN, kind: "coordinator", ok: true })).toBe("ok");
+  expect(cities.state(CITY).proposals).toEqual([expect.objectContaining({ kind: "coordinator", who: DAN, ok: true, n: 2 })]);
+
+  const claimBody: ValueMap = { code: claimCode(mentorSecret) };
+  const claimHeader = await signRecord(
+    { by: CAROL, to: CITY, type: SEAT_CLAIM_TYPE, key: mentorCid, at: nextTime(), body: bodyCid(claimBody) },
+    signer,
+  );
+  expect(await send(claimHeader, claimBody)).toBe("ok");
+
+  const afterClaim = cities.state(CITY);
+  expect(afterClaim.residents.has(mentorStandIn)).toBe(false);
+  expect(afterClaim.residents.has(CAROL)).toBe(true);
+  expect(afterClaim.roles.has(mentorStandIn)).toBe(false);
+  expect(afterClaim.roles.get(CAROL)?.has("curator")).toBe(true);
+  expect(afterClaim.seatDids.get(mentorStandIn)).toBe(CAROL);
+  expect(afterClaim.openSeats.has(mentorStandIn)).toBe(false);
+  expect(cities.resolveDid(CITY, mentorStandIn)).toBe(CAROL);
+  expect(cities.terms(CITY).some((term) => term.who === CAROL && term.role === "curator" && term.until === undefined)).toBe(true);
+
+  const assignBody: ValueMap = { did: DAN };
+  const assignHeader = await signRecord(
+    { by: ANA, to: CITY, type: SEAT_ASSIGN_TYPE, key: leadCid, at: nextTime(), body: bodyCid(assignBody) },
+    signer,
+  );
+  expect(await send(assignHeader, assignBody)).toBe("ok");
+
+  const afterAssign = cities.state(CITY);
+  expect(afterAssign.residents.has(leadStandIn)).toBe(false);
+  expect(afterAssign.residents.has(DAN)).toBe(true);
+  expect(afterAssign.roles.get(DAN)?.has("coordinator")).toBe(true);
+  expect(afterAssign.seatDids.get(leadStandIn)).toBe(DAN);
+  expect(cities.resolveDid(CITY, leadStandIn)).toBe(DAN);
+  expect(cities.terms(CITY).some((term) => term.who === DAN && term.role === "coordinator" && term.until === undefined)).toBe(true);
 });
