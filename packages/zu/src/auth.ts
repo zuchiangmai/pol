@@ -1,6 +1,7 @@
 import { base64urlDecode, base64urlEncode } from "./base.ts";
+import { Cid } from "./cid.ts";
 import { DecodeError, decode, encode, type Value, type ValueMap } from "./drisl.ts";
-import type { Signer } from "./ed25519.ts";
+import { fromMultikey, type Signer } from "./ed25519.ts";
 import { isAcceptedDid } from "./path.ts";
 import { checkSignature, signMap } from "./signed.ts";
 
@@ -12,7 +13,26 @@ export interface Statement extends ValueMap {
   at: number | bigint;
   nonce: Uint8Array;
   pub: string;
+  cap?: Cid;
   sig: Uint8Array;
+}
+
+/** Extracts the Ed25519 multikey (`z6Mk...`) from a `did:key` identifier, or `undefined` when it is not one. */
+export function ed25519DidKeyToMultikey(did: string): string | undefined {
+  if (!did.startsWith("did:key:")) return undefined;
+  const pub = did.slice("did:key:".length);
+  try {
+    fromMultikey(pub);
+    return pub;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Formats a validated Ed25519 multikey string (`z6Mk...`) as a `did:key` identifier. */
+export function multikeyToDidKey(pub: string): string {
+  fromMultikey(pub);
+  return `did:key:${pub}`;
 }
 
 /** Within 5 minutes of the host's clock, before or after. */
@@ -26,10 +46,18 @@ export function originOf(url: string): string {
 }
 
 /** Signs a statement for one request to `url`. */
-export async function signStatement(by: string, url: string, signer: Signer, now: number = Date.now()): Promise<Statement> {
+export async function signStatement(
+  by: string,
+  url: string,
+  signer: Signer,
+  now: number = Date.now(),
+  options?: { cap?: Cid },
+): Promise<Statement> {
   const nonce = new Uint8Array(16);
   crypto.getRandomValues(nonce);
-  return (await signMap({ $type: "auth", v: 1, by, aud: originOf(url), at: now, nonce, pub: signer.pub }, signer)) as Statement;
+  const unsigned: ValueMap = { $type: "auth", v: 1, by, aud: originOf(url), at: now, nonce, pub: signer.pub };
+  if (options?.cap !== undefined) unsigned.cap = Cid.fromBytes(options.cap.bytes);
+  return (await signMap(unsigned, signer)) as Statement;
 }
 
 /** The value of the Authorization header that carries a statement. */
@@ -38,12 +66,14 @@ export function authorization(statement: Statement): string {
 }
 
 /** A fresh Authorization header value for one request to `url`. */
-export async function authorize(by: string, url: string, signer: Signer): Promise<string> {
-  return authorization(await signStatement(by, url, signer));
+export async function authorize(by: string, url: string, signer: Signer, options?: { cap?: Cid; now?: number }): Promise<string> {
+  return authorization(
+    await signStatement(by, url, signer, options?.now ?? Date.now(), options?.cap !== undefined ? { cap: options.cap } : undefined),
+  );
 }
 
 function isStatement(v: Value): v is Statement {
-  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array) return false;
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Uint8Array || Cid.isCid(v)) return false;
   const m = v as ValueMap;
   return (
     m.$type === "auth" &&
@@ -54,6 +84,7 @@ function isStatement(v: Value): v is Statement {
     m.nonce instanceof Uint8Array &&
     m.nonce.length >= 16 &&
     typeof m.pub === "string" &&
+    (m.cap === undefined || Cid.isCid(m.cap)) &&
     m.sig instanceof Uint8Array
   );
 }
@@ -113,12 +144,22 @@ export type StatementCheck = { ok: true; by: string } | { ok: false; why: string
 /** The checks of specs/auth.md "Verifying a Statement". */
 export async function checkStatement(s: Statement, ctx: StatementContext): Promise<StatementCheck> {
   const now = ctx.now ?? Date.now();
-  if (!isAcceptedDid(s.by, ctx.dev ? { dev: true } : {})) return { ok: false, why: "by is not a DID Zu accepts" };
+  if (s.cap !== undefined && !Cid.isCid(s.cap)) return { ok: false, why: "cap is not a CID" };
+  const holderKey = ed25519DidKeyToMultikey(s.by);
+  if (holderKey !== undefined) {
+    if (s.cap === undefined) return { ok: false, why: "did:key requires a pass in cap" };
+  } else if (!isAcceptedDid(s.by, ctx.dev ? { dev: true } : {})) {
+    return { ok: false, why: "by is not a DID Zu accepts" };
+  }
   if (!ctx.origins.includes(s.aud)) return { ok: false, why: `the statement is for ${s.aud}` };
   const skew = BigInt(s.at) - BigInt(now);
   if (skew > BigInt(STATEMENT_WINDOW_MS) || -skew > BigInt(STATEMENT_WINDOW_MS)) return { ok: false, why: "at is more than 5 minutes off" };
   if (!checkSignature(s, s.pub)) return { ok: false, why: "the signature does not verify" };
-  if (!(await ctx.isCurrentKey(s.by, s.pub))) return { ok: false, why: "pub is not a current Zu signing key of by" };
+  if (holderKey !== undefined) {
+    if (s.pub !== holderKey) return { ok: false, why: "pub is not the key that did:key names" };
+  } else if (!(await ctx.isCurrentKey(s.by, s.pub))) {
+    return { ok: false, why: "pub is not a current Zu signing key of by" };
+  }
   if (!ctx.nonces.remember(s.by, s.nonce, now)) return { ok: false, why: "the statement was used before" };
   return { ok: true, by: s.by };
 }

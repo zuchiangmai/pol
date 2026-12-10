@@ -1,20 +1,29 @@
-import { type Provider, SvcFailure } from "@pol/svc-kit";
+import { type CallContext, type Provider, SvcFailure } from "@pol/svc-kit";
 import {
   argsOf,
+  CAP_GRANT_TYPE,
   COMMON_ERRORS,
+  type Description,
+  DRISL,
   decode,
   descriptionCid,
   descriptionProblem,
+  ed25519DidKeyToMultikey,
   isCallName,
+  isHeldBack,
   isServiceName,
   NonceStore,
+  type PassGrant,
+  parsePassGrant,
+  passAllowsCall,
   retOf,
   type Value,
   type ValueMap,
   valueProblem,
 } from "@pol/zu";
-import { type AuthOptions, askingDid } from "./auth.ts";
+import { type AuthenticatedCaller, type AuthOptions, askingAuth } from "./auth.ts";
 import { CORS, drisl, type Endpoint, type HandlerOptions, problem, readLimited } from "./respond.ts";
+import type { Storage } from "./storage.ts";
 
 export { type CallContext, type CallWard, type CallWards, type Handlers, type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 
@@ -72,7 +81,44 @@ function failure(word: string, status: number, text?: string): Response {
   return res;
 }
 
-export const svcList: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services">> = {
+export type ResolvedPass = { readonly ok: true; readonly giver: string; readonly grant: PassGrant } | { readonly ok: false };
+
+export function resolveSvcPass(
+  storage: Storage | undefined,
+  city: string,
+  caller: AuthenticatedCaller,
+  nowMs: number = storage?.now() ?? Date.now(),
+): ResolvedPass {
+  if (!storage || caller.cap === undefined) return { ok: false };
+  const nowInt = Math.trunc(nowMs);
+  storage.releaseHeldBack(nowInt);
+  const found = storage.find(caller.cap);
+  if (!found) return { ok: false };
+  const { store, header } = found;
+  if (isHeldBack(header.at, nowInt)) return { ok: false };
+  if (header.type !== CAP_GRANT_TYPE || header.body === null) return { ok: false };
+  if (ed25519DidKeyToMultikey(header.by) !== undefined) return { ok: false };
+  if (header.to !== city) return { ok: false };
+  const active = store.current(CAP_GRANT_TYPE, header.key);
+  if (!active || !active.cid.equals(caller.cap) || store.isGone(caller.cap)) return { ok: false };
+  const bodyBytes = store.getBody(header.body) ?? storage.catalog.anyBody(header.body);
+  if (!bodyBytes || header.body.codec !== DRISL || !header.body.matches(bodyBytes)) return { ok: false };
+  let decoded: Value;
+  try {
+    decoded = decode(bodyBytes);
+  } catch {
+    return { ok: false };
+  }
+  const parsed = parsePassGrant(decoded);
+  if (typeof parsed === "string") return { ok: false };
+  if (parsed.who !== caller.did) return { ok: false };
+  if (parsed.end !== undefined && BigInt(parsed.end) <= BigInt(nowInt)) return { ok: false };
+  return { ok: true, giver: header.by, grant: parsed };
+}
+
+export const svcList: Endpoint<
+  Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services"> & { storage?: Storage | undefined }
+> = {
   path: "zu-svc",
   methods: ["GET"],
   async handle(req, _rest, opts) {
@@ -81,7 +127,33 @@ export const svcList: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
     const to = new URL(req.url).searchParams.get("to");
     const city = services.city(to);
     if (city === undefined) return problem(400, to === null ? "give to: this host runs several cities" : "this host runs no such city");
-    const asker = await askingDid(req, authOf(opts));
+    const caller = await askingAuth(req, authOf(opts), { allowPass: true });
+    if (caller?.cap !== undefined) {
+      const nowMs = opts.storage?.now() ?? Date.now();
+      const resolved = resolveSvcPass(opts.storage, city, caller, nowMs);
+      if (!resolved.ok) return failure("deny", COMMON_ERRORS.deny);
+      const svcs: ValueMap = {};
+      const blocks: ValueMap = {};
+      for (const p of services.of(city)) {
+        if (p.allows && !p.allows(resolved.giver)) continue;
+        const calls: Description["calls"] = {};
+        let count = 0;
+        for (const [callName, callDesc] of Object.entries(p.description.calls)) {
+          if (!passAllowsCall(resolved.grant, p.description.name, callName)) continue;
+          const guard = p.wards?.[callName];
+          if (guard && !guard.allows(resolved.giver)) continue;
+          calls[callName] = callDesc;
+          count++;
+        }
+        if (count === 0) continue;
+        const narrowed: Description = { ...p.description, calls };
+        const cid = descriptionCid(narrowed);
+        svcs[p.description.name] = { spec: cid };
+        blocks[cid.toString()] = narrowed;
+      }
+      return drisl({ svcs, blocks });
+    }
+    const asker = caller?.did;
     const svcs: ValueMap = {};
     const blocks: ValueMap = {};
     for (const p of services.of(city)) {
@@ -94,7 +166,11 @@ export const svcList: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
   },
 };
 
-export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services" | "maxRequestBytes">> = {
+export const svcCall: Endpoint<
+  Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services" | "maxRequestBytes"> & {
+    storage?: Storage | undefined;
+  }
+> = {
   path: "zu-svc/",
   methods: ["POST"],
   async handle(req, rest, opts) {
@@ -111,9 +187,22 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
     const d = provider?.description;
     if (!provider || !d || !(call in d.calls)) return failure("none", COMMON_ERRORS.none);
 
-    const asker = await askingDid(req, authOf(opts));
-    if (provider.allows && !provider.allows(asker)) {
-      if (asker === undefined)
+    const caller = await askingAuth(req, authOf(opts), { allowPass: true });
+    let effectiveAsker: string | undefined;
+    let passCtx: { readonly holder: string; readonly cap: string } | undefined;
+    if (caller?.cap !== undefined) {
+      const nowMs = opts.storage?.now() ?? Date.now();
+      const resolved = resolveSvcPass(opts.storage, city, caller, nowMs);
+      if (!resolved.ok || !passAllowsCall(resolved.grant, service, call)) {
+        return failure("deny", COMMON_ERRORS.deny);
+      }
+      effectiveAsker = resolved.giver;
+      passCtx = { holder: caller.did, cap: caller.cap.toString() };
+    } else {
+      effectiveAsker = caller?.did;
+    }
+    if (provider.allows && !provider.allows(effectiveAsker)) {
+      if (effectiveAsker === undefined)
         return new Response("this call needs an authentication statement\n", {
           status: 401,
           headers: { "www-authenticate": "Zu", ...CORS },
@@ -121,7 +210,7 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
       return failure("deny", COMMON_ERRORS.deny);
     }
     const callWard = provider.wards?.[call];
-    if (callWard && !callWard.allows(asker)) {
+    if (callWard && !callWard.allows(effectiveAsker)) {
       return failure("deny", COMMON_ERRORS.deny, callWard.reason);
     }
 
@@ -137,7 +226,13 @@ export const svcCall: Endpoint<Pick<HandlerOptions, "keys" | "dev" | "nonces" | 
 
     let output: ValueMap;
     try {
-      output = await provider.call(call, input as ValueMap, asker === undefined ? { to: city } : { asker, to: city });
+      const callCtx: CallContext =
+        effectiveAsker === undefined
+          ? { to: city }
+          : passCtx
+            ? { asker: effectiveAsker, holder: passCtx.holder, cap: passCtx.cap, to: city }
+            : { asker: effectiveAsker, to: city };
+      output = await provider.call(call, input as ValueMap, callCtx);
     } catch (err) {
       if (!(err instanceof SvcFailure)) throw err;
       const common = COMMON_ERRORS[err.word as keyof typeof COMMON_ERRORS];

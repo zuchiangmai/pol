@@ -14,6 +14,10 @@ export class SvcFailure extends Error {
 export interface CallContext {
   /** The DID that asks, from its authentication statement; undefined without one. */
   asker?: string;
+  /** When invoked under a pass, the holder `did:key` that signed the statement. */
+  holder?: string;
+  /** When invoked under a pass, the CID string of the `cap/grant` pass record. */
+  cap?: string;
   /** The city the call is made for. */
   to: string;
 }

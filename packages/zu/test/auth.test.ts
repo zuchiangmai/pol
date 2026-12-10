@@ -1,11 +1,15 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   authorization,
+  authorize,
   base64urlDecode,
   base64urlEncode,
+  Cid,
   checkStatement,
+  DRISL,
   encode,
   fromHex,
+  multikeyToDidKey,
   NONCE_KEEP_MS,
   NonceStore,
   readAuthorization,
@@ -15,7 +19,10 @@ import {
 } from "../src/index.ts";
 
 const alice = secretKeySigner(fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
+const assistant = secretKeySigner(fromHex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"));
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
+const ASSISTANT_DID = multikeyToDidKey(assistant.pub);
+const PASS_CID = Cid.of(DRISL, encode({ pass: 1 }));
 const HOST = "https://pol.4seas.example";
 const T = 1794528000000;
 
@@ -112,5 +119,33 @@ describe("authentication statements", () => {
     expect(() => base64urlDecode("AQI=")).toThrow();
     expect(() => base64urlDecode("+/8")).toThrow();
     expect(() => base64urlDecode("AQJ")).toThrow();
+  });
+
+  test("did:key statements require cap and verify against the key in did:key without DID resolution", async () => {
+    const withoutCap = await signStatement(ASSISTANT_DID, HOST, assistant, T);
+    const isCurrentKey = vi.fn(() => false);
+    const c = ctx({ isCurrentKey });
+    expect(await checkStatement(withoutCap, c)).toEqual({ ok: false, why: "did:key requires a pass in cap" });
+    expect(isCurrentKey).not.toHaveBeenCalled();
+    expect(c.nonces.size).toBe(0);
+
+    const header = await authorize(ASSISTANT_DID, `${HOST}/.well-known/zu-svc/stt/start`, assistant, { cap: PASS_CID, now: T });
+    const parsed = readAuthorization(header);
+    expect(parsed?.cap?.equals(PASS_CID)).toBe(true);
+    expect(await checkStatement(parsed as NonNullable<typeof parsed>, c)).toEqual({ ok: true, by: ASSISTANT_DID });
+    expect(isCurrentKey).not.toHaveBeenCalled();
+    expect(await checkStatement(parsed as NonNullable<typeof parsed>, c)).toMatchObject({ ok: false, why: /used before/ });
+
+    const mismatchedKey = await signStatement(ASSISTANT_DID, HOST, alice, T, { cap: PASS_CID });
+    expect(await checkStatement(mismatchedKey, ctx())).toMatchObject({ ok: false, why: /pub is not the key/ });
+
+    const secpDidKey = "did:key:zQ3shZc2QzApp2oymGvQbzP8eKheVshBHbU4ZYjeXqwSKEn6N";
+    const wrongMethodKey = await signStatement(secpDidKey, HOST, assistant, T, { cap: PASS_CID });
+    expect(await checkStatement(wrongMethodKey, ctx())).toEqual({ ok: false, why: "by is not a DID Zu accepts" });
+
+    const badCapNull = `Zu ${base64urlEncode(encode({ ...(parsed as NonNullable<typeof parsed>), cap: null }))}`;
+    expect(readAuthorization(badCapNull)).toBeUndefined();
+    const badCapString = `Zu ${base64urlEncode(encode({ ...(parsed as NonNullable<typeof parsed>), cap: PASS_CID.toString() }))}`;
+    expect(readAuthorization(badCapString)).toBeUndefined();
   });
 });
