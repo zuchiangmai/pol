@@ -1,11 +1,11 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
+import type { Deps } from "../deps.ts";
+import type { AiFailCode, ChannelInfo } from "../lib/ai/protocol.ts";
+import type { Check } from "../lib/ai/trust.ts";
+import { TopBar } from "../parts.tsx";
 import { AiError } from "./ai-client.ts";
-import type { Deps } from "./deps.ts";
-import type { AiFailCode, ChannelInfo } from "./lib/ai/protocol.ts";
-import type { Check } from "./lib/ai/trust.ts";
-import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

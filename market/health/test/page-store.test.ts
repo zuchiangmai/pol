@@ -3,7 +3,7 @@
 import { cell } from "@pol/app-kit";
 import { describe, expect, it } from "vitest";
 import type { AppleState } from "../src/client/apple-state.ts";
-import type { ChatRun } from "../src/client/chat-run.ts";
+import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import type { DbStatus } from "../src/client/db/client.ts";
 import type { TakeState } from "../src/client/db/handoff.ts";
 import { getDbKey } from "../src/client/db/key.ts";

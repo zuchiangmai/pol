@@ -10,7 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
 import type { AppleState } from "../src/client/apple-state.ts";
-import type { ChatRun } from "../src/client/chat-run.ts";
+import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";

@@ -1,4 +1,4 @@
-import type { Extracted } from "./lib/ai/extract.ts";
+import type { Extracted } from "../lib/ai/extract.ts";
 
 const cell = (s: string | number | undefined | null): string =>
   String(s ?? "")

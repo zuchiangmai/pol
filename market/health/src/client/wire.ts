@@ -1,7 +1,7 @@
 import type { Cell } from "@pol/app-kit";
 import type { HealthModel } from "../model.ts";
 import type { AppleState } from "./apple-state.ts";
-import type { ChatRun } from "./chat-run.ts";
+import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import { createHandoff, type TakeState } from "./db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "./deps.ts";

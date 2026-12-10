@@ -4,12 +4,12 @@ import { domain } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { reportTerms, termOfRow } from "../src/client/chat/report-terms.ts";
 import lex from "../src/client/lib/health/ocr/loinc.json" with { type: "json" };
 import { indexOf, type Lexicon } from "../src/client/lib/health/ocr/loinc.ts";
 import { REPORT_METRICS } from "../src/client/lib/health/ocr/metrics.ts";
 import { lineCode, metricTerm, termLine, termTag, withoutAbbr } from "../src/client/names.ts";
 import { MetricName } from "../src/client/parts.tsx";
-import { reportTerms, termOfRow } from "../src/client/report-terms.ts";
 import { lineName } from "../src/client/review-form.ts";
 
 vi.hoisted(() => {

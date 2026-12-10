@@ -4,7 +4,7 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChartColumn, DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ShieldCheck, SmartphoneNfc } from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { AiRow } from "./ai-row.tsx";
+import { AiRow } from "./ai/ai-row.tsx";
 import { AppleRow } from "./apple-import.tsx";
 import { tallyOf } from "./backup-reminder.ts";
 import { CloudRow, ouraCloud, polarCloud, wahooCloud, withingsCloud } from "./cloud.tsx";

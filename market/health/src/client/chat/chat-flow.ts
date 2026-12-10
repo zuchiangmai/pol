@@ -1,10 +1,10 @@
-import { AiError } from "./ai-client.ts";
-import type { AiService } from "./ai-flow.ts";
+import { AiError } from "../ai/ai-client.ts";
+import type { AiService } from "../ai/ai-flow.ts";
+import type { ChatMessage, Turn } from "../lib/ai/call.ts";
+import type { Extracted } from "../lib/ai/extract.ts";
+import type { Step } from "../lib/ai/protocol.ts";
+import { type Cite, createToolbox, type Proposed, TOOLS, type ToolDb } from "../lib/ai/tools.ts";
 import { reportData } from "./chat-report.ts";
-import type { ChatMessage, Turn } from "./lib/ai/call.ts";
-import type { Extracted } from "./lib/ai/extract.ts";
-import type { Step } from "./lib/ai/protocol.ts";
-import { type Cite, createToolbox, type Proposed, TOOLS, type ToolDb } from "./lib/ai/tools.ts";
 
 export type Block =
   | { type: "text"; text: string }

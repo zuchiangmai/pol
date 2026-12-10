@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { AiError } from "../src/client/ai-client.ts";
-import type { ReadPage } from "../src/client/ai-flow.ts";
+import { AiError } from "../src/client/ai/ai-client.ts";
+import type { ReadPage } from "../src/client/ai/ai-flow.ts";
 import type { Extracted } from "../src/client/lib/ai/extract.ts";
 import type { CheckAsk, MapAsk } from "../src/client/lib/ai/map.ts";
 import type { OcrInput } from "../src/client/lib/health/db/ocr.ts";

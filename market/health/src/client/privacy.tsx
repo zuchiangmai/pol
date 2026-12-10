@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { aiPrivacy } from "./ai-settings.tsx";
+import { aiPrivacy } from "./ai/ai-settings.tsx";
 import type { Deps } from "./deps.ts";
 import { TopBar } from "./parts.tsx";
 

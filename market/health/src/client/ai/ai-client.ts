@@ -1,7 +1,7 @@
-import type { CallRequest, Delta, Receipt, Turn } from "./lib/ai/call.ts";
-import { type AiCall, type AiEvent, type AiFailCode, type ChannelInfo, isAiEvent, type Step } from "./lib/ai/protocol.ts";
-import type { Check } from "./lib/ai/trust.ts";
-import type { Img } from "./lib/health/ocr/types.ts";
+import type { CallRequest, Delta, Receipt, Turn } from "../lib/ai/call.ts";
+import { type AiCall, type AiEvent, type AiFailCode, type ChannelInfo, isAiEvent, type Step } from "../lib/ai/protocol.ts";
+import type { Check } from "../lib/ai/trust.ts";
+import type { Img } from "../lib/health/ocr/types.ts";
 
 interface AiWorkerLike {
   postMessage(m: unknown): void;

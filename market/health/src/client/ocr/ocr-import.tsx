@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { failLabel } from "../ai-trust.tsx";
+import { failLabel } from "../ai/ai-trust.tsx";
 import type { AiFailCode } from "../lib/ai/protocol.ts";
 import type { Failure } from "./ocr-flow.ts";
 

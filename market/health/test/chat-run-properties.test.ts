@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { addStep, type StepRow } from "../src/client/chat-run.ts";
+import { addStep, type StepRow } from "../src/client/chat/chat-run.ts";
 import type { Step } from "../src/client/lib/ai/protocol.ts";
 
 const RANK: readonly Step["status"][] = ["info", "pass", "skip", "run", "fail"];

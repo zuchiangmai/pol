@@ -1,9 +1,9 @@
 import { domain } from "@pol/locale/words";
 import { Check, LoaderCircle, Minus, ShieldCheck, ShieldX, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { addStep, type StepRow } from "../chat/chat-run.ts";
+import type { Step } from "../lib/ai/protocol.ts";
 import { checkLabel } from "./ai-trust.tsx";
-import { addStep, type StepRow } from "./chat-run.ts";
-import type { Step } from "./lib/ai/protocol.ts";
 
 const t = domain("health");
 

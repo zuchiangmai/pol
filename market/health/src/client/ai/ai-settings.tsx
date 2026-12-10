@@ -3,10 +3,10 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { BookOpen, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import type { Deps } from "../deps.ts";
+import { Confirm, RowButton, TopBar } from "../parts.tsx";
 import type { AiUsage, VerifyResult, VerifyStep } from "./ai-flow.ts";
 import { checkLabel, failLabel } from "./ai-trust.tsx";
-import type { Deps } from "./deps.ts";
-import { Confirm, RowButton, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 

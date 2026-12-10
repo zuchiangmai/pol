@@ -1,6 +1,6 @@
 import type { Cell } from "@pol/app-kit";
+import type { Step } from "../lib/ai/protocol.ts";
 import type { Block, Live } from "./chat-flow.ts";
-import type { Step } from "./lib/ai/protocol.ts";
 
 export interface StepRow extends Step {
   byNode?: Record<string, Step["status"]>;

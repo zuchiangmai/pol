@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { basePrompt, hideNext, historyOf, runTurn, splitNext } from "../src/client/chat-flow.ts";
+import { basePrompt, hideNext, historyOf, runTurn, splitNext } from "../src/client/chat/chat-flow.ts";
 import type { CallRequest, Receipt, Turn } from "../src/client/lib/ai/call.ts";
 import type { ToolDb } from "../src/client/lib/ai/tools.ts";
 

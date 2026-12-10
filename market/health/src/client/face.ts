@@ -1,7 +1,7 @@
 import type { MainProps, Source } from "@pol/ui";
 import type { ReactNode } from "react";
 import type { AppleState } from "./apple-state.ts";
-import type { ChatRun } from "./chat-run.ts";
+import type { ChatRun } from "./chat/chat-run.ts";
 import type { DbStatus } from "./db/client.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { Deps } from "./deps.ts";

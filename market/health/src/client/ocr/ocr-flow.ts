@@ -1,5 +1,5 @@
-import { AiError } from "../ai-client.ts";
-import type { AiService } from "../ai-flow.ts";
+import { AiError } from "../ai/ai-client.ts";
+import type { AiService } from "../ai/ai-flow.ts";
 import type { Deps } from "../deps.ts";
 import type { Extracted } from "../lib/ai/extract.ts";
 import type { CheckAsk, MapAsk } from "../lib/ai/map.ts";

@@ -1,8 +1,8 @@
 import { domain } from "@pol/locale/words";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Deps } from "./deps.ts";
-import { RowButton } from "./parts.tsx";
+import type { Deps } from "../deps.ts";
+import { RowButton } from "../parts.tsx";
 
 const t = domain("health");
 

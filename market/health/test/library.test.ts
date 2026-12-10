@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runTurn } from "../src/client/chat-flow.ts";
+import { runTurn } from "../src/client/chat/chat-flow.ts";
 import type { CallRequest } from "../src/client/lib/ai/call.ts";
 import { createToolbox, type ToolDb } from "../src/client/lib/ai/tools.ts";
 import type { ObsHit } from "../src/client/lib/health/db/ai-query.ts";

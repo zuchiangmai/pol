@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { type AiClient, AiError } from "../src/client/ai-client.ts";
-import { createAiService, type ReadPage } from "../src/client/ai-flow.ts";
-import { type Block, basePrompt, callKey, historyOf, runTurn, scenePrompt } from "../src/client/chat-flow.ts";
-import { reportPrompt } from "../src/client/chat-report.ts";
+import { type AiClient, AiError } from "../src/client/ai/ai-client.ts";
+import { createAiService, type ReadPage } from "../src/client/ai/ai-flow.ts";
+import { type Block, basePrompt, callKey, historyOf, runTurn, scenePrompt } from "../src/client/chat/chat-flow.ts";
+import { reportPrompt } from "../src/client/chat/chat-report.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import type { CallRequest, Receipt, Turn } from "../src/client/lib/ai/call.ts";
 import {

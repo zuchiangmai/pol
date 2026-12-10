@@ -1,10 +1,10 @@
 import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AiSettings } from "./ai-settings.tsx";
-import { AiTrust } from "./ai-trust.tsx";
+import { AiSettings } from "./ai/ai-settings.tsx";
+import { AiTrust } from "./ai/ai-trust.tsx";
 import { AppleRow } from "./apple-import.tsx";
 import { BackupAsk } from "./backup-ask.tsx";
-import { Chat } from "./chat.tsx";
+import { Chat } from "./chat/chat.tsx";
 import { CloudReturn, cloudAbandoned, cloudOf } from "./cloud.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";

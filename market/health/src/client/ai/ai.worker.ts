@@ -1,6 +1,6 @@
-import { CallError, complete } from "./lib/ai/call.ts";
-import { type Channel, ChannelError, establish } from "./lib/ai/channel.ts";
-import type { AiEvent, AiFailCode, AiRequest, ChannelInfo, Step } from "./lib/ai/protocol.ts";
+import { CallError, complete } from "../lib/ai/call.ts";
+import { type Channel, ChannelError, establish } from "../lib/ai/channel.ts";
+import type { AiEvent, AiFailCode, AiRequest, ChannelInfo, Step } from "../lib/ai/protocol.ts";
 
 const scope: { postMessage(m: unknown): void } = self;
 const post = (m: AiEvent) => scope.postMessage(m);

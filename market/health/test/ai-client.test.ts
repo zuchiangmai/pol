@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { AiError, createAiClient } from "../src/client/ai-client.ts";
+import { AiError, createAiClient } from "../src/client/ai/ai-client.ts";
 
 it("stopping ends the call at once, even while the worker is still busy, and the worker is told to cancel", async () => {
   const sent: unknown[] = [];
