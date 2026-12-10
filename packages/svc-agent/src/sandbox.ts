@@ -37,9 +37,15 @@ export interface SandboxBackend {
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
   pauseSession?(sessionId: string): Promise<void>;
   resumeSession?(sessionId: string): Promise<void>;
-  stageFiles?(sessionId: string, files: readonly SandboxStagedFile[], timeoutMs: number, signal?: AbortSignal): Promise<void>;
-  exportWorkspace?(sessionId: string, timeoutMs: number, signal?: AbortSignal): Promise<Uint8Array>;
-  importWorkspace?(sessionId: string, archive: Uint8Array, timeoutMs: number, signal?: AbortSignal): Promise<void>;
+  stageFiles?(
+    sessionId: string,
+    files: readonly SandboxStagedFile[],
+    timeoutMs: number,
+    signal?: AbortSignal,
+    allowNet?: boolean,
+  ): Promise<void>;
+  exportWorkspace?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<Uint8Array>;
+  importWorkspace?(sessionId: string, archive: Uint8Array, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<void>;
   closeSession?(sessionId: string): Promise<void>;
   dispose?(): Promise<void>;
 }
@@ -814,7 +820,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
     },
 
-    async stageFiles(sessionId: string, files: readonly SandboxStagedFile[], timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    async stageFiles(
+      sessionId: string,
+      files: readonly SandboxStagedFile[],
+      timeoutMs: number,
+      signal?: AbortSignal,
+      allowNet?: boolean,
+    ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("stageFiles requires a non-empty sessionId");
       if (files.length === 0) return;
@@ -822,7 +834,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         ...resolveSandboxFilePath(file.path),
         chunks: splitBase64Chunks(Buffer.from(file.bytes).toString("base64")),
       }));
-      const cfg = readVmConfig();
+      const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
+      const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       try {
@@ -864,10 +877,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
     },
 
-    async exportWorkspace(sessionId: string, timeoutMs: number, signal?: AbortSignal): Promise<Uint8Array> {
+    async exportWorkspace(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<Uint8Array> {
       const key = sessionId.trim();
       if (!key) throw new Error("exportWorkspace requires a non-empty sessionId");
-      const cfg = readVmConfig();
+      const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
+      const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       try {
@@ -888,12 +902,19 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       }
     },
 
-    async importWorkspace(sessionId: string, archive: Uint8Array, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    async importWorkspace(
+      sessionId: string,
+      archive: Uint8Array,
+      timeoutMs: number,
+      signal?: AbortSignal,
+      allowNet?: boolean,
+    ): Promise<void> {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
       if (archive.byteLength === 0) throw new Error("importWorkspace requires a non-empty .tar.zst archive");
       const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"));
-      const cfg = readVmConfig();
+      const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
+      const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
       try {

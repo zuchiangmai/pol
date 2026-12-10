@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
-import { asArray, asFailure, asObject, type CityServiceHub, type KeyState, type Meter, SvcFailure } from "@pol/svc-kit";
+import { asArray, asFailure, asObject, type CityServiceHub, type KeyState, type Meter, SvcFailure, type Who } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { type CheckpointRecord, type CheckpointStore, MemoryCheckpointStore } from "./checkpoints.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
@@ -90,9 +90,13 @@ export interface StartAttachmentInput {
 
 export interface StartJobInput {
   readonly id?: string;
+  readonly bot?: string;
   readonly owner?: string;
   readonly role?: string;
   readonly ask: string;
+  readonly plugins?: readonly string[];
+  readonly pluginSchemas?: string;
+  readonly tainted?: boolean;
   readonly attachments?: readonly StartAttachmentInput[];
   readonly fromJob?: string;
   readonly fromCheckpoint?: number;
@@ -131,6 +135,7 @@ export interface AgentRunnerOptions {
   readonly gate?: AgentGate;
   readonly getPublicGateUrl?: () => string | undefined;
   readonly isCoordinator?: (asker: string) => boolean;
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
   readonly taint?: SessionTaintTracker;
@@ -293,6 +298,7 @@ export class AgentRunner {
   private readonly gate?: AgentGate;
   private readonly getPublicGateUrl?: () => string | undefined;
   private readonly isCoordinator: (asker: string) => boolean;
+  private readonly isFn?: (asker: string | undefined, who: Who) => boolean;
   private readonly keepBlob?: ToolRunContext["keepBlob"];
   private readonly drawIllustration?: ToolRunContext["drawIllustration"];
   private readonly taint: SessionTaintTracker;
@@ -319,7 +325,8 @@ export class AgentRunner {
     this.getSandbox = opts.getSandbox;
     if (opts.gate) this.gate = opts.gate;
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
-    this.isCoordinator = opts.isCoordinator ?? (() => false);
+    this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
+    if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
     if (opts.drawIllustration) this.drawIllustration = opts.drawIllustration;
     this.taint = opts.taint ?? opts.tools.taint;
@@ -433,7 +440,7 @@ export class AgentRunner {
   start(
     asker: string,
     input: StartJobInput,
-  ): { readonly job: string; readonly state: AgentJobState; readonly owner: string; readonly role: AgentRoleId } {
+  ): { readonly job: string; readonly state: AgentJobState; readonly bot?: string; readonly owner: string; readonly role: AgentRoleId } {
     this.assertEnabled();
     const ask = input.ask.trim();
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
@@ -442,33 +449,37 @@ export class AgentRunner {
 
     const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
     const role = parseAgentRole(input.role);
+    const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
+    const bot = input.bot !== undefined && input.bot.trim() !== "" ? input.bot.trim() : undefined;
+    const plugins = input.plugins
+      ? [
+          ...new Set(
+            input.plugins
+              .filter((p): p is string => typeof p === "string")
+              .map((p) => p.trim())
+              .filter((p) => p !== ""),
+          ),
+        ]
+      : [];
+    const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
+
     this.meter.check(owner, 1);
 
-    if (input.id !== undefined && input.id.trim() !== "") {
-      const existing = this.store.createJob({
-        city: this.city,
-        asker,
-        owner,
-        role,
-        clientId: input.id.trim(),
-        ask,
-        slot: parseSlot(input.slot ?? readLive(this.limits.defaultSlot)),
-        think: input.think === true,
-        sandboxAllowed: input.sandbox === true,
-        messages: [],
-        now: this.now(),
-      });
-      if (!existing.created) {
+    if (cleanClientId !== undefined) {
+      const existing = this.store.findJobByClientId(this.city, asker, cleanClientId);
+      if (existing) {
         return {
-          job: existing.job.id,
-          state: existing.job.state,
-          owner: existing.job.owner,
-          role: existing.job.role,
+          job: existing.id,
+          state: existing.state,
+          ...(existing.bot !== undefined ? { bot: existing.bot } : {}),
+          owner: existing.owner,
+          role: existing.role,
         };
       }
     }
 
-    let initialTaint: ReaderScope = PUBLIC_SCOPE;
+    let initialTaint: ReaderScope =
+      input.tainted === true ? observeRecord(PUBLIC_SCOPE, { by: asker, type: "me/device-plugin" }) : PUBLIC_SCOPE;
     let branchArchive: Uint8Array | undefined;
     let branchedHistory: readonly StoredMessage[] | undefined;
     let branchedPlan: readonly PlanStepItem[] | undefined;
@@ -537,11 +548,21 @@ export class AgentRunner {
       }
     }
 
-    const sandboxRequested = input.sandbox === true || (stagedFiles.length > 0 && readLive(this.limits.sandboxEnabled));
+    const hasAttachments = stagedFiles.length > 0;
+    const sandboxRequested = input.sandbox === true || (hasAttachments && readLive(this.limits.sandboxEnabled));
     const sandboxWillRun = sandboxRequested && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
+    if (pluginSchemas !== undefined && sandboxRequested) {
+      stagedFiles.push({
+        path: ".pol/plugins.json",
+        bytes: new Uint8Array(Buffer.from(pluginSchemas, "utf8")),
+      });
+    }
     const systemPrompt = buildRoleSystemPrompt(role, {
       city: this.city,
       owner,
+      ...(bot !== undefined ? { bot } : {}),
+      ...(plugins.length > 0 ? { plugins } : {}),
+      ...(pluginSchemas !== undefined ? { pluginSchemas, pluginSchemasStaged: sandboxWillRun } : {}),
       ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
     });
 
@@ -563,6 +584,10 @@ export class AgentRunner {
       asker,
       owner,
       role,
+      ...(bot !== undefined ? { bot } : {}),
+      ...(plugins.length > 0 ? { plugins } : {}),
+      ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
+      ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ask,
       slot,
       think: input.think === true,
@@ -576,8 +601,13 @@ export class AgentRunner {
     });
 
     if (created) {
+      if (input.tainted === true) {
+        const observed = this.taint.observe(job.id, { by: asker, type: "me/device-plugin" });
+        this.store.setJobTaint(job.id, observed);
+      }
       if (initialTaint.kind === "readers") {
         this.taint.hydrate(job.id, initialTaint);
+        this.store.setJobTaint(job.id, initialTaint);
       }
       try {
         this.assertCapacity(owner);
@@ -595,7 +625,13 @@ export class AgentRunner {
       }
       this.schedule(job.id, asker, owner);
     }
-    return { job: job.id, state: job.state, owner: job.owner, role: job.role };
+    return {
+      job: job.id,
+      state: job.state,
+      ...(job.bot !== undefined ? { bot: job.bot } : {}),
+      owner: job.owner,
+      role: job.role,
+    };
   }
 
   get(asker: string, jobId: string, after = 0): { readonly job: AgentJobRow; readonly events: readonly AgentEventRow[] } {
@@ -604,10 +640,10 @@ export class AgentRunner {
     return { job, events };
   }
 
-  list(asker: string, limit = 20, requestedOwner?: string): readonly AgentJobRow[] {
+  list(asker: string, limit = 20, requestedOwner?: string, bot?: string): readonly AgentJobRow[] {
     const ownerDid = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
     const clamped = Math.max(1, Math.min(100, Math.trunc(limit)));
-    return this.store.listJobsForOwner(this.city, ownerDid, clamped);
+    return this.store.listJobsForOwner(this.city, ownerDid, clamped, bot);
   }
 
   checkpointsList(asker: string, jobId: string): { readonly job: string; readonly checkpoints: readonly CheckpointRecord[] } {
@@ -644,8 +680,9 @@ export class AgentRunner {
     const snap = this.store.getCheckpointState(job.id, seq) ?? parseFallbackSnapshot(archiveBytes);
     const sandbox = this.getSandbox();
     const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && sandbox !== undefined;
+    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     if (snap?.workspaceArchive && includeSandbox && sandbox?.importWorkspace) {
-      await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs());
+      await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
       this.liveSandboxSessions.add(job.id);
     }
 
@@ -936,9 +973,10 @@ export class AgentRunner {
 
     let archiveBytes: Uint8Array;
     let workspaceArchive = false;
+    const allowNet = this.taint.current(jobId).kind === "readers" || current.taint.kind === "readers" ? false : undefined;
     if (useWorkspaceExport && sandbox?.exportWorkspace) {
       try {
-        archiveBytes = await sandbox.exportWorkspace(jobId, this.readSandboxTimeoutMs(), signal);
+        archiveBytes = await sandbox.exportWorkspace(jobId, this.readSandboxTimeoutMs(), signal, allowNet);
         workspaceArchive = true;
       } catch {
         archiveBytes = encodeFallbackSnapshot({
@@ -978,31 +1016,36 @@ export class AgentRunner {
     if (!includeSandbox || !sandbox) return;
 
     const timeoutMs = this.readSandboxTimeoutMs();
+    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
+    const stageWorkspaceFiles = async (files: readonly SandboxStagedFile[]): Promise<void> => {
+      if (files.length === 0) return;
+      if (sandbox.stageFiles) {
+        await sandbox.stageFiles(job.id, files, timeoutMs, signal, allowNet);
+      } else {
+        for (const file of files) {
+          const b64 = Buffer.from(file.bytes).toString("base64");
+          await sandbox.exec({
+            language: "sh",
+            code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
+            timeoutMs,
+            signal,
+            sessionId: job.id,
+            cwd: "/workspace",
+            ...(allowNet === false ? { allowNet: false } : {}),
+          });
+        }
+      }
+      this.liveSandboxSessions.add(job.id);
+    };
+
     const bootstrap = this.pendingBootstraps.get(job.id);
     if (bootstrap) {
       this.pendingBootstraps.delete(job.id);
       if (bootstrap.branchArchive && sandbox.importWorkspace) {
-        await sandbox.importWorkspace(job.id, bootstrap.branchArchive, timeoutMs, signal);
+        await sandbox.importWorkspace(job.id, bootstrap.branchArchive, timeoutMs, signal, allowNet);
         this.liveSandboxSessions.add(job.id);
       }
-      if (bootstrap.stagedFiles.length > 0) {
-        if (sandbox.stageFiles) {
-          await sandbox.stageFiles(job.id, bootstrap.stagedFiles, timeoutMs, signal);
-        } else {
-          for (const file of bootstrap.stagedFiles) {
-            const b64 = Buffer.from(file.bytes).toString("base64");
-            await sandbox.exec({
-              language: "sh",
-              code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
-              timeoutMs,
-              signal,
-              sessionId: job.id,
-              cwd: "/workspace",
-            });
-          }
-        }
-        this.liveSandboxSessions.add(job.id);
-      }
+      await stageWorkspaceFiles(bootstrap.stagedFiles);
       return;
     }
 
@@ -1019,10 +1062,20 @@ export class AgentRunner {
       if (snap?.workspaceArchive) {
         const archive = this.checkpoints.load(this.city, job.owner, job.id, lastCkpt.seq);
         if (archive) {
-          await sandbox.importWorkspace(job.id, archive, timeoutMs, signal);
+          await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet);
           this.liveSandboxSessions.add(job.id);
+          return;
         }
       }
+    }
+
+    if (job.pluginSchemas !== undefined) {
+      await stageWorkspaceFiles([
+        {
+          path: ".pol/plugins.json",
+          bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
+        },
+      ]);
     }
   }
 
@@ -1137,6 +1190,9 @@ export class AgentRunner {
           city: this.city,
           asker: run.asker,
           owner: job.owner,
+          ...(job.plugins.length > 0 ? { plugins: job.plugins } : {}),
+          ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
+          ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(job.slot),
           think: job.think,
           stepCap,
@@ -1161,6 +1217,7 @@ export class AgentRunner {
           },
         };
 
+        const piAllowNet = this.taint.current(jobId).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
         this.liveSandboxSessions.add(jobId);
         const piRes = await runPiInSandbox({
           gate: this.gate,
@@ -1171,6 +1228,7 @@ export class AgentRunner {
           systemPrompt: systemMsg,
           prompt: promptForPi,
           timeoutMs: readLive(this.limits.wallTimeMs),
+          ...(piAllowNet === false ? { allowNet: false } : {}),
           now: this.now,
         });
 
@@ -1375,6 +1433,8 @@ export class AgentRunner {
       jobId: job.id,
       signal: run.controller.signal,
       includeSandbox,
+      ...(job.plugins.length > 0 ? { allowedPlugins: job.plugins } : {}),
+      ...(this.isFn ? { is: this.isFn } : {}),
       getTaint: () => this.taint.current(job.id),
       onPlanUpdated: (steps) => {
         const at = this.now();

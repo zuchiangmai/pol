@@ -4,9 +4,10 @@ import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
-import { asArray, asObject } from "@pol/svc-kit";
+import { asArray, asObject, type Who } from "@pol/svc-kit";
 import { Cid, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
+import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
 import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
 import type { DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import {
@@ -44,6 +45,8 @@ export interface ToolRunContext {
   readonly jobId: string;
   readonly signal: AbortSignal;
   readonly includeSandbox?: boolean;
+  readonly allowedPlugins?: readonly string[];
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly getTaint?: () => ReaderScope;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
@@ -514,7 +517,13 @@ const walkFiles = (startReal, out = []) => {
 
 const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
 const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "skipped"]);
-const VALID_DELIVERABLE_KINDS = new Set<AgentDeliverableKind>(["post_article", "archive_batch", "bulletin_notice", "report"]);
+const VALID_DELIVERABLE_KINDS = new Set<AgentDeliverableKind>([
+  "post_article",
+  "archive_batch",
+  "bulletin_notice",
+  "report",
+  "plugin_actions",
+]);
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
 
@@ -533,7 +542,7 @@ export function deliverDraftDestination(input: Record<string, unknown>, ctx: Too
   const kind = typeof input.kind === "string" ? input.kind.trim() : "";
   const ownerDid = (ctx.owner ?? ctx.asker).trim();
   const bodyObj = parseBodyObject(input.body);
-  if (kind === "report" && bodyObj?.visibility !== "public") {
+  if ((kind === "report" || kind === "plugin_actions") && bodyObj?.visibility !== "public") {
     if (!ownerDid || ownerDid === ctx.city) return "public";
     return new Set([ownerDid]);
   }
@@ -542,6 +551,14 @@ export function deliverDraftDestination(input: Record<string, unknown>, ctx: Too
     return new Set([ownerDid]);
   }
   return "public";
+}
+
+export function proposeActionsDestination(input: Record<string, unknown>, ctx: ToolRunContext): "public" | ReadonlySet<string> {
+  const ownerDid = (ctx.owner ?? ctx.asker).trim();
+  if (input.visibility === "public" || !ownerDid || ownerDid === ctx.city) {
+    return "public";
+  }
+  return new Set([ownerDid]);
 }
 
 const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
@@ -559,6 +576,7 @@ export interface BuiltinToolOptions {
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
+  readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly now?: () => number;
   readonly scratchpad?: CodemodeScratchpad;
   readonly taint?: SessionTaintTracker;
@@ -660,7 +678,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     if (!backend) return;
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
     if (backend.stageFiles) {
-      await backend.stageFiles(ctx.jobId, [{ path: relPath, bytes }], timeoutMs, ctx.signal);
+      const allowNet = resolveScope(ctx).kind === "readers" ? false : undefined;
+      await backend.stageFiles(ctx.jobId, [{ path: relPath, bytes }], timeoutMs, ctx.signal, allowNet);
       return;
     }
     const b64 = Buffer.from(bytes).toString("base64");
@@ -1085,7 +1104,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         kind: {
           type: "string",
-          enum: ["post_article", "archive_batch", "bulletin_notice", "report"],
+          enum: ["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"],
           description: "Structured deliverable kind.",
         },
         title: { type: "string", description: "Human-readable deliverable title." },
@@ -1209,6 +1228,150 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         body: JSON.stringify(parsedBody),
         createdAt: readNow(ctx),
         ...(blobs.length > 0 ? { blobs } : {}),
+      };
+
+      if (ctx.onDeliverableAdded) {
+        await ctx.onDeliverableAdded(deliverable);
+      } else if (opts.onDeliverableAdded) {
+        await opts.onDeliverableAdded(ctx.jobId, deliverable);
+      }
+
+      return { ok: true, deliverable };
+    },
+  };
+
+  const queryPluginTool: AgentTool = {
+    name: "query_plugin",
+    description:
+      "Read folded, semantic state from a city plugin (`events`, `spaces`, `archive`, `bulletin`, `who`, `embassy`, `post`, `role`, or `live`) with optional text query and time-window filtering.",
+    parameters: {
+      type: "object",
+      required: ["plugin"],
+      properties: {
+        plugin: {
+          type: "string",
+          enum: [...QUERYABLE_PLUGINS],
+          description: "City plugin identifier to query.",
+        },
+        query: { type: "string", description: "Optional case-insensitive text search filter." },
+        limit: { type: "integer", description: "Maximum items to return (1 to 50, default 20)." },
+        fromMs: { type: "integer", description: "Optional window start timestamp in epoch milliseconds." },
+        toMs: { type: "integer", description: "Optional window end timestamp in epoch milliseconds." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const isFn = ctx.is ?? opts.is;
+      return queryCityPlugin(
+        {
+          ...(opts.storage ? { storage: opts.storage } : {}),
+          city: ctx.city,
+          asker: ctx.asker,
+          owner: ctx.owner ?? ctx.asker,
+          jobId: ctx.jobId,
+          taint,
+          ...(ctx.allowedPlugins ? { allowedPlugins: ctx.allowedPlugins } : {}),
+          ...(isFn ? { is: isFn } : {}),
+          now: () => readNow(ctx),
+        },
+        input,
+      );
+    },
+  };
+
+  const proposeActionsTool: AgentTool = {
+    name: "propose_actions",
+    description:
+      "Propose a structured batch of device plugin command invocations (`plugin_actions` deliverable) for local owner confirmation and signing.",
+    parameters: {
+      type: "object",
+      required: ["title", "summary", "actions"],
+      properties: {
+        title: { type: "string", description: "Human-readable title for the proposed action card." },
+        summary: { type: "string", description: "Concise explanation of what these plugin actions do." },
+        actions: {
+          type: "array",
+          description: "Ordered plugin command calls matching granted plugin schemas.",
+          items: {
+            type: "object",
+            required: ["app", "command", "args"],
+            properties: {
+              id: { type: "string", description: "Optional stable identifier for this action item." },
+              app: { type: "string", description: "Target granted plugin identifier." },
+              command: { type: "string", description: "Command name defined by the target plugin." },
+              label: { type: "string", description: "Optional short UI label for this action." },
+              args: { type: "object", description: "Structured command arguments object." },
+            },
+          },
+        },
+      },
+    },
+    needsApproval: false,
+    destination: proposeActionsDestination,
+    async execute(input, ctx) {
+      const title = typeof input.title === "string" ? input.title.trim() : "";
+      if (!title) throw new Error("propose_actions requires a non-empty title");
+      const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
+      const rawActions = asArray(input.actions);
+      if (!rawActions || rawActions.length === 0) {
+        throw new Error("propose_actions requires a non-empty actions array");
+      }
+
+      const allowedSet = ctx.allowedPlugins && ctx.allowedPlugins.length > 0 ? new Set(ctx.allowedPlugins) : undefined;
+      const normalizedActions: Array<{
+        readonly id: string;
+        readonly app: string;
+        readonly command: string;
+        readonly label?: string;
+        readonly args: Record<string, unknown>;
+      }> = [];
+
+      for (let i = 0; i < rawActions.length; i++) {
+        const item = asObject(rawActions[i]);
+        if (!item) throw new Error(`actions[${i}] must be an object`);
+        const app = typeof item.app === "string" ? item.app.trim() : "";
+        const command = typeof item.command === "string" ? item.command.trim() : "";
+        if (!app || !command) {
+          throw new Error(`actions[${i}] requires non-empty app and command strings`);
+        }
+        if (allowedSet && !allowedSet.has(app)) {
+          return {
+            blocked: true,
+            error: `plugin ${app} is not granted to this Demos bot`,
+          };
+        }
+        let argsObj: Record<string, unknown>;
+        if (typeof item.args === "string") {
+          const parsed = asObject(JSON.parse(item.args));
+          if (!parsed) throw new Error(`actions[${i}].args must be a JSON object`);
+          argsObj = parsed;
+        } else if (item.args === undefined) {
+          argsObj = {};
+        } else {
+          const parsed = asObject(item.args);
+          if (!parsed) throw new Error(`actions[${i}].args must be an object`);
+          argsObj = parsed;
+        }
+        const id = typeof item.id === "string" && item.id.trim() !== "" ? item.id.trim() : `act_${i + 1}`;
+        const label = typeof item.label === "string" && item.label.trim() !== "" ? item.label.trim() : undefined;
+        normalizedActions.push({
+          id,
+          app,
+          command,
+          ...(label ? { label } : {}),
+          args: argsObj,
+        });
+      }
+
+      assertCanFlowTo(resolveScope(ctx), proposeActionsDestination(input, ctx));
+
+      const deliverable: DeliverableItem = {
+        id: `dlv_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+        kind: "plugin_actions",
+        title,
+        summary,
+        body: JSON.stringify({ actions: normalizedActions }),
+        createdAt: readNow(ctx),
       };
 
       if (ctx.onDeliverableAdded) {
@@ -1641,12 +1804,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   builtinTools = [
     searchRecords,
     getRecord,
+    queryPluginTool,
     listServices,
     toolSearch,
     updatePlan,
     askOwner,
     drawIllustrationTool,
     deliverDraft,
+    proposeActionsTool,
     proposeDraft,
     codemode,
     sandboxExec,

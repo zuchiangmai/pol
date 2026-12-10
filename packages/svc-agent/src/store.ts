@@ -73,6 +73,9 @@ export interface AgentJobRow {
   readonly asker: string;
   readonly owner: string;
   readonly role: AgentRoleId;
+  readonly bot?: string;
+  readonly plugins: readonly string[];
+  readonly pluginSchemas?: string;
   readonly clientId?: string;
   readonly ask: string;
   readonly state: AgentJobState;
@@ -108,6 +111,9 @@ export interface CreateJobInput {
   readonly asker: string;
   readonly owner?: string;
   readonly role?: AgentRoleId;
+  readonly bot?: string;
+  readonly plugins?: readonly string[];
+  readonly pluginSchemas?: string;
   readonly clientId?: string;
   readonly ask: string;
   readonly slot: string;
@@ -145,6 +151,9 @@ const SCHEMA = `
     asker             text not null,
     owner_did         text,
     role_id           text,
+    bot_id            text,
+    plugins_json      text,
+    plugin_schemas_json text,
     client_id         text,
     ask               text not null,
     state             text not null,
@@ -195,10 +204,13 @@ const MIGRATION_COLUMNS = [
   "deliverables_json",
   "question_json",
   "checkpoints_json",
+  "bot_id",
+  "plugins_json",
+  "plugin_schemas_json",
 ] as const;
 
 const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
-const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report"]);
+const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"]);
 
 function parseMessages(raw: string): StoredMessage[] {
   try {
@@ -348,17 +360,43 @@ function parseRoleOrGeneral(raw: unknown): AgentRoleId {
   return "general";
 }
 
+function parsePlugins(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const arr = asArray(JSON.parse(raw));
+    if (!arr) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of arr) {
+      if (typeof item !== "string") continue;
+      const clean = item.trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const pending = parsePending(typeof row.pending_json === "string" ? row.pending_json : null);
   const question = parseQuestion(typeof row.question_json === "string" ? row.question_json : null);
   const asker = String(row.asker);
   const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
+  const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
+  const pluginSchemas =
+    typeof row.plugin_schemas_json === "string" && row.plugin_schemas_json.trim() !== "" ? row.plugin_schemas_json : undefined;
   return {
     id: String(row.id),
     city: String(row.city),
     asker,
     owner,
     role: parseRoleOrGeneral(row.role_id),
+    ...(bot !== undefined ? { bot } : {}),
+    plugins: parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null),
+    ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
     ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
     ask: String(row.ask),
     state: String(row.state) as AgentJobState,
@@ -397,6 +435,7 @@ export class AgentStore {
   private readonly setTaintStmt: StatementSync;
   private readonly insertJobStmt: StatementSync;
   private readonly listOwnerStmt: StatementSync;
+  private readonly listOwnerBotStmt: StatementSync;
   private readonly maxSeqStmt: StatementSync;
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
@@ -418,6 +457,7 @@ export class AgentStore {
       }
     }
     this.db.exec("create index if not exists agent_jobs_owner_did on agent_jobs(city, owner_did, updated_at desc)");
+    this.db.exec("create index if not exists agent_jobs_bot on agent_jobs(city, bot_id, updated_at desc)");
 
     this.getByClientStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? and client_id = ?");
     this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and coalesce(owner_did, asker) = ?");
@@ -427,13 +467,16 @@ export class AgentStore {
     this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
-        id, city, asker, owner_did, role_id, client_id, ask, state, slot, think, sandbox_allowed, max_steps,
-        model, steps_used, tokens_used, text, error, pending_json, question_json, plan_json, deliverables_json,
-        checkpoints_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
+        id, city, asker, owner_did, role_id, bot_id, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
+        think, sandbox_allowed, max_steps, model, steps_used, tokens_used, text, error, pending_json, question_json,
+        plan_json, deliverables_json, checkpoints_json, taint_json, messages_json, created_at, updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
+    );
+    this.listOwnerBotStmt = this.db.prepare(
+      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id = ? order by updated_at desc, id desc limit ?",
     );
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
     this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
@@ -456,6 +499,10 @@ export class AgentStore {
       const id = `ag_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const ownerDid = input.owner?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
+      const botId = input.bot?.trim() || null;
+      const cleanPlugins = input.plugins ? [...new Set(input.plugins.map((p) => p.trim()).filter((p) => p !== ""))] : [];
+      const serializedPlugins = cleanPlugins.length > 0 ? JSON.stringify(cleanPlugins) : null;
+      const serializedSchemas = input.pluginSchemas?.trim() ? input.pluginSchemas.trim() : null;
       const serializedTaint = input.taint && input.taint.kind === "readers" ? serializeReaderScope(input.taint) : null;
       const serializedPlan = input.plan && input.plan.length > 0 ? JSON.stringify(input.plan) : null;
       const serializedDeliverables = input.deliverables && input.deliverables.length > 0 ? JSON.stringify(input.deliverables) : null;
@@ -465,6 +512,9 @@ export class AgentStore {
         input.asker,
         ownerDid,
         roleId,
+        botId,
+        serializedPlugins,
+        serializedSchemas,
         input.clientId ?? null,
         input.ask,
         "queued",
@@ -479,10 +529,27 @@ export class AgentStore {
         input.now,
         input.now,
       );
-      this.insertEventStmt.run(id, 1, "user", JSON.stringify({ text: input.ask, owner: ownerDid, role: roleId }), input.now);
+      this.insertEventStmt.run(
+        id,
+        1,
+        "user",
+        JSON.stringify({
+          text: input.ask,
+          owner: ownerDid,
+          role: roleId,
+          ...(botId ? { bot: botId } : {}),
+        }),
+        input.now,
+      );
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
       return { job: rowToJob(created), created: true };
     });
+  }
+
+  findJobByClientId(city: string, asker: string, clientId: string): AgentJobRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.getByClientStmt.get(city, asker, clientId) as Record<string, unknown> | undefined;
+    return row ? rowToJob(row) : undefined;
   }
 
   getOwnedJob(city: string, ownerDid: string, id: string): AgentJobRow | undefined {
@@ -521,13 +588,18 @@ export class AgentStore {
     });
   }
 
-  listJobsForOwner(city: string, ownerDid: string, limit: number): AgentJobRow[] {
+  listJobsForOwner(city: string, ownerDid: string, limit: number, bot?: string): AgentJobRow[] {
+    const cleanBot = bot?.trim();
+    if (cleanBot) {
+      const rows = this.listOwnerBotStmt.all(city, ownerDid, cleanBot, limit) as Record<string, unknown>[];
+      return rows.map(rowToJob);
+    }
     const rows = this.listOwnerStmt.all(city, ownerDid, limit) as Record<string, unknown>[];
     return rows.map(rowToJob);
   }
 
-  listOwnedJobs(city: string, ownerDid: string, limit: number): AgentJobRow[] {
-    return this.listJobsForOwner(city, ownerDid, limit);
+  listOwnedJobs(city: string, ownerDid: string, limit: number, bot?: string): AgentJobRow[] {
+    return this.listJobsForOwner(city, ownerDid, limit, bot);
   }
 
   saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {

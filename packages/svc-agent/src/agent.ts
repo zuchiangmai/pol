@@ -312,6 +312,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (!runnerRef) throw new Error("agent runner is not initialized");
         return runnerRef.callModelForJob(jobId, req);
       },
+      is: opts.is,
       ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
       ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
       ...(opts.now ? { now: opts.now } : {}),
@@ -347,6 +348,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     gate,
     ...(opts.getPublicGateUrl ? { getPublicGateUrl: opts.getPublicGateUrl } : {}),
     isCoordinator: (asker) => opts.is(asker, "coordinator"),
+    is: opts.is,
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
     taint,
@@ -378,9 +380,13 @@ export function agentProvider(opts: AgentProviderOptions): {
         const attachments = parseInputAttachments(input.attachments);
         return runner.start(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
+          ...(input.bot !== undefined ? { bot: input.bot } : {}),
           ...(input.owner !== undefined ? { owner: input.owner } : {}),
           ...(input.role !== undefined ? { role: input.role } : {}),
           ask: input.ask,
+          ...(input.plugins !== undefined ? { plugins: input.plugins } : {}),
+          ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
+          ...(input.tainted !== undefined ? { tainted: input.tainted } : {}),
           ...(attachments ? { attachments } : {}),
           ...(input.fromJob !== undefined ? { fromJob: input.fromJob } : {}),
           ...(input.fromCheckpoint !== undefined ? { fromCheckpoint: Number(input.fromCheckpoint) } : {}),
@@ -395,6 +401,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
         return {
           job: job.id,
+          ...(job.bot !== undefined ? { bot: job.bot } : {}),
           owner: job.owner,
           role: job.role,
           state: job.state,
@@ -491,10 +498,11 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner);
+        const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner, input.bot);
         return {
           jobs: jobs.map((j) => ({
             job: j.id,
+            ...(j.bot !== undefined ? { bot: j.bot } : {}),
             owner: j.owner,
             role: j.role,
             state: j.state,
@@ -836,6 +844,7 @@ export function apply(ctx: Context, config: Config): void {
       listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
       keepBlob,
       drawIllustration,
+      is: (asker, who) => isWho(ctx, city, asker, who),
       now: storage.now,
       scratchpad,
       taint,

@@ -15,10 +15,12 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "update_plan",
   "search_records",
   "get_record",
+  "query_plugin",
   "list_services",
   "tool_search",
   "draw_illustration",
   "deliver_draft",
+  "propose_actions",
   "ask_owner",
   "propose_draft",
 ]);
@@ -28,6 +30,9 @@ export interface GateRunSession {
   readonly city: string;
   readonly asker: string;
   readonly owner: string;
+  readonly plugins?: readonly string[];
+  readonly pluginSchemas?: string;
+  readonly is?: ToolRunContext["is"];
   readonly slot: "main" | "fast" | "vision";
   readonly think: boolean;
   readonly stepCap: number;
@@ -54,6 +59,7 @@ export interface AgentGateOptions {
   readonly callModel: (jobId: string, req: AgentChatRequest) => Promise<AgentChatAnswer>;
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  readonly is?: ToolRunContext["is"];
   readonly now?: () => number;
 }
 
@@ -519,6 +525,7 @@ export class AgentGate {
         ? body.callId.trim()
         : `call_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
 
+    const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
       city: session.city,
       asker: session.asker,
@@ -526,6 +533,8 @@ export class AgentGate {
       jobId: session.jobId,
       signal: session.signal,
       includeSandbox: true,
+      ...(session.plugins && session.plugins.length > 0 ? { allowedPlugins: session.plugins } : {}),
+      ...(isFn ? { is: isFn } : {}),
       getTaint: () => this.opts.taint.current(session.jobId),
       ...(session.onPlanUpdated ? { onPlanUpdated: session.onPlanUpdated } : {}),
       ...(session.onDeliverableAdded ? { onDeliverableAdded: session.onDeliverableAdded } : {}),
@@ -681,6 +690,12 @@ export function buildPolPiBridgeSource(): string {
     "      by: { type: 'string' }, type: { type: 'string' }, key: { type: 'string' }",
     "    }",
     "  }));",
+    "  pi.registerTool(makeTool('pol_query_plugin', 'Query City Plugin', 'Read folded semantic state from a granted city plugin.', {",
+    "    type: 'object', required: ['plugin'], properties: {",
+    "      plugin: { type: 'string', enum: ['events', 'spaces', 'archive', 'bulletin', 'who', 'embassy', 'post', 'role', 'live'] },",
+    "      query: { type: 'string' }, limit: { type: 'integer' }, fromMs: { type: 'integer' }, toMs: { type: 'integer' }",
+    "    }",
+    "  }));",
     "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
     "    type: 'object', properties: { service: { type: 'string' } }",
     "  }));",
@@ -691,9 +706,17 @@ export function buildPolPiBridgeSource(): string {
     "  }));",
     "  pi.registerTool(makeTool('pol_deliver_draft', 'Deliver Draft', 'Submit a structured deliverable and promote referenced /workspace files to host blobs.', {",
     "    type: 'object', required: ['kind', 'title', 'summary', 'body'], properties: {",
-    "      kind: { type: 'string', enum: ['post_article', 'archive_batch', 'bulletin_notice', 'report'] },",
+    "      kind: { type: 'string', enum: ['post_article', 'archive_batch', 'bulletin_notice', 'report', 'plugin_actions'] },",
     "      title: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' },",
     "      files: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, mime: { type: 'string' }, alt: { type: 'string' } } } }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_propose_actions', 'Propose Plugin Actions', 'Propose structured device plugin command actions for local owner confirmation.', {",
+    "    type: 'object', required: ['title', 'summary', 'actions'], properties: {",
+    "      title: { type: 'string' }, summary: { type: 'string' },",
+    "      actions: { type: 'array', items: { type: 'object', required: ['app', 'command', 'args'], properties: {",
+    "        id: { type: 'string' }, app: { type: 'string' }, command: { type: 'string' }, label: { type: 'string' }, args: { type: 'object' }",
+    "      } } }",
     "    }",
     "  }));",
     "  pi.registerTool(makeTool('pol_ask_owner', 'Ask Owner', 'Pause the task and ask the owner a multiple-choice question.', {",
@@ -765,6 +788,7 @@ export interface RunPiInSandboxOptions {
   readonly systemPrompt: string;
   readonly prompt: string;
   readonly timeoutMs: number;
+  readonly allowNet?: boolean;
   readonly now?: () => number;
 }
 
@@ -892,10 +916,18 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       path: ".pol/agent-dir/settings.json",
       bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think), "utf8")),
     },
+    ...(opts.session.pluginSchemas && opts.session.pluginSchemas.trim() !== ""
+      ? [
+          {
+            path: ".pol/plugins.json",
+            bytes: new Uint8Array(Buffer.from(opts.session.pluginSchemas.trim(), "utf8")),
+          },
+        ]
+      : []),
   ] as const;
 
   if (opts.sandbox.stageFiles) {
-    await opts.sandbox.stageFiles(opts.session.jobId, bridgeFiles, opts.timeoutMs, opts.session.signal);
+    await opts.sandbox.stageFiles(opts.session.jobId, bridgeFiles, opts.timeoutMs, opts.session.signal, opts.allowNet);
   } else {
     for (const file of bridgeFiles) {
       const b64 = Buffer.from(file.bytes).toString("base64");
@@ -906,6 +938,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
         signal: opts.session.signal,
         sessionId: opts.session.jobId,
         cwd: "/workspace",
+        ...(opts.allowNet === false ? { allowNet: false } : {}),
       });
     }
   }
@@ -924,6 +957,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       signal: opts.session.signal,
       sessionId: opts.session.jobId,
       cwd: "/workspace",
+      ...(opts.allowNet === false ? { allowNet: false } : {}),
       env: {
         POL_GATE_URL: opts.gateUrl.replace(/\/+$/, ""),
         POL_GATE_TOKEN: jobToken,

@@ -51,7 +51,8 @@ async function putTestRecord(
   body: ValueMap,
   at: number,
   blobs: readonly { readonly cid: Cid; readonly bytes: Uint8Array }[] = [],
-): Promise<void> {
+  prev: readonly Cid[] = [],
+): Promise<Cid> {
   const signer = secretKeySigner(randomSecretKey());
   const bytes = encode(body);
   const bCid = bodyCid(body);
@@ -62,7 +63,7 @@ async function putTestRecord(
       type,
       key,
       at,
-      prev: [],
+      prev: [...prev],
       body: bCid,
     },
     signer,
@@ -78,6 +79,37 @@ async function putTestRecord(
       writeFileSync(p, b.bytes);
     }
   }, at);
+  return cid;
+}
+
+async function putTestRemoval(
+  storage: Storage,
+  by: string,
+  to: string | undefined,
+  type: string,
+  key: string,
+  at: number,
+  prev: readonly Cid[],
+): Promise<Cid> {
+  const signer = secretKeySigner(randomSecretKey());
+  const header = await signRecord(
+    {
+      by,
+      ...(to !== undefined ? { to } : {}),
+      type,
+      key,
+      at,
+      prev: [...prev],
+      body: null,
+    },
+    signer,
+  );
+  const cid = recordCid(header);
+  const headerBytes = encode(header);
+  storage.write(() => {
+    storage.catalog.add(cid, headerBytes, header, false);
+  }, at);
+  return cid;
 }
 
 function createLocalVmMock(baseDir: string, extraBinDir?: string) {
@@ -86,6 +118,7 @@ function createLocalVmMock(baseDir: string, extraBinDir?: string) {
   const removedVms: string[] = [];
   const pausedVms: string[] = [];
   const resumedVms: string[] = [];
+  const rawCommands: string[] = [];
 
   const unquote = (raw: string): string => {
     const t = raw.trim();
@@ -103,6 +136,7 @@ function createLocalVmMock(baseDir: string, extraBinDir?: string) {
 
   const fetcher: typeof fetch = async (_input, init) => {
     const body = typeof init?.body === "string" ? init.body : "";
+    rawCommands.push(body);
     if (body.startsWith("cp ")) {
       const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);
       if (!m?.[2]) return new Response("bad cp", { status: 400, headers: { "x-exe-exit": "1" } });
@@ -162,7 +196,7 @@ function createLocalVmMock(baseDir: string, extraBinDir?: string) {
     return new Response("unsupported", { status: 400, headers: { "x-exe-exit": "1" } });
   };
 
-  return { fetcher, vmDirs, createdVms, removedVms, pausedVms, resumedVms };
+  return { fetcher, vmDirs, createdVms, removedVms, pausedVms, resumedVms, rawCommands };
 }
 
 test("LocalDiskCheckpointStore persists atomic .tar.zst archives + manifest.json, verifies SHA-256, and deletes job checkpoints", () => {
@@ -1024,9 +1058,11 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_update_plan",
       "pol_search_records",
       "pol_get_record",
+      "pol_query_plugin",
       "pol_list_services",
       "pol_draw_illustration",
       "pol_deliver_draft",
+      "pol_propose_actions",
       "pol_ask_owner",
     ]);
 
@@ -1123,5 +1159,784 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     rmSync(dir, { recursive: true, force: true });
     rmSync(vmRoot, { recursive: true, force: true });
     rmSync(fakeBin, { recursive: true, force: true });
+  }
+});
+
+test("query_plugin folds semantic state across events (with ev/edit), spaces (booking conflicts), archive (arc/mark hide), bulletin, who, post, role, and live while enforcing job.plugins allowlist", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-plugins-"));
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ maxSteps: 16 });
+  const keys = new KeyState("sk-plugin-key");
+  keys.worked();
+  const quota = memoryQuota(() => 50_000);
+  const { meter } = quota.register(agentMeter(cfg));
+
+  await putTestRecord(
+    storage,
+    CITY,
+    CITY,
+    "pol/city",
+    "card",
+    {
+      name: "ZuChiangMai",
+      tagline: "Pop-up city",
+      admit: "open",
+    },
+    1_000,
+  );
+  const c1Join = await putTestRecord(storage, COORD_1, CITY, "city/role", "join", { who: COORD_1, kind: "resident", ok: true }, 1_010);
+  const c1Admit = await putTestRecord(
+    storage,
+    CITY,
+    CITY,
+    "city/role",
+    "admit-c1",
+    { who: COORD_1, kind: "resident", ok: true },
+    1_020,
+    [],
+    [c1Join],
+  );
+  const c1Role = await putTestRecord(
+    storage,
+    CITY,
+    CITY,
+    "city/role",
+    "role-coord-1",
+    { who: COORD_1, kind: "coordinator", ok: true },
+    1_030,
+    [],
+    [c1Admit],
+  );
+  const c2Join = await putTestRecord(
+    storage,
+    COORD_2,
+    CITY,
+    "city/role",
+    "join",
+    { who: COORD_2, kind: "resident", ok: true },
+    1_040,
+    [],
+    [c1Role],
+  );
+  const c2Admit = await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "city/role",
+    "admit-c2",
+    { who: COORD_2, kind: "resident", ok: true },
+    1_045,
+    [],
+    [c2Join],
+  );
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "city/role",
+    "role-curator-2",
+    { who: COORD_2, kind: "curator", ok: true },
+    1_050,
+    [],
+    [c2Admit],
+  );
+  await putTestRecord(storage, ALICE, CITY, "garden/name", "alice", {}, 1_100);
+  await putTestRecord(storage, COORD_1, CITY, "garden/name", "coord", {}, 1_110);
+  await putTestRecord(storage, ALICE, CITY, "site/card", "card", { name: "Alice Builder", bio: "Protocol researcher", links: [] }, 1_120);
+
+  await putTestRecord(
+    storage,
+    ALICE,
+    CITY,
+    "ev/event",
+    "ev-1",
+    {
+      title: "Draft Salon Title",
+      start: 100_000,
+      end: 103_600_000,
+      place: "Old Room",
+      about: "Initial draft description",
+    },
+    2_000,
+  );
+  await putTestRecord(
+    storage,
+    ALICE,
+    CITY,
+    "ev/edit",
+    `${ALICE}~ev-1`,
+    {
+      title: "Updated Governance Salon",
+      start: 200_000_000,
+      end: 207_200_000,
+      place: "Main Hall",
+      space: "main-hall",
+      about: "Folded description",
+    },
+    3_000,
+  );
+  await putTestRecord(storage, BOB, CITY, "ev/join", `${ALICE}~ev-1`, {}, 3_100);
+  await putTestRecord(storage, COORD_1, CITY, "ev/join", `${ALICE}~ev-1`, {}, 3_200);
+
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "space/item",
+    "studio-a",
+    {
+      name: "Podcast Studio A",
+      place: "Floor 2",
+      kind: "room",
+      category: "studio",
+      cap: 6,
+      hours: "09:00-21:00",
+      rule: "direct",
+      about: "Soundproof booth",
+      order: 1,
+    },
+    2_100,
+  );
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "space/item",
+    "main-hall",
+    {
+      name: "Main Hall",
+      place: "Floor 1",
+      kind: "room",
+      category: "venue",
+      cap: 80,
+      hours: "08:00-22:00",
+      rule: "direct",
+      about: "Town hall stage",
+      order: 2,
+    },
+    2_200,
+  );
+  await putTestRecord(
+    storage,
+    BOB,
+    CITY,
+    "space/hold",
+    "hold-studio-1",
+    {
+      space: "studio-a",
+      start: 300_000_000,
+      end: 303_600_000,
+      title: "Episode 12 Recording",
+    },
+    2_500,
+  );
+
+  await putTestRecord(
+    storage,
+    ALICE,
+    CITY,
+    "arc/item",
+    "arc-open",
+    {
+      kind: "note",
+      title: "Open Research Fieldnotes",
+      text: "Visible in archive",
+      tags: ["governance"],
+    },
+    4_000,
+  );
+  await putTestRecord(
+    storage,
+    ALICE,
+    CITY,
+    "arc/item",
+    "arc-hidden",
+    {
+      kind: "link",
+      title: "Retracted Draft Link",
+      url: "https://example.com/draft",
+    },
+    4_100,
+  );
+  await putTestRecord(storage, COORD_1, CITY, "arc/mark", `${ALICE}~arc-hidden`, { to: "hide" }, 4_200);
+
+  const oldNoticeCid = await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "notice/post",
+    "n-regular",
+    {
+      title: "Old Dinner Time",
+      text: "18:00 at courtyard",
+    },
+    5_000,
+  );
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "notice/post",
+    "n-regular",
+    {
+      title: "Updated Dinner Time",
+      text: "19:30 at courtyard",
+    },
+    5_500,
+    [],
+    [oldNoticeCid],
+  );
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "notice/post",
+    "n-pinned",
+    {
+      title: "Emergency Weather Notice",
+      text: "Move outdoor sessions indoors",
+      pinned: true,
+    },
+    5_100,
+  );
+  const droppedNoticeCid = await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "notice/post",
+    "n-retracted",
+    {
+      title: "Temporary Alert",
+      text: "Ignore this retracted notice",
+    },
+    5_200,
+  );
+  await putTestRemoval(storage, COORD_1, CITY, "notice/post", "n-retracted", 5_600, [droppedNoticeCid]);
+
+  await putTestRecord(
+    storage,
+    ALICE,
+    CITY,
+    "post/note",
+    "post-1",
+    {
+      text: "Shipped cross-plugin demos!",
+      segments: ["Shipped cross-plugin demos!"],
+    },
+    6_000,
+  );
+  await putTestRecord(
+    storage,
+    COORD_1,
+    CITY,
+    "id/cohort",
+    "builders",
+    {
+      title: "Core Builders",
+      about: "Active contributors",
+      expr: { op: "atom", id: "city:resident" },
+    },
+    6_100,
+  );
+  await putTestRecord(
+    storage,
+    BOB,
+    CITY,
+    "live/say",
+    "q-1",
+    {
+      event: `${ALICE}~ev-1`,
+      text: "How do checkpoints restore workspace files?",
+    },
+    6_200,
+  );
+  await putTestRecord(
+    storage,
+    ALICE,
+    CITY,
+    "live/lean",
+    `${BOB}~q-1`,
+    {
+      event: `${ALICE}~ev-1`,
+      thought: `${BOB}~q-1`,
+    },
+    6_300,
+  );
+
+  const observedToolOutputs: Record<string, Record<string, unknown>> = {};
+  let callStep = 0;
+
+  const completer: AgentCompleter = {
+    provider: "openai",
+    model: "gpt-plugins",
+    async chat(req) {
+      for (const m of req.messages) {
+        if (m.role === "tool" && m.tool_call_id) {
+          const parsed = asObject(JSON.parse(m.content));
+          if (parsed) observedToolOutputs[m.tool_call_id] = parsed;
+        }
+      }
+      callStep += 1;
+      if (callStep === 1) {
+        return {
+          text: "",
+          model: "gpt-plugins",
+          tokens: 50,
+          cut: false,
+          calls: [
+            { id: "q_ev", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "events" }) } },
+            {
+              id: "q_sp",
+              type: "function",
+              function: {
+                name: "query_plugin",
+                arguments: JSON.stringify({ plugin: "spaces", fromMs: 300_000_000, toMs: 303_600_000 }),
+              },
+            },
+            { id: "q_arc", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "archive" }) } },
+            { id: "q_who", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "who" }) } },
+            {
+              id: "q_blocked",
+              type: "function",
+              function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "bulletin" }) },
+            },
+          ],
+        };
+      }
+      if (callStep === 2) {
+        return {
+          text: "Scoped queries done.",
+          model: "gpt-plugins",
+          tokens: 20,
+          cut: false,
+        };
+      }
+      if (callStep === 3) {
+        return {
+          text: "",
+          model: "gpt-plugins",
+          tokens: 40,
+          cut: false,
+          calls: [
+            { id: "q_bul", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "bulletin" }) } },
+            { id: "q_post", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "post" }) } },
+            { id: "q_role", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "role" }) } },
+            { id: "q_live", type: "function", function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "live" }) } },
+          ],
+        };
+      }
+      return {
+        text: "All semantic folds verified.",
+        model: "gpt-plugins",
+        tokens: 20,
+        cut: false,
+      };
+    },
+  };
+
+  const isFn = (did: string | undefined, who: string): boolean => {
+    if (who === "anyone") return Boolean(did);
+    if (who === "coordinator") return did === COORD_1 || did === COORD_2;
+    if (who === "curator") return did === COORD_2;
+    if (who === "resident") return did === ALICE || did === BOB || did === COORD_1 || did === COORD_2;
+    return false;
+  };
+
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => undefined,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+    }),
+  );
+
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys,
+    completer,
+    meter,
+    getSandbox: () => undefined,
+    is: isFn,
+    now: () => 50_000,
+  });
+
+  try {
+    const started1 = await provider.call(
+      "start",
+      {
+        ask: "Check granted plugins",
+        bot: "demos-concierge",
+        plugins: ["events", "spaces", "archive", "who"],
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.drain();
+
+    expect(started1).toMatchObject({
+      bot: "demos-concierge",
+      owner: ALICE,
+    });
+
+    const evOut = observedToolOutputs.q_ev;
+    const eventsList = asArray(evOut?.events) ?? [];
+    expect(eventsList.length).toBe(1);
+    expect(asObject(eventsList[0])).toMatchObject({
+      ref: `${ALICE}~ev-1`,
+      title: "Updated Governance Salon",
+      start: 200_000_000,
+      end: 207_200_000,
+      location: "Main Hall",
+      room: "main-hall",
+      rsvpCount: 2,
+      standing: "on",
+    });
+
+    const spOut = observedToolOutputs.q_sp;
+    const roomsList = asArray(spOut?.rooms) ?? [];
+    const studioRoom = roomsList.map((r) => asObject(r)).find((r) => r?.id === "studio-a");
+    const hallRoom = roomsList.map((r) => asObject(r)).find((r) => r?.id === "main-hall");
+    expect(studioRoom?.available).toBe(false);
+    expect(asObject(studioRoom?.conflict)?.title).toBe("Episode 12 Recording");
+    expect(hallRoom?.available).toBe(true);
+    expect(asObject(spOut?.window)).toMatchObject({
+      availableRooms: ["main-hall"],
+      conflictingRooms: ["studio-a"],
+    });
+
+    const arcOut = observedToolOutputs.q_arc;
+    const arcItems = asArray(arcOut?.items) ?? [];
+    expect(arcItems.map((i) => asObject(i)?.title)).toEqual(["Open Research Fieldnotes"]);
+
+    const whoOut = observedToolOutputs.q_who;
+    expect(asObject(whoOut?.city)).toMatchObject({
+      did: CITY,
+      name: "ZuChiangMai",
+      admit: "open",
+    });
+    expect(asObject(whoOut?.handles)).toMatchObject({
+      [ALICE]: "alice",
+      [COORD_1]: "coord",
+    });
+    expect(asArray(whoOut?.coordinators)).toContain(COORD_1);
+    expect(asArray(whoOut?.curators)).toContain(COORD_2);
+    expect(asArray(whoOut?.residents)).toContain(ALICE);
+
+    expect(observedToolOutputs.q_blocked).toEqual({
+      blocked: true,
+      error: "plugin bulletin is not granted to this Demos bot",
+    });
+
+    await provider.call(
+      "start",
+      {
+        ask: "Check remaining plugins unrestricted",
+        bot: "demos-digest",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.drain();
+
+    const bulNotices = (asArray(observedToolOutputs.q_bul?.notices) ?? []).map((n) => asObject(n));
+    expect(bulNotices.map((n) => n?.title)).toEqual(["Emergency Weather Notice", "Updated Dinner Time"]);
+    expect(bulNotices[0]?.pinned).toBe(true);
+
+    const postNotes = (asArray(observedToolOutputs.q_post?.notes) ?? []).map((n) => asObject(n));
+    expect(postNotes[0]?.text).toBe("Shipped cross-plugin demos!");
+
+    const roleCohorts = (asArray(observedToolOutputs.q_role?.cohorts) ?? []).map((c) => asObject(c));
+    expect(roleCohorts[0]?.slug).toBe("builders");
+
+    const liveQuestions = (asArray(observedToolOutputs.q_live?.questions) ?? []).map((q) => asObject(q));
+    expect(liveQuestions[0]).toMatchObject({
+      text: "How do checkpoints restore workspace files?",
+      ups: 1,
+    });
+
+    const allJobs = (await provider.call("list", {}, { asker: ALICE, to: CITY })) as unknown as {
+      jobs: Array<{ bot?: string }>;
+    };
+    expect(allJobs.jobs.length).toBe(2);
+
+    const filteredBotJobs = (await provider.call("list", { bot: "demos-concierge" }, { asker: ALICE, to: CITY })) as unknown as {
+      jobs: Array<{ job: string; bot?: string }>;
+    };
+    expect(filteredBotJobs.jobs.length).toBe(1);
+    expect(filteredBotJobs.jobs[0]?.bot).toBe("demos-concierge");
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("propose_actions emits plugin_actions deliverables with automatic checkpoints, stages /workspace/.pol/plugins.json, and tainted: true locks VM egress from boot", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-actions-"));
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-actions-vm-"));
+  const vmMock = createLocalVmMock(vmRoot);
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const checkpoints = new LocalDiskCheckpointStore(dir);
+  const cfg = Config({
+    sandboxEnabled: true,
+    sandboxAutoApprove: true,
+    sandboxEgress: "all",
+    maxSteps: 12,
+  });
+  const keys = new KeyState("sk-actions-key");
+  keys.worked();
+  const quota = memoryQuota(() => 60_000);
+  const { meter } = quota.register(agentMeter(cfg));
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_actions_tok",
+    image: "exeuntu",
+    baseVm: "pol-agent-base",
+    egress: cfg.sandboxEgress,
+    fetcher: vmMock.fetcher,
+  });
+
+  const pluginSchemasJson = JSON.stringify({
+    spaces: {
+      commands: {
+        bookRoom: {
+          description: "Reserve a city room for a time window",
+          args: {
+            space: { type: "string" },
+            start: { type: "integer" },
+            end: { type: "integer" },
+            title: { type: "string" },
+          },
+        },
+      },
+    },
+    events: {
+      commands: {
+        createEvent: {
+          description: "Create a community event",
+          args: {
+            title: { type: "string" },
+            start: { type: "integer" },
+          },
+        },
+      },
+    },
+  });
+
+  let capturedSystemPrompt = "";
+  const toolResultsByCallId: Record<string, unknown> = {};
+  let step = 0;
+
+  const completer: AgentCompleter = {
+    provider: "openai",
+    model: "gpt-actions",
+    async chat(req) {
+      const sys = req.messages.find((m) => m.role === "system")?.content ?? "";
+      if (sys) capturedSystemPrompt = sys;
+      for (const m of req.messages) {
+        if (m.role === "tool" && m.tool_call_id) {
+          toolResultsByCallId[m.tool_call_id] = JSON.parse(m.content);
+        }
+      }
+      step += 1;
+      if (step === 1) {
+        return {
+          text: "",
+          model: "gpt-actions",
+          tokens: 60,
+          cut: false,
+          calls: [
+            {
+              id: "read_schemas",
+              type: "function",
+              function: {
+                name: "read_file",
+                arguments: JSON.stringify({ path: ".pol/plugins.json" }),
+              },
+            },
+            {
+              id: "blocked_ungranted_action",
+              type: "function",
+              function: {
+                name: "propose_actions",
+                arguments: JSON.stringify({
+                  title: "Unauthorized Bulletin Post",
+                  summary: "Should be blocked by granted plugin allowlist",
+                  actions: [
+                    {
+                      app: "bulletin",
+                      command: "postNotice",
+                      args: { text: "Nope" },
+                    },
+                  ],
+                }),
+              },
+            },
+            {
+              id: "valid_actions",
+              type: "function",
+              function: {
+                name: "propose_actions",
+                arguments: JSON.stringify({
+                  title: "Book Main Hall & Announce Salon",
+                  summary: "Reserve Main Hall and schedule the governance salon",
+                  actions: [
+                    {
+                      id: "act_book",
+                      app: "spaces",
+                      command: "bookRoom",
+                      label: "Book Main Hall",
+                      args: {
+                        space: "main-hall",
+                        start: 400_000_000,
+                        end: 403_600_000,
+                        title: "Governance Salon",
+                      },
+                    },
+                    {
+                      id: "act_ev",
+                      app: "events",
+                      command: "createEvent",
+                      label: "Publish Event",
+                      args: {
+                        title: "Governance Salon",
+                        start: 400_000_000,
+                      },
+                    },
+                  ],
+                }),
+              },
+            },
+            {
+              id: "blocked_public_taint",
+              type: "function",
+              function: {
+                name: "deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "bulletin_notice",
+                  title: "Public Leak Attempt",
+                  summary: "Must be blocked because session started tainted",
+                  body: { title: "Leak", text: "Private todo contents" },
+                }),
+              },
+            },
+          ],
+        };
+      }
+      return {
+        text: "Prepared room booking and event actions for owner confirmation.",
+        model: "gpt-actions",
+        tokens: 30,
+        cut: false,
+      };
+    },
+  };
+
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => sandbox,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+    }),
+  );
+
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    checkpoints,
+    closeSandboxOnDone: false,
+    tools,
+    keys,
+    completer,
+    meter,
+    getSandbox: () => sandbox,
+    is: (did, who) => who === "anyone" || did === ALICE || (who === "coordinator" && did === COORD_1),
+    now: () => 60_000,
+  });
+
+  try {
+    const started = (await provider.call(
+      "start",
+      {
+        bot: "demos-scheduler",
+        ask: "Schedule my salon from private todo notes",
+        plugins: ["spaces", "events"],
+        pluginSchemas: pluginSchemasJson,
+        tainted: true,
+        sandbox: true,
+      },
+      { asker: ALICE, to: CITY },
+    )) as unknown as { job: string; state: string; bot?: string };
+
+    expect(started.bot).toBe("demos-scheduler");
+    expect(runner.getSessionTaint(started.job)).toMatchObject({
+      kind: "readers",
+    });
+    expect(store.getJobTaint(started.job).kind).toBe("readers");
+
+    await runner.drain();
+
+    expect(vmMock.createdVms.length).toBe(1);
+    expect(vmMock.rawCommands.some((cmd) => cmd.startsWith("egress ") && cmd.endsWith(" all"))).toBe(false);
+
+    expect(capturedSystemPrompt).toContain("spaces.bookRoom");
+    expect(capturedSystemPrompt).toContain("events.createEvent");
+    expect(capturedSystemPrompt).toContain("/workspace/.pol/plugins.json");
+
+    const stagedRead = asObject(toolResultsByCallId.read_schemas);
+    expect(typeof stagedRead?.content).toBe("string");
+    expect(JSON.parse(String(stagedRead?.content))).toEqual(JSON.parse(pluginSchemasJson));
+
+    expect(toolResultsByCallId.blocked_ungranted_action).toEqual({
+      blocked: true,
+      error: "plugin bulletin is not granted to this Demos bot",
+    });
+
+    expect(asObject(toolResultsByCallId.blocked_public_taint)?.blocked).toBe(true);
+
+    const jobView = (await provider.call("get", { job: started.job }, { asker: ALICE, to: CITY })) as unknown as {
+      job: string;
+      bot?: string;
+      state: string;
+      checkpoints?: Array<{ seq: number; label: string }>;
+      deliverables?: Array<{ id: string; kind: string; title: string; body: string }>;
+      events: Array<{ kind: string }>;
+    };
+    expect(valueProblem(retOf(description, "get"), jobView as unknown as ValueMap)).toBeUndefined();
+    expect(jobView.state).toBe("done");
+    expect(jobView.bot).toBe("demos-scheduler");
+    expect(jobView.deliverables?.length).toBe(1);
+    expect(jobView.deliverables?.[0]?.kind).toBe("plugin_actions");
+    expect(jobView.deliverables?.[0]?.title).toBe("Book Main Hall & Announce Salon");
+
+    const parsedActionBody = JSON.parse(jobView.deliverables?.[0]?.body ?? "{}") as {
+      actions: Array<{ id: string; app: string; command: string; args: Record<string, unknown> }>;
+    };
+    expect(parsedActionBody.actions).toHaveLength(2);
+    expect(parsedActionBody.actions[0]).toMatchObject({
+      id: "act_book",
+      app: "spaces",
+      command: "bookRoom",
+      args: { space: "main-hall", title: "Governance Salon" },
+    });
+    expect(jobView.checkpoints?.some((c) => c.label.includes("Deliverable: Book Main Hall & Announce Salon"))).toBe(true);
+    expect(jobView.events.some((e) => e.kind === "deliverable")).toBe(true);
+  } finally {
+    runner.dispose();
+    await sandbox.dispose?.();
+    store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(vmRoot, { recursive: true, force: true });
   }
 });

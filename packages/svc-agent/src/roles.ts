@@ -1,5 +1,5 @@
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
-import { SvcFailure } from "@pol/svc-kit";
+import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
@@ -17,13 +17,13 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     id: "general",
     title: "General Studio",
     summary: "Versatile cloud assistant for research, workspace scripts, and structured drafts.",
-    deliverableKinds: ["report", "post_article", "archive_batch", "bulletin_notice"],
+    deliverableKinds: ["report", "post_article", "archive_batch", "bulletin_notice", "plugin_actions"],
     systemPrompt: [
       "You are a helpful cloud assistant for a Zu city user.",
-      "Use read-only tools (`search_records`, `get_record`, `list_services`) to gather facts from primary records.",
+      "Use read-only tools (`query_plugin`, `search_records`, `get_record`, `list_services`) to gather facts from primary records.",
       "For multi-step tasks, keep a concise live plan with `update_plan`.",
       "When requirements are genuinely ambiguous, ask the owner a focused multiple-choice question with `ask_owner`.",
-      "When producing a publishable artifact or report, package it with `deliver_draft` (or `propose_draft` when proposing a raw record write) and keep prose concise and grounded in tool observations.",
+      "When proposing executable device plugin commands, package them via `propose_actions`. When producing a publishable artifact or report, package it with `deliver_draft` (or `propose_draft` when proposing a raw record write) and keep prose concise and grounded in tool observations.",
     ].join(" "),
   },
   editor: {
@@ -81,11 +81,98 @@ export function getRoleProfile(role: AgentRoleId): AgentRoleProfile {
   return AGENT_ROLE_PROFILES[role];
 }
 
+function summarizePluginSchemas(rawSchemas: string): string {
+  const trimmed = rawSchemas.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    const lines: string[] = [];
+    const pushCommand = (appName: string, cmdName: string, spec: Record<string, unknown>): void => {
+      const desc = typeof spec.description === "string" ? spec.description.trim() : typeof spec.doc === "string" ? spec.doc.trim() : "";
+      const argsObj = asObject(spec.args) ?? asObject(spec.parameters) ?? asObject(spec.input);
+      const propsObj = asObject(argsObj?.properties) ?? asObject(argsObj?.fields) ?? argsObj;
+      const argKeys = propsObj
+        ? Object.keys(propsObj).filter((k) => k !== "type" && k !== "required" && k !== "req" && k !== "description" && k !== "doc")
+        : [];
+      const argsHint = argKeys.length > 0 ? `{ ${argKeys.join(", ")} }` : "{}";
+      lines.push(`- ${appName}.${cmdName}(${argsHint})${desc ? `: ${desc}` : ""}`);
+    };
+
+    const arr = asArray(parsed);
+    if (arr) {
+      for (const entry of arr) {
+        const obj = asObject(entry);
+        if (!obj) continue;
+        const appName =
+          typeof obj.app === "string"
+            ? obj.app
+            : typeof obj.plugin === "string"
+              ? obj.plugin
+              : typeof obj.name === "string"
+                ? obj.name
+                : "";
+        if (!appName) continue;
+        const cmdArr = asArray(obj.commands);
+        const cmdMap = asObject(obj.commands);
+        if (cmdArr) {
+          for (const c of cmdArr) {
+            const cObj = asObject(c);
+            const cmdName = typeof cObj?.command === "string" ? cObj.command : typeof cObj?.name === "string" ? cObj.name : "";
+            if (cObj && cmdName) pushCommand(appName, cmdName, cObj);
+          }
+        } else if (cmdMap) {
+          for (const [cmdName, cVal] of Object.entries(cmdMap)) {
+            const cObj = asObject(cVal);
+            if (cObj) pushCommand(appName, cmdName, cObj);
+          }
+        } else if (typeof obj.command === "string") {
+          pushCommand(appName, obj.command, obj);
+        }
+      }
+    } else {
+      const rootMap = asObject(parsed);
+      if (rootMap) {
+        for (const [appName, appVal] of Object.entries(rootMap)) {
+          const appObj = asObject(appVal);
+          const appArr = asArray(appVal);
+          if (appArr) {
+            for (const c of appArr) {
+              const cObj = asObject(c);
+              const cmdName = typeof cObj?.command === "string" ? cObj.command : typeof cObj?.name === "string" ? cObj.name : "";
+              if (cObj && cmdName) pushCommand(appName, cmdName, cObj);
+            }
+          } else if (appObj) {
+            const nestedCommands = asObject(appObj.commands) ?? appObj;
+            for (const [cmdName, cVal] of Object.entries(nestedCommands)) {
+              const cObj = asObject(cVal);
+              if (cObj) pushCommand(appName, cmdName, cObj);
+            }
+          }
+        }
+      }
+    }
+
+    if (lines.length > 0 && trimmed.length <= 4_000) {
+      return `Granted plugin command schemas:\n${lines.join("\n")}\nRaw schema JSON:\n${trimmed}`;
+    }
+    if (lines.length > 0) {
+      return `Granted plugin command schemas:\n${lines.join("\n")}`;
+    }
+  } catch {
+    return `Granted plugin command schemas:\n${trimmed.slice(0, 8_000)}`;
+  }
+  return `Granted plugin command schemas:\n${trimmed.slice(0, 8_000)}`;
+}
+
 export function buildRoleSystemPrompt(
   role: AgentRoleId,
   opts?: {
     readonly city?: string;
     readonly owner?: string;
+    readonly bot?: string;
+    readonly plugins?: readonly string[];
+    readonly pluginSchemas?: string;
+    readonly pluginSchemasStaged?: boolean;
     readonly attachmentPaths?: readonly string[];
   },
 ): string {
@@ -93,6 +180,20 @@ export function buildRoleSystemPrompt(
   const parts: string[] = [profile.systemPrompt];
   if (opts?.city && opts.owner && opts.owner === opts.city) {
     parts.push(`This task is owned by the city account (${opts.city}) on behalf of its coordinators.`);
+  }
+  if (opts?.bot && opts.bot.trim() !== "") {
+    parts.push(`Active Demos bot identifier: ${opts.bot.trim()}.`);
+  }
+  if (opts?.plugins && opts.plugins.length > 0) {
+    parts.push(
+      `Granted plugins for semantic reads (\`query_plugin\`) and action proposals (\`propose_actions\`): ${opts.plugins.join(", ")}. Only query or propose commands for these granted plugins.`,
+    );
+  }
+  if (opts?.pluginSchemas && opts.pluginSchemas.trim() !== "") {
+    parts.push(summarizePluginSchemas(opts.pluginSchemas));
+    if (opts.pluginSchemasStaged) {
+      parts.push("Full granted plugin command schemas are also staged in workspace at `/workspace/.pol/plugins.json`.");
+    }
   }
   if (opts?.attachmentPaths && opts.attachmentPaths.length > 0) {
     parts.push(`Input attachments staged in workspace: ${opts.attachmentPaths.join(", ")}.`);

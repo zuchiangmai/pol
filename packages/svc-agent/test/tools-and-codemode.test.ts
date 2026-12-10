@@ -214,7 +214,7 @@ function makeFullHarness(
   };
 }
 
-test("17 builtin tools register cleanly, enforce /workspace path boundaries, and hide 7 workspace tools when sandbox is off", () => {
+test("19 builtin tools register cleanly, enforce /workspace path boundaries, and hide 7 workspace tools when sandbox is off", () => {
   const cfg = Config({});
   const registry = new ToolRegistry(
     createBuiltinTools({
@@ -227,12 +227,14 @@ test("17 builtin tools register cleanly, enforce /workspace path boundaries, and
   expect(registry.list(false).map((t) => t.name)).toEqual([
     "search_records",
     "get_record",
+    "query_plugin",
     "list_services",
     "tool_search",
     "update_plan",
     "ask_owner",
     "draw_illustration",
     "deliver_draft",
+    "propose_actions",
     "propose_draft",
     "codemode",
   ]);
@@ -240,12 +242,14 @@ test("17 builtin tools register cleanly, enforce /workspace path boundaries, and
   expect(registry.list(true).map((t) => t.name)).toEqual([
     "search_records",
     "get_record",
+    "query_plugin",
     "list_services",
     "tool_search",
     "update_plan",
     "ask_owner",
     "draw_illustration",
     "deliver_draft",
+    "propose_actions",
     "propose_draft",
     "codemode",
     "sandbox_exec",

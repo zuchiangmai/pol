@@ -8,7 +8,7 @@ export type AgentJobState = "queued" | "running" | "waiting_approval" | "done" |
 export type AgentRoleId = "general" | "editor" | "curator" | "clerk";
 
 /** Deliverable artifact kinds produced by an agent run for local device sign-off. */
-export type AgentDeliverableKind = "post_article" | "archive_batch" | "bulletin_notice" | "report";
+export type AgentDeliverableKind = "post_article" | "archive_batch" | "bulletin_notice" | "report" | "plugin_actions";
 
 /** Event kinds persisted in a job's append-only log. */
 export type AgentEventKind =
@@ -124,6 +124,7 @@ const SUMMARY_SHAPE = {
   req: ["job", "state", "ask", "steps", "tokens", "createdAt", "updatedAt"],
   fields: {
     job: { type: "string" },
+    bot: { type: "string" },
     owner: { type: "string" },
     role: { type: "string" },
     state: { type: "string" },
@@ -151,9 +152,17 @@ export const description = service({
         req: ["ask"],
         fields: {
           id: { type: "string", doc: "Optional client-chosen idempotency key." },
+          bot: { type: "string", doc: "Optional persistent Demos bot identifier." },
           owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
           role: { type: "string", doc: "Optional specialist role: general, editor, curator, or clerk." },
           ask: { type: "string", doc: "The user prompt to execute." },
+          plugins: {
+            type: "list",
+            items: { type: "string" },
+            doc: "Optional granted plugin names for semantic reads and action proposals.",
+          },
+          pluginSchemas: { type: "string", doc: "Optional JSON-encoded command schemas of granted device plugins." },
+          tainted: { type: "boolean", doc: "Mark session tainted at start when device-private plugin data is attached." },
           attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional input files staged into /workspace/inputs/." },
           fromJob: { type: "string", doc: "Optional source job identifier when branching from a checkpoint." },
           fromCheckpoint: { type: "integer", doc: "Optional checkpoint sequence number to restore before running." },
@@ -169,6 +178,7 @@ export const description = service({
         fields: {
           job: { type: "string" },
           state: { type: "string" },
+          bot: { type: "string" },
           owner: { type: "string" },
           role: { type: "string" },
         },
@@ -189,6 +199,7 @@ export const description = service({
         req: ["job", "state", "steps", "tokens", "events"],
         fields: {
           job: { type: "string" },
+          bot: { type: "string" },
           owner: { type: "string" },
           role: { type: "string" },
           state: { type: "string" },
@@ -270,6 +281,7 @@ export const description = service({
         type: "map",
         fields: {
           owner: { type: "string", doc: "Optional owner DID filter (defaults to caller)." },
+          bot: { type: "string", doc: "Optional Demos bot identifier filter." },
           limit: { type: "integer", doc: "Maximum number of jobs to return (1 to 100)." },
         },
       },
