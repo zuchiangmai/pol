@@ -108,6 +108,11 @@
     },
     {
       "op": "disabled",
+      "id": "echo",
+      "disabled": false
+    },
+    {
+      "op": "disabled",
       "id": "live",
       "disabled": false
     },
@@ -130,7 +135,17 @@
       "op": "config",
       "id": "switch",
       "config": {
-        "offer": { "ai": true, "agent": true, "stt": true, "art": true, "link": true, "shot": false, "geo": true, "social": false }
+        "offer": {
+          "ai": true,
+          "agent": true,
+          "stt": true,
+          "art": true,
+          "link": true,
+          "echo": true,
+          "shot": false,
+          "geo": true,
+          "social": false
+        }
       }
     },
     {

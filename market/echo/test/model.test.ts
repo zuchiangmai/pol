@@ -581,3 +581,81 @@ test("untriggered calendar events stay out of watches and period pulse, surface 
   expect(snap1.watches.map((w) => w.id)).toContain(importedId);
   expect(snap1.untrackedEvents.map((e) => e.id)).toEqual([`${HOST}~lang-exchange-2`, `${HOST}~lang-exchange-1`]);
 });
+
+test("creator watch auto-includes bound handle channels (wx, x) on saveWatch and on listenWatch for legacy default-source records", async () => {
+  const startCalls: Record<string, unknown>[] = [];
+  const dev = start(echo, {
+    me: COORD,
+    roles: ["coordinator"],
+    residents: [COORD, HOST, RES],
+    now: NOW,
+    services: {
+      echo: async (call, input) => {
+        if (call === "state") return { channels: [], providers: [], caps: { run: 40, month: 400 }, usage: { month: "2026-12", calls: 0 } };
+        if (call === "start") {
+          const obj = input as Record<string, unknown>;
+          startCalls.push(obj);
+          return {
+            job: {
+              event: String(obj.event ?? ""),
+              state: "running",
+              at: NOW,
+              calls: 0,
+              max: 30,
+              found: 0,
+              kept: 0,
+              unsure: 0,
+              excluded: 0,
+              channels: [],
+            },
+          };
+        }
+        return {};
+      },
+    },
+  });
+  dev.office("coordinator", [COORD]);
+  const model = dev.model<EchoModel>("echo");
+  await dev.settle();
+
+  const createdId = (
+    await unwrapOutcome(
+      model.commands.saveWatch.run({
+        kind: "creator",
+        title: "ZuChiangMai",
+        roleLabel: "Organization",
+        handles: [
+          { pf: "wx", handle: "zuchiangmai" },
+          { pf: "x", handle: "4seasDeSoc" },
+          { pf: "x", handle: "ZuChiangMai" },
+        ],
+        terms: ["ZuChiangMai"],
+      }),
+    )
+  ).id;
+
+  const createdView = model.sources.echo.getSnapshot().watchReports.get(createdId);
+  expect(createdView?.sources.slice(0, 2)).toEqual(["wx", "x"]);
+
+  dev.seed(COORD, {
+    type: "echo/watch",
+    key: "w-legacy-zcm",
+    to: CITY,
+    at: NOW + 1_000,
+    body: {
+      kind: "creator",
+      title: "ZuChiangMai Legacy",
+      handles: [
+        { pf: "wx", handle: "zuchiangmai" },
+        { pf: "x", handle: "4seasDeSoc" },
+      ],
+      terms: ["ZuChiangMai"],
+      sources: ["bsky", "hn", "github", "mastodon", "reddit"],
+    },
+  });
+  await dev.settle();
+
+  await unwrapOutcome(model.commands.listen.run({ target: "w-legacy-zcm", maxCalls: 25 }));
+  expect(startCalls).toHaveLength(1);
+  expect(((startCalls[0]?.channels ?? []) as string[]).slice(0, 2)).toEqual(["wx", "x"]);
+});

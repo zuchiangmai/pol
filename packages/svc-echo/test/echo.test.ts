@@ -509,3 +509,88 @@ test("evaluateCandidateEvidence filters negative exclude terms and handles creat
   expect((signedMentions.get("bsky:lin.bsky.social_3ks1") as { step?: string; topic?: string })?.step).toBeTruthy();
   expect((signedMentions.get("bsky:lin.bsky.social_3ks1") as { step?: string; topic?: string })?.topic).toBeTruthy();
 });
+
+test("creator discovery queries all bound account handles and classifies X posts as own by @screenName even when display name differs", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY, { perEvent: 40, perMonth: 400 });
+  const signedMentions = new Map<string, Record<string, unknown>>();
+  const queriedKeywords: string[] = [];
+
+  const fakeFetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/twitter/search/v1")) {
+      const parsed = new URL(url);
+      const kw = parsed.searchParams.get("keyword") ?? "";
+      queriedKeywords.push(kw);
+      if (kw === "4seasDeSoc") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              timeline: [
+                {
+                  id: "1860000000000000123",
+                  text: "4Seas winter residency applications are open in Chiang Mai",
+                  created_at: "2026-12-08T10:00:00Z",
+                  author: { name: "4Seas Mountain Society", screen_name: "4seasDeSoc" },
+                  views: 4200,
+                  favorites: 85,
+                  bookmarks: 24,
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+    }
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    fetcher: fakeFetch,
+    signCityMention: async (k, body) => {
+      signedMentions.set(k, body);
+    },
+  });
+
+  await svc.call("key", { provider: "justoneapi", key: "jo-key-test" }, { asker: COORD, to: CITY });
+
+  await svc.call(
+    "start",
+    {
+      event: "did:zu:coord~w-zcm",
+      kind: "creator",
+      title: "ZuChiangMai",
+      start: 0,
+      terms: ["ZuChiangMai"],
+      accounts: ["zuchiangmai", "4seasDeSoc", "ZuChiangMai"],
+      links: [],
+      queries: [],
+      channels: ["x"],
+      max: 10,
+    },
+    { asker: COORD, to: CITY },
+  );
+
+  await vi.waitFor(async () => {
+    const res = (await svc.call("job", { event: "did:zu:coord~w-zcm" }, { asker: COORD, to: CITY })) as {
+      job?: { state: string; kept: number };
+    };
+    expect(res.job?.state).toBe("done");
+    expect(res.job?.kept).toBe(1);
+  });
+
+  expect(queriedKeywords).toContain("4seasDeSoc");
+  expect(signedMentions.get("x:1860000000000000123")).toMatchObject({
+    of: "did:zu:coord~w-zcm",
+    pf: "x",
+    author: "4seasDeSoc",
+    role: "own",
+    ai: "y",
+  });
+});

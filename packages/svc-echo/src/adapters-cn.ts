@@ -98,7 +98,9 @@ export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefin
   const id = str(tweet.id || tweet.tweet_id);
   if (!id) return undefined;
   const authorObj = asObject(tweet.author) ?? asObject(tweet.user_info);
-  const screenName = str(authorObj?.userName || authorObj?.screen_name || "i");
+  const rawHandle = str(authorObj?.userName || authorObj?.screen_name);
+  const screenName = rawHandle || "i";
+  const authorLabel = rawHandle || str(authorObj?.name);
   const url = str(tweet.url) || `https://x.com/${screenName}/status/${id}`;
   const { metrics } = metricPairs([
     ["repost", tweet.retweetCount ?? tweet.retweets],
@@ -115,7 +117,7 @@ export function twitterTweetToCandidate(tweet: Record<string, unknown> | undefin
     url,
     pf: "x",
     ...(at !== undefined ? { at } : {}),
-    ...(str(authorObj?.name || screenName) ? { author: str(authorObj?.name || screenName) } : {}),
+    ...(authorLabel ? { author: authorLabel } : {}),
     ...(text ? { text } : {}),
     ...(q ? { q } : {}),
     metrics,

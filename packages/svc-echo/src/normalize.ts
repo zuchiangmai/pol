@@ -409,6 +409,26 @@ function urlHostMatchesDomain(rawUrl: string, domains: readonly string[]): boole
   });
 }
 
+function urlAccountHandleOf(rawUrl: string): string {
+  const parsed = checkUrl(rawUrl);
+  if (!parsed) return "";
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const path = parsed.pathname;
+  if (host === "x.com" || host === "twitter.com" || host === "mobile.twitter.com") {
+    const m = /^\/([A-Za-z0-9_]{1,30})\/status\/\d+/i.exec(path);
+    if (m?.[1] && m[1].toLowerCase() !== "i") return m[1].toLowerCase();
+  }
+  if (host === "bsky.app") {
+    const m = /^\/profile\/([^/]+)\/post\//i.exec(path);
+    if (m?.[1]) return m[1].toLowerCase();
+  }
+  if (host === "warpcast.com" || host === "farcaster.xyz") {
+    const m = /^\/([^/]+)\/0x/i.exec(path);
+    if (m?.[1]) return m[1].toLowerCase();
+  }
+  return "";
+}
+
 export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventContextForJudge): NormalizedCandidate {
   const DAY = 86_400_000;
   const full = [item.title ?? "", item.text ?? ""].filter(Boolean).join(" — ").trim();
@@ -423,7 +443,13 @@ export function evaluateCandidateEvidence(item: NormalizedCandidate, ev: EventCo
   }
 
   const authorLower = (item.author ?? "").toLowerCase().replace(/^@/, "");
-  const isOwnAccount = authorLower !== "" && ev.accounts.some((acc) => acc.toLowerCase().replace(/^@/, "") === authorLower);
+  const urlHandle = urlAccountHandleOf(item.url);
+  const isOwnAccount =
+    (authorLower !== "" || urlHandle !== "") &&
+    ev.accounts.some((acc) => {
+      const clean = acc.toLowerCase().replace(/^@/, "");
+      return clean !== "" && (clean === authorLower || clean === urlHandle);
+    });
   const domains = (ev.domains ?? []).map((d) => d.trim()).filter(Boolean);
   const stance = item.stance ?? inferStanceFromText(full);
 
