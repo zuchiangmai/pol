@@ -79,9 +79,9 @@ test("says so when there's no test yet, and the home page's row opens the record
   const first = sessions[0];
   if (!first) throw new Error("no session");
   const row = mount(<FdReportRow session={first} go={(p) => went.push(p)} />);
-  expect(row.textContent).toContain("VALD ForceDecks 测试记录");
+  expect(row.querySelector(".h-report-t b")?.textContent).toBe("VALD ForceDecks");
   expect(row.textContent).toContain("3 跳");
   expect(row.textContent).toContain("23.3");
-  press(row, "VALD ForceDecks 测试记录");
+  press(row, "VALD ForceDecks");
   expect(went).toEqual(["health/fd"]);
 });

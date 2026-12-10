@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage } from "./bike-model.ts";
 import type { Deps } from "./deps.ts";
+import { DEVICE_NAME } from "./device-names.ts";
 import { DevicePhoto } from "./device-photo.tsx";
 import { TopBar } from "./parts.tsx";
 import { type SpeedUnit, speedIn, speedLabel, speedUnitOf } from "./speed.ts";
@@ -220,8 +221,8 @@ export function BikeSelf({
 
   return (
     <div className="h-page h-self h-bike">
-      <TopBar title={t("Power Bike")} back="page" onBack={back} />
-      <p className="h-dev">{name}</p>
+      <TopBar title={DEVICE_NAME.bike} back="page" onBack={back} />
+      {name === DEVICE_NAME.bike ? null : <p className="h-dev">{name}</p>}
       <DevicePhoto kind="bike" />
       <LiveFigures sample={connected ? sample : null} />
       {page.phase === "riding" ? (

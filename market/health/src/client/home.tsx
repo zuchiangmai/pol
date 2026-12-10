@@ -24,6 +24,8 @@ import { type BikeRide, cardRow } from "./bike-model.ts";
 import { BikeReportRow } from "./bike-report.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
+import type { DynamoTest } from "./dynamo-model.ts";
+import { DynamoHomeRow } from "./dynamo-report.tsx";
 import { type FdSession, withBestJump } from "./fd-model.ts";
 import { FdReportRow } from "./fd-report.tsx";
 import { placeCards } from "./masonry.ts";
@@ -189,6 +191,7 @@ interface HomeProps {
   scans?: BodyScan[] | null;
   fd?: FdSession[] | null;
   rides?: BikeRide[] | null;
+  dynamo?: DynamoTest[] | null;
   counts: Counts | null;
   fresh: number;
   dropped: number;
@@ -274,8 +277,14 @@ export function Home(p: HomeProps) {
   const scans = p.scans ?? [];
   const latestFd = p.fd?.[0];
   const latestRide = p.rides?.[0];
+  const latestDyn = p.dynamo?.find((x) => x.mode !== null);
   const grouped = p.rows
-    ? groupLatest(withBestJump(withoutScans(p.rows, scans), latestFd).filter((r) => cardRow(r.code) && !ROOM_CODES.has(r.code)))
+    ? groupLatest(
+        withBestJump(withoutScans(p.rows, scans), latestFd).filter(
+          (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/"),
+        ),
+        latestDyn ? ["force"] : [],
+      )
     : [];
   const lab = view === "ready" && p.rows ? (p.counts?.lab ?? null) : null;
   const withBody =
@@ -392,6 +401,7 @@ export function Home(p: HomeProps) {
               report={g.category === "body" ? scans[0] : undefined}
               fd={g.category === "force" ? latestFd : undefined}
               ride={g.category === "bike" ? latestRide : undefined}
+              dynamo={g.category === "force" ? latestDyn : undefined}
               lab={g.category === "lab" ? (lab ?? undefined) : undefined}
               upload={g.category === "lab" ? p.upload : undefined}
               copy={p.copy}
@@ -485,6 +495,7 @@ function CategoryCard({
   report,
   fd,
   ride,
+  dynamo,
   lab: upload,
   upload: pick,
   copy,
@@ -497,6 +508,7 @@ function CategoryCard({
   report: BodyScan | undefined;
   fd?: FdSession | undefined;
   ride?: BikeRide | undefined;
+  dynamo?: DynamoTest | undefined;
   lab?: LastLab | undefined;
   upload?: ((file: File) => void) | undefined;
   copy?: ((line: string) => void) | undefined;
@@ -562,6 +574,7 @@ function CategoryCard({
       {report ? <SecaReportRow scan={report} go={go} /> : null}
       {fd ? <FdReportRow session={fd} go={go} /> : null}
       {ride ? <BikeReportRow ride={ride} go={go} /> : null}
+      {dynamo ? <DynamoHomeRow test={dynamo} go={go} /> : null}
       {upload ? (
         <button type="button" className="h-report" onClick={() => go(`health/sources/ocr/${upload.importId}`)}>
           <span className="h-report-t">

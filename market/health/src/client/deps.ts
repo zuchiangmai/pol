@@ -11,6 +11,7 @@ import { type ChatRun, type ChatRuns, createChatRuns } from "./chat-run.ts";
 import { COUNT_HOSTS, COUNT_LIVE, type Counter, createCounter, platformOf } from "./count.ts";
 import { createDbClient, type DbClient } from "./db/client.ts";
 import type { Channel } from "./db/handoff.ts";
+import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./fd-self-flow.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
 import { sharedLimit } from "./lib/ai/shared-limit.ts";
@@ -66,8 +67,10 @@ export interface Deps {
   seca: SecaSelf;
   fd: FdSelf;
   bike: BikeSelf;
+  dynamo: DynamoSelf;
   room: RoomSelf;
   bikeLive(device: string, on: LiveHandlers): () => void;
+  dynamoLive(device: string, on: DynamoLive): () => void;
   canRegister: boolean;
   receiving: boolean;
   now(): number;
@@ -226,6 +229,7 @@ export function createDeps(
       await seca.forget();
       await fd.forget();
       await bike.forget();
+      await dynamo.forget();
       await room.forget();
     },
     stamp: () => sync.stamp(),
@@ -283,6 +287,14 @@ export function createDeps(
     now: () => Date.now(),
   });
   const bike = createBikeSelf({
+    scratch: own,
+    keys,
+    net: backend,
+    ingest,
+    me: async () => (await account.get(false))?.id ?? "",
+    now: () => Date.now(),
+  });
+  const dynamo = createDynamoSelf({
     scratch: own,
     keys,
     net: backend,
@@ -373,14 +385,17 @@ export function createDeps(
       for (const k of ["registered", "seca-idp", "seca-ticket"]) await own.set(k, undefined);
       await seca.forget();
       await fd.forget();
+      await dynamo.forget();
       await room.forget();
     },
     inbox,
     seca,
     fd,
     bike,
+    dynamo,
     room,
     bikeLive: (device, on) => openLive(backend, device, on),
+    dynamoLive: (device, on) => openDynamoLive(backend, device, on),
     canRegister: backend.base !== "",
     receiving: backend.base !== "" && (v02Config()?.labKeys?.length ?? 0) > 0,
     now: () => Date.now(),

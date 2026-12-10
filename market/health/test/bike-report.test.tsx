@@ -34,9 +34,9 @@ const mount = (node: React.ReactNode) => {
 
 test("the bike report and its home row name the device, as the seca and ForceDecks reports do", async () => {
   const row = mount(<BikeReportRow ride={ride} go={() => {}} />);
-  expect(row.querySelector(".h-report-t small")?.textContent).toMatch(/^KICKR BIKE SHIFT · /);
+  expect(row.querySelector(".h-report-t b")?.textContent).toBe("KICKR BIKE SHIFT");
 
   const page = mount(<BikeReport rides={[ride]} series={async () => null} back={() => {}} />);
   await act(async () => {});
-  expect(page.textContent).toContain("KICKR BIKE SHIFT · ");
+  expect(page.querySelector("h1")?.textContent).toBe("KICKR BIKE SHIFT");
 });

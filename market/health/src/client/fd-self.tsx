@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import { DEVICE_NAME } from "./device-names.ts";
 import { DevicePhoto } from "./device-photo.tsx";
 import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
 import { TopBar } from "./parts.tsx";
@@ -209,8 +210,8 @@ export function FdSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("VALD ForceDecks Self-Service Test")} back="page" onBack={back} />
-      <p className="h-dev">{name}</p>
+      <TopBar title={DEVICE_NAME.fd} back="page" onBack={back} />
+      {name === DEVICE_NAME.fd ? null : <p className="h-dev">{name}</p>}
       <DevicePhoto kind="forcedecks" />
       {st.s === "loading" ? <p className="h-note">{t("Opening…")}</p> : null}
       {offline && busyHere ? (

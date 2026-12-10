@@ -63,7 +63,7 @@ const rank = (code: string): number => {
 
 export function categoryOf(m: { code: string; name: string; unit: string }): Category {
   if (Object.hasOwn(BY_CODE, m.code)) return BY_CODE[m.code] as Category;
-  if (m.code.startsWith("x:fd/")) return "force";
+  if (m.code.startsWith("x:fd/") || m.code.startsWith("x:dynamo/")) return "force";
   if (m.code.startsWith("x:bike/")) return "bike";
   if (LAB_CODES.has(m.code) || looksLab(m)) return "lab";
   const name = m.name.toLowerCase();
@@ -77,23 +77,22 @@ interface Group {
   rows: LatestRow[];
 }
 
-export function groupLatest(rows: readonly LatestRow[]): Group[] {
+export function groupLatest(rows: readonly LatestRow[], also: readonly Category[] = []): Group[] {
   const by = new Map<Category, LatestRow[]>();
   for (const r of rows) {
     const c = categoryOf(r);
     by.set(c, [...(by.get(c) ?? []), r]);
   }
-  return CATEGORY_ORDER.filter((c) => by.has(c)).map((category) => ({
+  return CATEGORY_ORDER.filter((c) => by.has(c) || also.includes(c)).map((category) => ({
     category,
-    rows: (by.get(category) as LatestRow[]).sort(
-      (a, b) => rank(a.code) - rank(b.code) || b.start_ms - a.start_ms || a.name.localeCompare(b.name),
-    ),
+    rows: (by.get(category) ?? []).sort((a, b) => rank(a.code) - rank(b.code) || b.start_ms - a.start_ms || a.name.localeCompare(b.name)),
   }));
 }
 
 const UNITS: Record<string, string> = {
   "mm[Hg]": "mmHg",
   Cel: "°C",
+  deg: "°",
   "[lb_av]": "lb",
   "[oz_av]": "oz",
   "[stone_av]": "st",

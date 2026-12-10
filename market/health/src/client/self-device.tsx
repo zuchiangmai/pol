@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { useEffect, useState } from "react";
 import { BikeSelf } from "./bike-self.tsx";
 import type { Deps } from "./deps.ts";
+import { DynamoSelf } from "./dynamo-self.tsx";
 import { FdSelf } from "./fd-self.tsx";
 import type { DeviceKind } from "./fd-self-flow.ts";
 import { packLink } from "./library-view.ts";
@@ -43,6 +44,7 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
 
   if (kind?.ok && kind.kind === "seca") return <SecaSelf deps={deps} device={device} back={back} changed={changed} />;
   if (kind?.ok && kind.kind === "bike") return <BikeSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
+  if (kind?.ok && kind.kind === "dynamo") return <DynamoSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
   if (kind?.ok && kind.kind === "room")
     return (
       <RoomSelf deps={deps} device={device} place={{ name: kind.name, tz: kind.tz, sides: kind.sides }} back={back} changed={changed} />

@@ -4,6 +4,7 @@ import { Check, ChevronRight, History } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { clockOf } from "./bike-self.tsx";
+import { DEVICE_NAME } from "./device-names.ts";
 import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
@@ -100,8 +101,8 @@ export function BikeReport({
   return (
     <div className="h-page h-seca h-bike">
       <TopBar
-        title={t("Power Bike")}
-        sub={cur ? `KICKR BIKE SHIFT · ${when(cur.start_ms)}` : undefined}
+        title={DEVICE_NAME.bike}
+        sub={cur ? when(cur.start_ms) : undefined}
         back="page"
         onBack={back}
         right={
@@ -166,9 +167,9 @@ export function BikeReportRow({ ride, go }: { ride: BikeRide; go: (path: string)
   return (
     <button type="button" className="h-report" onClick={() => go("health/bike")}>
       <span className="h-report-t">
-        <b>{t("Rides")}</b>
+        <b>{DEVICE_NAME.bike}</b>
         <small>
-          KICKR BIKE SHIFT · {fmt.date(ride.start_ms, "short")} · {clockOf(ride.end_ms - ride.start_ms)}
+          {fmt.date(ride.start_ms, "short")} · {clockOf(ride.end_ms - ride.start_ms)}
         </small>
       </span>
       <span className="h-report-v">

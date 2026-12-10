@@ -1,0 +1,129 @@
+{
+ "note": "Synthetic DynaMo force result (code table v1) as the health backend seals it: session v null with s = side, movement as its own row, max of per-second peaks, bad seconds, 5 Hz points; the last second has 3 points.",
+ "device": "dynamo-01",
+ "id": "0198a000-0000-7000-8000-000000000001",
+ "at": 1795600000000,
+ "tz": 480,
+ "obs": [
+  {
+   "code": "x:dynamo/session",
+   "v": null,
+   "u": "",
+   "t": 1795600000000,
+   "end": 1795600003000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/movement",
+   "v": "shoulder_flexion",
+   "u": "",
+   "t": 1795600000000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_max",
+   "v": 244.1,
+   "u": "N",
+   "t": 1795600000000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/bad_s",
+   "v": 1,
+   "u": "s",
+   "t": 1795600000000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": -3.2,
+   "u": "N",
+   "t": 1795600000000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 1,
+   "u": "N",
+   "t": 1795600000200,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 45.7,
+   "u": "N",
+   "t": 1795600000400,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 120.3,
+   "u": "N",
+   "t": 1795600000600,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 180,
+   "u": "N",
+   "t": 1795600000800,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 210.1,
+   "u": "N",
+   "t": 1795600001000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 236.6,
+   "u": "N",
+   "t": 1795600001200,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 241.3,
+   "u": "N",
+   "t": 1795600001400,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 198,
+   "u": "N",
+   "t": 1795600001600,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 120.4,
+   "u": "N",
+   "t": 1795600001800,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 60.2,
+   "u": "N",
+   "t": 1795600002000,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 15,
+   "u": "N",
+   "t": 1795600002200,
+   "s": "left"
+  },
+  {
+   "code": "x:dynamo/force_5hz",
+   "v": 2,
+   "u": "N",
+   "t": 1795600002400,
+   "s": "left"
+  }
+ ]
+}

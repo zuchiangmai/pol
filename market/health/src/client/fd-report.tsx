@@ -2,6 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { useState } from "react";
+import { DEVICE_NAME } from "./device-names.ts";
 import { deltaOf, type FdSession, figureOf, KEY, startOf, trendOf } from "./fd-model.ts";
 import { FD_BY_TEST } from "./lib/health/metrics/fd.ts";
 import { digits, unitLabel } from "./model.ts";
@@ -99,8 +100,8 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
   return (
     <div className="h-page h-seca h-fd">
       <TopBar
-        title={t("VALD ForceDecks Tests")}
-        sub={cur ? `VALD ForceDecks · ${when(startOf(cur))}` : undefined}
+        title={DEVICE_NAME.fd}
+        sub={cur ? when(startOf(cur)) : undefined}
         back="page"
         onBack={back}
         right={
@@ -206,9 +207,9 @@ export function FdReportRow({ session, go }: { session: FdSession; go: (path: st
   return (
     <button type="button" className="h-report" onClick={() => go("health/fd")}>
       <span className="h-report-t">
-        <b>{t("VALD ForceDecks Test Records")}</b>
+        <b>{DEVICE_NAME.fd}</b>
         <small>
-          VALD ForceDecks · {fmt.date(startOf(session), "short")} · {t("{n, number} jumps", { n: session.trials.length })}
+          {fmt.date(startOf(session), "short")} · {t("{n, number} jumps", { n: session.trials.length })}
         </small>
       </span>
       <span className="h-report-v">

@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  Gauge,
   History,
   LayoutDashboard,
   MessageCircle,
@@ -18,6 +19,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import { DEVICE_NAME } from "./device-names.ts";
 import type { Live } from "./face.ts";
 import { unitLabel } from "./model.ts";
 import { codesNamed, lineCode, type MetricTerm, metricName, termLine, termTag } from "./names.ts";
@@ -178,7 +180,7 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-type Here = At | "room" | "seca" | "fd" | "bike" | null;
+type Here = At | "room" | "seca" | "fd" | "bike" | "dynamo" | null;
 
 interface NavRoom {
   room: string;
@@ -191,14 +193,14 @@ export function SideNav({
   room = null,
   roomPast = false,
   roomKnown = true,
-  reports = { seca: false, fd: false, bike: false },
+  reports = { seca: false, fd: false, bike: false, dynamo: false },
 }: {
   here: Here;
   go: (path: string) => void;
   room?: NavRoom | null;
   roomPast?: boolean;
   roomKnown?: boolean;
-  reports?: { seca: boolean; fd: boolean; bike: boolean };
+  reports?: { seca: boolean; fd: boolean; bike: boolean; dynamo?: boolean };
 }) {
   const live = useContext(LiveCtx);
   const item = (id: Here, path: string, icon: ReactNode, label: string, note?: string) => (
@@ -238,12 +240,13 @@ export function SideNav({
           : roomPast
             ? item("room", "health/sleep-room/history", <History />, t("Stay History"))
             : item("room", "health/sleep-room", <BedDouble />, t("About the Sleep Room"))}
-      {reports.seca || reports.fd || reports.bike ? (
+      {reports.seca || reports.fd || reports.bike || reports.dynamo ? (
         <>
           <p className="h-side-g">{t("Reports")}</p>
-          {reports.seca ? item("seca", "health/seca", <PersonStanding />, t("Body Composition Report")) : null}
-          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, t("VALD ForceDecks Test Records")) : null}
-          {reports.bike ? item("bike", "health/bike", <Bike />, t("Rides")) : null}
+          {reports.seca ? item("seca", "health/seca", <PersonStanding />, DEVICE_NAME.seca) : null}
+          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, DEVICE_NAME.fd) : null}
+          {reports.bike ? item("bike", "health/bike", <Bike />, DEVICE_NAME.bike) : null}
+          {reports.dynamo ? item("dynamo", "health/dynamo", <Gauge />, DEVICE_NAME.dynamo) : null}
         </>
       ) : null}
       <span className="h-side-sp" />

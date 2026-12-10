@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "./deps.ts";
+import { DEVICE_NAME } from "./device-names.ts";
 import { DevicePhoto } from "./device-photo.tsx";
 import { failText } from "./identity.tsx";
 import { Confirm, TopBar } from "./parts.tsx";
@@ -185,8 +186,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
 
   return (
     <div className="h-page h-self">
-      <TopBar title={t("Body Composition Test")} back="page" onBack={back} />
-      <p className="h-dev">seca mBCA Pro</p>
+      <TopBar title={DEVICE_NAME.seca} back="page" onBack={back} />
       <DevicePhoto kind="seca" />
       {st.s === "loading" ? <p className="h-note">{t("Opening…")}</p> : null}
       {st.s === "registering" ? (

@@ -4328,9 +4328,6 @@
       "s": "Countermovement jump (CMJ)"
     },
     {
-      "s": "VALD ForceDecks Tests"
-    },
-    {
       "s": "No VALD ForceDecks tests yet"
     },
     {
@@ -4373,9 +4370,6 @@
       "s": "Comparisons use the best jump from each test."
     },
     {
-      "s": "VALD ForceDecks Test Records"
-    },
-    {
       "s": "Best Jump"
     },
     {
@@ -4383,9 +4377,6 @@
     },
     {
       "s": "The device isn’t available right now. Ask a staff member."
-    },
-    {
-      "s": "VALD ForceDecks Self-Service Test"
     },
     {
       "s": "The device is offline. Ask a staff member for help."
@@ -5595,6 +5586,189 @@
     },
     {
       "s": "+{n, number}"
+    },
+    {
+      "s": "Connecting to the device…"
+    },
+    {
+      "s": "Difference"
+    },
+    {
+      "s": "Don’t touch the device. It’s zeroing…"
+    },
+    {
+      "s": "Force, 5 times per second"
+    },
+    {
+      "s": "Get into your starting position and hold still."
+    },
+    {
+      "s": "Handheld dynamometer test"
+    },
+    {
+      "s": "Joint angle, 5 times per second"
+    },
+    {
+      "s": "Latest test of each side. Difference = (larger − smaller) ÷ larger."
+    },
+    {
+      "s": "Left and right"
+    },
+    {
+      "s": "Left"
+    },
+    {
+      "s": "Max angle"
+    },
+    {
+      "s": "Maximum joint angle"
+    },
+    {
+      "s": "Move as far as you can, then come back."
+    },
+    {
+      "s": "Movement"
+    },
+    {
+      "s": "No data was recorded this time."
+    },
+    {
+      "s": "No effort for 60 seconds, so the test ended."
+    },
+    {
+      "s": "Peak force"
+    },
+    {
+      "s": "Push as hard as you can, then relax. Repeat if asked."
+    },
+    {
+      "s": "Range of motion"
+    },
+    {
+      "s": "Reps"
+    },
+    {
+      "s": "Right"
+    },
+    {
+      "s": "Seconds with lost data"
+    },
+    {
+      "s": "See your results"
+    },
+    {
+      "s": "Shoulder flexion"
+    },
+    {
+      "s": "Side"
+    },
+    {
+      "s": "Some data was lost in this test. Consider testing again."
+    },
+    {
+      "s": "Some data was lost this time. Please test this side again."
+    },
+    {
+      "s": "Still waiting. Hold your starting position and keep the device still."
+    },
+    {
+      "s": "Strength"
+    },
+    {
+      "s": "Switch to left side"
+    },
+    {
+      "s": "Switch to right side"
+    },
+    {
+      "s": "Test the other side to see the difference."
+    },
+    {
+      "s": "Test"
+    },
+    {
+      "s": "Tested movement"
+    },
+    {
+      "s": "The device battery is low. Please ask the staff to charge it after this test."
+    },
+    {
+      "s": "The device battery is too low to start. Please ask the staff to charge it."
+    },
+    {
+      "s": "The device is in use. Try again when the current test ends."
+    },
+    {
+      "s": "The device is offline for now. Please ask the staff."
+    },
+    {
+      "s": "The device isn’t ready yet. Try again in a moment."
+    },
+    {
+      "s": "The device lost its connection, so the test ended."
+    },
+    {
+      "s": "The device screen doesn’t show angles. Watch this page."
+    },
+    {
+      "s": "The test reached 10 minutes and ended."
+    },
+    {
+      "s": "This test is saved on this device."
+    },
+    {
+      "s": "Unknown movement"
+    },
+    {
+      "s": "{n, plural, one {# rep} other {# reps}}"
+    },
+    {
+      "s": "Grip strength"
+    },
+    {
+      "s": "Shoulder extension"
+    },
+    {
+      "s": "Shoulder abduction"
+    },
+    {
+      "s": "Shoulder external rotation"
+    },
+    {
+      "s": "Shoulder internal rotation"
+    },
+    {
+      "s": "Elbow flexion"
+    },
+    {
+      "s": "Attach the grip handle. Sit with your elbow bent at 90° by your side, then squeeze as hard as you can."
+    },
+    {
+      "s": "Hold the device with your arm straight by your side, then raise it forward and up as far as you can."
+    },
+    {
+      "s": "Hold the device with your arm straight by your side, then move it backward as far as you can."
+    },
+    {
+      "s": "Hold the device with your arm straight by your side, then raise it out to the side and up as far as you can."
+    },
+    {
+      "s": "Keep your upper arm against your body with the elbow bent at 90°. Hold the device and turn your forearm outward."
+    },
+    {
+      "s": "Keep your upper arm against your body with the elbow bent at 90°. Hold the device and turn your forearm inward."
+    },
+    {
+      "s": "Hold the device with your arm straight by your side, then bend your elbow as far as you can."
+    },
+    {
+      "s": "Results appear here after a SECA mBCA Pro measurement in the testing room."
+    },
+    {
+      "s": "No VALD DynaMo Plus tests yet."
+    },
+    {
+      "s": "The device may be off. Press and hold the rightmost of its three orange buttons for about 1 second. When the screen lights up, wait about 15 seconds. If it doesn’t turn on, ask the staff."
     }
   ],
   "hall": [
