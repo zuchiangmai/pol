@@ -167,27 +167,112 @@ const fillInput = async (el: HTMLInputElement | HTMLTextAreaElement, value: stri
   await settle();
 };
 
-test("unified workspace tags items strictly as 事件 / 创作者 without 个体, omits topbar 贴入链接, and switches to Creator view", async () => {
-  const { box } = await draw("");
+test("3-tab workbench renders strictly 总览 / 账号 / 已发内容 with zero colloquial clutter, switches metric tabs, and opens single account detail", async () => {
+  const { box, went } = await draw("");
 
-  expect(box.textContent).not.toContain("个体");
-  const topbar = box.querySelector(".ec-topbar");
-  expect(topbar?.textContent).not.toContain("贴入链接");
+  const navLabels = [...box.querySelectorAll(".ec-wb-nav .ec-wb-nav-item")].map((el) => el.querySelector("span")?.textContent);
+  expect(navLabels).toEqual(["总览", "账号", "已发内容"]);
+  expect(box.textContent).not.toContain("热点话题");
+  expect(box.textContent).not.toContain("城内脉搏");
+  expect(box.textContent).not.toContain("水评");
+  expect(box.textContent).not.toContain("爆款");
 
-  const railSegLabels = [...box.querySelectorAll(".ec-rail-seg .ec-seg-btn")].map((b) => b.textContent);
-  expect(railSegLabels).toEqual(["全部", "事件", "创作者"]);
+  const metricTabs = [...box.querySelectorAll<HTMLButtonElement>(".ec-wb-mtab")];
+  expect(metricTabs.map((b) => b.querySelector(".ec-wb-mtab-lbl")?.textContent)).toEqual(["浏览", "收藏", "评论态度", "已发内容"]);
+  await press(metricTabs[2]);
+  expect(metricTabs[2]?.classList.contains("on")).toBe(true);
 
-  const kindTags = [...box.querySelectorAll(".ec-rail .ec-kind-tag")].map((el) => el.textContent);
-  expect(kindTags).toEqual(["事件", "创作者"]);
+  const firstAccRow = box.querySelector<HTMLButtonElement>(".ec-wb-acc-row");
+  expect(firstAccRow?.textContent).toContain("@zuchiangmai");
+  await press(firstAccRow);
+  expect(went).toContain("/echo/accounts/x%3Azuchiangmai");
+});
 
-  const creatorCardBtn = [...box.querySelectorAll(".ec-watch-select")].find((b) => b.textContent?.includes("ZuChiangMai"));
-  await press(creatorCardBtn);
+test("first-open empty state imports discovered Post accounts in one tap and creates Organization or Person profiles", async () => {
+  const base = makeCoordinatorEcho();
+  const emptyState: Echo = {
+    ...base,
+    watches: [],
+    watchReports: new Map(),
+    reports: new Map(),
+    accounts: [],
+    contents: [],
+    topics: [],
+    discoveredAccounts: [{ pf: "x", handle: "zuchiangmai", url: "https://x.com/zuchiangmai/status/1" }],
+  };
 
-  expect(box.querySelector(".ec-stage")?.textContent).toContain("创作者原发");
-  expect(box.querySelector(".ec-stage")?.textContent).toContain("外部独立回声");
-  expect(box.querySelector(".ec-stage")?.textContent).toContain("回声放大倍数");
-  expect(box.querySelector(".ec-stage")?.textContent).toContain("各篇原发作品激起的回响");
-  expect(box.querySelector("#post-ledger .ec-add-link")).not.toBeNull();
+  const { box, asked } = await draw("", emptyState);
+  expect(box.textContent).toContain("还没有追踪对象。");
+  expect(box.textContent).toContain("来自「发布」的账号");
+
+  const importBtn = [...box.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "导入");
+  expect(importBtn).toBeDefined();
+  await press(importBtn);
+  expect(asked.some((c) => c[0] === "saveWatch")).toBe(true);
+  expect(asked.some((c) => c[0] === "listenWatch" && c[1] === "did:zu:coord~new-watch")).toBe(true);
+
+  const { asked: manualAsked, went } = await draw("new", base);
+  const sheet = document.body.querySelector("[role='dialog']") ?? document.body;
+  const personBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "个人");
+  await press(personBtn);
+
+  const nameIn = sheet.querySelector<HTMLInputElement>('input[placeholder="ZuChiangMai"]');
+  const accIn = sheet.querySelector<HTMLInputElement>('input[placeholder="主页链接或 @账号名"]');
+  if (nameIn) await fillInput(nameIn, "林玛雅 Maya Lin");
+  if (accIn) await fillInput(accIn, "https://www.xiaohongshu.com/user/profile/mayalin");
+  const addBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-btn")].find((b) => b.textContent === "添加");
+  await press(addBtn);
+  expect(sheet.textContent).toContain("@mayalin");
+
+  const saveBtn = [...sheet.querySelectorAll<HTMLButtonElement>("button.ec-btn.primary")].find((b) => b.textContent === "保存");
+  await press(saveBtn);
+
+  const savedInput = manualAsked.find((c) => c[0] === "saveWatch")?.[1] as {
+    kind: string;
+    title: string;
+    roleLabel?: string;
+    handles?: { pf: string; handle: string }[];
+  };
+  expect(savedInput?.kind).toBe("creator");
+  expect(savedInput?.title).toBe("林玛雅 Maya Lin");
+  expect(savedInput?.roleLabel).toBe("Person");
+  expect(savedInput?.handles).toContainEqual({
+    pf: "xhs",
+    handle: "mayalin",
+    url: "https://www.xiaohongshu.com/user/profile/mayalin",
+  });
+  expect(went).toContain("/echo");
+});
+
+test("account detail hides inline 添加作品 for unlinked residents and allows linked creator or coordinator; closed city hides 渠道设置", async () => {
+  const ordinaryResident = makeEchoState({ viewerRole: "resident", steward: false, me: "did:zu:other-resident" });
+  const { box: deniedBox } = await draw("accounts/x%3Azuchiangmai", ordinaryResident);
+  expect(deniedBox.textContent).toContain("@zuchiangmai");
+  expect(deniedBox.querySelector(".ec-wb-inline-link")).toBeNull();
+
+  const boundWatch: typeof CREATOR_WATCH = { ...CREATOR_WATCH, canManage: true, canAddLink: true };
+  const boundCreator = makeEchoState({
+    viewerRole: "resident",
+    steward: false,
+    me: "did:zu:zuchiangmai",
+    watchReports: new Map([[CREATOR_WATCH.id, boundWatch]]),
+  });
+  const { box: allowedBox, asked } = await draw("accounts/x%3Azuchiangmai", boundCreator);
+  const linkForm = allowedBox.querySelector<HTMLFormElement>(".ec-wb-inline-link");
+  expect(linkForm).not.toBeNull();
+  const urlIn = linkForm?.querySelector<HTMLInputElement>("input.ec-input");
+  if (urlIn) await fillInput(urlIn, "https://x.com/zuchiangmai/status/777");
+  await act(async () => {
+    linkForm?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await settle();
+  expect(asked).toContainEqual(["addLink", CREATOR_WATCH.id, "https://x.com/zuchiangmai/status/777", { role: "own" }]);
+
+  const city = cell<CityNow>(CLOSED);
+  const { box: closedBox } = await draw("", makeCoordinatorEcho(), {}, city);
+  expect(closedBox.querySelector('a[href="/echo/settings"]')).toBeNull();
+  await act(async () => city.set(HOME));
+  expect(closedBox.querySelector('a[href="/echo/settings"]')).not.toBeNull();
 });
 
 test("creator watch hides inline 贴入链接 for ordinary residents, while allowing the bound did:zu creator and coordinators", async () => {
@@ -239,141 +324,8 @@ test("event watch renders 这个事的过程, 讨论度, 不同的观点, inline
   expect(asked.some((call) => call[0] === "saveEventStructure" && call[1] === rawId)).toBe(true);
 });
 
-test("pulse overview shows period pulse, resident self-hosted rate, and switches period & sort; closed city hides 渠道与配额 and 待确认", async () => {
-  const { box, asked } = await draw("pulse");
-  expect(box.textContent).toContain("居民发起 100%");
-  expect(box.querySelector("svg.ec-spark")).not.toBeNull();
-  expect(box.querySelector(".ec-th")).toBeNull();
-
-  const btn90 = [...box.querySelectorAll(".ec-seg-btn")].find((b) => b.textContent?.includes("近 90 天"));
-  await press(btn90);
-  expect(asked).toContainEqual(["setPref", "period", "90d"]);
-
-  const city = cell<CityNow>(CLOSED);
-  const { box: closedBox } = await draw("pulse", makeCoordinatorEcho(), {}, city);
-  expect(closedBox.querySelector('a[href="/echo/settings"]')).toBeNull();
-  expect(closedBox.querySelector(".ec-todo-strip")).toBeNull();
-  expect(closedBox.querySelector("svg.ec-spark")).not.toBeNull();
-  await act(async () => city.set(HOME));
-  expect(closedBox.querySelector('a[href="/echo/settings"]')).not.toBeNull();
-  expect(closedBox.querySelector(".ec-todo-strip")).not.toBeNull();
-});
-
-test("NewWatchSheet imports untracked calendar events, launches one-step discovery for coordinators, parses seed links, and opens rules sheet", async () => {
-  const untrackedState: Echo = {
-    ...makeCoordinatorEcho(),
-    untrackedEvents: [
-      {
-        id: "did:zu:host~ethcm",
-        title: "ETHChiangmai 2026 主舞台",
-        start: Date.UTC(2026, 10, 20, 10, 0),
-        end: Date.UTC(2026, 10, 20, 18, 0),
-        tz: "UTC",
-        place: "4Seas Main Hall",
-        about: "Public goods summit",
-        scope: "",
-        speakers: ["Vitalik"],
-        canManage: true,
-        came: 88,
-        registered: 110,
-      },
-      {
-        id: "did:zu:host~secret",
-        title: "内部闭门会",
-        start: Date.UTC(2026, 10, 21, 10, 0),
-        end: null,
-        tz: "UTC",
-        place: "Room B",
-        about: "",
-        scope: "link",
-        speakers: [],
-        canManage: true,
-        came: 0,
-        registered: 0,
-      },
-    ],
-    residents: [{ did: "did:zu:resident", handle: "ada" }],
-  };
-
-  const { asked, went } = await draw("new", untrackedState);
-  const sheet = document.body.querySelector(".ec-sheet-wide");
-  expect(sheet).not.toBeNull();
-  expect(sheet?.textContent).not.toContain("个体");
-  expect(sheet?.textContent).toContain("ETHChiangmai 2026 主舞台");
-  expect(sheet?.textContent).toContain("私密活动禁搜");
-
-  const importCards = [...(sheet?.querySelectorAll<HTMLButtonElement>(".ec-import-card") ?? [])];
-  expect(importCards[1]?.disabled).toBe(true);
-  await press(importCards[0]);
-
-  const createAndScanBtn = [...(sheet?.querySelectorAll("button.ec-btn") ?? [])].find((b) => b.textContent?.includes("创建并启动首轮调研"));
-  expect(createAndScanBtn).toBeDefined();
-  await press(createAndScanBtn);
-
-  expect(asked.some((c) => c[0] === "saveWatch")).toBe(true);
-  expect(asked.some((c) => c[0] === "listenWatch" && c[1] === "did:zu:coord~new-watch")).toBe(true);
-  expect(went).toContain("/echo/w/ethchiangmai-2026-new-watch");
-
-  const { asked: seedAsked } = await draw("new", makeCoordinatorEcho());
-  const seedSheet = document.body.querySelector(".ec-sheet-wide");
-  const linkModeBtn = [...(seedSheet?.querySelectorAll("button.ec-seg-btn") ?? [])].find((b) =>
-    b.textContent?.includes("粘贴首发链接立项"),
-  );
-  await press(linkModeBtn);
-  const snippetInput = seedSheet?.querySelector<HTMLInputElement>('input[placeholder*="粘贴带链接的分享文案"]');
-  expect(snippetInput).not.toBeNull();
-  if (snippetInput) {
-    await fillInput(
-      snippetInput,
-      "清迈数字游牧与重建附近对谈实录 https://www.xiaohongshu.com/explore/67248000000000001a2b3c4d 复制后打开【小红书】查看笔记！",
-    );
-  }
-  const extractBtn = [...(seedSheet?.querySelectorAll("button.ec-btn") ?? [])].find((b) => b.textContent?.includes("提取标题与链接"));
-  await press(extractBtn);
-  expect(seedSheet?.textContent).toContain("已识别 小红书 首发链接");
-  const manualCreateBtn = [...(seedSheet?.querySelectorAll("button.ec-btn") ?? [])].find((b) => b.textContent?.includes("仅建单手动贴链"));
-  await press(manualCreateBtn);
-  expect(seedAsked.some((c) => c[0] === "addLink" && c[1] === "did:zu:coord~new-watch")).toBe(true);
-
-  await draw("rules", untrackedState);
-  const rulesSheet = document.body.querySelector(".ec-sheet-wide");
-  expect(rulesSheet?.textContent).toContain("不触发不入列");
-});
-
-test("ordinary resident NewWatchSheet guards public event creation, builds visual creator handles, and 0-turnout event report omits empty turnout panels", async () => {
+test("direct 0-turnout event report omits empty turnout panels cleanly", async () => {
   const residentState = makeEchoState({ me: "did:zu:r9", viewerRole: "resident", steward: false });
-  const { asked } = await draw("new", residentState);
-  const sheet = document.body.querySelector(".ec-sheet-wide");
-  expect(sheet?.textContent).toContain("已自动绑定你的当前城邦身份");
-
-  const eventTab = [...(sheet?.querySelectorAll<HTMLButtonElement>(".ec-kind-card") ?? [])][0];
-  await press(eventTab);
-  expect(sheet?.textContent).toContain("权限规则：普通居民不能直接新建公共事件追踪单");
-
-  const switchCreatorBtn = [...(sheet?.querySelectorAll("button.ec-btn") ?? [])].find((b) => b.textContent?.includes("切换至创作者追踪"));
-  await press(switchCreatorBtn);
-
-  const nameInput = sheet?.querySelector<HTMLInputElement>('input[placeholder*="ZuChiangMai"]');
-  const handleInput = sheet?.querySelector<HTMLInputElement>('input[placeholder*="个人主页链接"]');
-  expect(nameInput).not.toBeNull();
-  expect(handleInput).not.toBeNull();
-  if (nameInput) await fillInput(nameInput, "Ada Resident");
-  if (handleInput) await fillInput(handleInput, "https://x.com/ada_zuzalu");
-  const addHandleBtn = [...(sheet?.querySelectorAll("button.ec-btn") ?? [])].find((b) => b.textContent?.includes("+ 添加账号"));
-  await press(addHandleBtn);
-  expect(sheet?.textContent).toContain("@ada_zuzalu");
-
-  const createBtn = [...(sheet?.querySelectorAll("button.ec-btn.primary") ?? [])][0];
-  await press(createBtn);
-  const savedInput = asked.find((c) => c[0] === "saveWatch")?.[1] as {
-    kind: string;
-    did?: string;
-    handles?: { pf: string; handle: string }[];
-  };
-  expect(savedInput?.kind).toBe("creator");
-  expect(savedInput?.did).toBe("did:zu:r9");
-  expect(savedInput?.handles).toContainEqual({ pf: "x", handle: "ada_zuzalu", url: "https://x.com/ada_zuzalu" });
-
   const talkId = residentState.events[0]?.id ?? "did:zu:host~talk";
   const orig = residentState.reports.get(talkId) as EchoEventReport;
   const zeroTurnout = { ...orig.turnout, all: 0, came: 0, walk: 0, scan: 0, manual: 0, registered: 0, rate: null, absent: 0, regBins: [] };
@@ -445,26 +397,100 @@ test("in a closed city an event's report shows its echoes and no way to change t
   expect(document.body.querySelector(".ec-sheet-wide")).not.toBeNull();
 });
 
-test("Published Posts, Accounts, and Hot Topics views render follow-up snapshot sheet, independent platform accounts, and Live viewpoints", async () => {
-  const { box: postsBox } = await draw("posts");
-  expect(postsBox.textContent).toContain("已发内容与后续表现");
-  expect(postsBox.textContent).toContain("ZuChiangMai Autumn Residency Open");
+test("Published Posts and Accounts views support 按单篇 / 按话题 grouping, high-volume pagination, and sheet continuous stepping", async () => {
+  const base = makeCoordinatorEcho();
+  const bulkPosts = Array.from({ length: 15 }, (_, idx) => ({
+    key: `x:bulk_${idx}`,
+    watchId: CREATOR_WATCH.id,
+    ownerTitle: "ZuChiangMai",
+    accountKey: "x:zuchiangmai",
+    pf: idx % 2 === 0 ? "x" : "xhs",
+    account: idx % 2 === 0 ? "zuchiangmai" : "4Seas清迈",
+    title: `Residency Field Note #${idx + 1}`,
+    url: `https://x.com/zuchiangmai/status/${1000 + idx}`,
+    at: Date.UTC(2026, 10, 1 + idx),
+    topicKey: `topic:group_${idx % 3}`,
+    topicLabel: `Residency Topic ${(idx % 3) + 1}`,
+    views: 5000 + idx * 400,
+    viewsFloor: false,
+    saves: 120 + idx * 15,
+    eng: 200 + idx * 20,
+    deltaEng: 40,
+    snapCount: 2,
+    snaps: [{ at: Date.UTC(2026, 10, 1 + idx), eng: 200, views: 5000 }],
+    baselineMultiple: 1.4,
+    replyCount: 6,
+    replyEng: 80,
+    replyAuthors: 6,
+    lowSample: false,
+    sentiment: { positive: 4, neutral: 1, negative: 1, total: 6, positivePct: 67, neutralPct: 16, negativePct: 17 },
+    liveSummary: {
+      totalPosts: 6,
+      totalAuthors: 6,
+      sentiment: { positive: 4, neutral: 1, negative: 1, total: 6, positivePct: 67, neutralPct: 16, negativePct: 17 },
+      consensus: "共识清晰",
+      viewpoints: [
+        {
+          id: "vp-1",
+          slot: 3 as const,
+          title: "Positive endorsement",
+          thesis: "Readers highlight concrete takeaways and endorse the core direction.",
+          sentiment: "positive" as const,
+          count: 4,
+          authors: 4,
+          sharePct: 67,
+          quote: "非常清晰的驻地记录",
+          quoteAuthor: "@alice",
+          platforms: ["x"],
+        },
+      ],
+      emergingCount: 0,
+      emergingSample: null,
+      lowSample: false,
+    },
+    replies: [],
+  }));
+
+  let keyListener: ((e: KeyboardEvent) => void) | undefined;
+  const { box: postsBox } = await draw(
+    "posts",
+    { ...base, contents: bulkPosts },
+    {
+      keys: (fn: (e: KeyboardEvent) => void) => {
+        keyListener = fn;
+        return () => {
+          keyListener = undefined;
+        };
+      },
+    },
+  );
+
+  expect(postsBox.textContent).toContain("第 1–12 篇，共 15 篇");
+  expect(postsBox.textContent).toContain("有批评 (15)");
+  expect(postsBox.textContent).toContain("最多收藏");
+
   const firstRow = postsBox.querySelector(".ec-followup-row");
   expect(firstRow).not.toBeNull();
   await press(firstRow);
-  const followupSheet = document.body.querySelector(".ec-sheet-wide");
-  expect(followupSheet?.textContent).toContain("后续流量快照曲线");
-  expect(followupSheet?.textContent).toContain("正负向倾向与观点归纳");
+  const sheet = document.body.querySelector(".ec-sheet-wide");
+  expect(sheet?.textContent).toContain("1 / 15");
+  expect(sheet?.textContent).toContain("Residency Field Note #15");
+  expect(sheet?.textContent).toContain("主要观点");
+
+  await act(async () => keyListener?.(new KeyboardEvent("keydown", { key: "ArrowDown" })));
+  await settle();
+  expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("2 / 15");
+  expect(document.body.querySelector(".ec-sheet-wide")?.textContent).toContain("Residency Field Note #14");
+
+  const byTopicBtn = [...postsBox.querySelectorAll<HTMLButtonElement>("button.ec-seg-btn")].find((b) => b.textContent === "按话题");
+  await press(byTopicBtn);
+  expect(postsBox.textContent).toContain("话题（3）");
+  expect(postsBox.textContent).toContain("Residency Topic");
 
   const { box: accBox, went } = await draw("accounts");
-  expect(accBox.textContent).toContain("独立平台账号");
   expect(accBox.textContent).toContain("@zuchiangmai");
   expect(accBox.textContent).toContain("@4Seas清迈");
   const accRow = accBox.querySelector(".ec-acc-row");
   await press(accRow);
   expect(went.some((u) => u.startsWith("/echo/accounts/"))).toBe(true);
-
-  const { box: topicsBox } = await draw("topics");
-  expect(topicsBox.textContent).toContain("正负向倾向与观点归纳");
-  expect(topicsBox.textContent).toContain("正向");
 });

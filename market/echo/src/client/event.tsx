@@ -24,7 +24,7 @@ export function echoCodeMap(s: Pick<Echo, "watches" | "reports" | "watchReports"
   return recordCodeMap([...s.watches.map((w) => w.id), ...s.reports.keys(), ...s.watchReports.keys()]);
 }
 
-export function watchRouteOf(
+function watchRouteOf(
   watch: { readonly id: string; readonly kind: "event" | "creator"; readonly eventRef?: string; readonly title?: string },
   codes?: ReadonlyMap<string, string>,
 ): string {

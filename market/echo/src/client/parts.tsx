@@ -94,28 +94,6 @@ export function QuoteHighlight({ text, quote }: { readonly text: string; readonl
   );
 }
 
-export function Sparkline7d({ bins, maxScale }: { readonly bins: readonly number[]; readonly maxScale: number }): ReactNode {
-  const denom = Math.max(1, maxScale);
-  const w = 72;
-  const h = 22;
-  const gap = 2;
-  const count = Math.max(1, bins.length);
-  const barW = (w - gap * (count - 1)) / count;
-
-  return (
-    <svg className="ec-spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
-      <line x1={0} y1={h - 1} x2={w} y2={h - 1} stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
-      {bins.map((val, idx) => {
-        const bh = val > 0 ? Math.max(3, Math.round((val / denom) * (h - 3))) : 0;
-        const dayKey = `d${idx}`;
-        return bh > 0 ? (
-          <rect key={dayKey} x={idx * (barW + gap)} y={h - 1 - bh} width={barW} height={bh} rx={1.5} fill="var(--ui-accent)" />
-        ) : null;
-      })}
-    </svg>
-  );
-}
-
 export function CreatorSigil({ seed, size = 36 }: { readonly seed: string; readonly size?: number }): ReactNode {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
@@ -136,31 +114,6 @@ export function CreatorSigil({ seed, size = 36 }: { readonly seed: string; reado
       {rects.map((r) => (
         <rect key={r.key} x={r.x} y={r.y} width={1} height={1} fill="currentColor" />
       ))}
-    </svg>
-  );
-}
-
-export function MiniTrendSvg({ values, kind }: { readonly values: readonly number[]; readonly kind: "event" | "creator" }): ReactNode {
-  const safe = values.length >= 2 ? values : [0, values[0] ?? 0];
-  const max = Math.max(1, ...safe);
-  const min = Math.min(...safe);
-  const pts = safe
-    .map((v, i) => {
-      const x = (i / Math.max(1, safe.length - 1)) * 52;
-      const y = 16 - ((v - min) / Math.max(1, max - min)) * 13;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-  return (
-    <svg width={54} height={18} viewBox="0 0 54 18" aria-hidden="true" className="ec-mini-trend">
-      <polyline
-        fill="none"
-        stroke={kind === "event" ? "var(--ui-clay)" : "var(--ui-accent)"}
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={pts}
-      />
     </svg>
   );
 }

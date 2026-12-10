@@ -2722,13 +2722,6 @@
    "f": [
     "src/apps/echo/view.jsx"
    ]
-  },
-  "0e88zzzmc56": {
-   "s": "Event",
-   "ctx": "calendar event column",
-   "f": [
-    "src/apps/echo/view.jsx"
-   ]
   }
  },
  "embassy": {

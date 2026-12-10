@@ -7713,15 +7713,6 @@
       "s": "Web search by date range"
     },
     {
-      "s": "Event Watch"
-    },
-    {
-      "s": "City Event"
-    },
-    {
-      "s": "{own} original · {ext} echoes"
-    },
-    {
       "s": "Event watch created. Paste links below or run a multi-channel scan."
     },
     {
@@ -7808,54 +7799,6 @@
     },
     {
       "s": "Switch view"
-    },
-    {
-      "s": "Watches"
-    },
-    {
-      "s": "City Pulse"
-    },
-    {
-      "s": "{n} calls in {m}"
-    },
-    {
-      "s": "Rules"
-    },
-    {
-      "s": "New Watch"
-    },
-    {
-      "s": "Channels and Limits"
-    },
-    {
-      "s": "Watch list"
-    },
-    {
-      "s": "Search events or creators…"
-    },
-    {
-      "s": "Search events or creators"
-    },
-    {
-      "s": "Watch kind"
-    },
-    {
-      "s": "No active watches yet."
-    },
-    {
-      "s": "No watches match your search."
-    },
-    {
-      "s": "{n} untracked events"
-    },
-    {
-      "s": "Import Event ›"
-    },
-    {
-      "s": "Select an event or creator on the left, or start a new watch."
-    },
-    {
-      "s": "All categories"
     },
     {
       "s": "Platform shows a lower bound (like 100k+)"
@@ -8172,320 +8115,28 @@
       "s": "Not Relevant (N)"
     },
     {
-      "s": "No valid http(s) link found"
-    },
-    {
-      "s": "Watch created and first scan started"
-    },
-    {
-      "s": "Created watch."
-    },
-    {
-      "s": "New Echo Watch"
-    },
-    {
-      "s": "Only events and creators you set up or scan appear in Echo. Everyday untracked calendar events stay out of the list."
-    },
-    {
-      "s": "Create Without Scanning"
-    },
-    {
-      "s": "Create & Start Scan"
-    },
-    {
       "s": "Creating…"
-    },
-    {
-      "s": "Create Watch"
     },
     {
       "s": "Kind"
     },
     {
-      "s": "Stages & viewpoints"
-    },
-    {
-      "s": "An event, public talk or outside topic"
-    },
-    {
-      "s": "Map how a discussion starts, spreads and diverges. Any resident can paste links."
-    },
-    {
-      "s": "Posts & outside echoes"
-    },
-    {
-      "s": "Official account, scholar or independent creator"
-    },
-    {
-      "s": "Separate original posts from outside echoes. Only coordinators and the linked creator can edit or paste links."
-    },
-    {
-      "s": "Residents can’t start public event watches directly"
-    },
-    {
-      "s": "Only a city coordinator or an event’s host can start an event watch. Switch to Creator to track your own work, or paste links into an existing event watch."
-    },
-    {
-      "s": "Switch to Creator Watch"
-    },
-    {
-      "s": "How to start"
-    },
-    {
-      "s": "Import City Event ({n})"
-    },
-    {
-      "s": "Paste Seed Link"
-    },
-    {
-      "s": "Custom Topic"
-    },
-    {
-      "s": "{n} checked in"
-    },
-    {
-      "s": "Private event"
-    },
-    {
-      "s": "Selected"
-    },
-    {
       "s": "Import"
-    },
-    {
-      "s": "Paste a seed article, post or share text"
-    },
-    {
-      "s": "Paste share text with a link or an https:// URL…"
-    },
-    {
-      "s": "Extract Title & Link"
-    },
-    {
-      "s": "Detected a {pf} seed link. It will be added to collected posts when created."
-    },
-    {
-      "s": "For example, Sandbox × Xiang Biao: Rebuilding the Nearby"
     },
     {
       "s": "Start date"
     },
     {
-      "s": "Search window"
-    },
-    {
-      "s": "Standard: 7 days before to 30 days after start"
-    },
-    {
-      "s": "Ongoing: keep tracking from start date"
-    },
-    {
-      "s": "Place or context (optional)"
-    },
-    {
-      "s": "For example, 4Seas Nimman Hall"
-    },
-    {
-      "s": "Category (optional)"
-    },
-    {
-      "s": "For example, Public Talk, Policy Debate, Hackathon"
-    },
-    {
-      "s": "Background (optional)"
-    },
-    {
-      "s": "Briefly describe what happened and what to watch for"
-    },
-    {
-      "s": "Identity & access"
-    },
-    {
-      "s": "Only coordinators and the linked creator can paste links"
-    },
-    {
-      "s": "Link City Resident"
-    },
-    {
-      "s": "Official or Outside Creator"
-    },
-    {
-      "s": "Creator’s city identity"
-    },
-    {
-      "s": "Without a linked resident identity, only city coordinators can manage accounts and paste links."
-    },
-    {
-      "s": "Linked to your city identity. Only city coordinators and you can manage accounts and paste links."
-    },
-    {
-      "s": "For example, ZuChiangMai or a creator’s name"
-    },
-    {
-      "s": "Role or focus (optional)"
-    },
-    {
-      "s": "For example, Official community account, Anthropologist, Independent creator"
-    },
-    {
-      "s": "Creator’s accounts and domains (original-post anchors)"
-    },
-    {
-      "s": "Posts from these accounts or domains count as the creator’s own posts. Mentions by others count as outside echoes."
-    },
-    {
       "s": "Platform"
-    },
-    {
-      "s": "Website or Domain"
-    },
-    {
-      "s": "Enter @handle, domain or paste a profile URL…"
-    },
-    {
-      "s": "+ Add Account"
-    },
-    {
-      "s": "Bio (optional)"
-    },
-    {
-      "s": "Briefly describe this creator’s work and connection to the city"
-    },
-    {
-      "s": "Search terms & noise filters"
-    },
-    {
-      "s": "Suggest Search Queries"
-    },
-    {
-      "s": "Core search terms (defaults to the name; space-separated words must all match)"
-    },
-    {
-      "s": "Type a keyword or tag and press Return…"
     },
     {
       "s": "Add"
     },
     {
-      "s": "Excluded words (posts matching any word in title or body are dropped before AI review)"
-    },
-    {
-      "s": "For example, Minecraft, job ads, giveaway"
-    },
-    {
-      "s": "Add Exclusion"
-    },
-    {
-      "s": "Queries to run:"
-    },
-    {
-      "s": "Channels & call budget (est. ≤ {est} paid calls · cap {max} per run)"
-    },
-    {
-      "s": "Hard call cap per run"
-    },
-    {
-      "s": "Echo Watch & Attribution Rules"
-    },
-    {
-      "s": "How items enter Echo, who can create or edit watches, how noise is filtered, and how posts are attributed."
-    },
-    {
-      "s": "Got It"
-    },
-    {
-      "s": "1. Admission: Untracked Events Stay Out"
-    },
-    {
-      "s": "Everyday calendar events don’t appear in Watches until Echo research is started, keeping 0-post recurring meetups out of the rail. Import them anytime from New Watch. Link-only private events are never searched outside the city."
-    },
-    {
-      "s": "2. Permissions: Open Events, Protected Creators"
-    },
-    {
-      "s": "Event watches are started by coordinators or event hosts, and any resident can contribute links (stewards confirm immediately; resident submissions enter To Confirm). Creator watches can only be created, edited or added to by coordinators and the linked creator."
-    },
-    {
-      "s": "3. Filtering: Three-Stage Funnel & Paid-Call Cutoff"
-    },
-    {
-      "s": "1) Posts matching excluded words are dropped upfront without spending review quota. 2) Paid channels stop paging when first-page precision falls below 10%. 3) Direct backlinks or multi-anchor hits confirm automatically, while ambiguous matches go to To Confirm."
-    },
-    {
-      "s": "4. Attribution: Separating Official & Original Posts"
-    },
-    {
-      "s": "In event watches, posts from host or speaker accounts are labeled Official so outside mention counts stay independent. In creator watches, posts from linked accounts or domains count as original posts, and outside replies or discussions within 14 days link back to that work."
-    },
-    {
-      "s": "Last 30 days"
-    },
-    {
-      "s": "Last 90 days"
-    },
-    {
-      "s": "All Time"
-    },
-    {
       "s": "Period"
     },
     {
-      "s": "Events held"
-    },
-    {
-      "s": "{rate} resident-hosted ({n} events)"
-    },
-    {
-      "s": "Total check-ins"
-    },
-    {
-      "s": "{n} sign-ups in total"
-    },
-    {
-      "s": "Share kept on record"
-    },
-    {
-      "s": "{n} events with recordings, archive items or essays"
-    },
-    {
-      "s": "{n} independent authors, each counted once across events"
-    },
-    {
-      "s": "No started events match this filter."
-    },
-    {
       "s": "Date"
-    },
-    {
-      "s": "Checked in and signed up"
-    },
-    {
-      "s": "Mentions · day 7"
-    },
-    {
-      "s": "Sort:"
-    },
-    {
-      "s": "Event",
-      "ctx": "calendar event column"
-    },
-    {
-      "s": "7-day pace"
-    },
-    {
-      "s": "Outside the city · day 7"
-    },
-    {
-      "s": "Outside the city now"
-    },
-    {
-      "s": "By residents"
-    },
-    {
-      "s": "Kept on record"
-    },
-    {
-      "s": "Not yet 7 days"
     },
     {
       "s": "Sign in as a resident of this city to add a link."
@@ -8605,79 +8256,7 @@
       "s": "Early feedback from single authors before enough voices form a distinct group."
     },
     {
-      "s": "Follow-up Snapshot Curve"
-    },
-    {
-      "s": "{n} snapshots sampled"
-    },
-    {
-      "s": "Known reads and plays"
-    },
-    {
-      "s": "+{n} since first snapshot"
-    },
-    {
-      "s": "Pace vs usual"
-    },
-    {
-      "s": "Compared with account median"
-    },
-    {
-      "s": "{pct}% positive"
-    },
-    {
-      "s": "{a} authors"
-    },
-    {
-      "s": "Related Outside Echoes ({n})"
-    },
-    {
-      "s": "Published posts"
-    },
-    {
-      "s": "Across {n} independent accounts"
-    },
-    {
-      "s": "{e} native interactions"
-    },
-    {
-      "s": "Hot topics"
-    },
-    {
-      "s": "Grouped across platforms"
-    },
-    {
-      "s": "Feedback tendency"
-    },
-    {
-      "s": "All topics"
-    },
-    {
-      "s": "No published posts tracked yet."
-    },
-    {
-      "s": "Published Posts & Follow-up ({n})"
-    },
-    {
-      "s": "Follow-up Curve →"
-    },
-    {
       "s": "Accounts"
-    },
-    {
-      "s": "Peak {m}× usual"
-    },
-    {
-      "s": "Independent platform account"
-    },
-    {
-      "s": "All platforms ({n})"
-    },
-    {
-      "s": "No independent accounts tracked yet."
-    },
-    {
-      "s": "Independent Platform Accounts ({n})"
     },
     {
       "s": "Account"
@@ -8686,19 +8265,7 @@
       "s": "Owner"
     },
     {
-      "s": "Platform interactions"
-    },
-    {
-      "s": "Topics appear automatically once posts and outside echoes are collected."
-    },
-    {
-      "s": "Published Posts in This Topic ({n})"
-    },
-    {
       "s": "Published Posts"
-    },
-    {
-      "s": "Hot Topics"
     }
   ],
   "health-desk": [
