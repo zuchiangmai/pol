@@ -46,12 +46,9 @@ export function recommended(cat: Catalog, ui: UiLang): CatPack | null {
 interface TopicRow {
   id: string;
   name: string;
-  icd: string | null;
-  bytes: number;
-  metrics: string[];
 }
 
-export interface ChapterGroup {
+interface ChapterGroup {
   id: string | null;
   title: string | null;
   topics: TopicRow[];
@@ -77,31 +74,9 @@ export function chapterTree(cat: Catalog, p: CatPack, ui: UiLang): ChapterGroup[
     g.topics.push({
       id: t.id,
       name: topicName(cat, p, t.id, t.title, ui),
-      icd: t.icd11 ? `ICD-11 ${t.icd11.code} · ${(ui === "en" ? t.icd11.who.en : t.icd11.who.zh) ?? t.icd11.who.en ?? ""}`.trim() : null,
-      bytes: t.bytes,
-      metrics: t.metrics.map((m) => m.code),
     });
   }
   return [...groups.values()].sort((a, b) => (a.id === null ? 1 : b.id === null ? -1 : a.id.localeCompare(b.id)));
-}
-
-interface Elsewhere {
-  id: string;
-  name: string;
-  pack: string;
-  lang: CatPack["lang"];
-}
-
-export function onlyElsewhere(cat: Catalog, p: CatPack, ui: UiLang): Elsewhere[] {
-  if (p.kind !== "public") return [];
-  const here = new Set(p.topics.map((t) => t.id));
-  const out = new Map<string, Elsewhere>();
-  for (const o of cat.packs)
-    if (o.id !== p.id && o.kind === "public" && o.status === "active")
-      for (const t of o.topics)
-        if (!here.has(t.id) && !out.has(t.id))
-          out.set(t.id, { id: t.id, name: topicName(cat, o, t.id, t.title, ui), pack: o.id, lang: o.lang });
-  return [...out.values()];
 }
 
 export interface PackFamily {
@@ -119,35 +94,62 @@ export function families(packs: readonly CatPack[], ui: UiLang): PackFamily[] {
   for (const p of packs) by.set(familyId(p), [...(by.get(familyId(p)) ?? []), p]);
   const want = ui === "en" ? "en" : "zh-Hans";
   return [...by.values()].flatMap((g) => {
-    const main = g.find((p) => p.lang === want) ?? g[0];
+    const main = g.find((p) => p.lang === want && p.status === "active") ?? g.find((p) => p.status === "active") ?? g[0];
     return main ? [{ main, others: g.filter((p) => p !== main) }] : [];
   });
 }
 
-export function topicNames(cat: Catalog, p: CatPack, ui: UiLang, picked: LibSub["picked"] = "all"): string[] {
-  const shown = picked === "all" || picked === null ? p.topics : p.topics.filter((x) => picked.includes(x.id));
-  return shown.map((x) => topicName(cat, p, x.id, x.title, ui));
+export function topicNames(cat: Catalog, p: CatPack, ui: UiLang): string[] {
+  return p.topics.map((x) => topicName(cat, p, x.id, x.title, ui));
 }
 
-export function related(groups: readonly ChapterGroup[], flagged: ReadonlySet<string>): string[] {
-  return groups.flatMap((g) => g.topics.filter((t) => t.metrics.some((m) => flagged.has(m))).map((t) => t.id));
-}
-
-export type PackStatus =
-  | { s: "off" }
-  | { s: "installing"; picked: "all" | string[] }
-  | { s: "failed"; picked: "all" | string[] }
-  | { s: "withdrawn" }
-  | { s: "on"; version: number; updated: number; docs: number; bytes: number; picked: LibSub["picked"] };
+type PackStatus = { s: "off" } | { s: "installing" } | { s: "failed" } | { s: "withdrawn" } | { s: "on"; picked: LibSub["picked"] };
 
 export function statusOf(id: string, packs: readonly LibPack[], subs: readonly LibSub[], failed: readonly string[] = []): PackStatus {
   const sub = subs.find((s) => s.pack === id);
   const h = packs.find((x) => x.id === id);
   if (h?.state === "withdrawn") return { s: "withdrawn" };
   if (!sub || sub.picked === null) return { s: "off" };
-  if (!h || h.state === "installing") return { s: failed.includes(id) ? "failed" : "installing", picked: sub.picked };
-  return { s: "on", version: h.version, updated: h.updated, docs: h.docs, bytes: h.bytes, picked: sub.picked };
+  if (!h || h.state === "installing") return { s: failed.includes(id) ? "failed" : "installing" };
+  return { s: "on", picked: sub.picked };
 }
 
 export const staleDays = (fetched: number | null, now: number): number | null =>
   fetched === null || now - fetched < 2 * 86_400_000 ? null : Math.floor((now - fetched) / 86_400_000);
+
+export const members = (fam: PackFamily): CatPack[] => [fam.main, ...fam.others];
+
+export const liveMembers = (fam: PackFamily): CatPack[] => members(fam).filter((p) => p.status === "active");
+
+export function familyPack(fam: PackFamily): CatPack {
+  const seen = new Set<string>();
+  const from = liveMembers(fam).length ? liveMembers(fam) : members(fam);
+  const topics = from.flatMap((p) => p.topics.filter((x) => !seen.has(x.id) && (seen.add(x.id), true)));
+  return { ...fam.main, topics };
+}
+
+export const familyBytes = (fam: PackFamily): number => liveMembers(fam).reduce((n, p) => n + (p.bundle?.bytes ?? 0), 0);
+
+export type FamilyStatus = { s: "off" } | { s: "installing" } | { s: "failed" } | { s: "partial" } | { s: "withdrawn" } | { s: "on" };
+
+export function familyStatus(
+  fam: PackFamily,
+  packs: readonly LibPack[],
+  subs: readonly LibSub[],
+  failed: readonly string[] = [],
+): FamilyStatus {
+  const all = members(fam).map((p) => ({ p, st: statusOf(p.id, packs, subs, failed) }));
+  const live = all.filter((x) => x.p.status === "active" && x.st.s !== "withdrawn");
+  const held = all.filter((x) => x.st.s !== "off");
+  if (!live.length) return held.length ? { s: "withdrawn" } : { s: "off" };
+  if (live.every((x) => x.st.s === "off")) return held.length ? { s: "partial" } : { s: "off" };
+  if (live.some((x) => x.st.s === "failed")) return { s: "failed" };
+  if (live.some((x) => x.st.s === "installing")) return { s: "installing" };
+  const on = live.flatMap((x) => (x.st.s === "on" ? [x.st] : []));
+  if (on.length < live.length || on.some((x) => x.picked !== "all")) return { s: "partial" };
+  return { s: "on" };
+}
+
+export function familyOf(fams: readonly PackFamily[], id: string): PackFamily | null {
+  return fams.find((f) => members(f).some((p) => p.id === id)) ?? null;
+}
