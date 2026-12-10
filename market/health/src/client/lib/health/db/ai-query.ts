@@ -190,3 +190,14 @@ export function listReports(db: Db, limit = 30): { import: string; name: string;
     )
     .map((r) => ({ import: r.uid, name: r.name, at: reportAt(db, num(r.id)), lines: r.text.split("\n").length }));
 }
+
+export function flaggedLoinc(db: Db, since: number): string[] {
+  return db
+    .all<{ code: string }>(
+      `SELECT DISTINCT m.code FROM observation o JOIN metric m ON m.id = o.metric_id
+       WHERE o.start_ms >= ? AND m.code LIKE 'loinc:%' AND json_valid(o.detail)
+         AND json_extract(o.detail, '$.printed.flag') IN ('H', 'L')`,
+      [since],
+    )
+    .map((r) => r.code.slice(6));
+}

@@ -64,7 +64,7 @@ describe("the days a health query asks for, over generated months and time zones
             aiListReports: async () => [],
             roomSeries: async () => [],
             libSearch: async () => [],
-            libList: async () => [],
+            libUsable: async () => false,
             libRead: async () => null,
           };
           const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -108,7 +108,7 @@ describe("the days a health query asks for, over generated months and time zones
             aiListReports: async () => [],
             roomSeries: async () => [],
             libSearch: async () => [],
-            libList: async () => [],
+            libUsable: async () => false,
             libRead: async () => null,
           };
           const days = new Date(Date.UTC(year, month, 0)).getUTCDate();

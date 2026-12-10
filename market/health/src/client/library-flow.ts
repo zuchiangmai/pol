@@ -1,4 +1,5 @@
 import type { LibDoc } from "./lib/health/db/library.ts";
+import { sha256Hex } from "./lib/health/packs.ts";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_CHARS = 8_000_000;
@@ -21,11 +22,6 @@ class Fail extends Error {
     super(code);
     this.code = code;
   }
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
-  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 const isMarkdown = (f: File) => /\.(md|markdown)$/i.test(f.name);

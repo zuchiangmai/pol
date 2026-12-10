@@ -42,18 +42,21 @@ import { cardRows, reportPrompt } from "./chat-report.ts";
 import type { ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { AiFailCode } from "./lib/ai/protocol.ts";
-import { type Inline, type Node, render } from "./lib/ai/render.ts";
+import { type Inline, type LinkGate, linkGate, type Node, render } from "./lib/ai/render.ts";
 import { splitStable, tailView } from "./lib/ai/stream-md.ts";
 import type { Cite } from "./lib/ai/tools.ts";
 import type { ReportLines } from "./lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "./lib/health/db/chat.ts";
 import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { uuidv7 } from "./lib/health/uuidv7.ts";
+import { reviewText, roleText } from "./library-pack.tsx";
+import { ChatLibraryAsk } from "./library-page.tsx";
 import { unitLabel } from "./model.ts";
 import { type MetricTerm, metricName } from "./names.ts";
 import { readReport, renamePending, saveReport } from "./ocr-flow.ts";
 import { failText, unnamedText } from "./ocr-import.tsx";
 import { autoSave } from "./ocr-review-form.ts";
+import { withdrawnLookup } from "./pack-flow.ts";
 import { Confirm, copier, MetricName, TopBar, useLive, useSheetHost } from "./parts.tsx";
 import type { ReportTerms } from "./report-terms.ts";
 
@@ -102,7 +105,10 @@ const sourceName = (name: string) => {
   return t("{room}, {side}", { room: bed[1] ?? "", side: bed[2] === "left" ? t("Left side") : t("Right side") });
 };
 
-type ReadLines = (a: { import: string; from: number; count: number }) => Promise<ReportLines | null>;
+type CiteRead = {
+  lines: (a: { import: string; from: number; count: number }) => Promise<ReportLines | null>;
+  gone: (sha: string) => Promise<string | null>;
+};
 
 const QUOTED_LINES = 12;
 
@@ -116,7 +122,43 @@ const citeDay = (at: number, tz?: number): string => {
 
 type Quoted = { s: "reading" } | { s: "read"; lines: string[] } | { s: "gone" } | { s: "failed" };
 
-function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
+function libBadge(c: Extract<Cite, { kind: "lib" }>): string {
+  const s = c.src;
+  if (c.from === "expert" || s?.kind === "expert")
+    return [t("Expert opinion"), t("Not reviewed"), s ? `${roleText(s.role)} ${s.publisher}` : ""].filter(Boolean).join(" \u00b7 ");
+  if (c.from === "public" || s?.kind === "public")
+    return `${t("Public library")} \u00b7 ${s ? reviewText({ kind: "public", reviewed: s.reviewed, reviewer: s.reviewer }) : t("Not reviewed")}`;
+  return t("Imported by me");
+}
+
+function LibCite({ c, gone }: { c: Extract<Cite, { kind: "lib" }>; gone: CiteRead["gone"] }) {
+  const [why, setWhy] = useState<string | null>(null);
+  useEffect(() => {
+    if (!c.sha || c.from === "user") return;
+    let on = true;
+    void gone(c.sha).then((r) => on && setWhy(r));
+    return () => {
+      on = false;
+    };
+  }, [c, gone]);
+  const credit = c.src ? [c.src.license, c.src.attribution].filter(Boolean).join(" \u00b7 ") : "";
+  return (
+    <>
+      <p className="h-cite-badge" data-kind={c.src?.kind ?? c.from ?? "user"}>
+        {libBadge(c)}
+      </p>
+      <p className="h-cite-name">{c.src?.topic ?? c.name}</p>
+      <p className="h-cite-meta">{c.src ? `${c.src.title} \u00b7 ${c.name}` : c.name}</p>
+      {why !== null ? (
+        <p className="h-warn">{why ? t("This material has been withdrawn: {why}", { why }) : t("This material has been withdrawn.")}</p>
+      ) : null}
+      <blockquote className="h-cite-quote">{c.text}</blockquote>
+      {credit ? <p className="h-cite-meta">{credit}</p> : null}
+    </>
+  );
+}
+
+function CiteCard({ c, read }: { c: Cite; read: CiteRead }) {
   const [quoted, setQuoted] = useState<Quoted>({ s: "reading" });
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -124,7 +166,8 @@ function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
     let on = true;
     setQuoted({ s: "reading" });
     const count = Math.min(QUOTED_LINES, c.lines[1] - c.lines[0] + 1);
-    read({ import: c.import, from: c.lines[0], count })
+    read
+      .lines({ import: c.import, from: c.lines[0], count })
       .then((r) => on && setQuoted(r ? { s: "read", lines: r.lines } : { s: "gone" }))
       .catch(() => on && setQuoted({ s: "failed" }));
     return () => {
@@ -144,14 +187,7 @@ function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
       </>
     );
   }
-  if (c.kind === "lib")
-    return (
-      <>
-        <p className="h-cite-name">{t("Reference library")}</p>
-        <p className="h-cite-meta">{c.name}</p>
-        <blockquote className="h-cite-quote">{c.text}</blockquote>
-      </>
-    );
+  if (c.kind === "lib") return <LibCite c={c} gone={read.gone} />;
   const more = c.lines[1] - c.lines[0] + 1 - QUOTED_LINES;
   const date = citeDay(c.at);
   return (
@@ -182,7 +218,7 @@ function CiteCard({ c, read }: { c: Cite; read: ReadLines }) {
 interface CiteCtx {
   cites: Record<string, Cite>;
   numbers: Map<string, number>;
-  read: ReadLines;
+  read: CiteRead;
   link: (url: string) => void;
 }
 
@@ -314,7 +350,7 @@ function Answer({
   nodes: Node[];
   cites: Record<string, Cite>;
   link: (url: string) => void;
-  read: ReadLines;
+  read: CiteRead;
   live?: boolean;
 }) {
   const numbers = new Map<string, number>();
@@ -628,12 +664,20 @@ function usePaced(target: string): string {
   return shown;
 }
 
-function useStreamed(text: string, cites: ReadonlyMap<string, Cite> | undefined): { nodes: Node[]; cites: Record<string, Cite> } {
+const gateOf = (asked: string, cites: Iterable<Cite>): LinkGate =>
+  linkGate([asked, ...[...cites].map((c) => (c.kind === "lib" ? c.text : ""))]);
+
+function useStreamed(
+  text: string,
+  cites: ReadonlyMap<string, Cite> | undefined,
+  asked: string,
+): { nodes: Node[]; cites: Record<string, Cite> } {
   const size = cites?.size ?? 0;
   const ids = useMemo(() => new Set(size && cites ? cites.keys() : []), [cites, size]);
+  const gate = useMemo(() => gateOf(asked, size && cites ? cites.values() : []), [asked, cites, size]);
   const { stable, tail } = splitStable(text);
-  const done = useMemo(() => render(stable, ids), [stable, ids]);
-  const drawn = [...done, ...render(tailView(tail), ids)];
+  const done = useMemo(() => render(stable, ids, gate), [stable, ids, gate]);
+  const drawn = [...done, ...render(tailView(tail), ids, gate)];
   const nodes: Node[] = drawn.length || !text ? drawn : [{ k: "p", inl: [] }];
   const used: Record<string, Cite> = {};
   for (const m of text.matchAll(CITE)) {
@@ -654,12 +698,14 @@ function AssistantMsg({
   tail,
   retry,
   pick,
+  asked,
 }: {
+  asked: string;
   blocks: Block[];
   live?: Live;
   fresh?: boolean;
   link: (url: string) => void;
-  read: ReadLines;
+  read: CiteRead;
   checks?: (folded: boolean) => ReactNode;
   lead?: ReactNode;
   tail?: ReactNode;
@@ -677,7 +723,7 @@ function AssistantMsg({
   const end = find(blocks, "end");
   const pending = live && blocks.at(-1)?.type === "tool_call" ? (blocks.at(-1) as Of<"tool_call">).name : null;
   const paced = usePaced(live?.streaming ?? "");
-  const streamed = useStreamed(paced, live?.cites);
+  const streamed = useStreamed(paced, live?.cites, asked);
   const said = !!(text || live?.streaming);
   return (
     <article className="h-msg" data-role="assistant" data-fresh={fresh ? "" : undefined} aria-busy={!!live}>
@@ -709,7 +755,12 @@ function AssistantMsg({
         ),
       )}
       {text ? (
-        <Answer nodes={render(text, new Set(Object.keys(cites)))} cites={cites} link={link} read={read} />
+        <Answer
+          nodes={render(text, new Set(Object.keys(cites)), gateOf(asked, Object.values(cites)))}
+          cites={cites}
+          link={link}
+          read={read}
+        />
       ) : streamed.nodes.length ? (
         <Answer nodes={streamed.nodes} cites={streamed.cites} link={link} read={read} live />
       ) : null}
@@ -943,7 +994,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const box = useRef<HTMLTextAreaElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState<string | null>(null);
-  const readLines = useCallback<ReadLines>((a) => deps.db.rpc.aiReadReport(a), [deps]);
+  const readLines = useMemo<CiteRead>(
+    () => ({ lines: (a) => deps.db.rpc.aiReadReport(a), gone: withdrawnLookup(deps.db.rpc, deps.now) }),
+    [deps],
+  );
   const [decidedHere, setDecidedHere] = useState<ReadonlySet<string>>(() => new Set());
   const markDecided = (key: string) => setDecidedHere((s) => new Set(s).add(key));
   useEffect(() => {
@@ -960,6 +1014,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const follow = useRef(true);
   const end = useRef<HTMLDivElement>(null);
   const shown = msgs.filter((m) => !quiet(m));
+  const askedAt = (k: number): string => {
+    const m = shown[k];
+    return m?.role === "user" ? textOf(m) : "";
+  };
   const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
   const empty = !opening && !shown.length && !live;
   const composing = !!ready && !(opening && !shown.length && !live);
@@ -1133,12 +1191,14 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     await reply(session, blocks, ctl);
   };
 
+  const [libAsk, setLibAsk] = useState(false);
   const send = async () => {
     const q = draft.trim();
     if (!q || run?.live || opening) return;
     const at = await begin({ uid: uuidv7(), role: "user", blocks: [{ type: "text", text: q }] });
     if (!at) return;
     setDraft("");
+    setLibAsk(true);
     await ask(at.session, at.before, q);
   };
   const placed = useRef<{ empty: boolean; top: number } | null>(null);
@@ -1522,7 +1582,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         {said}
       </p>
       <div className="h-chat-msgs" ref={list}>
-        {shown.map((m) =>
+        {shown.map((m, i) =>
           m.role === "user" ? (
             <div className="h-msg" data-role="user" key={m.uid}>
               {find(m.blocks, "file") ? (
@@ -1540,6 +1600,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           ) : (
             <AssistantMsg
               key={m.uid}
+              asked={askedAt(i - 1)}
               blocks={m.blocks}
               fresh={m.uid === fresh}
               link={setLink}
@@ -1553,6 +1614,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         )}
         {live ? (
           <AssistantMsg
+            asked={askedAt(shown.length - 1)}
             blocks={live.blocks}
             live={live}
             link={setLink}
@@ -1563,6 +1625,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
           />
         ) : null}
       </div>
+      {composing && libAsk && db ? <ChatLibraryAsk deps={deps} /> : null}
       {composing ? (
         <form
           ref={form}

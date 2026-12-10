@@ -4,7 +4,7 @@ import { BookOpen, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibDoc } from "./lib/health/db/library.ts";
 import { addToLibrary, type LibraryAdded, type LibraryFail, type LibraryRpc } from "./library-flow.ts";
-import { Banner, Confirm, TopBar } from "./parts.tsx";
+import { Banner, Confirm } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -19,17 +19,7 @@ const failText = (code: LibraryFail): string =>
           ? t("Couldn't save it on this device.")
           : t("This file isn't UTF-8 text, so it can't be read.");
 
-export function LibraryPage({
-  rpc,
-  db,
-  back,
-  toast,
-}: {
-  rpc: LibraryRpc;
-  db: boolean;
-  back: () => void;
-  toast: (text: string, bad?: boolean) => void;
-}) {
+export function MineSection({ rpc, db, toast }: { rpc: LibraryRpc; db: boolean; toast: (text: string, bad?: boolean) => void }) {
   const [docs, setDocs] = useState<LibDoc[] | "off" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<Extract<LibraryAdded, { ok: false }>[]>([]);
@@ -69,8 +59,10 @@ export function LibraryPage({
   };
 
   return (
-    <div className="h-page h-lib">
-      <TopBar title={t("Reference Library")} back="page" onBack={back} />
+    <section className="h-lib-sec" aria-labelledby="h-lib-mine">
+      <h2 className="h-sect" id="h-lib-mine">
+        {t("Imported by me")}
+      </h2>
       <p className="h-help">
         {t(
           "Import guidelines, textbooks or drug labels in Markdown format (.md). The Health Assistant can search them on this device when it answers.",
@@ -182,6 +174,7 @@ export function LibraryPage({
           "Documents are stored on this device in plain text, for faster search. To protect your privacy, do not import personal records.",
         )}
       </p>
-    </div>
+      <p className="h-help">{t("Imported files go into your encrypted backup (up to 64 MB in total).")}</p>
+    </section>
   );
 }

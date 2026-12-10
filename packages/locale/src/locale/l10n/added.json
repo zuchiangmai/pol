@@ -5270,9 +5270,6 @@
       "s": "Add"
     },
     {
-      "s": "Reference library"
-    },
-    {
       "s": "No text was found in this file."
     },
     {
@@ -5355,6 +5352,219 @@
     },
     {
       "s": "Unmatched item"
+    },
+    {
+      "s": "{n, number} imported library files were too big to fit in the backup. Keep the original files."
+    },
+    {
+      "s": "Restored {n, number} library files."
+    },
+    {
+      "s": "{n, number} library files couldn’t be restored."
+    },
+    {
+      "s": "Download the common conditions library"
+    },
+    {
+      "s": "{n, plural, one {# condition} other {# conditions}}, about {size}. The material stays on this device, and the Health Assistant cites it when it answers."
+    },
+    {
+      "s": "Also add the English library (the most material)"
+    },
+    {
+      "s": "Download"
+    },
+    {
+      "s": "Choose diseases"
+    },
+    {
+      "s": "Not now"
+    },
+    {
+      "s": "Installing…"
+    },
+    {
+      "s": "Taken down"
+    },
+    {
+      "s": "Not added"
+    },
+    {
+      "s": "Open this link in the browser or app where you usually use PhysiMind."
+    },
+    {
+      "s": "Link copied"
+    },
+    {
+      "s": "Couldn't copy the link."
+    },
+    {
+      "s": "Copy link"
+    },
+    {
+      "s": "Ask the Health Assistant"
+    },
+    {
+      "s": "Added “{name}”"
+    },
+    {
+      "s": "Can't reach the library service right now. It will try again automatically."
+    },
+    {
+      "s": "Loading…"
+    },
+    {
+      "s": "Last checked {n, plural, one {# day} other {# days}} ago"
+    },
+    {
+      "s": "Public"
+    },
+    {
+      "s": "Expert"
+    },
+    {
+      "s": "Paste a library link"
+    },
+    {
+      "s": "This link isn't valid."
+    },
+    {
+      "s": "About the library"
+    },
+    {
+      "s": "Downloading the library. The Health Assistant uses it once it's ready."
+    },
+    {
+      "s": "{n, number} MB"
+    },
+    {
+      "s": "{n, number} KB"
+    },
+    {
+      "s": "PhysiMind team"
+    },
+    {
+      "s": "Dietitian (as stated by the publisher)"
+    },
+    {
+      "s": "Coach (as stated by the publisher)"
+    },
+    {
+      "s": "Advisor (as stated by the publisher)"
+    },
+    {
+      "s": "English"
+    },
+    {
+      "s": "Simplified Chinese"
+    },
+    {
+      "s": "Expert opinion, not reviewed"
+    },
+    {
+      "s": "Not reviewed"
+    },
+    {
+      "s": "Reviewed by a medical advisor"
+    },
+    {
+      "s": "Reviewed by the PhysiMind team"
+    },
+    {
+      "s": "Show diseases in “{name}”"
+    },
+    {
+      "s": "{n, number} of {total, number} selected"
+    },
+    {
+      "s": "Related to your records"
+    },
+    {
+      "s": "Only in another library"
+    },
+    {
+      "s": "English only"
+    },
+    {
+      "s": "Simplified Chinese only"
+    },
+    {
+      "s": "{n, plural, one {# disease} other {# diseases}}"
+    },
+    {
+      "s": "Updated {date}"
+    },
+    {
+      "s": "Source: PhysiMind official library"
+    },
+    {
+      "s": "Expert opinion, not reviewed. The publisher is responsible for the content. Ask a doctor about medicines and treatment."
+    },
+    {
+      "s": "This library is in English."
+    },
+    {
+      "s": "This library is in Simplified Chinese."
+    },
+    {
+      "s": "This library has been taken down. The Health Assistant no longer cites it."
+    },
+    {
+      "s": "Update automatically"
+    },
+    {
+      "s": "Remove library"
+    },
+    {
+      "s": "About the Library"
+    },
+    {
+      "s": "Libraries are stored on this device in plain text, outside your encrypted health data. Which diseases you chose is stored here too. Files you import yourself go into your encrypted backup; library content does not, and is downloaded again after a restore."
+    },
+    {
+      "s": "The library catalog is downloaded whole, so finding a library happens on this device and your search words are never sent."
+    },
+    {
+      "s": "The library service keeps no record of downloads. The network provider (Cloudflare) can see your IP address and which library you download while it is in transit. When a library updates, PhysiMind downloads the new version automatically, and the provider can see that too."
+    },
+    {
+      "s": "Public disease libraries are downloaded whole, so a download does not show which diseases you chose."
+    },
+    {
+      "s": "When the Health Assistant answers, it sends the relevant passages, your question and the health data it needs, encrypted, to an AI model in a verified confidential computing environment. Neither PhysiMind nor the cloud provider can see them."
+    },
+    {
+      "s": "Public libraries show whether they were reviewed and by whom. Expert libraries are the expert's own opinion and are not reviewed; the publisher states the expert's identity and qualifications. No library replaces a doctor's diagnosis or treatment advice."
+    },
+    {
+      "s": "Notices"
+    },
+    {
+      "s": "Imported by me"
+    },
+    {
+      "s": "Imported files go into your encrypted backup (up to 64 MB in total)."
+    },
+    {
+      "s": "Expert opinion"
+    },
+    {
+      "s": "Public library"
+    },
+    {
+      "s": "This material has been withdrawn: {why}"
+    },
+    {
+      "s": "This material has been withdrawn."
+    },
+    {
+      "s": "Download failed"
+    },
+    {
+      "s": "Couldn’t download this library. It will try again later."
+    },
+    {
+      "s": "Try again"
     }
   ],
   "hall": [

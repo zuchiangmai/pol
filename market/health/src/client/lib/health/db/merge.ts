@@ -6,6 +6,7 @@ import { rebuildDaily, type Scope } from "./daily.ts";
 import type { Db } from "./engine.ts";
 import { erase, referenced } from "./erase.ts";
 import { HLC_SHIFT } from "./hlc.ts";
+import { mergeLibSub } from "./lib-sub.ts";
 import { SCHEMA_SQL } from "./open.ts";
 import { HealthDbError, MAX_TIME_MS, PLAIN_UID, parseMeta } from "./write.ts";
 
@@ -118,6 +119,11 @@ export function upgradeForMerge(db: Db, now: number): void {
         if (!db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", [name]).length) db.exec(ddl);
       db.exec("PRAGMA user_version = 3");
     }
+    if (v < 4) {
+      for (const [name, ddl] of PATCH_002)
+        if (!db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", [name]).length) db.exec(ddl);
+      db.exec("PRAGMA user_version = 4");
+    }
   });
 }
 
@@ -126,6 +132,14 @@ const PATCH_001: Array<[string, string]> = [
 ].map((m) => [m[1] as string, m[0]]);
 if (PATCH_001.map(([name]) => name).join() !== "chat_message,chat_erased,api_key")
   throw new Error(`schema.sql no longer yields patch 001's three tables: ${PATCH_001.map(([name]) => name).join() || "none"}`);
+
+const PATCH_002: Array<[string, string]> = [...SCHEMA_SQL.matchAll(/^CREATE TABLE (lib_sub) [\s\S]*?\) STRICT, WITHOUT ROWID;/gm)].map(
+  (m) => [m[1] as string, m[0]],
+);
+if (PATCH_002.map(([name]) => name).join() !== "lib_sub")
+  throw new Error(`schema.sql no longer yields patch 002's table: ${PATCH_002.map(([name]) => name).join() || "none"}`);
+const P1 = PATCH_001.map(([name]) => name);
+const P2 = PATCH_002.map(([name]) => name);
 
 function widen(span: Span, rows: Span): Span | null {
   const out: Span = { ...span };
@@ -154,6 +168,7 @@ function checkUtf8(db: Db, P: string): void {
     "chat_message",
     "chat_erased",
     "api_key",
+    "lib_sub",
   ]) {
     const cols = db.all<{ name: string }>(`PRAGMA ${P}.table_info("${t}")`).map((c) => String(c.name));
     if (!cols.length) continue;
@@ -188,6 +203,7 @@ const TABLES = [
   "genotype",
   "chat_message",
   "chat_erased",
+  "lib_sub",
 ] as const;
 
 export const plainSchema = (): string =>
@@ -213,14 +229,7 @@ export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeR
     const ok = db.all<{ quick_check: string }>("PRAGMA plain.quick_check");
     if (ok.length !== 1 || ok[0]?.quick_check !== "ok") throw new HealthDbError("backup_db", "not a health database");
     const have = objectsOf(db, "plain");
-    if (
-      have !== expectedObjects(db) &&
-      have !==
-        expectedObjects(
-          db,
-          PATCH_001.map(([name]) => name),
-        )
-    )
+    if (![[], P2, [...P1, ...P2]].some((without) => have === expectedObjects(db, without)))
       throw new HealthDbError("backup_db", "not a health database");
     return mergeAttached(db, "plain", opts);
   } finally {
@@ -659,6 +668,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
     }
 
     mergeChat(db, P, maxAt);
+    mergeLibSub(db, P, maxAt);
 
     for (const t of touched)
       for (const [k, [from, to]] of Object.entries(t.span)) scopes.push({ metricId: Number(k), sourceId: t.sourceId, from, to });

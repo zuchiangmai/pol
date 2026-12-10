@@ -5,6 +5,7 @@ import { BikeSelf } from "./bike-self.tsx";
 import type { Deps } from "./deps.ts";
 import { FdSelf } from "./fd-self.tsx";
 import type { DeviceKind } from "./fd-self-flow.ts";
+import { packLink } from "./library-view.ts";
 import { TopBar } from "./parts.tsx";
 import { RoomSelf } from "./room-self.tsx";
 import { SecaSelf } from "./seca-self.tsx";
@@ -12,8 +13,14 @@ import { scanTarget } from "./self-flow.ts";
 
 const t = domain("health");
 
-export function scanDevice(deps: Pick<Deps, "scan" | "devicePrefix" | "shell">): void {
+export function scanDevice(deps: Pick<Deps, "scan" | "devicePrefix" | "shell" | "libLink">): void {
   deps.scan(t("Scan Device Code"), t("Point the camera at the QR code next to the device."), (code) => {
+    const pack = packLink(code, deps.devicePrefix);
+    if (pack) {
+      deps.libLink.put(pack);
+      deps.shell.go("health/lib");
+      return true;
+    }
     const to = scanTarget(code, deps.devicePrefix);
     if (!to) return t("This code isn’t valid. Scan it again or try another code.");
     deps.shell.go(to);

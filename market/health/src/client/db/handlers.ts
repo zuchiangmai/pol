@@ -2,6 +2,7 @@ import { type BikeRide, type BikeSeries, normalizedPower } from "../bike-model.t
 import type { ExportRow } from "../export-csv.ts";
 import {
   findMetrics,
+  flaggedLoinc,
   listReports,
   type ObsHit,
   observations,
@@ -25,16 +26,31 @@ import {
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
+import { type LibSub, listSubs, setSub } from "../lib/health/db/lib-sub.ts";
 import {
   addDoc,
   clearCleared,
+  exportMine,
+  hasUsable,
   type LibDoc,
-  type LibHit,
+  type LibPack,
   type LibRead,
+  libFlags,
   listDocs,
+  listPacks,
+  loadCatalog,
+  type MineFile,
+  packBegin,
+  packDone,
+  packDrop,
+  packMembers,
+  packRemove,
+  packSetState,
   readSection,
   removeDoc,
+  saveCatalog,
   searchLibrary,
+  setLibFlag,
   wasCleared,
 } from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
@@ -73,6 +89,7 @@ import { entryChunks, listEntries, mainXml, ZipError } from "../lib/health/impor
 import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
+import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
 
 export interface PlainFiles {
   path(name: string): string;
@@ -240,6 +257,7 @@ const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
 export function createHandlers(db: Db, env: HandlerEnv = {}) {
   const now = () => env.now?.() ?? Date.now();
+  const manifests = new Map<string, Manifest | null>();
   const seriesOf = (r: { source_id: number; start_ms: number; end_ms: number }, code: string): [number, number][] =>
     db
       .all<{ t: number; v: unknown }>(
@@ -783,6 +801,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return listDocs(env.library);
     },
 
+    libUsable(): boolean {
+      return env.library ? hasUsable(env.library) : false;
+    },
+
     libWasReset(): boolean {
       return env.library ? wasCleared(env.library) : false;
     },
@@ -800,8 +822,102 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return env.library ? removeDoc(env.library, a.id) : false;
     },
 
-    libSearch(a: { groups: string[][]; limit?: number }): LibHit[] {
-      return env.library ? searchLibrary(env.library, a.groups, a.limit) : [];
+    libMine(a: { cap: number }): { files: MineFile[]; left: number } {
+      return env.library ? exportMine(env.library, a.cap) : { files: [], left: 0 };
+    },
+
+    libFlags(): { asked: boolean; autoOff: string[] } {
+      return env.library ? libFlags(env.library) : { asked: false, autoOff: [] };
+    },
+
+    libSetFlag(a: { asked: true } | { pack: string; auto: boolean }): void {
+      if (env.library) setLibFlag(env.library, a);
+    },
+
+    libFlagged(a: { since: number }): string[] {
+      return flaggedLoinc(db, a.since);
+    },
+
+    libWithdrawn(): Record<string, string> {
+      const out: Record<string, string> = {};
+      if (!env.library) return out;
+      const stored = loadCatalog(env.library);
+      const cat = stored ? parseCatalog(stored.body) : null;
+      if (cat?.ok) for (const p of cat.value.packs) for (const sha of p.withdrawnFiles) out[sha] ??= "";
+      for (const h of listPacks(env.library)) {
+        const m = parseManifest(h.manifest, { id: h.id, version: h.version });
+        if (m.ok) for (const w of m.value.withdrawn) out[w.sha256] = w.reason || (out[w.sha256] ?? "");
+      }
+      return out;
+    },
+
+    libSubs(): LibSub[] {
+      return listSubs(db);
+    },
+
+    libSubSet(a: { pack: string; picked: LibSub["picked"] }): void {
+      db.tx(() => setSub(db, a.pack, a.picked, nextAt(db, now())));
+    },
+
+    libPacks(): LibPack[] {
+      return env.library ? listPacks(env.library) : [];
+    },
+
+    libCatalog(): { body: string; fetched: number } | null {
+      return env.library ? loadCatalog(env.library) : null;
+    },
+
+    libSaveCatalog(a: { body: string }): void {
+      if (env.library) saveCatalog(env.library, a.body, now());
+    },
+
+    libPackBegin(a: { id: string; kind: "public" | "expert"; version: number; manifest: string }): void {
+      if (!env.library) throw new HealthDbError("no_library");
+      packBegin(env.library, { ...a, now: now() });
+    },
+
+    libPackFile(a: { pack: string; topic: string; sha: string; name: string; raw: Uint8Array }): number {
+      if (!env.library) throw new HealthDbError("no_library");
+      return addDoc(env.library, { ...a, now: now() }).parts;
+    },
+
+    libPackMembers(a: { pack: string }): { sha: string; topic: string }[] {
+      return env.library ? packMembers(env.library, a.pack) : [];
+    },
+
+    libPackDone(a: { id: string; version: number; manifest: string }): boolean {
+      return env.library ? packDone(env.library, { ...a, now: now() }) : false;
+    },
+
+    libPackState(a: { id: string; state: "active" | "withdrawn"; missing: number | null }): void {
+      if (env.library) packSetState(env.library, a);
+    },
+
+    libPackDrop(a: { pack: string; topics?: string[]; shas?: string[]; members?: { topic: string; sha: string }[] }): number {
+      return env.library ? packDrop(env.library, a) : 0;
+    },
+
+    libPackRemove(a: { id: string }): void {
+      if (env.library) packRemove(env.library, a.id);
+    },
+
+    libSearch(a: { groups: string[][]; limit?: number }): LibFound[] {
+      const lib = env.library;
+      if (!lib) return [];
+      const hits = searchLibrary(lib, a.groups, a.limit);
+      const packs = new Map(listPacks(lib).map((p) => [p.id, p]));
+      return hits.map((h) => {
+        const p = packs.get(h.pack);
+        if (!p) return { ...h, src: null };
+        const key = `${p.id}@${p.version}`;
+        let m = manifests.get(key);
+        if (m === undefined) {
+          const r = parseManifest(p.manifest, { id: p.id, version: p.version });
+          m = r.ok ? r.value : null;
+          manifests.set(key, m);
+        }
+        return { ...h, src: m ? sourceOf(m, h.topic) : null };
+      });
     },
 
     libRead(a: { sha: string; sec: number; at?: number; from?: number; go?: "here" | "next" | "prev" }): LibRead | null {

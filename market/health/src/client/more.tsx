@@ -103,14 +103,20 @@ function BackupRow({
     setMsg(null);
     try {
       const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
-      const blob = await makeBackup(deps.db, pw, deps.now());
+      const { blob, left } = await makeBackup(deps.db, pw, deps.now());
       deps.save(backupName(deps.now()), blob);
       const at = deps.now();
       void (kept ? Promise.resolve(kept) : deps.db.rpc.sources().then(tallyOf))
         .then((tally) => deps.backups.backedUp(at, tally))
         .catch(() => {});
       close();
-      setMsg({ bad: false, text: t("Exported. Keep the file and password safe.") });
+      const done = t("Exported. Keep the file and password safe.");
+      setMsg({
+        bad: false,
+        text: left
+          ? `${done} ${t("{n, number} imported library files were too big to fit in the backup. Keep the original files.", { n: left })}`
+          : done,
+      });
     } catch {
       setMsg({ bad: true, text: t("Couldn’t export the backup. Try again, and reload the page if it keeps failing.") });
     }
@@ -131,14 +137,15 @@ function BackupRow({
         .catch(() => {});
     close();
     changed();
+    void deps.library.sync();
     const done = t("Imported. Added {n, number} new batches.", { n: r.report.addedImports });
     const skipped = r.report.skippedMetrics.length;
-    setMsg({
-      bad: false,
-      text: skipped
-        ? `${done}。${t("{n, number} metrics use a different unit on this device. Their data wasn’t imported.", { n: skipped })}`
-        : done,
-    });
+    const lines = [
+      skipped ? t("{n, number} metrics use a different unit on this device. Their data wasn’t imported.", { n: skipped }) : "",
+      r.lib.added ? t("Restored {n, number} library files.", { n: r.lib.added }) : "",
+      r.lib.failed ? t("{n, number} library files couldn’t be restored.", { n: r.lib.failed }) : "",
+    ].filter(Boolean);
+    setMsg({ bad: false, text: [done, ...lines].join(" ") });
   };
   const confirmed = wipeConfirmed(typed);
   const doWipe = async () => {

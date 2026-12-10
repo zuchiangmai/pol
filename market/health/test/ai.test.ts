@@ -16,7 +16,7 @@ import {
   readExtract,
 } from "../src/client/lib/ai/extract.ts";
 import type { ChannelInfo } from "../src/client/lib/ai/protocol.ts";
-import { type Inline, type Node, render } from "../src/client/lib/ai/render.ts";
+import { type Inline, linkGate, type Node, render } from "../src/client/lib/ai/render.ts";
 import { createToolbox, TOOLS, type ToolDb } from "../src/client/lib/ai/tools.ts";
 import { PHALA } from "../src/client/lib/ai/trust.ts";
 import { turnImg } from "../src/client/lib/ai/turn.ts";
@@ -68,18 +68,35 @@ const links = (nodes: Node[]) =>
 describe("safe rendering of answers (§5.4)", () => {
   it("never makes an image or HTML from a model's answer: an image mark with values in its address stays text", () => {
     const md = "结果 ![x](https://evil.example/?v=6.4) 和 <img src=https://evil.example/a.png> 以及 <iframe src=//x>";
-    const nodes = render(md);
+    const nodes = render(md, new Set(), () => true);
     expect(kinds(nodes)).toEqual(["p", "t", "link", "t"]);
     expect(links(nodes)).toEqual([{ k: "link", text: "https://evil.example/a.png", url: "https://evil.example/a.png" }]);
     expect(JSON.stringify(nodes)).toContain("![x](https://evil.example/?v=6.4)");
   });
 
   it("makes links only for https, keeping the full address; other schemes are text", () => {
-    const nodes = render("[看](https://example.org/a?q=1) [坏](javascript:alert(1)) [数据](data:text/html,x) [明文](http://example.org)");
+    const all = () => true;
+    const nodes = render(
+      "[看](https://example.org/a?q=1) [坏](javascript:alert(1)) [数据](data:text/html,x) [明文](http://example.org)",
+      new Set(),
+      all,
+    );
     expect(links(nodes)).toEqual([{ k: "link", text: "看", url: "https://example.org/a?q=1" }]);
-    expect(links(render("见 https://example.org/p。"))).toEqual([
+    expect(links(render("见 https://example.org/p。", new Set(), all))).toEqual([
       { k: "link", text: "https://example.org/p", url: "https://example.org/p" },
     ]);
+  });
+
+  it("links only to WHO, LOINC or an address the person or a cited passage gave; any other link stays text with its site shown", () => {
+    const md =
+      "a [guide](https://evil.example/x?v=6.4) b https://icd.who.int/browse/x c [here](https://loinc.org/14933-6) d https://site.example/p.";
+    const plain = render(md);
+    expect(links(plain).map((l) => l.url)).toEqual(["https://icd.who.int/browse/x", "https://loinc.org/14933-6"]);
+    expect(JSON.stringify(plain)).toContain("guide (evil.example)");
+    expect(JSON.stringify(plain)).not.toContain("evil.example/x");
+    const seen = render(md, new Set(), linkGate(["see https://site.example/p, thanks", "nothing here"]));
+    expect(links(seen).map((l) => l.url)).toEqual(["https://icd.who.int/browse/x", "https://loinc.org/14933-6", "https://site.example/p"]);
+    expect(links(render("x https://notwho.int/a y https://who.int.evil.example/b"))).toEqual([]);
   });
 
   it("makes cite chips only for ids the answer's cites define, and reads tables, lists and headings", () => {
@@ -334,7 +351,7 @@ function toolDb(): ToolDb {
     aiListReports: async () => [],
     roomSeries: async () => [],
     libSearch: async () => [],
-    libList: async () => [],
+    libUsable: async () => false,
     libRead: async () => null,
   };
 }

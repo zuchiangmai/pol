@@ -32,6 +32,7 @@ import { createWhoop, type Whoop } from "./lib/health/whoop/sync.ts";
 import { WITHINGS } from "./lib/health/withings/provider.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
+import { createLibrarySync, type LibrarySync } from "./library-sync.ts";
 import { type LinkFlow, linkFlow } from "./link-flow.ts";
 import { createLinkLog, type Listed } from "./link-log.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
@@ -93,6 +94,8 @@ export interface Deps {
   wahoo: Link;
   wahooRedirect: string;
   takeQuery(): URLSearchParams;
+  takeHash(): string;
+  libLink: { put(id: string): void; take(): string | null };
   leave(url: string): void;
   copy(text: string): Promise<boolean>;
   reportTerms: ReportTerms;
@@ -108,6 +111,7 @@ export interface Deps {
   reload(): void;
   count: Counter;
   runCount(): () => void;
+  library: LibrarySync;
 }
 
 function lanName(): string {
@@ -311,8 +315,22 @@ export function createDeps(
     version: VERSION,
     jitter: () => new Promise((r) => setTimeout(r, Math.random() * 60_000)),
   });
+  const library = createLibrarySync({
+    rpc: db.rpc,
+    net: backend,
+    now: () => Date.now(),
+    ready: () => db.status().state === "ready",
+    onReady: (fn) => db.subscribe(fn),
+    autoOff: () => db.rpc.libFlags().then((f) => f.autoOff),
+    online(fn) {
+      addEventListener("online", fn);
+      return () => removeEventListener("online", fn);
+    },
+  });
+  lanSynced.add(() => void library.sync());
   return {
     count,
+    library,
     backups: backupNotes(own),
     runCount() {
       const go = () => void count.checkIn();
@@ -433,6 +451,24 @@ export function createDeps(
       history.replaceState(history.state, "", location.pathname);
       return q;
     },
+    takeHash() {
+      const h = location.hash;
+      if (h) history.replaceState(history.state, "", location.pathname + location.search);
+      return h;
+    },
+    libLink: (() => {
+      let held: string | null = null;
+      return {
+        put(id: string) {
+          held = id;
+        },
+        take() {
+          const id = held;
+          held = null;
+          return id;
+        },
+      };
+    })(),
     leave: (url) => location.assign(url),
     copy: async (text) => !!(await writeClip(text)),
     reportTerms: reportTerms(),
