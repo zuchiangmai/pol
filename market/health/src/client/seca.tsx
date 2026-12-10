@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, ChevronRight, History } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { BodyScan } from "./db/handlers.ts";
+import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
 import { TopBar } from "./parts.tsx";
 import {
   bivaPoint,
@@ -536,8 +537,8 @@ export function SecaReport({
   return (
     <div className="h-page h-seca">
       <TopBar
-        title={t("Body Composition")}
-        sub={cur ? `seca mBCA Pro · ${when(cur.start_ms)}` : undefined}
+        title={deviceTitle("seca")}
+        sub={cur ? `${DEVICE_MODEL.seca} · ${when(cur.start_ms)}` : DEVICE_MODEL.seca}
         back="page"
         onBack={back}
         right={
@@ -552,7 +553,7 @@ export function SecaReport({
       {scans && !list.length ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("No body composition data yet")}</p>
-          <p className="h-note">{t("Results appear here after a seca mBCA Pro measurement in the testing room.")}</p>
+          <p className="h-note">{t("Results appear here after a SECA mBCA Pro measurement in the testing room.")}</p>
         </div>
       ) : null}
       {open && list.length ? (
@@ -606,8 +607,8 @@ export function SecaReportRow({ scan, go }: { scan: BodyScan; go: (path: string)
   return (
     <button type="button" className="h-report" onClick={() => go("health/seca")}>
       <span className="h-report-t">
-        <b>{t("Body Composition Report")}</b>
-        <small>seca mBCA Pro · {fmt.date(scan.start_ms, "short")}</small>
+        <b>{deviceTitle("seca")}</b>
+        <small>{fmt.date(scan.start_ms, "short")}</small>
       </span>
       <span className="h-report-v">
         <span>

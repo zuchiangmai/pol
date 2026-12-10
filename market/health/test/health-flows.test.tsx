@@ -79,7 +79,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(8);
     expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
     expect(posts[0]).not.toHaveProperty("ethnicity");
-    expect(page.textContent).toContain("VALD ForceDecks 自助检测");
+    expect(page.querySelector("h1")?.textContent).toBe("跳跃能力");
     expect(page.textContent).toContain("可以开始检测了");
     expect(deps.db.working()).toBe(false);
     devState = "in_use";
@@ -285,6 +285,57 @@ test("导出备份 keeps 导出 enabled and, pressed with a short password, says
   expect(said?.textContent).toBe("密码至少 8 位");
 });
 
+test("while a backup exports, the sheet shows a wait panel with the time so far and warns before the page is left", async () => {
+  const { deps } = await openDeps();
+  let open = () => {};
+  const gate = new Promise<void>((r) => {
+    open = r;
+  });
+  deps.db.longOp = async <T,>() => {
+    await gate;
+    return { blob: new Blob(["backup"]), left: 0 } as T;
+  };
+  deps.save = () => {};
+  const more = mount(<App deps={deps} sub="more" />);
+  await settle(5);
+  const sheet = () => document.querySelector('[role="dialog"]') as HTMLElement;
+  const button = (root: Element, text: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
+  const type = (input: HTMLInputElement, v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const leave = () => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  act(() => button(more, "备份与换设备").click());
+  await settle(2);
+  act(() => button(sheet(), "导出备份").click());
+  await settle(2);
+  const [pw, pw2] = [...sheet().querySelectorAll('input[type="password"]')] as HTMLInputElement[];
+  type(pw as HTMLInputElement, "a long password");
+  type(pw2 as HTMLInputElement, "a long password");
+  expect(leave()).toBe(false);
+  act(() => button(sheet(), "导出").click());
+  await settle(2);
+  const wait = sheet().querySelector('[role="status"]');
+  expect(wait?.textContent).toContain("正在导出备份…");
+  expect(wait?.textContent).toContain("不要刷新");
+  expect(wait?.textContent).toContain("已用 0 秒");
+  expect(sheet().querySelector('input[type="password"]')).toBeNull();
+  expect(button(sheet(), "导出")).toBeUndefined();
+  expect(button(sheet(), "取消")).toBeUndefined();
+  expect(leave()).toBe(true);
+  open();
+  await settle(10);
+  expect(sheet().textContent).toContain("已导出");
+  expect(sheet().querySelector('[role="status"] .h-spin')).toBeNull();
+  expect(leave()).toBe(false);
+});
+
 test("a damaged database offers 清空后导入备份, which opens 清空数据 in 备份与换设备 on 更多", async () => {
   const { api } = standInApi();
   const went: string[] = [];
@@ -385,7 +436,7 @@ test("a device with records and no backup for days asks to back up; Back Up Now 
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
-test("Later closes the reminder and keeps it away for a day; with nothing recorded, or on another page, there is no reminder", async () => {
+test("the reminder asks at most once every 7 days, whether you answer Later or Back Up Now without finishing; with nothing recorded, or on another page, there is no reminder", async () => {
   const empty = await openDeps();
   empty.deps.now = () => Date.now() + 100 * 86_400_000;
   mount(<App deps={empty.deps} sub="" />);
@@ -413,7 +464,7 @@ test("Later closes the reminder and keeps it away for a day; with nothing record
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   expect((await deps.backups.read()).later).toBe(now);
   document.body.replaceChildren();
-  now += 86_400_000 - 1;
+  now += 7 * 86_400_000 - 1;
   mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -421,7 +472,16 @@ test("Later closes the reminder and keeps it away for a day; with nothing record
   now += 1;
   mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("目前已有 4 次记录");
+  const again = document.querySelector('[role="alertdialog"]') as HTMLElement;
+  expect(again.textContent).toContain("目前已有 4 次记录");
+  act(() => ([...again.querySelectorAll("button")].find((b) => b.textContent === "去备份") as HTMLButtonElement).click());
+  await settle(2);
+  expect((await deps.backups.read()).later).toBe(now);
+  document.body.replaceChildren();
+  now += 7 * 86_400_000 - 1;
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
 test("after an earlier backup the reminder says how many days ago it was and how many records came since", async () => {

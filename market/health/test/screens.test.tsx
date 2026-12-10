@@ -283,7 +283,7 @@ test("the report the self-service page opens shows the measurement it has just t
     },
     pdfFor: async () => null,
   } as Deps["seca"];
-  deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "seca", name: "seca mBCA Pro" }) };
+  deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" }) };
   const db = cell(deps.db.status());
   deps.db.subscribe(() => db.set(deps.db.status()));
   const live = {
@@ -309,7 +309,7 @@ test("the report the self-service page opens shows the measurement it has just t
     ),
   );
   await settle();
-  expect(box.querySelector(".h-dev-photo img")?.getAttribute("alt")).toBe("seca mBCA Pro");
+  expect(box.querySelector(".h-dev-photo img")?.getAttribute("alt")).toBe("SECA mBCA Pro");
   expect(box.querySelector(".h-steps")).toBeNull();
   const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
   if (!start) throw new Error(box.innerHTML);

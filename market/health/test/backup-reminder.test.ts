@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type BackupNote, backupNotes, dueOf, LATER_MS, readNote, tallyOf } from "../src/client/backup-reminder.ts";
+import { ASK_GAP_MS, type BackupNote, backupNotes, dueOf, readNote, tallyOf } from "../src/client/backup-reminder.ts";
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 1);
@@ -33,11 +33,11 @@ test("a device that never backed up counts from its first record, and every reco
   expect(dueOf(never, { records: 0, first: null, last: null }, T0 + 100 * DAY)).toBeNull();
 });
 
-test("Later keeps the reminder away for 24 hours", () => {
+test("after it asks, the reminder stays away for 7 days, whatever the answer", () => {
   const now = T0 + 40 * DAY;
   const tally = { records: 20, first: T0, last: T0 };
-  expect(dueOf({ ...backed(10, 1), later: now - LATER_MS + 1 }, tally, now)).toBeNull();
-  expect(dueOf({ ...backed(10, 1), later: now - LATER_MS }, tally, now)).not.toBeNull();
+  expect(dueOf({ ...backed(10, 1), later: now - ASK_GAP_MS + 1 }, tally, now)).toBeNull();
+  expect(dueOf({ ...backed(10, 1), later: now - ASK_GAP_MS }, tally, now)).not.toBeNull();
 });
 
 test("the tally is the sum of the counts Manage Data shows, with the oldest and newest times among them", () => {
@@ -55,7 +55,7 @@ test("a backup starts counting again and clears Later; anything unreadable reads
   const kept = new Map<string, unknown>();
   const notes = backupNotes({ get: async (k) => kept.get(k), set: async (k, v) => void kept.set(k, v) });
   expect(await notes.read()).toEqual(never);
-  await notes.later(T0);
+  await notes.asked(T0);
   expect(await notes.read()).toEqual({ at: null, records: 0, newest: null, later: T0 });
   await notes.backedUp(T0 + DAY, { records: 7, first: T0, last: T0 + 5 });
   expect(await notes.read()).toEqual({ at: T0 + DAY, records: 7, newest: T0 + 5, later: null });

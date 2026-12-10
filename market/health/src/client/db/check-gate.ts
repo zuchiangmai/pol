@@ -4,6 +4,8 @@ const READS = new Set([
   "fdTrials",
   "bikeRides",
   "bikeSeries",
+  "dynamoTests",
+  "dynamoSeries",
   "searchMetrics",
   "metricsByCode",
   "reviews",

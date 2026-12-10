@@ -9929,12 +9929,6 @@
     "src/apps/health/parts.tsx"
    ]
   },
-  "1l1yqc2e2lh": {
-   "s": "Body Composition Report",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
   "09tj04zo6xr": {
    "s": "No metrics found",
    "f": [
@@ -10462,12 +10456,6 @@
     "src/apps/health/seca-self.tsx"
    ]
   },
-  "1y9we6crumo": {
-   "s": "Body Composition Test",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
   "1ypzslwk7w3": {
    "s": "Registering, please wait…",
    "f": [
@@ -10897,12 +10885,6 @@
   },
   "1g10a6gt37g": {
    "s": "No body composition data yet",
-   "f": [
-    "src/apps/health/seca.tsx"
-   ]
-  },
-  "1wlkijaielv": {
-   "s": "Results appear here after a seca mBCA Pro measurement in the testing room.",
    "f": [
     "src/apps/health/seca.tsx"
    ]

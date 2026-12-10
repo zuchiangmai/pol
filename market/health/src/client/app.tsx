@@ -10,6 +10,8 @@ import { Chat } from "./chat.tsx";
 import { CloudReturn, cloudAbandoned, cloudOf } from "./cloud.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import type { DynamoMode, DynamoTest } from "./dynamo-model.ts";
+import { DynamoReport } from "./dynamo-report.tsx";
 import type { Live } from "./face.ts";
 import { type FdSession, sessionsOf } from "./fd-model.ts";
 import { FdReport } from "./fd-report.tsx";
@@ -66,6 +68,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [scans, setScans] = useState<BodyScan[] | null>(null);
   const [fd, setFd] = useState<FdSession[] | null>(null);
   const [rides, setRides] = useState<BikeRide[] | null>(null);
+  const [dyn, setDyn] = useState<DynamoTest[] | null>(null);
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
@@ -143,14 +146,22 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (!ready) return;
     let live = true;
     setReadFailed(false);
-    Promise.all([deps.db.rpc.latest(), deps.db.rpc.counts(), deps.db.rpc.bodyScans(), deps.db.rpc.fdTrials(), deps.db.rpc.bikeRides()])
-      .then(([r, c, b, f, k]) => {
+    Promise.all([
+      deps.db.rpc.latest(),
+      deps.db.rpc.counts(),
+      deps.db.rpc.bodyScans(),
+      deps.db.rpc.fdTrials(),
+      deps.db.rpc.bikeRides(),
+      deps.db.rpc.dynamoTests(),
+    ])
+      .then(([r, c, b, f, k, y]) => {
         if (!live) return;
         setRows(r);
         setCounts(c);
         setScans(b);
         setFd(sessionsOf(f));
         setRides(k);
+        setDyn(y);
       })
       .catch(() => {
         if (live) setReadFailed(true);
@@ -221,6 +232,11 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     shell.go("health/more");
   }, [cloud, deps, shell]);
   const nameOf = useCallback((id: string) => id.slice(0, 8), []);
+  const dynamoSeries = useCallback(
+    (x: DynamoTest & { mode: DynamoMode }) =>
+      deps.db.rpc.dynamoSeries({ source_id: x.source_id, start_ms: x.start_ms, end_ms: x.end_ms, mode: x.mode }),
+    [deps],
+  );
   const bikeSeries = useCallback((r: BikeRide) => deps.db.rpc.bikeSeries({ source_id: r.source_id, start_ms: r.start_ms }), [deps]);
   const device = deviceOf(sub);
   const secaDevice = secaDeviceOf(sub);
@@ -377,6 +393,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} />;
   else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
   else if (sub === "bike") page = <BikeReport rides={ready ? rides : null} series={bikeSeries} back={up} />;
+  else if (sub === "dynamo") page = <DynamoReport tests={ready ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
@@ -390,6 +407,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           scans={scans}
           fd={fd}
           rides={rides}
+          dynamo={dyn}
           counts={counts}
           fresh={fresh}
           dropped={dropped}
@@ -442,7 +460,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             <SideNav
               here={
                 at ??
-                (sub === "seca" || sub === "fd" || sub === "bike"
+                (sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
                   ? sub
                   : (navRoom !== null && secaDevice === navRoom.room) || sub === "sleep-room" || sub.startsWith("sleep-room/history")
                     ? "room"
@@ -452,7 +470,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               room={navRoom}
               roomPast={!!pastStays?.length}
               roomKnown={room.loaded && (pastStays !== null || (!ready && view !== "opening"))}
-              reports={{ seca: ready && !!scans?.length, fd: ready && !!fd?.length, bike: ready && !!rides?.length }}
+              reports={{
+                seca: ready && !!scans?.length,
+                fd: ready && !!fd?.length,
+                bike: ready && !!rides?.length,
+                dynamo: ready && !!dyn?.length,
+              }}
             />
             <div className="h-body">{page}</div>
           </div>

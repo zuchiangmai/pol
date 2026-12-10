@@ -82,6 +82,19 @@ function BackupRow({
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [since, setSince] = useState<number | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (since === null) return;
+    const id = setInterval(() => setTick(deps.now()), 1000);
+    const release = deps.keepOpen();
+    return () => {
+      clearInterval(id);
+      release();
+    };
+  }, [since, deps]);
+  const working = since !== null && (form === "export" || form === "import");
+  const elapsed = since === null ? 0 : Math.max(0, Math.floor((Math.max(tick, since) - since) / 1000));
   const [typed, setTyped] = useState("");
   const [tried, setTried] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
@@ -100,6 +113,7 @@ function BackupRow({
     setTried(true);
     if (problem || busy) return;
     setBusy(true);
+    setSince(deps.now());
     setMsg(null);
     try {
       const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
@@ -120,15 +134,18 @@ function BackupRow({
     } catch {
       setMsg({ bad: true, text: t("Couldn’t export the backup. Try again, and reload the page if it keeps failing.") });
     }
+    setSince(null);
     setBusy(false);
   };
   const doImport = async () => {
     setTried(true);
     if (!file || !pw || busy) return;
     setBusy(true);
+    setSince(deps.now());
     setMsg(null);
     const before = await deps.db.rpc.sources().then(tallyOf, () => null);
-    const r = await restoreBackup(deps.db, file, pw);
+    const r = await restoreBackup(deps.db, file, pw).catch(() => ({ ok: false as const, code: "merge" }));
+    setSince(null);
     setBusy(false);
     if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
     if (before?.records === 0)
@@ -207,7 +224,7 @@ function BackupRow({
         closeLabel={t("Close")}
         container={host}
         actions={
-          form === "export" ? (
+          working ? null : form === "export" ? (
             <>
               <Button variant="primary" disabled={busy || !dbReady} onClick={() => void doExport()}>
                 {t("Export")}
@@ -259,7 +276,19 @@ function BackupRow({
         <p className="h-help">{t("Moves data between devices. Importing merges it with existing data automatically.", { $key: true })}</p>
         {dbReady || form === "wipe" ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
         <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("Choose Backup File")} />
-        {form === "export" ? (
+        {working ? (
+          <div className="h-notice h-wait" role="status">
+            <span className="h-spin" aria-hidden="true" />
+            <p className="h-notice-t">{form === "export" ? t("Exporting the backup…") : t("Importing the backup…")}</p>
+            <p className="h-note">
+              {form === "export"
+                ? t("This can take a minute. Keep this page open and don’t reload it, or the export stops.")
+                : t("This can take a minute. Keep this page open and don’t reload it, or the import stops.")}
+            </p>
+            <p className="h-m">{t("{n, number} s so far", { n: elapsed })}</p>
+          </div>
+        ) : null}
+        {form === "export" && !working ? (
           <div className="h-form-in">
             <Input
               label={t("Password")}
@@ -280,7 +309,7 @@ function BackupRow({
             <p className="h-help">{t("If you forget the password, the backup can’t be restored.", { $key: true })}</p>
           </div>
         ) : null}
-        {form === "import" && file ? (
+        {form === "import" && file && !working ? (
           <div className="h-form-in">
             <p className="h-m">{file.name}</p>
             <Input

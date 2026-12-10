@@ -3,7 +3,7 @@ import { WAIT_MS } from "./seca-self-flow.ts";
 
 const WATCH_MS = 5_000;
 
-type Watched = Pick<Deps, "fd" | "bike" | "seca" | "visible" | "onVisible" | "now">;
+type Watched = Pick<Deps, "fd" | "bike" | "dynamo" | "seca" | "visible" | "onVisible" | "now">;
 
 export function watchTests(deps: Watched, taken: (n: number) => void): () => void {
   let stopped = false;
@@ -15,7 +15,7 @@ export function watchTests(deps: Watched, taken: (n: number) => void): () => voi
     let got = 0;
     let following = false;
     try {
-      for (const ask of [() => deps.fd.catchUp(), () => deps.bike.catchUp()]) {
+      for (const ask of [() => deps.fd.catchUp(), () => deps.bike.catchUp(), () => deps.dynamo.catchUp()]) {
         const r = await ask().catch(() => ({ taken: 0, following: false }));
         got += r.taken;
         following ||= r.following;

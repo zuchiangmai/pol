@@ -1,4 +1,5 @@
 import { type BikeRide, type BikeSeries, normalizedPower } from "../bike-model.ts";
+import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } from "../dynamo-model.ts";
 import type { ExportRow } from "../export-csv.ts";
 import {
   findMetrics,
@@ -232,6 +233,16 @@ const LINKS: Record<string, { name: string; parser: string }> = {
 
 const num = (v: unknown): number => Number(v);
 
+function sideOf(detail: unknown): DynamoSide | null {
+  if (typeof detail !== "string") return null;
+  try {
+    const side = (JSON.parse(detail) as { s?: unknown }).s;
+    return side === "left" || side === "right" ? side : null;
+  } catch {
+    return null;
+  }
+}
+
 function comparatorOf(detail: unknown): "<" | ">" | "<=" | ">=" | undefined {
   if (typeof detail !== "string") return undefined;
   try {
@@ -410,6 +421,46 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         const power = seriesOf(ride, "x:bike/power_1s").map(([, v]) => v);
         return { ...ride, device: r.device, tz_min: num(r.tz_min), values, np: normalizedPower(power) };
       });
+    },
+
+    dynamoTests(): DynamoTest[] {
+      const tests = db.all<{ source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number; detail: unknown }>(
+        `SELECT o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min, o.detail
+           FROM v_observation o
+           JOIN metric m ON m.id = o.metric_id
+           JOIN source s ON s.id = o.source_id
+          WHERE s.connector = 'lab' AND m.code = 'x:dynamo/session' AND o.end_ms IS NOT NULL
+          ORDER BY o.start_ms DESC, o.source_id`,
+      );
+      return tests.map((r) => {
+        const test = { source_id: num(r.source_id), start_ms: num(r.start_ms), end_ms: num(r.end_ms) };
+        const one = new Map<string, unknown>();
+        for (const v of db.all<{ code: string; value: unknown }>(
+          `SELECT m.code, o.value FROM metric m CROSS JOIN v_observation o ON o.metric_id = m.id
+            WHERE o.source_id = ? AND o.start_ms = ? AND m.code IN ('x:dynamo/movement', 'x:dynamo/force_max', 'x:dynamo/rom_max', 'x:dynamo/bad_s')`,
+          [test.source_id, test.start_ms],
+        ))
+          one.set(v.code, v.value);
+        const mode: DynamoMode | null = one.has("x:dynamo/force_max") ? "force" : one.has("x:dynamo/rom_max") ? "rom" : null;
+        const best = mode ? one.get(`x:dynamo/${mode}_max`) : null;
+        const movement = one.get("x:dynamo/movement");
+        const points = mode ? seriesOf(test, `x:dynamo/${mode}_5hz`) : [];
+        return {
+          ...test,
+          device: r.device,
+          tz_min: num(r.tz_min),
+          side: sideOf(r.detail),
+          movement: typeof movement === "string" ? movement : null,
+          mode,
+          best: best === null || best === undefined ? null : num(best),
+          bad_s: one.has("x:dynamo/bad_s") ? num(one.get("x:dynamo/bad_s")) : 0,
+          reps: mode ? repsOf(mode, secondsOf(test.start_ms, points)).reps.length : 0,
+        };
+      });
+    },
+
+    dynamoSeries(a: { source_id: number; start_ms: number; end_ms: number; mode: DynamoMode }): [number, number][] {
+      return seriesOf(a, `x:dynamo/${a.mode}_5hz`);
     },
 
     bikeSeries(a: { source_id: number; start_ms: number }): BikeSeries | null {

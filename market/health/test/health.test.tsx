@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
@@ -395,16 +397,9 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
       reports={{ seca: true, fd: true, bike: false }}
     />,
   );
-  expect(labels(both)).toEqual([
-    h("Dashboard"),
-    h("Assistant"),
-    "E1 West",
-    h("Body Composition Report"),
-    h("VALD ForceDecks Test Records"),
-    h("More"),
-  ]);
+  expect(labels(both)).toEqual([h("Dashboard"), h("Assistant"), "E1 West", h("Body Composition"), h("Jump Performance"), h("More")]);
   expect(both.querySelector(".h-side-n")?.textContent).toBe(`, ${h("Checked in")}`);
-  expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("VALD ForceDecks Test Records"));
+  expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Jump Performance"));
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
   expect(went).toEqual(["health", "health/chat", "health/s/e1-west", "health/seca", "health/fd", "health/more"]);
   const before = [...went];
@@ -416,6 +411,29 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(went.slice(before.length)).toEqual(["health/sleep-room/history"]);
   const loading = mount(<SideNav here="home" go={() => {}} roomKnown={false} />);
   expect(loading.textContent).not.toContain(h("About the Sleep Room"));
+});
+
+test("a DynaMo test reaches the dashboard as a report card that opens its report, without its raw rows", async () => {
+  const { deps, went } = await openDeps();
+  const dyn = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "ingest", "dynamo-result.json"), "utf8")) as {
+    device: string;
+    at: number;
+    tz: number;
+    obs: { t?: number }[];
+  };
+  await deps.db.rpc.ingest({
+    doc: { v: 1, id: "dyn-1", uid: "did:zu:test-person", src: `lab:${dyn.device}`, at: dyn.at, tz: dyn.tz, obs: dyn.obs },
+  });
+  const home = mount(<App deps={deps} sub="" />);
+  await settle(8);
+  const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
+    (b) => b.querySelector("b")?.textContent === domain("health")("Strength & Mobility"),
+  );
+  expect(card).toBeDefined();
+  expect(home.textContent).not.toContain(domain("health")("Tested movement"));
+  expect(home.textContent).not.toContain(domain("health")("Force, 5 times per second"));
+  act(() => card?.click());
+  expect(went).toContain("health/dynamo");
 });
 
 test("the app tells its side panel where you are, and lists Reports only with a report", async () => {
@@ -446,8 +464,8 @@ test("the app tells its side panel where you are, and lists Reports only with a 
   const seca = mount(<App deps={deps} sub="seca" />);
   await settle(5);
   expect(seca.querySelector(".h-side")?.textContent).toContain("报告");
-  expect(seca.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("Body Composition Report"));
-  expect(seca.querySelector(".h-side")?.textContent).not.toContain("VALD ForceDecks");
+  expect(seca.querySelector('.h-side [aria-current="page"] .h-side-l')?.textContent).toBe(domain("health")("Body Composition"));
+  expect(seca.querySelector(".h-side")?.textContent).not.toContain(domain("health")("Jump Performance"));
 });
 
 test("更多 lists every way in with how far each has come; 身份码 says how to move to a new phone in the person's words", async () => {
