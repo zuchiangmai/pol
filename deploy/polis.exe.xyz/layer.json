@@ -110,6 +110,11 @@
       "op": "disabled",
       "id": "agent",
       "disabled": false
+    },
+    {
+      "op": "disabled",
+      "id": "venue",
+      "disabled": false
     }
   ]
 }
