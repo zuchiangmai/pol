@@ -93,6 +93,7 @@ import {
 import { renderInlineRichReact, renderRichParagraphOrListReact } from "./article-doc.ts";
 import { type ArticleEditorHandle, SubstackArticleEditor } from "./article-editor.tsx";
 import { ArticleSideArchive } from "./article-reference.tsx";
+import { openDraftInZuPost, useZuPostExtension } from "./zupost-bridge.ts";
 import "./post.css";
 import { copyImageSourceToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
@@ -539,6 +540,7 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const isArticle = activeDraft?.format === "article";
   const autoCredit = Boolean(snap.materialPrefs?.autoCredit);
+  const hasZuPost = useZuPostExtension();
 
   useEffect(() => {
     if (!activeDraft || lastProofSyncedDraftRef.current === activeDraft.id) return;
@@ -2846,51 +2848,83 @@ export function PostPage(props: PostPageProps): ReactNode {
                       <>
                         <div className="ps-paste-banner">
                           <div className="ps-paste-actions">
-                            {pushXArticleDraft ? (
-                              <button
-                                type="button"
-                                className="ps-primary-cta"
-                                disabled={pushingXDraft || !draftHasArticleContent(activeDraft)}
-                                onClick={() => void handlePushToXDrafts()}
-                              >
-                                {copiedKey === "x-api-draft" ? (
-                                  <Check size={13.5} aria-hidden="true" />
-                                ) : (
+                            {hasZuPost ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ps-primary-cta"
+                                  disabled={!draftHasArticleContent(activeDraft)}
+                                  onClick={() => openDraftInZuPost(activeDraft)}
+                                >
                                   <Send size={13.5} aria-hidden="true" />
-                                )}
-                                <span>
-                                  {pushingXDraft
-                                    ? t("Sending…")
-                                    : copiedKey === "x-api-draft"
-                                      ? t("Sent to X Drafts")
-                                      : t("Send to X Drafts")}
-                                </span>
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className={pushXArticleDraft ? "ps-ghost-btn" : "ps-primary-cta"}
-                              onClick={() => void handleCopyXArticlesBody()}
-                            >
-                              {copiedKey === "x-body" ? <Check size={13.5} aria-hidden="true" /> : <Copy size={13.5} aria-hidden="true" />}
-                              <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
-                            </button>
-                            {(activeDraft.title ?? "").trim() ? (
-                              <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXTitle()}>
-                                {copiedKey === "x-title" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                                <span>{copiedKey === "x-title" ? t("Copied Title") : t("Copy Title")}</span>
-                              </button>
-                            ) : null}
-                            <a
-                              href="https://x.com/compose/articles"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="ps-ghost-btn accent"
-                            >
-                              <span>{t("Open X Articles")}</span>
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </a>
-                            {recordManualPublish ? (
+                                  <span>{t("Open in ZuPost")}</span>
+                                </button>
+                                <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXArticlesBody()}>
+                                  {copiedKey === "x-body" ? (
+                                    <Check size={13.5} aria-hidden="true" />
+                                  ) : (
+                                    <Copy size={13.5} aria-hidden="true" />
+                                  )}
+                                  <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {pushXArticleDraft ? (
+                                  <button
+                                    type="button"
+                                    className="ps-primary-cta"
+                                    disabled={pushingXDraft || !draftHasArticleContent(activeDraft)}
+                                    onClick={() => void handlePushToXDrafts()}
+                                  >
+                                    {copiedKey === "x-api-draft" ? (
+                                      <Check size={13.5} aria-hidden="true" />
+                                    ) : (
+                                      <Send size={13.5} aria-hidden="true" />
+                                    )}
+                                    <span>
+                                      {pushingXDraft
+                                        ? t("Sending…")
+                                        : copiedKey === "x-api-draft"
+                                          ? t("Sent to X Drafts")
+                                          : t("Send to X Drafts")}
+                                    </span>
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className={pushXArticleDraft ? "ps-ghost-btn" : "ps-primary-cta"}
+                                  onClick={() => void handleCopyXArticlesBody()}
+                                >
+                                  {copiedKey === "x-body" ? (
+                                    <Check size={13.5} aria-hidden="true" />
+                                  ) : (
+                                    <Copy size={13.5} aria-hidden="true" />
+                                  )}
+                                  <span>{copiedKey === "x-body" ? t("Copied Body") : t("Copy Body")}</span>
+                                </button>
+                                {(activeDraft.title ?? "").trim() ? (
+                                  <button type="button" className="ps-ghost-btn" onClick={() => void handleCopyXTitle()}>
+                                    {copiedKey === "x-title" ? (
+                                      <Check size={13} aria-hidden="true" />
+                                    ) : (
+                                      <Copy size={13} aria-hidden="true" />
+                                    )}
+                                    <span>{copiedKey === "x-title" ? t("Copied Title") : t("Copy Title")}</span>
+                                  </button>
+                                ) : null}
+                                <a
+                                  href="https://x.com/compose/articles"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="ps-ghost-btn accent"
+                                >
+                                  <span>{t("Open X Articles")}</span>
+                                  <ExternalLink size={13} aria-hidden="true" />
+                                </a>
+                              </>
+                            )}
+                            {recordManualPublish && !hasZuPost ? (
                               <button
                                 type="button"
                                 className="ps-ghost-btn"
@@ -2902,14 +2936,16 @@ export function PostPage(props: PostPageProps): ReactNode {
                               </button>
                             ) : null}
                           </div>
-                          <DraftFigureStrip
-                            draft={activeDraft}
-                            copiedKey={copiedKey}
-                            t={t}
-                            useFile={useFile}
-                            onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                            onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
-                          />
+                          {!hasZuPost ? (
+                            <DraftFigureStrip
+                              draft={activeDraft}
+                              copiedKey={copiedKey}
+                              t={t}
+                              useFile={useFile}
+                              onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
+                              onCopyMedia={(m, key, url) => void copyDraftMediaImage(m, key, url)}
+                            />
+                          ) : null}
                           {recordManualPublish && receiptFormOpen ? (
                             <form onSubmit={(e) => void handleRecordManualReceipt(e, "x")} style={{ display: "flex", gap: 6 }}>
                               <input
@@ -2938,7 +2974,17 @@ export function PostPage(props: PostPageProps): ReactNode {
                       <>
                         <div className="ps-paste-banner">
                           <div className="ps-paste-actions">
-                            <button type="button" className="ps-primary-cta" onClick={() => void handleCopySubstackRich()}>
+                            {hasZuPost ? (
+                              <button type="button" className="ps-primary-cta" onClick={() => openDraftInZuPost(activeDraft)}>
+                                <Send size={13.5} aria-hidden="true" />
+                                <span>{t("Open in ZuPost")}</span>
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className={hasZuPost ? "ps-ghost-btn" : "ps-primary-cta"}
+                              onClick={() => void handleCopySubstackRich()}
+                            >
                               {copiedKey === "substack-html" ? (
                                 <Check size={13.5} aria-hidden="true" />
                               ) : (

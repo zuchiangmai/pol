@@ -1,8 +1,8 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
-import { buildZuPostCityPayload } from "../src/client/zupost-bridge.ts";
+import { buildZuPostCityPayload, mapDraftForZuPost } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
-import type { PostModel } from "../src/model.ts";
+import type { PostDraft, PostModel, PostSnapshot } from "../src/model.ts";
 
 const NOW = Date.UTC(2026, 10, 26, 14, 0, 0);
 
@@ -140,5 +140,84 @@ test("buildZuPostCityPayload exports entities, events, real drafts, and posted r
   expect(Array.isArray(payload.posted)).toBe(true);
   expect((payload.posted as readonly unknown[]).length).toBe(1);
 
+  dev.dispose();
+});
+
+test("delegated admin accounts propagate expectedHandles for x-article and mapDraftForZuPost includes inline slide assets", async () => {
+  const dev = start(postApp, {
+    me: "did:zu:bob-admin",
+    city: "did:zu:city",
+    residents: ["did:zu:bob-admin"],
+    now: NOW,
+  });
+  const model = dev.model<PostModel>("post");
+  const created = await model.commands.create.run({
+    text: "Summary",
+    targets: [],
+  });
+  expect(created.ok).toBe(true);
+  if (!created.ok) throw new Error("create failed");
+
+  const baseSnap = model.sources.studio.getSnapshot();
+  const baseDraft = baseSnap.drafts.find((d) => d.id === created.data.id) ?? baseSnap.drafts[0];
+  if (!baseDraft) throw new Error("missing draft");
+
+  const sampleDraft: PostDraft = {
+    ...baseDraft,
+    format: "article",
+    title: "90-Day Glucose and ApoB Findings",
+    lead: "Longevity Roundtable",
+    blocks: [
+      { id: "b1", kind: "heading", text: "Why Fasting Lags", media: { cid: "bafkreislide01", mime: "image/jpeg" } },
+      { id: "b2", kind: "paragraph", text: "Post-meal recovery slope.", media: { cid: "bafkreislide02", mime: "image/png" } },
+    ],
+    from: ["archive:deck-90d"],
+  };
+
+  const mapped = mapDraftForZuPost(sampleDraft);
+  expect(mapped.mediaCount).toBe(2);
+  expect(mapped.assets?.map((a) => a.source.url)).toEqual([
+    "/.well-known/pol-social/media/bafkreislide01.jpg",
+    "/.well-known/pol-social/media/bafkreislide02.png",
+  ]);
+
+  const delegatedSnap: PostSnapshot = {
+    ...baseSnap,
+    platforms: [
+      {
+        platform: "x",
+        available: true,
+        known: true,
+        connected: true,
+        broken: false,
+        authKind: "oauth",
+        queued: 0,
+        accounts: [
+          {
+            id: "acc-x-city",
+            platform: "x",
+            name: "ZuChiangMai",
+            handle: "zuchiangmai",
+            owner: "delegated",
+            holder: "did:zu:owner",
+            broken: false,
+          },
+        ],
+      },
+    ],
+    entities: [],
+    drafts: [sampleDraft],
+  };
+
+  const payload = buildZuPostCityPayload(delegatedSnap, undefined, "Bob");
+  const entities = payload.entities as readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly expectedHandles: Readonly<Record<string, string>>;
+  }[];
+  const cityEntity = entities.find((e) => e.kind === "city");
+  const delegatedEntity = entities.find((e) => e.kind === "delegated");
+  expect(cityEntity?.expectedHandles["x-article"]).toBe("zuchiangmai");
+  expect(delegatedEntity?.expectedHandles["x-article"]).toBe("zuchiangmai");
   dev.dispose();
 });
