@@ -3,11 +3,13 @@ import { type Catalog, parseCatalog } from "../src/client/lib/health/packs.ts";
 import {
   chapterTree,
   families,
-  onlyElsewhere,
+  familyBytes,
+  familyOf,
+  familyPack,
+  familyStatus,
   packLink,
   packOfHash,
   recommended,
-  related,
   staleDays,
   statusOf,
   topicNames,
@@ -98,18 +100,46 @@ describe("library page logic", () => {
       ["15", "\u808c\u8089\u9aa8\u9abc", ["\u75db\u98ce"]],
       [null, null, ["misc title"]],
     ]);
-    expect(chapterTree(CAT, p, "en")[1]?.topics[0]).toMatchObject({
-      name: "Gout",
-      icd: "ICD-11 FA25 \u00b7 Gout WHO",
-      metrics: ["14933-6"],
+    expect(chapterTree(CAT, p, "en")[1]?.topics[0]).toEqual({ id: "gout", name: "Gout" });
+  });
+
+  it("treats every language of a library as one: its diseases once each, its size summed, its state across all", () => {
+    const [fam] = families(CAT.packs, "zh-Hans");
+    if (!fam) throw new Error("family");
+    expect(familyOf(families(CAT.packs, "en"), "public.zh-hans")?.main.id).toBe("public.en");
+    expect(familyPack(fam).topics.map((x) => x.id)).toEqual(["gout", "asthma", "misc"]);
+    expect(familyBytes(fam)).toBe(10_000_000);
+    const held = (id: string) => ({
+      id,
+      kind: "public" as const,
+      version: 3,
+      state: "active" as const,
+      missing: null,
+      manifest: "",
+      updated: 5,
+      docs: 2,
+      bytes: 9,
     });
-    expect(related(zh, new Set(["14933-6"]))).toEqual(["gout"]);
-    const zhPack = CAT.packs[1];
-    if (!zhPack) throw new Error("pack");
-    expect(onlyElsewhere(CAT, zhPack, "zh-Hans").map((x) => [x.id, x.name, x.lang])).toEqual([
-      ["asthma", "\u54ee\u5598", "en"],
-      ["misc", "misc title", "en"],
-    ]);
+    const both = [held("public.en"), held("public.zh-hans")];
+    const all = [
+      { pack: "public.en", picked: "all" as const },
+      { pack: "public.zh-hans", picked: "all" as const },
+    ];
+    expect(familyStatus(fam, [], [])).toEqual({ s: "off" });
+    expect(familyStatus(fam, [], all)).toEqual({ s: "installing" });
+    expect(familyStatus(fam, [], all, ["public.en"])).toEqual({ s: "failed" });
+    expect(familyStatus(fam, both, all)).toEqual({ s: "on" });
+    expect(familyStatus(fam, [held("public.zh-hans")], [all[1] as (typeof all)[number]])).toEqual({ s: "partial" });
+    expect(familyStatus(fam, both, [all[0] as (typeof all)[number], { pack: "public.zh-hans", picked: ["gout"] }])).toEqual({
+      s: "partial",
+    });
+    const gone = { ...held("public.zh-hans"), state: "withdrawn" as const };
+    expect(familyStatus(fam, [gone], [all[1] as (typeof all)[number]])).toEqual({ s: "partial" });
+    const withdrawn = families(
+      CAT.packs.map((p) => (p.id === "public.zh-hans" ? { ...p, status: "withdrawn" as const } : p)),
+      "zh-Hans",
+    );
+    expect(withdrawn[0]?.main.id).toBe("public.en");
   });
 
   it("tells a library's state from what is installed and subscribed, and when the catalog is old", () => {
@@ -125,13 +155,10 @@ describe("library page logic", () => {
       bytes: 9,
     };
     expect(statusOf("public.en", [], [])).toEqual({ s: "off" });
-    expect(statusOf("public.en", [], [{ pack: "public.en", picked: "all" }])).toEqual({ s: "installing", picked: "all" });
-    expect(statusOf("public.en", [], [{ pack: "public.en", picked: "all" }], ["public.en"])).toEqual({ s: "failed", picked: "all" });
-    expect(statusOf("public.en", [], [{ pack: "public.en", picked: "all" }], ["public.zh-hans"])).toEqual({
-      s: "installing",
-      picked: "all",
-    });
-    expect(statusOf("public.en", [h], [{ pack: "public.en", picked: ["gout"] }])).toMatchObject({ s: "on", version: 3, picked: ["gout"] });
+    expect(statusOf("public.en", [], [{ pack: "public.en", picked: "all" }])).toEqual({ s: "installing" });
+    expect(statusOf("public.en", [], [{ pack: "public.en", picked: "all" }], ["public.en"])).toEqual({ s: "failed" });
+    expect(statusOf("public.en", [], [{ pack: "public.en", picked: "all" }], ["public.zh-hans"])).toEqual({ s: "installing" });
+    expect(statusOf("public.en", [h], [{ pack: "public.en", picked: ["gout"] }])).toEqual({ s: "on", picked: ["gout"] });
     expect(statusOf("public.en", [{ ...h, state: "withdrawn" }], [{ pack: "public.en", picked: "all" }])).toEqual({ s: "withdrawn" });
     expect(staleDays(null, 10 * DAY)).toBeNull();
     expect(staleDays(9 * DAY, 10 * DAY)).toBeNull();
@@ -153,11 +180,10 @@ describe("library page logic", () => {
     expect(families(onlyEn, "zh-Hans").map((f) => [f.main.id, f.others.length])).toEqual([["public.en", 0]]);
   });
 
-  it("names a library's diseases in the interface language, or only the chosen ones", () => {
+  it("names a library's diseases in the interface language", () => {
     const en = CAT.packs.find((p) => p.id === "public.en");
     if (!en) throw new Error("no pack");
     expect(topicNames(CAT, en, "en")).toEqual(["Gout", "Asthma", "misc title"]);
     expect(topicNames(CAT, en, "zh-Hans")).toEqual(["\u75db\u98ce", "\u54ee\u5598", "misc title"]);
-    expect(topicNames(CAT, en, "en", ["asthma"])).toEqual(["Asthma"]);
   });
 });

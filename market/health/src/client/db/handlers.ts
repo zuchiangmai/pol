@@ -3,7 +3,6 @@ import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } 
 import type { ExportRow } from "../export-csv.ts";
 import {
   findMetrics,
-  flaggedLoinc,
   listReports,
   type ObsHit,
   observations,
@@ -883,10 +882,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     libSetFlag(a: { asked: true } | { pack: string; auto: boolean }): void {
       if (env.library) setLibFlag(env.library, a);
-    },
-
-    libFlagged(a: { since: number }): string[] {
-      return flaggedLoinc(db, a.since);
     },
 
     libWithdrawn(): Record<string, string> {

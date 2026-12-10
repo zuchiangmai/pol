@@ -1,11 +1,9 @@
-import { domain, fmt } from "@pol/locale/words";
+import { domain, fmt, lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Switch } from "@pol/ui-kit/switch";
-import { ChevronDown } from "lucide-react";
-import { useId, useMemo, useState } from "react";
-import type { LibSub } from "./lib/health/db/lib-sub.ts";
+import { useId, useMemo } from "react";
 import type { Catalog, CatPack } from "./lib/health/packs.ts";
-import { type ChapterGroup, chapterTree, onlyElsewhere, type PackStatus, related, type UiLang } from "./library-view.ts";
+import { chapterTree, type FamilyStatus, familyBytes, familyPack, liveMembers, type PackFamily, type UiLang } from "./library-view.ts";
 import { Banner, TopBar } from "./parts.tsx";
 
 const t = domain("health");
@@ -29,7 +27,8 @@ const LANG: Record<CatPack["lang"], () => string> = {
   "zh-Hans": () => t("Simplified Chinese"),
 };
 
-const langText = (l: CatPack["lang"]): string => LANG[l]();
+const langsText = (fam: PackFamily): string =>
+  new Intl.ListFormat(lang(), { type: "conjunction" }).format([...new Set(liveMembers(fam).map((p) => LANG[p.lang]()))]);
 
 export function reviewText(p: Pick<CatPack, "kind" | "reviewed" | "reviewer">): string {
   if (p.kind === "expert") return t("Expert opinion, not reviewed");
@@ -37,162 +36,64 @@ export function reviewText(p: Pick<CatPack, "kind" | "reviewed" | "reviewer">): 
   return p.reviewer === "medical" ? t("Reviewed by a medical advisor") : t("Reviewed by the PhysiMind team");
 }
 
-const uiPackLang = (ui: UiLang): CatPack["lang"] => (ui === "en" ? "en" : "zh-Hans");
-
-function Picker({
-  groups,
-  picked,
-  setPicked,
-  marked,
-  elsewhere,
-  addOther,
-}: {
-  groups: ChapterGroup[];
-  picked: ReadonlySet<string>;
-  setPicked: (next: Set<string>) => void;
-  marked: ReadonlySet<string>;
-  elsewhere: { id: string; name: string; pack: string; lang: CatPack["lang"] }[];
-  addOther: (pack: string) => void;
-}) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (ids: string[], on: boolean) => {
-    const next = new Set(picked);
-    for (const id of ids) on ? next.add(id) : next.delete(id);
-    setPicked(next);
-  };
-  return (
-    <div className="h-libp">
-      {groups.map((g) => {
-        const key = g.id ?? "other";
-        const ids = g.topics.map((x) => x.id);
-        const n = ids.filter((id) => picked.has(id)).length;
-        const shown = open.has(key);
-        return (
-          <section key={key} className="h-libp-ch">
-            <div className="h-libp-h">
-              <label className="h-libp-c">
-                <input
-                  type="checkbox"
-                  checked={n === ids.length}
-                  ref={(el) => {
-                    if (el) el.indeterminate = n > 0 && n < ids.length;
-                  }}
-                  onChange={(e) => toggle(ids, e.currentTarget.checked)}
-                />
-                <span>{g.title ?? t("Other")}</span>
-              </label>
-              <button
-                type="button"
-                className="h-libp-x"
-                aria-expanded={shown}
-                aria-label={t("Show diseases in “{name}”", { name: g.title ?? t("Other") })}
-                onClick={() => {
-                  const next = new Set(open);
-                  shown ? next.delete(key) : next.add(key);
-                  setOpen(next);
-                }}
-              >
-                <small>{t("{n, number} of {total, number} selected", { n, total: ids.length })}</small>
-                <ChevronDown aria-hidden="true" />
-              </button>
-            </div>
-            {shown ? (
-              <ul className="h-libp-list">
-                {g.topics.map((x) => (
-                  <li key={x.id}>
-                    <label className="h-libp-c">
-                      <input type="checkbox" checked={picked.has(x.id)} onChange={(e) => toggle([x.id], e.currentTarget.checked)} />
-                      <span>
-                        {x.name}
-                        {marked.has(x.id) ? <em className="h-libp-rel">{t("Related to your records")}</em> : null}
-                        {x.icd ? <small className="h-libp-icd">{x.icd}</small> : null}
-                      </span>
-                      <small>{sizeText(x.bytes)}</small>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </section>
-        );
-      })}
-      {elsewhere.length ? (
-        <section className="h-libp-ch" aria-label={t("Only in another library")}>
-          <ul className="h-libp-list">
-            {elsewhere.map((x) => (
-              <li key={x.id}>
-                <button type="button" className="h-libp-else" onClick={() => addOther(x.pack)}>
-                  <span>{x.name}</span>
-                  <small>{x.lang === "en" ? t("English only") : t("Simplified Chinese only")}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </div>
-  );
-}
+export const familyFacts = (fam: PackFamily): { n: number; bytes: number; langs: string } => ({
+  n: familyPack(fam).topics.length,
+  bytes: familyBytes(fam),
+  langs: langsText(fam),
+});
 
 export function PackPage({
   catalog,
-  pack,
+  fam,
   status,
   ui,
-  flagged,
   autoOn,
+  busy,
   back,
-  save,
+  add,
   remove,
   setAuto,
-  openOther,
-  choose = false,
   retry,
 }: {
   catalog: Catalog;
-  pack: CatPack;
-  status: PackStatus;
+  fam: PackFamily;
+  status: FamilyStatus;
   ui: UiLang;
-  flagged: ReadonlySet<string>;
   autoOn: boolean;
+  busy: boolean;
   back: () => void;
-  save: (picked: LibSub["picked"]) => void;
+  add: () => void;
   remove: () => void;
   setAuto: (on: boolean) => void;
-  openOther: (pack: string) => void;
-  choose?: boolean;
   retry: () => void;
 }) {
   const autoId = useId();
-  const groups = useMemo(() => chapterTree(catalog, pack, ui), [catalog, pack, ui]);
-  const all = useMemo(() => groups.flatMap((g) => g.topics.map((x) => x.id)), [groups]);
-  const marked = useMemo(() => new Set(related(groups, flagged)), [groups, flagged]);
-  const elsewhere = useMemo(() => onlyElsewhere(catalog, pack, ui), [catalog, pack, ui]);
-  const held = status.s === "on" || status.s === "installing" || status.s === "failed" ? status.picked : null;
-  const [picked, setPicked] = useState<Set<string>>(() =>
-    held === "all" ? new Set(all) : held ? new Set(held) : marked.size && pack.kind === "public" ? new Set([...marked]) : new Set(all),
-  );
-  const [choosing, setChoosing] = useState(choose || (held !== null && held !== "all"));
-  const files = pack.topics.length;
-  const bytes = pack.bundle?.bytes ?? 0;
-  const chosen: LibSub["picked"] = picked.size === all.length ? "all" : all.filter((id) => picked.has(id));
-  const changed =
-    held === null ||
-    (held === "all" ? chosen !== "all" : chosen === "all" || [...chosen].sort().join("\n") !== [...held].sort().join("\n"));
+  const pack = fam.main;
+  const groups = useMemo(() => chapterTree(catalog, familyPack(fam), ui), [catalog, fam, ui]);
+  const f = familyFacts(fam);
   const facts = [
-    t("{n, plural, one {# disease} other {# diseases}}", { n: files }),
-    sizeText(bytes),
-    langText(pack.lang),
+    t("{n, plural, one {# disease} other {# diseases}}", { n: f.n }),
+    f.langs,
+    sizeText(f.bytes),
     t("Version {n, number}", { n: pack.version }),
     pack.updated ? t("Updated {date}", { date: fmt.date(Date.parse(pack.updated)) }) : null,
     pack.license || null,
   ].filter(Boolean);
+  const held = status.s !== "off";
   return (
     <div className="h-page h-lib">
       <TopBar title={pack.title} back="page" onBack={back} />
       <div className="h-card h-lib-pack">
-        {pack.description ? <p>{pack.description}</p> : null}
-        <p className="h-m">{t("Source: PhysiMind official library")}</p>
+        <div className="h-lib-pack-h">
+          {pack.description ? <p>{pack.description}</p> : <span />}
+          {status.s === "on" ? (
+            <span className="h-lib-auto">
+              <label htmlFor={autoId}>{t("Update automatically")}</label>
+              <Switch id={autoId} className="h-lib-auto-s" checked={autoOn} onCheckedChange={setAuto} />
+            </span>
+          ) : null}
+        </div>
+        {pack.kind === "public" ? <p className="h-m">{t("Source: PhysiMind official library")}</p> : null}
         <p className="h-m">
           {pack.publisher.name}
           {pack.kind === "expert" ? ` · ${roleText(pack.publisher.role)}` : ""}
@@ -206,67 +107,66 @@ export function PackPage({
             {t("Expert opinion, not reviewed. The publisher is responsible for the content. Ask a doctor about medicines and treatment.")}
           </p>
         ) : null}
-        {pack.lang !== uiPackLang(ui) ? (
-          <p className="h-help">{pack.lang === "en" ? t("This library is in English.") : t("This library is in Simplified Chinese.")}</p>
+      </div>
+      {status.s === "withdrawn" ? (
+        <Banner tone="warn">{t("This library has been taken down. The Health Assistant no longer cites it.")}</Banner>
+      ) : null}
+      {status.s === "failed" ? <Banner tone="warn">{t("Couldn’t download this library. It will try again later.")}</Banner> : null}
+      {status.s === "partial" ? (
+        <p className="h-help">
+          {t("Part of this library is missing on this device. Download it again to get every disease and language.")}
+        </p>
+      ) : null}
+      {status.s === "installing" ? (
+        <p className="h-help" role="status">
+          {t("Downloading…")}
+        </p>
+      ) : null}
+      <div className="h-actions h-lib-top">
+        {status.s === "off" ? (
+          <Button variant="primary" disabled={busy} onClick={add}>
+            {t("Download")}
+          </Button>
+        ) : null}
+        {status.s === "partial" ? (
+          <Button variant="primary" disabled={busy} onClick={add}>
+            {t("Download all")}
+          </Button>
+        ) : null}
+        {status.s === "failed" ? (
+          <Button variant="primary" disabled={busy} onClick={retry}>
+            {t("Try again")}
+          </Button>
         ) : null}
       </div>
-      {status.s === "withdrawn" || pack.status === "withdrawn" ? (
-        <>
-          <Banner tone="warn">{t("This library has been taken down. The Health Assistant no longer cites it.")}</Banner>
-          {status.s === "withdrawn" ? (
-            <div className="h-actions">
-              <Button variant="ghost" onClick={remove}>
-                {t("Remove library")}
-              </Button>
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <>
-          {status.s === "failed" ? (
-            <p className="h-warn" role="status">
-              {t("Couldn’t download this library. It will try again later.")}{" "}
-              <Button variant="ghost" onClick={retry}>
-                {t("Try again")}
-              </Button>
-            </p>
-          ) : null}
-          {status.s === "installing" ? (
-            <p className="h-help" role="status">
-              {t("Installing…")}
-            </p>
-          ) : null}
-          {status.s === "on" ? (
-            <div className="h-sync-on">
-              <label htmlFor={autoId}>{t("Update automatically")}</label>
-              <Switch id={autoId} checked={autoOn} onCheckedChange={setAuto} />
-            </div>
-          ) : null}
-          {choosing || files === 0 ? (
-            <Picker groups={groups} picked={picked} setPicked={setPicked} marked={marked} elsewhere={elsewhere} addOther={openOther} />
-          ) : (
-            <Button variant="ghost" onClick={() => setChoosing(true)}>
-              {t("Choose diseases")}
-            </Button>
-          )}
-          <div className="h-actions">
-            {status.s === "off" || changed ? (
-              <Button variant="primary" disabled={picked.size === 0} onClick={() => save(chosen)}>
-                {status.s === "off" ? t("Add") : t("Save")}
-              </Button>
-            ) : null}
-            {status.s === "off" ? (
-              <Button variant="ghost" onClick={back}>
-                {t("Cancel")}
-              </Button>
-            ) : (
-              <Button variant="ghost" onClick={remove}>
-                {t("Remove library")}
-              </Button>
-            )}
+      {groups.length ? (
+        <section className="h-lib-sec" aria-labelledby="h-libp-t">
+          <h2 className="h-sect" id="h-libp-t">
+            {t("Diseases in this library")}
+          </h2>
+          <div className="h-card h-libp">
+            {groups.map((g) => (
+              <section key={g.id ?? "other"} className="h-libp-ch">
+                <h3>{g.title ?? t("Other")}</h3>
+                <ul className="h-lib-chips">
+                  {g.topics.map((x) => (
+                    <li key={x.id} className="h-lib-chip">
+                      {x.name}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
           </div>
-        </>
-      )}
+        </section>
+      ) : null}
+      {held ? (
+        <div className="h-actions h-lib-end">
+          <Button variant="ghost" disabled={busy} onClick={remove}>
+            {t("Remove library")}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

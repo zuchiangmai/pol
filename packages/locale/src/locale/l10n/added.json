@@ -5351,28 +5351,13 @@
       "s": "Download the common conditions library"
     },
     {
-      "s": "{n, plural, one {# condition} other {# conditions}}, about {size}. The material stays on this device, and the Health Assistant cites it when it answers."
-    },
-    {
-      "s": "Also add the English library (the most material)"
-    },
-    {
       "s": "Download"
-    },
-    {
-      "s": "Choose diseases"
     },
     {
       "s": "Not now"
     },
     {
-      "s": "Installing…"
-    },
-    {
       "s": "Taken down"
-    },
-    {
-      "s": "Not added"
     },
     {
       "s": "Open this link in the browser or app where you usually use PhysiMind."
@@ -5388,9 +5373,6 @@
     },
     {
       "s": "Ask the Health Assistant"
-    },
-    {
-      "s": "Added “{name}”"
     },
     {
       "s": "Can't reach the library service right now. It will try again automatically."
@@ -5456,24 +5438,6 @@
       "s": "Reviewed by the PhysiMind team"
     },
     {
-      "s": "Show diseases in “{name}”"
-    },
-    {
-      "s": "{n, number} of {total, number} selected"
-    },
-    {
-      "s": "Related to your records"
-    },
-    {
-      "s": "Only in another library"
-    },
-    {
-      "s": "English only"
-    },
-    {
-      "s": "Simplified Chinese only"
-    },
-    {
       "s": "{n, plural, one {# disease} other {# diseases}}"
     },
     {
@@ -5484,12 +5448,6 @@
     },
     {
       "s": "Expert opinion, not reviewed. The publisher is responsible for the content. Ask a doctor about medicines and treatment."
-    },
-    {
-      "s": "This library is in English."
-    },
-    {
-      "s": "This library is in Simplified Chinese."
     },
     {
       "s": "This library has been taken down. The Health Assistant no longer cites it."
@@ -5556,15 +5514,6 @@
     },
     {
       "s": "Added"
-    },
-    {
-      "s": "English version"
-    },
-    {
-      "s": "Simplified Chinese version"
-    },
-    {
-      "s": "About {size}"
     },
     {
       "s": "Public libraries"
@@ -5829,6 +5778,30 @@
     },
     {
       "s": "No strength and mobility tests yet."
+    },
+    {
+      "s": "Downloaded"
+    },
+    {
+      "s": "Downloading…"
+    },
+    {
+      "s": "Incomplete"
+    },
+    {
+      "s": "Download all"
+    },
+    {
+      "s": "Part of this library is missing on this device. Download it again to get every disease and language."
+    },
+    {
+      "s": "Diseases in this library"
+    },
+    {
+      "s": "{n, plural, one {# condition} other {# conditions}} in {langs}, about {size}. The material stays on this device, and the Health Assistant cites it when it answers."
+    },
+    {
+      "s": "Downloaded “{name}”"
     }
   ],
   "hall": [

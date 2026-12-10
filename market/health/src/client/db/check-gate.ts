@@ -28,7 +28,6 @@ const READS = new Set([
   "libSubs",
   "libWithdrawn",
   "libFlags",
-  "libFlagged",
   "libMine",
   "libCatalog",
   "libPackMembers",
