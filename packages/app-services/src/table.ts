@@ -307,7 +307,7 @@ export function servicesModel(ctx: Context): ServicesModel {
     ctx.env.grant(PERSONAL_AI_ID, granted);
     ctx.env.grant(ctx.fiber.name, granted);
     syncPersonalAiOffer();
-    if (input.activate !== false) {
+    if (input.activate === true) {
       ctx.services.choose("ai", PERSONAL_AI_ID);
     }
     await settled();

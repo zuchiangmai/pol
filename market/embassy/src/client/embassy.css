@@ -461,7 +461,9 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-route-field { display: flex; flex-direction: column; gap: 6px; }
 .em-route-field .em-sheet-meta { margin: 0; }
 .em-route-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-@media (min-width: 520px) { .em-route-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } }
+.em-route-full { grid-column: 1 / -1; margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.em-sheet .em-route-pair { grid-template-columns: minmax(0, 1fr); }
+.em-sheet select.em-sheet-in { max-width: 100%; }
 .em-route-check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .em-cap-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 0; padding: 0; border: 0; min-width: 0; }
 

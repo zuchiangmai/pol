@@ -5,7 +5,13 @@ export type ServiceCategory = "ai" | "voice" | "media" | "web" | "channels" | "i
 export type ProviderCategory = "ai" | "voice" | "web" | "channels";
 
 /** AI task slots modeled after Hermes main + auxiliary auto-chain routing. */
-export type AiSlot = "main" | "fast" | "vision" | "writing";
+export type AiSlot = "main" | "fast" | "vision" | "writing" | "assistant" | "curation" | "operations";
+
+/** Slots a coordinator may pin to a model. Unset slots follow Main (or the modality default). */
+export const AI_DEDICATED_SLOTS = ["fast", "vision", "writing", "assistant", "curation", "operations"] as const;
+
+/** One dedicated AI slot that is not Main. */
+export type AiDedicatedSlot = (typeof AI_DEDICATED_SLOTS)[number];
 
 /** Atomic sub-capabilities that composable AI profiles may request and Embassy may narrow. */
 export type AiSubCapability = "records" | "blobs" | "vision" | "art" | "sandbox";
@@ -698,7 +704,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
   assistant: {
     id: "assistant",
     title: "Assistant",
-    slot: "main",
+    slot: "assistant",
     defaultThink: false,
     defaultWho: "resident",
     defaultUses: {
@@ -719,7 +725,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
   curation: {
     id: "curation",
     title: "Curation",
-    slot: "main",
+    slot: "curation",
     defaultThink: false,
     defaultWho: "resident",
     defaultUses: {
@@ -740,7 +746,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
   operations: {
     id: "operations",
     title: "Operations",
-    slot: "main",
+    slot: "operations",
     defaultThink: false,
     defaultWho: "curator",
     defaultUses: {
@@ -768,6 +774,9 @@ export interface CityRoutes {
     readonly fast?: ModelTarget;
     readonly vision?: ModelTarget;
     readonly writing?: ModelTarget;
+    readonly assistant?: ModelTarget;
+    readonly curation?: ModelTarget;
+    readonly operations?: ModelTarget;
   };
   readonly art: ModelTarget;
   readonly stt: ModelTarget;
@@ -820,6 +829,41 @@ function dedupeUsableTargets(candidates: readonly ModelTarget[], hasKey: (provid
   return out;
 }
 
+/** The coordinator-pinned model for a dedicated slot, when one is saved. */
+export function dedicatedAiTarget(routes: CityRoutes, slot: AiSlot): ModelTarget | undefined {
+  switch (slot) {
+    case "fast":
+      return routes.ai.fast;
+    case "vision":
+      return routes.ai.vision;
+    case "writing":
+      return routes.ai.writing;
+    case "assistant":
+      return routes.ai.assistant;
+    case "curation":
+      return routes.ai.curation;
+    case "operations":
+      return routes.ai.operations;
+    default:
+      return undefined;
+  }
+}
+
+/** Reads a slot name, keeping unknown values on Main. */
+export function parseAiSlot(raw: string | undefined): AiSlot {
+  switch (raw) {
+    case "fast":
+    case "vision":
+    case "writing":
+    case "assistant":
+    case "curation":
+    case "operations":
+      return raw;
+    default:
+      return "main";
+  }
+}
+
 /**
  * Resolves the ordered `(provider, model)` execution chain for `slot`:
  * explicit slot override -> main model (when compatible with the modality) -> explicitly configured fallbacks.
@@ -832,9 +876,8 @@ export function resolveAiChain(
   isConfigured: (provider: string) => boolean = hasKey,
 ): ModelTarget[] {
   const explicit: ModelTarget[] = [];
-  if (slot === "writing" && routes.ai.writing) explicit.push(routes.ai.writing);
-  if (slot === "fast" && routes.ai.fast) explicit.push(routes.ai.fast);
-  if (slot === "vision" && routes.ai.vision) explicit.push(routes.ai.vision);
+  const pinned = dedicatedAiTarget(routes, slot);
+  if (pinned) explicit.push(pinned);
   if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(routes.ai.main.provider)) {
     explicit.push(routes.ai.main);
   }

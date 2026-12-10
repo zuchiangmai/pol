@@ -278,7 +278,9 @@ function Pane({
                         label: personalAi.label,
                         model: personalAi.model,
                       })
-                    : t("Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama, overriding city default")}
+                    : t(
+                        "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama. It is used only after you turn it on here.",
+                      )}
                 </span>
               </span>
               <span className={`sv-key-val${personalAi ? "" : " unset"}`}>{personalAi ? t("Configured") : t("Not configured")}</span>
@@ -307,6 +309,7 @@ function Pane({
           open={personalAiOpen}
           onOpenChange={setPersonalAiOpen}
           current={personalAi}
+          usingPersonal={list.some((row) => row.name === "ai" && row.chosen === "personal-ai")}
           configurePersonalAi={configurePersonalAi}
           {...(clearPersonalAi ? { clearPersonalAi } : {})}
           toast={toast}
@@ -728,6 +731,7 @@ function PersonalAiSheet({
   open,
   onOpenChange,
   current,
+  usingPersonal = false,
   configurePersonalAi,
   clearPersonalAi,
   toast,
@@ -736,6 +740,7 @@ function PersonalAiSheet({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly current: PersonalAiConfig | undefined;
+  readonly usingPersonal?: boolean;
   readonly configurePersonalAi: (input: PersonalAiInput) => Promise<void>;
   readonly clearPersonalAi?: () => Promise<void>;
   readonly toast: ServicesProps["toast"];
@@ -745,7 +750,7 @@ function PersonalAiSheet({
   const [baseUrl, setBaseUrl] = useState(current?.baseUrl ?? "http://127.0.0.1:11434/v1");
   const [model, setModel] = useState(current?.model ?? "qwen3:8b");
   const [key, setKey] = useState("");
-  const [activate, setActivate] = useState(true);
+  const [activate, setActivate] = useState(usingPersonal);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const formId = useId();
@@ -858,7 +863,7 @@ function PersonalAiSheet({
         />
         <label className="sv-check">
           <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
-          <span>{t("Use this source for AI right after saving")}</span>
+          <span>{t("Use this personal key for AI on this device")}</span>
         </label>
       </form>
     </Sheet>

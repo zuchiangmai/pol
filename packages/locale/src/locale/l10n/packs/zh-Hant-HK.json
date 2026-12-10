@@ -394,7 +394,8 @@
   "1h1k1nemeuo": "已發佈的帖子與簽名回執會顯示在這裏。",
   "0w8gtqfphnu": "已發佈至 {n} 個平台。",
   "04n157pf63k": "工作台",
-  "15x10jxavkp": "閲讀約 {n} 分鐘"
+  "15x10jxavkp": "閲讀約 {n} 分鐘",
+  "13nsss1wf12": "本城本期的 AI 額度已經用完。可在設置裏打開個人 AI，改用自己的密鑰。"
  },
  "spaces": {
   "1d8l1yl8sel": "駁回説明（選填）",
@@ -527,6 +528,7 @@
  },
  "pol-services": {
   "08gbpne6ocx": "跨公開社區、搜索引擎與社交平台檢索活動提及",
+  "16kxi2if396": "自備 OpenRouter / OpenAI / DeepSeek 密鑰，或連接本機 Ollama。只有在這裏打開後才會使用。",
   "1jrns3ji01f": "拉取播客節目的訂閲源",
   "1t7i30t3bvi": "每行寫一條 KEY=VALUE，支持 # 註釋和 export 前綴。導入的密鑰僅保存在這台設備上。",
   "2a0chbkmoo0": "社交平台賬號"

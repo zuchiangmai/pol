@@ -2078,7 +2078,15 @@
   "1zn2p2x9vw7": "深度成文可用身份",
   "21oqzuws2j4": "深度思考",
   "1v9ham0v2d0": "深度成文子能力",
-  "2cvrixfijx0": "深度成文可讀範圍"
+  "2cvrixfijx0": "深度成文可讀範圍",
+  "142jsz1wnhp": "策展整理",
+  "1jf35y5k67x": "城務",
+  "20eg4pfau52": "指定獨立模型",
+  "21rdvulhkm4": "{profile}服務商",
+  "06lan85xh84": "{profile}模型",
+  "0jacf7fcxv1": "{profile}可用身份",
+  "12citegf406": "{profile}子能力",
+  "25wtckd4e84": "{profile}可讀範圍"
  },
  "events": {
   "1r90cq4nb3q": "全部",
@@ -6871,7 +6879,8 @@
   "1jtq7i9a5jb": "長文超出 X 的 100,000 字上限。",
   "2g0r2dp49rn": "暫無法寫入外部發布回執。",
   "0p9a8dq8p1u": "請輸入有效的渠道標識。",
-  "2cknufxpuuk": "未能完成，請重試。"
+  "2cknufxpuuk": "未能完成，請重試。",
+  "13nsss1wf12": "本城本期的 AI 額度已經用完。可在設置裡打開個人 AI，改用自己的密鑰。"
  },
  "spaces": {
   "13ifropim7h": "空間",
@@ -8187,6 +8196,7 @@
   "15cq6fntl6d": "繪製活動紀念章與相關搜索",
   "15novuraon9": "連接 Instagram 專業號發輪播圖與管理評論",
   "15qw6n54dh6": "保存連接",
+  "16kxi2if396": "自備 OpenRouter / OpenAI / DeepSeek 密鑰，或連接本機 Ollama。只有在這裡打開後才會使用。",
   "16xfyjhtg3i": "一切正常",
   "176efj4m6im": "自帶 OpenRouter / OpenAI / DeepSeek 密鑰或連接本機 Ollama，優先於城邦默認",
   "18aodmprr4u": "未手動指定來源時，優先使用當前城邦提供的服務。",
@@ -8233,6 +8243,7 @@
   "23kft0dkeeq": "連接 Farcaster 賬號發 Cast、選頻道與回覆",
   "254synwdq97": "已設置（內容不可回讀）",
   "26acperda63": "API 密鑰（留空保留現有密鑰）",
+  "26gfgkk49fc": "在本機使用這把個人密鑰",
   "26ioti90zxj": "{available} 項可用，{missing} 項不可用",
   "27ov9f85mbm": "變量值",
   "27pwckj7bzy": "再點一次確認刪除",

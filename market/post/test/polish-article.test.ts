@@ -1,5 +1,5 @@
 import { buildDeckChapters } from "@pol/app-kit";
-import { type FakeService, start } from "@pol/app-kit/testing";
+import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { articleToRichHtml, articleToXArticlePayload } from "../src/article.ts";
 import { blocksToTiptapDoc } from "../src/client/article-doc.ts";
@@ -247,4 +247,67 @@ test("post.polishArticle falls back to single-pass structured svc.ai when svc.ag
   expect(res.title).toBe("Clean Fallback Editorial Title");
   const updated = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
   expect(updated.blocks?.some((b) => b.html?.includes("<ul><li><strong>Point A:</strong>"))).toBe(true);
+});
+
+async function articleDraft(model: {
+  createDraft(text: string): Promise<string>;
+  saveDraft(draft: PostDraft): Promise<unknown>;
+  sources: PostModel["sources"];
+}): Promise<string> {
+  const draftId = await model.createDraft("Paragraph one");
+  const baseDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
+  await model.saveDraft({
+    ...baseDraft,
+    format: "article",
+    title: "Rough Talk",
+    blocks: [{ id: "p1", kind: "paragraph", text: "First spoken paragraph." }],
+  });
+  return draftId;
+}
+
+test("post.polishArticle refuses a used-up city allowance instead of calling personal AI", async () => {
+  let aiCalls = 0;
+  const agentSvc: FakeService = async () => {
+    throw failure("full", "the allowance for this period is used up; try again later", "agent", "start");
+  };
+  const aiSvc: FakeService = async () => {
+    aiCalls += 1;
+    return { text: "{}", model: "personal", tokens: 1, cut: false };
+  };
+  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc, ai: aiSvc } });
+  const model = drivePost(device.model<PostModel>("post"));
+  await device.settle();
+  const draftId = await articleDraft(model);
+  await expect(model.polishArticle(draftId)).rejects.toThrow(/Turn on personal AI in Settings/);
+  expect(aiCalls).toBe(0);
+});
+
+test("post.polishArticle uses an already chosen personal AI source after the city allowance is used up", async () => {
+  let aiCalls = 0;
+  const agentSvc: FakeService = async () => {
+    throw failure("full", "the city's allowance for this period is used up; try again later", "agent", "start");
+  };
+  const aiSvc: FakeService = async () => {
+    aiCalls += 1;
+    return {
+      text: JSON.stringify({
+        title: "Personal Key Recap",
+        lead: "Written with the member's own key.",
+        blocks: [{ kind: "paragraph", text: "The city allowance was already used up." }],
+      }),
+      model: "personal-model",
+      tokens: 12,
+      cut: false,
+    };
+  };
+  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc, ai: aiSvc } });
+  (device.ctx as { services?: { list: () => readonly { name: string; chosen?: string; active?: string }[] } }).services = {
+    list: () => [{ name: "ai", chosen: "personal-ai", active: "personal-ai" }],
+  };
+  const model = drivePost(device.model<PostModel>("post"));
+  await device.settle();
+  const draftId = await articleDraft(model);
+  const res = await model.polishArticle(draftId);
+  expect(aiCalls).toBe(1);
+  expect(res.title).toBe("Personal Key Recap");
 });

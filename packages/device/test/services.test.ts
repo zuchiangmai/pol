@@ -47,6 +47,17 @@ afterEach(async () => {
   await device.fiber.dispose();
 });
 
+test("personal AI is not used until the person chooses it, even when it is the only source", async () => {
+  await offer(source("personal-ai", "local"));
+  await device.services.settled();
+  expect(log).toEqual([]);
+  expect(device.services.list()[0]).toMatchObject({ chosen: undefined, active: undefined });
+
+  device.services.choose("llm", "personal-ai");
+  await device.services.settled();
+  await vi.waitFor(() => expect(log).toEqual(["up: personal-ai"]));
+});
+
 test("without a choice, a sole source is used, and the city's wins once it is there", async () => {
   await offer(source("local", "local"));
   await device.services.settled();

@@ -3552,6 +3552,38 @@
     },
     {
       "s": "Residents cannot be revoked here; remove them from the city instead."
+    },
+    {
+      "s": "Curation",
+      "en": "Curation"
+    },
+    {
+      "s": "Operations",
+      "en": "Operations"
+    },
+    {
+      "s": "Pin a dedicated model",
+      "en": "Pin a dedicated model"
+    },
+    {
+      "s": "{profile} provider",
+      "en": "{profile} provider"
+    },
+    {
+      "s": "{profile} model",
+      "en": "{profile} model"
+    },
+    {
+      "s": "{profile} access",
+      "en": "{profile} access"
+    },
+    {
+      "s": "{profile} capabilities",
+      "en": "{profile} capabilities"
+    },
+    {
+      "s": "{profile} data access",
+      "en": "{profile} data access"
     }
   ],
   "health": [
@@ -11287,6 +11319,14 @@
     },
     {
       "s": "Enter a model name."
+    },
+    {
+      "s": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama. It is used only after you turn it on here.",
+      "en": "Bring your own OpenRouter / OpenAI / DeepSeek key or connect local Ollama. It is used only after you turn it on here."
+    },
+    {
+      "s": "Use this personal key for AI on this device",
+      "en": "Use this personal key for AI on this device"
     }
   ],
   "post": [
@@ -12529,6 +12569,10 @@
     {
       "s": "Couldn’t finish. Try again.",
       "en": "Couldn’t finish. Try again."
+    },
+    {
+      "s": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key.",
+      "en": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key."
     }
   ],
   "spaces": [
