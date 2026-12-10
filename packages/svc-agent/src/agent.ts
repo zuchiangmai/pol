@@ -34,6 +34,7 @@ import { CodemodeScratchpad } from "./codemode.ts";
 import { type AgentCompleter, AgentRunner } from "./loop.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
 import { AgentStore, agentDbPath } from "./store.ts";
+import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
 import { type AgentTool, createBuiltinTools, type ServiceCallSummary, type ServiceSummary, ToolRegistry } from "./tools.ts";
 
 declare module "cordis" {
@@ -213,6 +214,7 @@ export interface AgentProviderOptions {
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
+  readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly is: (asker: string | undefined, who: Who) => boolean;
   readonly storeKey?: KeyStore;
@@ -244,6 +246,7 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
     ...(opts.hub ? { hub: opts.hub } : {}),
     meter: opts.meter,
     getSandbox: opts.getSandbox,
+    ...(opts.taint ? { taint: opts.taint } : {}),
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
@@ -419,6 +422,10 @@ export class AgentHostService extends Service {
     return this.sandbox;
   }
 
+  getSessionTaint(jobId: string): ReaderScope {
+    return this.tools.taint.current(jobId);
+  }
+
   listServices(city: string, asker: string): readonly ServiceSummary[] {
     return summarizeCityServices(this.ctx.get("svc")?.services, city, asker);
   }
@@ -498,6 +505,7 @@ export function apply(ctx: Context, config: Config): void {
     log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : String(err));
   });
   const scratchpad = new CodemodeScratchpad();
+  const taint = new SessionTaintTracker();
   let hostSvc: AgentHostService | undefined;
   const getSandbox = (): SandboxBackend | undefined => hostSvc?.getSandbox() ?? defaultSandbox;
   const tools = new ToolRegistry(
@@ -508,7 +516,9 @@ export function apply(ctx: Context, config: Config): void {
       sandboxAutoApprove: config.sandboxAutoApprove,
       listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
       scratchpad,
+      taint,
     }),
+    taint,
   );
 
   hostSvc = new AgentHostService(ctx, tools, defaultSandbox);
@@ -525,7 +535,11 @@ export function apply(ctx: Context, config: Config): void {
     meter,
     completer: openAiCompleter(config.base, config.model, config.timeoutMs),
     getSandbox,
-    onJobClosed: (jobId) => scratchpad.deleteJob(jobId),
+    taint,
+    onJobClosed: (jobId) => {
+      scratchpad.deleteJob(jobId);
+      taint.deleteSession(jobId);
+    },
     is: (asker, who) => isWho(ctx, city, asker, who),
     storeKey: keyStore,
     probe: () => probe.now(),

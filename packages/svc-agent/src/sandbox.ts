@@ -15,6 +15,7 @@ export interface SandboxExecRequest {
   readonly env?: Readonly<Record<string, string>>;
   readonly sessionId?: string;
   readonly cwd?: string;
+  readonly allowNet?: boolean;
 }
 
 export interface SandboxExecResult {
@@ -248,6 +249,7 @@ function combineSignals(
 interface SessionEntry {
   readonly sessionId: string;
   readonly vmName: string;
+  readonly egress: ExeEgressPolicy;
   lastToken: string;
   lastUsedAt: number;
   activeCount: number;
@@ -375,13 +377,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     entry.idleTimer = timer;
   };
 
-  const readVmConfig = () => {
+  const readVmConfig = (allowNet?: boolean) => {
     const token = readToken();
     if (!token) throw new Error("exe.dev sandbox token is not configured");
-    const egress = readLive(opts.egress);
-    if (egress !== "integrations" && egress !== "none" && egress !== "all") {
-      throw new Error(`unsupported exe.dev egress policy: ${String(egress)}`);
+    const configuredEgress = readLive(opts.egress);
+    if (configuredEgress !== "integrations" && configuredEgress !== "none" && configuredEgress !== "all") {
+      throw new Error(`unsupported exe.dev egress policy: ${String(configuredEgress)}`);
     }
+    const egress: ExeEgressPolicy = allowNet === false ? "none" : configuredEgress;
     const standalone =
       opts.standalone === undefined ? true : typeof opts.standalone === "function" ? opts.standalone() : readLive(opts.standalone);
     const rawIntegrations =
@@ -389,7 +392,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
     const proxyCfg =
       opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
-    const proxyEnv = buildIronProxyEnv(proxyCfg);
+    const proxyEnv = allowNet === false ? {} : buildIronProxyEnv(proxyCfg);
     return { token, egress, standalone, integrations, proxyEnv };
   };
 
@@ -457,20 +460,28 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
     const existing = sessions.get(sessionId);
     if (existing && !existing.closed) {
-      if (existing.idleTimer !== undefined) {
-        clearTimeout(existing.idleTimer);
-        existing.idleTimer = undefined;
+      if (cfg.egress === "none" && existing.egress !== "none") {
+        await destroyEntry(existing);
+      } else {
+        if (existing.idleTimer !== undefined) {
+          clearTimeout(existing.idleTimer);
+          existing.idleTimer = undefined;
+        }
+        existing.lastToken = cfg.token;
+        existing.lastUsedAt = Date.now();
+        existing.activeCount += 1;
+        return existing;
       }
-      existing.lastToken = cfg.token;
-      existing.lastUsedAt = Date.now();
-      existing.activeCount += 1;
-      return existing;
     }
 
     const pending = booting.get(sessionId);
     if (pending) {
       const booted = await pending;
       if (booted.closed || disposed) throw new Error("exe.dev sandbox session closed during startup");
+      if (cfg.egress === "none" && booted.egress !== "none") {
+        await destroyEntry(booted);
+        return acquireSession(sessionId, cfg, timeoutMs, outerSignal);
+      }
       if (booted.idleTimer !== undefined) {
         clearTimeout(booted.idleTimer);
         booted.idleTimer = undefined;
@@ -496,6 +507,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const entry: SessionEntry = {
           sessionId,
           vmName,
+          egress: cfg.egress,
           lastToken: cfg.token,
           lastUsedAt: Date.now(),
           activeCount: 0,
@@ -532,7 +544,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   return {
     name: "exe.dev",
     async exec(req) {
-      const cfg = readVmConfig();
+      const cfg = readVmConfig(req.allowNet);
       const mergedEnv: Record<string, string> = { ...cfg.proxyEnv };
       if (req.env) {
         for (const [k, v] of Object.entries(req.env)) {

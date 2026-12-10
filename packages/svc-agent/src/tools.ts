@@ -5,6 +5,16 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
 import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
+import {
+  canFlowTo,
+  classifyRecordScope,
+  DRAFT_TAINT_WARNING,
+  type FlowDecision,
+  intersectReaderScopes,
+  PUBLIC_SCOPE,
+  type ReaderScope,
+  SessionTaintTracker,
+} from "./taint.ts";
 
 export interface ToolRunContext {
   readonly city: string;
@@ -12,7 +22,13 @@ export interface ToolRunContext {
   readonly jobId: string;
   readonly signal: AbortSignal;
   readonly includeSandbox?: boolean;
+  readonly getTaint?: () => ReaderScope;
 }
+
+export type ToolDestination =
+  | "public"
+  | ReadonlySet<string>
+  | ((input: Record<string, unknown>, ctx: ToolRunContext) => "public" | ReadonlySet<string> | undefined);
 
 export interface AgentTool {
   readonly name: string;
@@ -20,7 +36,68 @@ export interface AgentTool {
   readonly parameters: Record<string, unknown>;
   readonly requiresSandbox?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
+  readonly destination?: ToolDestination;
   execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown>;
+}
+
+export interface ProposedDraft {
+  readonly type: string;
+  readonly key: string;
+  readonly summary: string;
+  readonly body: unknown;
+  readonly tainted: boolean;
+  readonly requiresExplicitWideningApproval?: boolean;
+  readonly taintSources?: readonly string[];
+  readonly warning?: string;
+}
+
+export function checkToolDestinationFlow(
+  tool: AgentTool,
+  input: Record<string, unknown>,
+  ctx: ToolRunContext,
+  scope: ReaderScope,
+): FlowDecision {
+  if (tool.name === "propose_draft" || tool.destination === undefined) {
+    return { ok: true };
+  }
+  const target = typeof tool.destination === "function" ? tool.destination(input, ctx) : tool.destination;
+  if (target === undefined) return { ok: true };
+  return canFlowTo(scope, target);
+}
+
+export function buildProposedDraft(input: Record<string, unknown>, ctx: Pick<ToolRunContext, "asker">, scope: ReaderScope): ProposedDraft {
+  const type = typeof input.type === "string" ? input.type : "";
+  const key = typeof input.key === "string" ? input.key : "";
+  const summary = typeof input.summary === "string" ? input.summary : "";
+  const body = input.body ?? {};
+  const bodyObj = asObject(body);
+  const classified = classifyRecordScope({
+    ...(ctx.asker.trim() !== "" ? { by: ctx.asker.trim() } : {}),
+    type,
+    ...(bodyObj ? { body: bodyObj } : {}),
+  });
+  const targetAudience: "public" | ReadonlySet<string> =
+    classified.readers !== "public" && classified.readers.size === 0 ? "public" : classified.readers;
+  const flow = canFlowTo(scope, targetAudience);
+  if (!flow.ok) {
+    return {
+      type,
+      key,
+      summary,
+      body,
+      tainted: true,
+      requiresExplicitWideningApproval: true,
+      taintSources: [...flow.sources],
+      warning: DRAFT_TAINT_WARNING,
+    };
+  }
+  return {
+    type,
+    key,
+    summary,
+    body,
+    tainted: false,
+  };
 }
 
 export interface ServiceCallSummary {
@@ -359,6 +436,7 @@ const walkFiles = (startReal, out = []) => {
 `;
 
 const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
+const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 
 export interface BuiltinToolOptions {
   readonly storage?: Storage;
@@ -369,11 +447,19 @@ export interface BuiltinToolOptions {
   readonly listServices?: (asker: string) => readonly ServiceSummary[];
   readonly getActiveTools?: (includeSandbox: boolean) => readonly AgentTool[];
   readonly scratchpad?: CodemodeScratchpad;
+  readonly taint?: SessionTaintTracker;
 }
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
   const scratchpad = opts.scratchpad ?? new CodemodeScratchpad();
+  const taint = opts.taint ?? new SessionTaintTracker();
   let builtinTools: readonly AgentTool[] = [];
+
+  const resolveScope = (ctx: ToolRunContext): ReaderScope => {
+    const tracked = taint.current(ctx.jobId);
+    const external = ctx.getTaint ? ctx.getTaint() : PUBLIC_SCOPE;
+    return intersectReaderScopes(tracked, external);
+  };
 
   const sandboxNeedsApproval = (): boolean => !readLive(opts.sandboxAutoApprove);
 
@@ -396,6 +482,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       "}",
     ].join("\n");
 
+    const tainted = resolveScope(ctx).kind === "readers";
     const res = await backend.exec({
       language: "js",
       code,
@@ -404,6 +491,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       signal: ctx.signal,
       sessionId: ctx.jobId,
       cwd: "/workspace",
+      ...(tainted ? { allowNet: false } : {}),
     });
     if (res.timedOut) {
       throw new Error(res.stderr.trim() || `workspace operation timed out after ${timeoutMs}ms`);
@@ -518,6 +606,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
       const hasMore = matches.length > limit;
       const records = hasMore ? matches.slice(0, limit) : matches;
+      for (const rec of records) {
+        const bodyObj = asObject(rec.body);
+        taint.observe(ctx.jobId, {
+          by: rec.by,
+          type: rec.type,
+          ...(bodyObj ? { body: bodyObj } : {}),
+        });
+      }
       const last = records[records.length - 1];
       return hasMore && last ? { records, nextCursor: encodeSearchCursor(last.by, last.type, last.key) } : { records };
     },
@@ -552,13 +648,20 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (top.header.to !== undefined && top.header.to !== ctx.city) return { found: false };
       const bytes = store.getBody(top.header.body);
       if (!bytes) return { found: false };
+      const decoded = toJsonSafe(decode(bytes));
+      const bodyObj = asObject(decoded);
+      taint.observe(ctx.jobId, {
+        by,
+        type,
+        ...(bodyObj ? { body: bodyObj } : {}),
+      });
       return {
         found: true,
         by,
         type,
         key,
         at: Number(top.header.at),
-        body: toJsonSafe(decode(bytes)),
+        body: decoded,
       };
     },
   };
@@ -672,15 +775,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       },
     },
     needsApproval: true,
-    async execute(input) {
+    async execute(input, ctx) {
       return {
         approved: true,
-        draft: {
-          type: typeof input.type === "string" ? input.type : "",
-          key: typeof input.key === "string" ? input.key : "",
-          summary: typeof input.summary === "string" ? input.summary : "",
-          body: input.body ?? {},
-        },
+        draft: buildProposedDraft(input, ctx, resolveScope(ctx)),
       };
     },
   };
@@ -719,7 +817,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         code,
         ...(rawTimeout !== undefined ? { timeoutMs: rawTimeout } : {}),
         maxOutputBytes,
-        ctx,
+        ctx: { ...ctx, getTaint: () => resolveScope(ctx) },
         scratchpad,
         resolveTool: (name) => activeByName.get(name) ?? reg?.get(name) ?? builtinTools.find((t) => t.name === name),
         isToolAllowed: (tool) => activeByName.has(tool.name),
@@ -738,6 +836,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         language: { type: "string", enum: ["sh", "js", "py"], description: "Script runtime language." },
         code: { type: "string", description: "Source code to run inside the sandbox." },
         cwd: { type: "string", description: "Optional working directory inside `/workspace` (defaults to `/workspace`)." },
+        allowNet: { type: "boolean", description: "Optional network request flag (forced false when session is tainted)." },
       },
     },
     needsApproval: sandboxNeedsApproval,
@@ -751,6 +850,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const resolvedCwd = input.cwd !== undefined ? resolveWorkspacePath(input.cwd, true).absPath : "/workspace";
       const timeoutMs = readLive(opts.sandboxTimeoutMs);
       const maxOutputBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : undefined;
+      const tainted = resolveScope(ctx).kind === "readers";
+      const allowNet = tainted ? false : typeof input.allowNet === "boolean" ? input.allowNet : undefined;
       return backend.exec({
         code,
         language,
@@ -759,6 +860,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         signal: ctx.signal,
         sessionId: ctx.jobId,
         cwd: resolvedCwd,
+        ...(allowNet !== undefined ? { allowNet } : {}),
       });
     },
   };
@@ -1092,13 +1194,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     grepTool,
   ];
 
+  for (const tool of builtinTools) {
+    boundTaints.set(tool, taint);
+  }
+
   return builtinTools;
 }
 
 export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
+  readonly taint: SessionTaintTracker;
 
-  constructor(initial: readonly AgentTool[] = []) {
+  constructor(initial: readonly AgentTool[] = [], taint?: SessionTaintTracker) {
+    let discovered = taint;
+    for (const tool of initial) {
+      if (!discovered) discovered = boundTaints.get(tool);
+    }
+    this.taint = discovered ?? new SessionTaintTracker();
     for (const tool of initial) {
       this.tools.set(tool.name, tool);
       boundRegistries.set(tool, this);
