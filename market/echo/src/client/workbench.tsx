@@ -1,0 +1,2073 @@
+import { fmt } from "@pol/ui/helpers";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
+import { Sheet } from "@pol/ui-kit/sheet";
+import { type FormEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { deriveEchoFollowup, profileKindOfRoleLabel, sentimentOfMention } from "../followup.ts";
+import type {
+  Echo,
+  EchoAccountSourceKind,
+  EchoAccountSummary,
+  EchoContentItem,
+  EchoCreatorHandle,
+  EchoCreatorWatchView,
+  EchoLiveViewpoint,
+  EchoProfileKind,
+  EchoSentiment,
+} from "../model.ts";
+import { parseUrlLocally } from "../records.ts";
+import { mdLabel, platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
+import type { EchoProps, T } from "./page.tsx";
+import { PlatformPill } from "./parts.tsx";
+import type { EchoMetricTab, EchoPostSlice, EchoRangeKey, EchoTableSort } from "./store.ts";
+
+const DAY_MS = 86_400_000;
+const PAGE_SIZE = 12;
+
+interface DailyBin {
+  readonly label: string;
+  readonly dayKey: string;
+  readonly views: number;
+  readonly saves: number;
+  readonly support: number;
+  readonly questions: number;
+  readonly criticism: number;
+  readonly posts: readonly EchoContentItem[];
+  readonly criticismPosts: number;
+}
+
+interface ProfileOption {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: EchoProfileKind;
+  readonly accountCount: number;
+  readonly canManage: boolean;
+  readonly canAddLink: boolean;
+}
+
+function parseAccountEntry(raw: string): { readonly handle?: EchoCreatorHandle; readonly domain?: string } {
+  const clean = raw.trim();
+  if (!clean) return {};
+  if (/^https?:\/\//i.test(clean)) {
+    try {
+      const u = new URL(clean);
+      const host = u.hostname.toLowerCase().replace(/^www\./, "");
+      const segs = u.pathname.split("/").filter(Boolean);
+      if (host === "x.com" || host === "twitter.com") {
+        const h = segs[0]?.replace(/^@/, "");
+        if (h && h !== "i") return { handle: { pf: "x", handle: h, url: clean } };
+      }
+      if (host === "github.com" && segs[0]) {
+        return { handle: { pf: "github", handle: segs[0], url: clean } };
+      }
+      if (host === "bsky.app" && segs[0] === "profile" && segs[1]) {
+        return { handle: { pf: "bsky", handle: segs[1].replace(/^@/, ""), url: clean } };
+      }
+      if ((host === "xiaohongshu.com" || host === "xhslink.com") && segs.at(-1)) {
+        return { handle: { pf: "xhs", handle: segs.at(-1) ?? "", url: clean } };
+      }
+      if (host === "xiaoyuzhoufm.com" && segs.at(-1)) {
+        return { handle: { pf: "xyz", handle: segs.at(-1) ?? "", url: clean } };
+      }
+      if ((host === "bilibili.com" || host === "space.bilibili.com") && segs.at(-1)) {
+        return { handle: { pf: "bili", handle: segs.at(-1) ?? "", url: clean } };
+      }
+      if ((host === "youtube.com" || host === "m.youtube.com") && segs[0]) {
+        return { handle: { pf: "youtube", handle: segs[0].replace(/^@/, ""), url: clean } };
+      }
+      if (host === "substack.com" || host.endsWith(".substack.com")) {
+        const sub = host.endsWith(".substack.com") ? host : (segs[0]?.replace(/^@/, "") ?? host);
+        return { handle: { pf: "substack", handle: sub, url: clean }, domain: host };
+      }
+      if (host === "mp.weixin.qq.com") {
+        return { handle: { pf: "wx", handle: segs.at(-1) ?? "wechat", url: clean } };
+      }
+      return { handle: { pf: "web", handle: host, url: clean }, domain: host };
+    } catch {
+      return {};
+    }
+  }
+  if (clean.includes(".") && !clean.startsWith("@")) {
+    const dom = clean.split("/")[0]?.toLowerCase() ?? "";
+    if (!dom) return {};
+    const pf = dom.endsWith(".substack.com") ? "substack" : "web";
+    return { handle: { pf, handle: dom, url: `https://${dom}` }, domain: dom };
+  }
+  const h = clean.replace(/^@/, "").trim();
+  return h ? { handle: { pf: "x", handle: h } } : {};
+}
+
+function splitKeywords(raw: string): string[] {
+  return [
+    ...new Set(
+      raw
+        .split(/[\n,，、;；]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 10);
+}
+
+function sourceLabelOf(kind: EchoAccountSourceKind | undefined, t: T): string {
+  if (kind === "post") return t("Connected in Post");
+  if (kind === "feed") return t("Feed");
+  return t("Public Page");
+}
+
+function profileKindLabel(kind: EchoProfileKind, t: T): string {
+  return kind === "person" ? t("Person") : t("Organization");
+}
+
+function shortDayOf(at: number | undefined): string {
+  if (!at) return "—";
+  const w = wall(at, "UTC");
+  return `${String(w.mo).padStart(2, "0")}/${String(w.d).padStart(2, "0")}`;
+}
+
+function clusterTitleOf(vp: EchoLiveViewpoint, t: T): string {
+  if (vp.title === "Positive endorsement") return t("Positive endorsement");
+  if (vp.title === "Follow-up & extensions") return t("Follow-up & extensions");
+  if (vp.title === "Critiques & friction points") return t("Critiques & friction points");
+  return viewpointText(vp.title, t);
+}
+
+function clusterThesisOf(vp: EchoLiveViewpoint, t: T): string {
+  if (vp.thesis === "Readers highlight concrete takeaways and endorse the core direction.") {
+    return t("Readers highlight concrete takeaways and endorse the core direction.");
+  }
+  if (vp.thesis === "Readers ask practical questions or connect the topic with adjacent ideas.") {
+    return t("Readers ask practical questions or connect the topic with adjacent ideas.");
+  }
+  if (vp.thesis === "Readers point out adoption barriers, trade-offs, or areas to simplify.") {
+    return t("Readers point out adoption barriers, trade-offs, or areas to simplify.");
+  }
+  return viewpointText(vp.thesis, t);
+}
+
+function focusSummaryOf(item: EchoContentItem, t: T): string {
+  if (item.replyAuthors === 0) return t("No comments");
+  if (item.lowSample) return t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors });
+  const topVp = item.liveSummary.viewpoints.find((v) => v.sentiment === "negative") ?? item.liveSummary.viewpoints[0];
+  return topVp ? clusterTitleOf(topVp, t) : t("{pct}% support", { pct: item.sentiment.positivePct });
+}
+
+function monotoneSvgPath(pts: readonly (readonly [number, number])[]): string {
+  const first = pts[0];
+  if (!first) return "";
+  if (pts.length === 1) return `M${first[0].toFixed(1)},${first[1].toFixed(1)}`;
+  const n = pts.length;
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const cur = pts[i] as readonly [number, number];
+    const nxt = pts[i + 1] as readonly [number, number];
+    const dxi = nxt[0] - cur[0];
+    const dyi = nxt[1] - cur[1];
+    dx.push(dxi);
+    dy.push(dyi);
+    m.push(dyi / (dxi || 1));
+  }
+  const tg: number[] = [m[0] ?? 0];
+  for (let i = 1; i < n - 1; i++) {
+    const m0 = m[i - 1] ?? 0;
+    const m1 = m[i] ?? 0;
+    tg.push(m0 * m1 <= 0 ? 0 : (m0 + m1) / 2);
+  }
+  tg.push(m[n - 2] ?? 0);
+  for (let i = 0; i < n - 1; i++) {
+    const mi = m[i] ?? 0;
+    if (mi === 0) {
+      tg[i] = 0;
+      tg[i + 1] = 0;
+      continue;
+    }
+    const a = (tg[i] ?? 0) / mi;
+    const b = (tg[i + 1] ?? 0) / mi;
+    const h = Math.hypot(a, b);
+    if (h > 3) {
+      const s = 3 / h;
+      tg[i] = s * a * mi;
+      tg[i + 1] = s * b * mi;
+    }
+  }
+  let d = `M${first[0].toFixed(1)},${first[1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[i] as readonly [number, number];
+    const p1 = pts[i + 1] as readonly [number, number];
+    const h = (dx[i] ?? 0) / 3;
+    const t0 = tg[i] ?? 0;
+    const t1 = tg[i + 1] ?? 0;
+    d += ` C${(p0[0] + h).toFixed(1)},${(p0[1] + t0 * h).toFixed(1)} ${(p1[0] - h).toFixed(1)},${(p1[1] - t1 * h).toFixed(1)} ${p1[0].toFixed(1)},${p1[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+function buildDailyBins(posts: readonly EchoContentItem[], rangeKey: EchoRangeKey): readonly DailyBin[] {
+  const spanDays = rangeKey === "7d" ? 7 : 30;
+  const anchorAt = posts.reduce((mx, p) => Math.max(mx, p.at ?? 0), 0) || Date.now();
+  const anchorDay = Math.floor(anchorAt / DAY_MS) * DAY_MS;
+
+  const bins: {
+    label: string;
+    dayKey: string;
+    views: number;
+    saves: number;
+    support: number;
+    questions: number;
+    criticism: number;
+    posts: EchoContentItem[];
+    criticismPosts: number;
+  }[] = [];
+  const byKey = new Map<string, (typeof bins)[number]>();
+
+  for (let i = spanDays - 1; i >= 0; i--) {
+    const ts = anchorDay - i * DAY_MS;
+    const dayKey = shortDayOf(ts);
+    const label = mdLabel(wall(ts, "UTC"));
+    const bin = {
+      label,
+      dayKey,
+      views: 0,
+      saves: 0,
+      support: 0,
+      questions: 0,
+      criticism: 0,
+      posts: [] as EchoContentItem[],
+      criticismPosts: 0,
+    };
+    bins.push(bin);
+    byKey.set(dayKey, bin);
+  }
+
+  for (const p of posts) {
+    const dk = shortDayOf(p.at ?? anchorDay);
+    const target = byKey.get(dk) ?? bins.at(-1);
+    if (!target) continue;
+    target.posts.push(p);
+    target.views += p.views > 0 ? p.views : p.eng;
+    target.saves += (p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng;
+    if (!p.lowSample) {
+      target.support += p.sentiment.positive;
+      target.questions += p.sentiment.neutral;
+      target.criticism += p.sentiment.negative;
+      if (p.sentiment.negativePct >= 15) target.criticismPosts += 1;
+    }
+  }
+
+  return bins;
+}
+
+function useWorkbenchData(useEcho: EchoProps["useEcho"]) {
+  return useEcho((s: Echo) => {
+    const derived = !s.accounts || !s.contents ? deriveEchoFollowup(s.watchReports, s.reports) : undefined;
+    const accounts = s.accounts ?? derived?.accounts ?? [];
+    const contents = s.contents ?? derived?.contents ?? [];
+
+    const profiles: ProfileOption[] = [];
+    for (const w of s.watchReports.values()) {
+      if (w.kind !== "creator") continue;
+      const creatorW = w as EchoCreatorWatchView;
+      const accCount = accounts.filter((a) => a.watchId === creatorW.id).length || creatorW.handles.length;
+      profiles.push({
+        id: creatorW.id,
+        title: creatorW.title,
+        kind: profileKindOfRoleLabel(creatorW.roleLabel),
+        accountCount: accCount,
+        canManage: creatorW.canManage,
+        canAddLink: creatorW.canAddLink,
+      });
+    }
+
+    return {
+      profiles,
+      accounts,
+      contents,
+      discoveredAccounts: s.discoveredAccounts ?? [],
+    };
+  });
+}
+
+function ProfileCreateForm(props: {
+  readonly echoProps: EchoProps;
+  readonly onSaved: (watchId: string) => void;
+  readonly onCancel?: () => void;
+}): ReactNode {
+  const { echoProps, onSaved, onCancel } = props;
+  const { useEcho, saveWatch, listenWatch, toast, t } = echoProps;
+  const me = useEcho((s) => s.me);
+  const steward = useEcho((s) => s.steward);
+  const svcAvailable = useEcho((s) => s.echoServiceAvailable);
+  const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
+
+  const [name, setName] = useState("");
+  const [profileKind, setProfileKind] = useState<EchoProfileKind>("org");
+  const [keywordsRaw, setKeywordsRaw] = useState("");
+  const [accountRaw, setAccountRaw] = useState("");
+  const [handles, setHandles] = useState<readonly EchoCreatorHandle[]>([]);
+  const [domains, setDomains] = useState<readonly string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const onAddAccount = (): void => {
+    const parsed = parseAccountEntry(accountRaw);
+    if (!parsed.handle && !parsed.domain) return;
+    if (parsed.handle) {
+      const h = parsed.handle;
+      setHandles((prev) => (prev.some((x) => x.pf === h.pf && x.handle === h.handle) ? prev : [...prev, h]));
+      if (!name.trim()) setName(h.handle);
+    }
+    if (parsed.domain) {
+      const d = parsed.domain;
+      setDomains((prev) => (prev.includes(d) ? prev : [...prev, d]));
+    }
+    setAccountRaw("");
+  };
+
+  const onSubmit = (ev: FormEvent): void => {
+    ev.preventDefault();
+    const pending = accountRaw.trim() ? parseAccountEntry(accountRaw) : {};
+    const mergedHandles =
+      pending.handle && !handles.some((x) => x.pf === pending.handle?.pf && x.handle === pending.handle?.handle)
+        ? [...handles, pending.handle]
+        : handles;
+    const mergedDomains = pending.domain && !domains.includes(pending.domain) ? [...domains, pending.domain] : domains;
+    const cleanName = (name.trim() || mergedHandles[0]?.handle || "").trim();
+    if (!cleanName || busy) return;
+
+    const kw = splitKeywords(keywordsRaw);
+    const terms = [...new Set([cleanName, ...kw, ...mergedHandles.map((h) => h.handle)])].slice(0, 12);
+    setBusy(true);
+    void saveWatch({
+      kind: "creator",
+      title: cleanName,
+      roleLabel: profileKind === "person" ? "Person" : "Organization",
+      ...(steward ? (profileKind === "person" && me ? { did: me } : {}) : me ? { did: me } : {}),
+      handles: mergedHandles,
+      ...(mergedDomains.length > 0 ? { domains: mergedDomains } : {}),
+      terms,
+    })
+      .then((newId) => {
+        if (steward && svcAvailable) {
+          void listenWatch(newId, maxCalls).catch(() => {});
+        }
+        setBusy(false);
+        onSaved(newId);
+      })
+      .catch((err: unknown) => {
+        setBusy(false);
+        toast(err instanceof Error ? err.message : String(err), true);
+      });
+  };
+
+  return (
+    <form className="ec-wb-form" onSubmit={onSubmit}>
+      <div className="ec-wb-form-top">
+        <label className="ec-wb-field">
+          <span className="ec-wb-label">{t("Name")}</span>
+          <input
+            type="text"
+            className="ec-input"
+            value={name}
+            onChange={(ev) => setName(ev.target.value)}
+            placeholder="ZuChiangMai"
+            aria-label={t("Name")}
+          />
+        </label>
+        <div className="ec-wb-field">
+          <span className="ec-wb-label">{t("Type")}</span>
+          <div className="ec-seg">
+            <button type="button" className={`ec-seg-btn${profileKind === "org" ? " on" : ""}`} onClick={() => setProfileKind("org")}>
+              {t("Organization")}
+            </button>
+            <button type="button" className={`ec-seg-btn${profileKind === "person" ? " on" : ""}`} onClick={() => setProfileKind("person")}>
+              {t("Person")}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <label className="ec-wb-field">
+        <span className="ec-wb-label">{t("Keywords")}</span>
+        <input
+          type="text"
+          className="ec-input"
+          value={keywordsRaw}
+          onChange={(ev) => setKeywordsRaw(ev.target.value)}
+          placeholder={t("Topics or domain terms")}
+          aria-label={t("Keywords")}
+        />
+      </label>
+
+      <div className="ec-wb-field">
+        <span className="ec-wb-label">{t("Accounts")}</span>
+        <div className="ec-wb-url-row">
+          <input
+            type="text"
+            className="ec-input"
+            value={accountRaw}
+            onChange={(ev) => setAccountRaw(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter") {
+                ev.preventDefault();
+                onAddAccount();
+              }
+            }}
+            placeholder={t("Profile link or @handle")}
+            aria-label={t("Accounts")}
+          />
+          <button type="button" className="ec-btn" onClick={onAddAccount}>
+            {t("Add")}
+          </button>
+        </div>
+
+        {handles.length > 0 ? (
+          <div className="ec-wb-staged-list">
+            {handles.map((h, idx) => (
+              <div key={`${h.pf}:${h.handle}`} className="ec-wb-staged-item">
+                <div className="ec-wb-staged-who">
+                  <PlatformPill pf={h.pf} />
+                  <strong>@{h.handle}</strong>
+                </div>
+                <div className="ec-wb-staged-ops">
+                  <span className="ec-tag">{h.pf === "substack" || h.pf === "web" ? t("Feed") : t("Public Page")}</span>
+                  <button
+                    type="button"
+                    className="ec-btn small"
+                    aria-label={t("Remove")}
+                    onClick={() => setHandles((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="ec-wb-form-actions">
+        {onCancel ? (
+          <button type="button" className="ec-btn" onClick={onCancel}>
+            {t("Cancel")}
+          </button>
+        ) : null}
+        <button type="submit" className="ec-btn primary" disabled={busy || (!name.trim() && handles.length === 0 && !accountRaw.trim())}>
+          {busy ? t("Saving…") : t("Save")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function NewProfileSheet(props: EchoProps): ReactNode {
+  const { actions, go, t } = props;
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) go("/echo");
+      }}
+      title={t("New Profile")}
+      closeLabel={t("Close")}
+    >
+      <ProfileCreateForm
+        echoProps={props}
+        onCancel={() => go("/echo")}
+        onSaved={(newId) => {
+          actions.setScopeId(newId);
+          go("/echo");
+        }}
+      />
+    </Sheet>
+  );
+}
+
+function EmptyProfilesView(props: EchoProps & { readonly closed: boolean }): ReactNode {
+  const { useEcho, actions, saveWatch, listenWatch, go, toast, closed, t } = props;
+  const cityName = useEcho((s) => s.city?.name ?? "Zuzalu");
+  const viewerRole = useEcho((s) => s.viewerRole);
+  const steward = useEcho((s) => s.steward);
+  const me = useEcho((s) => s.me);
+  const svcAvailable = useEcho((s) => s.echoServiceAvailable);
+  const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
+  const discovered = useEcho((s) => s.discoveredAccounts ?? []);
+  const [importing, setImporting] = useState(false);
+
+  const canCreate = !closed && viewerRole !== "visitor";
+
+  const onImportFromPost = (): void => {
+    if (importing || discovered.length === 0) return;
+    setImporting(true);
+    const title = steward ? cityName : (discovered[0]?.handle ?? cityName);
+    void saveWatch({
+      kind: "creator",
+      title,
+      roleLabel: steward ? "Organization" : "Person",
+      ...(me ? { did: me } : {}),
+      handles: discovered,
+      terms: [title, ...discovered.map((d) => d.handle)].slice(0, 10),
+    })
+      .then((newId) => {
+        if (steward && svcAvailable) {
+          void listenWatch(newId, maxCalls).catch(() => {});
+        }
+        setImporting(false);
+        actions.setScopeId(newId);
+        go("/echo");
+      })
+      .catch((err: unknown) => {
+        setImporting(false);
+        toast(err instanceof Error ? err.message : String(err), true);
+      });
+  };
+
+  return (
+    <div className="ec-wb-empty-wrap">
+      <h2 className="ec-wb-empty-h1">{t("No profiles yet.")}</h2>
+
+      {canCreate && discovered.length > 0 ? (
+        <section className="ec-wb-discover-card">
+          <div className="ec-wb-discover-top">
+            <strong>{t("From Post")}</strong>
+            <button type="button" className="ec-btn primary" disabled={importing} onClick={onImportFromPost}>
+              {importing ? t("Importing…") : t("Import")}
+            </button>
+          </div>
+          <div className="ec-wb-discover-pills">
+            {discovered.map((d) => (
+              <span key={`${d.pf}:${d.handle}`} className="ec-tag">
+                {platformName(d.pf, t)} · @{d.handle}
+              </span>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {canCreate ? (
+        <section className="ec-wb-card ec-wb-card-pad">
+          <h2 className="ec-wb-sec-h2">{t("New Profile")}</h2>
+          <ProfileCreateForm
+            echoProps={props}
+            onSaved={(newId) => {
+              actions.setScopeId(newId);
+              go("/echo");
+            }}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function HeroTrendCard(props: {
+  readonly bins: readonly DailyBin[];
+  readonly activeTab: EchoMetricTab;
+  readonly onSelectTab?: (tab: EchoMetricTab) => void;
+  readonly totalViews: number;
+  readonly totalSaves: number;
+  readonly hasFeedback: boolean;
+  readonly supportPct: number;
+  readonly criticismPct: number;
+  readonly questionPct: number;
+  readonly totalPosts: number;
+  readonly accountCount: number;
+  readonly dayFilter: string;
+  readonly onSelectDay: (dayKey: string) => void;
+  readonly compactTwoTabs?: boolean;
+  readonly t: T;
+}): ReactNode {
+  const {
+    bins,
+    activeTab,
+    onSelectTab,
+    totalViews,
+    totalSaves,
+    hasFeedback,
+    supportPct,
+    criticismPct,
+    questionPct,
+    totalPosts,
+    accountCount,
+    dayFilter,
+    onSelectDay,
+    compactTwoTabs = false,
+    t,
+  } = props;
+
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const W = 784;
+  const H = 172;
+  const L = 52;
+  const R = 766;
+  const TP = 14;
+  const BT = 146;
+  const plotW = R - L;
+  const plotH = BT - TP;
+  const n = Math.max(1, bins.length);
+  const xOf = (i: number): number => (n <= 1 ? L + plotW / 2 : L + (i / (n - 1)) * plotW);
+  const labelEvery = n > 14 ? 3 : 1;
+
+  const peakBin = useMemo(() => [...bins].sort((a, b) => b.views - a.views)[0], [bins]);
+  const sumSupport = bins.reduce((s, b) => s + b.support, 0);
+  const sumQuestions = bins.reduce((s, b) => s + b.questions, 0);
+  const sumCriticism = bins.reduce((s, b) => s + b.criticism, 0);
+
+  const onStageMove = (ev: MouseEvent<HTMLButtonElement>): void => {
+    if (bins.length === 0) return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const relX = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * W;
+    const clamped = Math.max(L, Math.min(R, relX));
+    const idx = Math.max(0, Math.min(bins.length - 1, Math.round(((clamped - L) / Math.max(1, plotW)) * (bins.length - 1))));
+    setHoverIdx(idx);
+  };
+
+  const renderSvg = (): ReactNode => {
+    if (activeTab === "feedback") {
+      const maxUp = Math.max(4, ...bins.map((b) => b.support + b.questions));
+      const maxDown = Math.max(2, ...bins.map((b) => b.criticism));
+      const zeroY = TP + plotH * 0.7;
+      const upH = zeroY - TP - 4;
+      const downH = BT - zeroY - 3;
+      const barW = Math.max(8, Math.min(24, (plotW / n) * 0.6));
+      return (
+        <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("Feedback")}>
+          <line x1={L} y1={zeroY} x2={R} y2={zeroY} stroke="var(--ui-line)" strokeWidth="1.2" />
+          <text x={L - 8} y={TP + 8} textAnchor="end" fontSize="11" fill="var(--ui-ok)">
+            +{fmt.number(maxUp)}
+          </text>
+          <text x={L - 8} y={zeroY + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
+            0
+          </text>
+          <text x={L - 8} y={BT + 2} textAnchor="end" fontSize="11" fill="var(--ui-clay)">
+            -{fmt.number(maxDown)}
+          </text>
+          {bins.map((b, i) => {
+            const cx = xOf(i);
+            const hSup = (b.support / maxUp) * upH;
+            const hQue = (b.questions / maxUp) * upH;
+            const hCri = (b.criticism / maxDown) * downH;
+            const sel = dayFilter === b.dayKey;
+            return (
+              <g key={b.dayKey}>
+                {sel ? <rect x={cx - barW / 2 - 3} y={TP} width={barW + 6} height={plotH} rx="4" fill="var(--ui-soft)" /> : null}
+                {hSup > 0 ? <rect x={cx - barW / 2} y={zeroY - hSup} width={barW} height={hSup} rx="1.5" fill="var(--ui-ok)" /> : null}
+                {hQue > 0 ? (
+                  <rect x={cx - barW / 2} y={zeroY - hSup - hQue} width={barW} height={hQue} rx="1.5" fill="var(--ui-accent)" />
+                ) : null}
+                {hCri > 0 ? <rect x={cx - barW / 2} y={zeroY + 1.5} width={barW} height={hCri} rx="1.5" fill="var(--ui-clay)" /> : null}
+                {i % labelEvery === 0 || i === n - 1 ? (
+                  <text x={cx} y={BT + 18} textAnchor="middle" fontSize="11" fill={sel ? "var(--ui-accent)" : "var(--ui-muted)"}>
+                    {b.dayKey}
+                  </text>
+                ) : null}
+              </g>
+            );
+          })}
+          {hoverIdx !== null ? (
+            <line x1={xOf(hoverIdx)} y1={TP} x2={xOf(hoverIdx)} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
+          ) : null}
+        </svg>
+      );
+    }
+
+    if (activeTab === "posts") {
+      const maxCnt = Math.max(4, ...bins.map((b) => b.posts.length));
+      const barW = Math.max(8, Math.min(22, (plotW / n) * 0.6));
+      return (
+        <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("Published Posts")}>
+          <line x1={L} y1={BT} x2={R} y2={BT} stroke="var(--ui-line)" />
+          <text x={L - 8} y={TP + 6} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
+            {fmt.number(maxCnt)}
+          </text>
+          <text x={L - 8} y={BT + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
+            0
+          </text>
+          {bins.map((b, i) => {
+            const cx = xOf(i);
+            const tot = b.posts.length;
+            const cri = b.criticismPosts;
+            const reg = Math.max(0, tot - cri);
+            const hReg = (reg / maxCnt) * (plotH - 10);
+            const hCri = (cri / maxCnt) * (plotH - 10);
+            const sel = dayFilter === b.dayKey;
+            return (
+              <g key={b.dayKey}>
+                {hReg > 0 ? (
+                  <rect x={cx - barW / 2} y={BT - hReg} width={barW} height={hReg} rx="2" fill="var(--ui-accent)" fillOpacity="0.7" />
+                ) : null}
+                {hCri > 0 ? <rect x={cx - barW / 2} y={BT - hReg - hCri} width={barW} height={hCri} rx="2" fill="var(--ui-clay)" /> : null}
+                {i % labelEvery === 0 || i === n - 1 ? (
+                  <text x={cx} y={BT + 18} textAnchor="middle" fontSize="11" fill={sel ? "var(--ui-accent)" : "var(--ui-muted)"}>
+                    {b.dayKey}
+                  </text>
+                ) : null}
+              </g>
+            );
+          })}
+          {hoverIdx !== null ? (
+            <line x1={xOf(hoverIdx)} y1={TP} x2={xOf(hoverIdx)} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
+          ) : null}
+        </svg>
+      );
+    }
+
+    const valOf = (b: DailyBin): number => (activeTab === "saves" ? b.saves : b.views);
+    const vals = bins.map(valOf);
+    const maxV = Math.max(10, ...vals) * 1.1;
+    const sorted = [...vals].sort((a, b) => a - b);
+    const med = sorted[Math.floor(sorted.length / 2)] || 1;
+    const pts = bins.map((b, i) => [xOf(i), BT - (valOf(b) / maxV) * (plotH - 10)] as const);
+    const linePath = monotoneSvgPath(pts);
+    const firstPt = pts[0] ?? [L, BT];
+    const lastPt = pts.at(-1) ?? [R, BT];
+    const areaPath = linePath ? `${linePath} L${lastPt[0].toFixed(1)},${BT} L${firstPt[0].toFixed(1)},${BT} Z` : "";
+
+    return (
+      <svg className="ec-wb-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={activeTab === "saves" ? t("Saves") : t("Views")}>
+        <line x1={L} y1={TP} x2={R} y2={TP} stroke="var(--ui-line)" strokeDasharray="3 3" />
+        <line x1={L} y1={TP + plotH / 2} x2={R} y2={TP + plotH / 2} stroke="var(--ui-line)" strokeDasharray="3 3" />
+        <line x1={L} y1={BT} x2={R} y2={BT} stroke="var(--ui-line)" />
+        <text x={L - 8} y={TP + 5} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
+          {fmt.number(Math.round(maxV))}
+        </text>
+        <text x={L - 8} y={BT + 4} textAnchor="end" fontSize="11" fill="var(--ui-muted)">
+          0
+        </text>
+        {areaPath ? <path d={areaPath} fill="var(--ui-soft)" fillOpacity="0.65" /> : null}
+        {linePath ? <path d={linePath} fill="none" stroke="var(--ui-accent)" strokeWidth="2.3" /> : null}
+        {bins.map((b, i) => {
+          const pt = pts[i] ?? [xOf(i), BT];
+          const sel = dayFilter === b.dayKey;
+          const isPeak = valOf(b) > 0 && valOf(b) > med * 1.7;
+          const hasCri = b.criticismPosts > 0;
+          const showDot = sel || isPeak || hasCri;
+          const stroke = hasCri ? "var(--ui-clay)" : "var(--ui-accent)";
+          return (
+            <g key={b.dayKey}>
+              {showDot ? (
+                <circle cx={pt[0]} cy={pt[1]} r={sel ? 5 : 4} fill={sel ? stroke : "var(--ui-raised)"} stroke={stroke} strokeWidth="2.2" />
+              ) : null}
+              {i % labelEvery === 0 || i === n - 1 ? (
+                <text x={pt[0]} y={BT + 18} textAnchor="middle" fontSize="11" fill={sel ? "var(--ui-accent)" : "var(--ui-muted)"}>
+                  {b.dayKey}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {hoverIdx !== null && pts[hoverIdx] ? (
+          <>
+            <line x1={pts[hoverIdx][0]} y1={TP} x2={pts[hoverIdx][0]} y2={BT} stroke="var(--ui-accent)" strokeDasharray="3 2" />
+            <circle cx={pts[hoverIdx][0]} cy={pts[hoverIdx][1]} r="4.5" fill="var(--ui-accent)" stroke="var(--ui-raised)" strokeWidth="2" />
+          </>
+        ) : null}
+      </svg>
+    );
+  };
+
+  const hoveredBin = hoverIdx !== null ? bins[hoverIdx] : undefined;
+
+  return (
+    <div className="ec-wb-chart-card">
+      <div className={`ec-wb-mtabs${compactTwoTabs ? " two" : ""}`}>
+        <button type="button" className={`ec-wb-mtab${activeTab === "views" ? " on" : ""}`} onClick={() => onSelectTab?.("views")}>
+          <span className="ec-wb-mtab-lbl">{t("Views")}</span>
+          <strong className="ec-wb-mtab-big">{totalViews > 0 ? fmt.number(totalViews) : "0"}</strong>
+          {peakBin && peakBin.views > 0 ? <span className="ec-wb-mtab-sub">{t("Peak {day}", { day: peakBin.dayKey })}</span> : null}
+        </button>
+
+        {!compactTwoTabs ? (
+          <button type="button" className={`ec-wb-mtab${activeTab === "saves" ? " on" : ""}`} onClick={() => onSelectTab?.("saves")}>
+            <span className="ec-wb-mtab-lbl">{t("Saves")}</span>
+            <strong className="ec-wb-mtab-big">{fmt.number(totalSaves)}</strong>
+            <span className="ec-wb-mtab-sub">{t("Bookmarks and shares")}</span>
+          </button>
+        ) : null}
+
+        <button type="button" className={`ec-wb-mtab${activeTab === "feedback" ? " on" : ""}`} onClick={() => onSelectTab?.("feedback")}>
+          <div className="ec-wb-mtab-head">
+            <span className="ec-wb-mtab-lbl">{t("Feedback")}</span>
+            {hasFeedback && criticismPct > 0 ? <span className="ec-tag warn">{t("{pct}% criticism", { pct: criticismPct })}</span> : null}
+          </div>
+          <strong className="ec-wb-mtab-big">{hasFeedback ? t("{pct}% support", { pct: supportPct }) : t("No comments")}</strong>
+          <div className="ec-wb-microbar">
+            {hasFeedback && supportPct > 0 ? <div className="seg-sup" style={{ width: `${supportPct}%` }} /> : null}
+            {hasFeedback && questionPct > 0 ? <div className="seg-que" style={{ width: `${questionPct}%` }} /> : null}
+            {hasFeedback && criticismPct > 0 ? <div className="seg-cri" style={{ width: `${criticismPct}%` }} /> : null}
+          </div>
+        </button>
+
+        {!compactTwoTabs ? (
+          <button type="button" className={`ec-wb-mtab${activeTab === "posts" ? " on" : ""}`} onClick={() => onSelectTab?.("posts")}>
+            <div className="ec-wb-mtab-head">
+              <span className="ec-wb-mtab-lbl">{t("Published Posts")}</span>
+              <span className="ec-tag">{t("{n, plural, one {# account} other {# accounts}}", { n: accountCount })}</span>
+            </div>
+            <strong className="ec-wb-mtab-big">{fmt.number(totalPosts)}</strong>
+            <span className="ec-wb-mtab-sub">{t("{n} per day", { n: (totalPosts / Math.max(1, bins.length)).toFixed(1) })}</span>
+          </button>
+        ) : null}
+      </div>
+
+      {activeTab === "feedback" ? (
+        <div className="ec-wb-chart-legend">
+          <span>
+            <i className="ec-dot pos" aria-hidden="true" />
+            {t("Support {n}", { n: fmt.number(sumSupport) })}
+          </span>
+          <span>
+            <i className="ec-dot neu" aria-hidden="true" />
+            {t("Suggestions {n}", { n: fmt.number(sumQuestions) })}
+          </span>
+          <span>
+            <i className="ec-dot neg" aria-hidden="true" />
+            {t("Criticism {n}", { n: fmt.number(sumCriticism) })}
+          </span>
+        </div>
+      ) : null}
+
+      <div className="ec-wb-chart-stage">
+        <button
+          type="button"
+          className="ec-wb-chart-btn"
+          aria-label={hoveredBin ? hoveredBin.dayKey : t("Date")}
+          onMouseMove={onStageMove}
+          onMouseLeave={() => setHoverIdx(null)}
+          onClick={() => {
+            if (hoverIdx !== null && bins[hoverIdx]) onSelectDay(bins[hoverIdx].dayKey);
+          }}
+        >
+          {renderSvg()}
+        </button>
+        {hoveredBin ? (
+          <div className="ec-wb-tip">
+            <div className="ec-wb-tip-head">
+              <strong>{hoveredBin.dayKey}</strong>
+              <span>{t("{n, plural, one {# post} other {# posts}}", { n: hoveredBin.posts.length })}</span>
+            </div>
+            <div className="ec-wb-tip-row">
+              <span>{t("Views")}</span>
+              <strong>{fmt.number(hoveredBin.views)}</strong>
+            </div>
+            <div className="ec-wb-tip-row">
+              <span>{t("Feedback")}</span>
+              <strong>
+                +{hoveredBin.support} / -{hoveredBin.criticism}
+              </strong>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function PostDetailSheet(props: {
+  readonly item: EchoContentItem;
+  readonly list: readonly EchoContentItem[];
+  readonly keys: EchoProps["keys"];
+  readonly onSelectKey: (key: string) => void;
+  readonly onClose: () => void;
+  readonly t: T;
+}): ReactNode {
+  const { item, list, keys, onSelectKey, onClose, t } = props;
+  const idx = list.findIndex((x) => x.key === item.key);
+  const hasPrev = idx > 0;
+  const hasNext = idx >= 0 && idx < list.length - 1;
+
+  useEffect(() => {
+    return keys((ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (ev.key === "ArrowDown" || ev.key === "j") {
+        if (idx >= 0 && idx + 1 < list.length) {
+          ev.preventDefault();
+          const nxt = list[idx + 1];
+          if (nxt) onSelectKey(nxt.key);
+        }
+      } else if (ev.key === "ArrowUp" || ev.key === "k") {
+        if (idx > 0) {
+          ev.preventDefault();
+          const prv = list[idx - 1];
+          if (prv) onSelectKey(prv.key);
+        }
+      }
+    });
+  }, [idx, keys, list, onSelectKey]);
+
+  const savesVal = (item.saves ?? 0) > 0 ? (item.saves ?? 0) : item.eng;
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={item.title}
+      description={`${platformName(item.pf, t)} · @${item.account}${item.at ? ` · ${ymdLabel(item.at)}` : ""}`}
+      closeLabel={t("Close")}
+      className="ec-sheet-wide"
+    >
+      <div className="ec-wb-sheet">
+        {list.length > 1 ? (
+          <div className="ec-wb-stepper">
+            <button
+              type="button"
+              className="ec-btn small"
+              disabled={!hasPrev}
+              onClick={() => {
+                const prv = list[idx - 1];
+                if (prv) onSelectKey(prv.key);
+              }}
+            >
+              {t("Previous Post")}
+            </button>
+            <button
+              type="button"
+              className="ec-btn small"
+              disabled={!hasNext}
+              onClick={() => {
+                const nxt = list[idx + 1];
+                if (nxt) onSelectKey(nxt.key);
+              }}
+            >
+              {t("Next Post")}
+            </button>
+            <span className="ec-muted">
+              {idx + 1} / {list.length}
+            </span>
+            <span className="grow" />
+            <a className="ec-link-subtle" href={item.url} target="_blank" rel="noreferrer">
+              {t("Open Post ↗")}
+            </a>
+          </div>
+        ) : (
+          <div className="ec-wb-stepper">
+            <span className="grow" />
+            <a className="ec-link-subtle" href={item.url} target="_blank" rel="noreferrer">
+              {t("Open Post ↗")}
+            </a>
+          </div>
+        )}
+
+        <div className="ec-wb-stat-pills">
+          <span className="ec-tag">
+            {t("Views")} <strong>{fmt.number(item.views > 0 ? item.views : item.eng)}</strong>
+          </span>
+          <span className="ec-tag">
+            {t("Saves")} <strong>{fmt.number(savesVal)}</strong>
+          </span>
+          <span className="ec-tag">{t("{n} people", { n: fmt.number(item.replyAuthors) })}</span>
+          {!item.lowSample && item.sentiment.total > 0 ? (
+            <span className={`ec-tag${item.sentiment.negativePct >= 15 ? " warn" : ""}`}>
+              {t("Support {sup}% · Criticism {cri}%", {
+                sup: item.sentiment.positivePct,
+                cri: item.sentiment.negativePct,
+              })}
+            </span>
+          ) : null}
+        </div>
+
+        {!item.lowSample && item.liveSummary.viewpoints.length > 0 ? (
+          <section className="ec-wb-sheet-sec">
+            <h3 className="ec-wb-sec-h3">{t("Viewpoints")}</h3>
+            {item.liveSummary.consensus ? (
+              <div className="ec-agree-band">
+                <span className="ec-agree-mark">{t("Consensus")}</span>
+                <p className="ec-agree-text">{item.liveSummary.consensus}</p>
+              </div>
+            ) : null}
+            <div className="ec-wb-vp-stack">
+              {item.liveSummary.viewpoints.map((vp) => (
+                <article key={vp.id} className={`ec-wb-vp-card ${vp.sentiment}`}>
+                  <div className="ec-wb-vp-head">
+                    <strong>{clusterTitleOf(vp, t)}</strong>
+                    <span className="ec-muted">{t("{n} people · {pct}%", { n: vp.authors, pct: vp.sharePct })}</span>
+                  </div>
+                  <p className="ec-wb-vp-desc">{clusterThesisOf(vp, t)}</p>
+                  {vp.quote ? (
+                    <blockquote className="ec-wb-vp-quote">
+                      “{vp.quote}”{vp.quoteAuthor ? ` — ${vp.quoteAuthor}` : ""}
+                    </blockquote>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {item.replies.length > 0 ? (
+          <section className="ec-wb-sheet-sec">
+            <h3 className="ec-wb-sec-h3">{t("Comments ({n})", { n: item.replies.length })}</h3>
+            <div className="ec-evidence-list">
+              {item.replies.slice(0, 10).map((r) => {
+                const sent: EchoSentiment = sentimentOfMention(r);
+                return (
+                  <article key={r.key} className="ec-ev-card">
+                    <div className="ec-ev-top">
+                      <PlatformPill pf={r.pf} />
+                      <span className={`ec-sent-pill ec-sent-${sent}`}>
+                        {sent === "positive" ? t("Support") : sent === "negative" ? t("Criticism") : t("Suggestion")}
+                      </span>
+                      {r.author ? <span className="ec-ev-author">@{r.author}</span> : null}
+                      {r.at ? <span className="ec-muted">{ymdLabel(r.at)}</span> : null}
+                    </div>
+                    {r.quote || r.title ? <p className="ec-ev-quote">{r.quote || r.title}</p> : null}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </Sheet>
+  );
+}
+
+function PostsStream(props: {
+  readonly posts: readonly EchoContentItem[];
+  readonly showPlatformCol: boolean;
+  readonly echoProps: EchoProps;
+}): ReactNode {
+  const { posts, showPlatformCol, echoProps } = props;
+  const { useStore, actions, keys, t } = echoProps;
+  const query = useStore((s) => s.postQuery);
+  const postSlice = useStore((s) => s.postSlice);
+  const pfFilter = useStore((s) => s.pfFilter);
+  const dayFilter = useStore((s) => s.dayFilter);
+  const postDensity = useStore((s) => s.postDensity);
+  const tableSort = useStore((s) => s.tableSort);
+  const page = useStore((s) => s.page);
+  const openTopics = useStore((s) => s.openTopics);
+
+  const [activePostKey, setActivePostKey] = useState<string | null>(null);
+
+  const criticismCount = useMemo(() => posts.filter((p) => !p.lowSample && p.sentiment.negativePct >= 15).length, [posts]);
+  const savedThreshold = useMemo(() => {
+    if (posts.length === 0) return 1;
+    const vals = posts.map((p) => ((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng)).sort((a, b) => b - a);
+    return Math.max(1, vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.35))] ?? 1);
+  }, [posts]);
+  const mostSavedCount = useMemo(
+    () => posts.filter((p) => ((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng) >= savedThreshold).length,
+    [posts, savedThreshold],
+  );
+
+  const platforms = useMemo(() => [...new Set(posts.map((p) => p.pf))], [posts]);
+
+  const filtered = useMemo(() => {
+    const kw = query.trim().toLowerCase();
+    const out = posts.filter((p) => {
+      if (dayFilter && shortDayOf(p.at) !== dayFilter) return false;
+      if (pfFilter !== "all" && p.pf !== pfFilter) return false;
+      if (postSlice === "criticism" && (p.lowSample || p.sentiment.negativePct < 15)) return false;
+      if (postSlice === "saved" && ((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng) < savedThreshold) return false;
+      if (kw) {
+        const vpText = p.liveSummary.viewpoints.map((v) => `${v.title} ${v.quote}`).join(" ");
+        const hay = `${p.title} ${p.topicLabel} ${p.account} ${vpText}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    out.sort((a, b) => {
+      if (tableSort === "views") return (b.views || b.eng) - (a.views || a.eng);
+      if (tableSort === "saves") return ((b.saves ?? 0) || b.eng) - ((a.saves ?? 0) || a.eng);
+      if (tableSort === "criticism") {
+        const bCri = b.lowSample ? -1 : b.sentiment.negativePct;
+        const aCri = a.lowSample ? -1 : a.sentiment.negativePct;
+        return bCri - aCri || b.replyAuthors - a.replyAuthors;
+      }
+      return (b.at ?? 0) - (a.at ?? 0) || b.eng - a.eng;
+    });
+
+    return out;
+  }, [dayFilter, pfFilter, postSlice, posts, query, savedThreshold, tableSort]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * PAGE_SIZE;
+  const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+  const topicGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        readonly key: string;
+        readonly title: string;
+        readonly items: EchoContentItem[];
+        views: number;
+        saves: number;
+        maxCriticism: number;
+      }
+    >();
+    for (const p of filtered) {
+      let g = map.get(p.topicKey);
+      if (!g) {
+        g = { key: p.topicKey, title: p.topicLabel, items: [], views: 0, saves: 0, maxCriticism: 0 };
+        map.set(p.topicKey, g);
+      }
+      g.items.push(p);
+      g.views += p.views > 0 ? p.views : p.eng;
+      g.saves += (p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng;
+      if (!p.lowSample && p.sentiment.negativePct > g.maxCriticism) {
+        g.maxCriticism = p.sentiment.negativePct;
+      }
+    }
+    return [...map.values()];
+  }, [filtered]);
+
+  const activeItem = filtered.find((p) => p.key === activePostKey) ?? posts.find((p) => p.key === activePostKey) ?? null;
+  const sortMark = (k: EchoTableSort): string => (tableSort === k ? " ↓" : "");
+
+  return (
+    <div className="ec-wb-stream">
+      <div className="ec-wb-toolbar">
+        <div className="ec-wb-toolbar-left">
+          <input
+            type="search"
+            className="ec-input ec-wb-search"
+            value={query}
+            onChange={(ev) => {
+              actions.setPostQuery(ev.target.value);
+              actions.setPage(1);
+            }}
+            placeholder={t("Search posts")}
+            aria-label={t("Search posts")}
+          />
+
+          <div className="ec-wb-slices">
+            {(
+              [
+                ["all", `${t("All")} (${posts.length})`],
+                ["criticism", `${t("With Criticism")} (${criticismCount})`],
+                ["saved", `${t("Most Saved")} (${mostSavedCount})`],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button key={k} type="button" className={`ec-chip${postSlice === k ? " on" : ""}`} onClick={() => actions.setPostSlice(k)}>
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          {dayFilter ? (
+            <button type="button" className="ec-chip on" onClick={() => actions.setDayFilter(dayFilter)}>
+              {dayFilter} ({filtered.length}) ✕
+            </button>
+          ) : null}
+        </div>
+
+        <div className="ec-wb-toolbar-right">
+          {showPlatformCol && platforms.length > 1 ? (
+            <div className="ec-seg">
+              <button
+                type="button"
+                className={`ec-seg-btn${pfFilter === "all" ? " on" : ""}`}
+                onClick={() => {
+                  actions.setPfFilter("all");
+                  actions.setPage(1);
+                }}
+              >
+                {t("All")}
+              </button>
+              {platforms.map((pf) => (
+                <button
+                  key={pf}
+                  type="button"
+                  className={`ec-seg-btn${pfFilter === pf ? " on" : ""}`}
+                  onClick={() => {
+                    actions.setPfFilter(pfFilter === pf ? "all" : pf);
+                    actions.setPage(1);
+                  }}
+                >
+                  {platformName(pf, t)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {showPlatformCol ? (
+            <div className="ec-seg">
+              <button
+                type="button"
+                className={`ec-seg-btn${postDensity === "posts" ? " on" : ""}`}
+                onClick={() => actions.setPostDensity("posts")}
+              >
+                {t("By Post")}
+              </button>
+              <button
+                type="button"
+                className={`ec-seg-btn${postDensity === "topics" ? " on" : ""}`}
+                onClick={() => actions.setPostDensity("topics")}
+              >
+                {t("By Topic")}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="ec-wb-card ec-empty-box">
+          <p>{posts.length === 0 ? t("No posts yet.") : t("No matching posts.")}</p>
+        </div>
+      ) : postDensity === "topics" && showPlatformCol ? (
+        <div className="ec-wb-card ec-wb-table-wrap">
+          <table className="ec-wb-table">
+            <thead>
+              <tr>
+                <th>{t("Topics ({n})", { n: topicGroups.length })}</th>
+                <th>{t("Platforms")}</th>
+                <th className="num">{t("Views")}</th>
+                <th className="num">{t("Saves")}</th>
+                <th>{t("Feedback")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topicGroups.map((g, gIdx) => {
+                const isOpen = openTopics[g.key] ?? gIdx === 0;
+                const pfs = [...new Set(g.items.map((x) => platformName(x.pf, t)))].join(" · ");
+                return (
+                  <TopicGroupRows
+                    key={g.key}
+                    group={g}
+                    platformsLabel={pfs}
+                    open={isOpen}
+                    onToggle={() => actions.toggleTopic(g.key)}
+                    onSelectPost={(k) => setActivePostKey(k)}
+                    t={t}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="ec-wb-card">
+          <div className="ec-wb-table-wrap ec-wb-desktop-only">
+            <table className="ec-wb-table">
+              <thead>
+                <tr>
+                  <th>
+                    <button
+                      type="button"
+                      className={`ec-wb-sort${tableSort === "date" ? " on" : ""}`}
+                      onClick={() => actions.setTableSort("date")}
+                    >
+                      {t("Date")}
+                      {sortMark("date")}
+                    </button>
+                  </th>
+                  {showPlatformCol ? <th>{t("Platform")}</th> : null}
+                  <th>{t("Title")}</th>
+                  <th className="num">
+                    <button
+                      type="button"
+                      className={`ec-wb-sort${tableSort === "views" ? " on" : ""}`}
+                      onClick={() => actions.setTableSort("views")}
+                    >
+                      {t("Views")}
+                      {sortMark("views")}
+                    </button>
+                  </th>
+                  <th className="num">
+                    <button
+                      type="button"
+                      className={`ec-wb-sort${tableSort === "saves" ? " on" : ""}`}
+                      onClick={() => actions.setTableSort("saves")}
+                    >
+                      {t("Saves")}
+                      {sortMark("saves")}
+                    </button>
+                  </th>
+                  <th>
+                    <button
+                      type="button"
+                      className={`ec-wb-sort${tableSort === "criticism" ? " on" : ""}`}
+                      onClick={() => actions.setTableSort("criticism")}
+                    >
+                      {t("Feedback")}
+                      {sortMark("criticism")}
+                    </button>
+                  </th>
+                  <th>{t("Summary")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageItems.map((item) => {
+                  const savesVal = (item.saves ?? 0) > 0 ? (item.saves ?? 0) : item.eng;
+                  return (
+                    <tr
+                      key={item.key}
+                      className="ec-wb-row ec-followup-row"
+                      tabIndex={0}
+                      onClick={() => setActivePostKey(item.key)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          setActivePostKey(item.key);
+                        }
+                      }}
+                    >
+                      <td className="ec-muted">{shortDayOf(item.at)}</td>
+                      {showPlatformCol ? (
+                        <td>
+                          <PlatformPill pf={item.pf} />
+                        </td>
+                      ) : null}
+                      <td>
+                        <strong className="ec-wb-row-title">{item.title}</strong>
+                      </td>
+                      <td className="num">
+                        <strong>{item.views > 0 ? fmt.number(item.views) : fmt.number(item.eng)}</strong>
+                      </td>
+                      <td className="num">{fmt.number(savesVal)}</td>
+                      <td>
+                        {item.replyAuthors === 0 ? (
+                          <span className="ec-muted">—</span>
+                        ) : item.lowSample ? (
+                          <span className="ec-muted">{t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors })}</span>
+                        ) : (
+                          <div className="ec-wb-feedback-cell">
+                            <div className="ec-wb-microbar short">
+                              {item.sentiment.positivePct > 0 ? (
+                                <div className="seg-sup" style={{ width: `${item.sentiment.positivePct}%` }} />
+                              ) : null}
+                              {item.sentiment.neutralPct > 0 ? (
+                                <div className="seg-que" style={{ width: `${item.sentiment.neutralPct}%` }} />
+                              ) : null}
+                              {item.sentiment.negativePct > 0 ? (
+                                <div className="seg-cri" style={{ width: `${item.sentiment.negativePct}%` }} />
+                              ) : null}
+                            </div>
+                            <span>
+                              {t("Support {sup}% · Criticism {cri}%", {
+                                sup: item.sentiment.positivePct,
+                                cri: item.sentiment.negativePct,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span
+                          className={`ec-wb-focus-tag${!item.lowSample && item.sentiment.negativePct >= 15 ? " warn" : item.lowSample ? " muted" : ""}`}
+                        >
+                          {focusSummaryOf(item, t)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="ec-wb-mobile-only">
+            {pageItems.map((item) => (
+              <button key={item.key} type="button" className="ec-wb-mobile-row" onClick={() => setActivePostKey(item.key)}>
+                <div className="ec-wb-mobile-top">
+                  <strong>{item.title}</strong>
+                  <span className="ec-muted">{shortDayOf(item.at)}</span>
+                </div>
+                <div className="ec-wb-mobile-sub">
+                  <span>
+                    {platformName(item.pf, t)} · {fmt.number(item.views > 0 ? item.views : item.eng)}
+                  </span>
+                  <span>
+                    {item.lowSample
+                      ? t("{n, plural, one {# comment} other {# comments}}", { n: item.replyAuthors })
+                      : t("{pct}% support", { pct: item.sentiment.positivePct })}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {filtered.length > PAGE_SIZE ? (
+            <div className="ec-wb-pager">
+              <span className="ec-muted">
+                {t("{from}–{to} of {total}", {
+                  from: startIdx + 1,
+                  to: Math.min(filtered.length, startIdx + PAGE_SIZE),
+                  total: filtered.length,
+                })}
+              </span>
+              <div className="ec-wb-pager-btns">
+                <button type="button" className="ec-btn small" disabled={safePage <= 1} onClick={() => actions.setPage(safePage - 1)}>
+                  {t("Previous")}
+                </button>
+                {Array.from({ length: Math.min(5, totalPages) }, (_, idx) => idx + 1).map((pNo) => (
+                  <button
+                    key={pNo}
+                    type="button"
+                    className={`ec-btn small${safePage === pNo ? " primary" : ""}`}
+                    onClick={() => actions.setPage(pNo)}
+                  >
+                    {pNo}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="ec-btn small"
+                  disabled={safePage >= totalPages}
+                  onClick={() => actions.setPage(safePage + 1)}
+                >
+                  {t("Next")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {activeItem ? (
+        <PostDetailSheet
+          item={activeItem}
+          list={filtered}
+          keys={keys}
+          onSelectKey={(k) => setActivePostKey(k)}
+          onClose={() => setActivePostKey(null)}
+          t={t}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function TopicGroupRows(props: {
+  readonly group: {
+    readonly key: string;
+    readonly title: string;
+    readonly items: readonly EchoContentItem[];
+    readonly views: number;
+    readonly saves: number;
+    readonly maxCriticism: number;
+  };
+  readonly platformsLabel: string;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly onSelectPost: (key: string) => void;
+  readonly t: T;
+}): ReactNode {
+  const { group, platformsLabel, open, onToggle, onSelectPost, t } = props;
+  return (
+    <>
+      <tr
+        className="ec-wb-topic-row"
+        tabIndex={0}
+        onClick={onToggle}
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        <td>
+          <strong>
+            {open ? "▾ " : "▸ "}
+            {group.title}
+          </strong>{" "}
+          <span className="ec-tag">{t("{n, plural, one {# post} other {# posts}}", { n: group.items.length })}</span>
+        </td>
+        <td className="ec-muted">{platformsLabel}</td>
+        <td className="num">
+          <strong>{fmt.number(group.views)}</strong>
+        </td>
+        <td className="num">{fmt.number(group.saves)}</td>
+        <td>
+          <span className={`ec-wb-focus-tag${group.maxCriticism >= 15 ? " warn" : ""}`}>
+            {group.maxCriticism >= 15 ? t("{pct}% criticism", { pct: group.maxCriticism }) : t("Mostly support")}
+          </span>
+        </td>
+      </tr>
+      {open
+        ? group.items.map((p) => (
+            <tr
+              key={p.key}
+              className="ec-wb-row ec-wb-subrow"
+              tabIndex={0}
+              onClick={() => onSelectPost(p.key)}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                  ev.preventDefault();
+                  onSelectPost(p.key);
+                }
+              }}
+            >
+              <td className="ec-wb-subcell">
+                <PlatformPill pf={p.pf} /> <span>{p.title}</span>
+              </td>
+              <td className="ec-muted">{shortDayOf(p.at)}</td>
+              <td className="num">{fmt.number(p.views > 0 ? p.views : p.eng)}</td>
+              <td className="num">{fmt.number((p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng)}</td>
+              <td>
+                {p.lowSample
+                  ? t("{n, plural, one {# comment} other {# comments}}", { n: p.replyAuthors })
+                  : t("Support {sup}% · Criticism {cri}%", {
+                      sup: p.sentiment.positivePct,
+                      cri: p.sentiment.negativePct,
+                    })}
+              </td>
+            </tr>
+          ))
+        : null}
+    </>
+  );
+}
+
+export function EchoWorkbench(
+  props: EchoProps & {
+    readonly routeKind: "" | "accounts" | "posts";
+    readonly accountKey: string;
+    readonly closed: boolean;
+    readonly loading?: boolean;
+  },
+): ReactNode {
+  const { useEcho, useStore, actions, revisit, listenWatch, addLink, go, toast, routeKind, accountKey, closed, loading = false, t } = props;
+  const { profiles, accounts, contents } = useWorkbenchData(useEcho);
+  const viewerRole = useEcho((s) => s.viewerRole);
+  const steward = useEcho((s) => s.steward);
+  const svcAvailable = useEcho((s) => s.echoServiceAvailable);
+  const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
+
+  const scopeId = useStore((s) => s.scopeId);
+  const metricTab = useStore((s) => s.metricTab);
+  const rangeKey = useStore((s) => s.rangeKey);
+  const dayFilter = useStore((s) => s.dayFilter);
+  const accountBack = useStore((s) => s.accountBack);
+
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [accountMetric, setAccountMetric] = useState<"views" | "feedback">("views");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [newPostUrl, setNewPostUrl] = useState("");
+
+  const effectiveScope = scopeId !== "all" && profiles.some((p) => p.id === scopeId) ? scopeId : "all";
+  const activeProfile = profiles.find((p) => p.id === effectiveScope);
+
+  const scopedAccounts = useMemo(
+    () => (effectiveScope === "all" ? accounts : accounts.filter((a) => a.watchId === effectiveScope)),
+    [accounts, effectiveScope],
+  );
+
+  const anchorNow = useMemo(() => contents.reduce((mx, c) => Math.max(mx, c.at ?? 0), 0) || Date.now(), [contents]);
+  const scopedContents = useMemo(() => {
+    const windowMs = rangeKey === "7d" ? 7 * DAY_MS : rangeKey === "30d" ? 30 * DAY_MS : Number.POSITIVE_INFINITY;
+    return contents.filter((c) => {
+      if (effectiveScope !== "all" && c.watchId !== effectiveScope) return false;
+      if (windowMs !== Number.POSITIVE_INFINITY && c.at !== undefined && c.at < anchorNow - windowMs) return false;
+      return true;
+    });
+  }, [anchorNow, contents, effectiveScope, rangeKey]);
+
+  const bins = useMemo(() => buildDailyBins(scopedContents, rangeKey), [rangeKey, scopedContents]);
+
+  if (loading) {
+    return (
+      <div className="ec-wb-shell">
+        <aside className="ec-wb-sidebar no-print" aria-label={t("Switch view")}>
+          <SectionSkeleton variant="rows" rows={1} />
+          <nav className="ec-wb-nav">
+            <a className={`ec-wb-nav-item${routeKind === "" ? " on" : ""}`} href="/echo" data-replace="">
+              <span>{t("Overview")}</span>
+            </a>
+            <a className={`ec-wb-nav-item${routeKind === "accounts" ? " on" : ""}`} href="/echo/accounts" data-replace="">
+              <span>{t("Accounts")}</span>
+            </a>
+            <a className={`ec-wb-nav-item${routeKind === "posts" ? " on" : ""}`} href="/echo/posts" data-replace="">
+              <span>{t("Published Posts")}</span>
+            </a>
+          </nav>
+        </aside>
+        <main className="ec-wb-stage">
+          <SectionSkeleton variant="cards" rows={2} label={t("Overview")} />
+        </main>
+      </div>
+    );
+  }
+
+  if (profiles.length === 0 && accounts.length === 0 && contents.length === 0 && routeKind === "") {
+    return <EmptyProfilesView {...props} />;
+  }
+
+  const totalViews = scopedContents.reduce((s, c) => s + (c.views > 0 ? c.views : c.eng), 0);
+  const totalSaves = scopedContents.reduce((s, c) => s + ((c.saves ?? 0) > 0 ? (c.saves ?? 0) : c.eng), 0);
+  const voicedPosts = scopedContents.filter((c) => !c.lowSample && c.sentiment.total > 0);
+  const sumPos = voicedPosts.reduce((s, c) => s + c.sentiment.positive, 0);
+  const sumNeu = voicedPosts.reduce((s, c) => s + c.sentiment.neutral, 0);
+  const sumNeg = voicedPosts.reduce((s, c) => s + c.sentiment.negative, 0);
+  const sumTot = sumPos + sumNeu + sumNeg;
+  const supportPct = sumTot > 0 ? Math.round((sumPos / sumTot) * 100) : 0;
+  const criticismPct = sumTot > 0 ? Math.round((sumNeg / sumTot) * 100) : 0;
+  const questionPct = sumTot > 0 ? Math.max(0, 100 - supportPct - criticismPct) : 0;
+
+  const canCreate = !closed && viewerRole !== "visitor";
+  const targetWatchIds = effectiveScope !== "all" ? [effectiveScope] : profiles.filter((p) => p.canManage).map((p) => p.id);
+  const canSync = !closed && svcAvailable && targetWatchIds.length > 0;
+
+  const onSync = (): void => {
+    if (!canSync || syncBusy) return;
+    setSyncBusy(true);
+    const id = targetWatchIds[0] ?? "";
+    const job = steward ? listenWatch(id, maxCalls) : revisit(id);
+    void Promise.resolve(job)
+      .then(() => setSyncBusy(false))
+      .catch((err: unknown) => {
+        setSyncBusy(false);
+        toast(err instanceof Error ? err.message : String(err), true);
+      });
+  };
+
+  const decodedAccKey = accountKey ? decodeURIComponent(accountKey) : "";
+  const activeAccount: EchoAccountSummary | undefined = decodedAccKey ? accounts.find((a) => a.key === decodedAccKey) : undefined;
+
+  const renderMainPane = (): ReactNode => {
+    if (routeKind === "accounts" && activeAccount) {
+      const accountPosts = scopedContents.filter(
+        (c) =>
+          c.accountKey === activeAccount.key ||
+          (c.pf.toLowerCase() === activeAccount.pf && c.account.toLowerCase() === activeAccount.handle.toLowerCase()),
+      );
+      const accBins = buildDailyBins(accountPosts, rangeKey);
+      const accViews = accountPosts.reduce((s, c) => s + (c.views > 0 ? c.views : c.eng), 0);
+      const accSaves = accountPosts.reduce((s, c) => s + ((c.saves ?? 0) > 0 ? (c.saves ?? 0) : c.eng), 0);
+      const ownerProfile = profiles.find((p) => p.id === activeAccount.watchId);
+      const canAddAccountPost = !closed && Boolean(ownerProfile?.canAddLink && activeAccount.watchId);
+
+      const onAddOwnPost = (ev: FormEvent): void => {
+        ev.preventDefault();
+        if (!activeAccount.watchId || !parseUrlLocally(newPostUrl)) return;
+        const raw = newPostUrl.trim();
+        setNewPostUrl("");
+        void addLink(activeAccount.watchId, raw, { role: "own" }).catch((err: unknown) =>
+          toast(err instanceof Error ? err.message : String(err), true),
+        );
+      };
+
+      return (
+        <div className="ec-wb-pane">
+          <div className="ec-wb-head">
+            <div className="ec-wb-head-title">
+              <button type="button" className="ec-btn" onClick={() => go(accountBack === "accounts" ? "/echo/accounts" : "/echo")}>
+                ← {accountBack === "accounts" ? t("Accounts") : t("Overview")}
+              </button>
+              <h2 className="ec-wb-h1">
+                {platformName(activeAccount.pf, t)} · @{activeAccount.handle}
+              </h2>
+              <span className="ec-tag">{sourceLabelOf(activeAccount.sourceKind, t)}</span>
+            </div>
+            <span className="ec-muted">{activeAccount.ownerTitle}</span>
+          </div>
+
+          <HeroTrendCard
+            bins={accBins}
+            activeTab={accountMetric}
+            onSelectTab={(tb) => setAccountMetric(tb === "feedback" ? "feedback" : "views")}
+            totalViews={accViews}
+            totalSaves={accSaves}
+            hasFeedback={activeAccount.sentiment.total > 0}
+            supportPct={activeAccount.sentiment.positivePct}
+            criticismPct={activeAccount.sentiment.negativePct}
+            questionPct={activeAccount.sentiment.neutralPct}
+            totalPosts={accountPosts.length}
+            accountCount={1}
+            dayFilter={dayFilter}
+            onSelectDay={(dk) => actions.setDayFilter(dk)}
+            compactTwoTabs
+            t={t}
+          />
+
+          {canAddAccountPost ? (
+            <form className="ec-wb-inline-link" onSubmit={onAddOwnPost}>
+              <input
+                type="url"
+                className="ec-input"
+                value={newPostUrl}
+                onChange={(ev) => setNewPostUrl(ev.target.value)}
+                placeholder={t("Paste published post link")}
+                aria-label={t("Paste published post link")}
+              />
+              <button type="submit" className="ec-btn" disabled={!newPostUrl.trim()}>
+                {t("Add Post")}
+              </button>
+            </form>
+          ) : null}
+
+          <PostsStream posts={accountPosts} showPlatformCol={false} echoProps={props} />
+        </div>
+      );
+    }
+
+    if (routeKind === "accounts") {
+      return (
+        <div className="ec-wb-pane">
+          <div className="ec-wb-head">
+            <h2 className="ec-wb-h1">{t("Accounts")}</h2>
+            {canCreate ? (
+              <a className="ec-btn primary" href="/echo/new">
+                {t("New Profile")}
+              </a>
+            ) : null}
+          </div>
+
+          {scopedAccounts.length === 0 ? (
+            <div className="ec-wb-card ec-empty-box">
+              <p>{t("No accounts yet.")}</p>
+            </div>
+          ) : (
+            <div className="ec-wb-card">
+              <div className="ec-wb-table-wrap ec-wb-desktop-only">
+                <table className="ec-wb-table">
+                  <thead>
+                    <tr>
+                      <th>{t("Account")}</th>
+                      <th>{t("Profile")}</th>
+                      <th>{t("Source")}</th>
+                      <th className="num">{t("Published Posts")}</th>
+                      <th className="num">{t("Views")}</th>
+                      <th className="num">{t("Saves")}</th>
+                      <th>{t("Feedback")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scopedAccounts.map((acc) => (
+                      <tr
+                        key={acc.key}
+                        className="ec-wb-row ec-acc-row"
+                        tabIndex={0}
+                        onClick={() => {
+                          actions.setAccountBack("accounts");
+                          go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
+                        }}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter" || ev.key === " ") {
+                            ev.preventDefault();
+                            actions.setAccountBack("accounts");
+                            go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
+                          }
+                        }}
+                      >
+                        <td>
+                          <PlatformPill pf={acc.pf} /> <strong>@{acc.handle}</strong>
+                        </td>
+                        <td>
+                          {acc.ownerTitle} · <span className="ec-muted">{profileKindLabel(acc.profileKind ?? "org", t)}</span>
+                        </td>
+                        <td>
+                          <span className="ec-tag">{sourceLabelOf(acc.sourceKind, t)}</span>
+                        </td>
+                        <td className="num">
+                          <strong>{fmt.number(acc.postCount)}</strong>
+                        </td>
+                        <td className="num">{acc.views > 0 ? fmt.number(acc.views) : "—"}</td>
+                        <td className="num">{fmt.number((acc.saves ?? 0) > 0 ? (acc.saves ?? 0) : acc.eng)}</td>
+                        <td>
+                          {acc.sentiment.total > 0 ? (
+                            <span>
+                              {t("Support {sup}% · Criticism {cri}%", {
+                                sup: acc.sentiment.positivePct,
+                                cri: acc.sentiment.negativePct,
+                              })}
+                            </span>
+                          ) : (
+                            <span className="ec-muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="ec-wb-mobile-only">
+                {scopedAccounts.map((acc) => (
+                  <button
+                    key={acc.key}
+                    type="button"
+                    className="ec-wb-mobile-row"
+                    onClick={() => {
+                      actions.setAccountBack("accounts");
+                      go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
+                    }}
+                  >
+                    <div className="ec-wb-mobile-top">
+                      <strong>
+                        {platformName(acc.pf, t)} · @{acc.handle}
+                      </strong>
+                      <span className="ec-tag">{sourceLabelOf(acc.sourceKind, t)}</span>
+                    </div>
+                    <div className="ec-wb-mobile-sub">
+                      <span>
+                        {acc.ownerTitle} · {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })}
+                      </span>
+                      <span>{acc.sentiment.total > 0 ? t("{pct}% support", { pct: acc.sentiment.positivePct }) : "—"}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (routeKind === "posts") {
+      return (
+        <div className="ec-wb-pane">
+          <div className="ec-wb-head">
+            <h2 className="ec-wb-h1">{t("Published Posts")}</h2>
+          </div>
+          <PostsStream posts={scopedContents} showPlatformCol echoProps={props} />
+        </div>
+      );
+    }
+
+    const topSavedPost = [...scopedContents].sort((a, b) => ((b.saves ?? 0) || b.eng) - ((a.saves ?? 0) || a.eng))[0];
+    const topSuggestionPost = scopedContents.find((c) => c.liveSummary.viewpoints.some((v) => v.sentiment === "neutral"));
+    const criticismPosts = scopedContents.filter((c) => !c.lowSample && c.sentiment.negativePct >= 15);
+    const topCriticismPost = criticismPosts[0];
+
+    const jumpSlice = (sl: EchoPostSlice): void => {
+      actions.setPostSlice(sl);
+      go("/echo/posts");
+    };
+
+    return (
+      <div className="ec-wb-pane">
+        <div className="ec-wb-head">
+          <h2 className="ec-wb-h1">{t("Overview")}</h2>
+          <div className="ec-wb-head-ops">
+            <div className="ec-seg">
+              {(
+                [
+                  ["7d", t("7 Days")],
+                  ["30d", t("30 Days")],
+                  ["all", t("All")],
+                ] as const
+              ).map(([rk, lbl]) => (
+                <button
+                  key={rk}
+                  type="button"
+                  className={`ec-seg-btn${rangeKey === rk ? " on" : ""}`}
+                  onClick={() => actions.setRangeKey(rk)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            {canSync ? (
+              <button type="button" className="ec-btn" disabled={syncBusy} onClick={onSync}>
+                {syncBusy ? t("Syncing…") : t("Sync")}
+              </button>
+            ) : null}
+            {steward && !closed ? (
+              <a className="ec-btn" href="/echo/settings">
+                {t("Channels")}
+              </a>
+            ) : null}
+          </div>
+        </div>
+
+        <HeroTrendCard
+          bins={bins}
+          activeTab={metricTab}
+          onSelectTab={(tb) => actions.setMetricTab(tb)}
+          totalViews={totalViews}
+          totalSaves={totalSaves}
+          hasFeedback={sumTot > 0}
+          supportPct={supportPct}
+          criticismPct={criticismPct}
+          questionPct={questionPct}
+          totalPosts={scopedContents.length}
+          accountCount={scopedAccounts.length}
+          dayFilter={dayFilter}
+          onSelectDay={(dk) => {
+            actions.setDayFilter(dk);
+            go("/echo/posts");
+          }}
+          t={t}
+        />
+
+        {scopedContents.length > 0 ? (
+          <div className="ec-wb-digest">
+            <button type="button" className="ec-wb-digest-cell" onClick={() => jumpSlice("saved")}>
+              <div className="ec-wb-digest-top">
+                <span className="ec-wb-digest-k sup">{t("Most Saved")}</span>
+                <span className="ec-muted">→</span>
+              </div>
+              <strong className="ec-wb-digest-v">{topSavedPost?.title ?? "—"}</strong>
+            </button>
+            <button type="button" className="ec-wb-digest-cell" onClick={() => jumpSlice("all")}>
+              <div className="ec-wb-digest-top">
+                <span className="ec-wb-digest-k que">{t("Suggestions")}</span>
+                <span className="ec-muted">→</span>
+              </div>
+              <strong className="ec-wb-digest-v">{topSuggestionPost?.title ?? t("None")}</strong>
+            </button>
+            <button type="button" className="ec-wb-digest-cell" onClick={() => jumpSlice("criticism")}>
+              <div className="ec-wb-digest-top">
+                <span className="ec-wb-digest-k cri">{t("Criticisms")}</span>
+                <span className="ec-tag warn">{criticismPosts.length}</span>
+              </div>
+              <strong className="ec-wb-digest-v">{topCriticismPost?.title ?? t("None")}</strong>
+            </button>
+          </div>
+        ) : null}
+
+        <div className="ec-wb-secbar">
+          <h2 className="ec-wb-sec-h2">{t("Accounts")}</h2>
+          {canCreate ? (
+            <a className="ec-link-subtle" href="/echo/new">
+              {t("New Profile")}
+            </a>
+          ) : null}
+        </div>
+
+        {scopedAccounts.length === 0 ? (
+          <div className="ec-wb-card ec-empty-box">
+            <p>{t("No accounts yet.")}</p>
+          </div>
+        ) : (
+          <div className="ec-wb-card">
+            {scopedAccounts.map((acc) => {
+              const savesVal = (acc.saves ?? 0) > 0 ? (acc.saves ?? 0) : acc.eng;
+              return (
+                <button
+                  key={acc.key}
+                  type="button"
+                  className="ec-wb-acc-row"
+                  onClick={() => {
+                    actions.setAccountBack("overview");
+                    go(`/echo/accounts/${encodeURIComponent(acc.key)}`);
+                  }}
+                >
+                  <div className="ec-wb-acc-who">
+                    <div className="ec-wb-acc-line">
+                      <PlatformPill pf={acc.pf} />
+                      <strong>@{acc.handle}</strong>
+                    </div>
+                    <span className="ec-muted">
+                      {acc.ownerTitle} · {profileKindLabel(acc.profileKind ?? "org", t)} ·{" "}
+                      {t("{n, plural, one {# post} other {# posts}}", { n: acc.postCount })}
+                    </span>
+                  </div>
+
+                  <div className="ec-wb-acc-nums">
+                    <div>
+                      <span className="ec-muted">{t("Views")}</span>
+                      <strong>{acc.views > 0 ? fmt.number(acc.views) : "—"}</strong>
+                    </div>
+                    <div>
+                      <span className="ec-muted">{t("Saves")}</span>
+                      <strong>{fmt.number(savesVal)}</strong>
+                    </div>
+                    <div>
+                      <span className="ec-muted">{t("Source")}</span>
+                      <strong>{sourceLabelOf(acc.sourceKind, t)}</strong>
+                    </div>
+                  </div>
+
+                  <div className="ec-wb-acc-stance">
+                    <div className="ec-wb-acc-stline">
+                      <span>
+                        {acc.sentiment.total > 0
+                          ? t("Support {sup}% · Criticism {cri}%", {
+                              sup: acc.sentiment.positivePct,
+                              cri: acc.sentiment.negativePct,
+                            })
+                          : t("No comments")}
+                      </span>
+                      {acc.replyCount > 0 ? <span className="ec-muted">{fmt.number(acc.replyCount)}</span> : null}
+                    </div>
+                    <div className="ec-wb-microbar">
+                      {acc.sentiment.positivePct > 0 ? (
+                        <div className="seg-sup" style={{ width: `${acc.sentiment.positivePct}%` }} />
+                      ) : null}
+                      {acc.sentiment.neutralPct > 0 ? <div className="seg-que" style={{ width: `${acc.sentiment.neutralPct}%` }} /> : null}
+                      {acc.sentiment.negativePct > 0 ? (
+                        <div className="seg-cri" style={{ width: `${acc.sentiment.negativePct}%` }} />
+                      ) : null}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="ec-wb-shell">
+      <aside className="ec-wb-sidebar no-print" aria-label={t("Switch view")}>
+        <div className="ec-wb-scope-box">
+          <button type="button" className="ec-wb-scope-btn" aria-expanded={scopeOpen} onClick={() => setScopeOpen((prev) => !prev)}>
+            <div className="ec-wb-scope-txt">
+              <strong>{activeProfile ? activeProfile.title : t("All")}</strong>
+              <span className="ec-muted">
+                {activeProfile
+                  ? `${profileKindLabel(activeProfile.kind, t)} · ${t("{n, plural, one {# account} other {# accounts}}", { n: activeProfile.accountCount })}`
+                  : `${t("{p, plural, one {# profile} other {# profiles}}", { p: profiles.length })} · ${t("{n, plural, one {# account} other {# accounts}}", { n: accounts.length })}`}
+              </span>
+            </div>
+            <span aria-hidden="true">▾</span>
+          </button>
+
+          {scopeOpen ? (
+            <div className="ec-wb-popover">
+              <button
+                type="button"
+                className={`ec-wb-pop-item${effectiveScope === "all" ? " on" : ""}`}
+                onClick={() => {
+                  actions.setScopeId("all");
+                  setScopeOpen(false);
+                }}
+              >
+                <strong>{t("All")}</strong>
+                <span className="ec-muted">{t("{n, plural, one {# account} other {# accounts}}", { n: accounts.length })}</span>
+              </button>
+              {profiles.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`ec-wb-pop-item${effectiveScope === p.id ? " on" : ""}`}
+                  onClick={() => {
+                    actions.setScopeId(p.id);
+                    setScopeOpen(false);
+                  }}
+                >
+                  <span>
+                    <strong>{p.title}</strong> · {profileKindLabel(p.kind, t)}
+                  </span>
+                  <span className="ec-muted">{p.accountCount}</span>
+                </button>
+              ))}
+              {canCreate ? (
+                <a className="ec-wb-pop-item add" href="/echo/new" onClick={() => setScopeOpen(false)}>
+                  {t("New Profile")}
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <nav className="ec-wb-nav">
+          <a className={`ec-wb-nav-item${routeKind === "" ? " on" : ""}`} href="/echo" data-replace="">
+            <span>{t("Overview")}</span>
+          </a>
+          <a className={`ec-wb-nav-item${routeKind === "accounts" ? " on" : ""}`} href="/echo/accounts" data-replace="">
+            <span>{t("Accounts")}</span>
+            <span className="ec-wb-nav-num">{scopedAccounts.length}</span>
+          </a>
+          <a className={`ec-wb-nav-item${routeKind === "posts" ? " on" : ""}`} href="/echo/posts" data-replace="">
+            <span>{t("Published Posts")}</span>
+            <span className="ec-wb-nav-num">{scopedContents.length}</span>
+          </a>
+        </nav>
+      </aside>
+
+      <main className="ec-wb-stage">{renderMainPane()}</main>
+    </div>
+  );
+}

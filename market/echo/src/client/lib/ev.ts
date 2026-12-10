@@ -180,14 +180,6 @@ export function metricName(key: string, t: EchoSay = tEcho): string {
   return raw ? t(raw) : key;
 }
 
-export function watchSubLabel(sub: string, t: EchoSay = tEcho): string {
-  if (sub === "事件追踪") return t("Event Watch");
-  if (sub === "本城活动") return t("City Event");
-  const m = /^(\d+) 原发 · (\d+) 回声$/.exec(sub);
-  if (m) return t("{own} original · {ext} echoes", { own: Number(m[1]), ext: Number(m[2]) });
-  return sub;
-}
-
 export function watchHeadlineLabel(headline: string, t: EchoSay = tEcho): string {
   if (headline === "已建立事件追踪单，可在下方单子内直接贴入链接或发起多渠道扫描。") {
     return t("Event watch created. Paste links below or run a multi-channel scan.");

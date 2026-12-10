@@ -13,10 +13,12 @@ export const NOTE_MAX = 4000;
 
 export type EchoViewerRole = "visitor" | "resident" | "host" | "coordinator";
 export type EchoPeriodKey = "30d" | "90d" | "all";
-export type EchoSortKey = "start" | "came" | "city" | "out";
+type EchoSortKey = "start" | "came" | "city" | "out";
 export type EchoVerdict = "y" | "n" | "u";
 export type EchoMentionRole = "own" | "org" | "person";
 export type EchoWatchKind = "event" | "creator";
+export type EchoProfileKind = "org" | "person";
+export type EchoAccountSourceKind = "post" | "feed" | "public";
 export type EchoStance = "support" | "extend" | "critique" | "question";
 export type EchoSentiment = "positive" | "neutral" | "negative";
 
@@ -58,6 +60,8 @@ export interface EchoLiveSummary {
   readonly viewpoints: readonly EchoLiveViewpoint[];
   readonly emergingCount: number;
   readonly emergingSample: string | null;
+  readonly skippedCount?: number;
+  readonly lowSample?: boolean;
 }
 
 export interface EchoProcessStep {
@@ -420,9 +424,12 @@ export interface EchoAccountSummary {
   readonly url?: string;
   readonly ownerTitle: string;
   readonly watchId?: string;
+  readonly profileKind?: EchoProfileKind;
+  readonly sourceKind?: EchoAccountSourceKind;
   readonly postCount: number;
   readonly views: number;
   readonly viewsFloor: boolean;
+  readonly saves?: number;
   readonly eng: number;
   readonly topMetrics: readonly (readonly [string, number])[];
   readonly replyCount: number;
@@ -435,6 +442,7 @@ export interface EchoContentItem {
   readonly key: string;
   readonly watchId: string;
   readonly ownerTitle: string;
+  readonly accountKey?: string;
   readonly pf: string;
   readonly account: string;
   readonly title: string;
@@ -444,6 +452,7 @@ export interface EchoContentItem {
   readonly topicLabel: string;
   readonly views: number;
   readonly viewsFloor: boolean;
+  readonly saves?: number;
   readonly eng: number;
   readonly deltaEng: number;
   readonly snapCount: number;
@@ -452,6 +461,9 @@ export interface EchoContentItem {
   readonly replyCount: number;
   readonly replyEng: number;
   readonly replyAuthors: number;
+  readonly skippedCount?: number;
+  readonly lowSample?: boolean;
+  readonly focusLabel?: string;
   readonly sentiment: EchoSentimentSummary;
   readonly liveSummary: EchoLiveSummary;
   readonly replies: readonly EchoMentionView[];
@@ -623,6 +635,7 @@ export interface Echo {
   readonly contents?: readonly EchoContentItem[];
   readonly topics?: readonly EchoTopicSummary[];
   readonly sentiment?: EchoSentimentSummary;
+  readonly discoveredAccounts?: readonly EchoCreatorHandle[];
 }
 
 export interface EchoRecapRow {

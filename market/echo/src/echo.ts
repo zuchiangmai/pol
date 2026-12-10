@@ -20,7 +20,7 @@ import {
 } from "@pol/app-kit";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import { type EchoCommandOps, echoCommands } from "./commands.ts";
-import { deriveEchoFollowup, EMPTY_SENTIMENT, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
+import { deriveEchoFollowup, discoverUntrackedPostAccounts, EMPTY_SENTIMENT, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
 import {
   categoryBandOf,
   cityRipplesOf,
@@ -164,6 +164,7 @@ const EMPTY: Echo = {
   contents: [],
   topics: [],
   sentiment: EMPTY_SENTIMENT,
+  discoveredAccounts: [],
 };
 
 const json = (x: unknown): string => JSON.stringify(x, (_k, v: unknown) => (v instanceof Map ? [...v] : v));
@@ -210,6 +211,9 @@ function kept(was: Echo, next: Echo): Echo {
     ...(next.contents !== undefined ? { contents: keepRef(was.contents ?? [], next.contents) } : {}),
     ...(next.topics !== undefined ? { topics: keepRef(was.topics ?? [], next.topics) } : {}),
     ...(next.sentiment !== undefined ? { sentiment: keepRef(was.sentiment ?? EMPTY_SENTIMENT, next.sentiment) } : {}),
+    ...(next.discoveredAccounts !== undefined
+      ? { discoveredAccounts: keepRef(was.discoveredAccounts ?? [], next.discoveredAccounts) }
+      : {}),
   };
   return (Object.keys(out) as (keyof Echo)[]).every((k) => out[k] === was[k]) ? was : out;
 }
@@ -1035,6 +1039,10 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
       const followup = deriveEchoFollowup(watchReports, reports);
+      const visiblePostReceipts = data.postNotes
+        .filter((n) => isSteward || (me !== undefined && resolveCityDid(view, n.by) === me))
+        .flatMap((n) => (n.body.receipts ?? []).filter((r) => Boolean(r.url)));
+      const discoveredAccounts = discoverUntrackedPostAccounts(visiblePostReceipts, followup.accounts);
 
       last = kept(last, {
         loaded: true,
@@ -1064,6 +1072,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         contents: followup.contents,
         topics: followup.topics,
         sentiment: followup.sentiment,
+        discoveredAccounts,
       });
       return last;
     },

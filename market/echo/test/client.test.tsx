@@ -94,25 +94,33 @@ async function up(m: EchoModel) {
   return { app, frame, face: entry?.inject?.() as unknown as EchoFace };
 }
 
-test("interface plugin renders unified Event & Creator watches in English, preserves rail filter across navigation, and translates refusals", async () => {
+test("interface plugin renders 3-tab Profile Workbench in Apple HIG English, preserves scope across navigation, and translates refusals", async () => {
   const { model, asked } = modelOf();
   const { app, face, frame } = await up(model);
   frame.open("echo");
-  await vi.waitFor(() => expect(frame.box.textContent).toContain("Zu Protocol Night"));
+  await vi.waitFor(() => expect(frame.box.textContent).toContain("Overview"));
   expect(frame.box.textContent).toContain("ZuChiangMai");
-  expect(frame.box.textContent).toContain("How It Unfolded");
-  expect(frame.box.textContent).toContain("Discussion Volume");
-  expect(frame.box.textContent).toContain("Different Viewpoints");
-  expect(frame.box.textContent).toContain("Collected Posts");
+  expect(frame.box.textContent).toContain("Views");
+  expect(frame.box.textContent).toContain("Saves");
+  expect(frame.box.textContent).toContain("Feedback");
+  expect(frame.box.textContent).toContain("Published Posts");
 
-  const railSegButtons = [...frame.box.querySelectorAll<HTMLButtonElement>(".ec-rail-seg .ec-seg-btn")];
-  expect(railSegButtons.map((b) => b.textContent)).toEqual(["All", "Event", "Creator"]);
-  railSegButtons[1]?.click();
-  await vi.waitFor(() => expect(railSegButtons[1]?.classList.contains("on")).toBe(true));
+  const navItems = [...frame.box.querySelectorAll<HTMLAnchorElement>(".ec-wb-nav .ec-wb-nav-item")];
+  expect(navItems.map((a) => a.querySelector("span")?.textContent)).toEqual(["Overview", "Accounts", "Published Posts"]);
+
+  const scopeBtn = frame.box.querySelector<HTMLButtonElement>(".ec-wb-scope-btn");
+  scopeBtn?.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-wb-popover")).not.toBeNull());
+  const profileOpt = [...frame.box.querySelectorAll<HTMLButtonElement>(".ec-wb-pop-item")].find((b) =>
+    b.textContent?.includes("ZuChiangMai"),
+  );
+  profileOpt?.click();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-wb-scope-btn")?.textContent).toContain("ZuChiangMai"));
+
   frame.open("shell.home");
   await vi.waitFor(() => expect(frame.box.querySelector(".ec-frame")).toBeNull());
   frame.open("echo");
-  await vi.waitFor(() => expect(frame.box.querySelectorAll(".ec-rail-seg .ec-seg-btn")[1]?.classList.contains("on")).toBe(true));
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-wb-scope-btn")?.textContent).toContain("ZuChiangMai"));
 
   await face.setPref("sort", "came");
   expect(asked).toEqual([["setPref", "sort", "came"]]);
@@ -133,12 +141,12 @@ test("interface plugin registers only its own main page and mounts nothing on ev
   expect(entriesOfSlot?.("events.echo")).toEqual([]);
 });
 
-test("renders real topbar, rail chrome, and slot-local SectionSkeleton before records settle", async () => {
+test("renders real 3-tab workbench sidebar chrome and slot-local SectionSkeleton before records settle", async () => {
   const { model } = modelOf({ ...makeEchoState(), loaded: false, city: null, watches: [], events: [] });
   const { frame } = await up(model);
   frame.open("echo");
-  await vi.waitFor(() => expect(frame.box.querySelector(".ec-topbar")).not.toBeNull());
-  expect(frame.box.querySelector(".ec-rail .ec-rail-seg")).not.toBeNull();
-  expect(frame.box.querySelector(".ec-rail .ui-sec-skel")).not.toBeNull();
-  expect(frame.box.querySelector(".ec-stage .ui-sec-skel")).not.toBeNull();
+  await vi.waitFor(() => expect(frame.box.querySelector(".ec-wb-shell")).not.toBeNull());
+  expect(frame.box.querySelector(".ec-wb-sidebar .ec-wb-nav")).not.toBeNull();
+  expect(frame.box.querySelector(".ec-wb-sidebar .ui-sec-skel")).not.toBeNull();
+  expect(frame.box.querySelector(".ec-wb-stage .ui-sec-skel")).not.toBeNull();
 });

@@ -1,10 +1,13 @@
 import type {
+  EchoAccountSourceKind,
   EchoAccountSummary,
   EchoContentItem,
+  EchoCreatorHandle,
   EchoEventReport,
   EchoLiveSummary,
   EchoLiveViewpoint,
   EchoMentionView,
+  EchoProfileKind,
   EchoSentiment,
   EchoSentimentSummary,
   EchoSnapPoint,
@@ -13,6 +16,10 @@ import type {
   EchoViewpoint,
   EchoWatchView,
 } from "./model.ts";
+
+const CHECKIN_NOISE_RE =
+  /^(?:已收藏(?:慢慢看)?|先马(?:后看)?|马住|码住|打卡|插眼|蹲(?:一个)?|转发(?:存着|备用)?|收藏了?|mark|saved?|following|first|沙发|前排)$/i;
+const SAVE_METRIC_KEYS = new Set(["save", "repost", "quote", "star", "coin", "fork"]);
 
 const NEGATIVE_RE =
   /质疑|批评|反对|偏难|门槛高|太高|卡住|锁死|失望|不足|问题|缺陷|不好用|焦虑|担忧|泡沫|悬浮|争议|critique|skeptic|difficult|hard to|confusing|fails|broken|too high|barrier|flaw|problem|complaint/i;
@@ -31,7 +38,7 @@ export const EMPTY_SENTIMENT: EchoSentimentSummary = {
   negativePct: 0,
 };
 
-export const EMPTY_LIVE_SUMMARY: EchoLiveSummary = {
+const EMPTY_LIVE_SUMMARY: EchoLiveSummary = {
   totalPosts: 0,
   totalAuthors: 0,
   sentiment: EMPTY_SENTIMENT,
@@ -39,7 +46,38 @@ export const EMPTY_LIVE_SUMMARY: EchoLiveSummary = {
   viewpoints: [],
   emergingCount: 0,
   emergingSample: null,
+  skippedCount: 0,
+  lowSample: true,
 };
+
+export function isCheckinNoise(text: string, stance?: EchoStance): boolean {
+  if (stance) return false;
+  const stripped = text
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/@[\w.-]+/g, " ")
+    .replace(/[\p{P}\p{S}\s]+/gu, "")
+    .trim();
+  if (stripped.length === 0) return true;
+  return CHECKIN_NOISE_RE.test(stripped);
+}
+
+function savesOfMetrics(pairs: readonly (readonly [string, number])[]): number {
+  let sum = 0;
+  for (const [k, v] of pairs) {
+    if (SAVE_METRIC_KEYS.has(k.toLowerCase())) sum += v;
+  }
+  return sum;
+}
+
+export function profileKindOfRoleLabel(roleLabel: string): EchoProfileKind {
+  return /person|个人|个体|resident|居民/i.test(roleLabel) ? "person" : "org";
+}
+
+function sourceKindOf(pf: string, hasPostReceipt: boolean): EchoAccountSourceKind {
+  if (hasPostReceipt) return "post";
+  if (pf === "substack" || pf === "web" || pf === "xyz") return "feed";
+  return "public";
+}
 
 export function inferSentiment(text: string, stance?: EchoStance): EchoSentiment {
   if (stance === "critique") return "negative";
@@ -129,13 +167,49 @@ const DEFAULT_CLUSTER_COPY: Readonly<Record<EchoSentiment, { readonly title: str
   },
 };
 
+function sentimentRank(s: EchoSentiment): number {
+  return s === "negative" ? 3 : s === "neutral" ? 2 : 1;
+}
+
+export function deduplicateVoices(items: readonly EchoMentionView[]): {
+  readonly voices: readonly EchoMentionView[];
+  readonly skippedCount: number;
+} {
+  let skippedCount = 0;
+  const byAuthor = new Map<string, EchoMentionView>();
+  for (const m of items) {
+    if (isCheckinNoise(`${m.title} ${m.quote}`, m.stance)) {
+      skippedCount += 1;
+      continue;
+    }
+    const ak = authorKeyOf(m);
+    const prev = byAuthor.get(ak);
+    if (!prev) {
+      byAuthor.set(ak, m);
+      continue;
+    }
+    const curRank = sentimentRank(sentimentOfMention(m));
+    const prevRank = sentimentRank(sentimentOfMention(prev));
+    if (curRank > prevRank || (curRank === prevRank && m.eng > prev.eng)) {
+      byAuthor.set(ak, m);
+    }
+  }
+  return { voices: [...byAuthor.values()], skippedCount };
+}
+
 export function liveSummaryOf(mentions: readonly EchoMentionView[], explicitViewpoints?: readonly EchoViewpoint[]): EchoLiveSummary {
   const pool = mentions.filter((m) => m.role !== "own");
-  const effective = pool.length > 0 ? pool : mentions;
-  if (effective.length === 0) return EMPTY_LIVE_SUMMARY;
+  const basePool = pool.length > 0 ? pool : mentions;
+  if (basePool.length === 0) return EMPTY_LIVE_SUMMARY;
+
+  const { voices: effective, skippedCount } = deduplicateVoices(basePool);
+  if (effective.length === 0) {
+    return { ...EMPTY_LIVE_SUMMARY, skippedCount };
+  }
 
   const sentiment = sentimentSummaryOf(effective);
-  const totalAuthors = new Set(effective.map(authorKeyOf)).size;
+  const totalAuthors = effective.length;
+  const lowSample = totalAuthors < 4;
   const minAuthorsToCluster = effective.length >= 4 && totalAuthors >= 3 ? 2 : 1;
 
   interface RawCluster {
@@ -274,6 +348,8 @@ export function liveSummaryOf(mentions: readonly EchoMentionView[], explicitView
     viewpoints,
     emergingCount: emergingItems.length,
     emergingSample: emergingLead ? cleanSnippet(emergingLead.quote || emergingLead.title, 100) : null,
+    skippedCount,
+    lowSample,
   };
 }
 
@@ -353,12 +429,21 @@ export function deriveEchoFollowup(
     url?: string;
     ownerTitle: string;
     watchId?: string;
+    profileKind: EchoProfileKind;
+    hasPostReceipt: boolean;
     posts: EchoMentionView[];
     replies: EchoMentionView[];
   }
 
   const accountMap = new Map<string, AccountBucket>();
-  const ensureAccount = (pf: string, handleRaw: string, ownerTitle: string, watchId?: string, url?: string): AccountBucket | undefined => {
+  const ensureAccount = (
+    pf: string,
+    handleRaw: string,
+    ownerTitle: string,
+    watchId?: string,
+    url?: string,
+    profileKind: EchoProfileKind = "org",
+  ): AccountBucket | undefined => {
     const cleanPf = pf.trim().toLowerCase();
     const norm = normalizeHandle(handleRaw);
     if (!cleanPf || !norm) return undefined;
@@ -372,6 +457,8 @@ export function deriveEchoFollowup(
         ...(url ? { url } : {}),
         ownerTitle,
         ...(watchId ? { watchId } : {}),
+        profileKind,
+        hasPostReceipt: false,
         posts: [],
         replies: [],
       };
@@ -385,12 +472,13 @@ export function deriveEchoFollowup(
 
   for (const w of watchReports.values()) {
     if (w.kind === "creator") {
+      const pKind = profileKindOfRoleLabel(w.roleLabel);
       for (const h of w.handles) {
-        ensureAccount(h.pf, h.handle, w.title, w.id, h.url);
+        ensureAccount(h.pf, h.handle, w.title, w.id, h.url, pKind);
       }
     } else {
       for (const acc of w.accounts) {
-        ensureAccount("x", acc, w.title, w.id);
+        ensureAccount("x", acc, w.title, w.id, undefined, "org");
       }
     }
   }
@@ -436,8 +524,10 @@ export function deriveEchoFollowup(
         (e) => e.replyTo === own.key || (own.url && `${e.title} ${e.quote} ${e.url}`.includes(own.url)),
       );
       const effectiveReplies = linkedReplies.length > 0 ? linkedReplies : ownPosts.length === 1 ? extPosts : [];
-      const bucket = ensureAccount(own.pf, handleLabel, w.title, w.id);
+      const pKind = w.kind === "creator" ? profileKindOfRoleLabel(w.roleLabel) : "org";
+      const bucket = ensureAccount(own.pf, handleLabel, w.title, w.id, undefined, pKind);
       if (bucket) {
+        if (own.via === "post") bucket.hasPostReceipt = true;
         bucket.posts.push(own);
         for (const r of effectiveReplies) bucket.replies.push(r);
       }
@@ -477,11 +567,13 @@ export function deriveEchoFollowup(
     const metricTotals = new Map<string, number>();
     let views = 0;
     let viewsFloor = false;
+    let saves = 0;
     let eng = 0;
     let latestAt: number | undefined;
     for (const p of b.posts) {
       views += p.views ?? 0;
       if (p.floor && (p.views ?? 0) > 0) viewsFloor = true;
+      saves += savesOfMetrics(p.n);
       eng += p.eng;
       if (p.at !== undefined && (latestAt === undefined || p.at > latestAt)) latestAt = p.at;
       for (const [mk, mv] of p.n) {
@@ -491,6 +583,7 @@ export function deriveEchoFollowup(
     const topPostScore = postScores.length > 0 ? Math.max(...postScores) : 0;
     const baselineMultiple = b.posts.length >= 2 ? roundMultiple(topPostScore, med) : null;
     const dedupReplies = [...new Map(b.replies.map((r) => [r.key, r])).values()];
+    const { voices: voicedAccountReplies } = deduplicateVoices(dedupReplies);
     const topMetrics = [...metricTotals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2);
 
     accounts.push({
@@ -500,15 +593,18 @@ export function deriveEchoFollowup(
       ...(b.url ? { url: b.url } : {}),
       ownerTitle: b.ownerTitle,
       ...(b.watchId ? { watchId: b.watchId } : {}),
+      profileKind: b.profileKind,
+      sourceKind: sourceKindOf(b.pf, b.hasPostReceipt),
       postCount: b.posts.length,
       views,
       viewsFloor,
+      saves,
       eng,
       topMetrics,
-      replyCount: dedupReplies.length,
+      replyCount: voicedAccountReplies.length,
       ...(latestAt !== undefined ? { latestAt } : {}),
       baselineMultiple,
-      sentiment: sentimentSummaryOf(dedupReplies),
+      sentiment: sentimentSummaryOf(voicedAccountReplies),
     });
   }
   accounts.sort((a, b) => b.eng - a.eng || b.views - a.views || b.postCount - a.postCount || a.key.localeCompare(b.key));
@@ -525,13 +621,16 @@ export function deriveEchoFollowup(
         : post.at !== undefined
           ? [{ at: post.at, eng: post.eng, ...(post.views !== undefined ? { views: post.views } : {}) }]
           : [];
-    const sentiment = sentimentSummaryOf(replies);
     const liveSummary = liveSummaryOf(replies, explicitViewpoints);
+    const sentiment = liveSummary.sentiment;
+    const saves = savesOfMetrics(post.n);
+    const topVp = liveSummary.viewpoints.find((v) => v.sentiment === "negative") ?? liveSummary.viewpoints[0];
 
     return {
       key: post.key,
       watchId,
       ownerTitle,
+      accountKey,
       pf: post.pf,
       account: accountHandle,
       title: post.title || post.quote || post.url,
@@ -541,6 +640,7 @@ export function deriveEchoFollowup(
       topicLabel,
       views: post.views ?? 0,
       viewsFloor: post.floor,
+      saves,
       eng: post.eng,
       deltaEng: post.deltaEng,
       snapCount: Math.max(post.snapCount, snaps.length),
@@ -548,7 +648,10 @@ export function deriveEchoFollowup(
       baselineMultiple,
       replyCount: replies.length,
       replyEng: replies.reduce((s, r) => s + r.eng, 0),
-      replyAuthors: new Set(replies.map(authorKeyOf)).size,
+      replyAuthors: liveSummary.totalAuthors,
+      skippedCount: liveSummary.skippedCount ?? 0,
+      lowSample: Boolean(liveSummary.lowSample),
+      ...(topVp ? { focusLabel: topVp.title } : {}),
       sentiment,
       liveSummary,
       replies,
@@ -631,10 +734,31 @@ export function deriveEchoFollowup(
     })
     .sort((a, b) => b.externalCount + b.ownPostCount - (a.externalCount + a.ownPostCount) || b.eng - a.eng);
 
+  const { voices: allExternalVoices } = deduplicateVoices(allExternalMentions);
+
   return {
     accounts,
     contents,
     topics,
-    sentiment: sentimentSummaryOf(allExternalMentions),
+    sentiment: sentimentSummaryOf(allExternalVoices),
   };
+}
+
+export function discoverUntrackedPostAccounts(
+  receipts: readonly { readonly platform: string; readonly url: string; readonly handle?: string }[],
+  trackedAccounts: readonly EchoAccountSummary[],
+): EchoCreatorHandle[] {
+  const trackedKeys = new Set(trackedAccounts.map((a) => a.key));
+  const seen = new Set<string>();
+  const out: EchoCreatorHandle[] = [];
+  for (const r of receipts) {
+    const pf = r.platform.trim().toLowerCase();
+    const handle = (r.handle?.trim().replace(/^@/, "") || inferHandleFromUrl(r.url)).trim();
+    if (!pf || !handle) continue;
+    const key = `${pf}:${normalizeHandle(handle)}`;
+    if (trackedKeys.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ pf, handle, ...(r.url ? { url: r.url } : {}) });
+  }
+  return out;
 }

@@ -1,7 +1,14 @@
 import { unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { describe, expect, test } from "vitest";
-import { inferSentiment, liveSummaryOf, sentimentSummaryOf } from "../src/followup.ts";
+import {
+  deduplicateVoices,
+  discoverUntrackedPostAccounts,
+  inferSentiment,
+  isCheckinNoise,
+  liveSummaryOf,
+  sentimentSummaryOf,
+} from "../src/followup.ts";
 import * as echo from "../src/index.ts";
 import type { EchoMentionView, EchoModel } from "../src/model.ts";
 
@@ -235,5 +242,43 @@ describe("sentiment and Live-style viewpoint synthesis", () => {
     expect(xAccount?.postCount).toBe(2);
 
     device.dispose();
+  });
+
+  test("filters check-in noise, deduplicates repeated authors to one voice per person, flags low-sample posts, and discovers untracked Post receipts", () => {
+    expect(isCheckinNoise("已收藏慢慢看！")).toBe(true);
+    expect(isCheckinNoise("先马后看 👍")).toBe(true);
+    expect(isCheckinNoise("saved")).toBe(true);
+    expect(isCheckinNoise("恢复短语对普通用户门槛偏高")).toBe(false);
+
+    const noisyPool: EchoMentionView[] = [
+      mkMention("n1", "visitor1", "xhs", "", "已收藏慢慢看！", 2),
+      mkMention("n2", "visitor2", "x", "", "👍🔥", 1),
+      mkMention("v1", "kaito", "x", "换机门槛", "肯定本地方向", 10, "support"),
+      mkMention("v2", "kaito", "x", "换机门槛", "但手抄恢复词对普通人门槛太高", 22, "critique"),
+      mkMention("v3", "arjun", "farcaster", "熟人多签", "建议增加 2-of-3 熟人恢复", 15, "extend"),
+    ];
+
+    const dedup = deduplicateVoices(noisyPool);
+    expect(dedup.skippedCount).toBe(2);
+    expect(dedup.voices).toHaveLength(2);
+    expect(dedup.voices.find((v) => v.author === "kaito")?.stance).toBe("critique");
+
+    const lowSummary = liveSummaryOf(noisyPool);
+    expect(lowSummary.skippedCount).toBe(2);
+    expect(lowSummary.totalAuthors).toBe(2);
+    expect(lowSummary.lowSample).toBe(true);
+
+    const discovered = discoverUntrackedPostAccounts(
+      [
+        { platform: "x", url: "https://x.com/zuchiangmai/status/1", handle: "zuchiangmai" },
+        { platform: "x", url: "https://x.com/zuchiangmai/status/2", handle: "zuchiangmai" },
+        { platform: "substack", url: "https://zuchiangmai.substack.com/p/hello", handle: "zuchiangmai.substack.com" },
+      ],
+      [],
+    );
+    expect(discovered).toEqual([
+      { pf: "x", handle: "zuchiangmai", url: "https://x.com/zuchiangmai/status/1" },
+      { pf: "substack", handle: "zuchiangmai.substack.com", url: "https://zuchiangmai.substack.com/p/hello" },
+    ]);
   });
 });
