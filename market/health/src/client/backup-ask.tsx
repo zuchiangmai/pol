@@ -20,6 +20,7 @@ export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolea
           const d = dueOf(note, tallyOf(list), deps.now());
           if (!d) return;
           asked.current = true;
+          void deps.backups.asked(deps.now()).catch(() => {});
           setDue(d);
         },
         () => {},
@@ -32,15 +33,11 @@ export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolea
       off();
     };
   }, [deps, ready]);
-  const chose = useRef(false);
   return (
     <Confirm
       open={!!due}
       onOpenChange={(open) => {
-        if (open) return;
-        if (!chose.current) void deps.backups.later(deps.now()).catch(() => {});
-        chose.current = false;
-        setDue(null);
+        if (!open) setDue(null);
       }}
       title={t("Back up your data")}
       description={
@@ -59,7 +56,6 @@ export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolea
       cancelLabel={t("Later")}
       actionLabel={t("Back Up Now")}
       onAction={() => {
-        chose.current = true;
         setDue(null);
         toBackup();
       }}

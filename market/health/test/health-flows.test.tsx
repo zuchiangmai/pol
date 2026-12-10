@@ -436,7 +436,7 @@ test("a device with records and no backup for days asks to back up; Back Up Now 
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
-test("Later closes the reminder and keeps it away for a day; with nothing recorded, or on another page, there is no reminder", async () => {
+test("the reminder asks at most once every 7 days, whether you answer Later or Back Up Now without finishing; with nothing recorded, or on another page, there is no reminder", async () => {
   const empty = await openDeps();
   empty.deps.now = () => Date.now() + 100 * 86_400_000;
   mount(<App deps={empty.deps} sub="" />);
@@ -464,7 +464,7 @@ test("Later closes the reminder and keeps it away for a day; with nothing record
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   expect((await deps.backups.read()).later).toBe(now);
   document.body.replaceChildren();
-  now += 86_400_000 - 1;
+  now += 7 * 86_400_000 - 1;
   mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -472,7 +472,16 @@ test("Later closes the reminder and keeps it away for a day; with nothing record
   now += 1;
   mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("目前已有 4 次记录");
+  const again = document.querySelector('[role="alertdialog"]') as HTMLElement;
+  expect(again.textContent).toContain("目前已有 4 次记录");
+  act(() => ([...again.querySelectorAll("button")].find((b) => b.textContent === "去备份") as HTMLButtonElement).click());
+  await settle(2);
+  expect((await deps.backups.read()).later).toBe(now);
+  document.body.replaceChildren();
+  now += 7 * 86_400_000 - 1;
+  mount(<App deps={deps} sub="" />);
+  await settle(5);
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
 test("after an earlier backup the reminder says how many days ago it was and how many records came since", async () => {

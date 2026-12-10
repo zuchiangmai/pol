@@ -4,7 +4,7 @@ const DAY = 86_400_000;
 const REMIND_AFTER_DAYS = 5;
 const REMIND_AFTER_RECORDS = 3;
 const REMIND_ANYWAY_DAYS = 30;
-export const LATER_MS = DAY;
+export const ASK_GAP_MS = 7 * DAY;
 
 const KEY = "backup-reminder";
 
@@ -45,7 +45,7 @@ export function tallyOf(list: readonly SourceSummary[]): Tally {
 }
 
 export function dueOf(note: BackupNote, tally: Tally, now: number): Due | null {
-  if (note.later !== null && now - note.later < LATER_MS && now >= note.later) return null;
+  if (note.later !== null && now - note.later < ASK_GAP_MS && now >= note.later) return null;
   const at = note.at !== null && note.at <= now ? note.at : null;
   const since = at ?? tally.first;
   if (since === null) return null;
@@ -66,7 +66,7 @@ interface NoteStore {
 export interface BackupNotes {
   read(): Promise<BackupNote>;
   backedUp(now: number, tally: Tally): Promise<void>;
-  later(now: number): Promise<void>;
+  asked(now: number): Promise<void>;
 }
 
 export function backupNotes(kept: NoteStore): BackupNotes {
@@ -76,7 +76,7 @@ export function backupNotes(kept: NoteStore): BackupNotes {
     async backedUp(now, tally) {
       await kept.set(KEY, { ...(await read()), at: now, records: tally.records, newest: tally.last, later: null });
     },
-    async later(now) {
+    async asked(now) {
       await kept.set(KEY, { ...(await read()), later: now });
     },
   };
