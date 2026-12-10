@@ -177,6 +177,7 @@ export interface PostFace {
   readonly sendReply: (entry: ReplyEntry, text: string) => Promise<void>;
   readonly markRepliesSeen: (uids: readonly string[]) => Promise<void>;
   readonly polishSegment: (text: string, mode: "polish" | "continue" | "article") => Promise<string>;
+  readonly polishArticle?: (draftId: string) => Promise<void>;
   readonly copyLink: (path: string) => Promise<boolean>;
   readonly loadTapeQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
   readonly updateMaterialPrefs: (patch: Partial<MaterialPrefs>) => Promise<void>;
@@ -426,6 +427,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     sendReply,
     markRepliesSeen,
     polishSegment,
+    polishArticle,
     copyLink,
     loadTapeQuotes,
     updateMaterialPrefs,
@@ -1173,11 +1175,15 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const handlePolishArticle = async (): Promise<void> => {
     if (!activeDraft || activeDraft.format !== "article" || polishingArticle) return;
+    if (!draftHasArticleContent(activeDraft)) return;
     const blocks = activeDraft.blocks ?? [];
-    const hasParagraph = blocks.some((b) => b.kind === "paragraph" && (b.text ?? "").trim().length > 0);
-    if (!hasParagraph) return;
     setPolishingArticle(true);
     try {
+      if (polishArticle) {
+        await polishArticle(activeDraft.id);
+        toast(t("Polished article."));
+        return;
+      }
       const nextBlocks: ArticleBlock[] = [];
       let seq = 1;
       const now = snap.now || Date.now();

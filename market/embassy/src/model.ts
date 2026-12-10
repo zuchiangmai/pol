@@ -1,6 +1,6 @@
 import type { Source } from "@pol/app-kit/source";
 import type { ResolvedSocialEntity, SocialEntityAccount, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
-import type { CityRoutes, ModelTarget } from "@pol/svc-kit/catalog";
+import type { AiCapabilityPolicy, AiCapabilityProfileId, CityRoutes, ModelTarget } from "@pol/svc-kit/catalog";
 import type { EmbassyCommands } from "./commands.ts";
 import type { EmbassyQuota } from "./quota.ts";
 
@@ -218,6 +218,7 @@ interface EmbassyResolvedRoutes {
   readonly aiMain: readonly ModelTarget[];
   readonly aiFast: readonly ModelTarget[];
   readonly aiVision: readonly ModelTarget[];
+  readonly aiWriting: readonly ModelTarget[];
   readonly art: readonly ModelTarget[];
   readonly stt: readonly ModelTarget[];
 }
@@ -235,8 +236,11 @@ export interface EmbassyRoutesUpdate {
   readonly clearAiFast?: boolean;
   readonly aiVision?: ModelTarget;
   readonly clearAiVision?: boolean;
+  readonly aiWriting?: ModelTarget;
+  readonly clearAiWriting?: boolean;
   readonly art?: ModelTarget;
   readonly stt?: ModelTarget;
+  readonly profiles?: Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>>;
 }
 
 export interface EmbassyCustomProviderInput {

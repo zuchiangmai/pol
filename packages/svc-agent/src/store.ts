@@ -3,7 +3,14 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
-import { asArray, asObject } from "@pol/svc-kit";
+import {
+  AI_SUB_CAPABILITIES,
+  type AiCapabilityProfileId,
+  type AiSubCapability,
+  asArray,
+  asObject,
+  isAiCapabilityProfileId,
+} from "@pol/svc-kit";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
@@ -73,6 +80,8 @@ export interface AgentJobRow {
   readonly asker: string;
   readonly owner: string;
   readonly role: AgentRoleId;
+  readonly profile?: AiCapabilityProfileId;
+  readonly uses?: readonly AiSubCapability[];
   readonly bot?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
@@ -111,6 +120,8 @@ export interface CreateJobInput {
   readonly asker: string;
   readonly owner?: string;
   readonly role?: AgentRoleId;
+  readonly profile?: AiCapabilityProfileId;
+  readonly uses?: readonly AiSubCapability[];
   readonly bot?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
@@ -151,6 +162,8 @@ const SCHEMA = `
     asker             text not null,
     owner_did         text,
     role_id           text,
+    profile_id        text,
+    uses_json         text,
     bot_id            text,
     plugins_json      text,
     plugin_schemas_json text,
@@ -207,6 +220,8 @@ const MIGRATION_COLUMNS = [
   "bot_id",
   "plugins_json",
   "plugin_schemas_json",
+  "profile_id",
+  "uses_json",
 ] as const;
 
 const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
@@ -380,11 +395,33 @@ function parsePlugins(raw: string | null): string[] | undefined {
   }
 }
 
+function parseUses(raw: string | null): AiSubCapability[] | undefined {
+  if (raw === null) return undefined;
+  try {
+    const arr = asArray(JSON.parse(raw));
+    if (!arr) return [];
+    const allowed = new Set<string>(AI_SUB_CAPABILITIES);
+    const out: AiSubCapability[] = [];
+    for (const item of arr) {
+      if (typeof item !== "string") continue;
+      const clean = item.trim().toLowerCase();
+      if (allowed.has(clean) && !out.includes(clean as AiSubCapability)) {
+        out.push(clean as AiSubCapability);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const pending = parsePending(typeof row.pending_json === "string" ? row.pending_json : null);
   const question = parseQuestion(typeof row.question_json === "string" ? row.question_json : null);
   const asker = String(row.asker);
   const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
+  const profile = isAiCapabilityProfileId(row.profile_id) ? row.profile_id : undefined;
+  const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
   const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
   const pluginSchemas =
@@ -395,6 +432,8 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     asker,
     owner,
     role: parseRoleOrGeneral(row.role_id),
+    ...(profile !== undefined ? { profile } : {}),
+    ...(uses !== undefined ? { uses } : {}),
     ...(bot !== undefined ? { bot } : {}),
     ...(plugins !== undefined ? { plugins } : {}),
     ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
@@ -468,10 +507,10 @@ export class AgentStore {
     this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
-        id, city, asker, owner_did, role_id, bot_id, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
+        id, city, asker, owner_did, role_id, profile_id, uses_json, bot_id, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
         think, sandbox_allowed, max_steps, model, steps_used, tokens_used, text, error, pending_json, question_json,
         plan_json, deliverables_json, checkpoints_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
@@ -500,6 +539,8 @@ export class AgentStore {
       const id = `ag_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const ownerDid = input.owner?.trim() || input.asker;
       const roleId: AgentRoleId = input.role ?? "general";
+      const profileId = input.profile ?? null;
+      const serializedUses = input.uses !== undefined ? JSON.stringify([...new Set(input.uses)]) : null;
       const botId = input.bot?.trim() || null;
       const serializedPlugins =
         input.plugins !== undefined
@@ -515,6 +556,8 @@ export class AgentStore {
         input.asker,
         ownerDid,
         roleId,
+        profileId,
+        serializedUses,
         botId,
         serializedPlugins,
         serializedSchemas,
@@ -540,6 +583,7 @@ export class AgentStore {
           text: input.ask,
           owner: ownerDid,
           role: roleId,
+          ...(profileId ? { profile: profileId } : {}),
           ...(botId ? { bot: botId } : {}),
         }),
         input.now,

@@ -1,4 +1,8 @@
 import {
+  AI_CAPABILITY_PROFILES,
+  type AiAccessStanding,
+  type AiQueryablePlugin,
+  type AiSubCapability,
   CAPABILITY_BY_ID,
   CAPABILITY_CATALOG,
   type CityRoutes,
@@ -7,6 +11,7 @@ import {
   PROVIDER_BY_ID,
   PROVIDER_CATALOG,
   PROVIDER_CATEGORIES,
+  resolveAiCapabilityProfile,
   resolveAiChain,
   resolveArtChain,
   resolveSttChain,
@@ -137,6 +142,7 @@ function buildFallbackConfig(
       aiMain: resolveAiChain(routes, "main", hasKey),
       aiFast: resolveAiChain(routes, "fast", hasKey),
       aiVision: resolveAiChain(routes, "vision", hasKey),
+      aiWriting: resolveAiChain(routes, "writing", hasKey),
       art: resolveArtChain(routes, hasKey),
       stt: resolveSttChain(routes, hasKey),
     },
@@ -176,6 +182,55 @@ function hostOf(url: string | undefined): string {
     return new URL(url).host;
   } catch {
     return url;
+  }
+}
+
+function subCapabilityLabel(t: T, cap: AiSubCapability): string {
+  switch (cap) {
+    case "records":
+      return t("Records");
+    case "blobs":
+      return t("Blobs");
+    case "vision":
+      return t("Vision");
+    case "art":
+      return t("Image Generation");
+    case "sandbox":
+      return t("Sandbox");
+  }
+}
+
+function pluginDomainLabel(t: T, plugin: AiQueryablePlugin): string {
+  switch (plugin) {
+    case "events":
+      return t("Events");
+    case "archive":
+      return t("Archive");
+    case "who":
+      return t("Passport");
+    case "post":
+      return t("Post");
+    case "bulletin":
+      return t("Notices");
+    case "live":
+      return t("Live");
+    case "spaces":
+      return t("Space");
+    case "embassy":
+      return t("Embassy");
+    case "role":
+      return t("Roles");
+  }
+}
+
+function standingLabel(t: T, who: AiAccessStanding): string {
+  switch (who) {
+    case "resident":
+      return t("Residents");
+    case "curator":
+      return t("Curators");
+    case "coordinator":
+      return t("Coordinators");
   }
 }
 
@@ -308,6 +363,22 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
               providers={config.providers}
               base={base}
             />
+            {(() => {
+              const writingProfile = resolveAiCapabilityProfile(config.routes, "writing", () => true);
+              const capsSummary = writingProfile.capabilities.map((c) => subCapabilityLabel(t, c)).join(", ");
+              const writingMeta = `${standingLabel(t, writingProfile.who)} · ${capsSummary || t("Text only")}`;
+              return (
+                <RouteSlot
+                  t={t}
+                  label={t("Writing")}
+                  hint={writingMeta}
+                  configured={config.routes.ai.writing}
+                  chain={config.resolved.aiWriting}
+                  providers={config.providers}
+                  base={base}
+                />
+              );
+            })()}
             <RouteSlot
               t={t}
               label={t("Fast & Batch")}
@@ -834,7 +905,11 @@ export function ProviderKeySheet({
   );
 }
 
-function modelSuggestionsFor(providerId: string, slot: "main" | "fast" | "vision" | "art" | "stt", routes: CityRoutes): readonly string[] {
+function modelSuggestionsFor(
+  providerId: string,
+  slot: "main" | "writing" | "fast" | "vision" | "art" | "stt",
+  routes: CityRoutes,
+): readonly string[] {
   if (providerId.startsWith("custom:")) {
     const shortId = providerId.slice(7);
     return routes.customProviders.find((c) => c.id === shortId)?.models ?? [];
@@ -844,6 +919,7 @@ function modelSuggestionsFor(providerId: string, slot: "main" | "fast" | "vision
   if (slot === "art") return meta.models.art ?? [];
   if (slot === "stt") return meta.models.stt ?? [];
   if (slot === "vision") return meta.models.vision ?? [];
+  if (slot === "writing") return meta.models.writing ?? meta.models.main ?? [];
   if (slot === "fast") return meta.models.fast ?? meta.models.main ?? [];
   return meta.models.main ?? [];
 }
@@ -865,10 +941,22 @@ export function RouteSheet({
   const artProviders = config.providers.filter((p) => p.powers.includes("art"));
   const sttProviders = config.providers.filter((p) => p.powers.includes("stt"));
 
+  const writingSpec = AI_CAPABILITY_PROFILES.writing;
+  const resolvedWriting = resolveAiCapabilityProfile(routes, "writing", () => true);
+
   const [mainProvider, setMainProvider] = useState(routes.ai.main.provider);
   const [mainModel, setMainModel] = useState(routes.ai.main.model);
   const [fbProvider, setFbProvider] = useState(routes.ai.fallbacks[0]?.provider ?? "");
   const [fbModel, setFbModel] = useState(routes.ai.fallbacks[0]?.model ?? "");
+  const [writingCustom, setWritingCustom] = useState(Boolean(routes.ai.writing));
+  const [writingProvider, setWritingProvider] = useState(routes.ai.writing?.provider ?? routes.ai.main.provider);
+  const [writingModel, setWritingModel] = useState(
+    routes.ai.writing?.model ?? modelSuggestionsFor(routes.ai.main.provider, "writing", routes)[0] ?? routes.ai.main.model,
+  );
+  const [writingWho, setWritingWho] = useState<AiAccessStanding>(resolvedWriting.who);
+  const [writingThink, setWritingThink] = useState<boolean>(resolvedWriting.think);
+  const [writingCaps, setWritingCaps] = useState<readonly AiSubCapability[]>(resolvedWriting.capabilities);
+  const [writingPlugins, setWritingPlugins] = useState<readonly AiQueryablePlugin[]>(resolvedWriting.plugins);
   const [fastCustom, setFastCustom] = useState(Boolean(routes.ai.fast));
   const [fastProvider, setFastProvider] = useState(routes.ai.fast?.provider ?? routes.ai.main.provider);
   const [fastModel, setFastModel] = useState(routes.ai.fast?.model ?? routes.ai.main.model);
@@ -884,13 +972,29 @@ export function RouteSheet({
 
   const changeProvider = (
     nextProvider: string,
-    slot: "main" | "fast" | "vision" | "art" | "stt",
+    slot: "main" | "writing" | "fast" | "vision" | "art" | "stt",
     setP: (v: string) => void,
     setM: (v: string) => void,
   ): void => {
     setP(nextProvider);
     const first = modelSuggestionsFor(nextProvider, slot, routes)[0];
     if (first) setM(first);
+  };
+
+  const toggleWritingCap = (cap: AiSubCapability): void => {
+    setWritingCaps((prev) =>
+      prev.includes(cap)
+        ? prev.filter((c) => c !== cap)
+        : writingSpec.defaultUses.maxCapabilities.filter((c) => c === cap || prev.includes(c)),
+    );
+  };
+
+  const toggleWritingPlugin = (plugin: AiQueryablePlugin): void => {
+    setWritingPlugins((prev) =>
+      prev.includes(plugin)
+        ? prev.filter((p) => p !== plugin)
+        : writingSpec.defaultUses.maxPlugins.filter((p) => p === plugin || prev.includes(p)),
+    );
   };
 
   const onSave = async (): Promise<void> => {
@@ -904,6 +1008,15 @@ export function RouteSheet({
         fbProvider && fbModel.trim()
           ? [{ provider: fbProvider, model: fbModel.trim(), ...(fbProvider === "openrouter" ? { zdr: true } : {}) }]
           : [],
+      ...(writingCustom && writingProvider && writingModel.trim()
+        ? {
+            aiWriting: {
+              provider: writingProvider,
+              model: writingModel.trim(),
+              ...(writingProvider === "openrouter" ? { zdr: true } : {}),
+            },
+          }
+        : { clearAiWriting: true }),
       ...(fastCustom && fastProvider && fastModel.trim()
         ? { aiFast: { provider: fastProvider, model: fastModel.trim(), ...(fastProvider === "openrouter" ? { zdr: true } : {}) } }
         : { clearAiFast: true }),
@@ -918,6 +1031,14 @@ export function RouteSheet({
         : { clearAiVision: true }),
       ...(artProvider && artModel.trim() ? { art: { provider: artProvider, model: artModel.trim() } } : {}),
       ...(sttProvider && sttModel.trim() ? { stt: { provider: sttProvider, model: sttModel.trim() } } : {}),
+      profiles: {
+        writing: {
+          who: writingWho,
+          think: writingThink,
+          capabilities: writingCaps,
+          plugins: writingPlugins,
+        },
+      },
     };
     setBusy(true);
     setErr("");
@@ -1004,6 +1125,100 @@ export function RouteSheet({
               />
             ) : null}
           </div>
+        </div>
+
+        <div className="em-route-field" data-writing-policy="">
+          <p className="em-sheet-meta">{t("Writing")}</p>
+          <label className="em-route-check">
+            <input type="checkbox" data-route="writing-pin" checked={writingCustom} onChange={(e) => setWritingCustom(e.target.checked)} />
+            <span>{t("Pin a dedicated writing model")}</span>
+          </label>
+          {writingCustom ? (
+            <div className="em-route-pair">
+              <select
+                className="em-sheet-in"
+                aria-label={t("Writing Provider")}
+                data-route="writing-provider"
+                value={writingProvider}
+                onChange={(e) => changeProvider(e.target.value, "writing", setWritingProvider, setWritingModel)}
+              >
+                {aiProviders.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {optionLabel(p)}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="em-sheet-in"
+                aria-label={t("Writing Model")}
+                data-route="writing-model"
+                list="em-models-writing"
+                value={writingModel}
+                onChange={(e) => setWritingModel(e.target.value)}
+              />
+              <datalist id="em-models-writing">
+                {modelSuggestionsFor(writingProvider, "writing", routes).map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </div>
+          ) : null}
+          <div className="em-route-pair">
+            <select
+              className="em-sheet-in"
+              aria-label={t("Writing Access")}
+              data-route="writing-who"
+              value={writingWho}
+              onChange={(e) => setWritingWho(e.target.value as AiAccessStanding)}
+            >
+              <option value="resident">{t("Residents")}</option>
+              <option value="curator">{t("Curators")}</option>
+              <option value="coordinator">{t("Coordinators")}</option>
+            </select>
+            <label className="em-route-check">
+              <input
+                type="checkbox"
+                data-route="writing-think"
+                checked={writingThink}
+                onChange={(e) => setWritingThink(e.target.checked)}
+              />
+              <span>{t("Extended Thinking")}</span>
+            </label>
+          </div>
+          <fieldset className="em-chips em-cap-toggles" aria-label={t("Writing Capabilities")}>
+            {writingSpec.defaultUses.maxCapabilities.map((cap) => {
+              const activeCap = writingCaps.includes(cap);
+              return (
+                <button
+                  key={cap}
+                  type="button"
+                  data-writing-cap={cap}
+                  aria-pressed={activeCap}
+                  className={`em-chip${activeCap ? " on" : ""}`}
+                  onClick={() => toggleWritingCap(cap)}
+                >
+                  {subCapabilityLabel(t, cap)}
+                </button>
+              );
+            })}
+          </fieldset>
+          <fieldset className="em-chips em-cap-toggles" aria-label={t("Writing Data Access")}>
+            {writingSpec.defaultUses.maxPlugins.map((pl) => {
+              const activePl = writingPlugins.includes(pl);
+              return (
+                <button
+                  key={pl}
+                  type="button"
+                  data-writing-plugin={pl}
+                  aria-pressed={activePl}
+                  className={`em-chip${activePl ? " on" : ""}`}
+                  onClick={() => toggleWritingPlugin(pl)}
+                >
+                  {pluginDomainLabel(t, pl)}
+                </button>
+              );
+            })}
+          </fieldset>
         </div>
 
         <div className="em-route-field">

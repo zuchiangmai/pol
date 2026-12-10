@@ -1,0 +1,250 @@
+import { buildDeckChapters } from "@pol/app-kit";
+import { type FakeService, start } from "@pol/app-kit/testing";
+import { expect, test } from "vitest";
+import { articleToRichHtml, articleToXArticlePayload } from "../src/article.ts";
+import { blocksToTiptapDoc } from "../src/client/article-doc.ts";
+import * as postApp from "../src/index.ts";
+import type { PostDraft, PostModel } from "../src/model.ts";
+import { drivePost } from "./cmd-driver.ts";
+
+const NOW = Date.UTC(2026, 11, 10, 10, 0, 0);
+const ADA = "did:zu:ada";
+
+test("buildDeckChapters strips repeated slide running headers and pre-talk mic-check openers", () => {
+  const slideTexts = new Map<number, string>([
+    [1, "AXIA WELLNESS | SLEEP WEEK / 10 DEC\nSleep, Cognitive Performance & Memory"],
+    [2, "AXIA WELLNESS | SLEEP WEEK / 10 DEC\n1 / 20\nTwo Interacting Sleep Processes"],
+    [3, "AXIA WELLNESS | SLEEP WEEK / 10 DEC\n2 / 20\nMemory Consolidation Across NREM and REM"],
+    [4, "AXIA WELLNESS | SLEEP WEEK / 10 DEC"],
+  ]);
+
+  const chapters = buildDeckChapters({
+    title: "Sleep & Cognition",
+    pages: 4,
+    slideTexts,
+    flips: [
+      { t: 0, page: 1 },
+      { t: 60_000, page: 2 },
+      { t: 120_000, page: 3 },
+      { t: 180_000, page: 4 },
+    ],
+    transcript: {
+      segs: [
+        { t: 1_000, d: 3_000, sp: "S1", text: "Yeah, can you hear me? Sleep actively sharpens executive reasoning." },
+        { t: 65_000, d: 4_000, sp: "S1", text: "Adenosine pressure builds from waking moment one." },
+        { t: 125_000, d: 4_000, sp: "S1", text: "Slow-wave sleep replays hippocampal traces into cortex." },
+        { t: 185_000, d: 4_000, sp: "S1", text: "Yeah. Morning sunlight anchors circadian phase within thirty minutes." },
+      ],
+    },
+  });
+
+  expect(chapters.map((c) => c.heading)).toEqual([
+    "Sleep, Cognitive Performance & Memory",
+    "Two Interacting Sleep Processes",
+    "Memory Consolidation Across NREM and REM",
+    "Morning sunlight anchors circadian phase within",
+  ]);
+});
+
+test("post.polishArticle dispatches svc.agent with writing profile and synthesizes publication-ready rich blocks and hook tweet", async () => {
+  let capturedStartArgs: Record<string, unknown> | undefined;
+
+  const agentSvc: FakeService = async (call, args) => {
+    if (call === "start") {
+      capturedStartArgs = args as Record<string, unknown>;
+      return {
+        job: "ag_write_1",
+        state: "running",
+        owner: ADA,
+        role: "editor",
+        profile: "writing",
+      };
+    }
+    if (call === "get") {
+      return {
+        job: "ag_write_1",
+        owner: ADA,
+        role: "editor",
+        profile: "writing",
+        state: "done",
+        steps: 2,
+        tokens: 6800,
+        model: "anthropic/claude-opus-4.6",
+        events: [],
+        deliverables: [
+          {
+            id: "dlv_sleep_1",
+            kind: "post_article",
+            title: "Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind",
+            summary: "11-section flagship editorial recap",
+            createdAt: NOW + 1000,
+            body: JSON.stringify({
+              title: "Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind",
+              lead: "Sleep is an active cognitive upgrade that consolidates memory, clears metabolic waste, and stabilizes judgment.",
+              hookTweet:
+                "Most founders treat sleep as lost work hours — Dr. Melody Crisp (@melody-crisp) explains why deep rest is your sharpest cognitive multiplier.\n\nFull archive: https://zuchiangmai.com/archive/e/sleep-cognition",
+              blocks: [
+                {
+                  kind: "image",
+                  cid: "bafkreistagephoto1",
+                  width: "wide",
+                  caption: "Dr. Melody Crisp speaking at Longevity Month Sleep Week.",
+                },
+                {
+                  kind: "paragraph",
+                  text: "Part of Longevity Month at ZuChiangMai.\n\n- **Date:** December 10, 2026\n- **Venue:** Main Hall, Chiang Mai\n- **Speaker:** Dr. Melody Crisp ([@melody-crisp](https://zuchiangmai.com/@melody-crisp))",
+                },
+                {
+                  kind: "heading",
+                  text: "Contents",
+                },
+                {
+                  kind: "paragraph",
+                  text: "- **01** Why Sleep Drives Executive Function\n- **02** Two-Process Architecture & Adenosine",
+                },
+                {
+                  kind: "heading",
+                  text: "01 Why Sleep Drives Executive Function",
+                },
+                {
+                  kind: "paragraph",
+                  text: "**Prefrontal cortex resilience depends on uninterrupted slow-wave and REM cycles.** Crisp opened by contrasting subjective fatigue adaptation against objective reaction-time collapse.\n\n- **Working Memory:** Drops 38% after four nights of six-hour restriction.\n- **Emotional Regulation:** Amygdala reactivity surges without REM recalibration.",
+                },
+                {
+                  kind: "image",
+                  slide: 13,
+                  caption: "Two-process circadian and homeostatic model.",
+                },
+                {
+                  kind: "paragraph",
+                  text: "*This recap is for informational purposes only and does not constitute medical advice.*",
+                },
+              ],
+            }),
+          },
+        ],
+      };
+    }
+    return {};
+  };
+
+  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc } });
+  const model = drivePost(device.model<PostModel>("post"));
+  await device.settle();
+
+  expect(model.sources.studio.getSnapshot().aiAvailable).toBe(true);
+
+  const draftId = await model.createDraft("Initial rough transcript");
+  const baseDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
+  const rawDraft: PostDraft = {
+    ...baseDraft,
+    format: "article",
+    title: "AXIA WELLNESS | SLEEP WEEK / 10 DEC",
+    blocks: [
+      {
+        id: "img_cover",
+        kind: "image",
+        media: { cid: "bafkreistagephoto1", mime: "image/jpeg", alt: "Stage photo" },
+      },
+      {
+        id: "img_s13",
+        kind: "image",
+        slide: 13,
+        media: { cid: "bafkreislide13diagram", mime: "image/jpeg", alt: "Slide 13" },
+      },
+      {
+        id: "p_raw",
+        kind: "paragraph",
+        slide: 1,
+        text: "Yeah, I actually worked this part of the play... Welcome to Sleep Week.",
+      },
+    ],
+  };
+  await model.saveDraft(rawDraft);
+
+  const res = await model.polishArticle(draftId);
+  expect(res.title).toBe("Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind");
+
+  expect(capturedStartArgs).toMatchObject({
+    role: "editor",
+    profile: "writing",
+    uses: ["records", "blobs", "vision"],
+    plugins: ["events", "archive", "who", "post"],
+  });
+
+  const polished = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
+  expect(polished.title).toBe("Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind");
+  expect(polished.segments[0]?.text).toContain("Most founders treat sleep as lost work hours");
+  expect(polished.segments[0]?.media[0]?.cid).toBe("bafkreistagephoto1");
+
+  const listBlocks = (polished.blocks ?? []).filter((b) => b.html?.startsWith("<ul>"));
+  expect(listBlocks.length).toBeGreaterThanOrEqual(3);
+  expect(listBlocks[0]?.html).toContain("<strong>Date:</strong>");
+  expect(listBlocks[0]?.html).toContain('<a href="https://zuchiangmai.com/@melody-crisp">@melody-crisp</a>');
+
+  const slide13Fig = (polished.blocks ?? []).find((b) => b.kind === "image" && b.slide === 13);
+  expect(slide13Fig?.media?.cid).toBe("bafkreislide13diagram");
+
+  const disclaimerBlock = polished.blocks?.at(-1);
+  expect(disclaimerBlock?.html).toBe("<em>This recap is for informational purposes only and does not constitute medical advice.</em>");
+
+  const tiptapDoc = blocksToTiptapDoc(polished.blocks);
+  const nodeTypes = (tiptapDoc.content ?? []).map((n) => n.type);
+  expect(nodeTypes).toContain("bulletList");
+  expect(nodeTypes).toContain("articleFigure");
+  expect(nodeTypes).toContain("heading");
+
+  const xRich = articleToRichHtml(polished, undefined, { mode: "x-articles" });
+  expect(xRich.html).toContain("<ul><li><strong>Working Memory:</strong>");
+  expect(xRich.html).not.toContain("**Working Memory:**");
+
+  const xPayload = articleToXArticlePayload(polished, { draftOnly: true });
+  expect(xPayload.media.map((m) => m.cid)).toEqual(["bafkreistagephoto1", "bafkreislide13diagram"]);
+});
+
+test("post.polishArticle falls back to single-pass structured svc.ai when svc.agent is absent", async () => {
+  let aiCallCount = 0;
+  const aiSvc: FakeService = async () => {
+    aiCallCount += 1;
+    return {
+      text: JSON.stringify({
+        title: "Clean Fallback Editorial Title",
+        lead: "Concise thesis lead.",
+        hookTweet: "Key takeaway from today's session.",
+        blocks: [
+          { kind: "heading", text: "01 Core Mechanism" },
+          {
+            kind: "paragraph",
+            text: "**Direct thesis.** Supporting detail.\n\n- **Point A:** Evidence one.\n- **Point B:** Evidence two.",
+          },
+        ],
+      }),
+      model: "claude-opus-personal",
+      tokens: 900,
+      cut: false,
+    };
+  };
+
+  const device = start(postApp, { me: ADA, now: NOW, services: { ai: aiSvc } });
+  const model = drivePost(device.model<PostModel>("post"));
+  await device.settle();
+
+  const draftId = await model.createDraft("Paragraph one");
+  const baseDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
+  await model.saveDraft({
+    ...baseDraft,
+    format: "article",
+    title: "Rough Talk",
+    blocks: [
+      { id: "p1", kind: "paragraph", text: "First spoken paragraph." },
+      { id: "p2", kind: "paragraph", text: "Second spoken paragraph." },
+      { id: "p3", kind: "paragraph", text: "Third spoken paragraph." },
+    ],
+  });
+
+  const res = await model.polishArticle(draftId);
+  expect(aiCallCount).toBe(1);
+  expect(res.title).toBe("Clean Fallback Editorial Title");
+  const updated = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
+  expect(updated.blocks?.some((b) => b.html?.includes("<ul><li><strong>Point A:</strong>"))).toBe(true);
+});

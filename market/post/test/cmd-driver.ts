@@ -71,6 +71,7 @@ export interface PostDriver {
   sendReply(entry: ReplyEntry, text: string): Promise<void>;
   markRepliesSeen(uids: readonly string[]): Promise<void>;
   polishSegment(text: string, mode: "polish" | "continue" | "article"): Promise<string>;
+  polishArticle(draftId: string): Promise<{ readonly id: string; readonly title: string; readonly blockCount: number }>;
   loadTapeQuotes(itemId: string): Promise<readonly TapeQuote[]>;
   updateMaterialPrefs(patch: Partial<MaterialPrefs>): Promise<void>;
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
@@ -106,6 +107,10 @@ export function drivePost(model: PostModel): PostDriver {
       await unwrapOutcome(
         c.update.run({
           id: draft.id,
+          ...(draft.format !== undefined ? { format: draft.format } : {}),
+          ...(draft.title !== undefined ? { title: draft.title } : {}),
+          ...(draft.lead !== undefined ? { lead: draft.lead } : {}),
+          ...(draft.blocks !== undefined ? { blocks: draft.blocks } : {}),
           segments: draft.segments,
           targets: draft.targets,
           channel: draft.channel,
@@ -219,6 +224,9 @@ export function drivePost(model: PostModel): PostDriver {
     },
     async polishSegment(text, mode) {
       return (await unwrapOutcome(c.polish.run({ text, mode }))).text;
+    },
+    async polishArticle(draftId) {
+      return await unwrapOutcome(c.polishArticle.run({ id: draftId }));
     },
     async loadTapeQuotes(itemId) {
       return (await unwrapOutcome(c.loadTapeQuotes.run({ itemId }))).quotes;

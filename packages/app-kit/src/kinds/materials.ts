@@ -418,33 +418,66 @@ function truncateHeadingAtBoundary(text: string, maxLen: number): string {
   return stripHeadingPunct(slice);
 }
 
+function collectRepeatedSlideHeaderLines(slideTexts: ReadonlyMap<number, string> | undefined): ReadonlySet<string> {
+  if (!slideTexts || slideTexts.size < 3) return new Set();
+  const counts = new Map<string, number>();
+  for (const raw of slideTexts.values()) {
+    const seenOnSlide = new Set<string>();
+    for (const line of raw.split(/\r?\n/)) {
+      const norm = stripHeadingPunct(line.replace(/\s+/g, " ").trim()).toLowerCase();
+      if (!norm || seenOnSlide.has(norm)) continue;
+      seenOnSlide.add(norm);
+      counts.set(norm, (counts.get(norm) ?? 0) + 1);
+    }
+  }
+  const repeated = new Set<string>();
+  const threshold = Math.max(3, Math.ceil(slideTexts.size * 0.25));
+  for (const [norm, count] of counts.entries()) {
+    if (count >= threshold) repeated.add(norm);
+  }
+  return repeated;
+}
+
+const MIC_CHECK_OPENER = /^(?:yeah|yep|okay|ok|alright|testing|hello|hi|um|uh|can you hear me)\b/i;
+
 function deriveChapterHeading(
   slide: number,
   slideTexts: ReadonlyMap<number, string> | undefined,
   firstParagraph: string | undefined,
+  repeatedSlideLines?: ReadonlySet<string>,
 ): string {
+  const repeated = repeatedSlideLines ?? collectRepeatedSlideHeaderLines(slideTexts);
   const rawSlideText = slideTexts?.get(slide);
   if (rawSlideText) {
-    const firstLine = rawSlideText
+    const meaningfulLine = rawSlideText
       .split(/\r?\n/)
       .map((line) => line.replace(/\s+/g, " ").trim())
-      .find((line) => line.length > 0);
-    if (firstLine && firstLine.length <= 64) {
-      const cleanedLine = stripHeadingPunct(firstLine);
+      .find((line) => {
+        if (!line || line.length > 72) return false;
+        if (/^(?:page|slide)?\s*\d+(?:\s*\/\s*\d+)?$/i.test(line)) return false;
+        const cleaned = stripHeadingPunct(line);
+        return cleaned.length > 1 && !repeated.has(cleaned.toLowerCase());
+      });
+    if (meaningfulLine) {
+      const cleanedLine = stripHeadingPunct(meaningfulLine);
       if (cleanedLine.length > 0) return cleanedLine;
     }
   }
   if (firstParagraph) {
     const normalized = firstParagraph.replace(/\s+/g, " ").trim();
     if (normalized.length > 0) {
-      const firstSentence = normalized.split(/[。！？!?；;\n]|[.!?](?=\s|$)/u)[0]?.trim() ?? "";
-      if (firstSentence.length > 0 && firstSentence.length <= 48) {
-        const cleaned = stripHeadingPunct(firstSentence);
+      const sentences = normalized
+        .split(/[。！？!?；;\n]|[.!?](?=\s|$)/u)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      const chosenSentence = sentences.find((s) => s.length > 8 && !MIC_CHECK_OPENER.test(s)) ?? sentences[0] ?? "";
+      if (chosenSentence.length > 0 && chosenSentence.length <= 56 && !MIC_CHECK_OPENER.test(chosenSentence)) {
+        const cleaned = stripHeadingPunct(chosenSentence);
         if (cleaned.length > 0) return cleaned;
       }
-      const firstClause = (firstSentence || normalized).split(/[，,、：:—–]/u)[0]?.trim() ?? "";
-      const candidate = truncateHeadingAtBoundary(firstClause || firstSentence || normalized, 48);
-      if (candidate.length > 0) return candidate;
+      const firstClause = (chosenSentence || normalized).split(/[，,、：:—–]/u)[0]?.trim() ?? "";
+      const candidate = truncateHeadingAtBoundary(firstClause || chosenSentence || normalized, 52);
+      if (candidate.length > 2 && !MIC_CHECK_OPENER.test(candidate)) return candidate;
     }
   }
   return `Slide ${slide}`;

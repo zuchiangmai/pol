@@ -4,7 +4,25 @@ import { join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
-import { asArray, asFailure, asObject, type CityServiceHub, type KeyState, type Meter, SvcFailure, type Who } from "@pol/svc-kit";
+import {
+  AI_CAPABILITY_PROFILE_IDS,
+  AI_CAPABILITY_PROFILES,
+  type AiCapabilityProfileId,
+  type AiSlot,
+  type AiSubCapability,
+  asArray,
+  asFailure,
+  asObject,
+  type CityServiceHub,
+  defaultCityRoutes,
+  isAiCapabilityProfileId,
+  type KeyState,
+  type Meter,
+  narrowAiCapabilityUses,
+  resolveAiCapabilityProfile,
+  SvcFailure,
+  type Who,
+} from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { type CheckpointRecord, type CheckpointStore, MemoryCheckpointStore } from "./checkpoints.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
@@ -43,10 +61,11 @@ import {
 
 export interface AgentChatRequest {
   readonly messages: readonly StoredMessage[];
-  readonly slot: "main" | "fast" | "vision";
+  readonly slot: AiSlot;
   readonly maxTokens: number;
   readonly think: boolean;
   readonly tools?: readonly unknown[];
+  readonly timeoutMs?: number;
   readonly user: string;
 }
 
@@ -93,6 +112,8 @@ export interface StartJobInput {
   readonly bot?: string;
   readonly owner?: string;
   readonly role?: string;
+  readonly profile?: string;
+  readonly uses?: readonly string[];
   readonly ask: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
@@ -161,8 +182,33 @@ interface ActiveRun {
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 60_000;
 
-function parseSlot(raw: string | undefined): "main" | "fast" | "vision" {
-  return raw === "fast" || raw === "vision" ? raw : "main";
+function parseSlot(raw: string | undefined): AiSlot {
+  return raw === "fast" || raw === "vision" || raw === "writing" ? raw : "main";
+}
+
+function parseCapabilityProfile(raw: string | undefined): AiCapabilityProfileId | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const clean = raw.trim().toLowerCase();
+  if (isAiCapabilityProfileId(clean)) return clean;
+  throw new SvcFailure("bad", `profile must be one of ${AI_CAPABILITY_PROFILE_IDS.join(", ")}`);
+}
+
+const SANDBOX_WORKSPACE_TOOLS = new Set(["sandbox_exec", "codemode", "read_file", "write_file", "edit_file", "ls", "find", "grep"]);
+
+const RECORD_TOOLS = new Set(["search_records", "get_record", "propose_draft", "list_services"]);
+
+function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses">, includeSandbox: boolean): boolean {
+  if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) {
+    return false;
+  }
+  if (job.uses === undefined) {
+    return true;
+  }
+  const caps = new Set<AiSubCapability>(job.uses);
+  if (tool.name === "draw_illustration" && !caps.has("art")) return false;
+  if (SANDBOX_WORKSPACE_TOOLS.has(tool.name) && !caps.has("sandbox")) return false;
+  if (RECORD_TOOLS.has(tool.name) && !caps.has("records")) return false;
+  return true;
 }
 
 function estimateTokens(messages: readonly StoredMessage[], text: string): number {
@@ -440,18 +486,39 @@ export class AgentRunner {
   start(
     asker: string,
     input: StartJobInput,
-  ): { readonly job: string; readonly state: AgentJobState; readonly bot?: string; readonly owner: string; readonly role: AgentRoleId } {
+  ): {
+    readonly job: string;
+    readonly state: AgentJobState;
+    readonly bot?: string;
+    readonly owner: string;
+    readonly role: AgentRoleId;
+    readonly profile?: AiCapabilityProfileId;
+  } {
     this.assertEnabled();
     const ask = input.ask.trim();
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
-    const maxChars = readLive(this.limits.maxChars);
+    const profileId = parseCapabilityProfile(input.profile);
+    const resolvedProfile = profileId
+      ? this.hub
+        ? this.hub.capabilityProfile(profileId)
+        : resolveAiCapabilityProfile(defaultCityRoutes(), profileId, () => this.keys.key !== undefined)
+      : undefined;
+    const maxChars = resolvedProfile
+      ? Math.max(readLive(this.limits.maxChars), resolvedProfile.budget.maxChars)
+      : readLive(this.limits.maxChars);
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
     const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
-    const role = parseAgentRole(input.role);
+    if (resolvedProfile && this.isFn && !this.isFn(asker, resolvedProfile.who)) {
+      throw new SvcFailure("deny", `the ${resolvedProfile.id} capability requires ${resolvedProfile.who} standing in this city`);
+    }
+    const role = parseAgentRole(
+      input.role ??
+        (profileId === "writing" ? "editor" : profileId === "curation" ? "curator" : profileId === "operations" ? "clerk" : undefined),
+    );
     const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
     const bot = input.bot !== undefined && input.bot.trim() !== "" ? input.bot.trim() : undefined;
-    const plugins = Array.isArray(input.plugins)
+    const requestedPlugins = Array.isArray(input.plugins)
       ? [
           ...new Set(
             input.plugins
@@ -461,6 +528,15 @@ export class AgentRunner {
           ),
         ]
       : undefined;
+    const narrowed = resolvedProfile ? narrowAiCapabilityUses(resolvedProfile, input.uses, requestedPlugins) : undefined;
+    const effectiveUses: readonly AiSubCapability[] | undefined = narrowed
+      ? narrowed.capabilities
+      : Array.isArray(input.uses)
+        ? AI_CAPABILITY_PROFILES.assistant.defaultUses.maxCapabilities.filter((c) =>
+            input.uses?.some((u) => typeof u === "string" && u.trim().toLowerCase() === c),
+          )
+        : undefined;
+    const plugins: readonly string[] | undefined = narrowed ? narrowed.plugins : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
     this.meter.check(owner, 1);
@@ -474,6 +550,7 @@ export class AgentRunner {
           ...(existing.bot !== undefined ? { bot: existing.bot } : {}),
           owner: existing.owner,
           role: existing.role,
+          ...(existing.profile !== undefined ? { profile: existing.profile } : {}),
         };
       }
     }
@@ -519,9 +596,15 @@ export class AgentRunner {
     const usedNames = new Set<string>();
     let totalAttachmentBytes = 0;
 
+    const inlinePreviewLimit = resolvedProfile ? resolvedProfile.budget.inlineAttachmentBytes : 32_000;
+    const blobsAllowed = effectiveUses === undefined || effectiveUses.includes("blobs");
+
     for (let i = 0; i < (input.attachments?.length ?? 0); i++) {
       const att = input.attachments?.[i];
       if (!att) continue;
+      if (!blobsAllowed) {
+        throw new SvcFailure("deny", "attachments are disabled by this capability profile");
+      }
       const safeName = sanitizeAttachmentFilename(att.name, i, usedNames);
       const relPath = `inputs/${safeName}`;
       let bytes: Uint8Array;
@@ -543,13 +626,15 @@ export class AgentRunner {
       stagedFiles.push({ path: relPath, bytes });
       attachmentPaths.push(`/workspace/${relPath}`);
       if (typeof att.text === "string" || att.mime.startsWith("text/") || att.mime === "application/json") {
-        const preview = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 32_000))).toString("utf8");
+        const preview = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, inlinePreviewLimit))).toString("utf8");
         inlineAttachmentBlocks.push(`[Attachment /workspace/${relPath} (${att.mime})]\n${preview}`);
       }
     }
 
     const hasAttachments = stagedFiles.length > 0;
-    const sandboxRequested = input.sandbox === true || (hasAttachments && readLive(this.limits.sandboxEnabled));
+    const sandboxPermittedByProfile = effectiveUses === undefined || effectiveUses.includes("sandbox");
+    const sandboxRequested =
+      sandboxPermittedByProfile && (input.sandbox === true || (hasAttachments && readLive(this.limits.sandboxEnabled)));
     const sandboxWillRun = sandboxRequested && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
     if (pluginSchemas !== undefined && sandboxRequested) {
       stagedFiles.push({
@@ -562,6 +647,7 @@ export class AgentRunner {
       owner,
       ...(bot !== undefined ? { bot } : {}),
       ...(plugins !== undefined ? { plugins } : {}),
+      ...(effectiveUses !== undefined ? { uses: effectiveUses } : {}),
       ...(pluginSchemas !== undefined ? { pluginSchemas, pluginSchemasStaged: sandboxWillRun } : {}),
       ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
     });
@@ -575,22 +661,26 @@ export class AgentRunner {
       { role: "user", content: userContent },
     ];
 
-    const slot = parseSlot(input.slot ?? readLive(this.limits.defaultSlot));
+    const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
+    const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
     const maxStepsLimit = readLive(this.limits.maxSteps);
-    const maxSteps = input.maxSteps === undefined ? undefined : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
+    const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
+    const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
     const { job, created } = this.store.createJob({
       city: this.city,
       asker,
       owner,
       role,
+      ...(profileId !== undefined ? { profile: profileId } : {}),
+      ...(effectiveUses !== undefined ? { uses: effectiveUses } : {}),
       ...(bot !== undefined ? { bot } : {}),
       ...(plugins !== undefined ? { plugins } : {}),
       ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ask,
       slot,
-      think: input.think === true,
+      think,
       sandboxAllowed: sandboxRequested,
       ...(maxSteps !== undefined ? { maxSteps } : {}),
       ...(initialTaint.kind === "readers" ? { taint: initialTaint } : {}),
@@ -631,6 +721,7 @@ export class AgentRunner {
       ...(job.bot !== undefined ? { bot: job.bot } : {}),
       owner: job.owner,
       role: job.role,
+      ...(job.profile !== undefined ? { profile: job.profile } : {}),
     };
   }
 
@@ -1177,10 +1268,23 @@ export class AgentRunner {
 
       const gateUrl = this.shouldUseInVmPi(job);
       const sandbox = this.getSandbox();
+      const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       if (gateUrl && this.gate && sandbox && (!resume?.decision || this.inVmPiJobs.has(jobId))) {
         const hostStepCap = readLive(this.limits.maxSteps);
         const stepCap = job.maxSteps !== undefined ? Math.min(job.maxSteps, hostStepCap) : hostStepCap;
-        const tokenCap = readLive(this.limits.maxTokensPerJob);
+        const tokenCap = profileSpec
+          ? Math.max(readLive(this.limits.maxTokensPerJob), profileSpec.budget.maxTokensPerJob)
+          : readLive(this.limits.maxTokensPerJob);
+        const defaultStepTokens = profileSpec
+          ? Math.max(readLive(this.limits.defaultStepTokens), profileSpec.budget.stepTokens)
+          : readLive(this.limits.defaultStepTokens);
+        const currentJobForGate = job;
+        const allowedToolSet = new Set(
+          this.tools
+            .list(true)
+            .filter((t) => isToolAllowedForJob(t, currentJobForGate, true))
+            .map((t) => t.name),
+        );
         const systemMsg = messages.find((m) => m.role === "system")?.content ?? buildRoleSystemPrompt(job.role);
         const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? job.ask;
         const promptForPi = resume?.piPrompt ?? lastUser;
@@ -1192,12 +1296,14 @@ export class AgentRunner {
           owner: job.owner,
           ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
           ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
+          allowedTools: allowedToolSet,
           ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(job.slot),
           think: job.think,
+          ...(profileSpec ? { timeoutMs: profileSpec.budget.timeoutMs } : {}),
           stepCap,
           tokenCap,
-          defaultStepTokens: readLive(this.limits.defaultStepTokens),
+          defaultStepTokens,
           signal: run.controller.signal,
           stepsUsed,
           tokensUsed,
@@ -1313,7 +1419,10 @@ export class AgentRunner {
           this.finishStopped(jobId, messages, stepsUsed, tokensUsed, model, "step limit reached");
           return;
         }
-        const tokenCap = readLive(this.limits.maxTokensPerJob);
+        const activeProfileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
+        const tokenCap = activeProfileSpec
+          ? Math.max(readLive(this.limits.maxTokensPerJob), activeProfileSpec.budget.maxTokensPerJob)
+          : readLive(this.limits.maxTokensPerJob);
         if (tokensUsed >= tokenCap) {
           this.finishStopped(jobId, messages, stepsUsed, tokensUsed, model, "token limit reached");
           return;
@@ -1327,13 +1436,23 @@ export class AgentRunner {
         this.meter.check(job.owner, 1);
 
         const maxMessages = readLive(this.limits.maxMessages);
-        const maxChars = readLive(this.limits.maxChars);
+        const maxChars = activeProfileSpec
+          ? Math.max(readLive(this.limits.maxChars), activeProfileSpec.budget.maxChars)
+          : readLive(this.limits.maxChars);
         messages = condenseMessages(messages, maxMessages, maxChars);
 
-        const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
-        const activeTools = this.tools.list(includeSandbox);
+        const includeSandbox =
+          job.sandboxAllowed &&
+          (job.uses === undefined || job.uses.includes("sandbox")) &&
+          readLive(this.limits.sandboxEnabled) &&
+          this.getSandbox() !== undefined;
+        const currentJobForStep = job;
+        const activeTools = this.tools.list(includeSandbox).filter((t) => isToolAllowedForJob(t, currentJobForStep, includeSandbox));
         const openAiTools = activeTools.length > 0 ? activeTools.map(toOpenAiTool) : undefined;
-        const stepBudget = Math.min(readLive(this.limits.defaultStepTokens), Math.max(1, tokenCap - tokensUsed));
+        const baseStepTokens = activeProfileSpec
+          ? Math.max(readLive(this.limits.defaultStepTokens), activeProfileSpec.budget.stepTokens)
+          : readLive(this.limits.defaultStepTokens);
+        const stepBudget = Math.min(baseStepTokens, Math.max(1, tokenCap - tokensUsed));
 
         const answer = await this.callModel(job, {
           messages,
@@ -1341,6 +1460,7 @@ export class AgentRunner {
           maxTokens: stepBudget,
           think: job.think,
           ...(openAiTools ? { tools: openAiTools } : {}),
+          ...(activeProfileSpec ? { timeoutMs: activeProfileSpec.budget.timeoutMs } : {}),
           user: createHash("sha256").update(`${this.city}${job.owner}`).digest("hex").slice(0, 16),
         });
 
@@ -1476,8 +1596,8 @@ export class AgentRunner {
         continue;
       }
 
-      if ((tool.requiresSandbox === true || call.name === "sandbox_exec") && !includeSandbox) {
-        const result = { error: `${call.name} is disabled for this job` };
+      if (!isToolAllowedForJob(tool, job, includeSandbox)) {
+        const result = { error: `${call.name} is disabled by this job's capability profile` };
         this.store.appendEvent(job.id, "tool_result", { callId: call.id, tool: call.name, result }, this.now());
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
         continue;
@@ -1658,7 +1778,9 @@ export class AgentRunner {
     return this.callModel(job, req);
   }
 
-  private async callModel(_job: AgentJobRow | undefined, req: AgentChatRequest): Promise<AgentChatAnswer> {
+  private async callModel(job: AgentJobRow | undefined, req: AgentChatRequest): Promise<AgentChatAnswer> {
+    const profileTimeoutMs = job?.profile ? AI_CAPABILITY_PROFILES[job.profile].budget.timeoutMs : undefined;
+    const timeoutMs = req.timeoutMs ?? profileTimeoutMs;
     if (this.useHub() && this.hub) {
       const answer = await this.hub.chat({
         messages: req.messages,
@@ -1666,6 +1788,7 @@ export class AgentRunner {
         maxTokens: req.maxTokens,
         think: req.think,
         ...(req.tools ? { tools: req.tools } : {}),
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         user: req.user,
       });
       return {

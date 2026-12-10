@@ -26,7 +26,17 @@ import {
   type SocialGrantRole,
   type SocialPlatform,
 } from "@pol/contract/svc/social";
-import { type CityRoutes, defaultCityRoutes, type ModelTarget } from "@pol/svc-kit/catalog";
+import {
+  AI_ACCESS_STANDINGS,
+  AI_CAPABILITY_PROFILE_IDS,
+  AI_CAPABILITY_PROFILES,
+  type AiAccessStanding,
+  type AiCapabilityPolicy,
+  type AiCapabilityProfileId,
+  type CityRoutes,
+  defaultCityRoutes,
+  type ModelTarget,
+} from "@pol/svc-kit/catalog";
 import { fromHex, INVITE_TYPE, ROLE_TYPE, recordCid, resolveSeatDid, sha256, toHex, type ValueMap } from "@pol/zu";
 import { ASK_TYPE, changeOf } from "./card.ts";
 import { cityOf, type Read } from "./city.ts";
@@ -188,12 +198,44 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
   const aiObj = asRec(rawRoutes.ai);
   const fastTarget = parseTarget(aiObj?.fast);
   const visionTarget = parseTarget(aiObj?.vision);
+  const writingTarget = parseTarget(aiObj?.writing);
+  const rawProfiles = asRec(rawRoutes.profiles);
+  const profiles: Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>> = {};
+  if (rawProfiles) {
+    for (const id of AI_CAPABILITY_PROFILE_IDS) {
+      const rp = asRec(rawProfiles[id]);
+      if (!rp) continue;
+      const spec = AI_CAPABILITY_PROFILES[id];
+      const who =
+        typeof rp.who === "string" && (AI_ACCESS_STANDINGS as readonly string[]).includes(rp.who)
+          ? (rp.who as AiAccessStanding)
+          : undefined;
+      const think = typeof rp.think === "boolean" ? rp.think : undefined;
+      const rawCaps = Array.isArray(rp.capabilities) ? rp.capabilities : undefined;
+      const capabilities = rawCaps
+        ? spec.defaultUses.maxCapabilities.filter((c) => rawCaps.some((x: unknown) => typeof x === "string" && x === c))
+        : undefined;
+      const rawPlugins = Array.isArray(rp.plugins) ? rp.plugins : undefined;
+      const plugins = rawPlugins
+        ? spec.defaultUses.maxPlugins.filter((p) => rawPlugins.some((x: unknown) => typeof x === "string" && x === p))
+        : undefined;
+      if (who !== undefined || think !== undefined || capabilities !== undefined || plugins !== undefined) {
+        profiles[id] = {
+          ...(who !== undefined ? { who } : {}),
+          ...(think !== undefined ? { think } : {}),
+          ...(capabilities !== undefined ? { capabilities } : {}),
+          ...(plugins !== undefined ? { plugins } : {}),
+        };
+      }
+    }
+  }
   const routes: CityRoutes = {
     ai: {
       main: parseTarget(aiObj?.main) ?? base.ai.main,
       fallbacks: parseTargets(aiObj?.fallbacks),
       ...(fastTarget ? { fast: fastTarget } : {}),
       ...(visionTarget ? { vision: visionTarget } : {}),
+      ...(writingTarget ? { writing: writingTarget } : {}),
     },
     art: parseTarget(rawRoutes.art) ?? base.art,
     stt: parseTarget(rawRoutes.stt) ?? base.stt,
@@ -203,15 +245,18 @@ function parseConfigState(raw: Record<string, unknown>): EmbassyConfigState | un
       const models = Array.isArray(c.models) ? c.models.filter((m): m is string => typeof m === "string") : [];
       return models.length > 0 ? [{ id: c.id, label: c.label, baseUrl: c.baseUrl, models }] : [];
     }),
+    ...(Object.keys(profiles).length > 0 ? { profiles } : {}),
   };
 
+  const aiMain = parseTargets(rawResolved.aiMain);
   return {
     providers,
     routes,
     resolved: {
-      aiMain: parseTargets(rawResolved.aiMain),
+      aiMain,
       aiFast: parseTargets(rawResolved.aiFast),
       aiVision: parseTargets(rawResolved.aiVision),
+      aiWriting: Array.isArray(rawResolved.aiWriting) ? parseTargets(rawResolved.aiWriting) : aiMain,
       art: parseTargets(rawResolved.art),
       stt: parseTargets(rawResolved.stt),
     },
@@ -812,6 +857,19 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
       const bridge = ctx[CONFIG_SERVICE];
       if (!bridge) throw new Error("This host does not provide the unified configuration service");
       const toMap = (t: ModelTarget): ValueMap => ({ provider: t.provider, model: t.model, ...(t.zdr ? { zdr: true } : {}) });
+      const profilesMap: Record<string, ValueMap> = {};
+      if (input.profiles) {
+        for (const id of AI_CAPABILITY_PROFILE_IDS) {
+          const entry = input.profiles[id];
+          if (!entry) continue;
+          profilesMap[id] = {
+            ...(entry.who !== undefined ? { who: entry.who } : {}),
+            ...(entry.think !== undefined ? { think: entry.think } : {}),
+            ...(entry.capabilities !== undefined ? { capabilities: [...entry.capabilities] } : {}),
+            ...(entry.plugins !== undefined ? { plugins: [...entry.plugins] } : {}),
+          };
+        }
+      }
       const payload: ValueMap = {
         ...(input.aiMain ? { aiMain: toMap(input.aiMain) } : {}),
         ...(input.aiFallbacks ? { aiFallbacks: input.aiFallbacks.map(toMap) } : {}),
@@ -819,8 +877,11 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         ...(input.clearAiFast ? { clearAiFast: true } : {}),
         ...(input.aiVision ? { aiVision: toMap(input.aiVision) } : {}),
         ...(input.clearAiVision ? { clearAiVision: true } : {}),
+        ...(input.aiWriting ? { aiWriting: toMap(input.aiWriting) } : {}),
+        ...(input.clearAiWriting ? { clearAiWriting: true } : {}),
         ...(input.art ? { art: toMap(input.art) } : {}),
         ...(input.stt ? { stt: toMap(input.stt) } : {}),
+        ...(Object.keys(profilesMap).length > 0 ? { profiles: profilesMap } : {}),
       };
       const got = await bridge.call("set-routes", payload);
       configCell.set(parseConfigState(got));

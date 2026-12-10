@@ -22,6 +22,7 @@ import {
   type SocialGrantRole,
   type SocialPlatform,
 } from "@pol/contract/svc/social";
+import { AI_ACCESS_STANDINGS, AI_QUERYABLE_PLUGINS, AI_SUB_CAPABILITIES } from "@pol/svc-kit/catalog";
 import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyRecord, EmbassyRoutesUpdate, EmbassySocialAuthOut } from "./model.ts";
 import { ancestors, branchSize, lineage, peopleOf, toCsv } from "./people.ts";
 import { isSteward, linkLive, motionsOf } from "./polis.ts";
@@ -102,6 +103,20 @@ const modelTargetSchema = s.object({
   provider: s.doc(s.text(80), "Provider identifier"),
   model: s.doc(s.text(160), "Model identifier"),
   zdr: s.optional(s.doc(s.boolean(), "Require zero data retention routing")),
+});
+
+const profilePolicySchema = s.object({
+  who: s.optional(s.oneOf(...AI_ACCESS_STANDINGS)),
+  think: s.optional(s.boolean()),
+  capabilities: s.optional(s.array(s.oneOf(...AI_SUB_CAPABILITIES), 8)),
+  plugins: s.optional(s.array(s.oneOf(...AI_QUERYABLE_PLUGINS), 16)),
+});
+
+const profilesMapSchema = s.object({
+  writing: s.optional(profilePolicySchema),
+  assistant: s.optional(profilePolicySchema),
+  curation: s.optional(profilePolicySchema),
+  operations: s.optional(profilePolicySchema),
 });
 
 const socialPlatformSchema = s.oneOf(...SOCIAL_PLATFORMS);
@@ -1469,8 +1484,11 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         clearAiFast: s.optional(s.boolean()),
         aiVision: s.optional(modelTargetSchema),
         clearAiVision: s.optional(s.boolean()),
+        aiWriting: s.optional(modelTargetSchema),
+        clearAiWriting: s.optional(s.boolean()),
         art: s.optional(modelTargetSchema),
         stt: s.optional(modelTargetSchema),
+        profiles: s.optional(profilesMapSchema),
       }),
       ret: s.object({ updated: s.boolean() }),
       run: (args) =>

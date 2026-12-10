@@ -5,7 +5,41 @@ export type ServiceCategory = "ai" | "voice" | "media" | "web" | "channels" | "i
 export type ProviderCategory = "ai" | "voice" | "web" | "channels";
 
 /** AI task slots modeled after Hermes main + auxiliary auto-chain routing. */
-export type AiSlot = "main" | "fast" | "vision";
+export type AiSlot = "main" | "fast" | "vision" | "writing";
+
+/** Atomic sub-capabilities that composable AI profiles may request and Embassy may narrow. */
+export type AiSubCapability = "records" | "blobs" | "vision" | "art" | "sandbox";
+
+/** Ordered catalog of atomic sub-capabilities governed by capability profiles. */
+export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "art", "sandbox"];
+
+/** Semantic city plugin domains readable via `query_plugin`. */
+export type AiQueryablePlugin = "events" | "spaces" | "archive" | "bulletin" | "who" | "embassy" | "post" | "role" | "live";
+
+/** Ordered catalog of semantic city plugin domains. */
+export const AI_QUERYABLE_PLUGINS: readonly AiQueryablePlugin[] = [
+  "events",
+  "spaces",
+  "archive",
+  "bulletin",
+  "who",
+  "embassy",
+  "post",
+  "role",
+  "live",
+];
+
+/** Minimum city standing required to invoke a capability profile on city-funded keys. */
+export type AiAccessStanding = "resident" | "curator" | "coordinator";
+
+/** Ordered standing levels from broadest to strictest. */
+export const AI_ACCESS_STANDINGS: readonly AiAccessStanding[] = ["resident", "curator", "coordinator"];
+
+/** Named composable AI capability profile identifiers. */
+export type AiCapabilityProfileId = "writing" | "assistant" | "curation" | "operations";
+
+/** Ordered capability profile identifiers. */
+export const AI_CAPABILITY_PROFILE_IDS: readonly AiCapabilityProfileId[] = ["writing", "assistant", "curation", "operations"];
 
 /** Built-in third-party provider identifiers managed in the unified provider vault. */
 export type ProviderId =
@@ -90,6 +124,7 @@ export interface ProviderMeta {
   readonly defaultBase?: string;
   readonly models?: {
     readonly main?: readonly string[];
+    readonly writing?: readonly string[];
     readonly fast?: readonly string[];
     readonly vision?: readonly string[];
     readonly art?: readonly string[];
@@ -121,6 +156,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     defaultBase: "https://openrouter.ai/api/v1",
     models: {
       main: ["anthropic/claude-sonnet-4.6", "openai/gpt-5.4", "google/gemini-2.5-pro", "deepseek/deepseek-chat"],
+      writing: ["anthropic/claude-opus-4.6", "anthropic/claude-sonnet-4.6", "openai/gpt-5.4", "google/gemini-2.5-pro"],
       fast: ["google/gemini-2.5-flash", "deepseek/deepseek-chat", "anthropic/claude-haiku-4.5"],
       vision: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4.6", "openai/gpt-5.4"],
       art: ["google/gemini-2.5-flash-image", "black-forest-labs/flux.2-pro"],
@@ -138,6 +174,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     defaultBase: "https://api.deepseek.com",
     models: {
       main: ["deepseek-chat", "deepseek-flash", "deepseek-reasoner"],
+      writing: ["deepseek-reasoner", "deepseek-chat"],
       fast: ["deepseek-flash", "deepseek-chat"],
     },
     fields: singleKeyField("deepseek", "DEEPSEEK_API_KEY", "ai", ["deepseek", "echo.ai"]),
@@ -153,6 +190,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     defaultBase: "https://api.openai.com/v1",
     models: {
       main: ["gpt-5.4", "gpt-4.1", "o4-mini"],
+      writing: ["gpt-5.4", "gpt-4.1"],
       fast: ["gpt-4.1-mini", "gpt-5.4-mini"],
       vision: ["gpt-5.4", "gpt-4.1"],
       art: ["gpt-image-1"],
@@ -171,8 +209,9 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     defaultBase: "https://api.anthropic.com",
     models: {
       main: ["claude-sonnet-4-6", "claude-opus-4-6"],
+      writing: ["claude-opus-4-6", "claude-sonnet-4-6"],
       fast: ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"],
-      vision: ["claude-sonnet-4-6"],
+      vision: ["claude-sonnet-4-6", "claude-opus-4-6"],
     },
     fields: singleKeyField("anthropic", "ANTHROPIC_API_KEY"),
     powers: ["ai", "echo", "zutalk"],
@@ -187,6 +226,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     defaultBase: "https://generativelanguage.googleapis.com/v1beta/openai",
     models: {
       main: ["gemini-2.5-pro", "gemini-2.5-flash"],
+      writing: ["gemini-2.5-pro", "gemini-2.5-flash"],
       fast: ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
       vision: ["gemini-2.5-flash", "gemini-2.5-pro"],
     },
@@ -588,6 +628,138 @@ export interface CustomProviderDef {
   readonly models: readonly string[];
 }
 
+/** Coordinator-configurable Embassy policy for a composable AI capability profile. */
+export interface AiCapabilityPolicy {
+  readonly who?: AiAccessStanding;
+  readonly think?: boolean;
+  readonly capabilities?: readonly AiSubCapability[];
+  readonly plugins?: readonly AiQueryablePlugin[];
+}
+
+/** Static development-time specification for a composable AI capability profile. */
+export interface AiCapabilityProfileSpec {
+  readonly id: AiCapabilityProfileId;
+  readonly title: string;
+  readonly slot: AiSlot;
+  readonly defaultThink: boolean;
+  readonly defaultWho: AiAccessStanding;
+  readonly defaultUses: {
+    readonly capabilities: readonly AiSubCapability[];
+    readonly maxCapabilities: readonly AiSubCapability[];
+    readonly plugins: readonly AiQueryablePlugin[];
+    readonly maxPlugins: readonly AiQueryablePlugin[];
+  };
+  readonly budget: {
+    readonly stepTokens: number;
+    readonly maxTokensPerJob: number;
+    readonly maxChars: number;
+    readonly maxSteps: number;
+    readonly inlineAttachmentBytes: number;
+    readonly timeoutMs: number;
+  };
+}
+
+/** Resolved runtime capability profile after intersecting Embassy policy with development ceilings. */
+export interface ResolvedAiCapabilityProfile {
+  readonly id: AiCapabilityProfileId;
+  readonly title: string;
+  readonly slot: AiSlot;
+  readonly think: boolean;
+  readonly who: AiAccessStanding;
+  readonly capabilities: readonly AiSubCapability[];
+  readonly plugins: readonly AiQueryablePlugin[];
+  readonly chain: readonly ModelTarget[];
+  readonly budget: AiCapabilityProfileSpec["budget"];
+}
+
+/** Declarative capability profile table defining sub-capability ceilings, plugin boundaries, and budgets. */
+export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCapabilityProfileSpec>> = {
+  writing: {
+    id: "writing",
+    title: "Writing",
+    slot: "writing",
+    defaultThink: true,
+    defaultWho: "resident",
+    defaultUses: {
+      capabilities: ["records", "blobs", "vision"],
+      maxCapabilities: ["records", "blobs", "vision", "art", "sandbox"],
+      plugins: ["events", "archive", "who", "post"],
+      maxPlugins: ["events", "archive", "who", "post", "bulletin", "live"],
+    },
+    budget: {
+      stepTokens: 16_384,
+      maxTokensPerJob: 320_000,
+      maxChars: 400_000,
+      maxSteps: 24,
+      inlineAttachmentBytes: 180_000,
+      timeoutMs: 180_000,
+    },
+  },
+  assistant: {
+    id: "assistant",
+    title: "Assistant",
+    slot: "main",
+    defaultThink: false,
+    defaultWho: "resident",
+    defaultUses: {
+      capabilities: ["records", "blobs", "vision", "art", "sandbox"],
+      maxCapabilities: ["records", "blobs", "vision", "art", "sandbox"],
+      plugins: AI_QUERYABLE_PLUGINS,
+      maxPlugins: AI_QUERYABLE_PLUGINS,
+    },
+    budget: {
+      stepTokens: 8_000,
+      maxTokensPerJob: 240_000,
+      maxChars: 160_000,
+      maxSteps: 36,
+      inlineAttachmentBytes: 64_000,
+      timeoutMs: 90_000,
+    },
+  },
+  curation: {
+    id: "curation",
+    title: "Curation",
+    slot: "main",
+    defaultThink: false,
+    defaultWho: "resident",
+    defaultUses: {
+      capabilities: ["records", "blobs", "vision"],
+      maxCapabilities: ["records", "blobs", "vision", "sandbox"],
+      plugins: ["archive", "events", "who", "post"],
+      maxPlugins: ["archive", "events", "who", "post", "bulletin"],
+    },
+    budget: {
+      stepTokens: 8_000,
+      maxTokensPerJob: 240_000,
+      maxChars: 200_000,
+      maxSteps: 24,
+      inlineAttachmentBytes: 120_000,
+      timeoutMs: 90_000,
+    },
+  },
+  operations: {
+    id: "operations",
+    title: "Operations",
+    slot: "main",
+    defaultThink: false,
+    defaultWho: "curator",
+    defaultUses: {
+      capabilities: ["records", "blobs"],
+      maxCapabilities: ["records", "blobs", "sandbox"],
+      plugins: ["events", "spaces", "bulletin", "who", "embassy", "role", "live"],
+      maxPlugins: AI_QUERYABLE_PLUGINS,
+    },
+    budget: {
+      stepTokens: 8_000,
+      maxTokensPerJob: 200_000,
+      maxChars: 160_000,
+      maxSteps: 24,
+      inlineAttachmentBytes: 64_000,
+      timeoutMs: 90_000,
+    },
+  },
+};
+
 /** Non-secret capability routing table persisted separately from raw secrets (Hermes `config` vs `.env` split). */
 export interface CityRoutes {
   readonly ai: {
@@ -595,10 +767,12 @@ export interface CityRoutes {
     readonly fallbacks: readonly ModelTarget[];
     readonly fast?: ModelTarget;
     readonly vision?: ModelTarget;
+    readonly writing?: ModelTarget;
   };
   readonly art: ModelTarget;
   readonly stt: ModelTarget;
   readonly customProviders: readonly CustomProviderDef[];
+  readonly profiles?: Readonly<Partial<Record<AiCapabilityProfileId, AiCapabilityPolicy>>>;
 }
 
 /** Default city routing configuration matching historical Pol defaults without implicit cross-provider failover. */
@@ -626,6 +800,7 @@ function defaultModelForSlot(provider: string, slot: AiSlot, custom: readonly Cu
   const meta = PROVIDER_BY_ID.get(provider);
   if (!meta?.models) return undefined;
   if (slot === "vision") return meta.models.vision?.[0];
+  if (slot === "writing") return meta.models.writing?.[0] ?? meta.models.main?.[0];
   if (slot === "fast") return meta.models.fast?.[0] ?? meta.models.main?.[0];
   return meta.models.main?.[0];
 }
@@ -657,6 +832,7 @@ export function resolveAiChain(
   isConfigured: (provider: string) => boolean = hasKey,
 ): ModelTarget[] {
   const explicit: ModelTarget[] = [];
+  if (slot === "writing" && routes.ai.writing) explicit.push(routes.ai.writing);
   if (slot === "fast" && routes.ai.fast) explicit.push(routes.ai.fast);
   if (slot === "vision" && routes.ai.vision) explicit.push(routes.ai.vision);
   if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(routes.ai.main.provider)) {
@@ -724,4 +900,59 @@ export function resolveSttChain(routes: CityRoutes, hasKey: (provider: string) =
     out.push(item);
   }
   return out;
+}
+
+/** Type guard for known composable AI capability profile identifiers. */
+export function isAiCapabilityProfileId(raw: unknown): raw is AiCapabilityProfileId {
+  return typeof raw === "string" && (AI_CAPABILITY_PROFILE_IDS as readonly string[]).includes(raw);
+}
+
+/** Resolves an AI capability profile by intersecting Embassy policy with the profile's development ceilings. */
+export function resolveAiCapabilityProfile(
+  routes: CityRoutes,
+  id: AiCapabilityProfileId,
+  hasKey: (provider: string) => boolean,
+  isConfigured: (provider: string) => boolean = hasKey,
+): ResolvedAiCapabilityProfile {
+  const spec = AI_CAPABILITY_PROFILES[id];
+  const policy = routes.profiles?.[id];
+  const maxCaps = new Set<AiSubCapability>(spec.defaultUses.maxCapabilities);
+  const capabilities: readonly AiSubCapability[] = policy?.capabilities
+    ? spec.defaultUses.maxCapabilities.filter((c) => policy.capabilities?.includes(c) && maxCaps.has(c))
+    : spec.defaultUses.capabilities;
+  const maxPlugins = new Set<AiQueryablePlugin>(spec.defaultUses.maxPlugins);
+  const plugins: readonly AiQueryablePlugin[] = policy?.plugins
+    ? spec.defaultUses.maxPlugins.filter((p) => policy.plugins?.includes(p) && maxPlugins.has(p))
+    : spec.defaultUses.plugins;
+  const who: AiAccessStanding =
+    policy?.who && (AI_ACCESS_STANDINGS as readonly string[]).includes(policy.who) ? policy.who : spec.defaultWho;
+  const think = typeof policy?.think === "boolean" ? policy.think : spec.defaultThink;
+  return {
+    id,
+    title: spec.title,
+    slot: spec.slot,
+    think,
+    who,
+    capabilities,
+    plugins,
+    chain: resolveAiChain(routes, spec.slot, hasKey, isConfigured),
+    budget: spec.budget,
+  };
+}
+
+/** Monotonically narrows caller-requested sub-capabilities and plugins against the resolved Embassy profile. */
+export function narrowAiCapabilityUses(
+  resolved: Pick<ResolvedAiCapabilityProfile, "capabilities" | "plugins">,
+  requestedUses?: readonly string[],
+  requestedPlugins?: readonly string[],
+): { readonly capabilities: readonly AiSubCapability[]; readonly plugins: readonly AiQueryablePlugin[] } {
+  const capabilities =
+    requestedUses === undefined
+      ? resolved.capabilities
+      : resolved.capabilities.filter((cap) => requestedUses.some((u) => u.trim().toLowerCase() === cap));
+  const plugins =
+    requestedPlugins === undefined
+      ? resolved.plugins
+      : resolved.plugins.filter((p) => requestedPlugins.some((req) => req.trim().toLowerCase() === p));
+  return { capabilities, plugins };
 }

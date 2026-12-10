@@ -464,8 +464,14 @@ export async function extractDeckAssetsForDraft(input: {
       });
     }
 
-    const maxSlides = format === "article" ? 12 : 6;
-    const targetPages = [...new Set(chapters.map((c) => c.slide).filter((p) => p >= 1 && p <= totalPages))].slice(0, maxSlides);
+    const maxSlides = format === "article" ? 20 : 6;
+    const distinctPages = [...new Set(chapters.map((c) => c.slide).filter((p) => p >= 1 && p <= totalPages))];
+    const targetPages =
+      distinctPages.length <= maxSlides
+        ? distinctPages
+        : Array.from({ length: maxSlides }, (_, idx) => distinctPages[Math.floor((idx * distinctPages.length) / maxSlides)]).filter(
+            (page): page is number => page !== undefined,
+          );
     if (targetPages.length === 0) targetPages.push(1);
 
     const slides: DeckSlideAttachment[] = [];
