@@ -111,15 +111,36 @@ interface ReactiveCell extends HostSource {
 }
 
 interface Transport {
-  readonly port: MessagePort;
+  send(msg: Record<string, unknown>): void;
+  onMessage(fn: (msg: Record<string, unknown>) => void): void;
+  onClose(fn: (err: SandboxError) => void): void;
   terminate(): Promise<void>;
 }
 
-interface NodeWorkerModule {
-  readonly Worker: new (
-    filename: URL,
-    options: { readonly workerData: unknown; readonly transferList: readonly MessagePort[] },
-  ) => { terminate(): Promise<number> };
+interface NodeChildProcess {
+  readonly pid?: number;
+  readonly connected: boolean;
+  readonly exitCode: number | null;
+  readonly signalCode: string | null;
+  readonly killed: boolean;
+  send(message: unknown, callback?: (error: Error | null) => void): boolean;
+  kill(signal?: string): boolean;
+  on(event: "message", listener: (message: unknown) => void): this;
+  on(event: "error", listener: (err: Error) => void): this;
+  on(event: "exit", listener: (code: number | null, signal: string | null) => void): this;
+  on(event: "close", listener: (code: number | null, signal: string | null) => void): this;
+}
+
+interface NodeChildProcessModule {
+  spawn(
+    command: string,
+    args: readonly string[],
+    options: {
+      readonly env: Record<string, string>;
+      readonly stdio: readonly ("ignore" | "ipc")[];
+      readonly serialization: "advanced";
+    },
+  ): NodeChildProcess;
 }
 
 const CB_KEYS = new Set(["onClick", "onInput", "onToggle", "onFile"]);
@@ -326,39 +347,166 @@ function reviveView(
   return { tag: el.tag, props, children: Array.isArray(el.children) ? el.children.map((c) => reviveView(c, slot, invoke)) : [] };
 }
 
-function toBase64Utf8(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] ?? 0);
-  return btoa(bin);
-}
+const NODE_NET_STUB_URL = "pol-sandbox:denied-net";
+
+const NODE_NET_STUB_SOURCE = [
+  'const deny = () => { const e = new Error("Network access is denied"); e.code = "ERR_ACCESS_DENIED"; throw e; };',
+  "export class Socket { connect() { deny(); } bind() { deny(); } send() { deny(); } }",
+  "export class Server { listen() { deny(); } }",
+  "export class TLSSocket extends Socket {}",
+  "export class Resolver { resolve() { deny(); } lookup() { deny(); } }",
+  "export const connect = deny, createConnection = deny, createServer = deny, createSecureServer = deny, createSocket = deny, request = deny, get = deny, lookup = deny, resolve = deny, resolve4 = deny, resolve6 = deny;",
+  "export default { Socket, Server, TLSSocket, Resolver, connect, createConnection, createServer, createSecureServer, createSocket, request, get, lookup, resolve, resolve4, resolve6, promises: { lookup: deny, resolve: deny, Resolver } };",
+].join("\n");
+
+const NODE_BOOTSTRAP_SOURCE = [
+  'import * as nodeModule from "node:module";',
+  "for (const key of Object.keys(process.env)) { delete process.env[key]; }",
+  "const rawSend = process._send.bind(process);",
+  "const ipcSend = (msg) => rawSend(msg, undefined, { swallowErrors: false });",
+  "const ipcOn = process.on.bind(process);",
+  "delete process.report;",
+  "delete process.send;",
+  "delete process._send;",
+  "delete process.disconnect;",
+  'Reflect.deleteProperty(process, "_channel");',
+  "delete process.getBuiltinModule;",
+  'const denyProc = () => { const e = new Error("Process control is denied"); e.code = "ERR_ACCESS_DENIED"; throw e; };',
+  "process.kill = denyProc;",
+  "process.chdir = denyProc;",
+  'if ("dlopen" in process) process.dlopen = denyProc;',
+  'process.cwd = () => "/";',
+  "process.argv = [];",
+  "process.execArgv = [];",
+  'try { Object.defineProperty(process, "execPath", { value: "", configurable: false, writable: false }); } catch {}',
+  'try { Object.defineProperty(process, "argv0", { value: "", configurable: false, writable: false }); } catch {}',
+  'try { Object.defineProperty(process, "ppid", { value: 0, configurable: false, writable: false }); } catch {}',
+  'if (typeof nodeModule.registerHooks === "function") {',
+  '  const denied = new Set(["process", "sqlite", "os", "v8", "vm", "module", "cluster", "repl", "sea", "test", "trace_events", "inspector", "inspector/promises", "diagnostics_channel", "perf_hooks", "async_hooks", "readline", "readline/promises", "tty", "domain"]);',
+  '  const netMods = new Set(["net", "tls", "http", "https", "http2", "dgram", "dns", "dns/promises"]);',
+  `  const stubUrl = ${JSON.stringify(NODE_NET_STUB_URL)};`,
+  `  const stubSrc = ${JSON.stringify(NODE_NET_STUB_SOURCE)};`,
+  "  nodeModule.registerHooks({",
+  "    resolve(specifier, context, nextResolve) {",
+  "      const specText = String(specifier);",
+  "      const lower = specText.toLowerCase();",
+  '      const bare = lower.startsWith("node:") ? specText.slice(5) : specText;',
+  "      const bareLower = bare.toLowerCase();",
+  '      if (netMods.has(bareLower) || bareLower.startsWith("_http_") || bareLower.startsWith("_tls_")) return { url: stubUrl, shortCircuit: true };',
+  '      if (denied.has(bareLower) || bareLower === "test" || bareLower.startsWith("test/") || lower.startsWith(".") || lower.startsWith("/") || lower.startsWith("file:") || lower.startsWith("data:")) {',
+  '        const err = new Error("Access to module " + specText + " is denied");',
+  '        err.code = "ERR_ACCESS_DENIED";',
+  "        throw err;",
+  "      }",
+  "      return nextResolve(specifier, context);",
+  "    },",
+  "    load(url, context, nextLoad) {",
+  '      if (url === stubUrl) return { format: "module", source: stubSrc, shortCircuit: true };',
+  "      return nextLoad(url, context);",
+  "    },",
+  "  });",
+  "}",
+  'Reflect.deleteProperty(globalThis, "process");',
+  `(${GUEST_RUNTIME})((msg) => { ipcSend(msg); }, (fn) => { ipcOn("message", (m) => { if (m !== null && typeof m === "object") fn(m); }); });`,
+].join("\n");
 
 async function spawnTransport(): Promise<Transport> {
-  const { port1, port2 } = new MessageChannel();
   if (typeof process === "object" && process !== null && typeof process.versions?.node === "string") {
-    const spec = `node:${"worker_threads"}`;
-    const { Worker: NodeWorker } = (await import(/* @vite-ignore */ spec)) as NodeWorkerModule;
-    const esm = [
-      `import { webcrypto } from "node:crypto";`,
-      `import { createContext, runInContext } from "node:vm";`,
-      `import { workerData } from "node:worker_threads";`,
-      `const port = workerData.port;`,
-      `const realm = createContext({ TextEncoder, TextDecoder, URL, URLSearchParams, setTimeout, clearTimeout, queueMicrotask, crypto: webcrypto });`,
-      `let recv = null; port.onmessage = (ev) => { if (recv) recv(ev.data); };`,
-      `runInContext(${JSON.stringify(GUEST_RUNTIME)}, realm)((msg) => port.postMessage(msg), (fn) => { recv = fn; });`,
-    ].join("\n");
-    const worker = new NodeWorker(new URL(`data:text/javascript;base64,${toBase64Utf8(esm)}`), {
-      workerData: { port: port2 },
-      transferList: [port2],
+    const spec = `node:${"child_process"}`;
+    const { spawn } = (await import(/* @vite-ignore */ spec)) as NodeChildProcessModule;
+    const child = spawn(process.execPath, ["--permission", "--max-old-space-size=64", "--input-type=module", "-e", NODE_BOOTSTRAP_SOURCE], {
+      env: {},
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      serialization: "advanced",
     });
+    let closed = false;
+    let reaped = false;
+    let closeErr: SandboxError | undefined;
+    let recv: ((msg: Record<string, unknown>) => void) | undefined;
+    let closeHandler: ((err: SandboxError) => void) | undefined;
+    const exitWaiters = new Set<() => void>();
+
+    const markReaped = (): void => {
+      reaped = true;
+      for (const resolve of exitWaiters) resolve();
+      exitWaiters.clear();
+    };
+
+    const notifyClose = (err: SandboxError): void => {
+      if (closed) return;
+      closed = true;
+      closeErr = err;
+      recv = undefined;
+      const fn = closeHandler;
+      closeHandler = undefined;
+      fn?.(err);
+    };
+
+    child.on("message", (raw) => {
+      if (!closed && raw !== null && typeof raw === "object") {
+        recv?.(raw as Record<string, unknown>);
+      }
+    });
+
+    child.on("error", (err) => {
+      if (child.pid === undefined) markReaped();
+      notifyClose(new SandboxError(`sandbox process error: ${err.message}`));
+    });
+
+    child.on("exit", (code, signal) => {
+      notifyClose(new SandboxError(`sandbox process exited unexpectedly (${signal ?? code ?? "unknown"})`));
+    });
+
+    child.on("close", (code, signal) => {
+      markReaped();
+      notifyClose(new SandboxError(`sandbox process closed unexpectedly (${signal ?? code ?? "unknown"})`));
+    });
+
     return {
-      port: port1,
+      send(msg) {
+        if (closed || !child.connected) return;
+        try {
+          child.send(msg, (err) => {
+            if (err && !closed) {
+              notifyClose(new SandboxError(`sandbox IPC send failed: ${err.message}`));
+            }
+          });
+        } catch (err) {
+          if (!closed) {
+            const detail = err instanceof Error ? err.message : String(err);
+            notifyClose(new SandboxError(`sandbox IPC send failed: ${detail}`));
+          }
+        }
+      },
+      onMessage(fn) {
+        recv = closed ? undefined : fn;
+      },
+      onClose(fn) {
+        if (closed) {
+          fn(closeErr ?? new SandboxError("sandbox process already closed"));
+          return;
+        }
+        closeHandler = fn;
+      },
       async terminate() {
-        port1.close();
-        await worker.terminate();
+        closed = true;
+        recv = undefined;
+        closeHandler = undefined;
+        if (reaped) return;
+        await new Promise<void>((resolve) => {
+          exitWaiters.add(resolve);
+          if (child.exitCode === null && child.signalCode === null && !child.killed) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              markReaped();
+            }
+          }
+        });
       },
     };
   }
+  const { port1, port2 } = new MessageChannel();
   const iframe = document.createElement("iframe");
   iframe.setAttribute("sandbox", "allow-scripts");
   iframe.style.display = "none";
@@ -369,8 +517,15 @@ async function spawnTransport(): Promise<Transport> {
   });
   iframe.contentWindow?.postMessage({ kind: "port", port: port2 }, "*", [port2]);
   return {
-    port: port1,
+    send(msg) {
+      port1.postMessage(msg);
+    },
+    onMessage(fn) {
+      port1.onmessage = (ev: MessageEvent<Record<string, unknown>>) => fn(ev.data);
+    },
+    onClose() {},
     async terminate() {
+      port1.onmessage = null;
       port1.close();
       iframe.contentWindow?.postMessage({ kind: "kill" }, "*");
       iframe.remove();
@@ -470,14 +625,17 @@ export async function inspectBundleInWorker(
       let watchdog = setTimeout(() => {
         reject(new SandboxError(`manifest failed to spawn within ${spawnMs}ms`));
       }, spawnMs);
-      transport.port.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
-        const msg = ev.data;
+      transport.onClose((err) => {
+        clearTimeout(watchdog);
+        reject(err);
+      });
+      transport.onMessage((msg) => {
         if (msg.kind === "booted") {
           clearTimeout(watchdog);
           watchdog = setTimeout(() => {
             reject(new SandboxError(`manifest timed out after ${timeoutMs}ms`));
           }, timeoutMs);
-          transport.port.postMessage({ kind: "eval", name: "manifest", source });
+          transport.send({ kind: "eval", name: "manifest", source });
         } else if (msg.kind === "hello") {
           clearTimeout(watchdog);
           const commands = parseWorkerCommands(msg.commands);
@@ -496,7 +654,7 @@ export async function inspectBundleInWorker(
           clearTimeout(watchdog);
           reject(reconstructError(msg.name, msg.message));
         }
-      };
+      });
     });
   } finally {
     await transport.terminate();
@@ -524,6 +682,8 @@ export class WorkerSandbox {
   >();
   private readonly registeredCommands = new Map<string, WorkerCommandDescriptor>();
   private readonly pendingAcks = new Map<number, ReturnType<typeof setTimeout>>();
+  private pendingPhase: ((err: Error) => void) | undefined;
+  private termReason: SandboxError | undefined;
   private helloInfo: InspectedBundle | undefined;
   private seq = 1;
   private dead = false;
@@ -535,6 +695,9 @@ export class WorkerSandbox {
     this.timeoutMs = options.timeoutMs ?? 2_000;
     this.publisher = options.publisher ?? "third-party";
     this.print = options.print ?? (() => undefined);
+    this.transport.onClose((err) => {
+      void this.terminate(err);
+    });
   }
 
   get terminated(): boolean {
@@ -547,23 +710,29 @@ export class WorkerSandbox {
     const box = new WorkerSandbox(name, transport, options);
     const spawnMs = options.spawnTimeoutMs ?? Math.max(box.timeoutMs, 2_000);
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
       let watchdog = setTimeout(() => {
         const err = new SandboxError(`${name} failed to spawn within ${spawnMs}ms`);
-        void box.terminate(err).then(() => reject(err));
+        settle(() => void box.terminate(err).then(() => reject(err)));
       }, spawnMs);
       const settle = (fn: () => void): void => {
+        if (settled) return;
+        settled = true;
+        box.pendingPhase = undefined;
         clearTimeout(watchdog);
         fn();
       };
-      transport.port.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
-        const msg = ev.data;
+      box.pendingPhase = (err) => {
+        settle(() => reject(err));
+      };
+      transport.onMessage((msg) => {
         if (msg.kind === "booted") {
           clearTimeout(watchdog);
           watchdog = setTimeout(() => {
             const err = new SandboxError(`${name} timed out after ${box.timeoutMs}ms`);
-            void box.terminate(err).then(() => reject(err));
+            settle(() => void box.terminate(err).then(() => reject(err)));
           }, box.timeoutMs);
-          transport.port.postMessage({ kind: "eval", name, source });
+          transport.send({ kind: "eval", name, source });
         } else if (msg.kind === "log" && typeof msg.line === "string") {
           box.print(msg.line);
         } else if (msg.kind === "hello") {
@@ -594,7 +763,7 @@ export class WorkerSandbox {
           const failure = reconstructError(msg.name, msg.message);
           settle(() => void box.terminate(failure).then(() => reject(failure)));
         }
-      };
+      });
     });
     return box;
   }
@@ -610,7 +779,7 @@ export class WorkerSandbox {
 
   /** Stage 2: binds a live Cordis `Context`, streams declared services/sources, and runs the plugin's `apply(ctx)`. */
   async activate(ctx: Context, extraInject: readonly string[] = []): Promise<void> {
-    if (this.dead) throw new SandboxError(`${this.name} is terminated`);
+    if (this.dead) throw this.termReason ?? new SandboxError(`${this.name} is terminated`);
     this.ctx = ctx;
     const { required, optional, all } = splitInject(this.helloInfo?.inject, extraInject);
     const domains: Record<string, unknown> = {};
@@ -644,7 +813,7 @@ export class WorkerSandbox {
     if (city?.source) {
       this.cleanups.push(
         city.source.subscribe(() => {
-          if (!this.dead) this.transport.port.postMessage({ kind: "city", value: encodeWire(city.source?.getSnapshot()) });
+          if (!this.dead) this.transport.send({ kind: "city", value: encodeWire(city.source?.getSnapshot()) });
         }),
       );
     }
@@ -656,7 +825,7 @@ export class WorkerSandbox {
     if (clock?.day) {
       this.cleanups.push(
         clock.day.subscribe(() => {
-          if (!this.dead) this.transport.port.postMessage({ kind: "day", value: encodeWire(clock.day?.getSnapshot()) });
+          if (!this.dead) this.transport.send({ kind: "day", value: encodeWire(clock.day?.getSnapshot()) });
         }),
       );
     }
@@ -665,7 +834,7 @@ export class WorkerSandbox {
     if (files?.watch) {
       this.cleanups.push(
         files.watch((cid) => {
-          if (!this.dead) this.transport.port.postMessage({ kind: "files/changed", cid });
+          if (!this.dead) this.transport.send({ kind: "files/changed", cid });
         }),
       );
     }
@@ -675,7 +844,7 @@ export class WorkerSandbox {
       "store/batch",
       (headers: unknown) => {
         if (!this.dead && Array.isArray(headers)) {
-          this.transport.port.postMessage({ kind: "batch", headers: encodeWire(headers) });
+          this.transport.send({ kind: "batch", headers: encodeWire(headers) });
         }
       },
     ]);
@@ -687,7 +856,7 @@ export class WorkerSandbox {
         if (this.dead) return;
         const name = String(service);
         const available = Boolean(ctx.get(`svc.${name}`, false));
-        this.transport.port.postMessage({ kind: "services/changed", service: name, available });
+        this.transport.send({ kind: "services/changed", service: name, available });
       },
     ]);
     this.cleanups.push(() => offSvc());
@@ -695,16 +864,22 @@ export class WorkerSandbox {
     const availableServices = all.filter((s) => Boolean(ctx.get(s, false)));
 
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
       const watchdog = setTimeout(() => {
         const err = new SandboxError(`${this.name} timed out after ${this.timeoutMs}ms`);
-        void this.terminate(err).then(() => reject(err));
+        settle(() => void this.terminate(err).then(() => reject(err)));
       }, this.timeoutMs);
       const settle = (fn: () => void): void => {
+        if (settled) return;
+        settled = true;
+        this.pendingPhase = undefined;
         clearTimeout(watchdog);
         fn();
       };
-      this.transport.port.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
-        const msg = ev.data;
+      this.pendingPhase = (err) => {
+        settle(() => reject(err));
+      };
+      this.transport.onMessage((msg) => {
         if (msg.kind === "log" && typeof msg.line === "string") {
           this.print(msg.line);
         } else if (msg.kind === "ready") {
@@ -741,8 +916,8 @@ export class WorkerSandbox {
           if (msg.ok) entry.resolve(decodeWire(msg.value));
           else entry.reject(reconstructError(msg.name, msg.message));
         }
-      };
-      this.transport.port.postMessage({
+      });
+      this.transport.send({
         kind: "init",
         domains,
         city: citySnap !== undefined ? encodeWire(citySnap) : undefined,
@@ -774,12 +949,12 @@ export class WorkerSandbox {
         void this.terminate(new SandboxError(`${this.name} timed out after ${this.timeoutMs}ms`));
       }, this.timeoutMs),
     );
-    this.transport.port.postMessage({ kind: "source", seq, name, value: encodeWire(snapshot) });
+    this.transport.send({ kind: "source", seq, name, value: encodeWire(snapshot) });
   }
 
   /** Invokes a view event callback inside the Worker with preemptive watchdog enforcement. */
   invokeCallback(slot: string, cb: number, args: readonly unknown[]): Promise<unknown> {
-    if (this.dead) return Promise.reject(new SandboxError(`${this.name} is terminated`));
+    if (this.dead) return Promise.reject(this.termReason ?? new SandboxError(`${this.name} is terminated`));
     const id = this.seq++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -788,13 +963,13 @@ export class WorkerSandbox {
         void this.terminate(err).then(() => reject(err));
       }, this.timeoutMs);
       this.pendingCbs.set(id, { resolve, reject, timer });
-      this.transport.port.postMessage({ kind: "cb", id, slot, cb, args: encodeWire(args) });
+      this.transport.send({ kind: "cb", id, slot, cb, args: encodeWire(args) });
     });
   }
 
   /** Invokes a registered Worker command over MessagePort with preemptive watchdog enforcement. */
   invokeCommand(command: string, args: unknown = {}): Promise<unknown> {
-    if (this.dead) return Promise.reject(new SandboxError(`${this.name} is terminated`));
+    if (this.dead) return Promise.reject(this.termReason ?? new SandboxError(`${this.name} is terminated`));
     let encodedArgs: unknown;
     try {
       validateCommandArgs(args, `${this.name}.commands.${command}`);
@@ -810,7 +985,7 @@ export class WorkerSandbox {
         void this.terminate(err).then(() => reject(err));
       }, this.timeoutMs);
       this.pendingCmds.set(id, { resolve, reject, timer });
-      this.transport.port.postMessage({ kind: "cmd", id, command, args: encodedArgs });
+      this.transport.send({ kind: "cmd", id, command, args: encodedArgs });
     });
   }
 
@@ -824,13 +999,13 @@ export class WorkerSandbox {
     if (this.dead) return;
     try {
       const value = await this.dispatch(op, payload);
-      if (!this.dead) this.transport.port.postMessage({ kind: "reply", id, ok: true, value: encodeWire(value) });
+      if (!this.dead) this.transport.send({ kind: "reply", id, ok: true, value: encodeWire(value) });
     } catch (err) {
       if (!this.dead) {
         const e = err instanceof Error ? err : new Error(String(err));
         const meta =
           typeof err === "object" && err !== null ? (err as { word?: unknown; nextStep?: unknown; service?: unknown }) : undefined;
-        this.transport.port.postMessage({
+        this.transport.send({
           kind: "reply",
           id,
           ok: false,
@@ -913,7 +1088,7 @@ export class WorkerSandbox {
           const nextPath = typeof props.path === "string" ? props.path : "";
           if (nextPath !== navState.path) {
             navState.path = nextPath;
-            if (!this.dead) this.transport.port.postMessage({ kind: "route", path: nextPath });
+            if (!this.dead) this.transport.send({ kind: "route", path: nextPath });
           }
           return state.getSnapshot();
         });
@@ -963,25 +1138,28 @@ export class WorkerSandbox {
     }
   }
 
-  /** Preemptively terminates the Worker thread, closes its MessagePort, and unmounts all slot/source bindings. */
+  /** Preemptively terminates the Worker sandbox, closes its transport, and unmounts all slot/source bindings. */
   terminate(reason?: Error): Promise<void> {
     if (this.killing) return this.killing;
     this.dead = true;
     for (const timer of this.pendingAcks.values()) clearTimeout(timer);
     this.pendingAcks.clear();
     const err = reason ?? new SandboxError(`${this.name} terminated`);
-    for (const pending of this.pendingCbs.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(err);
-    }
+    if (err instanceof SandboxError) this.termReason = err;
+    const cbs = [...this.pendingCbs.values()];
     this.pendingCbs.clear();
-    for (const pending of this.pendingCmds.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(err);
-    }
+    for (const pending of cbs) clearTimeout(pending.timer);
+    const cmds = [...this.pendingCmds.values()];
     this.pendingCmds.clear();
+    for (const pending of cmds) clearTimeout(pending.timer);
+    const phaseReject = this.pendingPhase;
+    this.pendingPhase = undefined;
     for (const cleanup of this.cleanups.splice(0)) cleanup();
-    this.killing = this.transport.terminate();
+    this.killing = this.transport.terminate().finally(() => {
+      phaseReject?.(err);
+      for (const pending of cbs) pending.reject(err);
+      for (const pending of cmds) pending.reject(err);
+    });
     return this.killing;
   }
 }
