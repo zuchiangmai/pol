@@ -1,7 +1,7 @@
 import { domain, lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
-import { BookOpen, ChevronRight, Info, Link as LinkIcon } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronRight, Info, Link as LinkIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { LibSub } from "./lib/health/db/lib-sub.ts";
@@ -9,8 +9,19 @@ import type { LibPack } from "./lib/health/db/library.ts";
 import type { Catalog, CatPack } from "./lib/health/packs.ts";
 import { MineSection } from "./library.tsx";
 import { LibraryAbout } from "./library-about.tsx";
-import { PackPage, packFacts, reviewText, sizeText } from "./library-pack.tsx";
-import { packLink, recommended, staleDays, statusOf, type UiLang, uiLangOf } from "./library-view.ts";
+import { PackPage, reviewText, sizeText } from "./library-pack.tsx";
+import {
+  families,
+  type PackFamily,
+  type PackStatus,
+  packLink,
+  recommended,
+  staleDays,
+  statusOf,
+  topicNames,
+  type UiLang,
+  uiLangOf,
+} from "./library-view.ts";
 import { storedCatalog } from "./pack-flow.ts";
 import { Banner, TopBar } from "./parts.tsx";
 
@@ -111,33 +122,97 @@ function FirstAsk({
   );
 }
 
-function PackRow({ p, st, open }: { p: CatPack; st: ReturnType<typeof statusOf>; open: () => void }) {
-  const state =
-    st.s === "installing"
+const SHOWN_TOPICS = 3;
+
+const stateText = (st: PackStatus): string | null =>
+  st.s === "on"
+    ? t("Added")
+    : st.s === "installing"
       ? t("Installing…")
       : st.s === "failed"
         ? t("Download failed")
         : st.s === "withdrawn"
           ? t("Taken down")
-          : st.s === "off"
-            ? t("Not added")
-            : null;
+          : null;
+
+const versionText = (l: CatPack["lang"]): string => (l === "en" ? t("English version") : t("Simplified Chinese version"));
+
+function PackCard({
+  fam,
+  cat,
+  ui,
+  statusFor,
+  open,
+  add,
+  busy,
+}: {
+  fam: PackFamily;
+  cat: Catalog;
+  ui: UiLang;
+  statusFor: (id: string) => PackStatus;
+  open: (id: string) => void;
+  add: (p: CatPack) => void;
+  busy: boolean;
+}) {
+  const p = fam.main;
+  const st = statusFor(p.id);
+  const state = stateText(st);
+  const names = topicNames(cat, p, ui, "picked" in st ? st.picked : "all");
+  const more = names.length - SHOWN_TOPICS;
+  const meta = [p.publisher.name, reviewText(p), st.s === "off" ? t("About {size}", { size: sizeText(p.bundle?.bytes ?? 0) }) : null]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <li>
-      <button type="button" className="h-lib-row" onClick={open}>
-        <span className="h-lib-i" aria-hidden="true">
-          <BookOpen />
-        </span>
-        <span className="h-lib-t">
-          <span className="h-lib-name">{p.title}</span>
-          <span className="h-m">{packFacts(p, st)}</span>
-          <span className="h-m">
-            {reviewText(p)}
-            {state ? ` · ${state}` : ""}
+    <li className="h-lib-card">
+      <div className="h-lib-main">
+        <button type="button" className="h-lib-row" onClick={() => open(p.id)}>
+          <span className="h-lib-i" aria-hidden="true">
+            <BookOpen />
           </span>
-        </span>
-        <ChevronRight aria-hidden="true" />
-      </button>
+          <span className="h-lib-t">
+            <span className="h-lib-head">
+              <span className="h-lib-name">{p.title}</span>
+              {state ? (
+                <span className="h-lib-state" data-s={st.s}>
+                  {st.s === "on" ? <Check aria-hidden="true" /> : null}
+                  {state}
+                </span>
+              ) : null}
+            </span>
+            {names.length ? (
+              <span className="h-lib-chips">
+                {names.slice(0, SHOWN_TOPICS).map((n) => (
+                  <span key={n} className="h-lib-chip">
+                    {n}
+                  </span>
+                ))}
+                {more > 0 ? <span className="h-lib-chip">{t("+{n, number}", { n: more })}</span> : null}
+              </span>
+            ) : null}
+            <span className="h-m">{meta}</span>
+          </span>
+          <ChevronRight aria-hidden="true" />
+        </button>
+        {st.s === "off" && p.status === "active" ? (
+          <Button variant="secondary" className="h-lib-add" disabled={busy} onClick={() => add(p)}>
+            {t("Add")}
+          </Button>
+        ) : null}
+      </div>
+      {fam.others.length ? (
+        <div className="h-lib-langs">
+          {fam.others.map((o) => {
+            const ost = statusFor(o.id);
+            return (
+              <button key={o.id} type="button" className="h-lib-lang" data-s={ost.s} onClick={() => open(o.id)}>
+                {ost.s === "on" ? <Check aria-hidden="true" /> : null}
+                {versionText(o.lang)}
+                <span className="h-lib-lang-s">{stateText(ost) ?? t("Not added")}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -185,10 +260,16 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
   const groups = useMemo(() => {
     if (!cat || !st) return { pub: [], exp: [] };
     const held = new Set([...st.packs.map((p) => p.id), ...st.subs.filter((s) => s.picked !== null).map((s) => s.pack)]);
-    const pub = cat.packs.filter((p) => p.kind === "public" && (p.status === "active" || held.has(p.id)));
-    const exp = cat.packs.filter((p) => p.kind === "expert" && held.has(p.id));
+    const pub = families(
+      cat.packs.filter((p) => p.kind === "public" && (p.status === "active" || held.has(p.id))),
+      ui,
+    );
+    const exp = families(
+      cat.packs.filter((p) => p.kind === "expert" && held.has(p.id)),
+      ui,
+    );
     return { pub, exp };
-  }, [cat, st]);
+  }, [cat, st, ui]);
 
   const save = async (p: CatPack, picked: LibSub["picked"]) => {
     if (!st) return;
@@ -256,10 +337,24 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
   }
 
   const stale = staleDays(st?.fetched ?? null, deps.now());
+  const statusFor = (id: string): PackStatus => (st ? statusOf(id, st.packs, st.subs, st.failed) : { s: "off" });
+  const openPack = (id: string) => setView({ v: "pack", id });
+  const addPack = (p: CatPack) => void save(p, "all");
+  const anyOn = !!st?.subs.some((x) => x.picked !== null);
   const showAsk = cat && st && !st.asked && !st.subs.some((s) => s.picked !== null && s.pack.startsWith("public."));
   return (
     <div className="h-page h-lib">
-      <TopBar title={t("Reference Library")} back="page" onBack={back} />
+      <TopBar
+        title={t("Reference Library")}
+        back="page"
+        onBack={back}
+        right={
+          <Button variant="ghost" aria-label={t("About the library")} onClick={() => setView({ v: "about" })}>
+            <Info />
+          </Button>
+        }
+      />
+      <p className="h-help">{t("The Health Assistant cites the libraries you add when it answers.")}</p>
       {done ? (
         <Banner
           action={
@@ -294,74 +389,76 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
         </p>
       ) : null}
       {stale !== null ? <p className="h-help">{t("Last checked {n, plural, one {# day} other {# days}} ago", { n: stale })}</p> : null}
-      {groups.pub.length && st ? (
+      {groups.pub.length && st && cat ? (
         <section className="h-lib-sec" aria-labelledby="h-lib-pub">
           <h2 className="h-sect" id="h-lib-pub">
-            {t("Public")}
+            {t("Public libraries")}
           </h2>
           <ul className="h-rows">
-            {groups.pub.map((p) => (
-              <PackRow key={p.id} p={p} st={statusOf(p.id, st.packs, st.subs, st.failed)} open={() => setView({ v: "pack", id: p.id })} />
+            {groups.pub.map((f) => (
+              <PackCard key={f.main.id} fam={f} cat={cat} ui={ui} statusFor={statusFor} open={openPack} add={addPack} busy={busy} />
             ))}
           </ul>
         </section>
       ) : null}
-      {groups.exp.length && st ? (
+      {groups.exp.length && st && cat ? (
         <section className="h-lib-sec" aria-labelledby="h-lib-exp">
           <h2 className="h-sect" id="h-lib-exp">
             {t("Expert")}
           </h2>
           <ul className="h-rows">
-            {groups.exp.map((p) => (
-              <PackRow key={p.id} p={p} st={statusOf(p.id, st.packs, st.subs, st.failed)} open={() => setView({ v: "pack", id: p.id })} />
+            {groups.exp.map((f) => (
+              <PackCard key={f.main.id} fam={f} cat={cat} ui={ui} statusFor={statusFor} open={openPack} add={addPack} busy={busy} />
             ))}
           </ul>
         </section>
       ) : null}
-      <MineSection rpc={deps.db.rpc} db={db} toast={toast} />
-      <form
-        className="h-lib-link"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const id = packLink(link, deps.devicePrefix);
-          if (id && cat?.packs.some((p) => p.id === id)) {
-            setLink("");
-            setLinkBad(false);
-            setView({ v: "pack", id });
-          } else setLinkBad(true);
-        }}
-      >
-        <label htmlFor="h-lib-link-in" className="h-sect">
-          {t("Paste a library link")}
-        </label>
-        <div className="h-lib-link-row">
-          <Input
-            id="h-lib-link-in"
-            value={link}
-            inputMode="url"
-            placeholder="https://zuchiangmai.com/health/lib#p=…"
-            aria-invalid={linkBad || undefined}
-            aria-describedby={linkBad ? "h-lib-link-err" : undefined}
-            onChange={(e) => {
-              setLink(e.currentTarget.value);
+      <MineSection rpc={deps.db.rpc} db={db} toast={toast} packsOn={anyOn} />
+      <details className="h-lib-more" open={linkBad || undefined}>
+        <summary>
+          {t("Add a library by link")}
+          <ChevronDown aria-hidden="true" />
+        </summary>
+        <form
+          className="h-lib-link"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const id = packLink(link, deps.devicePrefix);
+            if (id && cat?.packs.some((p) => p.id === id)) {
+              setLink("");
               setLinkBad(false);
-            }}
-          />
-          <Button type="submit" variant="secondary" disabled={!link.trim()}>
-            <LinkIcon aria-hidden="true" />
-            {t("Open")}
-          </Button>
-        </div>
-        {linkBad ? (
-          <p className="h-warn" id="h-lib-link-err" role="alert">
-            {t("This link isn't valid.")}
-          </p>
-        ) : null}
-      </form>
-      <Button variant="ghost" onClick={() => setView({ v: "about" })}>
-        <Info aria-hidden="true" />
-        {t("About the library")}
-      </Button>
+              setView({ v: "pack", id });
+            } else setLinkBad(true);
+          }}
+        >
+          <label htmlFor="h-lib-link-in" className="h-sect">
+            {t("Paste a library link")}
+          </label>
+          <div className="h-lib-link-row">
+            <Input
+              id="h-lib-link-in"
+              value={link}
+              inputMode="url"
+              placeholder="https://zuchiangmai.com/health/lib#p=…"
+              aria-invalid={linkBad || undefined}
+              aria-describedby={linkBad ? "h-lib-link-err" : undefined}
+              onChange={(e) => {
+                setLink(e.currentTarget.value);
+                setLinkBad(false);
+              }}
+            />
+            <Button type="submit" variant="secondary" disabled={!link.trim()}>
+              <LinkIcon aria-hidden="true" />
+              {t("Open")}
+            </Button>
+          </div>
+          {linkBad ? (
+            <p className="h-warn" id="h-lib-link-err" role="alert">
+              {t("This link isn't valid.")}
+            </p>
+          ) : null}
+        </form>
+      </details>
     </div>
   );
 }

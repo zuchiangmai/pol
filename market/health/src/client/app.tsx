@@ -342,16 +342,17 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "stats") page = <StatsPage deps={deps} back={toMore} />;
   else if (sub === "ai") page = <AiSettings deps={deps} db={ready} back={toMore} />;
   else if (sub === "ai/trust") page = <AiTrust deps={deps} back={() => shell.go("health/ai")} />;
-  else if (sub === "ai/library" || sub === "lib")
+  else if (sub === "ai/library" || sub === "lib" || sub === "chat/library") {
+    if (sub === "chat/library") at = "chat";
     page = (
       <LibraryPage
         deps={deps}
         db={ready}
         first={status.state === "ready" && status.first}
-        back={() => shell.go(sub === "lib" ? "health" : "health/ai")}
+        back={() => shell.go(sub === "lib" ? "health" : sub === "chat/library" ? "health/chat" : "health/ai")}
       />
     );
-  else if (sub === "chat" || sub.startsWith("chat/")) {
+  } else if (sub === "chat" || sub.startsWith("chat/")) {
     if (sub !== "chat/list") at = "chat";
     page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;
   } else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
