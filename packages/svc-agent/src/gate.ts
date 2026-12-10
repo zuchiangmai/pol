@@ -1,0 +1,986 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { asArray, asObject, type Meter } from "@pol/svc-kit";
+import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
+import type { SandboxBackend } from "./sandbox.ts";
+import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage, ToolCallItem } from "./store.ts";
+import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
+import { buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+
+export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
+export const AGENT_GATE_METHODS = ["GET", "POST"] as const;
+
+const MAX_GATE_BODY_BYTES = 4 * 1024 * 1024;
+
+const ALLOWED_GATE_RPC_TOOLS = new Set([
+  "update_plan",
+  "search_records",
+  "get_record",
+  "list_services",
+  "tool_search",
+  "draw_illustration",
+  "deliver_draft",
+  "ask_owner",
+  "propose_draft",
+]);
+
+export interface GateRunSession {
+  readonly jobId: string;
+  readonly city: string;
+  readonly asker: string;
+  readonly owner: string;
+  readonly slot: "main" | "fast" | "vision";
+  readonly think: boolean;
+  readonly stepCap: number;
+  readonly tokenCap: number;
+  readonly defaultStepTokens: number;
+  readonly signal: AbortSignal;
+  stepsUsed: number;
+  tokensUsed: number;
+  model?: string;
+  parkedApproval?: {
+    readonly pending: PendingApproval;
+    readonly question?: OwnerQuestion;
+  };
+  readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
+  readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+}
+
+export interface AgentGateOptions {
+  readonly city: string;
+  readonly store: AgentStore;
+  readonly tools: ToolRegistry;
+  readonly meter: Meter;
+  readonly taint: SessionTaintTracker;
+  readonly callModel: (jobId: string, req: AgentChatRequest) => Promise<AgentChatAnswer>;
+  readonly keepBlob?: ToolRunContext["keepBlob"];
+  readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  readonly now?: () => number;
+}
+
+interface TokenEntry {
+  readonly tokenDigest: Buffer;
+  readonly tokenLength: number;
+  readonly session: GateRunSession;
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+function openAiError(status: number, message: string, type = "invalid_request_error"): Response {
+  return jsonResponse(status, {
+    error: {
+      message,
+      type,
+    },
+  });
+}
+
+function extractBearer(header: string | null): string | undefined {
+  if (!header) return undefined;
+  const m = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  return m?.[1];
+}
+
+function flattenContent(raw: unknown): string {
+  if (typeof raw === "string") return raw;
+  if (!Array.isArray(raw)) return "";
+  const parts: string[] = [];
+  for (const item of raw) {
+    const obj = asObject(item);
+    if (obj && obj.type === "text" && typeof obj.text === "string") {
+      parts.push(obj.text);
+    } else if (typeof item === "string") {
+      parts.push(item);
+    }
+  }
+  return parts.join("\n");
+}
+
+function parseIncomingMessages(raw: unknown): StoredMessage[] {
+  const arr = asArray(raw);
+  if (!arr) return [];
+  const out: StoredMessage[] = [];
+  for (const item of arr) {
+    const obj = asObject(item);
+    if (!obj || typeof obj.role !== "string") continue;
+    const content = flattenContent(obj.content);
+    const toolCalls = asArray(obj.tool_calls);
+    const toolCallId = typeof obj.tool_call_id === "string" ? obj.tool_call_id : undefined;
+    out.push({
+      role: obj.role,
+      content,
+      ...(toolCalls && toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+      ...(toolCallId !== undefined ? { tool_call_id: toolCallId } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizeAnswerToolCalls(rawCalls: readonly unknown[] | undefined): Array<{
+  readonly id: string;
+  readonly type: "function";
+  readonly function: { readonly name: string; readonly arguments: string };
+}> {
+  if (!rawCalls || rawCalls.length === 0) return [];
+  const out: Array<{
+    readonly id: string;
+    readonly type: "function";
+    readonly function: { readonly name: string; readonly arguments: string };
+  }> = [];
+  for (let i = 0; i < rawCalls.length; i++) {
+    const item = asObject(rawCalls[i]);
+    const fn = asObject(item?.function);
+    const name = typeof fn?.name === "string" ? fn.name : "";
+    if (!name) continue;
+    const id = typeof item?.id === "string" && item.id.trim() !== "" ? item.id : `call_${i + 1}`;
+    const rawArgs = fn?.arguments;
+    const args = typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs ?? {});
+    out.push({
+      id,
+      type: "function",
+      function: { name, arguments: args },
+    });
+  }
+  return out;
+}
+
+function estimateTokens(messages: readonly StoredMessage[], text: string): number {
+  let chars = text.length;
+  for (const m of messages) chars += m.content.length;
+  return Math.max(1, Math.ceil(chars / 4));
+}
+
+function buildOpenAiSseResponse(opts: {
+  readonly id: string;
+  readonly created: number;
+  readonly model: string;
+  readonly text: string;
+  readonly toolCalls: ReturnType<typeof normalizeAnswerToolCalls>;
+  readonly finishReason: "stop" | "tool_calls" | "length";
+  readonly usedTokens: number;
+}): Response {
+  const frames: string[] = [];
+  const pushChunk = (delta: Record<string, unknown>, finishReason: string | null, includeUsage = false): void => {
+    const payload: Record<string, unknown> = {
+      id: opts.id,
+      object: "chat.completion.chunk",
+      created: opts.created,
+      model: opts.model,
+      choices: [
+        {
+          index: 0,
+          delta,
+          finish_reason: finishReason,
+        },
+      ],
+      ...(includeUsage
+        ? {
+            usage: {
+              prompt_tokens: 0,
+              completion_tokens: opts.usedTokens,
+              total_tokens: opts.usedTokens,
+            },
+          }
+        : {}),
+    };
+    frames.push(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  pushChunk({ role: "assistant", ...(opts.text ? { content: opts.text } : {}) }, null);
+  if (opts.toolCalls.length > 0) {
+    pushChunk(
+      {
+        tool_calls: opts.toolCalls.map((tc, index) => ({
+          index,
+          id: tc.id,
+          type: "function",
+          function: {
+            name: tc.function.name,
+            arguments: tc.function.arguments,
+          },
+        })),
+      },
+      null,
+    );
+  }
+  pushChunk({}, opts.finishReason, true);
+  frames.push("data: [DONE]\n\n");
+
+  return new Response(frames.join(""), {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-store",
+      connection: "keep-alive",
+    },
+  });
+}
+
+async function readJsonBody(req: Request): Promise<Record<string, unknown>> {
+  const text = await req.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_GATE_BODY_BYTES) {
+    throw new GateHttpError(413, "request payload exceeds gate limit");
+  }
+  if (!text.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new GateHttpError(400, "request body must be valid JSON");
+  }
+  const obj = asObject(parsed);
+  if (!obj) throw new GateHttpError(400, "request body must be a JSON object");
+  return obj;
+}
+
+class GateHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function normalizeRestPath(reqUrl: string, rest?: string): string {
+  if (rest !== undefined) {
+    return rest.replace(/^\/+|\/+$/g, "");
+  }
+  const pathname = new URL(reqUrl).pathname;
+  const wellKnownPrefix = "/.well-known/pol-agent-gate/";
+  if (pathname.startsWith(wellKnownPrefix)) {
+    return pathname.slice(wellKnownPrefix.length).replace(/^\/+|\/+$/g, "");
+  }
+  const shortPrefix = "/pol-agent-gate/";
+  if (pathname.startsWith(shortPrefix)) {
+    return pathname.slice(shortPrefix.length).replace(/^\/+|\/+$/g, "");
+  }
+  return pathname.replace(/^\/+|\/+$/g, "");
+}
+
+export class AgentGate {
+  private readonly opts: AgentGateOptions;
+  private readonly tokens = new Map<string, TokenEntry>();
+  private readonly now: () => number;
+
+  constructor(opts: AgentGateOptions) {
+    this.opts = opts;
+    this.now = opts.now ?? Date.now;
+  }
+
+  issueToken(session: GateRunSession): string {
+    const token = `pgt_${randomBytes(32).toString("base64url")}`;
+    const entryId = randomUUID();
+    this.tokens.set(entryId, {
+      tokenDigest: createHash("sha256").update(token).digest(),
+      tokenLength: token.length,
+      session,
+    });
+    return token;
+  }
+
+  revokeToken(token: string): void {
+    const digest = createHash("sha256").update(token).digest();
+    for (const [entryId, entry] of this.tokens) {
+      if (timingSafeEqual(digest, entry.tokenDigest) && token.length === entry.tokenLength) {
+        this.tokens.delete(entryId);
+      }
+    }
+  }
+
+  revokeJob(jobId: string): void {
+    for (const [entryId, entry] of this.tokens) {
+      if (entry.session.jobId === jobId) {
+        this.tokens.delete(entryId);
+      }
+    }
+  }
+
+  route(): {
+    readonly path: string;
+    readonly methods: readonly string[];
+    handle(req: Request, rest: string): Promise<Response>;
+  } {
+    return {
+      path: AGENT_GATE_MOUNT_PATH,
+      methods: AGENT_GATE_METHODS,
+      handle: (req, rest) => this.handle(req, rest),
+    };
+  }
+
+  private authenticate(req: Request): GateRunSession | undefined {
+    const candidate = extractBearer(req.headers.get("authorization"));
+    if (!candidate) return undefined;
+    const candidateDigest = createHash("sha256").update(candidate).digest();
+    let matched: GateRunSession | undefined;
+    for (const entry of this.tokens.values()) {
+      const digestEqual = timingSafeEqual(candidateDigest, entry.tokenDigest);
+      if (digestEqual && candidate.length === entry.tokenLength) {
+        matched = entry.session;
+      }
+    }
+    if (!matched || matched.signal.aborted) return undefined;
+    return matched;
+  }
+
+  async handle(req: Request, rest?: string): Promise<Response> {
+    const session = this.authenticate(req);
+    if (!session) {
+      return openAiError(401, "invalid or expired job gate token", "authentication_error");
+    }
+
+    const subpath = normalizeRestPath(req.url, rest);
+    try {
+      if (req.method === "GET" && subpath === "v1/models") {
+        return jsonResponse(200, {
+          object: "list",
+          data: [{ id: "pol-routed", object: "model", created: 0, owned_by: "pol" }],
+        });
+      }
+      if (req.method === "POST" && subpath === "v1/chat/completions") {
+        return await this.handleChatCompletions(req, session);
+      }
+      if (req.method === "POST" && subpath === "rpc") {
+        return await this.handleRpc(req, session);
+      }
+      return openAiError(404, `unknown gate endpoint: ${subpath}`, "not_found_error");
+    } catch (err) {
+      if (err instanceof GateHttpError) {
+        return openAiError(err.status, err.message);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return openAiError(500, message, "server_error");
+    }
+  }
+
+  private async handleChatCompletions(req: Request, session: GateRunSession): Promise<Response> {
+    const body = await readJsonBody(req);
+    const stream = body.stream === true;
+    const nowEpochSec = Math.floor(this.now() / 1000);
+    const completionId = `chatcmpl_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+
+    if (session.parkedApproval) {
+      const parkedModel = session.model ?? "pol-routed";
+      const parkedText = "Paused waiting for owner input.";
+      if (stream) {
+        return buildOpenAiSseResponse({
+          id: completionId,
+          created: nowEpochSec,
+          model: parkedModel,
+          text: parkedText,
+          toolCalls: [],
+          finishReason: "stop",
+          usedTokens: 0,
+        });
+      }
+      return jsonResponse(200, {
+        id: completionId,
+        object: "chat.completion",
+        created: nowEpochSec,
+        model: parkedModel,
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: parkedText },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      });
+    }
+
+    if (session.stepsUsed >= session.stepCap) {
+      return openAiError(429, "job step limit reached", "rate_limit_error");
+    }
+    if (session.tokensUsed >= session.tokenCap) {
+      return openAiError(429, "job token limit reached", "rate_limit_error");
+    }
+    try {
+      this.opts.meter.check(session.owner, 1);
+    } catch (err) {
+      return openAiError(429, err instanceof Error ? err.message : "quota exceeded", "rate_limit_error");
+    }
+
+    const messages = parseIncomingMessages(body.messages);
+    if (messages.length === 0) {
+      return openAiError(400, "messages must be a non-empty array");
+    }
+    const rawTools = asArray(body.tools);
+    const requestedMax =
+      typeof body.max_completion_tokens === "number" && Number.isFinite(body.max_completion_tokens)
+        ? Math.trunc(body.max_completion_tokens)
+        : typeof body.max_tokens === "number" && Number.isFinite(body.max_tokens)
+          ? Math.trunc(body.max_tokens)
+          : session.defaultStepTokens;
+    const remainingBudget = Math.max(1, session.tokenCap - session.tokensUsed);
+    const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget));
+    const think =
+      typeof body.reasoning_effort === "string"
+        ? body.reasoning_effort !== "none"
+        : asObject(body.thinking)?.type === "disabled"
+          ? false
+          : session.think;
+
+    const answer = await this.opts.callModel(session.jobId, {
+      messages,
+      slot: session.slot,
+      maxTokens,
+      think,
+      ...(rawTools && rawTools.length > 0 ? { tools: rawTools } : {}),
+      user: createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16),
+    });
+
+    session.stepsUsed += 1;
+    session.model = answer.model;
+    const used = answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text);
+    session.tokensUsed += used;
+    this.opts.meter.add(session.owner, used);
+
+    const toolCalls = normalizeAnswerToolCalls(answer.calls);
+    const now = this.now();
+    this.opts.store.appendEvent(
+      session.jobId,
+      "assistant",
+      {
+        step: session.stepsUsed,
+        text: answer.text,
+        model: answer.model,
+        tokens: used,
+        calls: toolCalls.length,
+      },
+      now,
+    );
+    this.opts.store.updateJob(session.jobId, {
+      model: answer.model,
+      stepsUsed: session.stepsUsed,
+      tokensUsed: session.tokensUsed,
+      updatedAt: now,
+    });
+
+    const finishReason: "stop" | "tool_calls" | "length" = toolCalls.length > 0 ? "tool_calls" : answer.cut ? "length" : "stop";
+
+    if (stream) {
+      return buildOpenAiSseResponse({
+        id: completionId,
+        created: nowEpochSec,
+        model: answer.model,
+        text: answer.text,
+        toolCalls,
+        finishReason,
+        usedTokens: used,
+      });
+    }
+
+    return jsonResponse(200, {
+      id: completionId,
+      object: "chat.completion",
+      created: nowEpochSec,
+      model: answer.model,
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: "assistant",
+            content: answer.text,
+            ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+          },
+          finish_reason: finishReason,
+        },
+      ],
+      usage: {
+        prompt_tokens: 0,
+        completion_tokens: used,
+        total_tokens: used,
+      },
+    });
+  }
+
+  private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {
+    const body = await readJsonBody(req);
+    const rawTool = typeof body.tool === "string" ? body.tool.trim() : "";
+    const canonical = rawTool.startsWith("pol_") ? rawTool.slice(4) : rawTool;
+    if (!canonical || !ALLOWED_GATE_RPC_TOOLS.has(canonical)) {
+      return jsonResponse(403, { ok: false, error: `tool "${rawTool}" is not exposed via pol-agent-gate` });
+    }
+    const toolDef = this.opts.tools.get(canonical);
+    if (!toolDef) {
+      return jsonResponse(404, { ok: false, error: `tool "${canonical}" is not registered` });
+    }
+    const args = asObject(body.args) ?? {};
+    const callId =
+      typeof body.callId === "string" && body.callId.trim() !== ""
+        ? body.callId.trim()
+        : `call_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+
+    const toolCtx: ToolRunContext = {
+      city: session.city,
+      asker: session.asker,
+      owner: session.owner,
+      jobId: session.jobId,
+      signal: session.signal,
+      includeSandbox: true,
+      getTaint: () => this.opts.taint.current(session.jobId),
+      ...(session.onPlanUpdated ? { onPlanUpdated: session.onPlanUpdated } : {}),
+      ...(session.onDeliverableAdded ? { onDeliverableAdded: session.onDeliverableAdded } : {}),
+      ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
+      ...(this.opts.drawIllustration ? { drawIllustration: this.opts.drawIllustration } : {}),
+      now: this.now,
+    };
+
+    const flow = checkToolDestinationFlow(toolDef, args, toolCtx, this.opts.taint.current(session.jobId));
+    if (!flow.ok) {
+      const blocked = {
+        blocked: true,
+        code: flow.code,
+        error: flow.reason,
+        taintSources: [...flow.sources],
+      };
+      this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: blocked }, this.now());
+      return jsonResponse(200, { ok: false, ...blocked });
+    }
+
+    if (canonical === "ask_owner") {
+      const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
+      const rawOptions = asArray(args.options) ?? [];
+      const options = rawOptions.filter((item): item is string => typeof item === "string" && item.trim() !== "").map((s) => s.trim());
+      if (!prompt) {
+        return jsonResponse(400, { ok: false, error: "ask_owner requires a non-empty prompt" });
+      }
+      const normalizedArgs = { prompt, options };
+      const pending: PendingApproval = {
+        callId,
+        tool: "ask_owner",
+        input: JSON.stringify(normalizedArgs),
+        remainingCalls: [],
+      };
+      const question: OwnerQuestion = { callId, prompt, options };
+      session.parkedApproval = { pending, question };
+      const now = this.now();
+      this.opts.store.appendEvent(session.jobId, "question", question, now);
+      this.opts.store.appendEvent(session.jobId, "approval_req", { callId, tool: "ask_owner", input: pending.input, question }, now);
+      return jsonResponse(200, {
+        ok: true,
+        parked: true,
+        status: "waiting_approval",
+        callId,
+        message: "Question delivered to the task owner; end your turn now and wait for the owner response.",
+      });
+    }
+
+    const needsApproval =
+      typeof toolDef.needsApproval === "function" ? toolDef.needsApproval(args, toolCtx) : toolDef.needsApproval === true;
+    if (needsApproval) {
+      const pending: PendingApproval = {
+        callId,
+        tool: canonical,
+        input: JSON.stringify(args),
+        remainingCalls: [],
+      };
+      const draftPreview =
+        canonical === "propose_draft" ? buildProposedDraft(args, toolCtx, this.opts.taint.current(session.jobId)) : undefined;
+      session.parkedApproval = { pending };
+      this.opts.store.appendEvent(
+        session.jobId,
+        "approval_req",
+        {
+          callId,
+          tool: canonical,
+          input: pending.input,
+          ...(draftPreview ? { draft: draftPreview } : {}),
+        },
+        this.now(),
+      );
+      return jsonResponse(200, {
+        ok: true,
+        parked: true,
+        status: "waiting_approval",
+        callId,
+        ...(draftPreview ? { draft: draftPreview } : {}),
+      });
+    }
+
+    this.opts.store.appendEvent(session.jobId, "tool_call", { callId, tool: canonical, input: args }, this.now());
+    try {
+      const result = await toolDef.execute(args, toolCtx);
+      this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result }, this.now());
+      return jsonResponse(200, { ok: true, result });
+    } catch (err) {
+      if (err instanceof TaintFlowError) {
+        const blocked = {
+          blocked: true,
+          code: err.code,
+          error: err.message,
+          taintSources: [...err.sources],
+        };
+        this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: blocked }, this.now());
+        return jsonResponse(200, { ok: false, ...blocked });
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      const errPayload = { error: message };
+      this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: errPayload }, this.now());
+      return jsonResponse(200, { ok: false, error: message });
+    }
+  }
+}
+
+export function buildPolPiBridgeSource(): string {
+  return [
+    "const GATE_URL = (process.env.POL_GATE_URL || '').replace(/\\/+$/, '');",
+    "const GATE_TOKEN = process.env.POL_GATE_TOKEN || '';",
+    "async function callGate(tool, args, callId) {",
+    "  if (!GATE_URL || !GATE_TOKEN) throw new Error('POL_GATE_URL or POL_GATE_TOKEN is missing');",
+    "  const res = await fetch(GATE_URL + '/rpc', {",
+    "    method: 'POST',",
+    "    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + GATE_TOKEN },",
+    "    body: JSON.stringify({ tool, args: args ?? {}, callId }),",
+    "  });",
+    "  const data = await res.json();",
+    "  if (!res.ok || data.ok === false) {",
+    "    throw new Error(data.error || ('gate rpc ' + tool + ' failed with status ' + res.status));",
+    "  }",
+    "  return data.parked ? data : data.result;",
+    "}",
+    "function makeTool(name, label, description, parameters) {",
+    "  return {",
+    "    name,",
+    "    label,",
+    "    description,",
+    "    parameters,",
+    "    async execute(arg0, arg1) {",
+    "      const callId = typeof arg0 === 'string' ? arg0 : undefined;",
+    "      const params = typeof arg0 === 'string' ? (arg1 ?? {}) : (arg0 ?? {});",
+    "      const out = await callGate(name, params, callId);",
+    "      const text = typeof out === 'string' ? out : JSON.stringify(out);",
+    "      return { content: [{ type: 'text', text }], details: out };",
+    "    },",
+    "  };",
+    "}",
+    "export default function polBridge(pi) {",
+    "  if (typeof pi?.registerTool !== 'function') return;",
+    "  pi.registerTool(makeTool('pol_update_plan', 'Update Plan', 'Update the live task step checklist.', {",
+    "    type: 'object', required: ['steps'], properties: {",
+    "      steps: { type: 'array', items: { type: 'object', required: ['title', 'status'], properties: {",
+    "        title: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'skipped'] }",
+    "      } } }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_search_records', 'Search City Records', 'Search public city records and caller records.', {",
+    "    type: 'object', properties: {",
+    "      type: { type: 'string' }, by: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_get_record', 'Get City Record', 'Read a single city record by author DID, type, and key.', {",
+    "    type: 'object', required: ['by', 'type', 'key'], properties: {",
+    "      by: { type: 'string' }, type: { type: 'string' }, key: { type: 'string' }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
+    "    type: 'object', properties: { service: { type: 'string' } }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_draw_illustration', 'Draw Illustration', 'Generate an illustration via city art provider and optionally stage into /workspace.', {",
+    "    type: 'object', required: ['prompt'], properties: {",
+    "      prompt: { type: 'string' }, aspect: { type: 'string' }, outputPath: { type: 'string' }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_deliver_draft', 'Deliver Draft', 'Submit a structured deliverable and promote referenced /workspace files to host blobs.', {",
+    "    type: 'object', required: ['kind', 'title', 'summary', 'body'], properties: {",
+    "      kind: { type: 'string', enum: ['post_article', 'archive_batch', 'bulletin_notice', 'report'] },",
+    "      title: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' },",
+    "      files: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, mime: { type: 'string' }, alt: { type: 'string' } } } }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_ask_owner', 'Ask Owner', 'Pause the task and ask the owner a multiple-choice question.', {",
+    "    type: 'object', required: ['prompt', 'options'], properties: {",
+    "      prompt: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }",
+    "    }",
+    "  }));",
+    "}",
+  ].join("\n");
+}
+
+function buildPiModelsJson(gateUrl: string): string {
+  return JSON.stringify(
+    {
+      providers: {
+        "pol-gate": {
+          baseUrl: `${gateUrl.replace(/\/+$/, "")}/v1`,
+          api: "openai-completions",
+          apiKey: "$POL_GATE_TOKEN",
+          models: [
+            {
+              id: "pol-routed",
+              name: "Pol Routed Model",
+              reasoning: true,
+              input: ["text"],
+              contextWindow: 128_000,
+              maxTokens: 32_768,
+              compat: {
+                supportsStore: false,
+                maxTokensField: "max_tokens",
+              },
+              cost: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+              },
+            },
+          ],
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+function buildPiSettingsJson(think: boolean): string {
+  return JSON.stringify(
+    {
+      defaultProvider: "pol-gate",
+      defaultModel: "pol-routed",
+      defaultThinkingLevel: think ? "high" : "low",
+      defaultProjectTrust: "always",
+      quietStartup: true,
+      enableInstallTelemetry: false,
+    },
+    null,
+    2,
+  );
+}
+
+export interface RunPiInSandboxOptions {
+  readonly gate: AgentGate;
+  readonly gateUrl: string;
+  readonly sandbox: SandboxBackend;
+  readonly store: AgentStore;
+  readonly session: GateRunSession;
+  readonly systemPrompt: string;
+  readonly prompt: string;
+  readonly timeoutMs: number;
+  readonly now?: () => number;
+}
+
+export interface RunPiInSandboxResult {
+  readonly text: string;
+  readonly stepsUsed: number;
+  readonly tokensUsed: number;
+  readonly model?: string;
+  readonly parkedApproval?: {
+    readonly pending: PendingApproval;
+    readonly question?: OwnerQuestion;
+  };
+  readonly missingPiBinary?: boolean;
+  readonly error?: string;
+}
+
+function parsePiStdoutEvents(
+  stdout: string,
+  store: AgentStore,
+  jobId: string,
+  now: () => number,
+): {
+  readonly text: string;
+  readonly error?: string;
+} {
+  let lastAssistantText = "";
+  let streamedText = "";
+  let errorMessage: string | undefined;
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    const ev = asObject(parsed);
+    if (!ev || typeof ev.type !== "string") continue;
+
+    if (ev.type === "tool_execution_start" && typeof ev.toolName === "string" && !ev.toolName.startsWith("pol_")) {
+      const callId = typeof ev.toolCallId === "string" ? ev.toolCallId : `pi_${randomUUID().slice(0, 8)}`;
+      store.appendEvent(jobId, "tool_call", { callId, tool: ev.toolName, input: ev.args ?? {} }, now());
+      continue;
+    }
+
+    if (ev.type === "tool_execution_end" && typeof ev.toolName === "string" && !ev.toolName.startsWith("pol_")) {
+      const callId = typeof ev.toolCallId === "string" ? ev.toolCallId : `pi_${randomUUID().slice(0, 8)}`;
+      const resObj = asObject(ev.result);
+      const summary = resObj ? flattenContent(resObj.content) || resObj : ev.result;
+      store.appendEvent(
+        jobId,
+        "tool_result",
+        { callId, tool: ev.toolName, result: ev.isError === true ? { error: summary } : { output: summary } },
+        now(),
+      );
+      continue;
+    }
+
+    if (ev.type === "message_end") {
+      const msg = asObject(ev.message);
+      if (msg?.role === "assistant") {
+        const text = flattenContent(msg.content).trim();
+        if (text) lastAssistantText = text;
+        if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
+          errorMessage = msg.errorMessage;
+        }
+      }
+      continue;
+    }
+
+    if (ev.type === "message_update") {
+      const sub = asObject(ev.assistantMessageEvent);
+      if (sub?.type === "text_delta" && typeof sub.delta === "string") {
+        streamedText += sub.delta;
+      } else if (sub?.type === "text_end" && typeof sub.content === "string") {
+        streamedText = sub.content;
+      } else if (sub?.type === "error" && typeof sub.error === "string") {
+        errorMessage = sub.error;
+      }
+      continue;
+    }
+
+    if (ev.type === "agent_end" && Array.isArray(ev.messages)) {
+      for (let i = ev.messages.length - 1; i >= 0; i--) {
+        const msg = asObject(ev.messages[i]);
+        if (msg?.role === "assistant") {
+          const text = flattenContent(msg.content).trim();
+          if (text) {
+            lastAssistantText = text;
+            break;
+          }
+          if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
+            errorMessage = msg.errorMessage;
+          }
+        }
+      }
+    }
+  }
+
+  const finalText = (lastAssistantText || streamedText).trim();
+  return {
+    text: finalText,
+    ...(errorMessage ? { error: errorMessage } : {}),
+  };
+}
+
+export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPiInSandboxResult> {
+  const now = opts.now ?? Date.now;
+  const bridgeFiles = [
+    {
+      path: ".pol/pol-bridge.mjs",
+      bytes: new Uint8Array(Buffer.from(buildPolPiBridgeSource(), "utf8")),
+    },
+    {
+      path: ".pol/SYSTEM.md",
+      bytes: new Uint8Array(Buffer.from(opts.systemPrompt, "utf8")),
+    },
+    {
+      path: ".pol/agent-dir/models.json",
+      bytes: new Uint8Array(Buffer.from(buildPiModelsJson(opts.gateUrl), "utf8")),
+    },
+    {
+      path: ".pol/agent-dir/settings.json",
+      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think), "utf8")),
+    },
+  ] as const;
+
+  if (opts.sandbox.stageFiles) {
+    await opts.sandbox.stageFiles(opts.session.jobId, bridgeFiles, opts.timeoutMs, opts.session.signal);
+  } else {
+    for (const file of bridgeFiles) {
+      const b64 = Buffer.from(file.bytes).toString("base64");
+      await opts.sandbox.exec({
+        language: "sh",
+        code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
+        timeoutMs: opts.timeoutMs,
+        signal: opts.session.signal,
+        sessionId: opts.session.jobId,
+        cwd: "/workspace",
+      });
+    }
+  }
+
+  const jobToken = opts.gate.issueToken(opts.session);
+  try {
+    const execRes = await opts.sandbox.exec({
+      language: "sh",
+      code: [
+        "if ! command -v pi >/dev/null 2>&1; then exit 127; fi",
+        "mkdir -p ./.pi",
+        'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model pol-routed --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT"',
+      ].join("\n"),
+      timeoutMs: opts.timeoutMs,
+      maxOutputBytes: 512_000,
+      signal: opts.session.signal,
+      sessionId: opts.session.jobId,
+      cwd: "/workspace",
+      env: {
+        POL_GATE_URL: opts.gateUrl.replace(/\/+$/, ""),
+        POL_GATE_TOKEN: jobToken,
+        POL_PROMPT: opts.prompt,
+      },
+    });
+
+    if (execRes.exitCode === 127 && opts.session.stepsUsed === 0) {
+      return {
+        text: "",
+        stepsUsed: opts.session.stepsUsed,
+        tokensUsed: opts.session.tokensUsed,
+        missingPiBinary: true,
+      };
+    }
+
+    const parsed = parsePiStdoutEvents(execRes.stdout, opts.store, opts.session.jobId, now);
+    if (opts.session.parkedApproval) {
+      return {
+        text: parsed.text,
+        stepsUsed: opts.session.stepsUsed,
+        tokensUsed: opts.session.tokensUsed,
+        ...(opts.session.model ? { model: opts.session.model } : {}),
+        parkedApproval: opts.session.parkedApproval,
+      };
+    }
+
+    if (execRes.timedOut) {
+      return {
+        text: parsed.text,
+        stepsUsed: opts.session.stepsUsed,
+        tokensUsed: opts.session.tokensUsed,
+        ...(opts.session.model ? { model: opts.session.model } : {}),
+        error: execRes.stderr.trim() || `in-VM pi timed out after ${opts.timeoutMs}ms`,
+      };
+    }
+
+    if (execRes.exitCode !== 0 && !parsed.text) {
+      return {
+        text: "",
+        stepsUsed: opts.session.stepsUsed,
+        tokensUsed: opts.session.tokensUsed,
+        ...(opts.session.model ? { model: opts.session.model } : {}),
+        error: parsed.error ?? (execRes.stderr.trim() || `in-VM pi exited with code ${execRes.exitCode}`),
+      };
+    }
+
+    return {
+      text: parsed.text,
+      stepsUsed: opts.session.stepsUsed,
+      tokensUsed: opts.session.tokensUsed,
+      ...(opts.session.model ? { model: opts.session.model } : {}),
+      ...(parsed.error && !parsed.text ? { error: parsed.error } : {}),
+    };
+  } finally {
+    opts.gate.revokeToken(jobToken);
+  }
+}
+
+export type { ToolCallItem };

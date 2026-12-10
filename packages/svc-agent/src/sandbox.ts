@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
 
@@ -26,9 +27,19 @@ export interface SandboxExecResult {
   readonly sandboxId?: string;
 }
 
+export interface SandboxStagedFile {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
 export interface SandboxBackend {
   readonly name: string;
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
+  pauseSession?(sessionId: string): Promise<void>;
+  resumeSession?(sessionId: string): Promise<void>;
+  stageFiles?(sessionId: string, files: readonly SandboxStagedFile[], timeoutMs: number, signal?: AbortSignal): Promise<void>;
+  exportWorkspace?(sessionId: string, timeoutMs: number, signal?: AbortSignal): Promise<Uint8Array>;
+  importWorkspace?(sessionId: string, archive: Uint8Array, timeoutMs: number, signal?: AbortSignal): Promise<void>;
   closeSession?(sessionId: string): Promise<void>;
   dispose?(): Promise<void>;
 }
@@ -45,6 +56,7 @@ export interface ExeDevSandboxOptions {
   readonly baseUrl: string;
   readonly token: Live<string | undefined> | (() => string | undefined);
   readonly image: string;
+  readonly baseVm?: Live<string> | (() => string);
   readonly egress: Live<ExeEgressPolicy>;
   readonly standalone?: Live<boolean> | (() => boolean);
   readonly integrations?: Live<readonly string[]> | (() => readonly string[]);
@@ -58,10 +70,55 @@ export interface ExeDevSandboxOptions {
 
 const ENV_KEY = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const INTEGRATION_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const SAFE_VM_NAME = /^[a-z0-9][a-z0-9-]{1,62}$/i;
 const DEFAULT_MAX_OUTPUT_BYTES = 64_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
+const LIFECYCLE_TIMEOUT_MS = 30_000;
 const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
 const DEFAULT_MAX_SESSIONS = 16;
+export const STAGE_BASE64_CHUNK_BYTES = 36_000;
+
+export function isSafeSandboxVmName(vmName: string, prefix: string, baseVm?: string): boolean {
+  const cleanPrefix = prefix.trim();
+  const cleanVm = vmName.trim();
+  const cleanBase = baseVm?.trim() ?? "";
+  if (!cleanPrefix || !SAFE_VM_NAME.test(cleanVm)) return false;
+  if (!cleanVm.startsWith(`${cleanPrefix}-`) || cleanVm.length <= cleanPrefix.length + 1) return false;
+  if (cleanBase !== "" && cleanVm === cleanBase) return false;
+  return true;
+}
+
+export function assertSafeSandboxVmName(vmName: string, prefix: string, baseVm?: string): void {
+  if (!isSafeSandboxVmName(vmName, prefix, baseVm)) {
+    throw new Error(`refusing to remove non-sandbox VM "${vmName}" (expected prefix "${prefix}-")`);
+  }
+}
+
+function resolveSandboxFilePath(rawPath: string): { readonly relPath: string; readonly absPath: string; readonly dirPath: string } {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\u0000")) {
+    throw new Error("sandbox file path must be a non-empty string without null bytes");
+  }
+  const absPath = trimmed.startsWith("/") ? posix.normalize(trimmed) : posix.resolve("/workspace", trimmed);
+  if (absPath === "/workspace" || !absPath.startsWith("/workspace/")) {
+    throw new Error(`path "${rawPath}" escapes /workspace`);
+  }
+  const relPath = absPath.slice("/workspace/".length);
+  if (!relPath || relPath === ".") {
+    throw new Error("a file path inside /workspace is required");
+  }
+  return { relPath, absPath, dirPath: posix.dirname(absPath) };
+}
+
+function splitBase64Chunks(b64: string, maxChunkChars = STAGE_BASE64_CHUNK_BYTES): string[] {
+  const aligned = Math.max(4, maxChunkChars - (maxChunkChars % 4));
+  if (b64.length === 0) return [];
+  const chunks: string[] = [];
+  for (let offset = 0; offset < b64.length; offset += aligned) {
+    chunks.push(b64.slice(offset, offset + aligned));
+  }
+  return chunks;
+}
 
 export function isBlockedHost(raw: string): boolean {
   const host = raw
@@ -253,6 +310,7 @@ interface SessionEntry {
   lastToken: string;
   lastUsedAt: number;
   activeCount: number;
+  paused: boolean;
   closed: boolean;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -270,6 +328,12 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   let disposed = false;
 
   const readToken = (): string | undefined => (typeof opts.token === "function" ? opts.token() : readLive(opts.token));
+
+  const readBaseVm = (): string => {
+    if (opts.baseVm === undefined) return "";
+    const raw = typeof opts.baseVm === "function" ? opts.baseVm() : readLive(opts.baseVm);
+    return typeof raw === "string" ? raw.trim() : "";
+  };
 
   const readIdleTtlMs = (): number => {
     const raw =
@@ -316,7 +380,21 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return { status: res.status, exitCode: fallbackExit, stdout: text, stderr: "" };
   };
 
+  const tagVmBestEffort = async (vmName: string, token: string, signal: AbortSignal): Promise<void> => {
+    try {
+      await postExec(`tag ${vmName} pol-sbx`, token, signal);
+    } catch {
+      return;
+    }
+  };
+
   const removeVm = async (vmName: string, fallbackToken: string): Promise<void> => {
+    try {
+      assertSafeSandboxVmName(vmName, prefix, readBaseVm());
+    } catch (err) {
+      opts.onCleanupError?.(vmName, err);
+      return;
+    }
     const existing = closingByVm.get(vmName);
     if (existing) return existing;
     const task = (async () => {
@@ -350,6 +428,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       entry.idleTimer = undefined;
     }
     entry.closed = true;
+    entry.paused = false;
     if (sessions.get(entry.sessionId) === entry) {
       sessions.delete(entry.sessionId);
     }
@@ -367,7 +446,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       clearTimeout(entry.idleTimer);
       entry.idleTimer = undefined;
     }
-    if (entry.closed || disposed || entry.activeCount > 0) return;
+    if (entry.closed || entry.paused || disposed || entry.activeCount > 0) return;
     const ttlMs = readIdleTtlMs();
     const timer = setTimeout(() => {
       entry.idleTimer = undefined;
@@ -385,6 +464,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       throw new Error(`unsupported exe.dev egress policy: ${String(configuredEgress)}`);
     }
     const egress: ExeEgressPolicy = allowNet === false ? "none" : configuredEgress;
+    const wireEgress: "integrations" | "all" = egress === "all" ? "all" : "integrations";
     const standalone =
       opts.standalone === undefined ? true : typeof opts.standalone === "function" ? opts.standalone() : readLive(opts.standalone);
     const rawIntegrations =
@@ -392,20 +472,39 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
     const proxyCfg =
       opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
-    const proxyEnv = allowNet === false ? {} : buildIronProxyEnv(proxyCfg);
-    return { token, egress, standalone, integrations, proxyEnv };
+    const proxyEnv = egress === "none" ? {} : buildIronProxyEnv(proxyCfg);
+    return { token, egress, wireEgress, standalone, integrations, proxyEnv };
   };
 
   const createVm = async (
     cfg: {
       readonly token: string;
       readonly egress: ExeEgressPolicy;
+      readonly wireEgress: "integrations" | "all";
       readonly standalone: boolean;
       readonly integrations: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<string> => {
     const vmName = `${prefix}-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const baseVm = readBaseVm();
+    if (baseVm !== "" && SAFE_VM_NAME.test(baseVm)) {
+      const cpCmd = `cp ${baseVm} ${vmName}${cfg.standalone ? " --sandbox" : ""}`;
+      const cpRes = await postExec(cpCmd, cfg.token, signal);
+      if (cpRes.status < 400 && cpRes.exitCode === 0) {
+        await tagVmBestEffort(vmName, cfg.token, signal);
+        if (cfg.wireEgress === "all") {
+          const egressRes = await postExec(`egress ${vmName} all`, cfg.token, signal);
+          if (egressRes.status >= 400 || egressRes.exitCode !== 0) {
+            await removeVm(vmName, cfg.token);
+            const detail = (egressRes.stderr || egressRes.stdout).trim();
+            throw new Error(`exe.dev egress failed (${egressRes.status}/${egressRes.exitCode}): ${detail}`);
+          }
+        }
+        return vmName;
+      }
+    }
+
     const flags = [
       "new",
       ...(cfg.standalone ? ["--sandbox"] : []),
@@ -414,7 +513,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       vmName,
       "--image",
       shellQuote(opts.image),
-      `--egress=${cfg.egress}`,
+      `--egress=${cfg.wireEgress}`,
       ...cfg.integrations.map((item) => `--integration=${item}`),
     ];
     const createRes = await postExec(flags.join(" "), cfg.token, signal);
@@ -422,7 +521,18 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const detail = (createRes.stderr || createRes.stdout).trim();
       throw new Error(`exe.dev create failed (${createRes.status}/${createRes.exitCode}): ${detail}`);
     }
+    await tagVmBestEffort(vmName, cfg.token, signal);
     return vmName;
+  };
+
+  const ensureResumed = async (entry: SessionEntry, token: string, signal: AbortSignal): Promise<void> => {
+    if (!entry.paused) return;
+    const res = await postExec(`resume ${entry.vmName}`, token, signal);
+    if (res.status >= 400 || res.exitCode !== 0) {
+      const detail = (res.stderr || res.stdout).trim();
+      throw new Error(`exe.dev resume failed (${res.status}/${res.exitCode}): ${detail}`);
+    }
+    entry.paused = false;
   };
 
   const evictOldestIfFull = async (): Promise<void> => {
@@ -448,6 +558,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     cfg: {
       readonly token: string;
       readonly egress: ExeEgressPolicy;
+      readonly wireEgress: "integrations" | "all";
       readonly standalone: boolean;
       readonly integrations: readonly string[];
     },
@@ -466,6 +577,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (existing.idleTimer !== undefined) {
           clearTimeout(existing.idleTimer);
           existing.idleTimer = undefined;
+        }
+        if (existing.paused) {
+          const resumeGuard = combineSignals(timeoutMs, outerSignal);
+          try {
+            await ensureResumed(existing, cfg.token, resumeGuard.signal);
+          } finally {
+            resumeGuard.cleanup();
+          }
         }
         existing.lastToken = cfg.token;
         existing.lastUsedAt = Date.now();
@@ -486,6 +605,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         clearTimeout(booted.idleTimer);
         booted.idleTimer = undefined;
       }
+      if (booted.paused) {
+        const resumeGuard = combineSignals(timeoutMs, outerSignal);
+        try {
+          await ensureResumed(booted, cfg.token, resumeGuard.signal);
+        } finally {
+          resumeGuard.cleanup();
+        }
+      }
       booted.lastToken = cfg.token;
       booted.lastUsedAt = Date.now();
       booted.activeCount += 1;
@@ -499,7 +626,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       let vmName: string | undefined;
       try {
         vmName = await createVm(cfg, bootSignal.signal);
-        const initRes = await postExec(`ssh ${vmName} -- sh -lc 'mkdir -p /workspace'`, cfg.token, bootSignal.signal);
+        const initRes = await postExec(`ssh ${vmName} sh -lc 'mkdir -p /workspace'`, cfg.token, bootSignal.signal);
         if (initRes.status >= 400 || initRes.exitCode !== 0) {
           const detail = (initRes.stderr || initRes.stdout).trim();
           throw new Error(`exe.dev workspace init failed (${initRes.status}/${initRes.exitCode}): ${detail}`);
@@ -511,6 +638,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           lastToken: cfg.token,
           lastUsedAt: Date.now(),
           activeCount: 0,
+          paused: false,
           closed: false,
           idleTimer: undefined,
         };
@@ -539,6 +667,15 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     entry.activeCount += 1;
     entry.lastUsedAt = Date.now();
     return entry;
+  };
+
+  const runSshChecked = async (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
+    const res = await postExec(`ssh ${entry.vmName} sh -lc ${shellQuote(inner)}`, token, signal);
+    if (res.status >= 400 || res.exitCode !== 0) {
+      const detail = (res.stderr || res.stdout).trim();
+      throw new Error(`exe.dev ${label} failed (${res.status}/${res.exitCode}): ${detail}`);
+    }
+    return res.stdout;
   };
 
   return {
@@ -577,7 +714,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         try {
           const runId = randomUUID().replace(/-/g, "").slice(0, 8);
           const inner = buildRemoteCommand(req, mergedEnv, runId);
-          const execCmd = `ssh ${entry.vmName} -- sh -lc ${shellQuote(inner)}`;
+          const execCmd = `ssh ${entry.vmName} sh -lc ${shellQuote(inner)}`;
           const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
           return {
             stdout: clampOutput(execRes.stdout, maxBytes),
@@ -609,7 +746,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       try {
         vmName = await createVm(cfg, runSignal.signal);
         const inner = buildRemoteCommand(req, mergedEnv);
-        const execCmd = `ssh ${vmName} -- sh -lc ${shellQuote(inner)}`;
+        const execCmd = `ssh ${vmName} sh -lc ${shellQuote(inner)}`;
         const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
         return {
           stdout: clampOutput(execRes.stdout, maxBytes),
@@ -633,6 +770,166 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (vmName) {
           await removeVm(vmName, cfg.token);
         }
+      }
+    },
+
+    async pauseSession(sessionId: string): Promise<void> {
+      const key = sessionId.trim();
+      if (!key) return;
+      const entry = sessions.get(key);
+      if (!entry || entry.closed || entry.paused) return;
+      const tok = readToken() ?? entry.lastToken;
+      if (!tok) throw new Error("exe.dev sandbox token is not configured");
+      if (entry.idleTimer !== undefined) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+      }
+      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
+      try {
+        const res = await postExec(`pause ${entry.vmName}`, tok, guard.signal);
+        if (res.status >= 400 || res.exitCode !== 0) {
+          const detail = (res.stderr || res.stdout).trim();
+          throw new Error(`exe.dev pause failed (${res.status}/${res.exitCode}): ${detail}`);
+        }
+        entry.paused = true;
+      } finally {
+        guard.cleanup();
+      }
+    },
+
+    async resumeSession(sessionId: string): Promise<void> {
+      const key = sessionId.trim();
+      if (!key) return;
+      const entry = sessions.get(key);
+      if (!entry || entry.closed || !entry.paused) return;
+      const tok = readToken() ?? entry.lastToken;
+      if (!tok) throw new Error("exe.dev sandbox token is not configured");
+      const guard = combineSignals(LIFECYCLE_TIMEOUT_MS);
+      try {
+        await ensureResumed(entry, tok, guard.signal);
+        entry.lastUsedAt = Date.now();
+        armIdleTimer(entry);
+      } finally {
+        guard.cleanup();
+      }
+    },
+
+    async stageFiles(sessionId: string, files: readonly SandboxStagedFile[], timeoutMs: number, signal?: AbortSignal): Promise<void> {
+      const key = sessionId.trim();
+      if (!key) throw new Error("stageFiles requires a non-empty sessionId");
+      if (files.length === 0) return;
+      const prepared = files.map((file) => ({
+        ...resolveSandboxFilePath(file.path),
+        chunks: splitBase64Chunks(Buffer.from(file.bytes).toString("base64")),
+      }));
+      const cfg = readVmConfig();
+      const entry = await acquireSession(key, cfg, timeoutMs, signal);
+      const guard = combineSignals(timeoutMs, signal);
+      try {
+        for (const item of prepared) {
+          if (item.chunks.length === 0) {
+            await runSshChecked(
+              entry,
+              cfg.token,
+              `mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && : > ${shellQuote(item.absPath)}`,
+              guard.signal,
+              "stageFiles",
+            );
+            continue;
+          }
+          const first = item.chunks[0] ?? "";
+          await runSshChecked(
+            entry,
+            cfg.token,
+            `mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && printf %s ${shellQuote(first)} | base64 -d > ${shellQuote(item.absPath)}`,
+            guard.signal,
+            "stageFiles",
+          );
+          for (let i = 1; i < item.chunks.length; i++) {
+            const chunk = item.chunks[i] ?? "";
+            await runSshChecked(
+              entry,
+              cfg.token,
+              `printf %s ${shellQuote(chunk)} | base64 -d >> ${shellQuote(item.absPath)}`,
+              guard.signal,
+              "stageFiles",
+            );
+          }
+        }
+      } finally {
+        guard.cleanup();
+        entry.activeCount = Math.max(0, entry.activeCount - 1);
+        entry.lastUsedAt = Date.now();
+        armIdleTimer(entry);
+      }
+    },
+
+    async exportWorkspace(sessionId: string, timeoutMs: number, signal?: AbortSignal): Promise<Uint8Array> {
+      const key = sessionId.trim();
+      if (!key) throw new Error("exportWorkspace requires a non-empty sessionId");
+      const cfg = readVmConfig();
+      const entry = await acquireSession(key, cfg, timeoutMs, signal);
+      const guard = combineSignals(timeoutMs, signal);
+      try {
+        const rawOut = await runSshChecked(
+          entry,
+          cfg.token,
+          "mkdir -p /workspace && (if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c; else tar --zstd -cf - -C /workspace .; fi) | base64 | tr -d '\\r\\n'",
+          guard.signal,
+          "exportWorkspace",
+        );
+        const cleaned = rawOut.replace(/\s+/g, "");
+        return new Uint8Array(Buffer.from(cleaned, "base64"));
+      } finally {
+        guard.cleanup();
+        entry.activeCount = Math.max(0, entry.activeCount - 1);
+        entry.lastUsedAt = Date.now();
+        armIdleTimer(entry);
+      }
+    },
+
+    async importWorkspace(sessionId: string, archive: Uint8Array, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+      const key = sessionId.trim();
+      if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
+      if (archive.byteLength === 0) throw new Error("importWorkspace requires a non-empty .tar.zst archive");
+      const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"));
+      const cfg = readVmConfig();
+      const entry = await acquireSession(key, cfg, timeoutMs, signal);
+      const guard = combineSignals(timeoutMs, signal);
+      try {
+        const first = chunks[0] ?? "";
+        await runSshChecked(
+          entry,
+          cfg.token,
+          `rm -f /tmp/pol-ckpt.tar.zst && printf %s ${shellQuote(first)} | base64 -d > /tmp/pol-ckpt.tar.zst`,
+          guard.signal,
+          "importWorkspace",
+        );
+        for (let i = 1; i < chunks.length; i++) {
+          const chunk = chunks[i] ?? "";
+          await runSshChecked(
+            entry,
+            cfg.token,
+            `printf %s ${shellQuote(chunk)} | base64 -d >> /tmp/pol-ckpt.tar.zst`,
+            guard.signal,
+            "importWorkspace",
+          );
+        }
+        await runSshChecked(
+          entry,
+          cfg.token,
+          "mkdir -p /workspace && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && (if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -xf - -C /workspace; else tar --zstd -xf /tmp/pol-ckpt.tar.zst -C /workspace; fi) && rm -f /tmp/pol-ckpt.tar.zst",
+          guard.signal,
+          "importWorkspace",
+        );
+      } catch (err) {
+        await postExec(`ssh ${entry.vmName} sh -lc 'rm -f /tmp/pol-ckpt.tar.zst'`, cfg.token, guard.signal).catch(() => undefined);
+        throw err;
+      } finally {
+        guard.cleanup();
+        entry.activeCount = Math.max(0, entry.activeCount - 1);
+        entry.lastUsedAt = Date.now();
+        armIdleTimer(entry);
       }
     },
 

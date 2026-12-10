@@ -91,8 +91,26 @@ function createDiskBackedExeMock(baseDir: string) {
       return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
     }
 
+    if (body.startsWith("tag ") || body.startsWith("egress ") || body.startsWith("pause ") || body.startsWith("resume ")) {
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+
+    if (body.startsWith("cp ")) {
+      const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);
+      const vmName = m?.[2];
+      if (!vmName) return new Response("bad cp", { status: 400, headers: { "x-exe-exit": "1" } });
+      const vmRoot = join(baseDir, vmName);
+      const workspace = join(vmRoot, "workspace");
+      const tmp = join(vmRoot, "tmp");
+      mkdirSync(workspace, { recursive: true });
+      mkdirSync(tmp, { recursive: true });
+      vmDirs.set(vmName, { workspace, tmp });
+      createdVms.push(vmName);
+      return new Response("cloned\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+
     if (body.startsWith("ssh ")) {
-      const sshMatch = /^ssh\s+([a-z0-9-]+)\s+--\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const sshMatch = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
       const vmName = sshMatch?.[1] ?? "";
       const dirs = vmDirs.get(vmName);
       if (!dirs || !sshMatch?.[2]) {
@@ -102,8 +120,8 @@ function createDiskBackedExeMock(baseDir: string) {
       sshCalls.push({ vmName, command: rawInner });
 
       const mapped = rawInner
-        .replace(/mkdir -p \/workspace/g, `mkdir -p '${dirs.workspace}'`)
-        .replace(/cd '\/workspace(\/[^']*)?'/g, (_m, sub: string | undefined) => `cd '${dirs.workspace}${sub ?? ""}'`)
+        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
+        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
         .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_m, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
 
       const proc = spawnSync("sh", ["-lc", mapped], {
@@ -196,7 +214,7 @@ function makeFullHarness(
   };
 }
 
-test("13 builtin tools register cleanly, enforce /workspace path boundaries, and hide 7 workspace tools when sandbox is off", () => {
+test("17 builtin tools register cleanly, enforce /workspace path boundaries, and hide 7 workspace tools when sandbox is off", () => {
   const cfg = Config({});
   const registry = new ToolRegistry(
     createBuiltinTools({
@@ -211,6 +229,10 @@ test("13 builtin tools register cleanly, enforce /workspace path boundaries, and
     "get_record",
     "list_services",
     "tool_search",
+    "update_plan",
+    "ask_owner",
+    "draw_illustration",
+    "deliver_draft",
     "propose_draft",
     "codemode",
   ]);
@@ -220,6 +242,10 @@ test("13 builtin tools register cleanly, enforce /workspace path boundaries, and
     "get_record",
     "list_services",
     "tool_search",
+    "update_plan",
+    "ask_owner",
+    "draw_illustration",
+    "deliver_draft",
     "propose_draft",
     "codemode",
     "sandbox_exec",

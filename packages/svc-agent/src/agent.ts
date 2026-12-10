@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { field, fields, type Live, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
@@ -7,6 +10,7 @@ import {
   asObject,
   bearerProber,
   CityServiceHub,
+  cityKeys,
   int,
   isWho,
   type KeyState,
@@ -22,20 +26,33 @@ import {
   probeMsField,
   provider,
   providerJson,
+  resolveArtChain,
   SvcFailure,
   timedFetch,
   type Who,
   watchKey,
   whoField,
 } from "@pol/svc-kit";
-import type { ValueMap } from "@pol/zu";
+import { Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import { CodemodeScratchpad } from "./codemode.ts";
-import { type AgentCompleter, AgentRunner } from "./loop.ts";
+import { AgentGate } from "./gate.ts";
+import { type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
 import { AgentStore, agentDbPath } from "./store.ts";
 import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
-import { type AgentTool, createBuiltinTools, type ServiceCallSummary, type ServiceSummary, ToolRegistry } from "./tools.ts";
+import {
+  type AgentTool,
+  createBuiltinTools,
+  detectMediaMime,
+  type IllustrationPicture,
+  type IllustrationRequest,
+  type KeptBlobRef,
+  type ServiceCallSummary,
+  type ServiceSummary,
+  ToolRegistry,
+} from "./tools.ts";
 
 declare module "cordis" {
   interface Context {
@@ -47,6 +64,8 @@ export const name = "agent";
 export const inject = ["svc", "cities", "records", "quota"];
 
 const EGRESS_VALUES: readonly ExeEgressPolicy[] = ["integrations", "none", "all"];
+const AGENT_BLOB_SWEEP_MS = 3_600_000;
+const AGENT_BLOB_KEEP_MS = 7 * 86_400_000;
 
 function egressField(fallback: ExeEgressPolicy): (value: unknown) => ExeEgressPolicy {
   return (value: unknown) => {
@@ -62,6 +81,7 @@ export interface Config {
   readonly exeBase: string;
   readonly exeTokenEnv: string;
   readonly exeImage: string;
+  readonly exeBaseVm: string;
   readonly ironProxyUrl: string;
   readonly ironProxyCaFile: string;
   readonly ironProxyTokensEnv: string;
@@ -87,6 +107,7 @@ export interface Config {
   readonly sandboxTimeoutMs: Volatile<number>;
   readonly sandboxIdleTtlMs: Volatile<number>;
   readonly sandboxAutoApprove: Volatile<boolean>;
+  readonly useInVmPi: Volatile<boolean>;
   readonly exeStandalone: Volatile<boolean>;
   readonly exeIntegrations: Volatile<string>;
 }
@@ -97,6 +118,7 @@ export const Config = fields<Config>({
   exeBase: field.string("https://exe.dev"),
   exeTokenEnv: field.string("EXE_TOKEN"),
   exeImage: field.string("exeuntu"),
+  exeBaseVm: field.string("pol-agent-base"),
   ironProxyUrl: field.string(""),
   ironProxyCaFile: field.string(""),
   ironProxyTokensEnv: field.string("POL_IRON_PROXY_TOKENS"),
@@ -104,24 +126,25 @@ export const Config = fields<Config>({
   who: field.volatile(whoField("resident")),
   model: field.volatile(field.string("deepseek-flash")),
   defaultSlot: field.volatile(field.string("main")),
-  tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 500_000)),
-  cityTokensPerDay: field.volatile(field.integer(0, 10_000_000_000, 3_000_000)),
+  tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 1_000_000)),
+  cityTokensPerDay: field.volatile(field.integer(0, 10_000_000_000, 10_000_000)),
   microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 420_000)),
   running: field.volatile(field.integer(1, 256, 8)),
-  maxPerPerson: field.volatile(field.integer(1, 16, 2)),
-  maxSteps: field.volatile(field.integer(1, 50, 12)),
-  maxTokensPerJob: field.volatile(field.integer(1_000, 1_000_000, 60_000)),
-  defaultStepTokens: field.volatile(field.integer(256, 64_000, 4_000)),
-  maxMessages: field.volatile(field.integer(4, 200, 48)),
-  maxChars: field.volatile(field.integer(2_000, 10_000_000, 80_000)),
-  wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 120_000)),
+  maxPerPerson: field.volatile(field.integer(1, 32, 4)),
+  maxSteps: field.volatile(field.integer(1, 100, 36)),
+  maxTokensPerJob: field.volatile(field.integer(1_000, 2_000_000, 240_000)),
+  defaultStepTokens: field.volatile(field.integer(256, 64_000, 8_000)),
+  maxMessages: field.volatile(field.integer(4, 300, 80)),
+  maxChars: field.volatile(field.integer(2_000, 10_000_000, 160_000)),
+  wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
   timeoutMs: field.volatile(field.integer(1_000, 600_000, 60_000)),
   probeMs: field.volatile(probeMsField()),
   sandboxEnabled: field.volatile(field.boolean(false)),
   sandboxEgress: field.volatile(egressField("integrations")),
-  sandboxTimeoutMs: field.volatile(field.integer(1_000, 300_000, 30_000)),
+  sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
   sandboxAutoApprove: field.volatile(field.boolean(false)),
+  useInVmPi: field.volatile(field.boolean(true)),
   exeStandalone: field.volatile(field.boolean(true)),
   exeIntegrations: field.volatile(field.string("")),
 });
@@ -204,16 +227,62 @@ export function agentMeter(config: LiveFields<Config>): MeterSpec {
   };
 }
 
+export function resolveExeSandboxToken(config: Pick<Config, "exeTokenEnv">, root?: string, city?: string): string | undefined {
+  const envVal = config.exeTokenEnv ? process.env[config.exeTokenEnv]?.trim() : undefined;
+  if (envVal && envVal.length > 0) return envVal;
+  if (root && city) {
+    const cityVal = cityKeys(root, city).read("exe")?.trim();
+    if (cityVal && cityVal.length > 0) return cityVal;
+  }
+  if (root) {
+    const tokenFile = join(root, "exe-agent.token");
+    if (existsSync(tokenFile)) {
+      try {
+        const diskVal = readFileSync(tokenFile, "utf8").trim();
+        if (diskVal.length > 0) return diskVal;
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+function parseInputAttachments(raw: unknown): readonly StartAttachmentInput[] | undefined {
+  const arr = asArray(raw);
+  if (!arr || arr.length === 0) return undefined;
+  const out: StartAttachmentInput[] = [];
+  for (const item of arr) {
+    const obj = asObject(item);
+    if (!obj || typeof obj.name !== "string" || typeof obj.mime !== "string") continue;
+    out.push({
+      name: obj.name,
+      mime: obj.mime,
+      ...(typeof obj.text === "string" ? { text: obj.text } : {}),
+      ...(typeof obj.base64 === "string" ? { base64: obj.base64 } : {}),
+      ...(typeof obj.cid === "string" ? { cid: obj.cid } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export interface AgentProviderOptions {
   readonly config: LiveFields<Config>;
   readonly city: string;
   readonly store: AgentStore;
+  readonly storage?: Storage;
+  readonly checkpoints?: CheckpointStore;
+  readonly closeSandboxOnDone?: boolean;
   readonly tools: ToolRegistry;
   readonly keys: KeyState;
   readonly completer: AgentCompleter;
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
+  readonly gate?: AgentGate;
+  readonly getPublicGateUrl?: () => string | undefined;
+  readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
+  readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly is: (asker: string | undefined, who: Who) => boolean;
@@ -223,10 +292,37 @@ export interface AgentProviderOptions {
   readonly now?: () => number;
 }
 
-export function agentProvider(opts: AgentProviderOptions): { readonly provider: Provider; readonly runner: AgentRunner } {
+export function agentProvider(opts: AgentProviderOptions): {
+  readonly provider: Provider;
+  readonly runner: AgentRunner;
+  readonly gate: AgentGate;
+} {
+  const taint = opts.taint ?? opts.tools.taint;
+  let runnerRef: AgentRunner | undefined;
+
+  const gate =
+    opts.gate ??
+    new AgentGate({
+      city: opts.city,
+      store: opts.store,
+      tools: opts.tools,
+      meter: opts.meter,
+      taint,
+      callModel: (jobId, req) => {
+        if (!runnerRef) throw new Error("agent runner is not initialized");
+        return runnerRef.callModelForJob(jobId, req);
+      },
+      ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
+      ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
+      ...(opts.now ? { now: opts.now } : {}),
+    });
+
   const runner = new AgentRunner({
     city: opts.city,
     store: opts.store,
+    ...(opts.storage ? { storage: opts.storage } : {}),
+    ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
+    ...(opts.closeSandboxOnDone !== undefined ? { closeSandboxOnDone: opts.closeSandboxOnDone } : {}),
     tools: opts.tools,
     limits: {
       enabled: opts.config.enabled,
@@ -240,16 +336,24 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
       maxChars: opts.config.maxChars,
       wallTimeMs: opts.config.wallTimeMs,
       sandboxEnabled: opts.config.sandboxEnabled,
+      sandboxTimeoutMs: opts.config.sandboxTimeoutMs,
+      useInVmPi: opts.config.useInVmPi,
     },
     keys: opts.keys,
     completer: opts.completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
     meter: opts.meter,
     getSandbox: opts.getSandbox,
-    ...(opts.taint ? { taint: opts.taint } : {}),
+    gate,
+    ...(opts.getPublicGateUrl ? { getPublicGateUrl: opts.getPublicGateUrl } : {}),
+    isCoordinator: (asker) => opts.is(asker, "coordinator"),
+    ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
+    ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
+    taint,
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
     ...(opts.now ? { now: opts.now } : {}),
   });
+  runnerRef = runner;
 
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
@@ -271,9 +375,15 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
       }),
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
+        const attachments = parseInputAttachments(input.attachments);
         return runner.start(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+          ...(input.role !== undefined ? { role: input.role } : {}),
           ask: input.ask,
+          ...(attachments ? { attachments } : {}),
+          ...(input.fromJob !== undefined ? { fromJob: input.fromJob } : {}),
+          ...(input.fromCheckpoint !== undefined ? { fromCheckpoint: Number(input.fromCheckpoint) } : {}),
           ...(input.slot !== undefined ? { slot: input.slot } : {}),
           ...(input.think !== undefined ? { think: input.think } : {}),
           ...(input.sandbox !== undefined ? { sandbox: input.sandbox } : {}),
@@ -285,6 +395,8 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
         return {
           job: job.id,
+          owner: job.owner,
+          role: job.role,
           state: job.state,
           steps: job.stepsUsed,
           tokens: job.tokensUsed,
@@ -298,6 +410,56 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
                   tool: job.pending.tool,
                   input: job.pending.input,
                 },
+              }
+            : {}),
+          ...(job.question
+            ? {
+                question: {
+                  callId: job.question.callId,
+                  prompt: job.question.prompt,
+                  options: [...job.question.options],
+                },
+              }
+            : {}),
+          ...(job.plan.length > 0
+            ? {
+                plan: job.plan.map((s) => ({
+                  title: s.title,
+                  status: s.status,
+                })),
+              }
+            : {}),
+          ...(job.checkpoints.length > 0
+            ? {
+                checkpoints: job.checkpoints.map((c) => ({
+                  seq: c.seq,
+                  label: c.label,
+                  createdAt: c.createdAt,
+                  bytes: c.bytes,
+                })),
+              }
+            : {}),
+          ...(job.deliverables.length > 0
+            ? {
+                deliverables: job.deliverables.map((d) => ({
+                  id: d.id,
+                  kind: d.kind,
+                  title: d.title,
+                  summary: d.summary,
+                  body: d.body,
+                  createdAt: d.createdAt,
+                  ...(d.blobs && d.blobs.length > 0
+                    ? {
+                        blobs: d.blobs.map((b) => ({
+                          path: b.path,
+                          cid: b.cid,
+                          mime: b.mime,
+                          size: b.size,
+                          ...(b.alt !== undefined ? { alt: b.alt } : {}),
+                        })),
+                      }
+                    : {}),
+                })),
               }
             : {}),
           events: events.map((ev) => ({
@@ -329,26 +491,51 @@ export function agentProvider(opts: AgentProviderOptions): { readonly provider: 
       },
       async list(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit));
+        const jobs = runner.list(asker, input.limit === undefined ? 20 : Number(input.limit), input.owner);
         return {
           jobs: jobs.map((j) => ({
             job: j.id,
+            owner: j.owner,
+            role: j.role,
             state: j.state,
             ask: j.ask,
             steps: j.stepsUsed,
             tokens: j.tokensUsed,
             ...(j.model !== undefined ? { model: j.model } : {}),
+            deliverableCount: j.deliverables.length,
+            checkpointCount: j.checkpoints.length,
             createdAt: j.createdAt,
             updatedAt: j.updatedAt,
           })),
         };
+      },
+      async checkpoints(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const res = runner.checkpointsList(asker, input.job);
+        return {
+          job: res.job,
+          checkpoints: res.checkpoints.map((c) => ({
+            seq: c.seq,
+            label: c.label,
+            createdAt: c.createdAt,
+            bytes: c.bytes,
+          })),
+        };
+      },
+      async restore(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        return runner.restore(asker, {
+          job: input.job,
+          seq: Number(input.seq),
+          ...(input.ask !== undefined ? { ask: input.ask } : {}),
+        });
       },
     },
     (asker) => (runner.hasModelBackend() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
     keyWards(opts.is),
   );
 
-  return { provider: svc, runner };
+  return { provider: svc, runner, gate };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -452,15 +639,19 @@ function parseIntegrationList(raw: string | undefined): string[] {
     .filter((s) => s.length > 0);
 }
 
-function createHostSandbox(config: LiveFields<Config>, onCleanupError?: (vmName: string, err: unknown) => void): SandboxBackend {
+function createHostSandbox(
+  config: LiveFields<Config>,
+  root: string,
+  city: string,
+  egressLive: Live<ExeEgressPolicy>,
+  onCleanupError?: (vmName: string, err: unknown) => void,
+): SandboxBackend {
   return exeDevSandbox({
     baseUrl: config.exeBase,
-    token: () => {
-      const value = config.exeTokenEnv ? process.env[config.exeTokenEnv]?.trim() : undefined;
-      return value && value.length > 0 ? value : undefined;
-    },
+    token: () => resolveExeSandboxToken(config, root, city),
     image: config.exeImage,
-    egress: config.sandboxEgress,
+    baseVm: config.exeBaseVm,
+    egress: egressLive,
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     ...(onCleanupError ? { onCleanupError } : {}),
     standalone: () => {
@@ -478,11 +669,101 @@ function createHostSandbox(config: LiveFields<Config>, onCleanupError?: (vmName:
   });
 }
 
+function createCityIllustrator(hub: CityServiceHub, timeoutMs: Live<number>): (req: IllustrationRequest) => Promise<IllustrationPicture> {
+  return async (req: IllustrationRequest): Promise<IllustrationPicture> => {
+    const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0];
+    const ms = readLive(timeoutMs);
+    if (target?.provider === "openai") {
+      const openaiKey = hub.keyOf("openai");
+      if (openaiKey) {
+        const res = await timedFetch(
+          "OpenAI",
+          fetch,
+          "https://api.openai.com/v1/images/generations",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${openaiKey}` },
+            body: JSON.stringify({
+              model: target.model || "gpt-image-1",
+              prompt: req.prompt,
+              n: 1,
+              response_format: "b64_json",
+              user: req.user,
+            }),
+          },
+          ms,
+        );
+        const first = asObject(asArray(asObject(await providerJson("OpenAI", res))?.data)?.[0]);
+        const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
+        if (!b64) throw new ProviderError("OpenAI", 502, "the answer has no picture");
+        const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+        const mime = detectMediaMime(bytes);
+        if (!mime.startsWith("image/")) throw new ProviderError("OpenAI", 502, "the answer is not a valid image");
+        return { bytes, mime };
+      }
+    }
+
+    const openrouterKey = hub.keyOf("openrouter") ?? process.env.OPENROUTER_API_KEY?.trim();
+    if (openrouterKey) {
+      const model = target?.provider === "openrouter" && target.model ? target.model : "google/gemini-2.5-flash-image";
+      const res = await timedFetch(
+        "OpenRouter",
+        fetch,
+        "https://openrouter.ai/api/v1/images",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${openrouterKey}` },
+          body: JSON.stringify({
+            model,
+            prompt: req.prompt,
+            n: 1,
+            aspect_ratio: req.aspect,
+            resolution: "1K",
+            response_format: "b64_json",
+            user: req.user,
+          }),
+        },
+        ms,
+      );
+      const first = asObject(asArray(asObject(await providerJson("OpenRouter", res))?.data)?.[0]);
+      const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
+      if (!b64) throw new ProviderError("OpenRouter", 502, "the answer has no picture");
+      const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+      const mime = detectMediaMime(bytes);
+      if (!mime.startsWith("image/")) throw new ProviderError("OpenRouter", 502, "the answer is not a valid image");
+      return { bytes, mime };
+    }
+
+    throw new Error(
+      "no image generation provider key (OpenRouter or OpenAI) is configured for this city; render an SVG or matplotlib figure in /workspace instead",
+    );
+  };
+}
+
+function writeLocalAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
+  const cid = Cid.of(RAW, bytes);
+  const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+  if (!existsSync(target)) {
+    const tmpDir = join(root, "blobs", "tmp");
+    mkdirSync(tmpDir, { recursive: true });
+    const tmp = join(tmpDir, randomBytes(16).toString("hex"));
+    writeFileSync(tmp, bytes, { flag: "wx" });
+    mkdirSync(dirname(target), { recursive: true });
+    chmodSync(tmp, 0o444);
+    renameSync(tmp, target);
+  }
+  const markDir = join(root, "agent");
+  mkdirSync(markDir, { recursive: true });
+  writeFileSync(join(markDir, cid.toString()), String(at));
+  return cid;
+}
+
 export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const storage: Storage = ctx.records.storage;
   const root = storage.root;
   const store = new AgentStore(agentDbPath(root));
+  const checkpoints = new LocalDiskCheckpointStore(root);
   store.recoverRunning(city, storage.now());
   const log = ctx.logger(name);
 
@@ -500,21 +781,62 @@ export function apply(ctx: Context, config: Config): void {
   const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs });
   hub.bindContext(ctx);
   const meter = ctx.quota.meter(agentMeter(config));
+  const agentBlobs = ctx.records.madeBlobs
+    ? ctx.records.madeBlobs("agent")
+    : {
+        put: (bytes: Uint8Array, at: number) => writeLocalAgentBlob(root, bytes, at),
+        sweep: () => undefined,
+      };
 
-  const defaultSandbox = createHostSandbox(config, (vmName, err) => {
+  ctx.effect(() => {
+    const sweep = () => {
+      try {
+        agentBlobs.sweep(storage.now() - AGENT_BLOB_KEEP_MS);
+      } catch (err) {
+        log.warn("could not sweep unreferenced agent blobs: %s", err instanceof Error ? err.message : String(err));
+      }
+    };
+    sweep();
+    const timer = setInterval(sweep, AGENT_BLOB_SWEEP_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, "agent blob sweep");
+
+  const rawCfg = asObject(ctx.fiber.rawConfig);
+  const hasDiskTokenFile = existsSync(join(root, "exe-agent.token"));
+  const sandboxEnabledLive: Live<boolean> =
+    process.env.POL_AGENT_SANDBOX_ENABLED === "1"
+      ? true
+      : rawCfg?.sandboxEnabled === undefined && hasDiskTokenFile
+        ? true
+        : config.sandboxEnabled;
+  const sandboxAutoApproveLive: Live<boolean> =
+    rawCfg?.sandboxAutoApprove === undefined && hasDiskTokenFile ? true : config.sandboxAutoApprove;
+  const sandboxEgressLive: Live<ExeEgressPolicy> = rawCfg?.sandboxEgress === undefined && hasDiskTokenFile ? "all" : config.sandboxEgress;
+
+  const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, (vmName, err) => {
     log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : String(err));
   });
   const scratchpad = new CodemodeScratchpad();
   const taint = new SessionTaintTracker();
   let hostSvc: AgentHostService | undefined;
   const getSandbox = (): SandboxBackend | undefined => hostSvc?.getSandbox() ?? defaultSandbox;
+  const keepBlob = (bytes: Uint8Array): KeptBlobRef => {
+    const cid = agentBlobs.put(bytes, storage.now());
+    return { cid: cid.toString(), size: bytes.byteLength };
+  };
+  const drawIllustration = createCityIllustrator(hub, config.timeoutMs);
+
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
       getSandbox,
       sandboxTimeoutMs: config.sandboxTimeoutMs,
-      sandboxAutoApprove: config.sandboxAutoApprove,
+      sandboxAutoApprove: sandboxAutoApproveLive,
       listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
+      keepBlob,
+      drawIllustration,
+      now: storage.now,
       scratchpad,
       taint,
     }),
@@ -523,18 +845,35 @@ export function apply(ctx: Context, config: Config): void {
 
   hostSvc = new AgentHostService(ctx, tools, defaultSandbox);
 
-  const sandboxEnabledLive: Live<boolean> = process.env.POL_AGENT_SANDBOX_ENABLED === "1" ? true : config.sandboxEnabled;
-
-  const { provider: svc, runner } = agentProvider({
-    config: { ...config, sandboxEnabled: sandboxEnabledLive },
+  const {
+    provider: svc,
+    runner,
+    gate,
+  } = agentProvider({
+    config: {
+      ...config,
+      sandboxEnabled: sandboxEnabledLive,
+      sandboxAutoApprove: sandboxAutoApproveLive,
+      sandboxEgress: sandboxEgressLive,
+    },
     city,
     store,
+    storage,
+    checkpoints,
     tools,
     keys,
     hub,
     meter,
     completer: openAiCompleter(config.base, config.model, config.timeoutMs),
     getSandbox,
+    getPublicGateUrl: () => {
+      if (!resolveExeSandboxToken(config, root, city)) return undefined;
+      const site = ctx.cities.site()?.trim();
+      if (!site) return undefined;
+      return `${site.replace(/\/+$/, "")}/.well-known/pol-agent-gate`;
+    },
+    keepBlob,
+    drawIllustration,
     taint,
     onJobClosed: (jobId) => {
       scratchpad.deleteJob(jobId);
@@ -545,6 +884,10 @@ export function apply(ctx: Context, config: Config): void {
     probe: () => probe.now(),
     noted: (by, on) => void ctx.cities.put("pol/keys", name, { by, on }),
     now: storage.now,
+  });
+
+  ctx.inject(["http"], (httpCtx) => {
+    httpCtx.http.mount(gate.route());
   });
 
   ctx.svc.provide(city, svc);

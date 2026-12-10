@@ -847,7 +847,8 @@ test("tainted session forces sandbox_exec allowNet: false and exeDevSandbox --eg
     expect(newCalls[0]).toContain("--egress=all");
     expect(newCalls[0]).toContain("--integration=github-proxy");
     expect(rmCalls.length).toBeGreaterThanOrEqual(1);
-    expect(newCalls[1]).toContain("--egress=none");
+    expect(newCalls[1]).toContain("--egress=integrations");
+    expect(newCalls[1]).not.toContain("--egress=none");
     expect(newCalls[1]).not.toContain("--egress=all");
     expect(newCalls[1]).not.toContain("--integration=");
 

@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import type { AgentEventKind, AgentJobState } from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
+import { asArray, asObject } from "@pol/svc-kit";
+import type { CheckpointRecord } from "./checkpoints.ts";
+import { AGENT_ROLE_IDS } from "./roles.ts";
 import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
 
 export interface StoredMessage {
@@ -25,10 +28,51 @@ export interface PendingApproval {
   readonly remainingCalls: readonly ToolCallItem[];
 }
 
+export type PlanStepStatus = "pending" | "in_progress" | "done" | "skipped";
+
+export interface PlanStepItem {
+  readonly title: string;
+  readonly status: PlanStepStatus;
+}
+
+export interface DeliverableBlobItem {
+  readonly path: string;
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly alt?: string;
+}
+
+export interface DeliverableItem {
+  readonly id: string;
+  readonly kind: AgentDeliverableKind;
+  readonly title: string;
+  readonly summary: string;
+  readonly body: string;
+  readonly createdAt: number;
+  readonly blobs?: readonly DeliverableBlobItem[];
+}
+
+export interface OwnerQuestion {
+  readonly callId: string;
+  readonly prompt: string;
+  readonly options: readonly string[];
+}
+
+export interface CheckpointStateSnapshot {
+  readonly messages: readonly StoredMessage[];
+  readonly plan: readonly PlanStepItem[];
+  readonly deliverables: readonly DeliverableItem[];
+  readonly text?: string;
+  readonly workspaceArchive: boolean;
+}
+
 export interface AgentJobRow {
   readonly id: string;
   readonly city: string;
   readonly asker: string;
+  readonly owner: string;
+  readonly role: AgentRoleId;
   readonly clientId?: string;
   readonly ask: string;
   readonly state: AgentJobState;
@@ -42,6 +86,10 @@ export interface AgentJobRow {
   readonly text?: string;
   readonly error?: string;
   readonly pending?: PendingApproval;
+  readonly question?: OwnerQuestion;
+  readonly plan: readonly PlanStepItem[];
+  readonly deliverables: readonly DeliverableItem[];
+  readonly checkpoints: readonly CheckpointRecord[];
   readonly taint: ReaderScope;
   readonly messages: readonly StoredMessage[];
   readonly createdAt: number;
@@ -58,12 +106,17 @@ export interface AgentEventRow {
 export interface CreateJobInput {
   readonly city: string;
   readonly asker: string;
+  readonly owner?: string;
+  readonly role?: AgentRoleId;
   readonly clientId?: string;
   readonly ask: string;
   readonly slot: string;
   readonly think: boolean;
   readonly sandboxAllowed: boolean;
   readonly maxSteps?: number;
+  readonly taint?: ReaderScope;
+  readonly plan?: readonly PlanStepItem[];
+  readonly deliverables?: readonly DeliverableItem[];
   readonly messages: readonly StoredMessage[];
   readonly now: number;
 }
@@ -76,6 +129,10 @@ export interface UpdateJobPatch {
   readonly text?: string | null;
   readonly error?: string | null;
   readonly pending?: PendingApproval | null;
+  readonly question?: OwnerQuestion | null;
+  readonly plan?: readonly PlanStepItem[];
+  readonly deliverables?: readonly DeliverableItem[];
+  readonly checkpoints?: readonly CheckpointRecord[];
   readonly taint?: ReaderScope;
   readonly messages?: readonly StoredMessage[];
   readonly updatedAt: number;
@@ -83,26 +140,32 @@ export interface UpdateJobPatch {
 
 const SCHEMA = `
   create table if not exists agent_jobs (
-    id              text primary key,
-    city            text not null,
-    asker           text not null,
-    client_id       text,
-    ask             text not null,
-    state           text not null,
-    slot            text not null,
-    think           integer not null default 0,
-    sandbox_allowed integer not null default 0,
-    max_steps       integer,
-    model           text,
-    steps_used      integer not null default 0,
-    tokens_used     integer not null default 0,
-    text            text,
-    error           text,
-    pending_json    text,
-    taint_json      text,
-    messages_json   text not null,
-    created_at      integer not null,
-    updated_at      integer not null
+    id                text primary key,
+    city              text not null,
+    asker             text not null,
+    owner_did         text,
+    role_id           text,
+    client_id         text,
+    ask               text not null,
+    state             text not null,
+    slot              text not null,
+    think             integer not null default 0,
+    sandbox_allowed   integer not null default 0,
+    max_steps         integer,
+    model             text,
+    steps_used        integer not null default 0,
+    tokens_used       integer not null default 0,
+    text              text,
+    error             text,
+    pending_json      text,
+    question_json     text,
+    plan_json         text,
+    deliverables_json text,
+    checkpoints_json  text,
+    taint_json        text,
+    messages_json     text not null,
+    created_at        integer not null,
+    updated_at        integer not null
   ) strict;
   create index if not exists agent_jobs_owner on agent_jobs(city, asker, updated_at desc);
   create unique index if not exists agent_jobs_client on agent_jobs(city, asker, client_id) where client_id is not null;
@@ -115,7 +178,27 @@ const SCHEMA = `
     at           integer not null,
     primary key (job_id, seq)
   ) strict;
+
+  create table if not exists agent_checkpoint_states (
+    job_id        text not null,
+    seq           integer not null,
+    snapshot_json text not null,
+    primary key (job_id, seq)
+  ) strict;
 `;
+
+const MIGRATION_COLUMNS = [
+  "taint_json",
+  "owner_did",
+  "role_id",
+  "plan_json",
+  "deliverables_json",
+  "question_json",
+  "checkpoints_json",
+] as const;
+
+const VALID_PLAN_STATUSES = new Set<string>(["pending", "in_progress", "done", "skipped"]);
+const VALID_DELIVERABLE_KINDS = new Set<string>(["post_article", "archive_batch", "bulletin_notice", "report"]);
 
 function parseMessages(raw: string): StoredMessage[] {
   try {
@@ -144,12 +227,138 @@ function parsePending(raw: string | null): PendingApproval | undefined {
   }
 }
 
+function parseQuestion(raw: string | null): OwnerQuestion | undefined {
+  if (!raw) return undefined;
+  try {
+    const obj = asObject(JSON.parse(raw));
+    if (!obj || typeof obj.callId !== "string" || typeof obj.prompt !== "string") return undefined;
+    const rawOpts = asArray(obj.options) ?? [];
+    const options = rawOpts.filter((item): item is string => typeof item === "string");
+    return { callId: obj.callId, prompt: obj.prompt, options };
+  } catch {
+    return undefined;
+  }
+}
+
+function parsePlan(raw: string | null): PlanStepItem[] {
+  if (!raw) return [];
+  try {
+    const arr = asArray(JSON.parse(raw));
+    if (!arr) return [];
+    const out: PlanStepItem[] = [];
+    for (const item of arr) {
+      const obj = asObject(item);
+      if (!obj || typeof obj.title !== "string" || typeof obj.status !== "string" || !VALID_PLAN_STATUSES.has(obj.status)) continue;
+      out.push({ title: obj.title, status: obj.status as PlanStepStatus });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function parseDeliverables(raw: string | null): DeliverableItem[] {
+  if (!raw) return [];
+  try {
+    const arr = asArray(JSON.parse(raw));
+    if (!arr) return [];
+    const out: DeliverableItem[] = [];
+    for (const item of arr) {
+      const obj = asObject(item);
+      if (
+        !obj ||
+        typeof obj.id !== "string" ||
+        typeof obj.kind !== "string" ||
+        !VALID_DELIVERABLE_KINDS.has(obj.kind) ||
+        typeof obj.title !== "string" ||
+        typeof obj.summary !== "string" ||
+        typeof obj.body !== "string" ||
+        typeof obj.createdAt !== "number"
+      ) {
+        continue;
+      }
+      const rawBlobs = asArray(obj.blobs);
+      const blobs: DeliverableBlobItem[] = [];
+      if (rawBlobs) {
+        for (const rawBlob of rawBlobs) {
+          const b = asObject(rawBlob);
+          if (!b || typeof b.path !== "string" || typeof b.cid !== "string" || typeof b.mime !== "string" || typeof b.size !== "number") {
+            continue;
+          }
+          blobs.push({
+            path: b.path,
+            cid: b.cid,
+            mime: b.mime,
+            size: Math.trunc(b.size),
+            ...(typeof b.alt === "string" ? { alt: b.alt } : {}),
+          });
+        }
+      }
+      out.push({
+        id: obj.id,
+        kind: obj.kind as AgentDeliverableKind,
+        title: obj.title,
+        summary: obj.summary,
+        body: obj.body,
+        createdAt: Math.trunc(obj.createdAt),
+        ...(blobs.length > 0 ? { blobs } : {}),
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function parseCheckpoints(raw: string | null): CheckpointRecord[] {
+  if (!raw) return [];
+  try {
+    const arr = asArray(JSON.parse(raw));
+    if (!arr) return [];
+    const out: CheckpointRecord[] = [];
+    for (const item of arr) {
+      const obj = asObject(item);
+      if (
+        !obj ||
+        typeof obj.seq !== "number" ||
+        typeof obj.label !== "string" ||
+        typeof obj.createdAt !== "number" ||
+        typeof obj.bytes !== "number"
+      ) {
+        continue;
+      }
+      out.push({
+        seq: Math.trunc(obj.seq),
+        label: obj.label,
+        createdAt: Math.trunc(obj.createdAt),
+        bytes: Math.trunc(obj.bytes),
+        sha256: typeof obj.sha256 === "string" ? obj.sha256 : "",
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function parseRoleOrGeneral(raw: unknown): AgentRoleId {
+  if (typeof raw === "string" && (AGENT_ROLE_IDS as readonly string[]).includes(raw)) {
+    return raw as AgentRoleId;
+  }
+  return "general";
+}
+
 function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const pending = parsePending(typeof row.pending_json === "string" ? row.pending_json : null);
+  const question = parseQuestion(typeof row.question_json === "string" ? row.question_json : null);
+  const asker = String(row.asker);
+  const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
   return {
     id: String(row.id),
     city: String(row.city),
-    asker: String(row.asker),
+    asker,
+    owner,
+    role: parseRoleOrGeneral(row.role_id),
     ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
     ask: String(row.ask),
     state: String(row.state) as AgentJobState,
@@ -163,6 +372,10 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(typeof row.error === "string" ? { error: row.error } : {}),
     ...(pending ? { pending } : {}),
+    ...(question ? { question } : {}),
+    plan: parsePlan(typeof row.plan_json === "string" ? row.plan_json : null),
+    deliverables: parseDeliverables(typeof row.deliverables_json === "string" ? row.deliverables_json : null),
+    checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
     taint: deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null),
     messages: parseMessages(String(row.messages_json)),
     createdAt: Number(row.created_at),
@@ -178,6 +391,7 @@ export class AgentStore {
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getByOwnerStmt: StatementSync;
+  private readonly getByCityIdStmt: StatementSync;
   private readonly getByIdStmt: StatementSync;
   private readonly getTaintStmt: StatementSync;
   private readonly setTaintStmt: StatementSync;
@@ -187,6 +401,8 @@ export class AgentStore {
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
   private readonly recoverStmt: StatementSync;
+  private readonly saveCkptStateStmt: StatementSync;
+  private readonly getCkptStateStmt: StatementSync;
 
   constructor(dbPath: string) {
     if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
@@ -195,27 +411,40 @@ export class AgentStore {
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
-    if (!cols.some((c) => c.name === "taint_json")) {
-      this.db.exec("alter table agent_jobs add column taint_json text");
+    const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
+    for (const col of MIGRATION_COLUMNS) {
+      if (!existingCols.has(col)) {
+        this.db.exec(`alter table agent_jobs add column ${col} text`);
+      }
     }
+    this.db.exec("create index if not exists agent_jobs_owner_did on agent_jobs(city, owner_did, updated_at desc)");
+
     this.getByClientStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? and client_id = ?");
-    this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and asker = ?");
+    this.getByOwnerStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ? and coalesce(owner_did, asker) = ?");
+    this.getByCityIdStmt = this.db.prepare("select * from agent_jobs where id = ? and city = ?");
     this.getByIdStmt = this.db.prepare("select * from agent_jobs where id = ?");
     this.getTaintStmt = this.db.prepare("select taint_json from agent_jobs where id = ?");
     this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
-        id, city, asker, client_id, ask, state, slot, think, sandbox_allowed, max_steps,
-        model, steps_used, tokens_used, text, error, pending_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, ?)
+        id, city, asker, owner_did, role_id, client_id, ask, state, slot, think, sandbox_allowed, max_steps,
+        model, steps_used, tokens_used, text, error, pending_json, question_json, plan_json, deliverables_json,
+        checkpoints_json, taint_json, messages_json, created_at, updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
     `);
-    this.listOwnerStmt = this.db.prepare("select * from agent_jobs where city = ? and asker = ? order by updated_at desc, id desc limit ?");
+    this.listOwnerStmt = this.db.prepare(
+      "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
+    );
     this.maxSeqStmt = this.db.prepare("select coalesce(max(seq), 0) as m from agent_events where job_id = ?");
     this.insertEventStmt = this.db.prepare("insert into agent_events (job_id, seq, kind, payload_json, at) values (?, ?, ?, ?, ?)");
     this.eventsAfterStmt = this.db.prepare(
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
     this.recoverStmt = this.db.prepare("select id from agent_jobs where city = ? and state in ('queued', 'running')");
+    this.saveCkptStateStmt = this.db.prepare(
+      "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
+    );
+    this.getCkptStateStmt = this.db.prepare("select snapshot_json from agent_checkpoint_states where job_id = ? and seq = ?");
   }
 
   createJob(input: CreateJobInput): { readonly job: AgentJobRow; readonly created: boolean } {
@@ -225,10 +454,17 @@ export class AgentStore {
         if (existing) return { job: rowToJob(existing), created: false };
       }
       const id = `ag_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const ownerDid = input.owner?.trim() || input.asker;
+      const roleId: AgentRoleId = input.role ?? "general";
+      const serializedTaint = input.taint && input.taint.kind === "readers" ? serializeReaderScope(input.taint) : null;
+      const serializedPlan = input.plan && input.plan.length > 0 ? JSON.stringify(input.plan) : null;
+      const serializedDeliverables = input.deliverables && input.deliverables.length > 0 ? JSON.stringify(input.deliverables) : null;
       this.insertJobStmt.run(
         id,
         input.city,
         input.asker,
+        ownerDid,
+        roleId,
         input.clientId ?? null,
         input.ask,
         "queued",
@@ -236,22 +472,33 @@ export class AgentStore {
         input.think ? 1 : 0,
         input.sandboxAllowed ? 1 : 0,
         input.maxSteps ?? null,
+        serializedPlan,
+        serializedDeliverables,
+        serializedTaint,
         JSON.stringify(input.messages),
         input.now,
         input.now,
       );
-      this.insertEventStmt.run(id, 1, "user", JSON.stringify({ text: input.ask }), input.now);
+      this.insertEventStmt.run(id, 1, "user", JSON.stringify({ text: input.ask, owner: ownerDid, role: roleId }), input.now);
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
       return { job: rowToJob(created), created: true };
     });
   }
 
-  getOwnedJob(city: string, asker: string, id: string): AgentJobRow | undefined {
-    const row = this.getByOwnerStmt.get(id, city, asker) as Record<string, unknown> | undefined;
+  getOwnedJob(city: string, ownerDid: string, id: string): AgentJobRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.getByOwnerStmt.get(id, city, ownerDid) as Record<string, unknown> | undefined;
+    return row ? rowToJob(row) : undefined;
+  }
+
+  getJobInCity(city: string, id: string): AgentJobRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const row = this.getByCityIdStmt.get(id, city) as Record<string, unknown> | undefined;
     return row ? rowToJob(row) : undefined;
   }
 
   getJob(id: string): AgentJobRow | undefined {
+    if (!this.db.isOpen) return undefined;
     const row = this.getByIdStmt.get(id) as Record<string, unknown> | undefined;
     return row ? rowToJob(row) : undefined;
   }
@@ -274,12 +521,39 @@ export class AgentStore {
     });
   }
 
-  listOwnedJobs(city: string, asker: string, limit: number): AgentJobRow[] {
-    const rows = this.listOwnerStmt.all(city, asker, limit) as Record<string, unknown>[];
+  listJobsForOwner(city: string, ownerDid: string, limit: number): AgentJobRow[] {
+    const rows = this.listOwnerStmt.all(city, ownerDid, limit) as Record<string, unknown>[];
     return rows.map(rowToJob);
   }
 
+  listOwnedJobs(city: string, ownerDid: string, limit: number): AgentJobRow[] {
+    return this.listJobsForOwner(city, ownerDid, limit);
+  }
+
+  saveCheckpointState(jobId: string, seq: number, snapshot: CheckpointStateSnapshot): void {
+    this.saveCkptStateStmt.run(jobId, seq, JSON.stringify(snapshot));
+  }
+
+  getCheckpointState(jobId: string, seq: number): CheckpointStateSnapshot | undefined {
+    const row = this.getCkptStateStmt.get(jobId, seq) as { snapshot_json?: unknown } | undefined;
+    if (!row || typeof row.snapshot_json !== "string") return undefined;
+    try {
+      const obj = asObject(JSON.parse(row.snapshot_json));
+      if (!obj) return undefined;
+      return {
+        messages: parseMessages(JSON.stringify(obj.messages ?? [])),
+        plan: parsePlan(JSON.stringify(obj.plan ?? [])),
+        deliverables: parseDeliverables(JSON.stringify(obj.deliverables ?? [])),
+        ...(typeof obj.text === "string" ? { text: obj.text } : {}),
+        workspaceArchive: obj.workspaceArchive === true,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
   appendEvent(jobId: string, kind: AgentEventKind, payload: unknown, at: number): AgentEventRow {
+    if (!this.db.isOpen) return { seq: 0, kind, data: JSON.stringify(payload), at };
     return this.tx(() => {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
@@ -299,6 +573,7 @@ export class AgentStore {
   }
 
   updateJob(id: string, patch: UpdateJobPatch): void {
+    if (!this.db.isOpen) return;
     const sets: string[] = ["updated_at = ?"];
     const args: Array<string | number | null> = [patch.updatedAt];
     if (patch.state !== undefined) {
@@ -328,6 +603,22 @@ export class AgentStore {
     if (patch.pending !== undefined) {
       sets.push("pending_json = ?");
       args.push(patch.pending === null ? null : JSON.stringify(patch.pending));
+    }
+    if (patch.question !== undefined) {
+      sets.push("question_json = ?");
+      args.push(patch.question === null ? null : JSON.stringify(patch.question));
+    }
+    if (patch.plan !== undefined) {
+      sets.push("plan_json = ?");
+      args.push(patch.plan.length === 0 ? null : JSON.stringify(patch.plan));
+    }
+    if (patch.deliverables !== undefined) {
+      sets.push("deliverables_json = ?");
+      args.push(patch.deliverables.length === 0 ? null : JSON.stringify(patch.deliverables));
+    }
+    if (patch.checkpoints !== undefined) {
+      sets.push("checkpoints_json = ?");
+      args.push(patch.checkpoints.length === 0 ? null : JSON.stringify(patch.checkpoints));
     }
     if (patch.taint !== undefined) {
       const merged = intersectReaderScopes(this.getJobTaint(id), patch.taint);

@@ -1,6 +1,19 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { createVolatile, updateVolatile } from "cordis";
 import { expect, test } from "vitest";
-import { buildIronProxyEnv, type ExeEgressPolicy, exeDevSandbox, isBlockedHost, parseProxyTokens } from "../src/sandbox.ts";
+import {
+  assertSafeSandboxVmName,
+  buildIronProxyEnv,
+  type ExeEgressPolicy,
+  exeDevSandbox,
+  isBlockedHost,
+  isSafeSandboxVmName,
+  parseProxyTokens,
+  STAGE_BASE64_CHUNK_BYTES,
+} from "../src/sandbox.ts";
 
 test("iron-proxy helpers block SSRF hosts, parse proxy tokens, and build sanitized env", () => {
   expect(isBlockedHost("127.0.0.1")).toBe(true);
@@ -35,7 +48,7 @@ test("iron-proxy helpers block SSRF hosts, parse proxy tokens, and build sanitiz
   expect(() => buildIronProxyEnv({ allowHosts: ["169.254.169.254"] })).toThrow(/blocked iron-proxy allowlist host/);
 });
 
-test("exeDevSandbox creates ephemeral VM with volatile egress, passes --egress=none when none, injects iron-proxy env, and removes VM", async () => {
+test("exeDevSandbox omits -- in ssh, maps egress none to --egress=integrations with zero integrations and empty proxyEnv, tags VMs, and removes VM", async () => {
   const calls: Array<{ readonly url: string; readonly auth: string | null; readonly body: string }> = [];
   const egress = createVolatile<ExeEgressPolicy>("integrations");
 
@@ -46,6 +59,9 @@ test("exeDevSandbox creates ephemeral VM with volatile egress, passes --egress=n
     calls.push({ url, auth: headers.get("authorization"), body });
     if (body.startsWith("new --sandbox")) {
       return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+    if (body.startsWith("tag ")) {
+      return new Response("tagged\n", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("ssh ")) {
       return new Response("hello-from-kvm\n", { status: 200, headers: { "x-exe-exit": "0" } });
@@ -75,30 +91,200 @@ test("exeDevSandbox creates ephemeral VM with volatile egress, passes --egress=n
 
   expect(res.exitCode).toBe(0);
   expect(res.stdout).toBe("hello-from-kvm\n");
-  expect(calls.length).toBe(3);
+  expect(calls.length).toBe(4);
   expect(calls[0]?.auth).toBe("Bearer exe1_test_token");
   expect(calls[0]?.body).toContain("--sandbox");
   expect(calls[0]?.body).toContain("--egress=integrations");
   expect(calls[0]?.body).toContain("--integration=github-proxy");
-  expect(calls[1]?.body).toContain("HTTPS_PROXY=");
-  expect(calls[1]?.body).toContain("http://proxy.local:8080");
-  expect(calls[1]?.body).toContain("API_TOKEN=");
-  expect(calls[1]?.body).toContain("iron_placeholder_123");
-  expect(calls[1]?.body).toContain("node /tmp/run.mjs");
-  expect(calls[2]?.body).toMatch(/^rm pol-sbx-/);
+  expect(calls[1]?.body).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
+  expect(calls[2]?.body).toMatch(/^ssh pol-sbx-[a-z0-9]+ sh -lc '/);
+  expect(calls[2]?.body).not.toContain(" -- sh -lc");
+  expect(calls[2]?.body).toContain("HTTPS_PROXY=");
+  expect(calls[2]?.body).toContain("http://proxy.local:8080");
+  expect(calls[2]?.body).toContain("API_TOKEN=");
+  expect(calls[2]?.body).toContain("iron_placeholder_123");
+  expect(calls[2]?.body).toContain("node /tmp/run.mjs");
+  expect(calls[3]?.body).toMatch(/^rm pol-sbx-/);
 
   updateVolatile(egress, createVolatile<ExeEgressPolicy>("none"));
   calls.length = 0;
   await sandbox.exec({ language: "sh", code: "echo hi", timeoutMs: 5_000 });
   expect(calls[0]?.body).toContain("--no-email");
-  expect(calls[0]?.body).toContain("--egress=none");
-  expect(calls[0]?.body).not.toContain("--egress=integrations");
+  expect(calls[0]?.body).toContain("--egress=integrations");
+  expect(calls[0]?.body).not.toContain("--egress=none");
   expect(calls[0]?.body).not.toContain("--integration=");
+  expect(calls[2]?.body).not.toContain("HTTPS_PROXY=");
+  expect(calls[2]?.body).not.toContain("API_TOKEN=");
 
   updateVolatile(egress, createVolatile<ExeEgressPolicy>("all"));
   calls.length = 0;
   await sandbox.exec({ language: "sh", code: "echo all", timeoutMs: 5_000 });
   expect(calls[0]?.body).toContain("--egress=all");
+});
+
+test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back to new when baseVm is absent, and guards rm prefix", async () => {
+  expect(isSafeSandboxVmName("pol-sbx-abc123def456", "pol-sbx", "pol-agent-base")).toBe(true);
+  expect(isSafeSandboxVmName("pol-agent-base", "pol-sbx", "pol-agent-base")).toBe(false);
+  expect(isSafeSandboxVmName("pol-agent-base", "pol", "pol-agent-base")).toBe(false);
+  expect(isSafeSandboxVmName("polis", "pol-sbx", "pol-agent-base")).toBe(false);
+  expect(isSafeSandboxVmName("sibian-os", "pol-sbx", "pol-agent-base")).toBe(false);
+  expect(isSafeSandboxVmName("pol-sbx-", "pol-sbx", "pol-agent-base")).toBe(false);
+  expect(() => assertSafeSandboxVmName("pol-agent-base", "pol-sbx", "pol-agent-base")).toThrow(/refusing to remove non-sandbox VM/);
+  expect(() => assertSafeSandboxVmName("sibian-os", "pol-sbx")).toThrow(/refusing to remove non-sandbox VM/);
+
+  const commands: string[] = [];
+  let baseExists = true;
+
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    commands.push(body);
+    if (body.startsWith("cp ")) {
+      if (!baseExists) {
+        return new Response("vm pol-agent-base not found", { status: 404, headers: { "x-exe-exit": "1" } });
+      }
+      return new Response("cloned\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+    return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+  };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_base_tok",
+    image: "exeuntu",
+    baseVm: "pol-agent-base",
+    egress: "all",
+    fetcher,
+  });
+
+  await sandbox.exec({ language: "sh", code: "echo cloned", timeoutMs: 5_000, sessionId: "job-clone" });
+  expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --sandbox$/);
+  expect(commands[1]).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
+  expect(commands[2]).toMatch(/^egress pol-sbx-[a-z0-9]+ all$/);
+  expect(commands[3]).toMatch(/^ssh pol-sbx-[a-z0-9]+ sh -lc 'mkdir -p \/workspace'$/);
+
+  commands.length = 0;
+  await sandbox.pauseSession?.("job-clone");
+  expect(commands).toEqual([expect.stringMatching(/^pause pol-sbx-[a-z0-9]+$/)]);
+
+  commands.length = 0;
+  await sandbox.resumeSession?.("job-clone");
+  expect(commands).toEqual([expect.stringMatching(/^resume pol-sbx-[a-z0-9]+$/)]);
+
+  await sandbox.closeSession?.("job-clone");
+
+  baseExists = false;
+  commands.length = 0;
+  await sandbox.exec({ language: "sh", code: "echo fallback", timeoutMs: 5_000 });
+  expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --sandbox$/);
+  expect(commands[1]).toMatch(/^new --sandbox --no-email --name pol-sbx-[a-z0-9]+ --image 'exeuntu' --egress=all$/);
+  expect(commands[2]).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
+});
+
+test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/importWorkspace round-trips .tar.zst archives", async () => {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-sbx-archive-"));
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const sshBodies: string[] = [];
+
+  const unquote = (raw: string): string => {
+    const t = raw.trim();
+    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
+  };
+
+  const fetcher: typeof fetch = async (_input, init) => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    if (body.startsWith("new ")) {
+      const m = /--name\s+([a-z0-9-]+)/i.exec(body);
+      const vmName = m?.[1] ?? "pol-sbx-test";
+      const workspace = join(vmRoot, vmName, "workspace");
+      const tmp = join(vmRoot, vmName, "tmp");
+      mkdirSync(workspace, { recursive: true });
+      mkdirSync(tmp, { recursive: true });
+      vmDirs.set(vmName, { workspace, tmp });
+      return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+    if (body.startsWith("tag ") || body.startsWith("rm ")) {
+      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+    }
+    if (body.startsWith("ssh ")) {
+      sshBodies.push(body);
+      const m = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
+      if (!dirs || !m?.[2]) return new Response("missing vm", { status: 404, headers: { "x-exe-exit": "1" } });
+      const inner = unquote(m[2])
+        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
+        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`);
+      const proc = spawnSync("sh", ["-lc", inner], {
+        cwd: dirs.workspace,
+        env: {
+          PATH: `${dirname(process.execPath)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          HOME: dirs.tmp,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      });
+      const ndjson = [
+        ...(proc.stdout ? [JSON.stringify({ stdout: Buffer.from(proc.stdout, "utf8").toString("base64") })] : []),
+        ...(proc.stderr ? [JSON.stringify({ stderr: Buffer.from(proc.stderr, "utf8").toString("base64") })] : []),
+        JSON.stringify({ exit_code: proc.status ?? 1 }),
+      ].join("\n");
+      return new Response(ndjson, { status: 200, headers: { "content-type": "application/x-ndjson" } });
+    }
+    return new Response("bad", { status: 400, headers: { "x-exe-exit": "1" } });
+  };
+
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://exe.dev",
+    token: "exe1_stage_tok",
+    image: "exeuntu",
+    egress: "none",
+    fetcher,
+  });
+
+  try {
+    await expect(sandbox.stageFiles?.("s-1", [{ path: "../etc/passwd", bytes: new Uint8Array([1, 2, 3]) }], 5_000)).rejects.toThrow(
+      /escapes \/workspace/,
+    );
+
+    const largeBytes = new Uint8Array(65_000);
+    for (let i = 0; i < largeBytes.length; i++) largeBytes[i] = (i * 31 + 7) & 0xff;
+    const noteBytes = new Uint8Array(Buffer.from("# Manuscript\nChapter 1\n", "utf8"));
+
+    sshBodies.length = 0;
+    await sandbox.stageFiles?.(
+      "s-1",
+      [
+        { path: "inputs/manuscript.bin", bytes: largeBytes },
+        { path: "inputs/outline.md", bytes: noteBytes },
+      ],
+      10_000,
+    );
+
+    const stageCalls = sshBodies.filter((b) => b.includes("manuscript.bin"));
+    expect(stageCalls.length).toBeGreaterThanOrEqual(3);
+    for (const body of stageCalls) {
+      expect(body.length).toBeLessThan(STAGE_BASE64_CHUNK_BYTES + 512);
+    }
+
+    const archive = await sandbox.exportWorkspace?.("s-1", 10_000);
+    expect(archive).toBeDefined();
+    expect(archive && archive.byteLength > 0).toBe(true);
+
+    if (archive) {
+      await sandbox.importWorkspace?.("s-2", archive, 10_000);
+    }
+    const vm2Entry = [...vmDirs.entries()][1];
+    expect(vm2Entry).toBeDefined();
+    if (vm2Entry) {
+      const ws2 = vm2Entry[1].workspace;
+      const restoredBin = new Uint8Array(readFileSync(join(ws2, "inputs", "manuscript.bin")));
+      expect(restoredBin).toEqual(largeBytes);
+      expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
+      expect(existsSync(join(vm2Entry[1].tmp, "pol-ckpt.tar.zst"))).toBe(false);
+    }
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(vmRoot, { recursive: true, force: true });
+  }
 });
 
 test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and attaches exe.dev integrations", async () => {
@@ -107,7 +293,7 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
     const headers = new Headers(init?.headers);
     const body = typeof init?.body === "string" ? init.body : "";
     calls.push({ body, accept: headers.get("accept") });
-    if (body.startsWith("new ")) {
+    if (body.startsWith("new ") || body.startsWith("tag ")) {
       return new Response(`${JSON.stringify({ exit_code: 0 })}\n`, {
         status: 200,
         headers: { "content-type": "application/x-ndjson" },
@@ -159,7 +345,7 @@ test("exeDevSandbox cleans up VM on timeout and reports cleanup errors via onCle
 
   const fetcher: typeof fetch = async (_input, init) => {
     const body = typeof init?.body === "string" ? init.body : "";
-    if (body.startsWith("new --sandbox")) {
+    if (body.startsWith("new --sandbox") || body.startsWith("tag ")) {
       return new Response("ok", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("rm ")) {

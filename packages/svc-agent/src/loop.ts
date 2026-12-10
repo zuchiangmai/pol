@@ -1,14 +1,41 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
-import type { AgentJobState } from "@pol/contract/svc/agent";
+import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
+import type { Storage } from "@pol/host";
 import { asArray, asFailure, asObject, type CityServiceHub, type KeyState, type Meter, SvcFailure } from "@pol/svc-kit";
-import type { SandboxBackend } from "./sandbox.ts";
-import type { AgentEventRow, AgentJobRow, AgentStore, PendingApproval, StoredMessage, ToolCallItem } from "./store.ts";
-import { type ReaderScope, type SessionTaintTracker, TaintFlowError } from "./taint.ts";
+import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
+import { type CheckpointRecord, type CheckpointStore, MemoryCheckpointStore } from "./checkpoints.ts";
+import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
+import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } from "./roles.ts";
+import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
+import type {
+  AgentEventRow,
+  AgentJobRow,
+  AgentStore,
+  CheckpointStateSnapshot,
+  DeliverableItem,
+  OwnerQuestion,
+  PendingApproval,
+  PlanStepItem,
+  StoredMessage,
+  ToolCallItem,
+} from "./store.ts";
+import {
+  classifyRecordScope,
+  intersectReaderScopes,
+  observeRecord,
+  PUBLIC_SCOPE,
+  type ReaderScope,
+  type SessionTaintTracker,
+  TaintFlowError,
+} from "./taint.ts";
 import {
   type AgentTool,
   buildProposedDraft,
   checkToolDestinationFlow,
+  isPrivateRecordType,
   type ToolRegistry,
   type ToolRunContext,
   toOpenAiTool,
@@ -49,11 +76,26 @@ export interface LoopLimits {
   readonly maxChars: Live<number>;
   readonly wallTimeMs: Live<number>;
   readonly sandboxEnabled: Live<boolean>;
+  readonly sandboxTimeoutMs?: Live<number>;
+  readonly useInVmPi?: Live<boolean>;
+}
+
+export interface StartAttachmentInput {
+  readonly name: string;
+  readonly mime: string;
+  readonly text?: string;
+  readonly base64?: string;
+  readonly cid?: string;
 }
 
 export interface StartJobInput {
   readonly id?: string;
+  readonly owner?: string;
+  readonly role?: string;
   readonly ask: string;
+  readonly attachments?: readonly StartAttachmentInput[];
+  readonly fromJob?: string;
+  readonly fromCheckpoint?: number;
   readonly slot?: string;
   readonly think?: boolean;
   readonly sandbox?: boolean;
@@ -67,9 +109,18 @@ export interface ApproveJobInput {
   readonly input?: string;
 }
 
+export interface RestoreJobInput {
+  readonly job: string;
+  readonly seq: number;
+  readonly ask?: string;
+}
+
 export interface AgentRunnerOptions {
   readonly city: string;
   readonly store: AgentStore;
+  readonly storage?: Storage;
+  readonly checkpoints?: CheckpointStore;
+  readonly closeSandboxOnDone?: boolean;
   readonly tools: ToolRegistry;
   readonly limits: LoopLimits;
   readonly keys: KeyState;
@@ -77,13 +128,24 @@ export interface AgentRunnerOptions {
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
+  readonly gate?: AgentGate;
+  readonly getPublicGateUrl?: () => string | undefined;
+  readonly isCoordinator?: (asker: string) => boolean;
+  readonly keepBlob?: ToolRunContext["keepBlob"];
+  readonly drawIllustration?: ToolRunContext["drawIllustration"];
   readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly now?: () => number;
 }
 
+interface PendingWorkspaceBootstrap {
+  readonly branchArchive?: Uint8Array;
+  readonly stagedFiles: readonly SandboxStagedFile[];
+}
+
 interface ActiveRun {
   readonly asker: string;
+  readonly owner: string;
   readonly controller: AbortController;
   readonly startedAt: number;
   readonly steers: string[];
@@ -91,8 +153,8 @@ interface ActiveRun {
   promise: Promise<void>;
 }
 
-const SYSTEM_PROMPT =
-  "You are a helpful cloud assistant for a Zu city user. Use read-only tools to gather facts, propose drafts for write actions, and keep answers concise and grounded in tool observations.";
+const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
+const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 60_000;
 
 function parseSlot(raw: string | undefined): "main" | "fast" | "vision" {
   return raw === "fast" || raw === "vision" ? raw : "main";
@@ -154,9 +216,73 @@ function needsToolApproval(tool: AgentTool, input: Record<string, unknown>, ctx:
   return tool.needsApproval === true;
 }
 
+function sanitizeAttachmentFilename(rawName: string, index: number, used: Set<string>): string {
+  const base = posix.basename(rawName.replace(/\\/g, "/")).trim();
+  const cleaned = base.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^_+|_+$/g, "");
+  const stem = !cleaned || cleaned === "." || cleaned === ".." ? `attachment_${index + 1}` : cleaned;
+  if (!used.has(stem)) {
+    used.add(stem);
+    return stem;
+  }
+  const ext = posix.extname(stem);
+  const nameOnly = ext ? stem.slice(0, -ext.length) : stem;
+  let suffix = 2;
+  while (used.has(`${nameOnly}_${suffix}${ext}`)) {
+    suffix += 1;
+  }
+  const unique = `${nameOnly}_${suffix}${ext}`;
+  used.add(unique);
+  return unique;
+}
+
+function encodeFallbackSnapshot(snapshot: Omit<CheckpointStateSnapshot, "workspaceArchive">): Uint8Array {
+  return new Uint8Array(
+    Buffer.from(
+      JSON.stringify({
+        format: "pol-agent-session-v1",
+        messages: snapshot.messages,
+        plan: snapshot.plan,
+        deliverables: snapshot.deliverables,
+        ...(snapshot.text !== undefined ? { text: snapshot.text } : {}),
+      }),
+      "utf8",
+    ),
+  );
+}
+
+function parseFallbackSnapshot(bytes: Uint8Array): CheckpointStateSnapshot | undefined {
+  try {
+    const obj = asObject(JSON.parse(Buffer.from(bytes).toString("utf8")));
+    if (obj?.format !== "pol-agent-session-v1") return undefined;
+    return {
+      messages: Array.isArray(obj.messages) ? (obj.messages as StoredMessage[]) : [],
+      plan: Array.isArray(obj.plan) ? (obj.plan as PlanStepItem[]) : [],
+      deliverables: Array.isArray(obj.deliverables) ? (obj.deliverables as DeliverableItem[]) : [],
+      ...(typeof obj.text === "string" ? { text: obj.text } : {}),
+      workspaceArchive: false,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function isReachablePublicHttpsGate(urlRaw: string | undefined): urlRaw is string {
+  if (!urlRaw) return false;
+  try {
+    const parsed = new URL(urlRaw);
+    if (parsed.protocol !== "https:") return false;
+    return !isBlockedHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export class AgentRunner {
   private readonly city: string;
   private readonly store: AgentStore;
+  private readonly storage?: Storage;
+  private readonly checkpoints: CheckpointStore;
+  private readonly closeSandboxOnDone: boolean;
   private readonly tools: ToolRegistry;
   private readonly limits: LoopLimits;
   private readonly keys: KeyState;
@@ -164,15 +290,26 @@ export class AgentRunner {
   private readonly hub?: CityServiceHub;
   private readonly meter: Meter;
   private readonly getSandbox: () => SandboxBackend | undefined;
+  private readonly gate?: AgentGate;
+  private readonly getPublicGateUrl?: () => string | undefined;
+  private readonly isCoordinator: (asker: string) => boolean;
+  private readonly keepBlob?: ToolRunContext["keepBlob"];
+  private readonly drawIllustration?: ToolRunContext["drawIllustration"];
   private readonly taint: SessionTaintTracker;
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
+  private readonly pendingBootstraps = new Map<string, PendingWorkspaceBootstrap>();
+  private readonly liveSandboxSessions = new Set<string>();
+  private readonly inVmPiJobs = new Set<string>();
   private disposed = false;
 
   constructor(opts: AgentRunnerOptions) {
     this.city = opts.city;
     this.store = opts.store;
+    if (opts.storage) this.storage = opts.storage;
+    this.checkpoints = opts.checkpoints ?? new MemoryCheckpointStore();
+    this.closeSandboxOnDone = opts.closeSandboxOnDone ?? opts.checkpoints !== undefined;
     this.tools = opts.tools;
     this.limits = opts.limits;
     this.keys = opts.keys;
@@ -180,6 +317,11 @@ export class AgentRunner {
     if (opts.hub) this.hub = opts.hub;
     this.meter = opts.meter;
     this.getSandbox = opts.getSandbox;
+    if (opts.gate) this.gate = opts.gate;
+    if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
+    this.isCoordinator = opts.isCoordinator ?? (() => false);
+    if (opts.keepBlob) this.keepBlob = opts.keepBlob;
+    if (opts.drawIllustration) this.drawIllustration = opts.drawIllustration;
     this.taint = opts.taint ?? opts.tools.taint;
     this.taint.bindPersistence({
       load: (jobId) => this.store.getJobTaint(jobId),
@@ -200,72 +342,408 @@ export class AgentRunner {
     return routed || this.keys.key !== undefined;
   }
 
-  start(asker: string, input: StartJobInput): { readonly job: string; readonly state: AgentJobState } {
+  private readSandboxTimeoutMs(): number {
+    return this.limits.sandboxTimeoutMs ? readLive(this.limits.sandboxTimeoutMs) : DEFAULT_SANDBOX_OP_TIMEOUT_MS;
+  }
+
+  private resolveCidAttachment(asker: string, owner: string, rawCid: string): { readonly bytes: Uint8Array; readonly taint: ReaderScope } {
+    if (!this.storage) {
+      throw new SvcFailure("bad", "host blob storage is not available for CID attachments");
+    }
+    let cid: Cid;
+    try {
+      cid = Cid.parse(rawCid.trim());
+    } catch {
+      throw new SvcFailure("bad", `invalid attachment cid: ${rawCid}`);
+    }
+    let bytes: Uint8Array | undefined;
+    if (cid.codec === DRISL) {
+      bytes = this.storage.block(cid);
+    } else {
+      try {
+        const hostBlobFile = join(this.storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+        bytes = new Uint8Array(readFileSync(hostBlobFile));
+      } catch {
+        bytes = undefined;
+      }
+    }
+    if (!bytes) {
+      throw new SvcFailure("none", `attachment blob ${rawCid} is not held by this host`);
+    }
+
+    let sawPublic = false;
+    let sawForeignRestricted = false;
+    const readableScopes: ReaderScope[] = [];
+
+    for (const holder of this.storage.blobHolders(cid)) {
+      for (const ref of holder.referring(cid)) {
+        const top = resolvePath(holder.atPath(ref.type, ref.key), this.storage.lookup).current[0];
+        if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
+        if (isPrivateRecordType(top.header.type)) {
+          if (holder.did === asker || holder.did === owner) {
+            readableScopes.push(observeRecord(PUBLIC_SCOPE, { by: holder.did, type: top.header.type }));
+          } else {
+            sawForeignRestricted = true;
+          }
+          continue;
+        }
+        const bodyBytes = holder.getBody(top.header.body);
+        let bodyObj: Record<string, unknown> | undefined;
+        if (bodyBytes) {
+          try {
+            bodyObj = asObject(decode(bodyBytes));
+          } catch {
+            bodyObj = undefined;
+          }
+        }
+        const classified = classifyRecordScope({
+          by: holder.did,
+          type: top.header.type,
+          ...(bodyObj ? { body: bodyObj } : {}),
+        });
+        if (classified.readers === "public") {
+          sawPublic = true;
+        } else if (classified.readers.has(asker) || classified.readers.has(owner)) {
+          readableScopes.push(
+            observeRecord(PUBLIC_SCOPE, {
+              by: holder.did,
+              type: top.header.type,
+              ...(bodyObj ? { body: bodyObj } : {}),
+            }),
+          );
+        } else {
+          sawForeignRestricted = true;
+        }
+      }
+    }
+
+    if (!sawPublic && readableScopes.length === 0 && sawForeignRestricted) {
+      throw new SvcFailure("deny", "attachment blob belongs to another user's private record");
+    }
+
+    let scope: ReaderScope = PUBLIC_SCOPE;
+    if (!sawPublic && readableScopes.length > 0) {
+      for (const item of readableScopes) {
+        scope = intersectReaderScopes(scope, item);
+      }
+    }
+    return { bytes, taint: scope };
+  }
+
+  start(
+    asker: string,
+    input: StartJobInput,
+  ): { readonly job: string; readonly state: AgentJobState; readonly owner: string; readonly role: AgentRoleId } {
     this.assertEnabled();
     const ask = input.ask.trim();
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
     const maxChars = readLive(this.limits.maxChars);
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
-    this.meter.check(asker, 1);
+
+    const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
+    const role = parseAgentRole(input.role);
+    this.meter.check(owner, 1);
+
+    if (input.id !== undefined && input.id.trim() !== "") {
+      const existing = this.store.createJob({
+        city: this.city,
+        asker,
+        owner,
+        role,
+        clientId: input.id.trim(),
+        ask,
+        slot: parseSlot(input.slot ?? readLive(this.limits.defaultSlot)),
+        think: input.think === true,
+        sandboxAllowed: input.sandbox === true,
+        messages: [],
+        now: this.now(),
+      });
+      if (!existing.created) {
+        return {
+          job: existing.job.id,
+          state: existing.job.state,
+          owner: existing.job.owner,
+          role: existing.job.role,
+        };
+      }
+    }
+
+    let initialTaint: ReaderScope = PUBLIC_SCOPE;
+    let branchArchive: Uint8Array | undefined;
+    let branchedHistory: readonly StoredMessage[] | undefined;
+    let branchedPlan: readonly PlanStepItem[] | undefined;
+    let branchedDeliverables: readonly DeliverableItem[] | undefined;
+
+    if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
+      const srcJob = this.requireAccessible(asker, input.fromJob.trim());
+      const targetSeq =
+        input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : srcJob.checkpoints[srcJob.checkpoints.length - 1]?.seq;
+      if (targetSeq === undefined) {
+        throw new SvcFailure("bad", `source job ${srcJob.id} has no saved checkpoints`);
+      }
+      let archive: Uint8Array | undefined;
+      try {
+        archive = this.checkpoints.load(this.city, srcJob.owner, srcJob.id, targetSeq);
+      } catch (err) {
+        throw new SvcFailure("bad", err instanceof Error ? err.message : "checkpoint integrity check failed");
+      }
+      if (!archive) {
+        throw new SvcFailure("none", `no checkpoint ${targetSeq} on job ${srcJob.id}`);
+      }
+      const snap = this.store.getCheckpointState(srcJob.id, targetSeq) ?? parseFallbackSnapshot(archive);
+      initialTaint = intersectReaderScopes(initialTaint, srcJob.taint);
+      if (snap) {
+        branchedHistory = snap.messages;
+        branchedPlan = snap.plan;
+        branchedDeliverables = snap.deliverables;
+        if (snap.workspaceArchive) {
+          branchArchive = archive;
+        }
+      }
+    }
+
+    const stagedFiles: SandboxStagedFile[] = [];
+    const inlineAttachmentBlocks: string[] = [];
+    const attachmentPaths: string[] = [];
+    const usedNames = new Set<string>();
+    let totalAttachmentBytes = 0;
+
+    for (let i = 0; i < (input.attachments?.length ?? 0); i++) {
+      const att = input.attachments?.[i];
+      if (!att) continue;
+      const safeName = sanitizeAttachmentFilename(att.name, i, usedNames);
+      const relPath = `inputs/${safeName}`;
+      let bytes: Uint8Array;
+      if (typeof att.text === "string") {
+        bytes = new Uint8Array(Buffer.from(att.text, "utf8"));
+      } else if (typeof att.base64 === "string" && att.base64.trim() !== "") {
+        bytes = new Uint8Array(Buffer.from(att.base64, "base64"));
+      } else if (typeof att.cid === "string" && att.cid.trim() !== "") {
+        const resolved = this.resolveCidAttachment(asker, owner, att.cid);
+        bytes = resolved.bytes;
+        initialTaint = intersectReaderScopes(initialTaint, resolved.taint);
+      } else {
+        throw new SvcFailure("bad", `attachment "${att.name}" must supply text, base64, or cid`);
+      }
+      totalAttachmentBytes += bytes.byteLength;
+      if (totalAttachmentBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+        throw new SvcFailure("big", "attachments exceed 32 MB total limit");
+      }
+      stagedFiles.push({ path: relPath, bytes });
+      attachmentPaths.push(`/workspace/${relPath}`);
+      if (typeof att.text === "string" || att.mime.startsWith("text/") || att.mime === "application/json") {
+        const preview = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 32_000))).toString("utf8");
+        inlineAttachmentBlocks.push(`[Attachment /workspace/${relPath} (${att.mime})]\n${preview}`);
+      }
+    }
+
+    const sandboxRequested = input.sandbox === true || (stagedFiles.length > 0 && readLive(this.limits.sandboxEnabled));
+    const sandboxWillRun = sandboxRequested && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
+    const systemPrompt = buildRoleSystemPrompt(role, {
+      city: this.city,
+      owner,
+      ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+    });
+
+    const userContent = !sandboxWillRun && inlineAttachmentBlocks.length > 0 ? `${ask}\n\n${inlineAttachmentBlocks.join("\n\n")}` : ask;
+
+    const priorWithoutSystem = (branchedHistory ?? []).filter((m, idx) => !(idx === 0 && m.role === "system"));
+    const initialMessages: StoredMessage[] = [
+      { role: "system", content: systemPrompt },
+      ...priorWithoutSystem,
+      { role: "user", content: userContent },
+    ];
 
     const slot = parseSlot(input.slot ?? readLive(this.limits.defaultSlot));
     const maxStepsLimit = readLive(this.limits.maxSteps);
     const maxSteps = input.maxSteps === undefined ? undefined : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
-    const initialMessages: StoredMessage[] = [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: ask },
-    ];
-
     const { job, created } = this.store.createJob({
       city: this.city,
       asker,
-      ...(input.id !== undefined && input.id.trim() !== "" ? { clientId: input.id.trim() } : {}),
+      owner,
+      role,
       ask,
       slot,
       think: input.think === true,
-      sandboxAllowed: input.sandbox === true,
+      sandboxAllowed: sandboxRequested,
       ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(initialTaint.kind === "readers" ? { taint: initialTaint } : {}),
+      ...(branchedPlan ? { plan: branchedPlan } : {}),
+      ...(branchedDeliverables ? { deliverables: branchedDeliverables } : {}),
       messages: initialMessages,
       now: this.now(),
     });
 
     if (created) {
+      if (initialTaint.kind === "readers") {
+        this.taint.hydrate(job.id, initialTaint);
+      }
       try {
-        this.assertCapacity(asker);
+        this.assertCapacity(owner);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         this.store.updateJob(job.id, { state: "failed", error: message, updatedAt: this.now() });
         this.store.appendEvent(job.id, "error", { error: message }, this.now());
         throw err;
       }
-      this.schedule(job.id, asker);
+      if (branchArchive || stagedFiles.length > 0) {
+        this.pendingBootstraps.set(job.id, {
+          ...(branchArchive ? { branchArchive } : {}),
+          stagedFiles,
+        });
+      }
+      this.schedule(job.id, asker, owner);
     }
-    return { job: job.id, state: job.state };
+    return { job: job.id, state: job.state, owner: job.owner, role: job.role };
   }
 
   get(asker: string, jobId: string, after = 0): { readonly job: AgentJobRow; readonly events: readonly AgentEventRow[] } {
-    const job = this.requireOwned(asker, jobId);
+    const job = this.requireAccessible(asker, jobId);
     const events = this.store.eventsAfter(job.id, Math.max(0, Math.trunc(after)));
     return { job, events };
   }
 
-  list(asker: string, limit = 20): readonly AgentJobRow[] {
+  list(asker: string, limit = 20, requestedOwner?: string): readonly AgentJobRow[] {
+    const ownerDid = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
     const clamped = Math.max(1, Math.min(100, Math.trunc(limit)));
-    return this.store.listOwnedJobs(this.city, asker, clamped);
+    return this.store.listJobsForOwner(this.city, ownerDid, clamped);
+  }
+
+  checkpointsList(asker: string, jobId: string): { readonly job: string; readonly checkpoints: readonly CheckpointRecord[] } {
+    const job = this.requireAccessible(asker, jobId);
+    const stored = job.checkpoints.length > 0 ? job.checkpoints : this.checkpoints.list(this.city, job.owner, job.id);
+    return { job: job.id, checkpoints: stored };
+  }
+
+  async restore(
+    asker: string,
+    input: RestoreJobInput,
+  ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly restoredSeq: number }> {
+    this.assertEnabled();
+    const job = this.requireAccessible(asker, input.job);
+    const active = this.active.get(job.id);
+    if ((active && !active.stopped) || job.state === "running") {
+      throw new SvcFailure("busy", "stop the running job before restoring a checkpoint");
+    }
+    const seq = Math.trunc(input.seq);
+    if (!Number.isInteger(seq) || seq < 1) {
+      throw new SvcFailure("bad", "seq must be a positive integer");
+    }
+
+    let archiveBytes: Uint8Array | undefined;
+    try {
+      archiveBytes = this.checkpoints.load(this.city, job.owner, job.id, seq);
+    } catch (err) {
+      throw new SvcFailure("bad", err instanceof Error ? err.message : "checkpoint integrity check failed");
+    }
+    if (!archiveBytes) {
+      throw new SvcFailure("none", `no checkpoint ${seq} on job ${job.id}`);
+    }
+
+    const snap = this.store.getCheckpointState(job.id, seq) ?? parseFallbackSnapshot(archiveBytes);
+    const sandbox = this.getSandbox();
+    const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && sandbox !== undefined;
+    if (snap?.workspaceArchive && includeSandbox && sandbox?.importWorkspace) {
+      await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs());
+      this.liveSandboxSessions.add(job.id);
+    }
+
+    const baseMessages = snap ? [...snap.messages] : [...job.messages];
+    const basePlan = snap ? [...snap.plan] : [...job.plan];
+    const baseDeliverables = snap ? [...snap.deliverables] : [...job.deliverables];
+    const followUpAsk = input.ask?.trim();
+    const now = this.now();
+
+    if (followUpAsk) {
+      const maxChars = readLive(this.limits.maxChars);
+      if (followUpAsk.length > maxChars) {
+        throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
+      }
+      this.assertCapacity(job.owner);
+      this.meter.check(job.owner, 1);
+      const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
+      this.store.updateJob(job.id, {
+        state: "queued",
+        text: null,
+        error: null,
+        pending: null,
+        question: null,
+        plan: basePlan,
+        deliverables: baseDeliverables,
+        messages: nextMessages,
+        updatedAt: now,
+      });
+      this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
+      this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
+      this.schedule(job.id, asker, job.owner, { piPrompt: followUpAsk });
+      return { job: job.id, state: "queued", restoredSeq: seq };
+    }
+
+    this.store.updateJob(job.id, {
+      state: "done",
+      text: snap?.text ?? job.text ?? null,
+      error: null,
+      pending: null,
+      question: null,
+      plan: basePlan,
+      deliverables: baseDeliverables,
+      messages: baseMessages,
+      updatedAt: now,
+    });
+    this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
+    return { job: job.id, state: "done", restoredSeq: seq };
   }
 
   approve(asker: string, input: ApproveJobInput): { readonly job: string; readonly state: AgentJobState } {
     this.assertEnabled();
-    const job = this.requireOwned(asker, input.job);
+    const job = this.requireAccessible(asker, input.job);
     if (job.state !== "waiting_approval" || !job.pending) {
       throw new SvcFailure("bad", "job is not waiting for approval");
     }
     if (job.pending.callId !== input.callId) {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
     }
+
     let patchedInput = job.pending.input;
-    if (input.allow && input.input !== undefined) {
+    let extractedAnswer: string | undefined;
+
+    if (job.pending.tool === "ask_owner") {
+      let baseArgs: Record<string, unknown> = {};
+      try {
+        baseArgs = parseToolArgs(job.pending.input);
+      } catch {
+        baseArgs = {};
+      }
+      if (input.allow && input.input !== undefined) {
+        const rawTrimmed = input.input.trim();
+        let parsedOverride: unknown;
+        try {
+          parsedOverride = JSON.parse(rawTrimmed);
+        } catch {
+          parsedOverride = rawTrimmed;
+        }
+        if (typeof parsedOverride === "string") {
+          extractedAnswer = parsedOverride;
+          patchedInput = JSON.stringify({ ...baseArgs, answer: parsedOverride });
+        } else {
+          const obj = asObject(parsedOverride);
+          if (!obj) throw new SvcFailure("bad", "question answer must be a JSON object or string");
+          const ans =
+            typeof obj.answer === "string"
+              ? obj.answer
+              : typeof obj.choice === "string"
+                ? obj.choice
+                : typeof obj.selected === "string"
+                  ? obj.selected
+                  : typeof obj.text === "string"
+                    ? obj.text
+                    : "";
+          extractedAnswer = ans;
+          patchedInput = JSON.stringify({ ...baseArgs, ...obj });
+        }
+      }
+    } else if (input.allow && input.input !== undefined) {
       try {
         parseToolArgs(input.input);
       } catch (err) {
@@ -273,24 +751,45 @@ export class AgentRunner {
       }
       patchedInput = input.input;
     }
-    this.assertCapacity(asker);
-    this.meter.check(asker, 1);
+
+    this.assertCapacity(job.owner);
+    this.meter.check(job.owner, 1);
 
     const decision: PendingApproval = {
       ...job.pending,
       input: patchedInput,
     };
     const now = this.now();
-    this.store.appendEvent(job.id, "approval_res", { callId: decision.callId, tool: decision.tool, allow: input.allow }, now);
-    this.store.updateJob(job.id, { state: "queued", pending: null, updatedAt: now });
-    this.schedule(job.id, asker, { decision, allow: input.allow });
+    this.store.appendEvent(
+      job.id,
+      "approval_res",
+      {
+        callId: decision.callId,
+        tool: decision.tool,
+        allow: input.allow,
+        ...(extractedAnswer !== undefined ? { answer: extractedAnswer } : {}),
+      },
+      now,
+    );
+    this.store.updateJob(job.id, { state: "queued", pending: null, question: null, updatedAt: now });
+    const resumePiPrompt =
+      this.inVmPiJobs.has(job.id) && decision.tool === "ask_owner"
+        ? input.allow
+          ? `Owner answered your question: ${extractedAnswer ?? "Approved"}`
+          : "Owner declined the question; proceed with the safest default."
+        : undefined;
+    this.schedule(job.id, asker, job.owner, {
+      decision,
+      allow: input.allow,
+      ...(resumePiPrompt ? { piPrompt: resumePiPrompt } : {}),
+    });
     return { job: job.id, state: "queued" };
   }
 
   say(asker: string, jobId: string, rawText: string): { readonly job: string; readonly state: AgentJobState } {
     const text = rawText.trim();
     if (!text) throw new SvcFailure("bad", "give non-empty text");
-    const job = this.requireOwned(asker, jobId);
+    const job = this.requireAccessible(asker, jobId);
     if (job.state === "waiting_approval") {
       throw new SvcFailure("bad", "job is waiting for approval; approve or stop it first");
     }
@@ -302,8 +801,8 @@ export class AgentRunner {
       return { job: job.id, state: job.state };
     }
     this.assertEnabled();
-    this.assertCapacity(asker);
-    this.meter.check(asker, 1);
+    this.assertCapacity(job.owner);
+    this.meter.check(job.owner, 1);
     const nextMessages: StoredMessage[] = [...job.messages, { role: "user", content: text }];
     this.store.appendEvent(job.id, "user", { text }, now);
     this.store.updateJob(job.id, {
@@ -313,23 +812,24 @@ export class AgentRunner {
       messages: nextMessages,
       updatedAt: now,
     });
-    this.schedule(job.id, asker);
+    this.schedule(job.id, asker, job.owner, { piPrompt: text });
     return { job: job.id, state: "queued" };
   }
 
   stop(asker: string, jobId: string): { readonly job: string; readonly state: AgentJobState } {
-    const job = this.requireOwned(asker, jobId);
+    const job = this.requireAccessible(asker, jobId);
     const active = this.active.get(job.id);
     if (active) {
       active.stopped = true;
       active.controller.abort(new Error("stopped by user"));
     }
+    this.gate?.revokeJob(job.id);
     this.releaseJobSession(job.id);
     if (job.state === "done" || job.state === "stopped" || job.state === "failed") {
       return { job: job.id, state: job.state };
     }
     const now = this.now();
-    this.store.updateJob(job.id, { state: "stopped", pending: null, updatedAt: now });
+    this.store.updateJob(job.id, { state: "stopped", pending: null, question: null, updatedAt: now });
     this.store.appendEvent(job.id, "stopped", { reason: "stopped by user" }, now);
     return { job: job.id, state: "stopped" };
   }
@@ -340,9 +840,10 @@ export class AgentRunner {
 
   dispose(): void {
     this.disposed = true;
-    for (const run of this.active.values()) {
+    for (const [jobId, run] of this.active) {
       run.stopped = true;
       run.controller.abort(new Error("host shutting down"));
+      this.gate?.revokeJob(jobId);
     }
     const sandbox = this.getSandbox();
     if (sandbox?.dispose) {
@@ -351,6 +852,9 @@ export class AgentRunner {
   }
 
   private releaseJobSession(jobId: string): void {
+    this.pendingBootstraps.delete(jobId);
+    this.liveSandboxSessions.delete(jobId);
+    this.inVmPiJobs.delete(jobId);
     this.taint.deleteSession(jobId);
     const sandbox = this.getSandbox();
     if (sandbox?.closeSession) {
@@ -363,7 +867,7 @@ export class AgentRunner {
     if (!readLive(this.limits.enabled)) throw new SvcFailure("busy", "agent service is paused by operator");
   }
 
-  private assertCapacity(asker: string): void {
+  private assertCapacity(owner: string): void {
     const maxTotal = readLive(this.limits.running);
     const maxPerPerson = readLive(this.limits.maxPerPerson);
     let total = 0;
@@ -371,23 +875,35 @@ export class AgentRunner {
     for (const run of this.active.values()) {
       if (run.stopped) continue;
       total++;
-      if (run.asker === asker) mine++;
+      if (run.owner === owner) mine++;
     }
     if (total >= maxTotal || mine >= maxPerPerson) {
       throw new SvcFailure("busy", "too many agent jobs running; wait for one to finish");
     }
   }
 
-  private requireOwned(asker: string, jobId: string): AgentJobRow {
-    const job = this.store.getOwnedJob(this.city, asker, jobId);
-    if (!job) throw new SvcFailure("none", `no agent job ${jobId}`);
+  private requireAccessible(asker: string, jobId: string): AgentJobRow {
+    const job = this.store.getJobInCity(this.city, jobId);
+    if (!job || !canAccessJob(this.city, asker, job.owner, this.isCoordinator)) {
+      throw new SvcFailure("none", `no agent job ${jobId}`);
+    }
     return job;
   }
 
-  private schedule(jobId: string, asker: string, resume?: { readonly decision: PendingApproval; readonly allow: boolean }): void {
+  private schedule(
+    jobId: string,
+    asker: string,
+    owner: string,
+    resume?: {
+      readonly decision?: PendingApproval;
+      readonly allow?: boolean;
+      readonly piPrompt?: string;
+    },
+  ): void {
     const controller = new AbortController();
     const run: ActiveRun = {
       asker,
+      owner,
       controller,
       startedAt: this.now(),
       steers: [],
@@ -402,10 +918,192 @@ export class AgentRunner {
       });
   }
 
+  private async saveJobCheckpoint(
+    jobId: string,
+    label: string,
+    messages: readonly StoredMessage[],
+    text: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<CheckpointRecord | undefined> {
+    const current = this.store.getJob(jobId);
+    if (!current) return undefined;
+    const sandbox = this.getSandbox();
+    const useWorkspaceExport =
+      this.liveSandboxSessions.has(jobId) &&
+      current.sandboxAllowed &&
+      readLive(this.limits.sandboxEnabled) &&
+      sandbox?.exportWorkspace !== undefined;
+
+    let archiveBytes: Uint8Array;
+    let workspaceArchive = false;
+    if (useWorkspaceExport && sandbox?.exportWorkspace) {
+      try {
+        archiveBytes = await sandbox.exportWorkspace(jobId, this.readSandboxTimeoutMs(), signal);
+        workspaceArchive = true;
+      } catch {
+        archiveBytes = encodeFallbackSnapshot({
+          messages,
+          plan: current.plan,
+          deliverables: current.deliverables,
+          ...(text !== undefined ? { text } : {}),
+        });
+      }
+    } else {
+      archiveBytes = encodeFallbackSnapshot({
+        messages,
+        plan: current.plan,
+        deliverables: current.deliverables,
+        ...(text !== undefined ? { text } : {}),
+      });
+    }
+
+    const now = this.now();
+    const record = this.checkpoints.save(this.city, current.owner, jobId, label, archiveBytes, now);
+    this.store.saveCheckpointState(jobId, record.seq, {
+      messages,
+      plan: current.plan,
+      deliverables: current.deliverables,
+      ...(text !== undefined ? { text } : {}),
+      workspaceArchive,
+    });
+    const nextCheckpoints = [...current.checkpoints, record];
+    this.store.updateJob(jobId, { checkpoints: nextCheckpoints, updatedAt: now });
+    this.store.appendEvent(jobId, "checkpoint", { seq: record.seq, label: record.label, bytes: record.bytes, sha256: record.sha256 }, now);
+    return record;
+  }
+
+  private async prepareWorkspaceSession(job: AgentJobRow, signal: AbortSignal): Promise<void> {
+    const sandbox = this.getSandbox();
+    const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && sandbox !== undefined;
+    if (!includeSandbox || !sandbox) return;
+
+    const timeoutMs = this.readSandboxTimeoutMs();
+    const bootstrap = this.pendingBootstraps.get(job.id);
+    if (bootstrap) {
+      this.pendingBootstraps.delete(job.id);
+      if (bootstrap.branchArchive && sandbox.importWorkspace) {
+        await sandbox.importWorkspace(job.id, bootstrap.branchArchive, timeoutMs, signal);
+        this.liveSandboxSessions.add(job.id);
+      }
+      if (bootstrap.stagedFiles.length > 0) {
+        if (sandbox.stageFiles) {
+          await sandbox.stageFiles(job.id, bootstrap.stagedFiles, timeoutMs, signal);
+        } else {
+          for (const file of bootstrap.stagedFiles) {
+            const b64 = Buffer.from(file.bytes).toString("base64");
+            await sandbox.exec({
+              language: "sh",
+              code: `mkdir -p "/workspace/$(dirname '${file.path}')" && printf %s '${b64}' | base64 -d > "/workspace/${file.path}"`,
+              timeoutMs,
+              signal,
+              sessionId: job.id,
+              cwd: "/workspace",
+            });
+          }
+        }
+        this.liveSandboxSessions.add(job.id);
+      }
+      return;
+    }
+
+    if (this.liveSandboxSessions.has(job.id)) {
+      if (sandbox.resumeSession) {
+        await sandbox.resumeSession(job.id).catch(() => undefined);
+      }
+      return;
+    }
+
+    const lastCkpt = job.checkpoints[job.checkpoints.length - 1];
+    if (lastCkpt && sandbox.importWorkspace) {
+      const snap = this.store.getCheckpointState(job.id, lastCkpt.seq);
+      if (snap?.workspaceArchive) {
+        const archive = this.checkpoints.load(this.city, job.owner, job.id, lastCkpt.seq);
+        if (archive) {
+          await sandbox.importWorkspace(job.id, archive, timeoutMs, signal);
+          this.liveSandboxSessions.add(job.id);
+        }
+      }
+    }
+  }
+
+  private shouldUseInVmPi(job: AgentJobRow): string | undefined {
+    const useInVm = this.limits.useInVmPi === undefined ? false : readLive(this.limits.useInVmPi);
+    if (!useInVm || !this.gate || !this.getPublicGateUrl) return undefined;
+    const sandbox = this.getSandbox();
+    const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && sandbox !== undefined;
+    if (!includeSandbox) return undefined;
+    const gateUrl = this.getPublicGateUrl();
+    if (!isReachablePublicHttpsGate(gateUrl)) return undefined;
+    return gateUrl;
+  }
+
+  private async parkJobForApproval(
+    jobId: string,
+    paused: PendingApproval,
+    messages: readonly StoredMessage[],
+    stepsUsed: number,
+    tokensUsed: number,
+    model: string | undefined,
+    signal: AbortSignal,
+    question?: OwnerQuestion,
+  ): Promise<void> {
+    this.store.updateJob(jobId, {
+      state: "waiting_approval",
+      ...(model !== undefined ? { model } : {}),
+      stepsUsed,
+      tokensUsed,
+      pending: paused,
+      question: question ?? null,
+      messages,
+      updatedAt: this.now(),
+    });
+    await this.saveJobCheckpoint(jobId, `Paused: ${paused.tool}`, messages, undefined, signal);
+    if (this.liveSandboxSessions.has(jobId)) {
+      await this.getSandbox()
+        ?.pauseSession?.(jobId)
+        .catch(() => undefined);
+    }
+  }
+
+  private async completeJobDone(
+    jobId: string,
+    text: string,
+    messages: readonly StoredMessage[],
+    stepsUsed: number,
+    tokensUsed: number,
+    model: string | undefined,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const now = this.now();
+    this.store.updateJob(jobId, {
+      state: "done",
+      ...(model !== undefined ? { model } : {}),
+      stepsUsed,
+      tokensUsed,
+      text,
+      pending: null,
+      question: null,
+      messages,
+      updatedAt: now,
+    });
+    await this.saveJobCheckpoint(jobId, "Turn complete", messages, text, signal);
+    this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, this.now());
+    if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
+      this.liveSandboxSessions.delete(jobId);
+      await this.getSandbox()
+        ?.closeSession?.(jobId)
+        .catch(() => undefined);
+    }
+  }
+
   private async runLoop(
     jobId: string,
     run: ActiveRun,
-    resume?: { readonly decision: PendingApproval; readonly allow: boolean },
+    resume?: {
+      readonly decision?: PendingApproval;
+      readonly allow?: boolean;
+      readonly piPrompt?: string;
+    },
   ): Promise<void> {
     let job = this.store.getJob(jobId);
     if (!job) return;
@@ -422,7 +1120,91 @@ export class AgentRunner {
     let model = job.model;
 
     try {
-      if (resume) {
+      await this.prepareWorkspaceSession(job, run.controller.signal);
+
+      const gateUrl = this.shouldUseInVmPi(job);
+      const sandbox = this.getSandbox();
+      if (gateUrl && this.gate && sandbox && (!resume?.decision || this.inVmPiJobs.has(jobId))) {
+        const hostStepCap = readLive(this.limits.maxSteps);
+        const stepCap = job.maxSteps !== undefined ? Math.min(job.maxSteps, hostStepCap) : hostStepCap;
+        const tokenCap = readLive(this.limits.maxTokensPerJob);
+        const systemMsg = messages.find((m) => m.role === "system")?.content ?? buildRoleSystemPrompt(job.role);
+        const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content ?? job.ask;
+        const promptForPi = resume?.piPrompt ?? lastUser;
+
+        const gateSession: GateRunSession = {
+          jobId,
+          city: this.city,
+          asker: run.asker,
+          owner: job.owner,
+          slot: parseSlot(job.slot),
+          think: job.think,
+          stepCap,
+          tokenCap,
+          defaultStepTokens: readLive(this.limits.defaultStepTokens),
+          signal: run.controller.signal,
+          stepsUsed,
+          tokensUsed,
+          ...(model !== undefined ? { model } : {}),
+          onPlanUpdated: (steps) => {
+            const at = this.now();
+            this.store.updateJob(jobId, { plan: steps, updatedAt: at });
+            this.store.appendEvent(jobId, "plan", { steps }, at);
+          },
+          onDeliverableAdded: async (deliverable) => {
+            const cur = this.store.getJob(jobId);
+            const nextList = [...(cur?.deliverables ?? []), deliverable];
+            const at = this.now();
+            this.store.updateJob(jobId, { deliverables: nextList, updatedAt: at });
+            this.store.appendEvent(jobId, "deliverable", deliverable, at);
+            await this.saveJobCheckpoint(jobId, `Deliverable: ${deliverable.title}`, messages, undefined, run.controller.signal);
+          },
+        };
+
+        this.liveSandboxSessions.add(jobId);
+        const piRes = await runPiInSandbox({
+          gate: this.gate,
+          gateUrl,
+          sandbox,
+          store: this.store,
+          session: gateSession,
+          systemPrompt: systemMsg,
+          prompt: promptForPi,
+          timeoutMs: readLive(this.limits.wallTimeMs),
+          now: this.now,
+        });
+
+        if (!piRes.missingPiBinary) {
+          this.inVmPiJobs.add(jobId);
+          stepsUsed = piRes.stepsUsed;
+          tokensUsed = piRes.tokensUsed;
+          model = piRes.model ?? model;
+
+          if (piRes.parkedApproval) {
+            await this.parkJobForApproval(
+              jobId,
+              piRes.parkedApproval.pending,
+              messages,
+              stepsUsed,
+              tokensUsed,
+              model,
+              run.controller.signal,
+              piRes.parkedApproval.question,
+            );
+            return;
+          }
+
+          if (piRes.error) {
+            throw new SvcFailure("busy", piRes.error);
+          }
+
+          messages.push({ role: "assistant", content: piRes.text });
+          await this.completeJobDone(jobId, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal);
+          return;
+        }
+      }
+
+      if (resume?.decision) {
         const paused = await this.executeToolCalls(
           job,
           run,
@@ -435,18 +1217,19 @@ export class AgentRunner {
             },
             ...resume.decision.remainingCalls,
           ],
-          { callId: resume.decision.callId, allow: resume.allow },
+          { callId: resume.decision.callId, allow: resume.allow === true },
         );
         if (paused) {
-          this.store.updateJob(jobId, {
-            state: "waiting_approval",
-            pending: paused,
+          await this.parkJobForApproval(
+            jobId,
+            paused.pending,
             messages,
             stepsUsed,
             tokensUsed,
-            ...(model !== undefined ? { model } : {}),
-            updatedAt: this.now(),
-          });
+            model,
+            run.controller.signal,
+            paused.question,
+          );
           return;
         }
         this.store.updateJob(jobId, { messages, updatedAt: this.now() });
@@ -483,7 +1266,7 @@ export class AgentRunner {
           for (const steer of steers) messages.push({ role: "user", content: steer });
         }
 
-        this.meter.check(job.asker, 1);
+        this.meter.check(job.owner, 1);
 
         const maxMessages = readLive(this.limits.maxMessages);
         const maxChars = readLive(this.limits.maxChars);
@@ -500,14 +1283,14 @@ export class AgentRunner {
           maxTokens: stepBudget,
           think: job.think,
           ...(openAiTools ? { tools: openAiTools } : {}),
-          user: createHash("sha256").update(`${this.city}${job.asker}`).digest("hex").slice(0, 16),
+          user: createHash("sha256").update(`${this.city}${job.owner}`).digest("hex").slice(0, 16),
         });
 
         stepsUsed += 1;
         model = answer.model;
         const used = answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text);
         tokensUsed += used;
-        this.meter.add(job.asker, used);
+        this.meter.add(job.owner, used);
 
         const calls = parseToolCalls(answer.calls);
         const assistantMessage: StoredMessage = {
@@ -525,32 +1308,22 @@ export class AgentRunner {
         );
 
         if (calls.length === 0) {
-          const now = this.now();
-          this.store.updateJob(jobId, {
-            state: "done",
-            model,
-            stepsUsed,
-            tokensUsed,
-            text: answer.text,
-            pending: null,
-            messages,
-            updatedAt: now,
-          });
-          this.store.appendEvent(jobId, "done", { text: answer.text, steps: stepsUsed, tokens: tokensUsed }, now);
+          await this.completeJobDone(jobId, answer.text, messages, stepsUsed, tokensUsed, model, run.controller.signal);
           return;
         }
 
         const paused = await this.executeToolCalls(job, run, messages, calls);
         if (paused) {
-          this.store.updateJob(jobId, {
-            state: "waiting_approval",
-            model,
+          await this.parkJobForApproval(
+            jobId,
+            paused.pending,
+            messages,
             stepsUsed,
             tokensUsed,
-            pending: paused,
-            messages,
-            updatedAt: this.now(),
-          });
+            model,
+            run.controller.signal,
+            paused.question,
+          );
           return;
         }
 
@@ -578,6 +1351,7 @@ export class AgentRunner {
         tokensUsed,
         error: failure.message,
         pending: null,
+        question: null,
         messages,
         updatedAt: now,
       });
@@ -592,15 +1366,32 @@ export class AgentRunner {
     messages: StoredMessage[],
     calls: readonly ToolCallItem[],
     preApproved?: { readonly callId: string; readonly allow: boolean },
-  ): Promise<PendingApproval | undefined> {
+  ): Promise<{ readonly pending: PendingApproval; readonly question?: OwnerQuestion } | undefined> {
     const includeSandbox = job.sandboxAllowed && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
     const toolCtx: ToolRunContext = {
       city: this.city,
-      asker: job.asker,
+      asker: run.asker,
+      owner: job.owner,
       jobId: job.id,
       signal: run.controller.signal,
       includeSandbox,
       getTaint: () => this.taint.current(job.id),
+      onPlanUpdated: (steps) => {
+        const at = this.now();
+        this.store.updateJob(job.id, { plan: steps, updatedAt: at });
+        this.store.appendEvent(job.id, "plan", { steps }, at);
+      },
+      onDeliverableAdded: async (deliverable) => {
+        const current = this.store.getJob(job.id);
+        const nextDeliverables = [...(current?.deliverables ?? []), deliverable];
+        const at = this.now();
+        this.store.updateJob(job.id, { deliverables: nextDeliverables, updatedAt: at });
+        this.store.appendEvent(job.id, "deliverable", deliverable, at);
+        await this.saveJobCheckpoint(job.id, `Deliverable: ${deliverable.title}`, messages, undefined, run.controller.signal);
+      },
+      ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
+      ...(this.drawIllustration ? { drawIllustration: this.drawIllustration } : {}),
+      now: this.now,
     };
 
     for (let i = 0; i < calls.length; i++) {
@@ -670,6 +1461,27 @@ export class AgentRunner {
           input: JSON.stringify(parsedArgs),
           remainingCalls: calls.slice(i + 1),
         };
+        if (pending.tool === "ask_owner") {
+          const prompt = typeof parsedArgs.prompt === "string" ? parsedArgs.prompt.trim() : "";
+          const rawOpts = asArray(parsedArgs.options) ?? [];
+          const options = rawOpts.filter((item): item is string => typeof item === "string" && item.trim() !== "").map((s) => s.trim());
+          const question: OwnerQuestion = { callId: pending.callId, prompt, options };
+          const at = this.now();
+          this.store.appendEvent(job.id, "question", question, at);
+          this.store.appendEvent(
+            job.id,
+            "approval_req",
+            {
+              callId: pending.callId,
+              tool: pending.tool,
+              input: pending.input,
+              question,
+            },
+            at,
+          );
+          return { pending, question };
+        }
+
         const draftPreview =
           pending.tool === "propose_draft" ? buildProposedDraft(parsedArgs, toolCtx, this.taint.current(job.id)) : undefined;
         this.store.appendEvent(
@@ -683,7 +1495,16 @@ export class AgentRunner {
           },
           this.now(),
         );
-        return pending;
+        return { pending };
+      }
+
+      if (
+        includeSandbox &&
+        (tool.requiresSandbox === true ||
+          call.name === "sandbox_exec" ||
+          (call.name === "draw_illustration" && typeof parsedArgs.outputPath === "string" && parsedArgs.outputPath.trim() !== ""))
+      ) {
+        this.liveSandboxSessions.add(job.id);
       }
 
       this.store.appendEvent(job.id, "tool_call", { callId: call.id, tool: call.name, input: parsedArgs }, this.now());
@@ -760,6 +1581,7 @@ export class AgentRunner {
       stepsUsed,
       tokensUsed,
       pending: null,
+      question: null,
       messages,
       updatedAt: now,
     });
@@ -771,7 +1593,12 @@ export class AgentRunner {
     return this.hub !== undefined && this.hub.aiChain("main").length > 0;
   }
 
-  private async callModel(_job: AgentJobRow, req: AgentChatRequest): Promise<AgentChatAnswer> {
+  async callModelForJob(jobId: string, req: AgentChatRequest): Promise<AgentChatAnswer> {
+    const job = this.store.getJob(jobId);
+    return this.callModel(job, req);
+  }
+
+  private async callModel(_job: AgentJobRow | undefined, req: AgentChatRequest): Promise<AgentChatAnswer> {
     if (this.useHub() && this.hub) {
       const answer = await this.hub.chat({
         messages: req.messages,
