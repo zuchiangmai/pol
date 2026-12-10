@@ -3797,16 +3797,10 @@
       "s": "The gateway connects to exactly this verified model node"
     },
     {
-      "s": "The model node's code is on the allow list"
-    },
-    {
       "s": "The model node's keys come from an allowed KMS"
     },
     {
       "s": "The model node's certificate chain is bound to its app"
-    },
-    {
-      "s": "Phala's KMS is run centrally by Phala: which code may get keys is decided by Phala, with no on-chain record"
     },
     {
       "s": "The model node's GPUs pass NVIDIA attestation"
@@ -5565,6 +5559,12 @@
     },
     {
       "s": "Try again"
+    },
+    {
+      "s": "The model node runs exactly the code its hardware measured"
+    },
+    {
+      "s": "The model node is one of Phala's known node apps"
     }
   ],
   "hall": [
