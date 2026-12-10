@@ -1,12 +1,23 @@
 import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { decodeHeld } from "@pol/contract/identity";
-import { decode } from "@pol/zu";
+import { Cid, decode } from "@pol/zu";
 import { resolveConfigDataDir } from "./config-store.ts";
+import type { ScopedPass } from "./pass.ts";
 
 export interface KeyringIdentity {
   readonly did: string;
   readonly secret: Uint8Array;
+  readonly cap?: Cid;
+}
+
+export function identityFromScopedPass(pass: ScopedPass | undefined): KeyringIdentity | undefined {
+  if (!pass?.holderDid || !pass.holderSecret || !pass.capCid) return undefined;
+  return {
+    did: pass.holderDid,
+    secret: pass.holderSecret,
+    cap: Cid.parse(pass.capCid),
+  };
 }
 
 function asBytes(val: unknown): Uint8Array | undefined {

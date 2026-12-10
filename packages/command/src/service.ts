@@ -43,6 +43,7 @@ import type {} from "@pol/device/node-storage";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { CliToolEntry } from "./cli-tools.ts";
+import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 declare module "cordis" {
@@ -72,11 +73,12 @@ export interface CommandServiceConfig {
   readonly syncTimeoutMs: number;
 }
 
-/** Options passed to `CommandService.dispatchEnv` for idempotency, cancellation, and progress streaming. */
+/** Options passed to `CommandService.dispatchEnv` for idempotency, cancellation, pass credentials, and progress streaming. */
 export interface DispatchEnvOptions {
   readonly idempotencyKey?: string | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly emit?: ((event: CommandProgressEvent) => void) | undefined;
+  readonly pass?: ScopedPass | undefined;
 }
 
 /** Outcome of `CommandService.settleReads`. */
@@ -1119,14 +1121,16 @@ export class CommandService extends Service {
     const hasKey = trimmed !== undefined && trimmed !== "";
     const idempotencyStore = hasKey ? this.ctx.get("nodeStorage", false)?.idempotencyStore() : undefined;
     const clock = this.ctx.get("clock", false);
-    return {
+    const env: CommandRunContext & { readonly pass?: ScopedPass } = {
       app: appName,
       ...(hasKey ? { idempotencyKey: trimmed } : {}),
       ...(idempotencyStore ? { idempotencyStore } : {}),
       ...(clock ? { now: () => clock.now() } : {}),
       ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
       ...(opts.emit !== undefined ? { emit: opts.emit } : {}),
+      ...(opts.pass !== undefined ? { pass: opts.pass } : {}),
     };
+    return env;
   }
 
   async catchUp(): Promise<number> {

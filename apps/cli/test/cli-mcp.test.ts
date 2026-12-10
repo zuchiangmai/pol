@@ -43,7 +43,7 @@ const MARKET_APPS = [
   "who",
   "zutalk",
 ] as const;
-const OPS_TOOL_APPS = ["completion", "host", "host-agent", "plugin", "svc"] as const;
+const OPS_TOOL_APPS = ["completion", "host", "host-agent", "pass", "plugin", "svc"] as const;
 const ALL_NON_HEALTH_APPS = [...SYSTEM_APPS, ...MARKET_APPS].sort();
 const ALL_CLI_MCP_APPS = [...ALL_NON_HEALTH_APPS, ...OPS_TOOL_APPS].sort();
 

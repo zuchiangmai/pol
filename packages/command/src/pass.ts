@@ -1,18 +1,43 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import type { ActionOutcome, CommandEffect } from "@pol/contract/outcome";
-import { base64urlDecode, bodyCid, Cid, checkSignature, decode, isValueMap, type Value, type ValueMap } from "@pol/zu";
+import {
+  base64urlDecode,
+  bodyCid,
+  CAP_GRANT_TYPE,
+  Cid,
+  checkSignature,
+  decode,
+  ed25519DidKeyToMultikey,
+  type Header,
+  isValueMap,
+  multikeyToDidKey,
+  recordCid,
+  secretKeySigner,
+  type Value,
+  type ValueMap,
+} from "@pol/zu";
 
-/** Parsed `cap/grant` capability pass scoping allowed apps, commands, effects, and expiry. */
+export const ASSISTANT_CREDENTIAL_TYPE = "pol/assistant-credential";
+export const DAEMON_BROKER_TYPE = "pol/daemon-broker";
+
+/** Parsed capability pass or credential scoping allowed apps, commands, effects, and expiry. */
 export interface ScopedPass {
   readonly rawDigest: string;
   readonly issuer?: string;
   readonly grantee?: string;
+  readonly city?: string;
   readonly key?: string;
   readonly allow: readonly string[];
   readonly effects?: readonly CommandEffect[];
   readonly until?: number;
   readonly signed: boolean;
+  readonly capCid?: string;
+  readonly holderDid?: string;
+  readonly holderSecret?: Uint8Array;
+  readonly brokerToken?: string;
+  readonly brokerSocket?: string;
+  readonly brokerDataDir?: string;
 }
 
 export interface PassStoreCheck {
@@ -23,7 +48,7 @@ export interface PassStoreCheck {
   }): Promise<readonly { readonly body?: ValueMap | undefined }[]>;
 }
 
-function parseEpochMs(raw: unknown): number {
+function parseTimestampMs(raw: unknown, allowSecondsHeuristic: boolean): number {
   if (typeof raw !== "number" && typeof raw !== "bigint") {
     throw new Error("pass expiry must be a positive finite timestamp");
   }
@@ -31,17 +56,22 @@ function parseEpochMs(raw: unknown): number {
   if (!Number.isFinite(n) || n <= 0) {
     throw new Error("pass expiry must be a positive finite timestamp");
   }
-  return n < 1_000_000_000_000 ? n * 1_000 : n;
+  if (allowSecondsHeuristic && n < 1_000_000_000_000) {
+    return n * 1_000;
+  }
+  return Math.trunc(n);
 }
 
-function parseOptionalUntil(body: Record<string, unknown>): number | undefined {
+function parseOptionalEnd(body: Record<string, unknown>): number | undefined {
+  const hasEnd = Object.hasOwn(body, "end") && body.end !== undefined;
   const hasUntil = Object.hasOwn(body, "until") && body.until !== undefined;
   const hasExp = Object.hasOwn(body, "exp") && body.exp !== undefined;
-  if (!hasUntil && !hasExp) return undefined;
-  const untilMs = hasUntil ? parseEpochMs(body.until) : undefined;
-  const expMs = hasExp ? parseEpochMs(body.exp) : undefined;
-  if (untilMs !== undefined && expMs !== undefined) return Math.min(untilMs, expMs);
-  return untilMs ?? expMs;
+  if (!hasEnd && !hasUntil && !hasExp) return undefined;
+  const candidates: number[] = [];
+  if (hasEnd) candidates.push(parseTimestampMs(body.end, false));
+  if (hasUntil) candidates.push(parseTimestampMs(body.until, true));
+  if (hasExp) candidates.push(parseTimestampMs(body.exp, true));
+  return Math.min(...candidates);
 }
 
 function readStringList(value: unknown): string[] | undefined {
@@ -68,7 +98,13 @@ function parseOptionalEffects(body: Record<string, unknown>): CommandEffect[] | 
 }
 
 function extractAllow(body: Record<string, unknown>): string[] | undefined {
-  return readStringList(body.allow) ?? readStringList(body.calls) ?? readStringList(body.commands) ?? readStringList(body.scope);
+  return (
+    readStringList(body.can) ??
+    readStringList(body.allow) ??
+    readStringList(body.calls) ??
+    readStringList(body.commands) ??
+    readStringList(body.scope)
+  );
 }
 
 function decodeRawPassObject(input: string): Record<string, unknown> {
@@ -120,6 +156,7 @@ function toDrislValue(value: unknown): Value {
 interface ParsedGrantHeader {
   readonly map: ValueMap;
   readonly by: string;
+  readonly to?: string;
   readonly key: string;
   readonly pub: string;
 }
@@ -146,8 +183,9 @@ function parseCidCandidate(v: unknown): Value {
 function parseHeader(raw: unknown): ParsedGrantHeader | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const rec = raw as Record<string, unknown>;
-  if (rec.$type !== "record" || rec.type !== "cap/grant") return undefined;
+  if (rec.$type !== "record" || rec.type !== CAP_GRANT_TYPE) return undefined;
   if (typeof rec.by !== "string" || typeof rec.key !== "string" || typeof rec.pub !== "string") return undefined;
+  if (rec.to !== undefined && typeof rec.to !== "string") return undefined;
   const sig =
     rec.sig instanceof Uint8Array
       ? rec.sig
@@ -169,7 +207,21 @@ function parseHeader(raw: unknown): ParsedGrantHeader | undefined {
       map[k] = toDrislValue(v);
     }
   }
-  return { map, by: rec.by, key: rec.key, pub: rec.pub };
+  return {
+    map,
+    by: rec.by,
+    ...(typeof rec.to === "string" ? { to: rec.to } : {}),
+    key: rec.key,
+    pub: rec.pub,
+  };
+}
+
+function tryComputeHeaderCid(map: ValueMap): string | undefined {
+  try {
+    return recordCid(map as Header).toString();
+  } catch {
+    return undefined;
+  }
 }
 
 function fsErrorCode(err: unknown): string | undefined {
@@ -216,11 +268,109 @@ export function loadPassText(tokenOrFile: string): string {
   return trimmed;
 }
 
-/** Parses and verifies a signed or unsigned `cap/grant` pass token or regular file. */
+function parseAssistantCredential(rawDigest: string, obj: Record<string, unknown>): ScopedPass {
+  if (obj.v !== 1) {
+    throw new Error("assistant credential version must be 1");
+  }
+  if (typeof obj.cap !== "string" || obj.cap.trim() === "") {
+    throw new Error("assistant credential must include a valid cap CID");
+  }
+  let capCid: string;
+  try {
+    capCid = Cid.parse(obj.cap.trim()).toString();
+  } catch {
+    throw new Error("assistant credential cap is not a valid CID");
+  }
+  if (typeof obj.who !== "string" || ed25519DidKeyToMultikey(obj.who) === undefined) {
+    throw new Error("assistant credential who must be an Ed25519 did:key");
+  }
+  if (typeof obj.secret !== "string" || obj.secret.trim() === "") {
+    throw new Error("assistant credential must include a base64url Ed25519 secret");
+  }
+  let secret: Uint8Array;
+  try {
+    secret = base64urlDecode(obj.secret.trim());
+  } catch {
+    throw new Error("assistant credential secret is not valid base64url");
+  }
+  if (secret.byteLength !== 32) {
+    throw new Error("assistant credential secret must be 32 bytes");
+  }
+  const derivedDid = multikeyToDidKey(secretKeySigner(secret).pub);
+  if (derivedDid !== obj.who) {
+    throw new Error("assistant credential secret does not match who did:key");
+  }
+  const allow = extractAllow(obj);
+  if (!allow) {
+    throw new Error("assistant credential must declare non-empty can");
+  }
+  const effects = parseOptionalEffects(obj);
+  const until = parseOptionalEnd(obj);
+  const city = typeof obj.city === "string" && obj.city.trim() !== "" ? obj.city.trim() : undefined;
+  const issuer = typeof obj.giver === "string" && obj.giver.trim() !== "" ? obj.giver.trim() : undefined;
+  const key = typeof obj.key === "string" && obj.key.trim() !== "" ? obj.key.trim() : undefined;
+
+  return {
+    rawDigest,
+    ...(issuer !== undefined ? { issuer } : {}),
+    grantee: obj.who,
+    holderDid: obj.who,
+    holderSecret: secret,
+    capCid,
+    ...(city !== undefined ? { city } : {}),
+    ...(key !== undefined ? { key } : {}),
+    allow,
+    ...(effects !== undefined ? { effects } : {}),
+    ...(until !== undefined ? { until } : {}),
+    signed: true,
+  };
+}
+
+function parseDaemonBrokerCredential(rawDigest: string, obj: Record<string, unknown>): ScopedPass {
+  if (obj.v !== 1) {
+    throw new Error("daemon broker credential version must be 1");
+  }
+  if (typeof obj.token !== "string" || obj.token.trim() === "") {
+    throw new Error("daemon broker credential must include a non-empty token");
+  }
+  const allow = extractAllow(obj);
+  if (!allow) {
+    throw new Error("daemon broker credential must declare non-empty can");
+  }
+  const effects = parseOptionalEffects(obj);
+  const until = parseOptionalEnd(obj);
+  const keyRaw = obj.key ?? obj.id;
+  const key = typeof keyRaw === "string" && keyRaw.trim() !== "" ? keyRaw.trim() : undefined;
+  const brokerSocket = typeof obj.socket === "string" && obj.socket.trim() !== "" ? obj.socket.trim() : undefined;
+  const brokerDataDir = typeof obj.dataDir === "string" && obj.dataDir.trim() !== "" ? obj.dataDir.trim() : undefined;
+  const city = typeof obj.city === "string" && obj.city.trim() !== "" ? obj.city.trim() : undefined;
+
+  return {
+    rawDigest,
+    ...(key !== undefined ? { key } : {}),
+    ...(city !== undefined ? { city } : {}),
+    allow,
+    ...(effects !== undefined ? { effects } : {}),
+    ...(until !== undefined ? { until } : {}),
+    brokerToken: obj.token.trim(),
+    ...(brokerSocket !== undefined ? { brokerSocket } : {}),
+    ...(brokerDataDir !== undefined ? { brokerDataDir } : {}),
+    signed: false,
+  };
+}
+
+/** Parses and verifies a `cap/grant` pass, `pol/assistant-credential`, or `pol/daemon-broker` token or regular file. */
 export function parsePass(tokenOrFile: string): ScopedPass {
   const rawText = loadPassText(tokenOrFile);
   const rawDigest = createHash("sha256").update(rawText).digest("hex").slice(0, 32);
   const obj = decodeRawPassObject(rawText);
+
+  if (obj.$type === ASSISTANT_CREDENTIAL_TYPE) {
+    return parseAssistantCredential(rawDigest, obj);
+  }
+  if (obj.$type === DAEMON_BROKER_TYPE) {
+    return parseDaemonBrokerCredential(rawDigest, obj);
+  }
 
   if (obj.header !== undefined) {
     const header = parseHeader(obj.header);
@@ -245,13 +395,20 @@ export function parsePass(tokenOrFile: string): ScopedPass {
     }
     const body = obj.body as Record<string, unknown>;
     const allow = extractAllow(body);
-    if (!allow) throw new Error("cap/grant body must declare non-empty allow/calls/commands");
+    if (!allow) throw new Error("cap/grant body must declare non-empty can/allow/calls/commands");
     const effects = parseOptionalEffects(body);
-    const until = parseOptionalUntil(body);
+    const until = parseOptionalEnd(body);
+    const who = typeof body.who === "string" && body.who.trim() !== "" ? body.who.trim() : undefined;
+    const legacyGrantee = typeof body.to === "string" && body.to.trim() !== "" ? body.to.trim() : undefined;
+    const grantee = who ?? legacyGrantee;
+    const capCid = tryComputeHeaderCid(header.map);
     return {
       rawDigest,
       issuer: header.by,
-      ...(typeof body.to === "string" ? { grantee: body.to } : {}),
+      ...(header.to !== undefined ? { city: header.to } : {}),
+      ...(grantee !== undefined ? { grantee } : {}),
+      ...(who !== undefined ? { holderDid: who } : {}),
+      ...(capCid !== undefined ? { capCid } : {}),
       key: header.key,
       allow,
       ...(effects !== undefined ? { effects } : {}),
@@ -262,17 +419,29 @@ export function parsePass(tokenOrFile: string): ScopedPass {
 
   const body = obj.body !== null && typeof obj.body === "object" && !Array.isArray(obj.body) ? (obj.body as Record<string, unknown>) : obj;
   const kind = obj.$type ?? obj.type;
-  if (kind !== undefined && kind !== "cap/grant") {
+  if (kind !== undefined && kind !== CAP_GRANT_TYPE) {
     throw new Error(`unsupported pass type "${String(kind)}"`);
   }
   const allow = extractAllow(body);
-  if (!allow) throw new Error("pass must declare non-empty allow/calls/commands");
+  if (!allow) throw new Error("pass must declare non-empty can/allow/calls/commands");
   const effects = parseOptionalEffects(body);
-  const until = parseOptionalUntil(body);
+  const until = parseOptionalEnd(body);
+  const who =
+    typeof body.who === "string" && body.who.trim() !== ""
+      ? body.who.trim()
+      : typeof obj.who === "string" && obj.who.trim() !== ""
+        ? obj.who.trim()
+        : undefined;
+  const granteeRaw = who ?? obj.grantee ?? body.to ?? body.grantee;
+  const cityRaw = obj.city ?? obj.to ?? (who !== undefined && typeof body.to === "string" ? body.to : undefined);
   return {
     rawDigest,
-    ...(typeof (obj.by ?? obj.issuer ?? body.issuer) === "string" ? { issuer: String(obj.by ?? obj.issuer ?? body.issuer) } : {}),
-    ...(typeof (obj.grantee ?? body.to ?? body.grantee) === "string" ? { grantee: String(obj.grantee ?? body.to ?? body.grantee) } : {}),
+    ...(typeof (obj.by ?? obj.giver ?? obj.issuer ?? body.issuer) === "string"
+      ? { issuer: String(obj.by ?? obj.giver ?? obj.issuer ?? body.issuer) }
+      : {}),
+    ...(typeof granteeRaw === "string" && granteeRaw.trim() !== "" ? { grantee: granteeRaw.trim() } : {}),
+    ...(who !== undefined ? { holderDid: who } : {}),
+    ...(typeof cityRaw === "string" && cityRaw.trim() !== "" ? { city: cityRaw.trim() } : {}),
     ...(typeof obj.key === "string" ? { key: obj.key } : {}),
     allow,
     ...(effects !== undefined ? { effects } : {}),
@@ -291,9 +460,14 @@ export function passAllows(pass: ScopedPass, app: string, command: string, effec
     if (effect !== undefined && !pass.effects.includes(effect)) return false;
   }
   const full = `${app}.${command}`;
+  const isRemoteCapPass = pass.capCid !== undefined && pass.holderDid !== undefined;
   for (const raw of pass.allow) {
     const p = normalizeScopePattern(raw);
     if (p === "*" || p === "*.*" || p === full || p === app || p === `${app}.*`) return true;
+    if (isRemoteCapPass && app === "host-agent" && (p === `agent.${command}` || p === "agent.*")) return true;
+    if (isRemoteCapPass && app === "svc" && (command === "list" || command === "describe" || command === "call") && p.includes(".")) {
+      return true;
+    }
   }
   return false;
 }
@@ -319,7 +493,7 @@ export async function enforcePass(
     };
   }
   if (pass.issuer && pass.key && options.store?.localQuery) {
-    const held = await options.store.localQuery({ by: pass.issuer, type: "cap/grant", key: pass.key });
+    const held = await options.store.localQuery({ by: pass.issuer, type: CAP_GRANT_TYPE, key: pass.key });
     if (held.length > 0 && held[0]?.body === undefined) {
       return {
         ok: false,

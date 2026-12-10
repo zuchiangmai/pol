@@ -7,7 +7,7 @@ import { profiles } from "@pol/profiles";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, test } from "vitest";
 import { type CliToolIo, CliToolsService } from "../src/cli-tools.ts";
-import { AGENT_SUBS, HOST_AGENT_SUBS, HOST_SUBS, renderCompletion } from "../src/completion.ts";
+import { AGENT_SUBS, HOST_AGENT_SUBS, HOST_SUBS, PASS_SUBS, renderCompletion } from "../src/completion.ts";
 
 function localDeviceOverlay(dir: string): Layer {
   return {
@@ -54,7 +54,7 @@ describe("CliToolsService Cordis plugin", () => {
     }
   });
 
-  test("profiles.cli, profiles.mcp, and profiles.daemon include cli-tools row and mount CliToolsService with all 5 built-in tools", async () => {
+  test("profiles.cli, profiles.mcp, and profiles.daemon include cli-tools row and mount CliToolsService with all 6 built-in tools", async () => {
     for (const profileName of ["cli", "mcp", "daemon"] as const) {
       const profileDump = dump(compose(profiles[profileName].layers));
       expect(profileDump).toContain("cli-tools  @pol/command/cli-tools");
@@ -65,7 +65,7 @@ describe("CliToolsService Cordis plugin", () => {
     expect(app.ctx.cliTools).toBeInstanceOf(CliToolsService);
 
     const names = app.ctx.cliTools.list().map((entry) => entry.name);
-    expect(names).toEqual(["host-agent", "svc", "host", "plugin", "completion"]);
+    expect(names).toEqual(["host-agent", "svc", "host", "pass", "plugin", "completion"]);
     for (const name of names) {
       const entry = app.ctx.cliTools.get(name);
       expect(entry?.name).toBe(name);
@@ -111,7 +111,7 @@ describe("CliToolsService Cordis plugin", () => {
 
     await fiber.dispose();
     expect(app.ctx.cliTools.get("echo-tool")).toBeUndefined();
-    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual(["host-agent", "svc", "host", "plugin", "completion"]);
+    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual(["host-agent", "svc", "host", "pass", "plugin", "completion"]);
   }, 15_000);
 
   test("executes host status and completion zsh through ctx.cliTools.run with commandCatalog and new global flags", async () => {
@@ -152,6 +152,7 @@ describe("CliToolsService Cordis plugin", () => {
         expect(rendered).toContain(flag);
       }
       for (const sub of HOST_SUBS) expect(rendered).toContain(sub);
+      for (const sub of PASS_SUBS) expect(rendered).toContain(sub);
       for (const sub of HOST_AGENT_SUBS) expect(rendered).toContain(sub);
       for (const sub of AGENT_SUBS) expect(rendered).toContain(sub);
     }

@@ -36,7 +36,27 @@ export {
   formatTable,
 } from "./format.ts";
 export { normalizeForJson, stringifyJson } from "./json-codec.ts";
-export { enforcePass, formatPassError, loadPassText, type PassStoreCheck, parsePass, passAllows, type ScopedPass } from "./pass.ts";
+export {
+  ASSISTANT_CREDENTIAL_TYPE,
+  DAEMON_BROKER_TYPE,
+  enforcePass,
+  formatPassError,
+  loadPassText,
+  type PassStoreCheck,
+  parsePass,
+  passAllows,
+  type ScopedPass,
+} from "./pass.ts";
+export {
+  createPassCommands,
+  DAEMON_BROKERS_FILE,
+  type PassCommandDeps,
+  type PassStoreLike,
+  readDaemonBrokerGrants,
+  type StoredDaemonBrokerGrant,
+  verifyDaemonBrokerToken,
+  writeDaemonBrokerGrants,
+} from "./pass-ops.ts";
 export { type CreatedApproval, consumeApprovalToken, createApprovalToken, type PendingApproval } from "./resume.ts";
 export {
   CommandService,
@@ -62,6 +82,13 @@ export {
   shapeOutputData,
 } from "./shaping.ts";
 export { suggestClosest } from "./suggest.ts";
+export {
+  extractPrivateScopeFromArgs,
+  extractPrivateScopeFromOutput,
+  isPrivateMeRecordType,
+  McpSessionTaint,
+  PRIVATE_PERSONAL_APPS,
+} from "./taint.ts";
 export type { AppCatalogMeta, AppGroup, AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 export default CommandService;

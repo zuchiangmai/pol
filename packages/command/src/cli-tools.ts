@@ -4,6 +4,7 @@ import { createHostAgentCommands, runAgentCli } from "./agent.ts";
 import type {} from "./cli-runner.ts";
 import { createCompletionCommands, runCompletionCli } from "./completion.ts";
 import { createHostCommands, runHostCli } from "./host-ops.ts";
+import { createPassCommands } from "./pass-ops.ts";
 import { createPluginCommands, runPluginCli } from "./plugin-dev.ts";
 import type {} from "./service.ts";
 import { createSvcCommands, runSvcCli } from "./svc.ts";
@@ -35,7 +36,7 @@ export interface CliToolEntry {
   readonly run: (argv: readonly string[], io?: CliToolIo) => number | Promise<number>;
 }
 
-export const BUILTIN_CLI_TOOL_NAMES = ["host-agent", "svc", "host", "plugin", "completion"] as const;
+export const BUILTIN_CLI_TOOL_NAMES = ["host-agent", "svc", "host", "pass", "plugin", "completion"] as const;
 
 export function cliToolSchemaOf(entry: CliToolEntry): AppSchemaEntry | undefined {
   if (!entry.commands || Object.keys(entry.commands).length === 0) return undefined;
@@ -59,6 +60,12 @@ function buildBuiltinCliToolEntries(ctx?: Context): readonly CliToolEntry[] {
   };
   const getFetch = (): typeof fetch | undefined => getCliIo()?.fetch;
   const getCatalog = (): readonly AppCatalogMeta[] => ctx?.get("commandCatalog", false)?.catalog ?? [];
+  const passStoreCtx = ctx?.intercept("keys", { types: ["cap/grant"] });
+  const getStore = () => passStoreCtx?.get("store", false);
+  const getOwnerDid = (): string | undefined => {
+    const did = ctx?.get("keys", false)?.did() ?? ctx?.get("city", false)?.now().me;
+    return did && did !== "" ? did : undefined;
+  };
 
   return [
     {
@@ -86,6 +93,30 @@ function buildBuiltinCliToolEntries(ctx?: Context): readonly CliToolEntry[] {
         rsync: (args) => getCliIo()?.rsync?.(args),
       }),
       run: (argv, io) => runHostCli(argv, io),
+    },
+    {
+      name: "pass",
+      title: "Capability Passes",
+      summary: "Issue, list, inspect, and revoke cap/grant service passes and daemon broker tokens",
+      commands: createPassCommands({
+        getStore,
+        getDataDir,
+        getCity,
+        getOwnerDid,
+        getConfirm: () => ctx?.get("confirm", false),
+        isMcpSession: () => Boolean(ctx?.get("mcp", false)),
+        now: () => (getCliIo()?.now?.() ?? new Date()).getTime(),
+      }),
+      run: async (argv, io) => {
+        const runner = ctx?.get("cliRunner", false);
+        if (runner) {
+          return runner.runCommand(["pass", ...argv], io);
+        }
+        const msg = "pol pass: CLI runner is unavailable in this context.";
+        if (io) io.stderr(msg);
+        else process.stderr.write(`${msg}\n`);
+        return 1;
+      },
     },
     {
       name: "plugin",

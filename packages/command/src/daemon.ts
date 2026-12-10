@@ -21,6 +21,8 @@ import {
   writePrivateFile,
 } from "./daemon-client.ts";
 import { stringifyJson } from "./json-codec.ts";
+import type { ScopedPass } from "./pass.ts";
+import { verifyDaemonBrokerToken } from "./pass-ops.ts";
 import { ReadWriteLock } from "./rwlock.ts";
 
 declare module "cordis" {
@@ -36,6 +38,54 @@ export interface DaemonServerConfig {
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   if (typeof timer.unref === "function") timer.unref();
+}
+
+function stripYesFlag(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i] ?? "";
+    if (token === "--") {
+      out.push(...argv.slice(i));
+      break;
+    }
+    if (token === "--yes") continue;
+    out.push(token);
+  }
+  return out;
+}
+
+function buildBrokerDeniedPayload(
+  messageKey: string,
+  nextStep: string,
+  jsonMode: boolean,
+): {
+  readonly ok: false;
+  readonly error: "forbidden";
+  readonly message: string;
+  readonly code: 1;
+  readonly stdout: readonly string[];
+  readonly stderr: readonly string[];
+} {
+  return {
+    ok: false,
+    error: "forbidden",
+    message: messageKey,
+    code: 1,
+    stdout: jsonMode
+      ? [
+          stringifyJson({
+            ok: false,
+            error: {
+              code: "forbidden",
+              retryable: false,
+              messageKey,
+              nextStep,
+            },
+          }),
+        ]
+      : [],
+    stderr: jsonMode ? [] : [`Error (forbidden): ${messageKey}`, `Next: ${nextStep}`],
+  };
 }
 
 export class DaemonServerService extends Service {
@@ -219,6 +269,8 @@ export class DaemonServerService extends Service {
           return;
         }
         const req = parsed as Record<string, unknown>;
+        const hasBrokerToken = Object.hasOwn(req, "brokerToken") && req.brokerToken !== undefined;
+        const rawBrokerToken = typeof req.brokerToken === "string" ? req.brokerToken : undefined;
         if (req.op === "ping") {
           this.resetIdleTimer();
           writeReply({
@@ -233,6 +285,19 @@ export class DaemonServerService extends Service {
           return;
         }
         if (req.op === "stop") {
+          if (hasBrokerToken) {
+            writeReply(
+              {
+                ok: false,
+                stopped: false,
+                error: "forbidden",
+                message: "Broker tokens cannot stop the daemon or approve resume tokens.",
+                code: 1,
+              },
+              true,
+            );
+            return;
+          }
           this.clearIdleTimer();
           writeReply({ ok: true, stopped: true }, true);
           setImmediate(() => {
@@ -243,6 +308,47 @@ export class DaemonServerService extends Service {
         if ((req.op === "exec" || req.op === "resume") && Array.isArray(req.argv) && req.argv.every((item) => typeof item === "string")) {
           const op = req.op;
           const argv = req.argv;
+          const jsonMode = argv.includes("--json");
+          if (op === "resume" && hasBrokerToken) {
+            writeReply(
+              buildBrokerDeniedPayload(
+                "Broker tokens cannot stop the daemon or approve resume tokens.",
+                'Run "pol resume <token>" directly as the account owner without a broker token.',
+                jsonMode,
+              ),
+              true,
+            );
+            return;
+          }
+          let brokerPass: ScopedPass | undefined;
+          let execArgv: readonly string[] = argv;
+          if (hasBrokerToken) {
+            if (rawBrokerToken === undefined) {
+              writeReply(
+                buildBrokerDeniedPayload(
+                  "Invalid or revoked daemon broker token.",
+                  'Request a fresh broker credential with "pol pass grant --mode broker".',
+                  jsonMode,
+                ),
+                true,
+              );
+              return;
+            }
+            const verified = verifyDaemonBrokerToken(dataDir, rawBrokerToken);
+            if (!verified.ok) {
+              writeReply(
+                buildBrokerDeniedPayload(
+                  verified.error.messageKey,
+                  verified.error.nextStep ?? 'Request a fresh broker credential with "pol pass grant --mode broker".',
+                  jsonMode,
+                ),
+                true,
+              );
+              return;
+            }
+            brokerPass = verified.data;
+            execArgv = stripYesFlag(argv);
+          }
           const stdinText = op === "exec" && typeof req.stdin === "string" ? req.stdin : "";
           this.activeExecs += 1;
           this.clearIdleTimer();
@@ -260,8 +366,11 @@ export class DaemonServerService extends Service {
               try {
                 code =
                   op === "resume"
-                    ? await cliRunner.runResume(argv, capturedIo, { warm: true })
-                    : await cliRunner.runCommand(argv, capturedIo, { warm: true });
+                    ? await cliRunner.runResume(execArgv, capturedIo, { warm: true })
+                    : await cliRunner.runCommand(execArgv, capturedIo, {
+                        warm: true,
+                        ...(brokerPass ? { brokerPass } : {}),
+                      });
               } catch (err) {
                 stderrLines.push(`pol daemon: ${err instanceof Error ? err.message : String(err)}`);
                 code = 1;
@@ -273,7 +382,7 @@ export class DaemonServerService extends Service {
             }
           };
           this.classifyQueue = this.classifyQueue.then(async () => {
-            const effect = await this.classifyOperation(op, argv).catch(() => "write" as const);
+            const effect = await this.classifyOperation(op, execArgv).catch(() => "write" as const);
             const task = effect === "read" ? this.rwlock.runRead(runTask) : this.rwlock.runWrite(runTask);
             void task.catch(() => undefined);
           });

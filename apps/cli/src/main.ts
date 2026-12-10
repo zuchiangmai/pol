@@ -326,7 +326,13 @@ function errorCodeOf(err: unknown): string {
 }
 
 async function main(): Promise<number> {
-  const argv = process.argv.slice(2);
+  const rawArgv = process.argv.slice(2);
+  const argv =
+    rawArgv[0] === "--pass" && rawArgv.length >= 3 && !(rawArgv[2] ?? "").startsWith("-")
+      ? [...rawArgv.slice(2), "--pass", rawArgv[1] ?? ""]
+      : typeof rawArgv[0] === "string" && rawArgv[0].startsWith("--pass=") && rawArgv.length >= 2 && !(rawArgv[1] ?? "").startsWith("-")
+        ? [...rawArgv.slice(1), rawArgv[0]]
+        : rawArgv;
   const first = argv[0];
 
   if (!first) {

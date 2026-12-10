@@ -245,6 +245,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol mcp [--dir <path>] [--city <url>] [--local] [--pass <token-or-file>]",
     "  pol svc <list|schema|call> --host <url> [options]",
     "  pol host <status|backup|verify|restore|copy|push> [options]",
+    "  pol pass <grant|list|revoke|inspect> [options]",
     "  pol daemon <start|status|stop> [--dir <path>] [--city <did-or-url>] [--local] [--json]",
     "  pol plugin <init|build|check> [options]",
     "  pol completion <bash|zsh|fish>",
