@@ -132,7 +132,8 @@ function libBadge(c: Extract<Cite, { kind: "lib" }>): string {
   return t("Imported by me");
 }
 
-function LibCite({ c, gone }: { c: Extract<Cite, { kind: "lib" }>; gone: CiteRead["gone"] }) {
+function LibCite({ c, read, link }: { c: Extract<Cite, { kind: "lib" }>; read: CiteRead; link: (url: string) => void }) {
+  const { gone } = read;
   const [why, setWhy] = useState<string | null>(null);
   useEffect(() => {
     if (!c.sha || c.from === "user") return;
@@ -153,13 +154,15 @@ function LibCite({ c, gone }: { c: Extract<Cite, { kind: "lib" }>; gone: CiteRea
       {why !== null ? (
         <p className="h-warn">{why ? t("This material has been withdrawn: {why}", { why }) : t("This material has been withdrawn.")}</p>
       ) : null}
-      <blockquote className="h-cite-quote">{c.text}</blockquote>
+      <blockquote className="h-cite-quote h-cite-md">
+        <Answer nodes={render(c.text)} cites={{}} link={link} read={read} />
+      </blockquote>
       {credit ? <p className="h-cite-meta">{credit}</p> : null}
     </>
   );
 }
 
-function CiteCard({ c, read }: { c: Cite; read: CiteRead }) {
+function CiteCard({ c, read, link }: { c: Cite; read: CiteRead; link: (url: string) => void }) {
   const [quoted, setQuoted] = useState<Quoted>({ s: "reading" });
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -188,7 +191,7 @@ function CiteCard({ c, read }: { c: Cite; read: CiteRead }) {
       </>
     );
   }
-  if (c.kind === "lib") return <LibCite c={c} gone={read.gone} />;
+  if (c.kind === "lib") return <LibCite c={c} read={read} link={link} />;
   const more = c.lines[1] - c.lines[0] + 1 - QUOTED_LINES;
   const date = citeDay(c.at);
   return (
@@ -298,7 +301,7 @@ function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
           if (!inCard.current) e.preventDefault();
         }}
       >
-        <CiteCard c={c} read={ctx.read} />
+        <CiteCard c={c} read={ctx.read} link={ctx.link} />
       </PopoverContent>
     </Popover>
   );

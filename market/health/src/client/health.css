@@ -949,6 +949,14 @@
   .h-cite-value small { font-size: 13px; font-weight: 400; color: var(--h-muted2); }
   .h-cite-meta { font-size: 13px; color: var(--h-muted2); }
   .h-cite-quote { margin: 8px 0 0; max-block-size: 40vh; overflow-y: auto; padding: 8px 10px; border-radius: 10px; background: var(--h-inset); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .h-cite-pop:has(.h-cite-md) { inline-size: min(420px, calc(100vw - 24px)); }
+  .h-cite-md { white-space: normal; }
+  .h-cite-md .h-md { gap: 6px; }
+  .h-cite-md .h-md h3 { font-size: 13px; }
+  .h-cite-md .h-md-table { border-radius: 8px; box-shadow: none; }
+  .h-cite-md .h-md table { font-size: 12px; }
+  .h-cite-md .h-md th, .h-cite-md .h-md td { padding: 4px 6px; }
+  .h-cite-md .h-md td:first-child { min-inline-size: 5em; }
   .h-cite-quote small { display: block; margin-block-start: 4px; color: var(--h-muted); }
   .h-ai-link { border: 0; padding: 0; background: none; color: var(--h-accent); text-decoration: underline; font: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: start; }
   .h-oops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
