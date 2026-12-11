@@ -242,11 +242,11 @@ function buildDailyBins(posts: readonly EchoContentItem[], rangeKey: EchoRangeKe
 
   for (const p of posts) {
     const dk = shortDayOf(p.at ?? anchorDay);
-    const target = byKey.get(dk) ?? bins.at(-1);
+    const target = byKey.get(dk);
     if (!target) continue;
     target.posts.push(p);
-    target.views += p.views > 0 ? p.views : p.eng;
-    target.saves += (p.saves ?? 0) > 0 ? (p.saves ?? 0) : p.eng;
+    target.views += p.views > 0 ? p.views : 0;
+    target.saves += p.saves ?? 0;
     if (!p.lowSample) {
       target.support += p.sentiment.positive;
       target.questions += p.sentiment.neutral;

@@ -597,6 +597,58 @@ test("creator discovery queries all bound account handles and classifies X posts
   });
 });
 
+test("a configured search engine joins every run without being picked, and an unconfigured one stays out", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY, { perEvent: 40, perMonth: 400 });
+  const queried: string[] = [];
+  const fakeFetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    queried.push(url);
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    fetcher: fakeFetch,
+    signCityMention: async () => {},
+  });
+
+  await svc.call("key", { provider: "tavily", key: "tv-key-test" }, { asker: COORD, to: CITY });
+
+  await svc.call(
+    "start",
+    {
+      event: "did:zu:coord~w-web",
+      kind: "creator",
+      title: "ZuChiangMai",
+      start: 0,
+      terms: ["ZuChiangMai"],
+      accounts: [],
+      links: [],
+      queries: [],
+      channels: ["hn"],
+      max: 10,
+    },
+    { asker: COORD, to: CITY },
+  );
+
+  await vi.waitFor(async () => {
+    const res = (await svc.call("job", { event: "did:zu:coord~w-web" }, { asker: COORD, to: CITY })) as {
+      job?: { state: string; channels: { id: string; status: string }[] };
+    };
+    expect(res.job?.state).toBe("done");
+    const ids = (res.job?.channels ?? []).map((c) => c.id);
+    expect(ids).toContain("tavily");
+    expect(ids).not.toContain("brave");
+    expect(ids).not.toContain("exa");
+  });
+  expect(queried.some((u) => u.startsWith("https://api.tavily.com/search"))).toBe(true);
+});
+
 const WX_ENV = (fetcher: typeof fetch) => ({
   fetcher,
   timeoutMs: 5_000,
