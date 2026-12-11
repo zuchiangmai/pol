@@ -269,9 +269,10 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(draftBlocks).toHaveLength(4);
     expect((draftBlocks[3]?.media as Record<string, unknown> | undefined)?.cid).toBe("bafkreiheroimagecid0001");
 
-    expect(deadHost.records("demos/receipt")).toHaveLength(1);
+    expect(deadHost.records("demos/receipt")).toHaveLength(0);
     await deadHost.settle();
     expect(model.sources.state.getSnapshot().receipts).toHaveLength(1);
+    expect(model.sources.state.getSnapshot().receipts[0]?.pending).toBe(false);
 
     const dryRemove = await model.commands.remove.run({ job: "job_offline_1", dryRun: true });
     expect(dryRemove.ok).toBe(true);
@@ -913,6 +914,8 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     });
     expect(dispatched.ok).toBe(true);
     expect(lastStartPayload?.bot).toBe("my-writer");
+    expect(String(lastStartPayload?.ask)).toContain("[Standing instructions:");
+    expect(coordModel.sources.state.getSnapshot().active?.ask).toBe("Turn my private notes into a workshop booking");
     expect(lastStartPayload?.tainted).toBeUndefined();
     expect(lastStartPayload?.sandbox).toBeUndefined();
     expect(lastStartPayload?.profile).toBeUndefined();
@@ -925,6 +928,31 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     );
     await settle();
 
+    expect(coordModel.commands.runAction.confirm).toBe(true);
+
+    const rejectedSelfDemos = await coordModel.commands.runAction.run({
+      app: "demos",
+      command: "remove",
+      argsJson: JSON.stringify({ job: "job_bus_1" }),
+    });
+    expect(rejectedSelfDemos.ok).toBe(false);
+    if (!rejectedSelfDemos.ok) expect(rejectedSelfDemos.error.code).toBe("forbidden");
+    expect(invoked).toHaveLength(0);
+
+    const rejectedUngranted = await coordModel.commands.runAction.run({
+      deliverableId: "deliv_act_1",
+      actionId: "act_1",
+      app: "spaces",
+      command: "book",
+      argsJson: JSON.stringify({ room: "Garden Hall", hours: 2 }),
+    });
+    expect(rejectedUngranted.ok).toBe(false);
+    if (!rejectedUngranted.ok) expect(rejectedUngranted.error.code).toBe("forbidden");
+    expect(invoked).toHaveLength(0);
+
+    const salonBotId = savedCityBot.ok ? savedCityBot.data.bot.id : "city-salon-host";
+    await coordModel.commands.configure.run({ bot: salonBotId, clearActive: true });
+
     const executed = await coordModel.commands.runAction.run({
       deliverableId: "deliv_act_1",
       actionId: "act_1",
@@ -934,7 +962,8 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     });
     expect(executed.ok).toBe(true);
     expect(invoked).toEqual([{ app: "spaces", command: "book", args: { room: "Garden Hall", hours: 2 }, confirmed: true }]);
-    expect(coord.records("demos/receipt").some((r) => r.body?.target === "plugin_command")).toBe(true);
+    expect(coord.records("demos/receipt")).toHaveLength(0);
+    expect(coordModel.sources.state.getSnapshot().receipts.some((r) => r.target === "plugin_command" && r.pending === false)).toBe(true);
 
     const resident = start(demosApp, {
       me: "did:zu:bob",
@@ -961,5 +990,506 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
 
     coord.dispose();
     resident.dispose();
+  });
+});
+
+describe("P0 reliability: personal AI routing, watch backoff, reload recovery, non-question tool approvals, checkpoint ghosting, and receipt privacy", () => {
+  test("routes through svc.ai when svc.agent city key is missing and personal-ai is opted in", async () => {
+    const appWithPersonalAi: typeof demosApp = {
+      ...demosApp,
+      apply(ctx) {
+        const personalAiServices = {
+          list: () => [{ name: "ai", chosen: "personal-ai", active: "personal-ai" }],
+        };
+        const proxiedCtx = new Proxy(ctx, {
+          get(target, prop, receiver) {
+            if (prop === "services") return personalAiServices;
+            const val: unknown = Reflect.get(target, prop, receiver);
+            return typeof val === "function" ? val.bind(target) : val;
+          },
+        });
+        demosApp.apply(proxiedCtx);
+      },
+    };
+
+    let agentStartCalled = false;
+    let aiChatCalled = false;
+
+    const device = start(appWithPersonalAi, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+      services: {
+        agent: async (call) => {
+          if (call === "state") return { key: "missing", provider: "DeepSeek" };
+          if (call === "list") return { jobs: [] };
+          if (call === "start") {
+            agentStartCalled = true;
+            throw new Error("no DeepSeek key is configured for this city");
+          }
+          return {};
+        },
+        ai: async (call) => {
+          if (call === "chat") {
+            aiChatCalled = true;
+            return {
+              text: "# Personal AI Draft\n\nSynthesized cleanly with personal key.",
+              model: "personal-model",
+              tokens: 88,
+              cut: false,
+            };
+          }
+          return {};
+        },
+      },
+    });
+    device.seed("did:zu:city", {
+      type: "city/role",
+      key: "coord-ada",
+      to: "did:zu:city",
+      at: NOW - 10_000,
+      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
+    });
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+    expect(model.sources.state.getSnapshot().mode).toBe("ai");
+    expect(model.sources.state.getSnapshot().personalAi).toBe(true);
+
+    const res = await model.commands.dispatch.run({ ask: "Draft personal recap" });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.mode).toBe("ai");
+    expect(aiChatCalled).toBe(true);
+    expect(agentStartCalled).toBe(false);
+
+    device.dispose();
+  });
+
+  test("applies watch exponential backoff across transient errors, keeps multi-bot pollers alive on bot switch, recovers on reload, and persists delete tombstones", async () => {
+    const pauseDelays: number[] = [];
+    const sharedData = new Map<string, Map<string, ValueMap>>();
+
+    const makeApp = (): typeof demosApp => ({
+      ...demosApp,
+      apply(ctx) {
+        const origPause = ctx.clock.pause?.bind(ctx.clock);
+        const customClock: typeof ctx.clock = {
+          now: () => ctx.clock.now(),
+          zone: (at?: number) => ctx.clock.zone(at),
+          ...(ctx.clock.day !== undefined ? { day: ctx.clock.day } : {}),
+          async pause(ms?: number) {
+            if (ms !== undefined && ms >= 400) pauseDelays.push(ms);
+            if (origPause) await origPause(0);
+          },
+        };
+        const customData: typeof ctx.data = {
+          async read(type: string) {
+            const bucket = sharedData.get(type);
+            if (!bucket) return [];
+            return [...bucket.entries()].map(([key, value]) => ({ key, value }));
+          },
+          async write(type: string, key: string, value: ValueMap) {
+            let bucket = sharedData.get(type);
+            if (!bucket) {
+              bucket = new Map();
+              sharedData.set(type, bucket);
+            }
+            bucket.set(key, value);
+          },
+          async remove(type: string, key: string) {
+            sharedData.get(type)?.delete(key);
+          },
+        };
+        const proxiedCtx = new Proxy(ctx, {
+          get(target, prop, receiver) {
+            if (prop === "clock") return customClock;
+            if (prop === "data") return customData;
+            const val: unknown = Reflect.get(target, prop, receiver);
+            return typeof val === "function" ? val.bind(target) : val;
+          },
+        });
+        demosApp.apply(proxiedCtx);
+      },
+    });
+
+    let job1Started = false;
+    let job1Gets = 0;
+    let job2State = "running";
+    let failForeverMode = false;
+
+    const serveAgent = (dev: ReturnType<typeof start>) => {
+      dev.serve("agent", async (call, input) => {
+        if (call === "state") return { key: "ok", provider: "DeepSeek" };
+        if (call === "list") {
+          return {
+            jobs: [
+              ...(job1Started
+                ? [
+                    {
+                      job: "job_backoff_1",
+                      bot: "my-writer",
+                      owner: "did:zu:ada",
+                      role: "editor",
+                      state: "done",
+                      ask: "[Standing instructions: Turn personal notes into pages.]\n\nWrite spring recap",
+                      steps: 2,
+                      tokens: 180,
+                      deliverableCount: 1,
+                      checkpointCount: 0,
+                      createdAt: NOW,
+                      updatedAt: NOW + 50,
+                    },
+                  ]
+                : []),
+              {
+                job: "job_deleted_1",
+                bot: "my-assistant",
+                owner: "did:zu:ada",
+                role: "general",
+                state: "done",
+                ask: "Old task to delete",
+                steps: 1,
+                tokens: 40,
+                deliverableCount: 0,
+                checkpointCount: 0,
+                createdAt: NOW - 100,
+                updatedAt: NOW - 50,
+              },
+              {
+                job: "job_reload_finished",
+                bot: "my-assistant",
+                owner: "did:zu:ada",
+                role: "general",
+                state: "done",
+                ask: "[Standing instructions: Organize schedules.]\n\nFinished while tab closed",
+                steps: 2,
+                tokens: 120,
+                deliverableCount: 1,
+                checkpointCount: 0,
+                createdAt: NOW - 20,
+                updatedAt: NOW + 80,
+              },
+            ],
+          };
+        }
+        if (call === "start") {
+          const bot = typeof input.bot === "string" ? input.bot : "my-writer";
+          if (bot === "my-writer") {
+            job1Started = true;
+            return { job: "job_backoff_1", bot, owner: "did:zu:ada", role: "editor", state: "running" };
+          }
+          return { job: "job_other_bot", bot, owner: "did:zu:ada", role: "general", state: "running" };
+        }
+        if (call === "get") {
+          const jobId = String(input.job);
+          if (jobId === "job_backoff_1") {
+            if (failForeverMode) {
+              throw new Error("persistent upstream gateway timeout");
+            }
+            job1Gets += 1;
+            if (job1Gets <= 4) {
+              throw new Error(`transient gateway error ${job1Gets}`);
+            }
+            return {
+              job: "job_backoff_1",
+              bot: "my-writer",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "done",
+              steps: 2,
+              tokens: 180,
+              text: "Recovered after backoff.",
+              deliverables: [
+                {
+                  id: "deliv_rec_1",
+                  kind: "report",
+                  title: "Spring Recap",
+                  summary: "Recovered summary",
+                  body: JSON.stringify({ title: "Spring Recap", text: "Full recovered report." }),
+                  createdAt: NOW + 50,
+                },
+              ],
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Write spring recap"}' }],
+            };
+          }
+          if (jobId === "job_other_bot") {
+            return {
+              job: "job_other_bot",
+              bot: "my-assistant",
+              owner: "did:zu:ada",
+              role: "general",
+              state: job2State,
+              steps: 1,
+              tokens: 90,
+              ...(job2State === "done" ? { text: "Background bot completed while viewing writer." } : {}),
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check room calendar"}' }],
+            };
+          }
+          if (jobId === "job_reload_finished") {
+            return {
+              job: "job_reload_finished",
+              bot: "my-assistant",
+              owner: "did:zu:ada",
+              role: "general",
+              state: "done",
+              steps: 2,
+              tokens: 120,
+              text: "Hydrated on refresh.",
+              deliverables: [
+                {
+                  id: "deliv_reload_1",
+                  kind: "report",
+                  title: "Hydrated Deliverable",
+                  summary: "Loaded automatically",
+                  body: JSON.stringify({ title: "Hydrated Deliverable", text: "Hydrated content" }),
+                  createdAt: NOW + 80,
+                },
+              ],
+              events: [
+                {
+                  seq: 1,
+                  kind: "user",
+                  at: NOW - 20,
+                  data: '{"ask":"[Standing instructions: Organize schedules.]\\n\\nFinished while tab closed"}',
+                },
+              ],
+            };
+          }
+          return {
+            job: jobId,
+            bot: "my-assistant",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "done",
+            steps: 1,
+            tokens: 40,
+            text: "Old task",
+            events: [],
+          };
+        }
+        return {};
+      });
+    };
+
+    const dev1 = start(makeApp(), {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      residents: ["did:zu:ada"],
+      now: NOW,
+    });
+    serveAgent(dev1);
+    await dev1.settle();
+    await settle();
+
+    const model1 = dev1.model<DemosModel>("demos");
+
+    const reloadHydrated = await model1.commands.open.run({ job: "job_reload_finished" });
+    expect(reloadHydrated.ok).toBe(true);
+    if (reloadHydrated.ok) {
+      expect(reloadHydrated.data.text).toBe("Hydrated on refresh.");
+      expect(reloadHydrated.data.deliverables).toHaveLength(1);
+    }
+    const listSummary = model1.sources.state.getSnapshot().tasks.find((t) => t.job === "job_reload_finished");
+    expect(listSummary?.ask).toBe("Finished while tab closed");
+
+    pauseDelays.length = 0;
+    const dBackoff = await model1.commands.dispatch.run({ ask: "Write spring recap", bot: "my-writer" });
+    expect(dBackoff.ok).toBe(true);
+    await settle();
+    expect(pauseDelays.slice(0, 4)).toEqual([400, 800, 1600, 3200]);
+    expect(model1.sources.state.getSnapshot().error).toBeUndefined();
+    expect(model1.sources.state.getSnapshot().active?.state).toBe("done");
+    expect(model1.sources.state.getSnapshot().active?.text).toBe("Recovered after backoff.");
+
+    const dOther = await model1.commands.dispatch.run({ ask: "Check room calendar", bot: "my-assistant" });
+    expect(dOther.ok).toBe(true);
+    await model1.commands.configure.run({ bot: "my-writer" });
+    job2State = "done";
+    await settle();
+    const otherAfterSwitch = await model1.commands.open.run({ job: "job_other_bot" });
+    expect(otherAfterSwitch.ok && otherAfterSwitch.data.state).toBe("done");
+    expect(otherAfterSwitch.ok && otherAfterSwitch.data.text).toBe("Background bot completed while viewing writer.");
+
+    const removed = await model1.commands.remove.run({ job: "job_deleted_1" });
+    expect(removed.ok).toBe(true);
+    await model1.commands.configure.run({ refresh: true });
+    expect(model1.sources.state.getSnapshot().tasks.some((t) => t.job === "job_deleted_1")).toBe(false);
+
+    failForeverMode = true;
+    pauseDelays.length = 0;
+    await model1.commands.dispatch.run({ ask: "Trigger permanent outage", bot: "my-writer" });
+    await settle();
+    await settle();
+    expect(model1.sources.state.getSnapshot().error).toContain("persistent upstream gateway timeout");
+
+    dev1.dispose();
+
+    const dev2 = start(makeApp(), {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      residents: ["did:zu:ada"],
+      now: NOW + 1000,
+    });
+    serveAgent(dev2);
+    await dev2.settle();
+    await settle();
+    const model2 = dev2.model<DemosModel>("demos");
+    expect(model2.sources.state.getSnapshot().tasks.some((t) => t.job === "job_deleted_1")).toBe(false);
+    dev2.dispose();
+  });
+
+  test("preserves non-question tool arguments on approve, clears ghost deliverables on checkpoint restore, and never leaks personal or draft receipts publicly", async () => {
+    const approveCalls: ValueMap[] = [];
+    let currentPhase: "tool_pending" | "has_deliverable" | "restored_empty" = "tool_pending";
+
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+      services: {
+        agent: async (call, input) => {
+          if (call === "state") return { key: "ok", provider: "DeepSeek" };
+          if (call === "list") return { jobs: [] };
+          if (call === "start") {
+            currentPhase = "tool_pending";
+            return {
+              job: "job_tool_1",
+              bot: typeof input.bot === "string" ? input.bot : "my-writer",
+              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              role: "editor",
+              state: "queued",
+            };
+          }
+          if (call === "get") {
+            if (currentPhase === "tool_pending") {
+              return {
+                job: "job_tool_1",
+                bot: "my-writer",
+                owner: "did:zu:ada",
+                role: "editor",
+                state: "waiting_approval",
+                steps: 1,
+                tokens: 100,
+                pending: {
+                  callId: "call_exec_1",
+                  tool: "sandbox_exec",
+                  input: JSON.stringify({ language: "python", code: "print(42)" }),
+                },
+                checkpoints: [{ seq: 1, label: "Before deliverable", createdAt: NOW, bytes: 1024 }],
+                events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' }],
+              };
+            }
+            if (currentPhase === "has_deliverable") {
+              return {
+                job: "job_tool_1",
+                bot: "my-writer",
+                owner: "did:zu:ada",
+                role: "editor",
+                state: "done",
+                steps: 2,
+                tokens: 220,
+                text: "Analysis complete.",
+                plan: [{ title: "Execute script", status: "done" }],
+                checkpoints: [
+                  { seq: 1, label: "Before deliverable", createdAt: NOW, bytes: 1024 },
+                  { seq: 2, label: "After deliverable", createdAt: NOW + 20, bytes: 2048 },
+                ],
+                deliverables: [
+                  {
+                    id: "deliv_self_1",
+                    kind: "post_article",
+                    title: "Private Analysis Draft",
+                    summary: "Personal summary",
+                    body: JSON.stringify({
+                      title: "Private Analysis Draft",
+                      lead: "Personal summary",
+                      blocks: [{ kind: "paragraph", text: "Computed 42." }],
+                    }),
+                    createdAt: NOW + 20,
+                  },
+                ],
+                events: [
+                  { seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' },
+                  { seq: 2, kind: "done", at: NOW + 20, data: '{"text":"Analysis complete."}' },
+                ],
+              };
+            }
+            return {
+              job: "job_tool_1",
+              bot: "my-writer",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "done",
+              steps: 1,
+              tokens: 100,
+              checkpoints: [
+                { seq: 1, label: "Before deliverable", createdAt: NOW, bytes: 1024 },
+                { seq: 2, label: "After deliverable", createdAt: NOW + 20, bytes: 2048 },
+              ],
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' }],
+            };
+          }
+          if (call === "approve") {
+            approveCalls.push(input);
+            currentPhase = "has_deliverable";
+            return { job: "job_tool_1", state: "queued" };
+          }
+          if (call === "restore") {
+            currentPhase = "restored_empty";
+            return { job: "job_tool_1", state: "done", restoredSeq: Number(input.seq) };
+          }
+          return {};
+        },
+      },
+    });
+    device.seed("did:zu:city", {
+      type: "city/role",
+      key: "coord-ada",
+      to: "did:zu:city",
+      at: NOW - 10_000,
+      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
+    });
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+
+    await model.commands.dispatch.run({ ask: "Run analysis", bot: "my-writer", scope: "self" });
+    await settle();
+    expect(model.sources.state.getSnapshot().active?.pending?.tool).toBe("sandbox_exec");
+
+    const approvedEmpty = await model.commands.answer.run({ allow: true });
+    expect(approvedEmpty.ok).toBe(true);
+    expect(approveCalls).toHaveLength(1);
+    expect(approveCalls[0]?.allow).toBe(true);
+    expect(approveCalls[0]?.input).toBeUndefined();
+    await settle();
+
+    expect(model.sources.state.getSnapshot().active?.deliverables).toHaveLength(1);
+
+    const selfDraftAdopt = await model.commands.adopt.run({ deliverableId: "deliv_self_1", target: "post_draft" });
+    expect(selfDraftAdopt.ok).toBe(true);
+    expect(device.records("demos/receipt")).toHaveLength(0);
+
+    const selfNoteAdopt = await model.commands.adopt.run({ deliverableId: "deliv_self_1", target: "post_note" });
+    expect(selfNoteAdopt.ok).toBe(true);
+    expect(device.records("post/note")).toHaveLength(1);
+    expect(device.records("demos/receipt")).toHaveLength(0);
+    expect(model.sources.state.getSnapshot().receipts.length).toBeGreaterThanOrEqual(2);
+    expect(model.sources.state.getSnapshot().receipts.every((r) => r.pending === false)).toBe(true);
+
+    const restored = await model.commands.restore.run({ seq: 1 });
+    expect(restored.ok).toBe(true);
+    const afterRestore = model.sources.state.getSnapshot().active;
+    expect(afterRestore?.deliverables).toEqual([]);
+    expect(afterRestore?.plan).toEqual([]);
+    expect(afterRestore?.text).toBeUndefined();
+
+    device.dispose();
   });
 });

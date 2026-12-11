@@ -1,15 +1,73 @@
 import { type ActionOutcome, type AppServices, local, Materials, newKey, record, s } from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
+import type { ValueMap } from "@pol/zu";
 import {
   type AdoptTarget,
   type DemosArticlePreview,
   type DemosBlobItem,
   type DemosDeliverable,
+  type DemosReceipt,
   type DemosTaskDetail,
   defaultTargetFor,
+  isAdoptTarget,
+  isAgentRole,
+  isDeliverableKind,
+  isDemosReceiptTarget,
+  isDemosScope,
   previewDeliverable,
 } from "./model.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
+
+export const LOCAL_RECEIPTS_STORE_TYPE = "demos/local-receipts";
+
+function serializeLocalReceipt(receipt: DemosReceipt): ValueMap {
+  return {
+    key: receipt.key,
+    cid: receipt.cid,
+    by: receipt.by,
+    at: receipt.at,
+    job: receipt.job,
+    deliverableId: receipt.deliverableId,
+    ...(receipt.bot !== undefined ? { bot: receipt.bot } : {}),
+    role: receipt.role,
+    scope: receipt.scope,
+    kind: receipt.kind,
+    target: receipt.target,
+    title: receipt.title,
+    targetKeys: [...receipt.targetKeys],
+  };
+}
+
+export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosReceipt | undefined {
+  const recKey = typeof value.key === "string" && value.key.trim() ? value.key.trim() : key;
+  const job = typeof value.job === "string" ? value.job.trim() : "";
+  const deliverableId = typeof value.deliverableId === "string" ? value.deliverableId.trim() : "";
+  if (!recKey || !job || !deliverableId) return undefined;
+  const role = isAgentRole(value.role) ? value.role : "general";
+  const scope = isDemosScope(value.scope) ? value.scope : "self";
+  const kind = isDeliverableKind(value.kind) ? value.kind : "report";
+  const target = isDemosReceiptTarget(value.target) ? value.target : "post_draft";
+  const targetKeys = Array.isArray(value.targetKeys)
+    ? value.targetKeys.filter((k): k is string => typeof k === "string" && k.trim() !== "").slice(0, 40)
+    : [];
+  const bot = typeof value.bot === "string" && value.bot.trim() ? value.bot.trim() : undefined;
+  return {
+    key: recKey,
+    cid: typeof value.cid === "string" && value.cid.trim() ? value.cid.trim() : `local:${recKey}`,
+    by: typeof value.by === "string" ? value.by : "",
+    at: Number(value.at ?? 0),
+    pending: false,
+    job,
+    deliverableId,
+    ...(bot !== undefined ? { bot } : {}),
+    role,
+    scope,
+    kind,
+    target,
+    title: typeof value.title === "string" && value.title.trim() ? value.title : "Deliverable",
+    targetKeys,
+  };
+}
 
 const PostMediaSchema = s.object({
   cid: s.string(200),
@@ -228,8 +286,31 @@ export async function adoptDeliverable(input: {
   readonly task: DemosTaskDetail;
   readonly deliverable: DemosDeliverable;
   readonly target?: AdoptTarget;
+  readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
 }): Promise<ActionOutcome<AdoptResult>> {
   const { store, data, city, now, task, deliverable } = input;
+  if (input.target !== undefined && !isAdoptTarget(input.target)) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "target",
+        retryable: false,
+        messageKey: "Choose a valid deliverable and destination.",
+      },
+    };
+  }
+  if (deliverable.kind === "plugin_actions" && input.target === undefined) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid",
+        field: "target",
+        retryable: false,
+        messageKey: "Run proposed plugin actions via runAction, or choose Post drafts or Archive.",
+      },
+    };
+  }
   const target: AdoptTarget = input.target ?? defaultTargetFor(deliverable.kind);
   const me = city.me ?? "";
   const cityDid = city.did;
@@ -267,7 +348,7 @@ export async function adoptDeliverable(input: {
       error: {
         code: "forbidden",
         retryable: false,
-        messageKey: "Only coordinators can post notices to Bulletin.",
+        messageKey: "Only coordinators can post to Notices.",
         nextStep: "Save to Archive or Post drafts instead, or ask a coordinator to sign off.",
       },
     };
@@ -377,9 +458,12 @@ export async function adoptDeliverable(input: {
     keys.push(noticeKey);
   }
 
-  let receiptKey: string | undefined;
-  if (me !== "" && cityDid !== "" && !cityClosed) {
-    receiptKey = receiptKeyOf(task.job, deliverable.id, target);
+  const receiptKey = receiptKeyOf(task.job, deliverable.id, target);
+  const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
+  const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
+  const shouldPublishPublicReceipt = task.scope === "city" && target !== "post_draft" && me !== "" && cityDid !== "" && !cityClosed;
+
+  if (shouldPublishPublicReceipt) {
     await Receipts.put(store, {
       key: receiptKey,
       to: cityDid,
@@ -391,10 +475,29 @@ export async function adoptDeliverable(input: {
         scope: task.scope,
         kind: deliverable.kind,
         target,
-        title: (deliverable.title || task.ask || "Deliverable").slice(0, 300),
-        targetKeys: keys.map((k) => k.slice(0, 200)).slice(0, 40),
+        title: receiptTitle,
+        targetKeys: receiptTargetKeys,
       },
     });
+  } else {
+    const localReceipt: DemosReceipt = {
+      key: receiptKey,
+      cid: `local:${receiptKey}`,
+      by: me,
+      at: now,
+      pending: false,
+      job: task.job.slice(0, 120),
+      deliverableId: deliverable.id.slice(0, 120),
+      ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
+      role: task.role,
+      scope: task.scope,
+      kind: deliverable.kind,
+      target,
+      title: receiptTitle,
+      targetKeys: receiptTargetKeys,
+    };
+    input.onLocalReceipt?.(localReceipt);
+    await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt)).catch(() => {});
   }
 
   return {
@@ -405,14 +508,15 @@ export async function adoptDeliverable(input: {
       deliverableId: deliverable.id,
       target,
       keys,
-      ...(receiptKey ? { receiptKey } : {}),
+      receiptKey,
     },
   };
 }
 
 export async function recordPluginActionReceipt(input: {
-  readonly store: AppServices["store"];
+  readonly data: AppServices["data"];
   readonly city: CityView;
+  readonly now: number;
   readonly job: string;
   readonly bot: string;
   readonly role: DemosTaskDetail["role"];
@@ -420,25 +524,27 @@ export async function recordPluginActionReceipt(input: {
   readonly deliverableId: string;
   readonly title: string;
   readonly targetKeys: readonly string[];
-}): Promise<string | undefined> {
+  readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
+}): Promise<string> {
   const me = input.city.me ?? "";
-  const cityDid = input.city.did;
-  if (me === "" || cityDid === "" || input.city.closed !== undefined) return undefined;
   const receiptKey = receiptKeyOf(input.job, input.deliverableId, "plugin_command");
-  await Receipts.put(input.store, {
+  const localReceipt: DemosReceipt = {
     key: receiptKey,
-    to: cityDid,
-    body: {
-      job: input.job.slice(0, 120),
-      deliverableId: input.deliverableId.slice(0, 120),
-      ...(input.bot ? { bot: input.bot.slice(0, 80) } : {}),
-      role: input.role,
-      scope: input.scope,
-      kind: "plugin_actions",
-      target: "plugin_command",
-      title: (input.title || "Plugin Action").slice(0, 300),
-      targetKeys: input.targetKeys.map((k) => k.slice(0, 200)).slice(0, 40),
-    },
-  });
+    cid: `local:${receiptKey}`,
+    by: me,
+    at: input.now,
+    pending: false,
+    job: input.job.slice(0, 120),
+    deliverableId: input.deliverableId.slice(0, 120),
+    ...(input.bot ? { bot: input.bot.slice(0, 80) } : {}),
+    role: input.role,
+    scope: input.scope,
+    kind: "plugin_actions",
+    target: "plugin_command",
+    title: (input.title || "Plugin Action").slice(0, 300),
+    targetKeys: input.targetKeys.map((k) => k.slice(0, 200)).slice(0, 40),
+  };
+  input.onLocalReceipt?.(localReceipt);
+  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt)).catch(() => {});
   return receiptKey;
 }

@@ -6,8 +6,23 @@ export type { AgentDeliverableKind, AgentRoleId };
 
 export type DemosMode = "agent" | "ai" | "none";
 export type DemosScope = "self" | "city";
-export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice" | "plugin_command";
+export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice";
+type DemosReceiptTarget = AdoptTarget | "plugin_command";
 export type DemosPlanStatus = "pending" | "in_progress" | "done" | "skipped";
+
+export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
+  "agent",
+  "demos",
+  "hall",
+  "identity",
+  "log",
+  "passport",
+  "push",
+  "services",
+  "upgrade",
+  "vault",
+  "workshop",
+]);
 
 export interface DemosBot {
   readonly id: string;
@@ -51,7 +66,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     icon: "🏛️",
     scope: "city",
     role: "clerk",
-    prompt: "Check space availability, schedule community events without conflicts, and draft Bulletin notices.",
+    prompt: "Check space availability, schedule community events without conflicts, and draft notices.",
     plugins: ["events", "spaces", "bulletin", "who"],
     updatedAt: 0,
   },
@@ -100,7 +115,7 @@ export const DEMOS_ROLES: readonly DemosRoleSpec[] = [
   {
     id: "clerk",
     title: "Operations Clerk",
-    summary: "Draft weekly digests, event briefings, announcements, and Bulletin notices.",
+    summary: "Draft weekly digests, event briefings, announcements, and notices.",
     defaultDeliverable: "bulletin_notice",
   },
   {
@@ -126,17 +141,35 @@ export function isDeliverableKind(value: unknown): value is AgentDeliverableKind
 }
 
 export function isAdoptTarget(value: unknown): value is AdoptTarget {
-  return (
-    value === "post_draft" || value === "post_note" || value === "archive_item" || value === "bulletin_notice" || value === "plugin_command"
-  );
+  return value === "post_draft" || value === "post_note" || value === "archive_item" || value === "bulletin_notice";
+}
+
+export function isDemosReceiptTarget(value: unknown): value is DemosReceiptTarget {
+  return isAdoptTarget(value) || value === "plugin_command";
 }
 
 export function defaultTargetFor(kind: AgentDeliverableKind): AdoptTarget {
   if (kind === "post_article") return "post_draft";
   if (kind === "archive_batch") return "archive_item";
   if (kind === "bulletin_notice") return "bulletin_notice";
-  if (kind === "plugin_actions") return "plugin_command";
+  if (kind === "plugin_actions") return "post_draft";
   return "archive_item";
+}
+
+export function isAiQuotaText(text: string | undefined): boolean {
+  if (!text) return false;
+  return /allowance for this period is used up|usage limit/i.test(text);
+}
+
+export function isMissingAiKeyText(text: string | undefined): boolean {
+  if (!text) return false;
+  return /no .+ key is configured|missing .*key|api key .*not configured/i.test(text);
+}
+
+export function stripStandingInstructionsPrefix(raw: string): string {
+  if (!raw.startsWith("[Standing instructions:")) return raw;
+  const end = raw.indexOf("]\n\n");
+  return end >= 0 ? raw.slice(end + 3) : raw;
 }
 
 export interface DemosAttachment {
@@ -208,7 +241,7 @@ export interface DemosReceipt {
   readonly role: AgentRoleId;
   readonly scope: DemosScope;
   readonly kind: AgentDeliverableKind;
-  readonly target: AdoptTarget;
+  readonly target: DemosReceiptTarget;
   readonly title: string;
   readonly targetKeys: readonly string[];
 }
@@ -642,9 +675,45 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
   };
 }
 
+export function extractStoppedReason(events: readonly DemosEventItem[]): string | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev?.kind !== "stopped") continue;
+    try {
+      const parsed = JSON.parse(ev.data) as { reason?: unknown };
+      if (typeof parsed.reason === "string" && parsed.reason.trim() !== "") {
+        return parsed.reason.trim();
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+export function extractErrorEventText(events: readonly DemosEventItem[]): string | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev?.kind !== "error") continue;
+    try {
+      const parsed = JSON.parse(ev.data) as { error?: unknown; message?: unknown };
+      if (typeof parsed.error === "string" && parsed.error.trim() !== "") {
+        return parsed.error.trim();
+      }
+      if (typeof parsed.message === "string" && parsed.message.trim() !== "") {
+        return parsed.message.trim();
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 export interface DemosSnapshot {
   readonly ready: boolean;
   readonly mode: DemosMode;
+  readonly personalAi: boolean;
   readonly busy: boolean;
   readonly me: string;
   readonly city: string | null;

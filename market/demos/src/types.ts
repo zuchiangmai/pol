@@ -5,4 +5,6 @@ export const types = declareTypes([
   { type: "demos/receipt", word: "Demos", reach: "public", growth: "state" },
   { type: "demos/bots", word: "Demos", reach: "device", growth: "state" },
   { type: "demos/tasks", word: "Demos", reach: "device", growth: "state" },
+  { type: "demos/deleted-tasks", word: "Demos", reach: "device", growth: "state" },
+  { type: "demos/local-receipts", word: "Demos", reach: "device", growth: "state" },
 ]);
