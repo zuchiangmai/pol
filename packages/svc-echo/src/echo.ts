@@ -23,9 +23,11 @@ import {
 import { decode, resolvePath, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import {
+  accountFetchSupported,
   activeProviderFor,
   CHANNEL_CATALOG,
   type EchoAdapterEnv,
+  fetchAccountPosts,
   inspectExternalUrl,
   refineUncertainWithAi,
   searchChannel,
@@ -88,6 +90,18 @@ const MINUTE = 60_000;
 const MAX_SNAPS = 8;
 
 const isChannel = (x: string): x is EchoChannelId => (ECHO_CHANNELS as readonly string[]).includes(x);
+
+interface AccountRef {
+  readonly pf?: EchoChannelId;
+  readonly handle: string;
+}
+
+function parseAccountRef(raw: string): AccountRef {
+  const m = /^([a-z]{1,10}):(.+)$/i.exec(raw);
+  const pf = m?.[1]?.toLowerCase();
+  if (m && pf && isChannel(pf)) return { pf, handle: (m[2] as string).replace(/^@/, "") };
+  return { handle: raw };
+}
 const isProvider = (x: string): x is EchoProviderId => (ECHO_PROVIDERS as readonly string[]).includes(x);
 
 function monthKey(ms: number): string {
@@ -460,10 +474,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
           .map((t) => String(t).trim())
           .filter(Boolean)
           .slice(0, 16);
-        const accounts = input.accounts
+        const accountRefs = input.accounts
           .map((a) => String(a).trim().replace(/^@/, ""))
           .filter(Boolean)
-          .slice(0, 16);
+          .slice(0, 16)
+          .map(parseAccountRef);
+        const accounts = accountRefs.map((r) => r.handle);
         const domains = (input.domains ?? [])
           .map((d) => String(d).trim())
           .filter(Boolean)
@@ -504,6 +520,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
         const runAsync = async (): Promise<void> => {
           const collected: NormalizedCandidate[] = [];
+          const accountKeys = new Set<string>();
           let callsUsed = 0;
           let meteredCalls = 0;
 
@@ -560,13 +577,27 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
               let chFound = 0;
               try {
+                const chAccounts = accountRefs.filter((r) => r.pf === undefined || r.pf === ch).map((r) => r.handle);
                 const chQueries =
                   ch === "bocha" || ch === "brave" || ch === "tavily" || ch === "exa" || ch === "sogou"
                     ? searchTerms.slice(0, 3)
                     : watchKind === "creator"
-                      ? [...new Set([...accounts.slice(0, 4), ...terms.slice(0, 2)])].filter(Boolean)
+                      ? [...new Set([...chAccounts.slice(0, 4), ...terms.slice(0, 2)])].filter(Boolean)
                       : [...terms.slice(0, 2), ...accounts.slice(0, 1)].filter(Boolean);
                 const effectiveQueries = chQueries.length > 0 ? chQueries : [title];
+
+                if (watchKind === "creator" && accountFetchSupported(ch, adapterEnv.keyOf)) {
+                  for (const ref of accountRefs.filter((r) => r.pf === ch)) {
+                    if (token.cancelled || callsUsed + 2 > hardCap) break;
+                    callsUsed += 2;
+                    if (prov !== "open") meteredCalls += 2;
+                    const own = await fetchAccountPosts(ch, ref.handle, { fromMs, toMs }, adapterEnv);
+                    for (const post of own) accountKeys.add(post.key);
+                    chFound += own.length;
+                    collected.push(...own);
+                    updateJob({ calls: callsUsed, found: collected.length });
+                  }
+                }
 
                 for (let qi = 0; qi < effectiveQueries.length; qi++) {
                   if (token.cancelled || callsUsed >= hardCap) break;
@@ -600,7 +631,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
             updateJob({ state: "judging" });
             const deduped = deduplicateCandidates(collected);
-            const preJudged = deduped.map((c) => evaluateCandidateEvidence(c, evCtx));
+            const preJudged = deduped.map((c) =>
+              accountKeys.has(c.key)
+                ? { ...c, role: "own" as const, ai: "y" as const, stance: c.stance ?? ("support" as const) }
+                : evaluateCandidateEvidence(c, evCtx),
+            );
 
             const yes = preJudged.filter((c) => c.ai === "y");
             const no = preJudged.filter((c) => c.ai === "n");

@@ -658,4 +658,7 @@ test("creator watch auto-includes bound handle channels (wx, x) on saveWatch and
   await unwrapOutcome(model.commands.listen.run({ target: "w-legacy-zcm", maxCalls: 25 }));
   expect(startCalls).toHaveLength(1);
   expect(((startCalls[0]?.channels ?? []) as string[]).slice(0, 2)).toEqual(["wx", "x"]);
+  expect(startCalls[0]?.channels).not.toContain("bsky");
+  expect(startCalls[0]?.channels).not.toContain("reddit");
+  expect(startCalls[0]?.accounts).toEqual(["wx:zuchiangmai", "x:4seasDeSoc"]);
 });

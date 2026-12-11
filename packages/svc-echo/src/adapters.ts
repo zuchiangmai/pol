@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import { asArray, asObject, checkUrl, isPublicAddress, ProviderError, providerJson, SvcFailure, timedFetch } from "@pol/svc-kit";
 import {
+  accountPostsJustOne,
   inspectJustOneDetail,
   inspectTikHubDetail,
   metricPairs,
@@ -316,6 +317,21 @@ async function inspectHtmlCard(target: ParsedTarget, env: EchoAdapterEnv): Promi
     ...(rawTitle ? { title: rawTitle.slice(0, 160) } : {}),
     ...(desc ? { text: desc.slice(0, 360) } : {}),
   };
+}
+
+export function accountFetchSupported(channel: EchoChannelId, keyOf: (p: EchoProviderId) => string | undefined): boolean {
+  return channel === "wx" && keyOf("justoneapi") !== undefined;
+}
+
+export async function fetchAccountPosts(
+  channel: EchoChannelId,
+  handle: string,
+  win: { readonly fromMs: number; readonly toMs: number },
+  env: EchoAdapterEnv,
+): Promise<NormalizedCandidate[]> {
+  const joaKey = env.keyOf("justoneapi");
+  if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, env.fetcher, env.timeoutMs);
+  return [];
 }
 
 export async function searchChannel(channel: EchoChannelId, win: SearchWindow, env: EchoAdapterEnv): Promise<NormalizedCandidate[]> {

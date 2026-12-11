@@ -1,4 +1,4 @@
-import { asArray, asObject, providerJson, timedFetch } from "@pol/svc-kit";
+import { asArray, asObject, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
 import {
   isBlockedDomain,
   type MetricEntry,
@@ -308,7 +308,153 @@ export async function inspectTikHubDetail(
   return undefined;
 }
 
-export async function searchJustOne(
+const JUSTONE_BASE = "https://api.justoneapi.com";
+const JUSTONE_RETRIES = 2;
+const JUSTONE_RETRY_MS = 300;
+
+async function justOneRoot(res: Response): Promise<Record<string, unknown> | undefined> {
+  const root = asObject(await providerJson("JustOneAPI", res));
+  const code = root?.code;
+  if (code !== undefined && code !== 0) {
+    throw new ProviderError("JustOneAPI", typeof code === "number" ? code : 502, str(root?.message).slice(0, 120));
+  }
+  return root;
+}
+
+async function justOneForm(
+  fetcher: typeof fetch,
+  timeoutMs: number,
+  key: string,
+  path: string,
+  form: Readonly<Record<string, string>>,
+): Promise<Record<string, unknown> | undefined> {
+  const res = await timedFetch(
+    "JustOneAPI",
+    fetcher,
+    `${JUSTONE_BASE}${path}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: key, ...form }).toString(),
+    },
+    timeoutMs,
+  );
+  return justOneRoot(res);
+}
+
+async function retryTransient<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof ProviderError) || err.status !== 301 || attempt >= JUSTONE_RETRIES) throw err;
+      await new Promise((resolve) => setTimeout(resolve, JUSTONE_RETRY_MS));
+    }
+  }
+}
+
+const stripHighlight = (text: string): string => stripHtmlTags(text.replace(/<\/?em[^>]*>/gi, ""));
+
+function wxCountsOf(detail: Record<string, unknown> | undefined): { reads: number; likes: number } {
+  const stat = asObject(detail?.statInfo);
+  const desc = str(detail?.showDesc);
+  const reads = /Reads:\s*([\d.,]+[万wk+]*)/i.exec(desc)?.[1];
+  const likes = /Likes:\s*([\d.,]+[万wk+]*)/i.exec(desc)?.[1];
+  const readsN = parseMetricCount(reads ?? stat?.readNum)?.count ?? 0;
+  const likesN = parseMetricCount(likes ?? stat?.likeNum)?.count ?? 0;
+  return { reads: readsN, likes: likesN };
+}
+
+export function accountPostsJustOne(
+  pf: string,
+  handle: string,
+  win: Omit<SearchWin, "query">,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  return retryTransient(() => accountPostsJustOneOnce(pf, handle, win, key, fetcher, timeoutMs));
+}
+
+async function accountPostsJustOneOnce(
+  pf: string,
+  handle: string,
+  win: Omit<SearchWin, "query">,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  if (pf !== "wx") return [];
+  const wanted = handle.trim().replace(/^@/, "");
+  if (!wanted) return [];
+  let wxUser = /^gh_[0-9a-z]+$/i.test(wanted) ? wanted : "";
+  let accountName = wanted;
+  if (!wxUser) {
+    const found = await justOneForm(fetcher, timeoutMs, key, "/api/weixin/search-account/v3", { keyword: wanted, page: "1" });
+    const list = (asArray(found?.data) ?? []).map(asObject).filter((x): x is Record<string, unknown> => x !== undefined);
+    const lower = wanted.toLowerCase();
+    const pick =
+      list.find(
+        (a) => str(a.wx_id).toLowerCase() === lower || str(a.wx_name).toLowerCase() === lower || str(a.wx_user).toLowerCase() === lower,
+      ) ?? list[0];
+    wxUser = str(pick?.wx_user);
+    accountName = str(pick?.wx_name) || wanted;
+  }
+  if (!/^gh_/i.test(wxUser)) return [];
+
+  const out: NormalizedCandidate[] = [];
+  let offset = "";
+  for (let page = 0; page < 2; page++) {
+    const root = await justOneForm(fetcher, timeoutMs, key, "/api/weixin/get-account-history-articles/v1", {
+      username: wxUser,
+      itemShowType: "ARTICLE",
+      offset,
+    });
+    const data = asObject(root?.data);
+    for (const rawArticle of asArray(data?.articles) ?? []) {
+      const msg = asObject(asObject(rawArticle)?.appMsg);
+      for (const rawDetail of asArray(msg?.detailInfo) ?? []) {
+        const d = asObject(rawDetail);
+        const target = parseExternalUrl(str(d?.contentUrl));
+        if (!target) continue;
+        const at = parseEpochMs(d?.sendTime ?? asObject(msg?.baseInfo)?.updateTime);
+        if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+        const { reads, likes } = wxCountsOf(d);
+        const title = stripHtmlTags(str(d?.title)).slice(0, 160);
+        const digest = stripHtmlTags(str(d?.digest)).slice(0, 360);
+        out.push({
+          key: target.key,
+          url: target.url,
+          pf: "wx",
+          ...(at !== undefined ? { at } : {}),
+          author: accountName,
+          role: "own",
+          ...(title ? { title } : {}),
+          ...(digest ? { text: digest } : {}),
+          metrics: [{ kind: "like", count: likes }],
+          views: reads,
+        });
+      }
+    }
+    const next = str(data?.next_offset);
+    if (data?.is_end === 1 || !next) break;
+    offset = next;
+  }
+  return out;
+}
+
+export function searchJustOne(
+  channel: "xhs" | "wx" | "weibo" | "bili" | "douyin" | "zhihu" | "x",
+  q: string,
+  win: SearchWin,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  return retryTransient(() => searchJustOneOnce(channel, q, win, key, fetcher, timeoutMs));
+}
+
+async function searchJustOneOnce(
   channel: "xhs" | "wx" | "weibo" | "bili" | "douyin" | "zhihu" | "x",
   q: string,
   win: SearchWin,
@@ -327,7 +473,7 @@ export async function searchJustOne(
       {},
       timeoutMs,
     );
-    const root = asObject(await providerJson("JustOneAPI", res));
+    const root = await justOneRoot(res);
     const notes = asArray(asObject(root?.data)?.notes ?? asObject(root?.data)?.items) ?? [];
     const out: NormalizedCandidate[] = [];
     for (const raw of notes) {
@@ -370,7 +516,7 @@ export async function searchJustOne(
       token: key,
     });
     const res = await timedFetch("JustOneAPI", fetcher, `${base}/api/weibo/search-all/v2?${params.toString()}`, {}, timeoutMs);
-    const root = asObject(await providerJson("JustOneAPI", res));
+    const root = await justOneRoot(res);
     const list = asArray(asObject(root?.data)?.weibo_list) ?? [];
     const out: NormalizedCandidate[] = [];
     for (const raw of list) {
@@ -400,19 +546,16 @@ export async function searchJustOne(
   }
 
   if (channel === "wx") {
-    const res = await timedFetch(
-      "JustOneAPI",
-      fetcher,
-      `${base}/api/weixin/search-article/v1?token=${token}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ keyword: q, publishTimeType: "HALF_YEAR", sortType: "COMPREHENSIVE", currentPage: 1 }),
-      },
-      timeoutMs,
-    );
-    const root = asObject(await providerJson("JustOneAPI", res));
-    const items = asArray(asObject(root?.data)?.items ?? root?.data) ?? [];
+    const root = await justOneForm(fetcher, timeoutMs, key, "/api/weixin/search-article/v1", {
+      keyword: q,
+      currentPage: "1",
+      offset: "0",
+      publishTimeType: "HALF_YEAR",
+      sortType: "COMPREHENSIVE",
+    });
+    const data = asObject(root?.data);
+    const groups = asArray(data?.data) ?? [];
+    const items = groups.length > 0 ? groups.flatMap((g) => asArray(asObject(g)?.items) ?? []) : (asArray(data?.items) ?? []);
     const out: NormalizedCandidate[] = [];
     for (const raw of items) {
       const it = asObject(raw);
@@ -428,8 +571,8 @@ export async function searchJustOne(
         pf: "wx",
         ...(at !== undefined ? { at } : {}),
         ...(str(src?.title) ? { author: str(src?.title), role: "org" as const } : {}),
-        ...(str(it?.title) ? { title: stripHtmlTags(str(it?.title)).slice(0, 160) } : {}),
-        ...(str(it?.content || it?.desc) ? { text: stripHtmlTags(str(it?.content || it?.desc)).slice(0, 360) } : {}),
+        ...(str(it?.title) ? { title: stripHighlight(str(it?.title)).slice(0, 160) } : {}),
+        ...(str(it?.content || it?.desc) ? { text: stripHighlight(str(it?.content || it?.desc)).slice(0, 360) } : {}),
         q,
       });
     }
@@ -444,7 +587,7 @@ export async function searchJustOne(
       {},
       timeoutMs,
     );
-    const root = asObject(await providerJson("JustOneAPI", res));
+    const root = await justOneRoot(res);
     const result = asArray(asObject(asObject(root?.data)?.data)?.result) ?? [];
     const out: NormalizedCandidate[] = [];
     for (const raw of result) {
@@ -483,7 +626,7 @@ export async function searchJustOne(
       {},
       timeoutMs,
     );
-    const root = asObject(await providerJson("JustOneAPI", res));
+    const root = await justOneRoot(res);
     const list = asArray(asObject(root?.data)?.business_data ?? asObject(root?.data)?.data) ?? [];
     const out: NormalizedCandidate[] = [];
     for (const raw of list) {
@@ -523,7 +666,7 @@ export async function searchJustOne(
       {},
       timeoutMs,
     );
-    const root = asObject(await providerJson("JustOneAPI", res));
+    const root = await justOneRoot(res);
     const list = asArray(asObject(root?.data)?.data) ?? [];
     const out: NormalizedCandidate[] = [];
     for (const raw of list) {
@@ -563,7 +706,7 @@ export async function searchJustOne(
     {},
     timeoutMs,
   );
-  const root = asObject(await providerJson("JustOneAPI", res));
+  const root = await justOneRoot(res);
   const timeline = asArray(asObject(root?.data)?.timeline) ?? [];
   return timeline
     .map((t) => twitterTweetToCandidate(asObject(t), q))
