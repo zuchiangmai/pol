@@ -2,6 +2,7 @@ import type { ActionOutcome } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import type { AdoptResult } from "../adopt.ts";
 import type {
+  ConfigureInput,
   DispatchOptions,
   DispatchResult,
   HandoffBotOptions,
@@ -26,14 +27,7 @@ import type { DemosStoreProps } from "./store.ts";
 
 export interface DemosFace {
   readonly hooks: { readonly demos: Source<DemosSnapshot> };
-  configure(input: {
-    readonly bot?: string;
-    readonly scope?: DemosScope;
-    readonly role?: AgentRoleId;
-    readonly webEnabled?: boolean;
-    readonly clearActive?: boolean;
-    readonly refresh?: boolean;
-  }): Promise<
+  configure(input: ConfigureInput): Promise<
     ActionOutcome<{
       readonly activeBot: string;
       readonly scope: DemosScope;
@@ -97,47 +91,51 @@ export type DemosTranslator = DemosProps["t"];
 
 export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
   if (bot.custom) return bot.name;
-  if (bot.name === "Editorial Writer") return t("Editorial Writer");
-  if (bot.name === "Personal Assistant") return t("Personal Assistant");
-  if (bot.name === "Events & Spaces Steward") return t("Events & Spaces Steward");
-  if (bot.name === "City Editorial Lead") return t("City Editorial Lead");
-  if (bot.name === "Archive Curator") return t("Archive Curator");
+  if (bot.id === "pol" || bot.name === "Pol") return t("Pol");
+  if (bot.id === "content" || bot.name === "Content") return t("Content");
   return bot.name;
 }
 
 export function botMonogramOf(bot: DemosBot): string {
-  if (bot.id === "my-writer") return "W";
-  if (bot.id === "my-assistant") return "A";
-  if (bot.id === "city-ops") return "S";
-  if (bot.id === "city-editor") return "E";
-  if (bot.id === "city-curator") return "C";
+  if (bot.id === "pol") return "P";
+  if (bot.id === "content") return "C";
   const trimmed = bot.name.trim();
-  if (!trimmed) return "D";
+  if (!trimmed) return "A";
   const words = trimmed.split(/\s+/).filter(Boolean);
   const last = words.at(-1) ?? trimmed;
-  const ch = [...last][0] ?? "D";
+  const ch = [...last][0] ?? "A";
   return ch.toUpperCase();
 }
 
 export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
   if (bot.custom && bot.prompt.trim() !== "") return bot.prompt;
-  if (bot.id === "my-writer") return t("Turn personal notes, transcripts, and references into structured illustrated pages.");
-  if (bot.id === "my-assistant") return t("Organize personal schedules, room bookings, and private notes.");
-  if (bot.id === "city-ops") return t("Check space availability, schedule community events without conflicts, and draft notices.");
-  if (bot.id === "city-editor") return t("Prepare official community articles, recaps, and illustrated pages.");
-  if (bot.id === "city-curator") return t("Curate transcripts, recordings, links, and session notes into Archive materials.");
+  if (bot.id === "pol") {
+    return t("Coordinate daily events, room conflicts, notices, and automated city routines.");
+  }
+  if (bot.id === "content") {
+    return t("Synthesize talk recordings and slide decks into illustrated articles and clean manuscripts.");
+  }
   return bot.prompt || roleLabel(bot.role, t);
 }
 
 export function starterPromptLabel(promptText: string, t: DemosTranslator): string {
-  if (promptText === "Turn my latest talk notes into an illustrated article") {
-    return t("Turn my latest talk notes into an illustrated article");
+  if (promptText === "Check today’s events, room conflicts, and pending notices") {
+    return t("Check today’s events, room conflicts, and pending notices");
   }
-  if (promptText === "Summarize this week’s Archive transcripts with numbered sections") {
-    return t("Summarize this week’s Archive transcripts with numbered sections");
+  if (promptText === "Prepare a weekly city operations briefing for Notices") {
+    return t("Prepare a weekly city operations briefing for Notices");
   }
-  if (promptText === "Draft a concise salon recap and keep it in Post drafts") {
-    return t("Draft a concise salon recap and keep it in Post drafts");
+  if (promptText === "Hand off latest Archive recording and deck to Content") {
+    return t("Hand off latest Archive recording and deck to Content");
+  }
+  if (promptText === "Synthesize recording and PPT into an illustrated article") {
+    return t("Synthesize recording and PPT into an illustrated article");
+  }
+  if (promptText === "Turn an Archive talk recording and deck into a publishable article") {
+    return t("Turn an Archive talk recording and deck into a publishable article");
+  }
+  if (promptText === "Polish talk transcript into a clean publishable article") {
+    return t("Polish talk transcript into a clean publishable article");
   }
   if (promptText === "Organize raw seminar links and notes into tagged Archive items") {
     return t("Organize raw seminar links and notes into tagged Archive items");
@@ -151,22 +149,28 @@ export function starterPromptLabel(promptText: string, t: DemosTranslator): stri
   if (promptText === "Check room availability and draft a Friday venue notice") {
     return t("Check room availability and draft a Friday venue notice");
   }
-  if (promptText === "Prepare a weekly community events briefing for review") {
-    return t("Prepare a weekly community events briefing for review");
-  }
   if (promptText === "Resolve schedule overlaps across upcoming sessions") {
     return t("Resolve schedule overlaps across upcoming sessions");
   }
-  if (promptText === "Review my upcoming events and organize today’s schedule") {
-    return t("Review my upcoming events and organize today’s schedule");
-  }
-  if (promptText === "Audit an attached CSV and summarize key totals") {
-    return t("Audit an attached CSV and summarize key totals");
-  }
-  if (promptText === "Draft a clean handoff brief for Editorial Writer") {
-    return t("Draft a clean handoff brief for Editorial Writer");
-  }
   return promptText;
+}
+
+export function attachmentMediaBadge(att: Pick<DemosAttachment, "name" | "mime">, t: DemosTranslator): string | undefined {
+  const mime = att.mime.trim().toLowerCase();
+  const name = att.name.trim().toLowerCase();
+  if (mime.startsWith("audio/") || /\.(?:mp3|m4a|wav|ogg|webm|aac|flac)$/.test(name)) {
+    return t("Audio");
+  }
+  if (mime === "application/vnd.openxmlformats-officedocument.presentationml.presentation" || name.endsWith(".pptx")) {
+    return "PPTX";
+  }
+  if (mime === "application/pdf" || name.endsWith(".pdf")) {
+    return "PDF";
+  }
+  if (mime.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|svg)$/.test(name)) {
+    return t("Image");
+  }
+  return undefined;
 }
 
 export function pluginTitleOf(app: string, summaryTitle: string | undefined, shellTitle: string | undefined, t: DemosTranslator): string {

@@ -46,7 +46,6 @@ function routineTriggerPayload(preset: RoutineTriggerPreset): {
 
 export function BotEditorSheet({
   editor,
-  canManageCity,
   availablePlugins,
   shellAppTitles,
   busy,
@@ -56,7 +55,6 @@ export function BotEditorSheet({
   t,
 }: {
   readonly editor: BotEditorDraft;
-  readonly canManageCity: boolean;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly shellAppTitles: ReadonlyMap<string, string>;
   readonly busy: boolean;
@@ -115,27 +113,6 @@ export function BotEditorSheet({
         </div>
 
         <div className="dm-sheet-body">
-          {canManageCity ? (
-            <nav className="dm-filter-pills" aria-label={t("Scope")}>
-              <button
-                type="button"
-                className="dm-filter-pill"
-                aria-pressed={editor.scope === "self"}
-                onClick={() => onPatch({ scope: "self" })}
-              >
-                {t("Personal Agents")}
-              </button>
-              <button
-                type="button"
-                className="dm-filter-pill"
-                aria-pressed={editor.scope === "city"}
-                onClick={() => onPatch({ scope: "city" })}
-              >
-                {t("City Agents")}
-              </button>
-            </nav>
-          ) : null}
-
           <div className="dm-filter-pills">
             {BOT_ICONS.map((ic) => (
               <button

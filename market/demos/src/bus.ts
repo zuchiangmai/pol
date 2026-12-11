@@ -3,7 +3,6 @@ import { recordPluginActionReceipt } from "./adopt.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import {
   DEFAULT_CITY_BOTS,
-  DEFAULT_PERSONAL_BOTS,
   type DemosAttachment,
   type DemosDeliverable,
   type DemosReceipt,
@@ -14,23 +13,17 @@ import {
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 
-export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", "svc.agent" | "svc.ai" | "commandBus">;
+export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", "svc.agent" | "commandBus">;
 
-export function personalAiOptedIn(ctx: DemosCtx): boolean {
-  try {
-    const probe = ctx as DemosCtx & {
-      services?: { list?: () => readonly { name: string; chosen?: string; active?: string }[] };
-      get?: (
-        name: string,
-        required?: boolean,
-      ) => { list?: () => readonly { name: string; chosen?: string; active?: string }[] } | undefined;
-    };
-    const table = probe.services ?? (typeof probe.get === "function" ? probe.get("services", false) : undefined);
-    const row = table?.list?.().find((item) => item.name === "ai");
-    return row?.chosen === "personal-ai" && row.active === "personal-ai";
-  } catch {
-    return false;
-  }
+export function coordinatorForbiddenOutcome(): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "forbidden",
+      retryable: false,
+      messageKey: "Only coordinators can use Assistant.",
+    },
+  };
 }
 
 export function isAgentStateUnconfigured(res: unknown): boolean {
@@ -56,27 +49,6 @@ function selectReadCommandForContext(commands: AppCommandSummary["commands"]): s
     }
   }
   return undefined;
-}
-
-export async function probePersonalAiViaBus(
-  ctx: DemosCtx,
-  fallback: boolean,
-): Promise<{ readonly probed: boolean; readonly opted: boolean }> {
-  if (personalAiOptedIn(ctx)) return { probed: false, opted: true };
-  const bus = ctx.commandBus;
-  if (!bus) return { probed: false, opted: fallback };
-  try {
-    const res = await bus.invoke("services", "list", { service: "ai" });
-    if (!res.ok || !isPlainRecord(res.data)) return { probed: true, opted: false };
-    const rows = res.data.rows;
-    if (!Array.isArray(rows)) return { probed: true, opted: false };
-    const opted = rows.some(
-      (item) => isPlainRecord(item) && item.name === "ai" && item.chosen === "personal-ai" && item.active === "personal-ai",
-    );
-    return { probed: true, opted };
-  } catch {
-    return { probed: false, opted: false };
-  }
 }
 
 export async function fetchMissingDeliverablePluginSummaries(
@@ -160,6 +132,9 @@ export async function executeGrantedPluginAction(params: {
   readonly onLocalReceipt: (receipt: DemosReceipt) => void;
 }): Promise<ActionOutcome<RunPluginActionResult>> {
   const { ctx, snap, input, resolveTargetTask, onLocalReceipt } = params;
+  if (!snap.canManageCity || !snap.city) {
+    return coordinatorForbiddenOutcome();
+  }
   const targetApp = input.app.trim();
   if (targetApp === "demos") {
     return {
@@ -168,7 +143,7 @@ export async function executeGrantedPluginAction(params: {
         code: "forbidden",
         field: "app",
         retryable: false,
-        messageKey: "Demos cannot invoke its own commands via runAction.",
+        messageKey: "Assistant cannot invoke its own commands via runAction.",
       },
     };
   }
@@ -188,11 +163,7 @@ export async function executeGrantedPluginAction(params: {
   }
 
   const botId = task?.bot ?? snap.activeBot.id;
-  const targetBot =
-    snap.bots.find((b) => b.id === botId) ??
-    DEFAULT_PERSONAL_BOTS.find((b) => b.id === botId) ??
-    DEFAULT_CITY_BOTS.find((b) => b.id === botId) ??
-    snap.activeBot;
+  const targetBot = snap.bots.find((b) => b.id === botId) ?? DEFAULT_CITY_BOTS.find((b) => b.id === botId) ?? snap.activeBot;
 
   if (!targetBot.plugins.includes(targetApp)) {
     return {
@@ -215,7 +186,7 @@ export async function executeGrantedPluginAction(params: {
         code: "unavailable",
         retryable: false,
         messageKey: "Device command bus is unavailable.",
-        nextStep: "Open Demos inside a running Pol device profile.",
+        nextStep: "Open Assistant inside a running Pol device profile.",
       },
     };
   }
@@ -267,7 +238,7 @@ export async function executeGrantedPluginAction(params: {
       job: task?.job ?? "direct",
       bot: targetBot.id,
       role: task?.role ?? targetBot.role,
-      scope: task?.scope ?? targetBot.scope,
+      scope: "city",
       deliverableId,
       title: `${targetApp}.${input.command}`,
       targetKeys: [`${targetApp}.${input.command}`],

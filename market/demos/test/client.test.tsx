@@ -34,7 +34,17 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-test("converts browser File objects at the edge into plain text or base64 payloads and rejects oversized files", async () => {
+function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada", city = "did:zu:city"): void {
+  device.seed(city, {
+    type: "city/role",
+    key: `coord-${who}`,
+    to: city,
+    at: NOW - 10_000,
+    body: { who, kind: "coordinator", ok: true },
+  });
+}
+
+test("converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 24 MB and rejects oversized files", async () => {
   const mdFile = new File(["# Agenda\n\n1. Opening"], "agenda.md", { type: "text/markdown" });
   const mdRes = await readBrowserFileAttachment(mdFile);
   expect(mdRes.ok).toBe(true);
@@ -46,13 +56,31 @@ test("converts browser File objects at the edge into plain text or base64 payloa
     });
   }
 
-  const binFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "brief.pdf", { type: "application/pdf" });
-  const binRes = await readBrowserFileAttachment(binFile);
-  expect(binRes.ok).toBe(true);
-  if (binRes.ok) {
-    expect(binRes.attachment.name).toBe("brief.pdf");
-    expect(binRes.attachment.base64).toBe("JVBERg==");
-    expect(binRes.attachment.text).toBeUndefined();
+  const srtFile = new File(["1\n00:00:01,000 --> 00:00:04,000\nWelcome to Zuzalu."], "talk.srt");
+  const srtRes = await readBrowserFileAttachment(srtFile);
+  expect(srtRes.ok).toBe(true);
+  if (srtRes.ok) {
+    expect(srtRes.attachment.name).toBe("talk.srt");
+    expect(srtRes.attachment.text).toContain("Welcome to Zuzalu.");
+  }
+
+  const m4aFile = new File([new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70])], "talk.m4a");
+  const m4aRes = await readBrowserFileAttachment(m4aFile);
+  expect(m4aRes.ok).toBe(true);
+  if (m4aRes.ok) {
+    expect(m4aRes.attachment.mime).toBe("audio/mp4");
+    expect(typeof m4aRes.attachment.base64).toBe("string");
+  }
+
+  const pptxBytes = new Uint8Array(2 * 1024 * 1024);
+  pptxBytes[0] = 0x50;
+  pptxBytes[1] = 0x4b;
+  const pptxFile = new File([pptxBytes], "slides.pptx");
+  const pptxRes = await readBrowserFileAttachment(pptxFile);
+  expect(pptxRes.ok).toBe(true);
+  if (pptxRes.ok) {
+    expect(pptxRes.attachment.mime).toBe("application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    expect((pptxRes.attachment.base64 ?? "").length).toBeGreaterThan(2_500_000);
   }
 
   const hugeText = new File(["x".repeat(200_000)], "huge.txt", { type: "text/plain" });
@@ -60,7 +88,7 @@ test("converts browser File objects at the edge into plain text or base64 payloa
   expect(hugeRes).toEqual({ ok: false, fileName: "huge.txt" });
 });
 
-test("regular resident sees only Personal Agents on the 60px avatar dock with starter prompts and zero City Agents section", async () => {
+test("non-coordinator opening /demos sees Only coordinators can open Assistant. with zero dock, zero composer, and zero tasks", async () => {
   await applyLanguages(["en"]);
   const device = start(demosApp, {
     me: "did:zu:bob",
@@ -82,24 +110,46 @@ test("regular resident sees only Personal Agents on the 60px avatar dock with st
   await app;
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
 
+  const goSpy = vi.spyOn(activeRoot.layout, "go");
+
   frame.open("demos");
   const { box } = frame;
 
-  await vi.waitFor(() => expect(box.textContent).toContain("Personal Agents"));
-  expect(box.textContent).toContain("Editorial Writer");
-  expect(box.textContent).toContain("Personal Assistant");
-  expect(box.textContent).toContain("Turn my latest talk notes into an illustrated article");
-  expect(box.textContent).not.toContain("City Agents");
-  expect(box.textContent).not.toContain("Events & Spaces Steward");
-  expect(box.querySelector('[data-drawer="closed"]')).not.toBeNull();
+  await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can open Assistant."));
+  expect(box.querySelector(".dm-dock")).toBeNull();
+  expect(box.querySelector(".dm-composer-wrap")).toBeNull();
+  expect(box.querySelector(".dm-capsule-input")).toBeNull();
+
+  const homeBtn = [...box.querySelectorAll(".dm-guard-wrap button")].find((b) => b.textContent === "Home") as HTMLButtonElement | undefined;
+  expect(homeBtn).toBeDefined();
+
+  await applyLanguages(["zh-Hans"]);
+  await vi.waitFor(() => expect(box.textContent).toContain("仅限本城运营协调者使用。"));
+
+  const zhHomeBtn = box.querySelector(".dm-guard-wrap button") as HTMLButtonElement | null;
+  expect(zhHomeBtn).not.toBeNull();
+  zhHomeBtn?.click();
+  expect(goSpy).toHaveBeenCalledWith("/");
 
   await app.dispose();
   device.dispose();
 });
 
-test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answers inline choices, previews Canvas and signs off drafts, runs schema-driven plugin actions, opens Brain drawer from floating capsule, and localizes to Chinese", async () => {
+test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60px dock, runs Content Recording + PPT -> Illustrated Article & Publishable Manuscript flow, saves to Post drafts, and localizes to Chinese", async () => {
   await applyLanguages(["en"]);
+  const copiedTexts: string[] = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (txt: string) => {
+        copiedTexts.push(txt);
+      },
+    },
+  });
+
   const bookedCalls: Array<Readonly<Record<string, unknown>>> = [];
+  const observedAgentOwners: Array<{ readonly call: string; readonly owner: unknown }> = [];
+  let capturedStartInput: Readonly<Record<string, unknown>> | undefined;
 
   const device = start(demosApp, {
     me: "did:zu:ada",
@@ -132,12 +182,12 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
           },
         ];
       },
-      async describeApp(app: string) {
+      async describeApp(appName: string) {
         const list = await this.listApps();
-        return list.find((item) => item.app === app);
+        return list.find((item) => item.app === appName);
       },
-      async invoke(app: string, command: string, args: Readonly<Record<string, unknown>> = {}) {
-        if (app === "spaces" && command === "book") {
+      async invoke(appName: string, command: string, args: Readonly<Record<string, unknown>> = {}) {
+        if (appName === "spaces" && command === "book") {
           bookedCalls.push(args);
           return { ok: true, data: { booked: true, ...args } };
         }
@@ -145,25 +195,31 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
       },
     },
   });
-  device.seed("did:zu:city", {
-    type: "city/role",
-    key: "coord-ada",
-    to: "did:zu:city",
-    at: NOW - 10_000,
-    body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-  });
+  seedCoordinatorRole(device);
 
   let phase: "question" | "done" = "question";
-  let chosenOption = "";
+  let chosenAngle = "";
   let restoredSeq = 0;
 
   device.serve("agent", async (call, input) => {
+    if (
+      call === "start" ||
+      call === "list" ||
+      call === "bot-home" ||
+      call === "bots-status" ||
+      call === "memory-list" ||
+      call === "routine-list"
+    ) {
+      observedAgentOwners.push({ call, owner: input.owner });
+    }
+    if (call === "state") return { key: "ok", provider: "DeepSeek" };
     if (call === "list") return { jobs: [] };
     if (call === "start") {
+      capturedStartInput = input;
       phase = "question";
       return {
-        job: "dm_ui_1",
-        bot: typeof input.bot === "string" ? input.bot : "city-editor",
+        job: "dm_content_1",
+        bot: typeof input.bot === "string" ? input.bot : "content",
         state: "queued",
         owner: typeof input.owner === "string" ? input.owner : "did:zu:city",
         role: typeof input.role === "string" ? input.role : "editor",
@@ -172,67 +228,103 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
     if (call === "get") {
       if (phase === "question") {
         return {
-          job: "dm_ui_1",
-          bot: "city-editor",
+          job: "dm_content_1",
+          bot: "content",
           owner: "did:zu:city",
           role: "editor",
           state: "waiting_approval",
-          steps: 1,
-          tokens: 120,
+          steps: 2,
+          tokens: 340,
           question: {
-            callId: "q_1",
-            prompt: "Choose the target audience:",
-            options: ["All Residents", "Coordinators"],
+            callId: "q_angle_1",
+            prompt: "Detected 12 slides across 2 chapters and a 28-minute talk recording. Which editorial angle should we take?",
+            options: ["Deep-Dive Civic Essay", "Concise Executive Recap"],
           },
           plan: [
-            { title: "Analyze notes", status: "done" },
-            { title: "Draft illustrated sections", status: "in_progress" },
+            { title: "Inspect PPTX deck & transcribe recording", status: "done" },
+            { title: "Align on editorial angle with coordinator", status: "in_progress" },
           ],
-          checkpoints: [{ seq: 1, label: "Notes parsed", createdAt: NOW, bytes: 2048 }],
+          checkpoints: [{ seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 }],
           deliverables: [],
-          events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Draft residency recap and book hall"}' }],
+          events: [
+            {
+              seq: 1,
+              kind: "user",
+              at: NOW,
+              data: JSON.stringify({
+                text: "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
+                attachments: ["talk.m4a", "slides.pptx"],
+              }),
+            },
+          ],
         };
       }
       return {
-        job: "dm_ui_1",
-        bot: "city-editor",
+        job: "dm_content_1",
+        bot: "content",
         owner: "did:zu:city",
         role: "editor",
         state: "done",
-        steps: 3,
-        tokens: 480,
-        text: "Prepared the illustrated page and room booking card below.",
+        steps: 4,
+        tokens: 1280,
+        text: "Synthesized the illustrated talk article and follow-up hall booking below.",
         plan: [
-          { title: "Analyze notes", status: "done" },
-          { title: "Draft illustrated sections", status: "done" },
+          { title: "Inspect PPTX deck & transcribe recording", status: "done" },
+          { title: "Align on editorial angle with coordinator", status: "done" },
+          { title: "Synthesize illustrated article & clean manuscript", status: "done" },
         ],
         checkpoints: [
-          { seq: 1, label: "Notes parsed", createdAt: NOW, bytes: 2048 },
-          { seq: 2, label: "Article ready", createdAt: NOW + 20, bytes: 16_384 },
+          { seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 },
+          { seq: 2, label: "Article synthesized", createdAt: NOW + 30, bytes: 24_576 },
         ],
         deliverables: [
           {
-            id: "deliv_ui_page",
+            id: "deliv_talk_article",
             kind: "post_article",
-            title: "Autumn Residency Illustrated Report",
-            summary: `Prepared for ${chosenOption}`,
+            title: "Autonomous City Workflows in Zuzalu",
+            summary: `Angle: ${chosenAngle}`,
             body: JSON.stringify({
-              title: "Autumn Residency Illustrated Report",
-              lead: `Audience: ${chosenOption}`,
+              title: "Autonomous City Workflows in Zuzalu",
+              lead: `Editorial angle: ${chosenAngle}`,
               blocks: [
-                { kind: "heading", level: 2, text: "Highlights" },
-                { kind: "paragraph", text: "Forty residents shipped twelve local-first tools." },
-                { kind: "quote", text: "Sign locally, compute ephemerally.", cite: "Demo Day" },
-                { kind: "image", cid: "bafkreiuiimagecid999", caption: "Demo Day Poster" },
+                { kind: "heading", level: 2, text: "Chapter 1: City-Identity Operations" },
+                {
+                  kind: "image",
+                  cid: "bafkreislide01svgcid",
+                  mime: "image/svg+xml",
+                  caption: "Slide 1: City DID Routine Architecture",
+                  width: "wide",
+                },
+                {
+                  kind: "paragraph",
+                  text: "Coordinators delegate daily room checks and weekly notices to Pol under verifiable city identity.",
+                },
+                {
+                  kind: "quote",
+                  text: "Every public write is signed locally by an accountable coordinator device.",
+                  cite: "Keynote Speaker",
+                },
+                { kind: "heading", level: 2, text: "Chapter 2: From Talk Recording to Manuscript" },
+                {
+                  kind: "image",
+                  cid: "bafkreislide02pngcid",
+                  mime: "image/png",
+                  caption: "Slide 6: Timestamped Deck Synthesis",
+                  width: "wide",
+                },
+                {
+                  kind: "paragraph",
+                  text: "Spoken filler disappears while authentic arguments align with their corresponding slide visuals.",
+                },
               ],
             }),
-            createdAt: NOW + 20,
-            blobs: [{ path: "poster.png", cid: "bafkreiuiimagecid999", mime: "image/png", size: 14_000, alt: "Demo Day Poster" }],
+            createdAt: NOW + 30,
+            blobs: [],
           },
           {
             id: "deliv_ui_act",
             kind: "plugin_actions",
-            title: "Demo Day Venue Booking",
+            title: "Salon Q&A Venue Booking",
             summary: "Confirm room and duration before signing on device.",
             body: JSON.stringify({
               actions: [
@@ -240,29 +332,37 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
                   id: "act_book_1",
                   app: "spaces",
                   command: "book",
-                  label: "Book Demo Day Hall",
+                  label: "Book Salon Hall",
                   args: { room: "Courtyard", hours: 2 },
                 },
               ],
             }),
-            createdAt: NOW + 21,
+            createdAt: NOW + 31,
           },
         ],
         events: [
-          { seq: 1, kind: "user", at: NOW, data: '{"text":"Draft residency recap and book hall"}' },
-          { seq: 2, kind: "done", at: NOW + 20, data: '{"text":"Done"}' },
+          {
+            seq: 1,
+            kind: "user",
+            at: NOW,
+            data: JSON.stringify({
+              text: "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
+              attachments: ["talk.m4a", "slides.pptx"],
+            }),
+          },
+          { seq: 2, kind: "done", at: NOW + 30, data: '{"text":"Done"}' },
         ],
       };
     }
     if (call === "approve") {
       const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
-      chosenOption = parsed.answer ?? "";
+      chosenAngle = parsed.answer ?? "";
       phase = "done";
-      return { job: "dm_ui_1", state: "queued" };
+      return { job: "dm_content_1", state: "queued" };
     }
     if (call === "restore") {
       restoredSeq = Number(input.seq);
-      return { job: "dm_ui_1", state: "done", restoredSeq };
+      return { job: "dm_content_1", state: "done", restoredSeq };
     }
     return {};
   });
@@ -286,59 +386,115 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
   frame.open("demos");
   const { box } = frame;
 
-  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="city-editor"]')).not.toBeNull());
-  expect(box.textContent).toContain("City Agents");
-  expect(box.textContent).toContain("Events & Spaces Steward");
-  expect(box.textContent).toContain("City Editorial Lead");
-  expect(box.textContent).toContain("Personal Agents");
-  expect(box.textContent).toContain("Editorial Writer");
-  expect(box.querySelector('[data-drawer="closed"]')).not.toBeNull();
+  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"]')).not.toBeNull());
+  const polTile = box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement;
+  const contentTile = box.querySelector('[data-bot-id="content"]') as HTMLButtonElement;
+  expect(polTile.getAttribute("data-tone")).toBe("emerald");
+  expect(polTile.getAttribute("aria-current")).toBe("true");
+  expect(polTile.textContent).toContain("P");
+  expect(contentTile.getAttribute("data-tone")).toBe("terracotta");
+  expect(contentTile.textContent).toContain("C");
+  expect(box.textContent).not.toContain("Personal Agents");
+  expect(box.textContent).toContain("Check today’s events, room conflicts, and pending notices");
 
-  (box.querySelector('[data-bot-id="city-editor"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="city-editor"]')?.getAttribute("aria-current")).toBe("true"));
+  contentTile.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')?.getAttribute("aria-current")).toBe("true"));
+  expect(box.textContent).toContain("Attach Recording & PPT");
 
   await model.commands.saveBot.run({
-    id: "city-editor",
-    name: "City Editorial Lead",
-    scope: "city",
+    id: "content",
+    name: "Content",
     role: "editor",
-    prompt: "Prepare official community articles, recaps, and illustrated pages.",
-    plugins: ["post", "archive", "events", "spaces"],
+    prompt: model.sources.state.getSnapshot().activeBot.prompt,
+    plugins: ["post", "archive", "events", "bulletin", "who", "spaces"],
   });
 
-  const capsuleInput = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(capsuleInput, "Draft residency recap and book hall");
-  capsuleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  const synthStarter = [...box.querySelectorAll(".dm-starter-chip")].find((b) =>
+    b.textContent?.includes("Synthesize recording and PPT into an illustrated article"),
+  ) as HTMLButtonElement;
+  expect(synthStarter).toBeDefined();
+  synthStarter.click();
 
-  const sendBtn = box.querySelector(".dm-send-btn") as HTMLButtonElement;
-  sendBtn.click();
+  await vi.waitFor(() =>
+    expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe(
+      "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
+    ),
+  );
+
+  const fileInput = box.querySelector("input.dm-file-input") as HTMLInputElement;
+  expect(fileInput.getAttribute("accept")).toContain(".pptx");
+  expect(fileInput.getAttribute("accept")).toContain(".m4a");
+  const m4aFile = new File([new Uint8Array([0x00, 0x00, 0x00, 0x18])], "talk.m4a", { type: "audio/mp4" });
+  const pptxFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "slides.pptx", {
+    type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  });
+  Object.defineProperty(fileInput, "files", {
+    configurable: true,
+    value: [m4aFile, pptxFile],
+  });
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+
+  await vi.waitFor(() => expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(2));
+  expect(box.querySelector(".dm-files")?.textContent).toContain("Audio");
+  expect(box.querySelector(".dm-files")?.textContent).toContain("talk.m4a");
+  expect(box.querySelector(".dm-files")?.textContent).toContain("PPTX");
+  expect(box.querySelector(".dm-files")?.textContent).toContain("slides.pptx");
+
+  (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
   await vi.waitFor(() => expect(box.textContent).toContain("Needs Your Input"));
-  expect(box.textContent).toContain("Choose the target audience:");
+  expect(capturedStartInput?.bot).toBe("content");
+  expect(capturedStartInput?.owner).toBe("did:zu:city");
+  expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
+  expect(box.textContent).toContain("Which editorial angle should we take?");
 
-  const optionBtn = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("All Residents")) as HTMLButtonElement;
-  optionBtn.click();
+  const angleOption = [...box.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Deep-Dive Civic Essay"),
+  ) as HTMLButtonElement;
+  angleOption.click();
 
-  await vi.waitFor(() => expect(box.textContent).toContain("Autumn Residency Illustrated Report"));
-  expect(box.textContent).toContain("Audience: All Residents");
-  expect(box.textContent).toContain("Highlights");
-  const img = box.querySelector("img.dm-img") as HTMLImageElement | null;
-  expect(img?.getAttribute("src")).toBe("/.well-known/zu-blob/bafkreiuiimagecid999");
+  await vi.waitFor(() => expect(box.textContent).toContain("Autonomous City Workflows in Zuzalu"));
+  expect(box.textContent).toContain("Editorial angle: Deep-Dive Civic Essay");
+  expect(box.textContent).toContain("2 sections");
+  expect(box.textContent).toContain("2 slides");
+  const cardHeroImg = box.querySelector(".dm-att-card img.dm-img") as HTMLImageElement | null;
+  expect(cardHeroImg?.getAttribute("src")).toBe("/.well-known/zu-blob/bafkreislide01svgcid");
 
-  const openCanvasBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Open Canvas") as HTMLButtonElement;
-  openCanvasBtn.click();
+  const openArticleBtn = [...box.querySelectorAll(".dm-att-card button")].find(
+    (b) => b.textContent === "Open Article",
+  ) as HTMLButtonElement;
+  expect(openArticleBtn).toBeDefined();
+  openArticleBtn.click();
+
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
-  expect(box.textContent).toContain("Forty residents shipped twelve local-first tools.");
-  const closeCanvasBtn = box.querySelector('.dm-canvas-pane [aria-label="Close"]') as HTMLButtonElement;
-  closeCanvasBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-drawer="closed"]')).not.toBeNull());
+  const illustratedBtn = box.querySelector('.dm-canvas-pane [data-edition="illustrated"]') as HTMLButtonElement;
+  const manuscriptBtn = box.querySelector('.dm-canvas-pane [data-edition="manuscript"]') as HTMLButtonElement;
+  expect(illustratedBtn.getAttribute("aria-pressed")).toBe("true");
+  expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("false");
+  expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(2);
 
-  const signOffBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Save Draft") as HTMLButtonElement;
-  signOffBtn.click();
+  manuscriptBtn.click();
+  await vi.waitFor(() => expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("true"));
+  expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(0);
+  expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Chapter 1: City-Identity Operations");
+  expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Spoken filler disappears");
+
+  const copyTextBtn = [...box.querySelectorAll(".dm-canvas-foot button")].find((b) => b.textContent === "Copy Text") as HTMLButtonElement;
+  copyTextBtn.click();
+  await vi.waitFor(() => expect(copiedTexts.length).toBe(1));
+  expect(copiedTexts[0]).toContain("## Chapter 1: City-Identity Operations");
+  expect(copiedTexts[0]).not.toContain("bafkreislide01svgcid");
+
+  const saveDraftBtn = [...box.querySelectorAll(".dm-canvas-foot button")].find((b) => b.textContent === "Save Draft") as HTMLButtonElement;
+  saveDraftBtn.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Signed Off"));
   expect(box.textContent).toContain("Open in Post");
+
   const savedDrafts = await device.ctx.data.read("post/draft");
   expect(savedDrafts).toHaveLength(1);
+  expect(savedDrafts[0]?.value.format).toBe("article");
+  const savedBlocks = savedDrafts[0]?.value.blocks;
+  expect(Array.isArray(savedBlocks) && savedBlocks).toHaveLength(7);
 
   const roomInput = [...box.querySelectorAll(".dm-schema-field input")].find(
     (el) => (el as HTMLInputElement).value === "Courtyard",
@@ -350,12 +506,6 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
   signAndRunBtn.click();
   await vi.waitFor(() => expect(bookedCalls).toEqual([{ room: "Garden Hall", hours: 2 }]));
 
-  const topCapsule = box.querySelector(".dm-agent-capsule") as HTMLButtonElement;
-  topCapsule.click();
-  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
-  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Activity");
-  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Library");
-
   const cpPill = box.querySelector('[data-checkpoint-seq="1"]') as HTMLButtonElement;
   cpPill.click();
   await vi.waitFor(() => expect([...box.querySelectorAll(".dm-cp-strip button")].some((b) => b.textContent === "Restore")).toBe(true));
@@ -363,11 +513,13 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
   restoreBtn.click();
   await vi.waitFor(() => expect(restoredSeq).toBe(1));
 
+  expect(observedAgentOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
+
   await applyLanguages(["zh-Hans"]);
-  await vi.waitFor(() => expect(box.textContent).toContain("城邦助理"));
-  expect(box.textContent).toContain("个人助理");
-  expect(box.textContent).toContain("资料库");
-  expect(box.textContent).toContain("本机签名执行");
+  await vi.waitFor(() => expect(box.textContent).toContain("图文稿"));
+  expect(box.textContent).toContain("文字稿");
+  expect(box.textContent).toContain("助手");
+  expect(box.textContent).toContain("打开文章");
   expect(box.textContent).toContain("存入发布草稿");
   expect(box.textContent).toContain("在发布中打开");
 
@@ -376,7 +528,7 @@ test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answe
   device.dispose();
 });
 
-test("renders Failed and Stopped status cards with Retry even with empty plan, routes waiting_approval composer cleanly, resets includeLocalContext, filters system apps, uses Notices label, and shows AI Settings readiness banner", async () => {
+test("renders Failed and Stopped status cards with Retry, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
   await applyLanguages(["en"]);
 
   let modePhase: "failed" | "stopped" | "question" | "tool_pending" | "done" = "failed";
@@ -395,7 +547,7 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
         return [
           { app: "bulletin", title: "Bulletin", summary: "City notices", commands: {} },
           { app: "spaces", title: "Spaces", summary: "Rooms", commands: {} },
-          { app: "demos", title: "Demos", summary: "Demos", commands: {} },
+          { app: "demos", title: "Assistant", summary: "Assistant", commands: {} },
           { app: "vault", title: "Vault", summary: "Vault", commands: {} },
           { app: "identity", title: "Identity", summary: "Identity", commands: {} },
           { app: "services", title: "Services", summary: "Services", commands: {} },
@@ -420,9 +572,9 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
           else if (startPayloads.length === 3) modePhase = "question";
           return {
             job: nextJob,
-            bot: typeof input.bot === "string" ? input.bot : "my-writer",
-            owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
-            role: "editor",
+            bot: typeof input.bot === "string" ? input.bot : "pol",
+            owner: "did:zu:city",
+            role: "general",
             state: "queued",
           };
         }
@@ -431,28 +583,28 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
           if (modePhase === "failed") {
             return {
               job: jobId,
-              bot: "my-writer",
-              owner: "did:zu:ada",
-              role: "editor",
+              bot: "pol",
+              owner: "did:zu:city",
+              role: "general",
               state: "failed",
               steps: 0,
               tokens: 0,
               error: "This city’s AI allowance for this period is used up.",
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
             };
           }
           if (modePhase === "stopped") {
             return {
               job: jobId,
-              bot: "my-writer",
-              owner: "did:zu:ada",
-              role: "editor",
+              bot: "pol",
+              owner: "did:zu:city",
+              role: "general",
               state: "stopped",
               steps: 12,
               tokens: 4000,
               checkpoints: [{ seq: 2, label: "Drafted outline", createdAt: NOW, bytes: 4096 }],
               events: [
-                { seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' },
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' },
                 { seq: 2, kind: "stopped", at: NOW + 30, data: JSON.stringify({ reason: "step limit reached" }) },
               ],
             };
@@ -460,9 +612,9 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
           if (modePhase === "question") {
             return {
               job: jobId,
-              bot: "my-writer",
-              owner: "did:zu:ada",
-              role: "editor",
+              bot: "pol",
+              owner: "did:zu:city",
+              role: "general",
               state: "waiting_approval",
               steps: 1,
               tokens: 90,
@@ -471,15 +623,15 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
                 prompt: "Preferred length?",
                 options: ["Short", "Long"],
               },
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
             };
           }
           if (modePhase === "tool_pending") {
             return {
               job: jobId,
-              bot: "my-writer",
-              owner: "did:zu:ada",
-              role: "editor",
+              bot: "pol",
+              owner: "did:zu:city",
+              role: "general",
               state: "waiting_approval",
               steps: 2,
               tokens: 160,
@@ -488,19 +640,19 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
                 tool: "sandbox_exec",
                 input: JSON.stringify({ language: "sh", code: "ls -la" }),
               },
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
             };
           }
           return {
             job: jobId,
-            bot: "my-writer",
-            owner: "did:zu:ada",
-            role: "editor",
+            bot: "pol",
+            owner: "did:zu:city",
+            role: "general",
             state: "done",
             steps: 3,
             tokens: 240,
             text: "Completed cleanly.",
-            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
           };
         }
         if (call === "approve") {
@@ -516,13 +668,7 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
       },
     },
   });
-  device.seed("did:zu:city", {
-    type: "city/role",
-    key: "coord-ada",
-    to: "did:zu:city",
-    at: NOW - 10_000,
-    body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-  });
+  seedCoordinatorRole(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
 
@@ -537,13 +683,16 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
   await app;
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
 
+  const goSpy = vi.spyOn(activeRoot.layout, "go");
+
   frame.open("demos");
   const { box } = frame;
   await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
 
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
-  await vi.waitFor(() => expect(box.textContent).toContain("Include Local Plugin Data"));
+  await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
+  expect(box.textContent).toContain("Include Local Plugin Data");
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Include Local Plugin Data"),
   ) as HTMLButtonElement;
@@ -556,18 +705,25 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
   };
 
   const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
-  setTextarea(composer, "Summarize notes");
+  setTextarea(composer, "Check operations");
   composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
   expect(startPayloads).toHaveLength(0);
 
   composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: false, bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(startPayloads).toHaveLength(1));
+  expect(startPayloads[0]?.owner).toBe("did:zu:city");
   await vi.waitFor(() => expect(box.querySelector(".dm-files")).toBeNull());
 
   await vi.waitFor(() => expect(box.querySelector('[data-status="failed"]')).not.toBeNull());
   expect(box.textContent).toContain("Failed");
   expect(box.textContent).toContain("This city’s AI allowance for this period is used up.");
-  expect([...box.querySelectorAll(".dm-alert-banner button")].map((b) => b.textContent)).toEqual(["AI Settings", "Embassy"]);
+  const bannerButtons = [...box.querySelectorAll(".dm-alert-banner button")];
+  expect(bannerButtons.map((b) => b.textContent)).toEqual(["Embassy"]);
+  (bannerButtons[0] as HTMLButtonElement).click();
+  expect(goSpy).toHaveBeenCalledWith("/embassy/capabilities");
+
+  frame.open("demos");
+  await vi.waitFor(() => expect(box.querySelector('[data-status="failed"] button')).not.toBeNull());
 
   const retryFailedBtn = box.querySelector('[data-status="failed"] button') as HTMLButtonElement;
   retryFailedBtn.click();
@@ -607,11 +763,11 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
   const settingsBtn = box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement;
   settingsBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
+  expect(box.querySelector('[role="dialog"]')?.textContent).not.toContain("Personal Agents");
   const pluginLabels = [...box.querySelectorAll(".dm-plugin-toggle span")].map((s) => s.textContent);
   expect(pluginLabels).toContain("Notices");
   expect(pluginLabels).toContain("Spaces");
   expect(pluginLabels).not.toContain("Bulletin");
-  expect(pluginLabels.some((l) => l?.includes("("))).toBe(false);
   expect(pluginLabels).not.toContain("Vault");
   expect(pluginLabels).not.toContain("Identity");
   expect(pluginLabels).not.toContain("Services");
@@ -620,42 +776,40 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
   dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
 
-  settingsBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
-  (box.querySelector(".dm-backdrop-close") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
-
   await app.dispose();
   device.dispose();
 
-  const offlineDevice = start(demosApp, {
-    me: "did:zu:bob",
+  const unconfiguredDevice = start(demosApp, {
+    me: "did:zu:ada",
     city: "did:zu:city",
-    residents: ["did:zu:bob"],
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
     now: NOW,
     offline: true,
   });
-  await offlineDevice.settle();
-  const offlineModel = offlineDevice.model<DemosModel>("demos");
+  seedCoordinatorRole(unconfiguredDevice);
+  await unconfiguredDevice.settle();
+  const unconfiguredModel = unconfiguredDevice.model<DemosModel>("demos");
 
-  const offlineRoot = new Context();
-  root = offlineRoot;
-  await offlineRoot.use(ViewService);
-  await offlineRoot.use(renderer);
-  await offlineRoot.use(locale);
-  const offlineFrame = await framed(offlineRoot);
-  await offlineRoot.use(client);
-  const offlineApp = offlineRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", offlineModel) }, "demos"));
-  await offlineApp;
-  await vi.waitFor(() => expect(hasMainEntry(offlineRoot, "demos")).toBe(true));
+  const unconfRoot = new Context();
+  root = unconfRoot;
+  await unconfRoot.use(ViewService);
+  await unconfRoot.use(renderer);
+  await unconfRoot.use(locale);
+  const unconfFrame = await framed(unconfRoot);
+  await unconfRoot.use(client);
+  const unconfApp = unconfRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", unconfiguredModel) }, "demos"));
+  await unconfApp;
+  await vi.waitFor(() => expect(hasMainEntry(unconfRoot, "demos")).toBe(true));
 
-  offlineFrame.open("demos");
-  await vi.waitFor(() => expect(offlineFrame.box.querySelector(".dm-alert-banner")).not.toBeNull());
-  expect(offlineFrame.box.textContent).toContain("AI Settings");
-  expect(offlineFrame.box.textContent).not.toContain("Offline");
+  unconfFrame.open("demos");
+  await vi.waitFor(() => expect(unconfFrame.box.querySelector(".dm-alert-banner")).not.toBeNull());
+  expect(unconfFrame.box.textContent).toContain("Configure city AI services in Embassy to run workflows.");
+  expect(unconfFrame.box.textContent).toContain("Embassy");
+  expect(unconfFrame.box.textContent).not.toContain("AI Settings");
 
-  await offlineApp.dispose();
-  offlineDevice.dispose();
+  await unconfApp.dispose();
+  unconfiguredDevice.dispose();
 });
 
 test("Markdown renders headings, lists, tables, code copy button, and [1] citations while rejecting XSS script tags and javascript: URLs", async () => {
@@ -728,7 +882,7 @@ test("Markdown renders headings, lists, tables, code copy button, and [1] citati
   reactRoot.unmount();
 });
 
-test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Paper Canvas with Open in Post navigation, and locks Web Search when tainted", async () => {
+test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Content Handoff, renders Paper Canvas with Open in Post navigation, and locks Web Search when tainted", async () => {
   await applyLanguages(["en"]);
 
   const memories: Array<{ id: string; bot: string; topic: string; text: string; tainted: boolean; updatedAt: number }> = [];
@@ -753,6 +907,7 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
+    roles: ["coordinator"],
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
@@ -763,8 +918,8 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
           return {
             bots: [
               {
-                bot: "my-writer",
-                owner: "did:zu:ada",
+                bot: "pol",
+                owner: "did:zu:city",
                 job: "job_brain_1",
                 state: "done",
                 unread: 0,
@@ -803,8 +958,8 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
           const item = {
             id: typeof input.id === "string" ? input.id : `rt_${routines.length + 1}`,
             bot: String(input.bot),
-            owner: "did:zu:ada",
-            role: "editor",
+            owner: String(input.owner),
+            role: "general",
             name: String(input.name),
             prompt: String(input.prompt),
             enabled: input.enabled !== false,
@@ -834,9 +989,9 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
         if (call === "start") {
           return {
             job: "job_brain_1",
-            bot: "my-writer",
-            owner: "did:zu:ada",
-            role: "editor",
+            bot: "pol",
+            owner: "did:zu:city",
+            role: "general",
             state: "done",
           };
         }
@@ -845,39 +1000,39 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
           if (jobId === "job_handoff_ui") {
             return {
               job: "job_handoff_ui",
-              bot: "my-assistant",
-              owner: "did:zu:ada",
-              role: "general",
+              bot: "content",
+              owner: "did:zu:city",
+              role: "editor",
               state: "done",
               steps: 1,
               tokens: 120,
-              text: "Scheduled Friday review room.",
+              text: "Prepared illustrated talk outline.",
               events: [
                 {
                   seq: 1,
                   kind: "handoff",
                   at: NOW + 30,
                   data: JSON.stringify({
-                    fromBot: "my-writer",
-                    toBot: "my-assistant",
-                    summary: "Article draft ready",
-                    ask: "Book Friday review room",
+                    fromBot: "pol",
+                    toBot: "content",
+                    summary: "Latest Archive talk recording located",
+                    ask: "Synthesize talk article",
                   }),
                 },
                 {
                   seq: 2,
                   kind: "assistant",
                   at: NOW + 35,
-                  data: JSON.stringify({ text: "Scheduled Friday review room." }),
+                  data: JSON.stringify({ text: "Prepared illustrated talk outline." }),
                 },
               ],
             };
           }
           return {
             job: "job_brain_1",
-            bot: "my-writer",
-            owner: "did:zu:ada",
-            role: "editor",
+            bot: "pol",
+            owner: "did:zu:city",
+            role: "general",
             state: "done",
             steps: 2,
             tokens: 300,
@@ -944,6 +1099,7 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
       },
     },
   });
+  seedCoordinatorRole(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
 
@@ -979,7 +1135,7 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
   ) as HTMLButtonElement;
   expect(webMenuBtn.disabled).toBe(true);
 
-  const openCanvasBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Open Canvas") as HTMLButtonElement;
+  const openCanvasBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Open Article") as HTMLButtonElement;
   openCanvasBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
   expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("42 kW");
@@ -1081,7 +1237,7 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
 
   await vi.waitFor(() => expect(box.textContent).toContain("Send Handoff"));
   const handoffTextarea = box.querySelector(".dm-handoff-popover textarea") as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(handoffTextarea, "Book Friday review room");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(handoffTextarea, "Synthesize talk article");
   handoffTextarea.dispatchEvent(new Event("input", { bubbles: true }));
 
   const sendHandoffBtn = [...box.querySelectorAll(".dm-handoff-popover button")].find(
@@ -1089,9 +1245,10 @@ test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Pap
   ) as HTMLButtonElement;
   sendHandoffBtn.click();
 
-  await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("my-assistant"));
+  await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
+  expect(handoffPayload?.owner).toBe("did:zu:city");
   await vi.waitFor(() => expect(box.textContent).toContain("Handoff from"));
-  expect(box.textContent).toContain("Scheduled Friday review room.");
+  expect(box.textContent).toContain("Prepared illustrated talk outline.");
 
   await app.dispose();
   device.dispose();

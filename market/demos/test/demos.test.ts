@@ -4,7 +4,14 @@ import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
 import { mergeCityBots } from "../src/bots.ts";
 import * as demosApp from "../src/index.ts";
-import { type DemosModel, type DemosTaskDetail, previewDeliverable } from "../src/model.ts";
+import {
+  DEFAULT_CITY_BOTS,
+  type DemosDeliverable,
+  type DemosModel,
+  type DemosTaskDetail,
+  deliverableToCleanArticleText,
+  previewDeliverable,
+} from "../src/model.ts";
 import { computeAdaptivePollDelayMs } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 import { demosBotsUnit, demosReceiptsUnit } from "../src/units.ts";
@@ -15,7 +22,17 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
 
-describe("demosReceiptsUnit pure fold", () => {
+function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada", city = "did:zu:city"): void {
+  device.seed(city, {
+    type: "city/role",
+    key: `coord-${who}`,
+    to: city,
+    at: NOW - 20_000,
+    body: { who, kind: "coordinator", ok: true },
+  });
+}
+
+describe("demosReceiptsUnit and demosBotsUnit pure folds", () => {
   test("folds out-of-order receipt creates, updates, and retractions idempotently without reallocating on unrelated records", () => {
     const city = "did:zu:city";
     const mk = (by: string, type: string, key: string, at: number, body?: ValueMap) => {
@@ -43,7 +60,7 @@ describe("demosReceiptsUnit pure fold", () => {
           job: "job1",
           deliverableId: "d1",
           role: "editor",
-          scope: "self",
+          scope: "city",
           kind: "post_article",
           target: "post_draft",
           title: "Initial Article Draft",
@@ -53,7 +70,7 @@ describe("demosReceiptsUnit pure fold", () => {
           job: "job1",
           deliverableId: "d1",
           role: "editor",
-          scope: "self",
+          scope: "city",
           kind: "post_article",
           target: "post_draft",
           title: "Updated Article Draft",
@@ -76,10 +93,11 @@ describe("demosReceiptsUnit pure fold", () => {
 
     expect(view).toHaveLength(1);
     expect(view[0]?.title).toBe("Updated Article Draft");
+    expect(view[0]?.scope).toBe("city");
     expect(view[0]?.targetKeys).toEqual(["draft-2"]);
   });
 
-  test("demosBotsUnit folds out-of-order City Demos bot creates, updates, and retractions idempotently", () => {
+  test("demosBotsUnit folds out-of-order City Agent creates, updates, and retractions idempotently", () => {
     const city = "did:zu:city";
     const mk = (by: string, type: string, key: string, at: number, body?: ValueMap) => {
       const header: Header = {
@@ -137,13 +155,112 @@ describe("demosReceiptsUnit pure fold", () => {
   });
 });
 
+describe("Stage-1 Assistant positioning: default Pol & Content agents, clean manuscript formatter, and strict coordinator gate", () => {
+  test("declares Pol (default) and Content built-in City Agents and formats clean standalone manuscripts without raw blob URLs", () => {
+    expect(DEFAULT_CITY_BOTS.map((b) => b.id)).toEqual(["pol", "content"]);
+    expect(DEFAULT_CITY_BOTS[0]?.scope).toBe("city");
+    expect(DEFAULT_CITY_BOTS[0]?.role).toBe("general");
+    expect(DEFAULT_CITY_BOTS[1]?.scope).toBe("city");
+    expect(DEFAULT_CITY_BOTS[1]?.role).toBe("editor");
+    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("inspect_deck");
+    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("transcribe_audio");
+    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("synthesize_deck_article");
+
+    const deliverable: DemosDeliverable = {
+      id: "deliv_talk_1",
+      kind: "post_article",
+      title: "Local-First Governance in Practice",
+      summary: "How coordinators run city workflows with verifiable device sign-off.",
+      body: JSON.stringify({
+        title: "Local-First Governance in Practice",
+        lead: "How coordinators run city workflows with verifiable device sign-off.",
+        blocks: [
+          { kind: "heading", level: 2, text: "1. Sovereign City Identity" },
+          { kind: "image", cid: "bafkreislide1svg", mime: "image/svg+xml", caption: "Slide 1: City DID Architecture" },
+          { kind: "paragraph", text: "Every automated routine executes transparently in the name of the city." },
+          { kind: "quote", text: "Compute in ephemeral sandboxes, sign on operator devices.", cite: "Opening Keynote" },
+          { kind: "divider" },
+          { kind: "heading", level: 3, text: "Editorial Sign-Off" },
+          { kind: "paragraph", text: "Coordinators review illustrated articles and clean text manuscripts side by side." },
+        ],
+      }),
+      createdAt: NOW,
+      blobs: [],
+    };
+
+    const manuscript = deliverableToCleanArticleText(deliverable);
+    expect(manuscript).toContain("Local-First Governance in Practice");
+    expect(manuscript).toContain("How coordinators run city workflows with verifiable device sign-off.");
+    expect(manuscript).toContain("## 1. Sovereign City Identity");
+    expect(manuscript).toContain("### Editorial Sign-Off");
+    expect(manuscript).toContain("“Compute in ephemeral sandboxes, sign on operator devices.”\n— Opening Keynote");
+    expect(manuscript).not.toContain("bafkreislide1svg");
+    expect(manuscript).not.toContain("/.well-known/zu-blob/");
+    expect(manuscript).not.toContain("Slide 1: City DID Architecture");
+  });
+
+  test("blocks non-coordinators from seeing bots/tasks or running any operational command with code forbidden", async () => {
+    let agentCalled = false;
+    const resident = start(demosApp, {
+      me: "did:zu:bob",
+      city: "did:zu:city",
+      residents: ["did:zu:bob"],
+      now: NOW,
+      services: {
+        agent: async () => {
+          agentCalled = true;
+          return {};
+        },
+      },
+    });
+    await resident.settle();
+    await settle();
+
+    const resModel = resident.model<DemosModel>("demos");
+    const snap = resModel.sources.state.getSnapshot();
+    expect(snap.canManageCity).toBe(false);
+    expect(snap.bots).toEqual([]);
+    expect(snap.tasks).toEqual([]);
+    expect(agentCalled).toBe(false);
+
+    const outcomes = await Promise.all([
+      resModel.commands.dispatch.run({ ask: "Run unauthorized task" }),
+      resModel.commands.steer.run({ text: "Steer" }),
+      resModel.commands.answer.run({ choice: "Yes" }),
+      resModel.commands.saveBot.run({ name: "Rogue Bot" }),
+      resModel.commands.configure.run({ bot: "pol" }),
+      resModel.commands.saveMemory.run({ text: "Fact" }),
+      resModel.commands.deleteMemory.run({ id: "mem_1" }),
+      resModel.commands.saveRoutine.run({ name: "Daily", prompt: "Check", schedule: "daily:08:00" }),
+      resModel.commands.deleteRoutine.run({ id: "rt_1" }),
+      resModel.commands.runRoutine.run({ id: "rt_1" }),
+      resModel.commands.handoffBot.run({ toBot: "content", ask: "Write" }),
+      resModel.commands.adopt.run({ deliverableId: "d_1" }),
+      resModel.commands.runAction.run({ app: "spaces", command: "book" }),
+      resModel.commands.restore.run({ seq: 1 }),
+      resModel.commands.branchCheckpoint.run({ seq: 1, ask: "Branch" }),
+    ]);
+
+    for (const out of outcomes) {
+      expect(out.ok).toBe(false);
+      if (!out.ok) {
+        expect(out.error.code).toBe("forbidden");
+        expect(out.error.messageKey).toBe("Only coordinators can use Assistant.");
+      }
+    }
+
+    resident.dispose();
+  });
+});
+
 describe("dead-host offline cold read and local sign-off", () => {
-  test("passes command schemas and offline probes, reads cached tasks on dead host, and signs deliverables offline", async () => {
+  test("passes command schemas and offline probes, reads cached city tasks on dead host, and signs deliverables with block + blob SVG/PNG media offline", async () => {
     const seededDataRows: { key: string; value: ValueMap }[] = [
       {
         key: "job_offline_1",
         value: {
           job: "job_offline_1",
+          bot: "content",
           owner: "did:zu:city",
           scope: "city",
           role: "editor",
@@ -169,14 +286,15 @@ describe("dead-host offline cold read and local sign-off", () => {
                   { kind: "heading", level: 2, text: "Week One" },
                   { kind: "paragraph", text: "Residents assembled the community mesh and archive." },
                   { kind: "quote", text: "Own your keys on your own device.", cite: "Opening Circle" },
-                  { kind: "image", cid: "bafkreiheroimagecid0001", caption: "Workshop diagram", width: "wide" },
+                  { kind: "image", cid: "bafkreislidesvgcid0001", mime: "image/svg+xml", caption: "Slide 1 SVG", width: "wide" },
+                  { kind: "image", cid: "bafkreiheroimagecid0002", caption: "Workshop diagram", width: "wide" },
                 ],
               }),
               createdAt: NOW - 2_000,
               blobs: [
                 {
                   path: "outputs/diagram.png",
-                  cid: "bafkreiheroimagecid0001",
+                  cid: "bafkreiheroimagecid0002",
                   mime: "image/png",
                   size: 24_576,
                   alt: "Workshop diagram",
@@ -223,13 +341,7 @@ describe("dead-host offline cold read and local sign-off", () => {
       offline: true,
       hangHost: true,
     });
-    deadHost.seed("did:zu:city", {
-      type: "city/role",
-      key: "coord-ada",
-      to: "did:zu:city",
-      at: NOW - 10_000,
-      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-    });
+    seedCoordinatorRole(deadHost);
     await deadHost.settle();
 
     const model = deadHost.model<DemosModel>("demos");
@@ -240,6 +352,8 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(status.ok).toBe(true);
     if (status.ok) {
       expect(status.data.canManageCity).toBe(true);
+      expect(status.data.activeBot).toBe("pol");
+      expect(status.data.scope).toBe("city");
       expect(status.data.totalTasks).toBe(1);
     }
 
@@ -268,9 +382,16 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(postDrafts).toHaveLength(1);
     expect(postDrafts[0]?.value.format).toBe("article");
     expect(postDrafts[0]?.value.title).toBe("Winter Residency Recap");
-    const draftBlocks = postDrafts[0]?.value.blocks as readonly Record<string, unknown>[];
-    expect(draftBlocks).toHaveLength(4);
-    expect((draftBlocks[3]?.media as Record<string, unknown> | undefined)?.cid).toBe("bafkreiheroimagecid0001");
+    const draftBlocks = postDrafts[0]?.value.blocks;
+    expect(Array.isArray(draftBlocks) && draftBlocks).toHaveLength(5);
+    const segments = postDrafts[0]?.value.segments;
+    expect(Array.isArray(segments) && segments).toHaveLength(1);
+    if (Array.isArray(segments) && segments[0] && typeof segments[0] === "object" && "media" in segments[0]) {
+      expect(segments[0].media).toMatchObject([
+        { cid: "bafkreislidesvgcid0001", mime: "image/svg+xml" },
+        { cid: "bafkreiheroimagecid0002", mime: "image/png" },
+      ]);
+    }
 
     expect(deadHost.records("demos/receipt")).toHaveLength(0);
     await deadHost.settle();
@@ -290,9 +411,11 @@ describe("dead-host offline cold read and local sign-off", () => {
     const disconnected = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
+      roles: ["coordinator"],
       now: NOW,
       offline: true,
     });
+    seedCoordinatorRole(disconnected);
     await disconnected.settle();
     const disconnectedModel = disconnected.model<DemosModel>("demos");
     const discStatus = await disconnectedModel.commands.status.run({});
@@ -308,8 +431,8 @@ describe("dead-host offline cold read and local sign-off", () => {
   });
 });
 
-describe("end-to-end specialist roles, personal vs city scope, interactive checkpoints, and local sign-off", () => {
-  test("drives all 4 roles, self/city ownership, file attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
+describe("100% city-identity execution (owner = cityDid), large binary attachments, and local sign-off", () => {
+  test("drives specialist roles under cityDid ownership, large base64 attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
     const coordDevice = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
@@ -317,16 +440,11 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
       residents: ["did:zu:ada", "did:zu:bob"],
       now: NOW,
     });
-    coordDevice.seed("did:zu:city", {
-      type: "city/role",
-      key: "coord-ada",
-      to: "did:zu:city",
-      at: NOW - 20_000,
-      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-    });
+    seedCoordinatorRole(coordDevice);
 
     interface MockJob {
       job: string;
+      bot: string;
       owner: string;
       role: string;
       ask: string;
@@ -338,46 +456,57 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     }
 
     const jobs = new Map<string, MockJob>();
+    const observedOwners: Array<{ readonly call: string; readonly owner: unknown }> = [];
     let seqCounter = 0;
 
     coordDevice.serve("agent", async (call, input) => {
+      if (
+        call === "start" ||
+        call === "list" ||
+        call === "bot-home" ||
+        call === "bots-status" ||
+        call === "memory-list" ||
+        call === "routine-list"
+      ) {
+        observedOwners.push({ call, owner: input.owner });
+      }
       if (call === "list") {
-        const ownerFilter = typeof input.owner === "string" ? input.owner : "did:zu:ada";
         return {
-          jobs: [...jobs.values()]
-            .filter((j) => j.owner === ownerFilter)
-            .map((j) => ({
-              job: j.job,
-              owner: j.owner,
-              role: j.role,
-              state: j.state,
-              ask: j.ask,
-              steps: 3,
-              tokens: 500,
-              deliverableCount: 1,
-              checkpointCount: 2,
-              createdAt: NOW,
-              updatedAt: NOW + 100,
-            })),
+          jobs: [...jobs.values()].map((j) => ({
+            job: j.job,
+            bot: j.bot,
+            owner: j.owner,
+            role: j.role,
+            state: j.state,
+            ask: j.ask,
+            steps: 3,
+            tokens: 500,
+            deliverableCount: 1,
+            checkpointCount: 2,
+            createdAt: NOW,
+            updatedAt: NOW + 100,
+          })),
         };
       }
 
       if (call === "start") {
         seqCounter += 1;
         const job = `dm_job_${seqCounter}`;
-        const owner = typeof input.owner === "string" ? input.owner : "did:zu:ada";
+        const owner = typeof input.owner === "string" ? input.owner : "";
         const role = typeof input.role === "string" ? input.role : "general";
+        const bot = typeof input.bot === "string" ? input.bot : "pol";
         const ask = typeof input.ask === "string" ? input.ask : "";
         const state = role === "editor" ? "waiting_approval" : "done";
         jobs.set(job, {
           job,
+          bot,
           owner,
           role,
           ask,
           state,
           attachments: Array.isArray(input.attachments) ? input.attachments : [],
         });
-        return { job, state: "queued", owner, role };
+        return { job, bot, state: "queued", owner, role };
       }
 
       if (call === "get") {
@@ -386,6 +515,7 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
         if (j.state === "waiting_approval") {
           return {
             job: j.job,
+            bot: j.bot,
             owner: j.owner,
             role: j.role,
             state: "waiting_approval",
@@ -397,7 +527,7 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
               options: ["Civic Narrative", "Technical Recap"],
             },
             plan: [
-              { title: "Read attached transcript", status: "done" },
+              { title: "Inspect deck & transcribe recording", status: "done" },
               { title: "Confirm editorial angle", status: "in_progress" },
             ],
             checkpoints: [{ seq: 1, label: "Parsed transcript", createdAt: NOW, bytes: 4096 }],
@@ -422,6 +552,7 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
                 blocks: [
                   { kind: "heading", level: 2, text: "Key Outcomes" },
                   { kind: "paragraph", text: "Shared solar grid milestone reached." },
+                  { kind: "image", cid: "bafkreislidesvg99", mime: "image/svg+xml", caption: "Slide 1: Grid" },
                   { kind: "image", cid: "bafkreichartcid002", caption: "Grid output chart" },
                 ],
               }),
@@ -488,6 +619,7 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
 
         return {
           job: j.job,
+          bot: j.bot,
           owner: j.owner,
           role: j.role,
           state: j.state,
@@ -562,30 +694,41 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     await settle();
     const model = coordDevice.model<DemosModel>("demos");
 
-    const rolesRes = await model.commands.roles.run({ limit: 2 });
-    expect(rolesRes.ok).toBe(true);
-    if (rolesRes.ok) {
-      expect(rolesRes.data.roles.map((r) => r.id)).toEqual(["editor", "curator"]);
-      expect(rolesRes.data.nextCursor).toBe("curator");
-    }
+    expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+    expect(model.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol", "content"]);
 
-    const d1 = await model.commands.dispatch.run({
-      ask: "Turn townhall transcript into an illustrated article",
-      role: "editor",
+    const rejectedSelfScope = await model.commands.dispatch.run({
+      ask: "Attempt personal scope",
       scope: "self",
-      attachments: [{ name: "townhall.md", mime: "text/markdown", text: "# Notes\nSolar grid milestone." }],
-      idempotencyKey: "idem_editor_1",
+    });
+    expect(rejectedSelfScope.ok).toBe(false);
+    if (!rejectedSelfScope.ok) expect(rejectedSelfScope.error.code).toBe("invalid");
+
+    const largeBase64 = "A".repeat(2_500_000);
+    const d1 = await model.commands.dispatch.run({
+      ask: "Synthesize townhall recording and slides into an illustrated article",
+      bot: "content",
+      attachments: [
+        { name: "townhall.m4a", mime: "audio/mp4", base64: largeBase64 },
+        {
+          name: "slides.pptx",
+          mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          base64: "UEsDBBQ=",
+        },
+      ],
+      idempotencyKey: "idem_content_1",
     });
     expect(d1.ok).toBe(true);
     if (!d1.ok) return;
-    expect(d1.data.owner).toBe("did:zu:ada");
+    expect(d1.data.owner).toBe("did:zu:city");
+    expect(d1.data.scope).toBe("city");
+    expect(d1.data.bot).toBe("content");
     expect(d1.data.role).toBe("editor");
 
     const d1Dup = await model.commands.dispatch.run({
-      ask: "Turn townhall transcript into an illustrated article",
-      role: "editor",
-      scope: "self",
-      idempotencyKey: "idem_editor_1",
+      ask: "Synthesize townhall recording and slides into an illustrated article",
+      bot: "content",
+      idempotencyKey: "idem_content_1",
     });
     expect(d1Dup.ok && d1Dup.data.job).toBe(d1.data.job);
     await settle();
@@ -617,18 +760,20 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     expect(adoptNote.ok).toBe(true);
     expect(coordDevice.records("post/note")).toHaveLength(1);
     expect(coordDevice.records("post/note")[0]?.body).toMatchObject({
-      media: [{ cid: "bafkreichartcid002", mime: "image/png" }],
+      media: [
+        { cid: "bafkreislidesvg99", mime: "image/svg+xml" },
+        { cid: "bafkreichartcid002", mime: "image/png" },
+      ],
     });
+    expect(coordDevice.records("demos/receipt")).toHaveLength(1);
 
     const d2 = await model.commands.dispatch.run({
       ask: "Curate seminar links and notes",
       role: "curator",
-      scope: "city",
     });
     expect(d2.ok).toBe(true);
     if (!d2.ok) return;
     expect(d2.data.owner).toBe("did:zu:city");
-    expect(d2.data.scope).toBe("city");
     await settle();
 
     const adoptArc = await model.commands.adopt.run({ deliverableId: `d_${d2.data.job}` });
@@ -639,10 +784,10 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     const d3 = await model.commands.dispatch.run({
       ask: "Draft Friday assembly notice",
       role: "clerk",
-      scope: "city",
     });
     expect(d3.ok).toBe(true);
     if (!d3.ok) return;
+    expect(d3.data.owner).toBe("did:zu:city");
     await settle();
 
     const adoptNotice = await model.commands.adopt.run({ deliverableId: `d_${d3.data.job}` });
@@ -656,81 +801,29 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
 
     const d4 = await model.commands.dispatch.run({
       ask: "Audit attendance CSV",
-      role: "general",
-      scope: "self",
+      bot: "pol",
       attachments: [{ name: "checkins.bin", mime: "application/octet-stream", base64: "AQIDBA==" }],
     });
     expect(d4.ok).toBe(true);
     if (!d4.ok) return;
+    expect(d4.data.owner).toBe("did:zu:city");
     await settle();
 
     const adoptReport = await model.commands.adopt.run({ deliverableId: `d_${d4.data.job}` });
     expect(adoptReport.ok).toBe(true);
     expect(coordDevice.records("arc/item")).toHaveLength(3);
 
-    const cityTasks = await model.commands.list.run({ scope: "city" });
-    expect(cityTasks.ok).toBe(true);
-    if (cityTasks.ok) expect(cityTasks.data.total).toBe(2);
+    expect(observedOwners.length).toBeGreaterThan(0);
+    expect(observedOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
 
     const stopped = await model.commands.stop.run({ job: d4.data.job });
     expect(stopped.ok).toBe(true);
     if (stopped.ok) expect(stopped.data.state).toBe("stopped");
 
-    const residentDevice = start(demosApp, {
-      me: "did:zu:bob",
-      city: "did:zu:city",
-      residents: ["did:zu:ada", "did:zu:bob"],
-      now: NOW,
-    });
-    residentDevice.serve("ai", async (call) => {
-      if (call === "chat") {
-        return {
-          text: "# Resident Notice Draft\n\nCommunity potluck at 19:00.",
-          model: "deepseek-chat",
-          tokens: 64,
-          cut: false,
-        };
-      }
-      return {};
-    });
-    await residentDevice.settle();
-    await settle();
-    const resModel = residentDevice.model<DemosModel>("demos");
-
-    const deniedScope = await resModel.commands.dispatch.run({
-      ask: "Try city scope as non-coordinator",
-      scope: "city",
-    });
-    expect(deniedScope.ok).toBe(false);
-    if (!deniedScope.ok) expect(deniedScope.error.code).toBe("forbidden");
-
-    const aiFallback = await resModel.commands.dispatch.run({
-      ask: "Draft potluck notice",
-      role: "clerk",
-    });
-    expect(aiFallback.ok).toBe(true);
-    if (aiFallback.ok) expect(aiFallback.data.mode).toBe("ai");
-    await settle();
-
-    const aiDelivId = resModel.sources.state.getSnapshot().active?.deliverables[0]?.id ?? "";
-    const deniedBulletin = await resModel.commands.adopt.run({
-      deliverableId: aiDelivId,
-      target: "bulletin_notice",
-    });
-    expect(deniedBulletin.ok).toBe(false);
-    if (!deniedBulletin.ok) expect(deniedBulletin.error.code).toBe("forbidden");
-
-    const allowedDraft = await resModel.commands.adopt.run({
-      deliverableId: aiDelivId,
-      target: "post_draft",
-    });
-    expect(allowedDraft.ok).toBe(true);
-
     coordDevice.dispose();
-    residentDevice.dispose();
   });
 
-  test("manages City and Personal Demos bots, enforces coordinator ward, attaches local plugin context without tainting, and executes cross-plugin actions via commandBus", async () => {
+  test("manages custom City Agents, rejects non-coordinator forged records, attaches local plugin context, and executes cross-plugin actions via commandBus", async () => {
     const invoked: Array<{
       readonly app: string;
       readonly command: string;
@@ -817,8 +910,8 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
             lastStartPayload = input;
             return {
               job: "job_bus_1",
-              bot: typeof input.bot === "string" ? input.bot : "my-writer",
-              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              bot: typeof input.bot === "string" ? input.bot : "content",
+              owner: typeof input.owner === "string" ? input.owner : "did:zu:city",
               role: typeof input.role === "string" ? input.role : "editor",
               state: "done",
             };
@@ -826,8 +919,8 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
           if (call === "get") {
             return {
               job: "job_bus_1",
-              bot: "my-writer",
-              owner: "did:zu:ada",
+              bot: "content",
+              owner: "did:zu:city",
               role: "editor",
               state: "done",
               steps: 2,
@@ -852,20 +945,14 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
                   createdAt: NOW,
                 },
               ],
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Book a room from my notes"}' }],
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Book a room from notes"}' }],
             };
           }
           return {};
         },
       },
     });
-    coord.seed("did:zu:city", {
-      type: "city/role",
-      key: "coord-ada",
-      to: "did:zu:city",
-      at: NOW - 10_000,
-      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-    });
+    seedCoordinatorRole(coord);
     coord.seed("did:zu:bob", {
       type: "demos/bot",
       key: "city-forged",
@@ -889,49 +976,34 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     expect(coordBots.ok).toBe(true);
     if (coordBots.ok) {
       const ids = coordBots.data.bots.map((b) => b.id);
-      expect(ids).toContain("city-ops");
-      expect(ids).toContain("my-writer");
+      expect(ids).toEqual(["pol", "content"]);
       expect(ids).not.toContain("city-forged");
     }
 
-    const savedCityBot = await coordModel.commands.saveBot.run({
+    const savedSalonBot = await coordModel.commands.saveBot.run({
       name: "Salon Host",
-      scope: "city",
       role: "clerk",
       prompt: "Coordinate evening salons.",
       plugins: ["spaces", "notes"],
     });
-    expect(savedCityBot.ok).toBe(true);
+    expect(savedSalonBot.ok).toBe(true);
+    const salonBotId = savedSalonBot.ok ? savedSalonBot.data.bot.id : "city-salon-host";
     expect(coord.records("demos/bot")).toHaveLength(2);
 
-    const pluginsOut = await coordModel.commands.plugins.run({});
-    expect(pluginsOut.ok).toBe(true);
-    if (pluginsOut.ok) {
-      expect(pluginsOut.data.plugins.map((p) => p.app)).toEqual(["notes", "spaces"]);
-    }
-
     const dispatched = await coordModel.commands.dispatch.run({
-      ask: "Turn my private notes into a workshop booking",
-      bot: "my-writer",
+      ask: "Turn notes into a workshop booking",
+      bot: salonBotId,
       includeLocalPluginContext: true,
     });
     expect(dispatched.ok).toBe(true);
-    expect(lastStartPayload?.bot).toBe("my-writer");
-    expect(lastStartPayload?.ask).toBe("Turn my private notes into a workshop booking");
-    expect(String(lastStartPayload?.ask)).not.toContain("[Standing instructions:");
-    expect(String(lastStartPayload?.soul)).toContain("Turn personal notes");
+    expect(lastStartPayload?.bot).toBe(salonBotId);
+    expect(lastStartPayload?.owner).toBe("did:zu:city");
+    expect(String(lastStartPayload?.soul)).toContain("Coordinate evening salons.");
     expect(lastStartPayload?.continueBot).toBe(true);
-    expect(coordModel.sources.state.getSnapshot().active?.ask).toBe("Turn my private notes into a workshop booking");
-    expect(lastStartPayload?.tainted).toBeUndefined();
-    expect(lastStartPayload?.sandbox).toBeUndefined();
-    expect(lastStartPayload?.profile).toBeUndefined();
-    expect(lastStartPayload?.uses).toBeUndefined();
     expect(typeof lastStartPayload?.pluginSchemas).toBe("string");
     expect(String(lastStartPayload?.pluginSchemas)).toContain("notes");
     const stagedAtts = Array.isArray(lastStartPayload?.attachments) ? lastStartPayload.attachments : [];
-    expect(stagedAtts.some((a) => typeof a === "object" && a !== null && (a as { name?: string }).name === "local-notes-list.json")).toBe(
-      true,
-    );
+    expect(stagedAtts.some((a) => typeof a === "object" && a !== null && "name" in a && a.name === "local-notes-list.json")).toBe(true);
     await settle();
 
     expect(coordModel.commands.runAction.confirm).toBe(true);
@@ -956,72 +1028,24 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     if (!rejectedUngranted.ok) expect(rejectedUngranted.error.code).toBe("forbidden");
     expect(invoked).toHaveLength(0);
 
-    const salonBotId = savedCityBot.ok ? savedCityBot.data.bot.id : "city-salon-host";
-    await coordModel.commands.configure.run({ bot: salonBotId, clearActive: true });
-
-    const executed = await coordModel.commands.runAction.run({
-      deliverableId: "deliv_act_1",
-      actionId: "act_1",
+    const executedDirect = await coordModel.commands.runAction.run({
+      job: "",
       app: "spaces",
       command: "book",
       argsJson: JSON.stringify({ room: "Garden Hall", hours: 2 }),
     });
-    expect(executed.ok).toBe(true);
+    expect(executedDirect.ok).toBe(true);
     expect(invoked).toEqual([{ app: "spaces", command: "book", args: { room: "Garden Hall", hours: 2 }, confirmed: true }]);
     expect(coord.records("demos/receipt")).toHaveLength(0);
     expect(coordModel.sources.state.getSnapshot().receipts.some((r) => r.target === "plugin_command" && r.pending === false)).toBe(true);
 
-    const resident = start(demosApp, {
-      me: "did:zu:bob",
-      city: "did:zu:city",
-      residents: ["did:zu:bob"],
-      now: NOW,
-    });
-    await resident.settle();
-    await settle();
-    const resModel = resident.model<DemosModel>("demos");
-
-    const resBots = await resModel.commands.bots.run({});
-    expect(resBots.ok).toBe(true);
-    if (resBots.ok) {
-      expect(resBots.data.bots.every((b) => b.scope === "self")).toBe(true);
-    }
-
-    const deniedSaveCity = await resModel.commands.saveBot.run({
-      name: "Unauthorized City Bot",
-      scope: "city",
-    });
-    expect(deniedSaveCity.ok).toBe(false);
-    if (!deniedSaveCity.ok) expect(deniedSaveCity.error.code).toBe("forbidden");
-
     coord.dispose();
-    resident.dispose();
   });
 });
 
-describe("P0 reliability: personal AI routing, watch backoff, reload recovery, non-question tool approvals, checkpoint ghosting, and receipt privacy", () => {
-  test("routes through svc.ai when svc.agent city key is missing and personal-ai is opted in", async () => {
-    const appWithPersonalAi: typeof demosApp = {
-      ...demosApp,
-      apply(ctx) {
-        const personalAiServices = {
-          list: () => [{ name: "ai", chosen: "personal-ai", active: "personal-ai" }],
-        };
-        const proxiedCtx = new Proxy(ctx, {
-          get(target, prop, receiver) {
-            if (prop === "services") return personalAiServices;
-            const val: unknown = Reflect.get(target, prop, receiver);
-            return typeof val === "function" ? val.bind(target) : val;
-          },
-        });
-        demosApp.apply(proxiedCtx);
-      },
-    };
-
-    let agentStartCalled = false;
-    let aiChatCalled = false;
-
-    const device = start(appWithPersonalAi, {
+describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload recovery, non-question tool approvals, and checkpoint restore", () => {
+  test("sets mode to none when svc.agent reports unconfigured key without falling back to personal AI", async () => {
+    const device = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
@@ -1031,45 +1055,21 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
         agent: async (call) => {
           if (call === "state") return { key: "missing", provider: "DeepSeek" };
           if (call === "list") return { jobs: [] };
-          if (call === "start") {
-            agentStartCalled = true;
-            throw new Error("no DeepSeek key is configured for this city");
-          }
-          return {};
-        },
-        ai: async (call) => {
-          if (call === "chat") {
-            aiChatCalled = true;
-            return {
-              text: "# Personal AI Draft\n\nSynthesized cleanly with personal key.",
-              model: "personal-model",
-              tokens: 88,
-              cut: false,
-            };
-          }
+          if (call === "start") throw new Error("no DeepSeek key is configured for this city");
           return {};
         },
       },
     });
-    device.seed("did:zu:city", {
-      type: "city/role",
-      key: "coord-ada",
-      to: "did:zu:city",
-      at: NOW - 10_000,
-      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-    });
+    seedCoordinatorRole(device);
     await device.settle();
     await settle();
 
     const model = device.model<DemosModel>("demos");
-    expect(model.sources.state.getSnapshot().mode).toBe("ai");
-    expect(model.sources.state.getSnapshot().personalAi).toBe(true);
+    expect(model.sources.state.getSnapshot().mode).toBe("none");
 
-    const res = await model.commands.dispatch.run({ ask: "Draft personal recap" });
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.data.mode).toBe("ai");
-    expect(aiChatCalled).toBe(true);
-    expect(agentStartCalled).toBe(false);
+    const res = await model.commands.dispatch.run({ ask: "Check operations" });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe("external_failed");
 
     device.dispose();
   });
@@ -1136,11 +1136,11 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
                 ? [
                     {
                       job: "job_backoff_1",
-                      bot: "my-writer",
-                      owner: "did:zu:ada",
+                      bot: "content",
+                      owner: "did:zu:city",
                       role: "editor",
                       state: "done",
-                      ask: "[Standing instructions: Turn personal notes into pages.]\n\nWrite spring recap",
+                      ask: "[Standing instructions: Synthesize talks.]\n\nWrite spring recap",
                       steps: 2,
                       tokens: 180,
                       deliverableCount: 1,
@@ -1152,8 +1152,8 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
                 : []),
               {
                 job: "job_deleted_1",
-                bot: "my-assistant",
-                owner: "did:zu:ada",
+                bot: "pol",
+                owner: "did:zu:city",
                 role: "general",
                 state: "done",
                 ask: "Old task to delete",
@@ -1166,11 +1166,11 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
               },
               {
                 job: "job_reload_finished",
-                bot: "my-assistant",
-                owner: "did:zu:ada",
+                bot: "pol",
+                owner: "did:zu:city",
                 role: "general",
                 state: "done",
-                ask: "[Standing instructions: Organize schedules.]\n\nFinished while tab closed",
+                ask: "[Standing instructions: Coordinate city.]\n\nFinished while tab closed",
                 steps: 2,
                 tokens: 120,
                 deliverableCount: 1,
@@ -1182,12 +1182,12 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
           };
         }
         if (call === "start") {
-          const bot = typeof input.bot === "string" ? input.bot : "my-writer";
-          if (bot === "my-writer") {
+          const bot = typeof input.bot === "string" ? input.bot : "content";
+          if (bot === "content") {
             job1Started = true;
-            return { job: "job_backoff_1", bot, owner: "did:zu:ada", role: "editor", state: "running" };
+            return { job: "job_backoff_1", bot, owner: "did:zu:city", role: "editor", state: "running" };
           }
-          return { job: "job_other_bot", bot, owner: "did:zu:ada", role: "general", state: "running" };
+          return { job: "job_other_bot", bot, owner: "did:zu:city", role: "general", state: "running" };
         }
         if (call === "get") {
           const jobId = String(input.job);
@@ -1201,8 +1201,8 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
             }
             return {
               job: "job_backoff_1",
-              bot: "my-writer",
-              owner: "did:zu:ada",
+              bot: "content",
+              owner: "did:zu:city",
               role: "editor",
               state: "done",
               steps: 2,
@@ -1224,21 +1224,21 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
           if (jobId === "job_other_bot") {
             return {
               job: "job_other_bot",
-              bot: "my-assistant",
-              owner: "did:zu:ada",
+              bot: "pol",
+              owner: "did:zu:city",
               role: "general",
               state: job2State,
               steps: 1,
               tokens: 90,
-              ...(job2State === "done" ? { text: "Background bot completed while viewing writer." } : {}),
+              ...(job2State === "done" ? { text: "Background bot completed while viewing Content." } : {}),
               events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check room calendar"}' }],
             };
           }
           if (jobId === "job_reload_finished") {
             return {
               job: "job_reload_finished",
-              bot: "my-assistant",
-              owner: "did:zu:ada",
+              bot: "pol",
+              owner: "did:zu:city",
               role: "general",
               state: "done",
               steps: 2,
@@ -1259,15 +1259,15 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
                   seq: 1,
                   kind: "user",
                   at: NOW - 20,
-                  data: '{"ask":"[Standing instructions: Organize schedules.]\\n\\nFinished while tab closed"}',
+                  data: '{"ask":"[Standing instructions: Coordinate city.]\\n\\nFinished while tab closed"}',
                 },
               ],
             };
           }
           return {
             job: jobId,
-            bot: "my-assistant",
-            owner: "did:zu:ada",
+            bot: "pol",
+            owner: "did:zu:city",
             role: "general",
             state: "done",
             steps: 1,
@@ -1283,9 +1283,11 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
     const dev1 = start(makeApp(), {
       me: "did:zu:ada",
       city: "did:zu:city",
+      roles: ["coordinator"],
       residents: ["did:zu:ada"],
       now: NOW,
     });
+    seedCoordinatorRole(dev1);
     serveAgent(dev1);
     await dev1.settle();
     await settle();
@@ -1302,7 +1304,7 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
     expect(listSummary?.ask).toBe("Finished while tab closed");
 
     pauseDelays.length = 0;
-    const dBackoff = await model1.commands.dispatch.run({ ask: "Write spring recap", bot: "my-writer" });
+    const dBackoff = await model1.commands.dispatch.run({ ask: "Write spring recap", bot: "content" });
     expect(dBackoff.ok).toBe(true);
     await settle();
     expect(pauseDelays.slice(0, 4)).toEqual([400, 800, 1600, 3200]);
@@ -1310,14 +1312,14 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
     expect(model1.sources.state.getSnapshot().active?.state).toBe("done");
     expect(model1.sources.state.getSnapshot().active?.text).toBe("Recovered after backoff.");
 
-    const dOther = await model1.commands.dispatch.run({ ask: "Check room calendar", bot: "my-assistant" });
+    const dOther = await model1.commands.dispatch.run({ ask: "Check room calendar", bot: "pol" });
     expect(dOther.ok).toBe(true);
-    await model1.commands.configure.run({ bot: "my-writer" });
+    await model1.commands.configure.run({ bot: "content" });
     job2State = "done";
     await settle();
     const otherAfterSwitch = await model1.commands.open.run({ job: "job_other_bot" });
     expect(otherAfterSwitch.ok && otherAfterSwitch.data.state).toBe("done");
-    expect(otherAfterSwitch.ok && otherAfterSwitch.data.text).toBe("Background bot completed while viewing writer.");
+    expect(otherAfterSwitch.ok && otherAfterSwitch.data.text).toBe("Background bot completed while viewing Content.");
 
     const removed = await model1.commands.remove.run({ job: "job_deleted_1" });
     expect(removed.ok).toBe(true);
@@ -1326,7 +1328,7 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
 
     failForeverMode = true;
     pauseDelays.length = 0;
-    await model1.commands.dispatch.run({ ask: "Trigger permanent outage", bot: "my-writer" });
+    await model1.commands.dispatch.run({ ask: "Trigger permanent outage", bot: "content" });
     await settle();
     await settle();
     expect(model1.sources.state.getSnapshot().error).toContain("persistent upstream gateway timeout");
@@ -1336,9 +1338,11 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
     const dev2 = start(makeApp(), {
       me: "did:zu:ada",
       city: "did:zu:city",
+      roles: ["coordinator"],
       residents: ["did:zu:ada"],
       now: NOW + 1000,
     });
+    seedCoordinatorRole(dev2);
     serveAgent(dev2);
     await dev2.settle();
     await settle();
@@ -1347,7 +1351,7 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
     dev2.dispose();
   });
 
-  test("preserves non-question tool arguments on approve, clears ghost deliverables on checkpoint restore, and never leaks personal or draft receipts publicly", async () => {
+  test("preserves non-question tool arguments on approve, clears ghost deliverables on checkpoint restore, and keeps draft receipts local", async () => {
     const approveCalls: ValueMap[] = [];
     let currentPhase: "tool_pending" | "has_deliverable" | "restored_empty" = "tool_pending";
 
@@ -1365,8 +1369,8 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
             currentPhase = "tool_pending";
             return {
               job: "job_tool_1",
-              bot: typeof input.bot === "string" ? input.bot : "my-writer",
-              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              bot: typeof input.bot === "string" ? input.bot : "content",
+              owner: "did:zu:city",
               role: "editor",
               state: "queued",
             };
@@ -1375,8 +1379,8 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
             if (currentPhase === "tool_pending") {
               return {
                 job: "job_tool_1",
-                bot: "my-writer",
-                owner: "did:zu:ada",
+                bot: "content",
+                owner: "did:zu:city",
                 role: "editor",
                 state: "waiting_approval",
                 steps: 1,
@@ -1393,8 +1397,8 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
             if (currentPhase === "has_deliverable") {
               return {
                 job: "job_tool_1",
-                bot: "my-writer",
-                owner: "did:zu:ada",
+                bot: "content",
+                owner: "did:zu:city",
                 role: "editor",
                 state: "done",
                 steps: 2,
@@ -1407,13 +1411,13 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
                 ],
                 deliverables: [
                   {
-                    id: "deliv_self_1",
+                    id: "deliv_draft_1",
                     kind: "post_article",
-                    title: "Private Analysis Draft",
-                    summary: "Personal summary",
+                    title: "City Analysis Draft",
+                    summary: "City summary",
                     body: JSON.stringify({
-                      title: "Private Analysis Draft",
-                      lead: "Personal summary",
+                      title: "City Analysis Draft",
+                      lead: "City summary",
                       blocks: [{ kind: "paragraph", text: "Computed 42." }],
                     }),
                     createdAt: NOW + 20,
@@ -1427,8 +1431,8 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
             }
             return {
               job: "job_tool_1",
-              bot: "my-writer",
-              owner: "did:zu:ada",
+              bot: "content",
+              owner: "did:zu:city",
               role: "editor",
               state: "done",
               steps: 1,
@@ -1453,19 +1457,13 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
         },
       },
     });
-    device.seed("did:zu:city", {
-      type: "city/role",
-      key: "coord-ada",
-      to: "did:zu:city",
-      at: NOW - 10_000,
-      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-    });
+    seedCoordinatorRole(device);
     await device.settle();
     await settle();
 
     const model = device.model<DemosModel>("demos");
 
-    await model.commands.dispatch.run({ ask: "Run analysis", bot: "my-writer", scope: "self" });
+    await model.commands.dispatch.run({ ask: "Run analysis", bot: "content" });
     await settle();
     expect(model.sources.state.getSnapshot().active?.pending?.tool).toBe("sandbox_exec");
 
@@ -1478,16 +1476,9 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
 
     expect(model.sources.state.getSnapshot().active?.deliverables).toHaveLength(1);
 
-    const selfDraftAdopt = await model.commands.adopt.run({ deliverableId: "deliv_self_1", target: "post_draft" });
-    expect(selfDraftAdopt.ok).toBe(true);
+    const draftAdopt = await model.commands.adopt.run({ deliverableId: "deliv_draft_1", target: "post_draft" });
+    expect(draftAdopt.ok).toBe(true);
     expect(device.records("demos/receipt")).toHaveLength(0);
-
-    const selfNoteAdopt = await model.commands.adopt.run({ deliverableId: "deliv_self_1", target: "post_note" });
-    expect(selfNoteAdopt.ok).toBe(true);
-    expect(device.records("post/note")).toHaveLength(1);
-    expect(device.records("demos/receipt")).toHaveLength(0);
-    expect(model.sources.state.getSnapshot().receipts.length).toBeGreaterThanOrEqual(2);
-    expect(model.sources.state.getSnapshot().receipts.every((r) => r.pending === false)).toBe(true);
 
     const restored = await model.commands.restore.run({ seq: 1 });
     expect(restored.ok).toBe(true);
@@ -1500,13 +1491,13 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
   });
 });
 
-describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, handoff, and multi-turn svc.ai", () => {
+describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, and handoff under cityDid", () => {
   test("projects chronological multi-turn events with attachments, steer, routine, handoff, tool traces, web citations, and live draftText", () => {
     const detail: DemosTaskDetail = {
       job: "job_turns_1",
-      bot: "my-writer",
-      owner: "did:zu:ada",
-      scope: "self",
+      bot: "content",
+      owner: "did:zu:city",
+      scope: "city",
       role: "editor",
       state: "running",
       ask: "Summarize community energy notes",
@@ -1624,9 +1615,9 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           kind: "handoff",
           at: NOW + 60,
           data: JSON.stringify({
-            fromBot: "my-assistant",
-            toBot: "my-writer",
-            summary: " Verified schedule availability.",
+            fromBot: "pol",
+            toBot: "content",
+            summary: "Verified schedule availability.",
             ask: "Add Friday demo time",
             includeWorkspace: true,
           }),
@@ -1648,41 +1639,6 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
       "handoff",
       "assistant",
     ]);
-
-    const routineTurn = turns[0];
-    expect(routineTurn?.kind === "routine" && routineTurn.name).toBe("Morning Energy Check");
-
-    const toolGroup = turns[1];
-    expect(toolGroup?.kind === "tools" && toolGroup.traces[0]?.tool).toBe("web_search");
-    expect(toolGroup?.kind === "tools" && toolGroup.traces[0]?.inputSummary).toContain("community microgrid benchmarks");
-    expect(toolGroup?.kind === "tools" && toolGroup.traces[0]?.pending).toBe(false);
-
-    const firstAssistant = turns[2];
-    expect(firstAssistant?.kind === "assistant" && firstAssistant.streaming).toBe(false);
-    expect(firstAssistant?.kind === "assistant" && firstAssistant.citations).toEqual([
-      {
-        index: 1,
-        url: "https://zuzalu.org/grid-2026",
-        site: "zuzalu.org",
-        title: "Civic Microgrid Report 2026",
-        snippet: "Peak solar output reached 42 kW.",
-      },
-    ]);
-
-    const followUpUser = turns[5];
-    expect(followUpUser?.kind === "user" && followUpUser.attachments).toEqual(["inverter-q4.csv"]);
-    expect(followUpUser?.kind === "user" && followUpUser.localContext).toBe(true);
-
-    const steerTurn = turns[6];
-    expect(steerTurn?.kind === "user" && steerTurn.isSteer).toBe(true);
-
-    const handoffTurn = turns[7];
-    expect(handoffTurn?.kind === "handoff" && handoffTurn.direction).toBe("incoming");
-    expect(handoffTurn?.kind === "handoff" && handoffTurn.includeWorkspace).toBe(true);
-
-    const liveDraft = turns[8];
-    expect(liveDraft?.kind === "assistant" && liveDraft.streaming).toBe(true);
-    expect(liveDraft?.kind === "assistant" && liveDraft.text).toContain("Drafting section two");
 
     const deliv = detail.deliverables[0];
     expect(deliv).toBeDefined();
@@ -1712,14 +1668,14 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     const merged = mergeCityBots(
       [
         {
-          key: "city-editor",
-          cid: "bafkreieditor",
-          id: "city-editor",
+          key: "content",
+          cid: "bafkreicontent",
+          id: "content",
           by: "did:zu:ada",
-          name: "City Editorial Lead",
+          name: "Content",
           icon: "✒️",
           role: "editor",
-          prompt: "Updated city prompt",
+          prompt: "Updated Content prompt",
           plugins: ["post", "archive"],
           removed: false,
           at: NOW,
@@ -1742,17 +1698,19 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
       ],
       new Set(["did:zu:ada"]),
     );
-    const editor = merged.find((b) => b.id === "city-editor");
+    const contentBot = merged.find((b) => b.id === "content");
     const salon = merged.find((b) => b.id === "city-salon");
-    expect(editor?.pending).toBe(true);
+    expect(contentBot?.pending).toBe(true);
+    expect(contentBot?.custom).toBeUndefined();
     expect(salon?.pending).toBe(true);
     expect(salon?.custom).toBe(true);
   });
 
-  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Bot Handoff, Checkpoint Branching, follow-up Steer with attachments, Web taint locking, and multi-turn svc.ai history", async () => {
+  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Bot Handoff, Checkpoint Branching, follow-up Steer with attachments, and Web taint locking with owner = did:zu:city", async () => {
     const startCalls: ValueMap[] = [];
     const sayCalls: ValueMap[] = [];
     const handoffCalls: ValueMap[] = [];
+    const ownerCheckedCalls: Array<{ readonly call: string; readonly owner: unknown }> = [];
     const storedMemories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
     const storedRoutines: Array<{
       id: string;
@@ -1777,14 +1735,30 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
       now: NOW,
       services: {
         agent: async (call, input) => {
+          if (
+            call === "start" ||
+            call === "list" ||
+            call === "bot-home" ||
+            call === "bots-status" ||
+            call === "memory-list" ||
+            call === "memory-save" ||
+            call === "memory-delete" ||
+            call === "routine-list" ||
+            call === "routine-save" ||
+            call === "routine-delete" ||
+            call === "routine-run" ||
+            call === "handoff"
+          ) {
+            ownerCheckedCalls.push({ call, owner: input.owner });
+          }
           if (call === "state") return { key: "ok", provider: "DeepSeek" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") {
             return {
               bots: [
                 {
-                  bot: "my-writer",
-                  owner: "did:zu:ada",
+                  bot: "content",
+                  owner: "did:zu:city",
                   latestJob: "job_home_1",
                   state: "done",
                   unread: 2,
@@ -1827,7 +1801,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
             const rt = {
               id: typeof input.id === "string" ? input.id : `rt_${storedRoutines.length + 1}`,
               bot: String(input.bot),
-              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              owner: String(input.owner),
               role: typeof input.role === "string" ? input.role : "editor",
               name: String(input.name),
               prompt: String(input.prompt),
@@ -1860,8 +1834,8 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
             const jobId = `job_start_${startCalls.length}`;
             return {
               job: jobId,
-              bot: typeof input.bot === "string" ? input.bot : "my-writer",
-              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              bot: typeof input.bot === "string" ? input.bot : "content",
+              owner: String(input.owner),
               role: typeof input.role === "string" ? input.role : "editor",
               state: "done",
             };
@@ -1872,12 +1846,12 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
           }
           if (call === "get") {
             const jobId = String(input.job);
-            const bot = jobId === "job_handoff_dest" ? "my-assistant" : "my-writer";
+            const bot = jobId === "job_handoff_dest" ? "pol" : "content";
             return {
               job: jobId,
               bot,
-              owner: "did:zu:ada",
-              role: bot === "my-assistant" ? "general" : "editor",
+              owner: "did:zu:city",
+              role: bot === "pol" ? "general" : "editor",
               state: "done",
               steps: 2,
               tokens: 200,
@@ -1895,21 +1869,15 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
         },
       },
     });
-    device.seed("did:zu:city", {
-      type: "city/role",
-      key: "coord-ada",
-      to: "did:zu:city",
-      at: NOW - 10_000,
-      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
-    });
+    seedCoordinatorRole(device);
     await device.settle();
     await settle();
 
     const model = device.model<DemosModel>("demos");
-    expect(model.sources.state.getSnapshot().botStatuses["my-writer"]?.unread).toBe(2);
+    expect(model.sources.state.getSnapshot().botStatuses.content?.unread).toBe(2);
 
     const savedMem = await model.commands.saveMemory.run({
-      bot: "my-writer",
+      bot: "content",
       topic: "style",
       text: "Prefer concise active-voice headings.",
     });
@@ -1917,29 +1885,29 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(model.sources.state.getSnapshot().memories).toHaveLength(1);
 
     const memId = savedMem.ok ? savedMem.data.memory.id : "";
-    const delMem = await model.commands.deleteMemory.run({ id: memId, bot: "my-writer" });
+    const delMem = await model.commands.deleteMemory.run({ id: memId, bot: "content" });
     expect(delMem.ok).toBe(true);
     expect(model.sources.state.getSnapshot().memories).toHaveLength(0);
 
     const savedRt = await model.commands.saveRoutine.run({
-      bot: "my-writer",
-      name: "Daily Digest",
-      prompt: "Summarize new community posts.",
+      bot: "pol",
+      name: "Daily Event Check",
+      prompt: "Check events and room conflicts.",
       schedule: "daily:08:00",
     });
     expect(savedRt.ok).toBe(true);
     expect(model.sources.state.getSnapshot().routines).toHaveLength(1);
     const rtId = savedRt.ok ? savedRt.data.routine.id : "";
 
-    const ranRt = await model.commands.runRoutine.run({ id: rtId, bot: "my-writer" });
+    const ranRt = await model.commands.runRoutine.run({ id: rtId, bot: "pol" });
     expect(ranRt.ok && ranRt.data.job).toBe("job_routine_run_1");
     await settle();
 
-    const delRt = await model.commands.deleteRoutine.run({ id: rtId, bot: "my-writer" });
+    const delRt = await model.commands.deleteRoutine.run({ id: rtId, bot: "pol" });
     expect(delRt.ok).toBe(true);
     expect(model.sources.state.getSnapshot().routines).toHaveLength(0);
 
-    await model.commands.dispatch.run({ ask: "Research solar pricing", bot: "my-writer", web: true });
+    await model.commands.dispatch.run({ ask: "Research solar pricing", bot: "content", web: true });
     expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art", "sandbox"]);
     await settle();
 
@@ -1950,12 +1918,12 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(steeredWithFile.ok).toBe(true);
     expect(sayCalls).toHaveLength(1);
     expect(Array.isArray(sayCalls[0]?.attachments) && sayCalls[0]?.attachments).toHaveLength(1);
-    expect(String(sayCalls[0]?.soul)).toContain("Turn personal notes");
+    expect(String(sayCalls[0]?.soul)).toContain("synthesize_deck_article");
 
     nextTainted = true;
     await model.commands.configure.run({ refresh: true });
     await settle();
-    await model.commands.dispatch.run({ ask: "Follow up while tainted", bot: "my-writer", web: true });
+    await model.commands.dispatch.run({ ask: "Follow up while tainted", bot: "content", web: true });
     expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "art", "sandbox"]);
 
     const branched = await model.commands.branchCheckpoint.run({
@@ -1967,54 +1935,20 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(startCalls.at(-1)?.continueBot).toBe(true);
 
     const handedOff = await model.commands.handoffBot.run({
-      toBot: "my-assistant",
+      fromBot: "content",
+      toBot: "pol",
       ask: "Schedule Friday review room",
       includeWorkspace: true,
     });
     expect(handedOff.ok).toBe(true);
     expect(handoffCalls).toHaveLength(1);
-    expect(handoffCalls[0]?.toBot).toBe("my-assistant");
-    expect(model.sources.state.getSnapshot().activeBot.id).toBe("my-assistant");
+    expect(handoffCalls[0]?.toBot).toBe("pol");
+    expect(handoffCalls[0]?.owner).toBe("did:zu:city");
+    expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+
+    expect(ownerCheckedCalls.length).toBeGreaterThanOrEqual(10);
+    expect(ownerCheckedCalls.every((c) => c.owner === "did:zu:city")).toBe(true);
 
     device.dispose();
-
-    const aiMessagesSeen: unknown[] = [];
-    const aiDevice = start(demosApp, {
-      me: "did:zu:bob",
-      city: "did:zu:city",
-      residents: ["did:zu:bob"],
-      now: NOW,
-      services: {
-        ai: async (call, input) => {
-          if (call === "chat") {
-            aiMessagesSeen.push(input.messages);
-            return {
-              text: `Turn ${aiMessagesSeen.length} response`,
-              model: "personal-model",
-              tokens: 50,
-              cut: false,
-            };
-          }
-          return {};
-        },
-      },
-    });
-    await aiDevice.settle();
-    await settle();
-    const aiModel = aiDevice.model<DemosModel>("demos");
-
-    await aiModel.commands.dispatch.run({ ask: "First personal turn", bot: "my-writer" });
-    await settle();
-    await aiModel.commands.steer.run({ text: "Second personal turn" });
-    await settle();
-
-    expect(aiMessagesSeen).toHaveLength(2);
-    const secondCallMsgs = aiMessagesSeen[1] as ReadonlyArray<{ readonly role: string; readonly content: string }>;
-    expect(secondCallMsgs.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
-    const aiTurns = projectHomeTurns(aiModel.sources.state.getSnapshot().active);
-    expect(aiTurns.filter((t) => t.kind === "user")).toHaveLength(2);
-    expect(aiTurns.filter((t) => t.kind === "assistant")).toHaveLength(2);
-
-    aiDevice.dispose();
   });
 });

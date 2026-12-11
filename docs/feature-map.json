@@ -152,10 +152,10 @@
       "id": "demos",
       "package": "@pol-market/demos",
       "route": "/demos",
-      "title": "Demos",
-      "summary": "Personal and community administrative studio for illustrated articles, archive curation, notices, and checkpoints",
+      "title": "Assistant",
+      "summary": "City operations automation assistant for daily workflows, event coordination, and illustrated talk articles",
       "category": "AI",
-      "audience": ["resident"],
+      "audience": ["coordinator"],
       "defaultInstalled": true,
       "bundledClient": true,
       "offlineReady": true

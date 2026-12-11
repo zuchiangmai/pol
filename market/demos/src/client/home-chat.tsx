@@ -3,8 +3,8 @@ import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ReactNode, useState } from "react";
-import { STARTER_PROMPTS_BY_ROLE } from "../bots.ts";
+import { type ReactNode, useRef, useState } from "react";
+import { CONTENT_RECORDING_PPT_STARTER, starterPromptsForBot } from "../bots.ts";
 import {
   type AdoptTarget,
   agentToneOf,
@@ -113,11 +113,18 @@ function DeliverableAttachmentCard({
 
   const firstImage =
     preview.kind === "post_article"
-      ? preview.blocks.find((b) => b.kind === "image" && b.blob)?.blob
+      ? (preview.blocks.find((b) => b.kind === "image" && b.blob)?.blob ?? deliverable.blobs.find((b) => b.mime.startsWith("image/")))
       : deliverable.blobs.find((b) => b.mime.startsWith("image/"));
 
   const headings =
     preview.kind === "post_article" ? preview.blocks.filter((b) => b.kind === "heading" && b.text).map((b) => b.text ?? "") : [];
+  const slideCount = preview.kind === "post_article" ? preview.blocks.filter((b) => b.kind === "image" && b.blob).length : 0;
+  const sectionCount =
+    preview.kind === "post_article"
+      ? headings.length > 0
+        ? headings.length
+        : Math.max(1, preview.blocks.filter((b) => b.kind === "paragraph").length)
+      : 0;
 
   const subtitle =
     preview.kind === "post_article"
@@ -129,9 +136,21 @@ function DeliverableAttachmentCard({
           : deliverable.summary;
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
+  const openLabel = preview.kind === "post_article" ? t("Open Article") : t("Open Canvas");
 
   return (
     <article className="dm-att-card" data-deliverable-id={deliverable.id}>
+      {firstImage ? (
+        <figure className="dm-att-thumb dm-att-hero">
+          <img
+            className="dm-img dm-att-hero-img"
+            src={blobUrlOf(firstImage.cid)}
+            alt={firstImage.alt ?? deliverable.title}
+            loading="lazy"
+          />
+        </figure>
+      ) : null}
+
       <button type="button" className="dm-att-hit" onClick={onOpenCanvas}>
         <span className="dm-att-icon" aria-hidden="true">
           📄
@@ -142,6 +161,18 @@ function DeliverableAttachmentCard({
           </span>
           <span className="dm-att-meta">
             <span>{deliverableKindLabel(deliverable.kind, t)}</span>
+            {sectionCount > 0 ? (
+              <>
+                <span>·</span>
+                <span>{t("{count} sections", { count: sectionCount })}</span>
+              </>
+            ) : null}
+            {slideCount > 0 ? (
+              <>
+                <span>·</span>
+                <span>{t("{count} slides", { count: slideCount })}</span>
+              </>
+            ) : null}
             {latestReceipt ? (
               <>
                 <span>·</span>
@@ -165,17 +196,11 @@ function DeliverableAttachmentCard({
         </span>
       </button>
 
-      {firstImage ? (
-        <figure className="dm-att-thumb">
-          <img className="dm-img" src={blobUrlOf(firstImage.cid)} alt={firstImage.alt ?? deliverable.title} loading="lazy" />
-        </figure>
-      ) : null}
-
       <div className="dm-att-foot">
         <div className="dm-acts">
           {latestReceipt ? <Unsent pending={latestReceipt.pending} /> : null}
           <button type="button" className="dm-mini-link" onClick={onOpenCanvas}>
-            {t("Open Canvas")}
+            {openLabel}
           </button>
         </div>
 
@@ -499,6 +524,8 @@ export function HomeChatStage({
   t,
 }: HomeChatStageProps): ReactNode {
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
   const isWebLocked = Boolean(activeForCurrentBot?.tainted) || ui.includeLocalContext;
@@ -509,8 +536,7 @@ export function HomeChatStage({
       ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events)
       : undefined;
   const quotaOrSetupError =
-    !snap.personalAi &&
-    (isAiQuotaText(snap.error) || isAiQuotaText(activeErrorText) || isMissingAiKeyText(snap.error) || isMissingAiKeyText(activeErrorText))
+    isAiQuotaText(snap.error) || isAiQuotaText(activeErrorText) || isMissingAiKeyText(snap.error) || isMissingAiKeyText(activeErrorText)
       ? (snap.error ?? activeErrorText)
       : undefined;
   const showSetupBanner = snap.mode === "none" || quotaOrSetupError !== undefined;
@@ -518,7 +544,7 @@ export function HomeChatStage({
   const turns: readonly DemosHomeTurn[] = projectHomeTurns(activeForCurrentBot);
   const checkpoints = turns.flatMap((item) => (item.kind === "checkpoint" ? [item.checkpoint] : []));
   const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
-  const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id && (b.scope === "self" || snap.canManageCity));
+  const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
   const botNameById = (botId: string): string => {
     const found = snap.bots.find((b) => b.id === botId);
@@ -541,6 +567,14 @@ export function HomeChatStage({
   };
 
   const onStarterPrompt = async (promptText: string): Promise<void> => {
+    if (promptText === CONTENT_RECORDING_PPT_STARTER && ui.attachments.length === 0) {
+      uiActions.setDraft(
+        t("Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first."),
+      );
+      fileInputRef.current?.click();
+      composerInputRef.current?.focus();
+      return;
+    }
     if (snap.busy || snap.mode === "none") {
       uiActions.setDraft(promptText);
       return;
@@ -550,8 +584,14 @@ export function HomeChatStage({
       bot: snap.activeBot.id,
       web: effectiveWebEnabled,
       continueBot: true,
+      ...(ui.includeLocalContext ? { includeLocalPluginContext: true } : {}),
+      ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
     });
-    if (!res.ok) {
+    if (res.ok) {
+      uiActions.setDraft("");
+      uiActions.clearAttachments();
+      uiActions.setIncludeLocalContext(false);
+    } else {
       toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
     }
   };
@@ -624,7 +664,7 @@ export function HomeChatStage({
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
   const doneSteps = activeForCurrentBot ? activeForCurrentBot.plan.filter((st) => st.status === "done").length : 0;
   const activeStep = activeForCurrentBot?.plan.find((st) => st.status === "in_progress") ?? activeForCurrentBot?.plan.at(-1);
-  const starterPrompts = STARTER_PROMPTS_BY_ROLE[snap.activeBot.role];
+  const starterPrompts = starterPromptsForBot(snap.activeBot);
 
   return (
     <main className="dm-stage">
@@ -693,19 +733,12 @@ export function HomeChatStage({
           {showSetupBanner ? (
             <div className="dm-alert-banner" role="alert">
               <p className="dm-alert-text" dir="auto">
-                {quotaOrSetupError ??
-                  snap.error ??
-                  t("AI isn’t set up on this device yet. Turn on Personal AI in AI Settings to continue.")}
+                {quotaOrSetupError ?? snap.error ?? t("Configure city AI services in Embassy to run workflows.")}
               </p>
               <div className="dm-acts">
-                <Button type="button" variant="primary" onClick={() => go("/settings")}>
-                  {t("AI Settings")}
+                <Button type="button" variant="primary" onClick={() => go("/embassy/capabilities")}>
+                  {t("Embassy")}
                 </Button>
-                {snap.canManageCity ? (
-                  <Button type="button" variant="ghost" onClick={() => go("/embassy/capabilities")}>
-                    {t("Embassy")}
-                  </Button>
-                ) : null}
               </div>
             </div>
           ) : snap.error && snap.error !== activeErrorText ? (
@@ -735,6 +768,19 @@ export function HomeChatStage({
                     </span>
                   ))}
                 </div>
+              ) : null}
+
+              {(snap.activeBot.id === "content" || snap.activeBot.role === "editor") && !snap.cityClosed ? (
+                <button
+                  type="button"
+                  className="dm-pill-btn dm-welcome-attach"
+                  onClick={() => {
+                    fileInputRef.current?.click();
+                    composerInputRef.current?.focus();
+                  }}
+                >
+                  + {t("Attach Recording & PPT")}
+                </button>
               ) : null}
 
               <div className="dm-starter-chips">
@@ -1136,6 +1182,8 @@ export function HomeChatStage({
           stop={stop}
           toast={toast}
           t={t}
+          externalFileInputRef={fileInputRef}
+          externalTextareaRef={composerInputRef}
         />
       ) : null}
     </main>

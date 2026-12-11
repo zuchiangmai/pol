@@ -56,6 +56,16 @@
   overflow-y: auto;
 }
 
+.dm-guard-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .dm-shell {
   flex: 1 1 0;
   display: grid;
@@ -759,6 +769,20 @@
   padding: 0 12px 8px;
 }
 
+.dm-att-hero {
+  padding: 0;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+}
+
+.dm-att-hero-img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 0;
+  border-radius: 0;
+}
+
 .dm-att-foot {
   padding: 8px 12px;
   border-top: 1px solid var(--ui-line);
@@ -1011,6 +1035,17 @@
   border: 1px solid var(--ui-line);
   background: var(--ui-raised);
   font-size: 12px;
+}
+
+.dm-file-kind {
+  padding: 1px 6px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-soft);
+  color: var(--ui-soft-ink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
 }
 
 .dm-file-name {
@@ -1901,6 +1936,20 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.dm-slide-img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+
+.dm-canvas-editions {
+  margin-top: 0;
+}
+
+.dm-welcome-attach {
+  margin-top: 2px;
 }
 
 .dm-caption {

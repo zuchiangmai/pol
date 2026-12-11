@@ -1,32 +1,27 @@
-import type { ValueMap } from "@pol/zu";
-import {
-  type AgentRoleId,
-  DEFAULT_CITY_BOTS,
-  DEFAULT_PERSONAL_BOTS,
-  type DemosBot,
-  type DemosCityBotRecord,
-  type DemosScope,
-  isAgentRole,
-  SYSTEM_PLUGIN_APPS,
-} from "./model.ts";
+import { type AgentRoleId, DEFAULT_CITY_BOTS, type DemosBot, type DemosCityBotRecord, SYSTEM_PLUGIN_APPS } from "./model.ts";
 
-export interface StoredPersonalBot {
-  readonly id: string;
-  readonly name: string;
-  readonly icon: string;
-  readonly role: AgentRoleId;
-  readonly prompt: string;
-  readonly plugins: readonly string[];
-  readonly updatedAt: number;
-  readonly removed: boolean;
-}
+export const CONTENT_RECORDING_PPT_STARTER = "Synthesize recording and PPT into an illustrated article";
 
-export const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly [string, string, string]>> = {
-  editor: [
-    "Turn my latest talk notes into an illustrated article",
-    "Summarize this week’s Archive transcripts with numbered sections",
-    "Draft a concise salon recap and keep it in Post drafts",
-  ],
+const POL_STARTER_PROMPTS: readonly [string, string, string] = [
+  "Check today’s events, room conflicts, and pending notices",
+  "Prepare a weekly city operations briefing for Notices",
+  "Hand off latest Archive recording and deck to Content",
+];
+
+const CONTENT_STARTER_PROMPTS: readonly [string, string, string] = [
+  CONTENT_RECORDING_PPT_STARTER,
+  "Turn an Archive talk recording and deck into a publishable article",
+  "Polish talk transcript into a clean publishable article",
+];
+
+const STARTER_PROMPTS_BY_BOT: Readonly<Record<string, readonly [string, string, string]>> = {
+  pol: POL_STARTER_PROMPTS,
+  content: CONTENT_STARTER_PROMPTS,
+};
+
+const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly [string, string, string]>> = {
+  general: POL_STARTER_PROMPTS,
+  editor: CONTENT_STARTER_PROMPTS,
   curator: [
     "Organize raw seminar links and notes into tagged Archive items",
     "Extract key references and takeaways from attached notes",
@@ -34,15 +29,14 @@ export const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly [str
   ],
   clerk: [
     "Check room availability and draft a Friday venue notice",
-    "Prepare a weekly community events briefing for review",
+    "Prepare a weekly city operations briefing for Notices",
     "Resolve schedule overlaps across upcoming sessions",
   ],
-  general: [
-    "Review my upcoming events and organize today’s schedule",
-    "Audit an attached CSV and summarize key totals",
-    "Draft a clean handoff brief for Editorial Writer",
-  ],
 };
+
+export function starterPromptsForBot(bot: Pick<DemosBot, "id" | "role">): readonly [string, string, string] {
+  return STARTER_PROMPTS_BY_BOT[bot.id] ?? STARTER_PROMPTS_BY_ROLE[bot.role];
+}
 
 export function hexId(bytes: Uint8Array): string {
   let out = "";
@@ -60,17 +54,10 @@ export function slugBotId(raw: string, fallback: string): string {
   return cleaned || fallback;
 }
 
-export function defaultIconForRole(role: AgentRoleId, scope: DemosScope): string {
-  if (scope === "city") {
-    if (role === "clerk") return "🏛️";
-    if (role === "editor") return "✒️";
-    if (role === "curator") return "🗂️";
-    return "🏛️";
-  }
-  if (role === "editor") return "📝";
+export function defaultIconForRole(role: AgentRoleId): string {
+  if (role === "editor") return "✒️";
   if (role === "curator") return "🗂️";
-  if (role === "clerk") return "📋";
-  return "📓";
+  return "🏛️";
 }
 
 export function cleanPluginsList(raw: unknown): readonly string[] {
@@ -84,80 +71,6 @@ export function cleanPluginsList(raw: unknown): readonly string[] {
     seen.add(trimmed);
     out.push(trimmed.slice(0, 64));
     if (out.length >= 32) break;
-  }
-  return out;
-}
-
-export function parseStoredPersonalBot(key: string, value: ValueMap): StoredPersonalBot | undefined {
-  const id = typeof value.id === "string" && value.id.trim() ? value.id.trim() : key;
-  if (!id) return undefined;
-  const removed = value.removed === true;
-  const name = typeof value.name === "string" && value.name.trim() ? value.name.trim() : id;
-  const role: AgentRoleId = isAgentRole(value.role) ? value.role : "general";
-  const icon = typeof value.icon === "string" && value.icon.trim() ? value.icon.trim() : defaultIconForRole(role, "self");
-  const prompt = typeof value.prompt === "string" ? value.prompt : "";
-  const plugins = cleanPluginsList(value.plugins);
-  return {
-    id,
-    name,
-    icon,
-    role,
-    prompt,
-    plugins,
-    updatedAt: Number(value.updatedAt ?? 0),
-    removed,
-  };
-}
-
-export function serializePersonalBot(bot: StoredPersonalBot): ValueMap {
-  return {
-    id: bot.id,
-    name: bot.name,
-    icon: bot.icon,
-    role: bot.role,
-    prompt: bot.prompt,
-    plugins: [...bot.plugins],
-    updatedAt: bot.updatedAt,
-    removed: bot.removed,
-  };
-}
-
-export function mergePersonalBots(stored: ReadonlyMap<string, StoredPersonalBot>): DemosBot[] {
-  const defaultIds = new Set(DEFAULT_PERSONAL_BOTS.map((b) => b.id));
-  const out: DemosBot[] = [];
-  for (const def of DEFAULT_PERSONAL_BOTS) {
-    const override = stored.get(def.id);
-    if (override && !override.removed) {
-      out.push({
-        id: def.id,
-        name: override.name,
-        icon: override.icon,
-        scope: "self",
-        role: override.role,
-        prompt: override.prompt,
-        plugins: override.plugins,
-        updatedAt: override.updatedAt,
-        ...(override.name !== def.name ? { custom: true } : {}),
-      });
-    } else {
-      out.push(def);
-    }
-  }
-  const extras = [...stored.values()]
-    .filter((b) => !defaultIds.has(b.id) && !b.removed)
-    .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id));
-  for (const ext of extras) {
-    out.push({
-      id: ext.id,
-      name: ext.name,
-      icon: ext.icon,
-      scope: "self",
-      role: ext.role,
-      prompt: ext.prompt,
-      plugins: ext.plugins,
-      updatedAt: ext.updatedAt,
-      custom: true,
-    });
   }
   return out;
 }
@@ -211,13 +124,8 @@ export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinato
   return out;
 }
 
-export function inferBotIdForTask(scope: DemosScope, role: AgentRoleId, explicitBot?: string): string {
+export function inferBotIdForTask(role: AgentRoleId, explicitBot?: string): string {
   if (explicitBot?.trim()) return explicitBot.trim();
-  if (scope === "city") {
-    if (role === "editor") return "city-editor";
-    if (role === "curator") return "city-curator";
-    return "city-ops";
-  }
-  if (role === "editor") return "my-writer";
-  return "my-assistant";
+  if (role === "editor") return "content";
+  return "pol";
 }

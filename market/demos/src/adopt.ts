@@ -3,17 +3,16 @@ import type { CityView } from "@pol/contract/city";
 import type { ValueMap } from "@pol/zu";
 import {
   type AdoptTarget,
-  type DemosArticlePreview,
   type DemosBlobItem,
   type DemosDeliverable,
   type DemosReceipt,
   type DemosTaskDetail,
   defaultTargetFor,
+  deliverableToCleanArticleText,
   isAdoptTarget,
   isAgentRole,
   isDeliverableKind,
   isDemosReceiptTarget,
-  isDemosScope,
   previewDeliverable,
 } from "./model.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
@@ -44,7 +43,6 @@ export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosRece
   const deliverableId = typeof value.deliverableId === "string" ? value.deliverableId.trim() : "";
   if (!recKey || !job || !deliverableId) return undefined;
   const role = isAgentRole(value.role) ? value.role : "general";
-  const scope = isDemosScope(value.scope) ? value.scope : "self";
   const kind = isDeliverableKind(value.kind) ? value.kind : "report";
   const target = isDemosReceiptTarget(value.target) ? value.target : "post_draft";
   const targetKeys = Array.isArray(value.targetKeys)
@@ -61,7 +59,7 @@ export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosRece
     deliverableId,
     ...(bot !== undefined ? { bot } : {}),
     role,
-    scope,
+    scope: "city",
     kind,
     target,
     title: typeof value.title === "string" && value.title.trim() ? value.title : "Deliverable",
@@ -162,14 +160,40 @@ function toMediaItem(b: DemosBlobItem): {
   };
 }
 
-function articlePlainText(article: DemosArticlePreview): string {
-  const parts: string[] = [];
-  if (article.title) parts.push(article.title);
-  if (article.lead) parts.push(article.lead);
-  for (const b of article.blocks) {
-    if (b.text) parts.push(b.text);
+function isSlideImageMime(mime: string): boolean {
+  const normalized = mime.trim().toLowerCase();
+  return (
+    normalized.startsWith("image/") ||
+    normalized === "image/svg+xml" ||
+    normalized === "image/png" ||
+    normalized === "image/jpeg" ||
+    normalized === "image/webp"
+  );
+}
+
+function collectImageMediaItems(
+  deliverable: DemosDeliverable,
+  preview: ReturnType<typeof previewDeliverable>,
+  maxItems: number,
+): ReturnType<typeof toMediaItem>[] {
+  const seen = new Set<string>();
+  const blobs: DemosBlobItem[] = [];
+  if (preview.kind === "post_article") {
+    for (const block of preview.blocks) {
+      if (block.kind === "image" && block.blob && block.blob.cid && !seen.has(block.blob.cid)) {
+        const effectiveMime = isSlideImageMime(block.blob.mime) ? block.blob.mime : "image/png";
+        seen.add(block.blob.cid);
+        blobs.push({ ...block.blob, mime: effectiveMime });
+      }
+    }
   }
-  return parts.join("\n\n").slice(0, 20_000);
+  for (const blob of deliverable.blobs) {
+    if (blob.cid && !seen.has(blob.cid) && isSlideImageMime(blob.mime)) {
+      seen.add(blob.cid);
+      blobs.push(blob);
+    }
+  }
+  return blobs.slice(0, maxItems).map(toMediaItem);
 }
 
 function buildArticleDraft(
@@ -191,12 +215,11 @@ function buildArticleDraft(
       ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
       ...(b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
       ...(b.width !== undefined ? { width: b.width } : {}),
-      ...(b.blob !== undefined ? { media: toMediaItem(b.blob) } : {}),
+      ...(b.blob !== undefined
+        ? { media: toMediaItem({ ...b.blob, mime: isSlideImageMime(b.blob.mime) ? b.blob.mime : "image/png" }) }
+        : {}),
     }));
-    const imageBlobs = deliverable.blobs
-      .filter((b) => b.mime.startsWith("image/"))
-      .slice(0, 10)
-      .map(toMediaItem);
+    const imageBlobs = collectImageMediaItems(deliverable, preview, 10);
     const segmentText = [preview.title, preview.lead].filter(Boolean).join("\n\n").slice(0, 5000) || deliverable.title.slice(0, 5000);
     return {
       draftId,
@@ -256,10 +279,7 @@ function buildArticleDraft(
         {
           id: newKey(now, "seg0").slice(0, 64),
           text: (fallbackText || deliverable.title).slice(0, 5000),
-          media: deliverable.blobs
-            .filter((b) => b.mime.startsWith("image/"))
-            .slice(0, 10)
-            .map(toMediaItem),
+          media: collectImageMediaItems(deliverable, preview, 10),
         },
       ],
       targets: [],
@@ -317,39 +337,25 @@ export async function adoptDeliverable(input: {
   const cityClosed = city.closed !== undefined;
   const isCoordinator = me !== "" && city.holders.coordinator.includes(me);
 
-  if (target !== "post_draft") {
-    if (!me || !cityDid) {
-      return {
-        ok: false,
-        error: {
-          code: "forbidden",
-          retryable: false,
-          messageKey: "Sign in first.",
-          nextStep: "Sign in to a city account or save to Post drafts locally.",
-        },
-      };
-    }
-    if (cityClosed) {
-      return {
-        ok: false,
-        error: {
-          code: "forbidden",
-          retryable: false,
-          messageKey: "This city is closed to new records.",
-          nextStep: "Save to Post drafts locally instead.",
-        },
-      };
-    }
-  }
-
-  if (target === "bulletin_notice" && !isCoordinator) {
+  if (!isCoordinator || !cityDid) {
     return {
       ok: false,
       error: {
         code: "forbidden",
         retryable: false,
-        messageKey: "Only coordinators can post to Notices.",
-        nextStep: "Save to Archive or Post drafts instead, or ask a coordinator to sign off.",
+        messageKey: "Only coordinators can use Assistant.",
+      },
+    };
+  }
+
+  if (target !== "post_draft" && cityClosed) {
+    return {
+      ok: false,
+      error: {
+        code: "forbidden",
+        retryable: false,
+        messageKey: "This city is closed to new records.",
+        nextStep: "Save to Post drafts locally instead.",
       },
     };
   }
@@ -365,7 +371,7 @@ export async function adoptDeliverable(input: {
     const noteKey = newKey(now, `note-${deliverable.id}`);
     const fullText =
       preview.kind === "post_article"
-        ? articlePlainText(preview)
+        ? deliverableToCleanArticleText(deliverable).slice(0, 20_000)
         : preview.kind === "bulletin_notice"
           ? [preview.title, preview.text].filter(Boolean).join("\n\n")
           : preview.kind === "report"
@@ -374,10 +380,7 @@ export async function adoptDeliverable(input: {
               ? preview.actions.map((act) => `${act.app}.${act.command} ${JSON.stringify(act.args)}`).join("\n")
               : preview.items.map((item) => [item.title, item.url, item.text].filter(Boolean).join("\n")).join("\n\n");
     const segText = (fullText || deliverable.title).slice(0, 5000);
-    const media = deliverable.blobs
-      .filter((b) => b.mime.startsWith("image/"))
-      .slice(0, 20)
-      .map(toMediaItem);
+    const media = collectImageMediaItems(deliverable, preview, 20);
     await PostNotes.put(store, {
       key: noteKey,
       to: cityDid,
@@ -415,7 +418,7 @@ export async function adoptDeliverable(input: {
         preview.kind === "report"
           ? preview.text
           : preview.kind === "post_article"
-            ? articlePlainText(preview)
+            ? deliverableToCleanArticleText(deliverable).slice(0, 20_000)
             : preview.kind === "plugin_actions"
               ? preview.actions.map((act) => `${act.app}.${act.command} ${JSON.stringify(act.args)}`).join("\n")
               : [preview.title, preview.text].filter(Boolean).join("\n\n");
@@ -443,7 +446,7 @@ export async function adoptDeliverable(input: {
         : preview.kind === "report"
           ? preview.text.slice(0, 4000)
           : preview.kind === "post_article"
-            ? articlePlainText(preview).slice(0, 4000)
+            ? deliverableToCleanArticleText(deliverable).slice(0, 4000)
             : deliverable.summary.slice(0, 4000);
     const pinned = preview.kind === "bulletin_notice" ? preview.pinned : false;
     await BulletinNotices.put(store, {

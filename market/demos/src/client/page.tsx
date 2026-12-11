@@ -1,6 +1,7 @@
 import type { SourceHook } from "@pol/ui";
+import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { SectionSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useMemo, useState } from "react";
 import { AgentBrainDrawer, BotEditorSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
@@ -43,7 +44,7 @@ export function DemosPage({
   remove,
 }: DemosProps): ReactNode {
   const allShellApps = useApps((apps) => apps);
-  const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Demos");
+  const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Assistant");
   const shellAppTitles = new Map(allShellApps.map((a) => [a.name, a.title]));
   const snap = useDemos((s) => s);
 
@@ -73,7 +74,7 @@ export function DemosPage({
       "city.bar",
       {
         title,
-        picture: { app: { icon: "p-grammateus", color: "clay" } },
+        picture: { app: { icon: "p-grammateus", color: "green" } },
       },
       { fallback: plain },
     ) ?? plain;
@@ -86,7 +87,7 @@ export function DemosPage({
       ...(ed.id ? { id: ed.id } : {}),
       name: ed.name.trim() || "Agent",
       icon: ed.icon,
-      scope: ed.scope,
+      scope: "city",
       role: ed.role,
       prompt: ed.prompt,
       plugins: ed.plugins,
@@ -109,6 +110,17 @@ export function DemosPage({
         <main className="dm-skeleton-wrap">
           <SectionSkeleton variant="cards" rows={2} label={title} />
         </main>
+      ) : !snap.canManageCity ? (
+        <main className="dm-guard-wrap">
+          <EmptyState
+            title={t("Only coordinators can open Assistant.")}
+            action={
+              <Button type="button" variant="primary" onClick={() => go("/")}>
+                {t("Home")}
+              </Button>
+            }
+          />
+        </main>
       ) : (
         <>
           <div className="dm-shell" data-drawer={drawerMode}>
@@ -118,14 +130,12 @@ export function DemosPage({
               bots={snap.bots}
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
-              canManageCity={snap.canManageCity}
-              scope={snap.scope}
               allAgentsOpen={ui.allAgentsOpen}
               onSelectBot={(botId) => {
                 uiActions.setShareMenuOpen(false);
                 void configure({ bot: botId });
               }}
-              onCreateBot={(defaultScope) => uiActions.openCreateBot(defaultScope)}
+              onCreateBot={() => uiActions.openCreateBot()}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
               t={t}
             />
@@ -202,7 +212,6 @@ export function DemosPage({
           {ui.botEditor ? (
             <BotEditorSheet
               editor={ui.botEditor}
-              canManageCity={snap.canManageCity}
               availablePlugins={snap.plugins}
               shellAppTitles={shellAppTitles}
               busy={snap.busy}

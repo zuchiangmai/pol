@@ -3,15 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Personal and community administrative studio powered by ephemeral cloud sandboxes, specialist roles, checkpoints, and local device sign-off.",
+  "description": "City operations automation assistant for daily workflows, event coordination, and illustrated talk articles.",
   "pol": {
     "name": "demos",
-    "title": "行政助手",
-    "summary": "个人与社区云端行政工作室：长文配图成稿、素材归档整理、公告简报起草与存档点续做",
+    "title": "助手",
+    "summary": "城邦运营自动化工作流助手：日常巡检、活动场地协调与录音课件图文成稿",
     "category": "AI",
     "icon": "p-grammateus",
-    "color": "clay",
-    "default": true
+    "color": "green",
+    "default": true,
+    "for": [
+      "coordinator"
+    ]
   },
   "exports": {
     ".": "./src/index.ts",

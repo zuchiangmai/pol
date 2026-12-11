@@ -11,6 +11,7 @@ import {
   s,
 } from "@pol/app-kit";
 import type { AdoptResult } from "./adopt.ts";
+import { coordinatorForbiddenOutcome } from "./bus.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
@@ -25,7 +26,6 @@ import {
   type DemosTaskDetail,
   isAdoptTarget,
   isAgentRole,
-  isDemosScope,
 } from "./model.ts";
 
 function cmd<A = Record<never, never>, R = never>(spec: {
@@ -53,11 +53,13 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+export type RequestedScope = DemosScope | "self";
+
 export interface DispatchOptions {
   readonly ask: string;
   readonly bot?: string;
   readonly role?: AgentRoleId;
-  readonly scope?: DemosScope;
+  readonly scope?: RequestedScope;
   readonly web?: boolean;
   readonly continueBot?: boolean;
   readonly includeLocalPluginContext?: boolean;
@@ -71,7 +73,7 @@ export interface DispatchResult {
   readonly job: string;
   readonly bot: string;
   readonly state: string;
-  readonly mode: "agent" | "ai";
+  readonly mode: "agent";
   readonly owner: string;
   readonly scope: DemosScope;
   readonly role: AgentRoleId;
@@ -81,11 +83,20 @@ export interface SaveBotInput {
   readonly id?: string;
   readonly name: string;
   readonly icon?: string;
-  readonly scope?: DemosScope;
+  readonly scope?: RequestedScope;
   readonly role?: AgentRoleId;
   readonly prompt?: string;
   readonly plugins?: readonly string[];
   readonly remove?: boolean;
+}
+
+export interface ConfigureInput {
+  readonly bot?: string;
+  readonly scope?: RequestedScope;
+  readonly role?: AgentRoleId;
+  readonly webEnabled?: boolean;
+  readonly clearActive?: boolean;
+  readonly refresh?: boolean;
 }
 
 export interface SaveMemoryInput {
@@ -142,14 +153,7 @@ export interface DemosCommandOps {
   snapshot(): DemosSnapshot;
   listPlugins(): Promise<readonly AppCommandSummary[]>;
   saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
-  configure(input: {
-    readonly bot?: string;
-    readonly scope?: DemosScope;
-    readonly role?: AgentRoleId;
-    readonly webEnabled?: boolean;
-    readonly clearActive?: boolean;
-    readonly refresh?: boolean;
-  }): Promise<
+  configure(input: ConfigureInput): Promise<
     ActionOutcome<{
       readonly activeBot: string;
       readonly scope: DemosScope;
@@ -241,7 +245,7 @@ const attachmentSchema = s.object({
   name: s.doc(s.string(200), "Attachment filename staged in the cloud workspace"),
   mime: s.doc(s.string(120), "Attachment MIME media type"),
   text: s.optional(s.doc(s.string(200_000), "UTF-8 text content for text attachments")),
-  base64: s.optional(s.doc(s.string(2_000_000), "Base64 payload for binary attachments")),
+  base64: s.optional(s.doc(s.string(34_000_000), "Base64 payload for binary attachments")),
   cid: s.optional(s.doc(s.string(200), "Existing city blob CID string")),
 });
 
@@ -396,16 +400,21 @@ function paginateByKey<T>(
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const idempotency = memoryIdempotencyStore();
   const dispatchCache = new Map<string, ActionOutcome<DispatchResult>>();
+  const ensureCoordinator = (): ActionOutcome<never> | undefined => {
+    const snap = ops.snapshot();
+    if (!snap.canManageCity || !snap.city) return coordinatorForbiddenOutcome();
+    return undefined;
+  };
 
   const defs = {
     status: cmd({
-      doc: "Return local studio mode, active Agent, task scope, and task count offline.",
+      doc: "Return local assistant mode, active City Agent, and task count offline.",
       effect: "read",
       ret: s.object({
-        mode: s.oneOf("agent", "ai", "none"),
+        mode: s.oneOf("agent", "none"),
         busy: s.boolean(),
         webEnabled: s.boolean(),
-        scope: s.oneOf("self", "city"),
+        scope: s.oneOf("city"),
         canManageCity: s.boolean(),
         activeBot: s.string(),
         activeRole: s.oneOf("editor", "curator", "clerk", "general"),
@@ -484,11 +493,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Enter a name for the Agent.",
-        forbidden: "Only coordinators can manage City Agents.",
+        forbidden: "Only coordinators can use Assistant.",
       },
       nextStep: "Run demos dispatch --bot <id> --ask <prompt> to message this Agent.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         if (!args.remove && !args.name.trim()) {
           return {
             ok: false,
@@ -561,6 +572,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const text = args.text.trim();
         if (!text) {
           return {
@@ -602,6 +615,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const id = args.id.trim();
         if (!id) {
           return {
@@ -675,6 +690,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         if (!args.name.trim() || !args.prompt.trim()) {
           return {
             ok: false,
@@ -719,6 +736,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const id = args.id.trim();
         if (!id) {
           return {
@@ -758,6 +777,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const id = args.id.trim();
         if (!id) {
           return {
@@ -800,6 +821,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const toBot = args.toBot.trim();
         const ask = args.ask.trim();
         const snap = ops.snapshot();
@@ -838,17 +861,20 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         job: s.string(),
         bot: s.string(),
         state: s.string(),
-        mode: s.oneOf("agent", "ai"),
+        mode: s.oneOf("agent"),
         owner: s.string(),
-        scope: s.oneOf("self", "city"),
+        scope: s.oneOf("city"),
         role: s.oneOf("editor", "curator", "clerk", "general"),
       }),
       errs: {
         invalid: "Provide a valid checkpoint sequence and instruction.",
+        forbidden: "Only coordinators can use Assistant.",
         not_found: "No task or checkpoint matches that identifier.",
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const ask = args.ask.trim();
         if (args.seq < 1 || !ask) {
           return {
@@ -1052,19 +1078,21 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         job: s.string(),
         bot: s.string(),
         state: s.string(),
-        mode: s.oneOf("agent", "ai"),
+        mode: s.oneOf("agent"),
         owner: s.string(),
-        scope: s.oneOf("self", "city"),
+        scope: s.oneOf("city"),
         role: s.oneOf("editor", "curator", "clerk", "general"),
       }),
       errs: {
         invalid: "Enter a task instruction.",
-        forbidden: "Only coordinators can dispatch City Agent tasks.",
-        offline: "Cloud Agent and AI services are unavailable.",
+        forbidden: "Only coordinators can use Assistant.",
+        offline: "Cloud Agent service is not connected.",
       },
       nextStep: "Run demos open --job <job> to inspect progress and deliverables.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const ask = args.ask.trim();
         if (!ask) {
           return {
@@ -1089,14 +1117,14 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             },
           };
         }
-        if (args.scope !== undefined && !isDemosScope(args.scope)) {
+        if (args.scope !== undefined && args.scope !== "city") {
           return {
             ok: false,
             error: {
               code: "invalid",
               field: "scope",
               retryable: false,
-              messageKey: "Choose Personal or City Office scope.",
+              messageKey: "Assistant runs exclusively in the name of the city.",
             },
           };
         }
@@ -1152,6 +1180,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to follow the resumed run.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const allow = args.allow ?? true;
         const choice = args.choice?.trim() ?? "";
         return ops.answer({
@@ -1185,6 +1215,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to inspect updated steps and deliverables.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         const text = args.text.trim();
         if (!text) {
           return {
@@ -1261,6 +1293,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos open --job <job> to inspect the restored workspace run.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         if (args.seq < 1) {
           return {
             ok: false,
@@ -1312,6 +1346,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos plugins to inspect installed plugins and available commands.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         if (!args.app.trim() || !args.command.trim()) {
           return {
             ok: false,
@@ -1360,6 +1396,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Open Post, Archive, or Notices to view the adopted record.",
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         if (!args.deliverableId.trim()) {
           return {
             ok: false,
@@ -1446,16 +1484,18 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       ret: s.object({
         activeBot: s.string(),
-        scope: s.oneOf("self", "city"),
+        scope: s.oneOf("city"),
         activeRole: s.oneOf("editor", "curator", "clerk", "general"),
         webEnabled: s.boolean(),
       }),
       errs: {
-        forbidden: "Only coordinators can switch to City Agents.",
+        forbidden: "Only coordinators can use Assistant.",
         not_found: "No Agent matches that identifier.",
       },
       async run(args) {
         await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
         return ops.configure(args);
       },
     }),

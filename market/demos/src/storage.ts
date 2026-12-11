@@ -1,9 +1,7 @@
 import type { ValueMap } from "@pol/zu";
 import { cleanPluginsList, inferBotIdForTask } from "./bots.ts";
 import {
-  type AgentDeliverableKind,
   type AgentRoleId,
-  DEMOS_ROLES,
   type DemosBlobItem,
   type DemosBotStatus,
   type DemosCheckpoint,
@@ -15,19 +13,16 @@ import {
   type DemosPlanStep,
   type DemosQuestion,
   type DemosRoutineItem,
-  type DemosScope,
   type DemosTaskDetail,
   type DemosTaskSummary,
   isAgentRole,
   isDeliverableKind,
-  isDemosScope,
   isPlainRecord,
   isRoutineTriggerKind,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
 
 export const TASKS_STORE_TYPE = "demos/tasks";
-export const BOTS_STORE_TYPE = "demos/bots";
 export const DELETED_TASKS_STORE_TYPE = "demos/deleted-tasks";
 export const MEMORIES_STORE_TYPE = "demos/memories";
 export const ROUTINES_STORE_TYPE = "demos/routines";
@@ -218,17 +213,18 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   const rawAsk = typeof value.ask === "string" ? value.ask : "";
   const ask = stripStandingInstructionsPrefix(rawAsk);
   if (!job || !ask) return undefined;
-  const owner = typeof value.owner === "string" ? value.owner : "";
-  const scope: DemosScope = isDemosScope(value.scope) ? value.scope : cityDid !== "" && owner === cityDid ? "city" : "self";
-  const role: AgentRoleId = isAgentRole(value.role) ? value.role : "editor";
-  const bot = inferBotIdForTask(scope, role, typeof value.bot === "string" ? value.bot : undefined);
+  const rawOwner = typeof value.owner === "string" ? value.owner.trim() : "";
+  if (cityDid !== "" && rawOwner !== "" && rawOwner !== cityDid) return undefined;
+  const owner = rawOwner || cityDid;
+  const role: AgentRoleId = isAgentRole(value.role) ? value.role : "general";
+  const bot = inferBotIdForTask(role, typeof value.bot === "string" ? value.bot : undefined);
   const question = parseQuestion(value.question);
   const pending = parsePending(value.pending);
   return {
     job,
     bot,
     owner,
-    scope,
+    scope: "city",
     role,
     state: typeof value.state === "string" ? value.state : "done",
     ask,
@@ -435,71 +431,5 @@ export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
     ...(workspaceSeq !== undefined && Number.isFinite(workspaceSeq) ? { workspaceSeq: Math.trunc(workspaceSeq) } : {}),
     ...(workspaceBytes !== undefined && Number.isFinite(workspaceBytes) ? { workspaceBytes: Math.trunc(workspaceBytes) } : {}),
     updatedAt: Number(raw.updatedAt ?? 0),
-  };
-}
-
-export function synthesizeAiDeliverable(id: string, role: AgentRoleId, ask: string, text: string, now: number): DemosDeliverable {
-  const spec = DEMOS_ROLES.find((r) => r.id === role) ?? DEMOS_ROLES[0];
-  const kind: AgentDeliverableKind = spec ? spec.defaultDeliverable : "report";
-  const lines = text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const firstHeading = lines[0]?.replace(/^#+\s*/, "") ?? "";
-  const title = (firstHeading.length >= 3 && firstHeading.length <= 120 ? firstHeading : ask.slice(0, 80)).trim() || "Draft";
-  const bodyLines = firstHeading === lines[0]?.replace(/^#+\s*/, "") && lines.length > 1 ? lines.slice(1) : lines;
-  const summary = (bodyLines[0] ?? text).slice(0, 240);
-
-  if (kind === "post_article") {
-    const blocks = bodyLines.map((paragraph) => ({ kind: "paragraph", text: paragraph }));
-    return {
-      id,
-      kind,
-      title,
-      summary,
-      body: JSON.stringify({
-        title,
-        lead: summary,
-        blocks: blocks.length > 0 ? blocks : [{ kind: "paragraph", text }],
-      }),
-      createdAt: now,
-      blobs: [],
-    };
-  }
-  if (kind === "archive_batch") {
-    return {
-      id,
-      kind,
-      title,
-      summary,
-      body: JSON.stringify({
-        items: [{ kind: "note", title: title.slice(0, 120), text, tags: ["demos"] }],
-      }),
-      createdAt: now,
-      blobs: [],
-    };
-  }
-  if (kind === "bulletin_notice") {
-    return {
-      id,
-      kind,
-      title,
-      summary,
-      body: JSON.stringify({
-        title: title.slice(0, 80),
-        text: text.slice(0, 4000),
-      }),
-      createdAt: now,
-      blobs: [],
-    };
-  }
-  return {
-    id,
-    kind: "report",
-    title,
-    summary,
-    body: JSON.stringify({ title: title.slice(0, 120), text }),
-    createdAt: now,
-    blobs: [],
   };
 }

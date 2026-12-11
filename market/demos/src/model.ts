@@ -4,8 +4,8 @@ import type { DemosCommands } from "./commands.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
-export type DemosMode = "agent" | "ai" | "none";
-export type DemosScope = "self" | "city";
+export type DemosMode = "agent" | "none";
+export type DemosScope = "city";
 export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice";
 type DemosReceiptTarget = AdoptTarget | "plugin_command";
 export type DemosPlanStatus = "pending" | "in_progress" | "done" | "skipped";
@@ -84,12 +84,12 @@ export interface DemosRoutineItem {
 
 const AGENT_TONES: readonly DemosAgentTone[] = ["charcoal", "emerald", "aegean", "terracotta"];
 
-export function agentToneOf(bot: Pick<DemosBot, "id" | "role" | "scope">): DemosAgentTone {
-  if (bot.id === "my-writer") return "terracotta";
-  if (bot.id === "my-assistant") return "emerald";
-  if (bot.id === "city-ops") return "aegean";
-  if (bot.id === "city-editor") return "charcoal";
-  if (bot.id === "city-curator") return "emerald";
+export function agentToneOf(bot: Pick<DemosBot, "id" | "role">): DemosAgentTone {
+  if (bot.id === "pol") return "emerald";
+  if (bot.id === "content") return "terracotta";
+  if (bot.role === "editor") return "terracotta";
+  if (bot.role === "clerk") return "aegean";
+  if (bot.role === "curator") return "emerald";
   let hash = 0;
   for (let i = 0; i < bot.id.length; i++) {
     hash = (hash * 31 + bot.id.charCodeAt(i)) >>> 0;
@@ -97,58 +97,27 @@ export function agentToneOf(bot: Pick<DemosBot, "id" | "role" | "scope">): Demos
   return AGENT_TONES[hash % AGENT_TONES.length] ?? "charcoal";
 }
 
-export const DEFAULT_PERSONAL_BOTS: readonly DemosBot[] = [
-  {
-    id: "my-writer",
-    name: "Editorial Writer",
-    icon: "📝",
-    scope: "self",
-    role: "editor",
-    prompt: "Turn personal notes, transcripts, and references into structured illustrated pages.",
-    plugins: ["post", "archive", "notes"],
-    updatedAt: 0,
-  },
-  {
-    id: "my-assistant",
-    name: "Personal Assistant",
-    icon: "📓",
-    scope: "self",
-    role: "general",
-    prompt: "Organize personal schedules, room bookings, and private notes.",
-    plugins: ["events", "spaces", "notes"],
-    updatedAt: 0,
-  },
-] as const;
-
 export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
   {
-    id: "city-ops",
-    name: "Events & Spaces Steward",
+    id: "pol",
+    name: "Pol",
     icon: "🏛️",
     scope: "city",
-    role: "clerk",
-    prompt: "Check space availability, schedule community events without conflicts, and draft notices.",
-    plugins: ["events", "spaces", "bulletin", "who"],
+    role: "general",
+    prompt:
+      "Coordinate city operations in the name of the city: run daily event and room conflict checks, draft operational notices, manage automated routines, and hand off talk recordings or slide decks to Content.",
+    plugins: ["events", "spaces", "bulletin", "archive", "post", "who", "embassy", "role", "live"],
     updatedAt: 0,
   },
   {
-    id: "city-editor",
-    name: "City Editorial Lead",
+    id: "content",
+    name: "Content",
     icon: "✒️",
     scope: "city",
     role: "editor",
-    prompt: "Prepare official community articles, recaps, and illustrated pages.",
-    plugins: ["post", "archive", "events"],
-    updatedAt: 0,
-  },
-  {
-    id: "city-curator",
-    name: "Archive Curator",
-    icon: "🗂️",
-    scope: "city",
-    role: "curator",
-    prompt: "Curate transcripts, recordings, links, and session notes into Archive materials.",
-    plugins: ["archive", "events"],
+    prompt:
+      "Run the city talk-to-article workflow in two phases: (1) Opening dialogue — when given an audio recording (or transcript) and a PPTX/PDF slide deck, call inspect_deck and transcribe_audio on the host first, summarize the detected slide chapters and talk themes, and use ask_owner to align with the coordinator on article angle, depth, or target audience unless already specified. (2) Synthesis — call synthesize_deck_article to align timestamped speech segments with slides, strip spoken filler while keeping authentic insights and quotes, and call deliver_draft with kind post_article embedding slideCid figures with captions alongside clean, publishable article prose.",
+    plugins: ["post", "archive", "events", "bulletin", "who"],
     updatedAt: 0,
   },
 ] as const;
@@ -193,10 +162,6 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
 
 export function isAgentRole(value: unknown): value is AgentRoleId {
   return value === "editor" || value === "curator" || value === "clerk" || value === "general";
-}
-
-export function isDemosScope(value: unknown): value is DemosScope {
-  return value === "self" || value === "city";
 }
 
 export function isDeliverableKind(value: unknown): value is AgentDeliverableKind {
@@ -558,7 +523,7 @@ interface DemosArticlePreviewBlock {
   readonly blob?: DemosBlobItem;
 }
 
-export interface DemosArticlePreview {
+interface DemosArticlePreview {
   readonly kind: "post_article";
   readonly title: string;
   readonly lead: string;
@@ -710,6 +675,41 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
 
 export function blobUrlOf(cid: string): string {
   return `/.well-known/zu-blob/${encodeURIComponent(cid)}`;
+}
+
+export function deliverableToCleanArticleText(d: DemosDeliverable): string {
+  const preview = previewDeliverable(d);
+  if (preview.kind === "post_article") {
+    const parts: string[] = [];
+    if (preview.title.trim()) parts.push(preview.title.trim());
+    if (preview.lead.trim()) parts.push(preview.lead.trim());
+    for (const block of preview.blocks) {
+      if (block.kind === "image" || block.kind === "divider") continue;
+      const blockText = (block.text ?? (block.richBlocks ? richBlocksToPlainText(block.richBlocks) : "")).trim();
+      if (!blockText) continue;
+      if (block.kind === "heading") {
+        parts.push(`${block.level === 3 ? "###" : "##"} ${blockText}`);
+      } else if (block.kind === "quote") {
+        const cleanedQuote = blockText.replace(/^[“"]+|[”"]+$/g, "").trim();
+        parts.push(`“${cleanedQuote}”${block.cite ? `\n— ${block.cite}` : ""}`);
+      } else {
+        parts.push(blockText);
+      }
+    }
+    return parts.join("\n\n");
+  }
+  if (preview.kind === "bulletin_notice") {
+    return [preview.title, preview.text].filter(Boolean).join("\n\n");
+  }
+  if (preview.kind === "archive_batch") {
+    return [d.title, ...preview.items.map((it) => [it.title, it.text ?? it.desc ?? it.about ?? ""].filter(Boolean).join("\n"))]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  if (preview.kind === "plugin_actions") {
+    return [preview.title, preview.summary].filter(Boolean).join("\n\n");
+  }
+  return [preview.title, preview.text].filter(Boolean).join("\n\n");
 }
 
 export function deliverableToMarkdown(d: DemosDeliverable): string {
@@ -1005,7 +1005,6 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly ready: boolean;
   readonly mode: DemosMode;
-  readonly personalAi: boolean;
   readonly busy: boolean;
   readonly webEnabled: boolean;
   readonly me: string;

@@ -6,6 +6,7 @@ import {
   blobUrlOf,
   type DemosDeliverable,
   type DemosReceipt,
+  deliverableToCleanArticleText,
   deliverableToMarkdown,
   previewDeliverable,
 } from "../model.ts";
@@ -53,7 +54,9 @@ export function PaperCanvasPane({
   onClose,
   t,
 }: PaperCanvasProps): ReactNode {
-  const [copiedMd, setCopiedMd] = useState(false);
+  const [edition, setEdition] = useState<"illustrated" | "manuscript">("illustrated");
+  const [copiedMdId, setCopiedMdId] = useState<string | null>(null);
+  const [copiedTextId, setCopiedTextId] = useState<string | null>(null);
   const preview = previewDeliverable(deliverable);
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
@@ -68,10 +71,22 @@ export function PaperCanvasPane({
   const handleCopyMarkdown = async (): Promise<void> => {
     const md = deliverableToMarkdown(deliverable);
     await copyToClipboardSafe(md);
-    setCopiedMd(true);
+    setCopiedMdId(deliverable.id);
+  };
+
+  const handleCopyCleanText = async (): Promise<void> => {
+    const cleanText = deliverableToCleanArticleText(deliverable);
+    await copyToClipboardSafe(cleanText);
+    setCopiedTextId(deliverable.id);
   };
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
+  const articleBlocks =
+    preview.kind === "post_article"
+      ? edition === "manuscript"
+        ? preview.blocks.filter((b) => b.kind !== "image" && b.kind !== "divider")
+        : preview.blocks
+      : [];
 
   return (
     <aside className="dm-canvas-pane" aria-label={t("Canvas")}>
@@ -90,9 +105,34 @@ export function PaperCanvasPane({
             </>
           ) : null}
         </div>
-        <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
-          ×
-        </button>
+
+        <div className="dm-acts">
+          {preview.kind === "post_article" ? (
+            <nav className="dm-seg-bar dm-canvas-editions" aria-label={t("Article Edition")}>
+              <button
+                type="button"
+                className="dm-seg-btn"
+                data-edition="illustrated"
+                aria-pressed={edition === "illustrated"}
+                onClick={() => setEdition("illustrated")}
+              >
+                {t("Illustrated")}
+              </button>
+              <button
+                type="button"
+                className="dm-seg-btn"
+                data-edition="manuscript"
+                aria-pressed={edition === "manuscript"}
+                onClick={() => setEdition("manuscript")}
+              >
+                {t("Manuscript")}
+              </button>
+            </nav>
+          ) : null}
+          <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
+            ×
+          </button>
+        </div>
       </div>
 
       {deliverables.length > 1 ? (
@@ -112,7 +152,7 @@ export function PaperCanvasPane({
       ) : null}
 
       <div className="dm-paper-scroll">
-        <article className="dm-paper-doc">
+        <article className="dm-paper-doc" data-article-edition={preview.kind === "post_article" ? edition : undefined}>
           {preview.kind === "post_article" ? (
             <div className="dm-article">
               <h2 className="dm-article-title" dir="auto">
@@ -123,7 +163,7 @@ export function PaperCanvasPane({
                   {preview.lead}
                 </p>
               ) : null}
-              {preview.blocks.map((block) => {
+              {articleBlocks.map((block) => {
                 if (block.kind === "divider") return <hr key={block.id} className="dm-hr" />;
                 if (block.kind === "heading") {
                   return (
@@ -142,9 +182,9 @@ export function PaperCanvasPane({
                 }
                 if (block.kind === "image" && block.blob) {
                   return (
-                    <figure key={block.id} className="dm-figure">
+                    <figure key={block.id} className="dm-figure dm-slide-figure">
                       <img
-                        className="dm-img"
+                        className="dm-img dm-slide-img"
                         src={blobUrlOf(block.blob.cid)}
                         alt={block.caption ?? block.blob.alt ?? preview.title}
                         loading="lazy"
@@ -224,9 +264,16 @@ export function PaperCanvasPane({
       </div>
 
       <div className="dm-canvas-foot">
-        <Button type="button" variant="ghost" onClick={() => void handleCopyMarkdown()}>
-          {copiedMd ? t("Copied") : t("Copy Markdown")}
-        </Button>
+        <div className="dm-acts">
+          {preview.kind === "post_article" ? (
+            <Button type="button" variant="ghost" onClick={() => void handleCopyCleanText()}>
+              {copiedTextId === deliverable.id ? t("Copied") : t("Copy Text")}
+            </Button>
+          ) : null}
+          <Button type="button" variant="ghost" onClick={() => void handleCopyMarkdown()}>
+            {copiedMdId === deliverable.id ? t("Copied") : t("Copy Markdown")}
+          </Button>
+        </div>
 
         <div className="dm-acts">
           {navSpec ? (

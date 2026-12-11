@@ -90,15 +90,15 @@ export function createInitialDemosUiState(): DemosUiState {
   };
 }
 
-function makeBotEditorCreate(defaultScope: DemosScope): BotEditorDraft {
+function makeBotEditorCreate(): BotEditorDraft {
   return {
     mode: "create",
     name: "",
-    icon: defaultScope === "city" ? "🏛️" : "📝",
-    scope: defaultScope,
-    role: defaultScope === "city" ? "clerk" : "editor",
+    icon: "🏛️",
+    scope: "city",
+    role: "clerk",
     prompt: "",
-    plugins: defaultScope === "city" ? ["events", "spaces", "bulletin"] : ["post", "archive", "notes"],
+    plugins: ["events", "spaces", "bulletin"],
   };
 }
 
@@ -108,7 +108,7 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
     id: bot.id,
     name: bot.custom ? bot.name : localizedName,
     icon: bot.icon,
-    scope: bot.scope,
+    scope: "city",
     role: bot.role,
     prompt: bot.prompt,
     plugins: [...bot.plugins],
@@ -204,8 +204,8 @@ export const demosUiStore = () =>
           state.drawerTab = "activity";
         }
       },
-      openCreateBot(state, defaultScope: DemosScope) {
-        state.botEditor = makeBotEditorCreate(defaultScope);
+      openCreateBot(state) {
+        state.botEditor = makeBotEditorCreate();
         state.allAgentsOpen = false;
       },
       openEditBot(state, bot: DemosBot, localizedName: string) {
@@ -262,7 +262,7 @@ export interface DemosUiActions {
   readonly setRestoreAsk: (ask: string) => void;
   readonly askRemove: (job: string | null) => void;
   readonly openCanvas: (target: { readonly job: string; readonly deliverableId: string } | null) => void;
-  readonly openCreateBot: (defaultScope: DemosScope) => void;
+  readonly openCreateBot: () => void;
   readonly openEditBot: (bot: DemosBot, localizedName: string) => void;
   readonly patchBotEditor: (patch: Partial<BotEditorDraft>) => void;
   readonly closeBotEditor: () => void;
@@ -386,9 +386,9 @@ export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<D
           s.drawerTab = "activity";
         }
       }),
-    openCreateBot: (defaultScope) =>
+    openCreateBot: () =>
       mutate((s) => {
-        s.botEditor = makeBotEditorCreate(defaultScope);
+        s.botEditor = makeBotEditorCreate();
         s.allAgentsOpen = false;
       }),
     openEditBot: (bot, localizedName) =>

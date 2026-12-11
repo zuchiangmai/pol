@@ -1,6 +1,6 @@
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef } from "react";
-import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosScope, type DemosTaskSummary } from "../model.ts";
+import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import { botMonogramOf, botSummaryOf, botTitleOf, type DemosTranslator, roleLabel } from "./shared.ts";
 
 interface AgentRosterProps {
@@ -9,11 +9,9 @@ interface AgentRosterProps {
   readonly bots: readonly DemosBot[];
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
-  readonly canManageCity: boolean;
-  readonly scope: DemosScope;
   readonly allAgentsOpen: boolean;
   readonly onSelectBot: (botId: string) => void;
-  readonly onCreateBot: (defaultScope: DemosScope) => void;
+  readonly onCreateBot: () => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
   readonly t: DemosTranslator;
 }
@@ -40,10 +38,10 @@ function resolveBotPresence(
   };
 }
 
-function residentInitialOf(me: string): string {
+function coordinatorInitialOf(me: string): string {
   const clean = me.replace(/^did:zu:/, "").trim();
-  if (!clean) return "R";
-  return (clean[0] ?? "R").toUpperCase();
+  if (!clean) return "C";
+  return (clean[0] ?? "C").toUpperCase();
 }
 
 export function AgentRosterDock({
@@ -52,8 +50,6 @@ export function AgentRosterDock({
   bots,
   botStatuses,
   tasks,
-  canManageCity,
-  scope,
   allAgentsOpen,
   onSelectBot,
   onCreateBot,
@@ -66,10 +62,6 @@ export function AgentRosterDock({
       sheetRef.current?.focus();
     }
   }, [allAgentsOpen]);
-
-  const personalBots = bots.filter((b) => b.scope === "self");
-  const cityBots = canManageCity ? bots.filter((b) => b.scope === "city") : [];
-  const defaultNewScope: DemosScope = canManageCity && scope === "city" ? "city" : "self";
 
   const renderDockButton = (bot: DemosBot): ReactNode => {
     const title = botTitleOf(bot, t);
@@ -155,20 +147,10 @@ export function AgentRosterDock({
     <>
       <aside className="dm-dock" aria-label={t("Agents")}>
         <div className="dm-dock-scroll">
-          <nav className="dm-dock-group" aria-label={t("Personal Agents")}>
-            <span className="dm-sr-only">{t("Personal Agents")}</span>
-            {personalBots.map(renderDockButton)}
+          <nav className="dm-dock-group" aria-label={t("City Agents")}>
+            <span className="dm-sr-only">{t("City Agents")}</span>
+            {bots.map(renderDockButton)}
           </nav>
-
-          {canManageCity && cityBots.length > 0 ? (
-            <>
-              <span className="dm-dock-sep" aria-hidden="true" />
-              <nav className="dm-dock-group" aria-label={t("City Agents")}>
-                <span className="dm-sr-only">{t("City Agents")}</span>
-                {cityBots.map(renderDockButton)}
-              </nav>
-            </>
-          ) : null}
         </div>
 
         <div className="dm-dock-foot">
@@ -177,7 +159,7 @@ export function AgentRosterDock({
             className="dm-dock-iconbtn"
             aria-label={t("New Agent")}
             title={t("New Agent")}
-            onClick={() => onCreateBot(defaultNewScope)}
+            onClick={() => onCreateBot()}
           >
             <span aria-hidden="true">+</span>
             <span className="dm-sr-only">{t("New Agent")}</span>
@@ -194,8 +176,8 @@ export function AgentRosterDock({
             <span aria-hidden="true">⊞</span>
           </button>
 
-          <span className="dm-resident-badge" aria-hidden="true" title={me || t("Personal Agents")}>
-            {residentInitialOf(me)}
+          <span className="dm-resident-badge" aria-hidden="true" title={me || t("City Agents")}>
+            {coordinatorInitialOf(me)}
           </span>
         </div>
       </aside>
@@ -231,16 +213,9 @@ export function AgentRosterDock({
             </div>
             <div className="dm-sheet-body">
               <div className="dm-roster-section">
-                <div className="dm-section-label">{t("Personal Agents")}</div>
-                {personalBots.map(renderRosterCard)}
+                <div className="dm-section-label">{t("City Agents")}</div>
+                {bots.map(renderRosterCard)}
               </div>
-
-              {canManageCity && cityBots.length > 0 ? (
-                <div className="dm-roster-section">
-                  <div className="dm-section-label">{t("City Agents")}</div>
-                  {cityBots.map(renderRosterCard)}
-                </div>
-              ) : null}
             </div>
             <div className="dm-sheet-foot">
               <button
@@ -248,7 +223,7 @@ export function AgentRosterDock({
                 className="dm-pill-btn"
                 onClick={() => {
                   onSetAllAgentsOpen(false);
-                  onCreateBot(defaultNewScope);
+                  onCreateBot();
                 }}
               >
                 + {t("New Agent")}

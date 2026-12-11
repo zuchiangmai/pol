@@ -63,7 +63,7 @@ export function demosReceiptsUnit(city: string): Unit<Paths<HeldRecord>, readonl
           deliverableId: parsed.body.deliverableId,
           ...(parsed.body.bot ? { bot: parsed.body.bot } : {}),
           role: parsed.body.role,
-          scope: parsed.body.scope,
+          scope: "city",
           kind: parsed.body.kind,
           target: parsed.body.target,
           title: parsed.body.title,

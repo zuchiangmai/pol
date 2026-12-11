@@ -1,7 +1,6 @@
 import {
   type DemosCheckpoint,
   type DemosDeliverable,
-  type DemosEventItem,
   type DemosTaskDetail,
   extractErrorEventText,
   extractStoppedReason,
@@ -647,28 +646,4 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   }
 
   return turns;
-}
-
-export function buildPersonalAiChatHistory(
-  priorEvents: readonly DemosEventItem[],
-  systemPrompt: string,
-  nextUserContent: string,
-): readonly { readonly role: "system" | "user" | "assistant"; readonly content: string }[] {
-  const history: { readonly role: "system" | "user" | "assistant"; readonly content: string }[] = [
-    { role: "system", content: systemPrompt },
-  ];
-  for (const ev of priorEvents) {
-    if (ev.kind === "user" || ev.kind === "steer") {
-      const meta = parseUserEventPayload(ev.data);
-      if (meta.text) history.push({ role: "user", content: meta.text });
-    } else if (ev.kind === "assistant" || ev.kind === "done") {
-      const parsed = parseEventJson(ev.data);
-      const text = typeof parsed?.text === "string" ? parsed.text.trim() : "";
-      if (text && history.at(-1)?.content !== text) {
-        history.push({ role: "assistant", content: text });
-      }
-    }
-  }
-  history.push({ role: "user", content: nextUserContent });
-  return history;
 }

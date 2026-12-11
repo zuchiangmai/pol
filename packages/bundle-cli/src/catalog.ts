@@ -52,8 +52,8 @@ const APP_SPECS: readonly AppCatalogSpec[] = [
   {
     app: "demos",
     group: "market",
-    title: "Demos",
-    summary: "Personal and community administrative studio with cloud sandboxes and checkpoints",
+    title: "Assistant",
+    summary: "City operations automation assistant for workflows, routines, and illustrated articles",
     exportName: "demosCommands",
     loadCommands: () => import("../../../market/demos/src/commands.ts"),
   },

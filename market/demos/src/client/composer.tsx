@@ -1,13 +1,36 @@
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useRef } from "react";
 import { agentToneOf, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
-import { botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
+import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { DemosUiActions, DemosUiState } from "./store.ts";
 
 const MAX_TEXT_FILE_BYTES = 180_000;
-const MAX_BINARY_FILE_BYTES = 1_200_000;
-const TEXT_EXT = /\.(?:txt|md|markdown|json|csv|tsv|yaml|yml|html|xml|log)$/i;
+const MAX_BINARY_FILE_BYTES = 24 * 1024 * 1024;
+const TEXT_EXT = /\.(?:txt|md|markdown|srt|vtt|json|csv|tsv|yaml|yml|html|xml|log)$/i;
+const FILE_INPUT_ACCEPT =
+  "audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,.pptx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/*,.txt,.md,.markdown,.srt,.vtt,.json,.csv,.tsv,.yaml,.yml,.html";
+
+function inferAttachmentMime(fileName: string, rawType: string): string {
+  const trimmed = rawType.trim();
+  if (trimmed) return trimmed;
+  const lower = fileName.trim().toLowerCase();
+  if (lower.endsWith(".m4a")) return "audio/mp4";
+  if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  if (lower.endsWith(".ogg")) return "audio/ogg";
+  if (lower.endsWith(".aac")) return "audio/aac";
+  if (lower.endsWith(".flac")) return "audio/flac";
+  if (lower.endsWith(".webm")) return "audio/webm";
+  if (lower.endsWith(".pptx")) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (TEXT_EXT.test(lower)) return "text/plain";
+  return "application/octet-stream";
+}
 
 function isTextFile(file: File): boolean {
   if (file.type.startsWith("text/")) return true;
@@ -27,7 +50,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 export async function readBrowserFileAttachment(
   file: File,
 ): Promise<{ readonly ok: true; readonly attachment: DemosAttachment } | { readonly ok: false; readonly fileName: string }> {
-  const mime = file.type || (TEXT_EXT.test(file.name) ? "text/plain" : "application/octet-stream");
+  const mime = inferAttachmentMime(file.name, file.type);
   if (isTextFile(file)) {
     if (file.size > MAX_TEXT_FILE_BYTES) return { ok: false, fileName: file.name };
     const text = await file.text();
@@ -58,6 +81,8 @@ interface HomeComposerProps {
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
+  readonly externalFileInputRef?: RefObject<HTMLInputElement | null>;
+  readonly externalTextareaRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 export function HomeComposer({
@@ -73,9 +98,13 @@ export function HomeComposer({
   stop,
   toast,
   t,
+  externalFileInputRef,
+  externalTextareaRef,
 }: HomeComposerProps): ReactNode {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = externalFileInputRef ?? localFileInputRef;
+  const textareaRef = externalTextareaRef ?? localTextareaRef;
 
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
@@ -96,7 +125,7 @@ export function HomeComposer({
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
-  const otherBots: readonly DemosBot[] = snap.bots.filter((b) => b.id !== snap.activeBot.id && (b.scope === "self" || snap.canManageCity));
+  const otherBots: readonly DemosBot[] = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
   const syncTextareaHeight = (el: HTMLTextAreaElement | null): void => {
     if (!el) return;
@@ -224,10 +253,28 @@ export function HomeComposer({
 
   return (
     <form className="dm-composer-wrap" onSubmit={(e) => void onSendMessage(e)}>
-      <input ref={fileInputRef} className="dm-file-input" type="file" multiple onChange={(e) => void onFilesSelected(e)} />
+      <input
+        ref={fileInputRef}
+        className="dm-file-input"
+        type="file"
+        accept={FILE_INPUT_ACCEPT}
+        multiple
+        onChange={(e) => void onFilesSelected(e)}
+      />
 
       {ui.plusOpen ? (
         <div className="dm-plus-popover" role="menu" aria-label={t("Composer Options")}>
+          <button
+            type="button"
+            className="dm-popover-item"
+            onClick={() => {
+              uiActions.setPlusOpen(false);
+              fileInputRef.current?.click();
+            }}
+          >
+            <span>+ {t("Attach Recording & PPT")}</span>
+          </button>
+
           <button
             type="button"
             className="dm-popover-item"
@@ -324,14 +371,18 @@ export function HomeComposer({
 
       {hasChips ? (
         <div className="dm-files">
-          {ui.attachments.map((att) => (
-            <span key={att.name} className="dm-file-chip">
-              <span className="dm-file-name">{att.name}</span>
-              <button type="button" className="dm-file-rm" aria-label={t("Remove")} onClick={() => uiActions.removeAttachment(att.name)}>
-                ×
-              </button>
-            </span>
-          ))}
+          {ui.attachments.map((att) => {
+            const mediaBadge = attachmentMediaBadge(att, t);
+            return (
+              <span key={att.name} className="dm-file-chip">
+                {mediaBadge ? <span className="dm-file-kind">{mediaBadge}</span> : null}
+                <span className="dm-file-name">{att.name}</span>
+                <button type="button" className="dm-file-rm" aria-label={t("Remove")} onClick={() => uiActions.removeAttachment(att.name)}>
+                  ×
+                </button>
+              </span>
+            );
+          })}
 
           {ui.includeLocalContext ? (
             <span className="dm-file-chip">

@@ -1,29 +1,15 @@
-import { hexId, inferBotIdForTask } from "./bots.ts";
+import { inferBotIdForTask } from "./bots.ts";
 import {
   type AgentRoleId,
-  DEMOS_ROLES,
-  type DemosAttachment,
-  type DemosBot,
   type DemosEventItem,
-  type DemosMemoryItem,
   type DemosPending,
-  type DemosScope,
   type DemosTaskDetail,
   extractErrorEventText,
   isAgentRole,
   isPlainRecord,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
-import {
-  lastPositiveSeq,
-  parseCheckpointList,
-  parseDeliverableList,
-  parsePending,
-  parsePlanList,
-  parseQuestion,
-  synthesizeAiDeliverable,
-} from "./storage.ts";
-import { buildPersonalAiChatHistory } from "./turns.ts";
+import { parseCheckpointList, parseDeliverableList, parsePending, parsePlanList, parseQuestion } from "./storage.ts";
 
 export interface RemoteAgentGetPayload {
   readonly bot?: string;
@@ -91,15 +77,13 @@ export function mergeRemoteTaskSnapshot(params: {
   readonly remote: RemoteAgentGetPayload;
   readonly existing?: DemosTaskDetail | undefined;
   readonly cityDid: string;
-  readonly me: string;
   readonly now: number;
   readonly appendEvents: boolean;
 }): DemosTaskDetail {
-  const { jobId, remote, existing, cityDid, me, now, appendEvents } = params;
-  const owner = remote.owner ?? existing?.owner ?? me;
-  const scope: DemosScope = cityDid !== "" && owner === cityDid ? "city" : (existing?.scope ?? "self");
-  const role: AgentRoleId = isAgentRole(remote.role) ? remote.role : (existing?.role ?? "editor");
-  const bot = inferBotIdForTask(scope, role, remote.bot ?? existing?.bot);
+  const { jobId, remote, existing, cityDid, now, appendEvents } = params;
+  const owner = remote.owner || existing?.owner || cityDid;
+  const role: AgentRoleId = isAgentRole(remote.role) ? remote.role : (existing?.role ?? "general");
+  const bot = inferBotIdForTask(role, remote.bot ?? existing?.bot);
 
   const incomingEvents: DemosEventItem[] = remote.events.map((ev) => ({
     seq: Number(ev.seq),
@@ -146,7 +130,7 @@ export function mergeRemoteTaskSnapshot(params: {
     job: jobId,
     bot,
     owner,
-    scope,
+    scope: "city",
     role,
     state: remote.state,
     ask: existing?.ask || userEventAsk || jobId,
@@ -174,20 +158,18 @@ export function mergeListedJobSummary(params: {
   readonly summary: RemoteAgentListedJob;
   readonly existing?: DemosTaskDetail | undefined;
   readonly cityDid: string;
-  readonly me: string;
 }): DemosTaskDetail {
-  const { summary: j, existing, cityDid, me } = params;
-  const owner = j.owner ?? existing?.owner ?? me;
-  const scope: DemosScope = cityDid !== "" && owner === cityDid ? "city" : (existing?.scope ?? "self");
-  const role: AgentRoleId = isAgentRole(j.role) ? j.role : (existing?.role ?? "editor");
-  const bot = inferBotIdForTask(scope, role, j.bot ?? existing?.bot);
+  const { summary: j, existing, cityDid } = params;
+  const owner = j.owner || existing?.owner || cityDid;
+  const role: AgentRoleId = isAgentRole(j.role) ? j.role : (existing?.role ?? "general");
+  const bot = inferBotIdForTask(role, j.bot ?? existing?.bot);
   const cleanAsk = existing?.ask || stripStandingInstructionsPrefix(j.ask) || j.job;
 
   return {
     job: j.job,
     bot,
     owner,
-    scope,
+    scope: "city",
     role,
     state: j.state,
     ask: cleanAsk,
@@ -205,103 +187,5 @@ export function mergeListedJobSummary(params: {
     events: existing?.events ?? [],
     createdAt: Number(j.createdAt),
     updatedAt: Number(j.updatedAt),
-  };
-}
-
-export function preparePersonalAiMessages(params: {
-  readonly ask: string;
-  readonly targetBot: DemosBot;
-  readonly role: AgentRoleId;
-  readonly botMemories: readonly DemosMemoryItem[];
-  readonly allAttachments: readonly DemosAttachment[];
-  readonly priorEvents: readonly DemosEventItem[];
-}): readonly { readonly role: "system" | "user" | "assistant"; readonly content: string }[] {
-  const roleSpec = DEMOS_ROLES.find((r) => r.id === params.role) ?? DEMOS_ROLES[0];
-  const memorySection =
-    params.botMemories.length > 0
-      ? `\n\nPersistent memories:\n${params.botMemories.map((m) => `- [${m.topic}] ${m.text}`).join("\n")}`
-      : "";
-  const systemPrompt = `You are ${params.targetBot.name} (${roleSpec?.title ?? "Agent"}: ${params.targetBot.prompt || roleSpec?.summary || ""}).${memorySection} Draft clean, ready-to-sign content without filler.`;
-  const attachmentBlock =
-    params.allAttachments.length > 0
-      ? `\n\nAttached inputs:\n${params.allAttachments
-          .map((a) => `- ${a.name} (${a.mime})${a.text ? `:\n${a.text.slice(0, 4000)}` : ""}`)
-          .join("\n")}`
-      : "";
-  return buildPersonalAiChatHistory(params.priorEvents, systemPrompt, `${params.ask}${attachmentBlock}`);
-}
-
-export function finalizePersonalAiDetail(params: {
-  readonly jobId: string;
-  readonly botId: string;
-  readonly owner: string;
-  readonly scope: DemosScope;
-  readonly role: AgentRoleId;
-  readonly ask: string;
-  readonly responseText: string;
-  readonly responseTokens: number;
-  readonly allAttachments: readonly DemosAttachment[];
-  readonly includeLocalContext: boolean;
-  readonly existingJob?: DemosTaskDetail;
-  readonly startedAt: number;
-  readonly doneAt: number;
-  readonly deliverableRandomBytes: Uint8Array;
-}): DemosTaskDetail {
-  const priorEvents = params.existingJob?.events ?? [];
-  const deliverable = synthesizeAiDeliverable(
-    `deliv_${hexId(params.deliverableRandomBytes)}`,
-    params.role,
-    params.ask,
-    params.responseText,
-    params.doneAt,
-  );
-  const baseSeq = lastPositiveSeq(priorEvents);
-  const nextEvents: DemosEventItem[] = [
-    ...priorEvents,
-    {
-      seq: baseSeq + 1,
-      kind: "user",
-      at: params.startedAt,
-      data: JSON.stringify({
-        text: params.ask,
-        attachments: params.allAttachments.map((a) => a.name),
-        localContext: params.includeLocalContext,
-      }),
-    },
-    {
-      seq: baseSeq + 2,
-      kind: "assistant",
-      at: params.doneAt,
-      data: JSON.stringify({
-        step: (params.existingJob?.steps ?? 0) + 1,
-        text: params.responseText,
-        tokens: params.responseTokens,
-      }),
-    },
-    {
-      seq: baseSeq + 3,
-      kind: "deliverable",
-      at: params.doneAt,
-      data: JSON.stringify(deliverable),
-    },
-  ];
-
-  return {
-    job: params.jobId,
-    bot: params.botId,
-    owner: params.owner,
-    scope: params.scope,
-    role: params.role,
-    state: "done",
-    ask: params.existingJob?.ask ?? params.ask,
-    steps: (params.existingJob?.steps ?? 0) + 1,
-    tokens: (params.existingJob?.tokens ?? 0) + params.responseTokens,
-    text: params.responseText,
-    plan: [{ title: "Draft deliverable", status: "done" }],
-    checkpoints: params.existingJob?.checkpoints ?? [],
-    deliverables: [...(params.existingJob?.deliverables ?? []), deliverable],
-    events: nextEvents,
-    createdAt: params.existingJob?.createdAt ?? params.startedAt,
-    updatedAt: params.doneAt,
   };
 }

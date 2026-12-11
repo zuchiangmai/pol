@@ -7,7 +7,6 @@ import {
   type DemosBot,
   type DemosBotStatus,
   type DemosMemoryItem,
-  type DemosMode,
   type DemosRoutineItem,
   type DemosScope,
   type DemosTaskDetail,
@@ -47,7 +46,6 @@ interface BrainPatch {
 export function createBrainOperations(deps: {
   readonly ctx: DemosCtx;
   readonly isDisposed: () => boolean;
-  readonly getMode: () => DemosMode;
   readonly getLocal: () => BrainStateSlice;
   readonly updateLocal: (patch: BrainPatch) => void;
   readonly resolveBotAndOwner: (
@@ -58,7 +56,7 @@ export function createBrainOperations(deps: {
   readonly openTask: (jobId: string, activate: boolean) => Promise<DemosTaskDetail | undefined>;
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
-  const { ctx, isDisposed, getMode, getLocal, updateLocal, resolveBotAndOwner, openTask, dispatch } = deps;
+  const { ctx, isDisposed, getLocal, updateLocal, resolveBotAndOwner, openTask, dispatch } = deps;
 
   const syncBotsStatus = async (): Promise<void> => {
     const agent = ctx["svc.agent"];
@@ -66,17 +64,13 @@ export function createBrainOperations(deps: {
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
     const cityDid = view.did;
-    const canManageCity = me !== "" && view.holders.coordinator.includes(me);
+    const canManageCity = me !== "" && cityDid !== "" && view.holders.coordinator.includes(me);
+    if (!canManageCity) return;
     try {
-      const calls = [
-        agent.call("bots-status", {}).catch(() => ({ bots: [] })),
-        ...(canManageCity && cityDid !== "" ? [agent.call("bots-status", { owner: cityDid }).catch(() => ({ bots: [] }))] : []),
-      ];
-      const results = await Promise.all(calls);
+      const res = await agent.call("bots-status", { owner: cityDid }).catch(() => ({ bots: [] }));
       if (isDisposed()) return;
       const nextStatuses = new Map(getLocal().botStatuses);
-      for (const res of results) {
-        if (!isPlainRecord(res) || !Array.isArray(res.bots)) continue;
+      if (isPlainRecord(res) && Array.isArray(res.bots)) {
         for (const row of res.bots) {
           const parsed = parseBotStatusItem(row);
           if (parsed) nextStatuses.set(parsed.bot, parsed);
@@ -93,12 +87,11 @@ export function createBrainOperations(deps: {
     if (!agent || isDisposed()) return undefined;
     const resolved = resolveBotAndOwner(botId);
     if (!resolved.ok) return undefined;
-    const ownerArg = resolved.owner !== "" ? { owner: resolved.owner } : {};
     try {
       const [homeRes, memRes, routRes] = await Promise.all([
-        agent.call("bot-home", { bot: botId, ...ownerArg, ...(markRead ? { markRead: true } : {}) }).catch(() => undefined),
-        agent.call("memory-list", { bot: botId, ...ownerArg }).catch(() => undefined),
-        agent.call("routine-list", { bot: botId, ...ownerArg }).catch(() => undefined),
+        agent.call("bot-home", { bot: botId, owner: resolved.owner, ...(markRead ? { markRead: true } : {}) }).catch(() => undefined),
+        agent.call("memory-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
+        agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
       ]);
       if (isDisposed()) return undefined;
       let homeJobId: string | undefined;
@@ -163,11 +156,11 @@ export function createBrainOperations(deps: {
     const topic = input.topic?.trim() || "General";
     const agent = ctx["svc.agent"];
 
-    if (agent && getMode() === "agent") {
+    if (agent) {
       try {
         const res = await agent.call("memory-save", {
           bot: resolved.bot.id,
-          ...(resolved.owner !== "" ? { owner: resolved.owner } : {}),
+          owner: resolved.owner,
           ...(input.id !== undefined ? { id: input.id } : {}),
           topic,
           text: input.text,
@@ -213,11 +206,11 @@ export function createBrainOperations(deps: {
     }
     const agent = ctx["svc.agent"];
     let remoteDeleted = false;
-    if (agent && getMode() === "agent") {
+    if (agent) {
       try {
         const res = await agent.call("memory-delete", {
           bot: resolved.bot.id,
-          ...(resolved.owner !== "" ? { owner: resolved.owner } : {}),
+          owner: resolved.owner,
           id: input.id,
         });
         remoteDeleted = isPlainRecord(res) && res.deleted === true;
@@ -251,12 +244,12 @@ export function createBrainOperations(deps: {
     }
 
     const agent = ctx["svc.agent"];
-    if (agent && getMode() === "agent") {
+    if (agent) {
       try {
         const res = await agent.call("routine-save", {
           ...(input.id !== undefined ? { id: input.id } : {}),
           bot: resolved.bot.id,
-          ...(resolved.owner !== "" ? { owner: resolved.owner } : {}),
+          owner: resolved.owner,
           role: resolved.bot.role,
           name: input.name,
           prompt: input.prompt,
@@ -269,7 +262,7 @@ export function createBrainOperations(deps: {
         if (parsed) {
           const next = new Map(getLocal().routines);
           next.set(parsed.id, parsed);
-          updateLocal({ routines: next });
+          updateLocal({ memories: getLocal().memories, routines: next });
           await ctx.data.write(ROUTINES_STORE_TYPE, parsed.id, serializeRoutineItem(parsed)).catch(() => {});
           return { ok: true, data: { routine: parsed } };
         }
@@ -315,11 +308,11 @@ export function createBrainOperations(deps: {
     }
     const agent = ctx["svc.agent"];
     let remoteDeleted = false;
-    if (agent && getMode() === "agent") {
+    if (agent) {
       try {
         const res = await agent.call("routine-delete", {
           id: input.id,
-          ...(resolved.owner !== "" ? { owner: resolved.owner } : {}),
+          owner: resolved.owner,
         });
         remoteDeleted = isPlainRecord(res) && res.deleted === true;
       } catch (err) {
@@ -342,16 +335,16 @@ export function createBrainOperations(deps: {
     if (!resolved.ok) return resolved.outcome;
 
     const agent = ctx["svc.agent"];
-    if (agent && getMode() === "agent") {
+    if (agent) {
       updateLocal({ busy: true, clearError: true });
       try {
         const res = await agent.call("routine-run", {
           id: input.id,
-          ...(resolved.owner !== "" ? { owner: resolved.owner } : {}),
+          owner: resolved.owner,
         });
         const job = typeof res.job === "string" && res.job.trim() ? res.job.trim() : undefined;
         if (!isDisposed() && job) {
-          updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: resolved.bot.scope, activeRole: resolved.bot.role });
+          updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city", activeRole: resolved.bot.role });
           await openTask(job, false);
         }
         return {
@@ -382,7 +375,7 @@ export function createBrainOperations(deps: {
       ask: existing.prompt,
       bot: existing.bot,
       role: existing.role,
-      scope: resolved.bot.scope,
+      scope: "city",
     });
     if (!dispatched.ok) return dispatched;
     return { ok: true, data: { state: dispatched.data.state, job: dispatched.data.job } };
@@ -413,14 +406,14 @@ export function createBrainOperations(deps: {
       (cur.activeJobId && cur.byJob.get(cur.activeJobId)?.bot === srcResolved.bot.id ? cur.activeJobId : undefined);
     const agent = ctx["svc.agent"];
 
-    if (agent && getMode() === "agent" && srcResolved.owner === dstResolved.owner) {
+    if (agent) {
       updateLocal({ busy: true, clearError: true });
       try {
         const res = await agent.call("handoff", {
           ...(srcJobId ? { fromJob: srcJobId } : {}),
           fromBot: srcResolved.bot.id,
           toBot: dstResolved.bot.id,
-          ...(dstResolved.owner !== "" ? { owner: dstResolved.owner } : {}),
+          owner: dstResolved.owner,
           toRole: dstResolved.bot.role,
           summary: input.summary,
           ask: input.ask,
@@ -429,7 +422,7 @@ export function createBrainOperations(deps: {
         if (!isDisposed()) {
           updateLocal({
             activeBotId: dstResolved.bot.id,
-            scope: dstResolved.bot.scope,
+            scope: "city",
             activeRole: dstResolved.bot.role,
             activeJobId: res.job,
           });
@@ -457,7 +450,7 @@ export function createBrainOperations(deps: {
       ask: `[Handoff from ${srcResolved.bot.name}]\nSummary: ${input.summary}\n\nTask: ${input.ask}`,
       bot: dstResolved.bot.id,
       role: dstResolved.bot.role,
-      scope: dstResolved.bot.scope,
+      scope: "city",
     });
     if (!dispatched.ok) return dispatched;
     return {
