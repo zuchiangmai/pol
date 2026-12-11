@@ -320,7 +320,9 @@ async function inspectHtmlCard(target: ParsedTarget, env: EchoAdapterEnv): Promi
 }
 
 export function accountFetchSupported(channel: EchoChannelId, keyOf: (p: EchoProviderId) => string | undefined): boolean {
-  return channel === "wx" && keyOf("justoneapi") !== undefined;
+  if (channel === "wx") return keyOf("justoneapi") !== undefined;
+  if (channel === "x") return keyOf("twitterapi") !== undefined || keyOf("justoneapi") !== undefined;
+  return false;
 }
 
 export async function fetchAccountPosts(
@@ -331,6 +333,27 @@ export async function fetchAccountPosts(
 ): Promise<NormalizedCandidate[]> {
   const joaKey = env.keyOf("justoneapi");
   if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, env.fetcher, env.timeoutMs);
+  if (channel === "x") {
+    const twKey = env.keyOf("twitterapi");
+    if (twKey) {
+      const res = await timedFetch(
+        "TwitterAPI",
+        env.fetcher,
+        `https://api.twitterapi.io/twitter/user/last_tweets?${new URLSearchParams({ userName: handle.replace(/^@/, "") }).toString()}`,
+        { headers: { accept: "application/json", "X-API-Key": twKey } },
+        env.timeoutMs,
+      );
+      const data = asObject(await providerJson("TwitterAPI", res));
+      const list = asArray(asObject(data?.data)?.tweets) ?? asArray(data?.tweets) ?? [];
+      const own = handle.replace(/^@/, "").toLowerCase();
+      return list
+        .map((t) => twitterTweetToCandidate(asObject(t)))
+        .filter((x): x is NormalizedCandidate => x !== undefined)
+        .filter((x) => (x.at === undefined || (x.at >= win.fromMs && x.at <= win.toMs)) && (x.author ?? "").toLowerCase() === own)
+        .map((x) => ({ ...x, role: "own" as const }));
+    }
+    if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, env.fetcher, env.timeoutMs);
+  }
   return [];
 }
 

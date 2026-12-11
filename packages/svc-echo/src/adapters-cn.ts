@@ -365,6 +365,52 @@ function wxCountsOf(detail: Record<string, unknown> | undefined): { reads: numbe
   return { reads: readsN, likes: likesN };
 }
 
+async function xAccountPostsJustOne(
+  restId: string,
+  win: Omit<SearchWin, "query">,
+  key: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<NormalizedCandidate[]> {
+  if (!/^\d+$/.test(restId)) {
+    throw new ProviderError("JustOneAPI", 400, "X accounts are read by numeric id; use a TwitterAPI.io key to read by username");
+  }
+  const query = new URLSearchParams({ restId, token: key });
+  const res = await timedFetch("JustOneAPI", fetcher, `${JUSTONE_BASE}/api/twitter/get-user-posts/v1?${query.toString()}`, {}, timeoutMs);
+  const root = await justOneRoot(res);
+  const out: NormalizedCandidate[] = [];
+  for (const raw of asArray(asObject(root?.data)?.timeline) ?? []) {
+    const t = asObject(raw);
+    const author = asObject(t?.author);
+    const id = str(t?.tweet_id);
+    if (!id || str(author?.rest_id) !== restId) continue;
+    const at = parseEpochMs(t?.created_at);
+    if (at !== undefined && (at < win.fromMs || at > win.toMs)) continue;
+    const screen = str(author?.screen_name);
+    const { metrics } = metricPairs([
+      ["like", t?.favorites],
+      ["reply", t?.replies],
+      ["repost", t?.retweets],
+      ["quote", t?.quotes],
+      ["save", t?.bookmarks],
+    ]);
+    const views = parseMetricCount(t?.views);
+    const text = str(t?.text).slice(0, 360);
+    out.push({
+      key: `x:${id}`,
+      url: `https://x.com/${screen || "i"}/status/${id}`,
+      pf: "x",
+      ...(at !== undefined ? { at } : {}),
+      ...(screen ? { author: screen } : {}),
+      role: "own",
+      ...(text ? { text } : {}),
+      metrics,
+      ...(views ? { views: views.count } : {}),
+    });
+  }
+  return out;
+}
+
 export function accountPostsJustOne(
   pf: string,
   handle: string,
@@ -384,9 +430,10 @@ async function accountPostsJustOneOnce(
   fetcher: typeof fetch,
   timeoutMs: number,
 ): Promise<NormalizedCandidate[]> {
-  if (pf !== "wx") return [];
   const wanted = handle.trim().replace(/^@/, "");
   if (!wanted) return [];
+  if (pf === "x") return xAccountPostsJustOne(wanted, win, key, fetcher, timeoutMs);
+  if (pf !== "wx") return [];
   let wxUser = /^gh_[0-9a-z]+$/i.test(wanted) ? wanted : "";
   let accountName = wanted;
   if (!wxUser) {
