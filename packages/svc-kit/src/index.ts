@@ -6,3 +6,4 @@ export * from "./router.ts";
 export * from "./sola-credentials.ts";
 export * from "./state-file.ts";
 export * from "./svc-kit.ts";
+export * from "./web.ts";

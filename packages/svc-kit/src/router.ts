@@ -71,6 +71,7 @@ export interface RoutedChatRequest {
   readonly temperature?: number;
   readonly timeoutMs?: number;
   readonly user?: string;
+  readonly onDelta?: (delta: string) => void;
 }
 
 /** Standardized output from a routed multi-model chat call. */
@@ -82,6 +83,12 @@ export interface RoutedChatAnswer {
   readonly tokens: number;
   readonly cut: boolean;
 }
+
+/** Alias for routed multi-model chat input. */
+export type AiChatRequest = RoutedChatRequest;
+
+/** Alias for standardized routed multi-model chat output. */
+export type AiChatResult = RoutedChatAnswer;
 
 function safeCityFile(city: string): string {
   return `${city.replace(/[^A-Za-z0-9._-]/g, "_")}.json`;
@@ -385,11 +392,11 @@ function writeStoredField(
 export class CityServiceHub {
   readonly city: string;
   readonly keyStore: KeyStore;
+  readonly fetcher: typeof fetch;
   routesFile: StateFile<CityRoutes>;
   private readonly root: string;
   private readonly warn: ((msg: string) => void) | undefined;
   private readonly procEnv: NodeJS.ProcessEnv;
-  private readonly fetcher: typeof fetch;
   private readonly now: () => number;
   private readonly probeMs: Live<number>;
   private readonly timeoutMs: Live<number> | (() => number);
@@ -543,6 +550,11 @@ export class CityServiceHub {
   keyOf(provider: string, fieldName = "key"): string | undefined {
     this.reloadKeys();
     return this.fieldStates.get(`${provider}:${fieldName}`)?.key;
+  }
+
+  /** Alias for `keyOf`, returning the active secret value for `provider` (and `fieldName`, defaulting to `"key"`). */
+  key(provider: string, fieldName = "key"): string | undefined {
+    return this.keyOf(provider, fieldName);
   }
 
   private isProviderSatisfied(meta: ProviderMeta, isReady: (providerId: string, fieldName: string) => boolean): boolean {
@@ -824,6 +836,374 @@ export class CityServiceHub {
   }
 }
 
+function estimateStreamTokens(req: RoutedChatRequest, text: string, calls?: readonly unknown[]): number {
+  const promptChars = req.messages.reduce((sum, m) => sum + m.content.length, 0);
+  const callChars = calls ? JSON.stringify(calls).length : 0;
+  return Math.max(1, Math.ceil((promptChars + text.length + callChars) / 4));
+}
+
+function isCompleteSseDataFrame(candidate: string): boolean {
+  const trimmed = candidate.trim();
+  if (trimmed === "[DONE]") return true;
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
+  try {
+    JSON.parse(trimmed);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readSseEvents(
+  providerLabel: string,
+  body: ReadableStream<Uint8Array>,
+  onEvent: (frame: { readonly event: string; readonly data: string }) => boolean | undefined,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let eventName = "";
+  let dataLines: string[] = [];
+  let shouldCancel = false;
+
+  const flush = (): boolean => {
+    if (dataLines.length === 0) {
+      eventName = "";
+      return false;
+    }
+    const frame = { event: eventName, data: dataLines.join("\n") };
+    eventName = "";
+    dataLines = [];
+    return onEvent(frame) === true;
+  };
+
+  const processLine = (rawLine: string): boolean => {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (line === "") return flush();
+    if (line.startsWith(":")) return false;
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "event") {
+      if (dataLines.length > 0 && flush()) return true;
+      eventName = value;
+      return false;
+    }
+    if (field === "data") {
+      if (dataLines.length === 0 && isCompleteSseDataFrame(value)) {
+        const frame = { event: eventName, data: value };
+        eventName = "";
+        return onEvent(frame) === true;
+      }
+      if (dataLines.length > 0 && isCompleteSseDataFrame(dataLines.join("\n"))) {
+        if (flush()) return true;
+        if (isCompleteSseDataFrame(value)) {
+          const frame = { event: eventName, data: value };
+          eventName = "";
+          return onEvent(frame) === true;
+        }
+      }
+      dataLines.push(value);
+      if (isCompleteSseDataFrame(dataLines.join("\n"))) return flush();
+    }
+    return false;
+  };
+
+  try {
+    while (true) {
+      let chunkResult: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunkResult = await reader.read();
+      } catch (err) {
+        if (err instanceof ProviderError) throw err;
+        throw new ProviderError(providerLabel, 0);
+      }
+      if (chunkResult.done) break;
+      buffer += decoder.decode(chunkResult.value, { stream: true });
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const rawLine = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (processLine(rawLine)) {
+          shouldCancel = true;
+          break;
+        }
+        nl = buffer.indexOf("\n");
+      }
+      if (shouldCancel) break;
+    }
+    if (!shouldCancel) {
+      buffer += decoder.decode();
+      if (buffer.length > 0) {
+        for (const rawLine of buffer.split("\n")) {
+          if (processLine(rawLine)) {
+            shouldCancel = true;
+            break;
+          }
+        }
+      }
+      if (!shouldCancel && dataLines.length > 0) {
+        flush();
+      }
+    }
+  } finally {
+    if (shouldCancel) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+async function parseOpenAiSseStream(opts: {
+  readonly providerLabel: string;
+  readonly model: string;
+  readonly req: RoutedChatRequest;
+  readonly body: ReadableStream<Uint8Array>;
+}): Promise<RoutedChatAnswer> {
+  let resolvedModel = opts.model;
+  let finishReason: string | undefined;
+  let reportedTokens: number | undefined;
+  let sawFrame = false;
+  const textParts: string[] = [];
+  const toolCallMap = new Map<number, { id: string; name: string; args: string }>();
+
+  await readSseEvents(opts.providerLabel, opts.body, ({ data }) => {
+    const trimmed = data.trim();
+    if (!trimmed) return false;
+    if (trimmed === "[DONE]") {
+      sawFrame = true;
+      return true;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return false;
+    }
+    const chunk = asObject(parsed);
+    if (!chunk) return false;
+    const errObj = asObject(chunk.error);
+    if (errObj && textParts.length === 0 && toolCallMap.size === 0) {
+      const code = typeof errObj.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
+      const msg = typeof errObj.message === "string" ? errObj.message.slice(0, 200) : "stream error";
+      throw new ProviderError(opts.providerLabel, code, msg);
+    }
+    if (typeof chunk.model === "string" && chunk.model.trim() !== "") {
+      resolvedModel = chunk.model;
+    }
+    const usage = asObject(chunk.usage);
+    if (usage) {
+      sawFrame = true;
+      const total = int(usage.total_tokens);
+      const summed = int(usage.prompt_tokens) + int(usage.completion_tokens);
+      if (total > 0) reportedTokens = total;
+      else if (summed > 0) reportedTokens = summed;
+    }
+    const choices = asArray(chunk.choices);
+    if (choices) {
+      sawFrame = true;
+      for (const rawChoice of choices) {
+        const choice = asObject(rawChoice);
+        if (!choice) continue;
+        if (typeof choice.finish_reason === "string" && choice.finish_reason !== "") {
+          finishReason = choice.finish_reason;
+        }
+        const delta = asObject(choice.delta) ?? asObject(choice.message);
+        if (!delta) continue;
+        if (typeof delta.content === "string" && delta.content.length > 0) {
+          textParts.push(delta.content);
+          opts.req.onDelta?.(delta.content);
+        }
+        const rawCalls = asArray(delta.tool_calls);
+        if (rawCalls) {
+          for (let i = 0; i < rawCalls.length; i++) {
+            const tc = asObject(rawCalls[i]);
+            if (!tc) continue;
+            const idx = typeof tc.index === "number" && Number.isFinite(tc.index) ? tc.index : i;
+            let entry = toolCallMap.get(idx);
+            if (!entry) {
+              entry = { id: "", name: "", args: "" };
+              toolCallMap.set(idx, entry);
+            }
+            if (typeof tc.id === "string" && tc.id !== "") entry.id = tc.id;
+            const fn = asObject(tc.function);
+            if (fn) {
+              if (typeof fn.name === "string" && fn.name !== "") {
+                if (!entry.name) entry.name = fn.name;
+                else if (fn.name !== entry.name) entry.name += fn.name;
+              }
+              if (typeof fn.arguments === "string" && fn.arguments.length > 0) {
+                entry.args += fn.arguments;
+              }
+            }
+          }
+        }
+      }
+    }
+    return false;
+  });
+
+  if (!sawFrame) {
+    throw new ProviderError(opts.providerLabel, 502, "the stream had no frames");
+  }
+  const text = textParts.join("");
+  const sortedCalls = [...toolCallMap.entries()]
+    .sort(([a], [b]) => a - b)
+    .filter(([, entry]) => entry.name !== "")
+    .map(([idx, entry]) => ({
+      id: entry.id || `call_${idx}`,
+      type: "function",
+      function: {
+        name: entry.name,
+        arguments: entry.args,
+      },
+    }));
+  const calls = sortedCalls.length > 0 ? sortedCalls : undefined;
+  const tokens = reportedTokens !== undefined && reportedTokens > 0 ? reportedTokens : estimateStreamTokens(opts.req, text, calls);
+  return {
+    text,
+    ...(calls ? { calls } : {}),
+    provider: opts.providerLabel,
+    model: resolvedModel,
+    tokens,
+    cut: finishReason === "length",
+  };
+}
+
+async function parseAnthropicSseStream(opts: {
+  readonly model: string;
+  readonly req: RoutedChatRequest;
+  readonly body: ReadableStream<Uint8Array>;
+}): Promise<RoutedChatAnswer> {
+  let resolvedModel = opts.model;
+  let stopReason: string | undefined;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let sawUsage = false;
+  let sawFrame = false;
+  const textParts: string[] = [];
+  const toolBlocks = new Map<number, { id: string; name: string; jsonParts: string[]; initialInput?: Record<string, unknown> }>();
+
+  await readSseEvents("Anthropic", opts.body, ({ event, data }) => {
+    const trimmed = data.trim();
+    if (!trimmed || trimmed === "[DONE]") return trimmed === "[DONE]";
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return false;
+    }
+    const payload = asObject(parsed);
+    if (!payload) return false;
+    const kind = typeof payload.type === "string" ? payload.type : event;
+    if (kind === "error") {
+      const errObj = asObject(payload.error);
+      const msg = typeof errObj?.message === "string" ? errObj.message.slice(0, 200) : "stream error";
+      throw new ProviderError("Anthropic", 502, msg);
+    }
+    if (kind === "message_start") {
+      sawFrame = true;
+      const msg = asObject(payload.message);
+      if (typeof msg?.model === "string" && msg.model.trim() !== "") resolvedModel = msg.model;
+      if (typeof msg?.stop_reason === "string" && msg.stop_reason !== "") stopReason = msg.stop_reason;
+      const usage = asObject(msg?.usage);
+      if (usage) {
+        sawUsage = true;
+        if (usage.input_tokens !== undefined) inputTokens = int(usage.input_tokens);
+        if (usage.output_tokens !== undefined) outputTokens = int(usage.output_tokens);
+      }
+      return false;
+    }
+    if (kind === "content_block_start") {
+      sawFrame = true;
+      const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : toolBlocks.size;
+      const block = asObject(payload.content_block);
+      if (block?.type === "text" && typeof block.text === "string" && block.text.length > 0) {
+        textParts.push(block.text);
+        opts.req.onDelta?.(block.text);
+      } else if (block?.type === "tool_use" && typeof block.name === "string" && block.name.trim() !== "") {
+        const initInput = asObject(block.input);
+        toolBlocks.set(idx, {
+          id: typeof block.id === "string" && block.id.trim() !== "" ? block.id : "",
+          name: block.name,
+          jsonParts: [],
+          ...(initInput && Object.keys(initInput).length > 0 ? { initialInput: initInput } : {}),
+        });
+      }
+      return false;
+    }
+    if (kind === "content_block_delta") {
+      sawFrame = true;
+      const delta = asObject(payload.delta);
+      if (delta?.type === "text_delta" && typeof delta.text === "string" && delta.text.length > 0) {
+        textParts.push(delta.text);
+        opts.req.onDelta?.(delta.text);
+      } else if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
+        const idx = typeof payload.index === "number" && Number.isFinite(payload.index) ? payload.index : Math.max(0, toolBlocks.size - 1);
+        const entry = toolBlocks.get(idx);
+        if (entry && delta.partial_json.length > 0) {
+          entry.jsonParts.push(delta.partial_json);
+        }
+      }
+      return false;
+    }
+    if (kind === "message_delta") {
+      sawFrame = true;
+      const delta = asObject(payload.delta);
+      if (typeof delta?.stop_reason === "string" && delta.stop_reason !== "") stopReason = delta.stop_reason;
+      const usage = asObject(payload.usage);
+      if (usage) {
+        sawUsage = true;
+        if (usage.input_tokens !== undefined) inputTokens = int(usage.input_tokens);
+        if (usage.output_tokens !== undefined) outputTokens = int(usage.output_tokens);
+      }
+      return false;
+    }
+    if (kind === "message_stop") {
+      sawFrame = true;
+      return true;
+    }
+    return false;
+  });
+
+  if (!sawFrame) {
+    throw new ProviderError("Anthropic", 502, "the stream had no frames");
+  }
+  const text = textParts.join("");
+  const calls = [...toolBlocks.entries()]
+    .sort(([a], [b]) => a - b)
+    .filter(([, b]) => b.name !== "")
+    .map(([, b], i) => {
+      const rawJson = b.jsonParts.join("").trim();
+      let args = JSON.stringify(b.initialInput ?? {});
+      if (rawJson !== "") {
+        try {
+          const parsed = asObject(JSON.parse(rawJson));
+          args = parsed ? JSON.stringify(parsed) : rawJson;
+        } catch {
+          args = rawJson;
+        }
+      }
+      return {
+        id: b.id || `call_${i + 1}`,
+        type: "function",
+        function: {
+          name: b.name,
+          arguments: args,
+        },
+      };
+    });
+  const reportedTotal = inputTokens + outputTokens;
+  const tokens = sawUsage && reportedTotal > 0 ? reportedTotal : estimateStreamTokens(opts.req, text, calls);
+  return {
+    text,
+    ...(calls.length > 0 ? { calls } : {}),
+    provider: "Anthropic",
+    model: resolvedModel,
+    tokens,
+    cut: stopReason === "max_tokens",
+  };
+}
+
 /** Shared OpenAI-compatible chat completions driver supporting DeepSeek, OpenRouter (with ZDR), OpenAI, Gemini, Groq, Zhipu, and Ollama. */
 export async function callOpenAiCompatible(opts: {
   readonly providerLabel: string;
@@ -837,7 +1217,8 @@ export async function callOpenAiCompatible(opts: {
 }): Promise<RoutedChatAnswer> {
   const fetcher = opts.fetcher ?? fetch;
   const url = `${opts.baseUrl.replace(/\/+$/, "")}/chat/completions`;
-  const post = async (body: Record<string, unknown>): Promise<unknown> => {
+  const wantStream = typeof opts.req.onDelta === "function";
+  const postResponse = async (body: Record<string, unknown>): Promise<Response> => {
     const res = await timedFetch(
       opts.providerLabel,
       fetcher,
@@ -852,13 +1233,15 @@ export async function callOpenAiCompatible(opts: {
       },
       opts.timeoutMs,
     );
-    return providerJson(opts.providerLabel, res);
+    if (!res.ok) await providerJson(opts.providerLabel, res);
+    return res;
   };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
   const baseBody: Record<string, unknown> = {
     model: opts.model,
     messages: opts.req.messages,
+    ...(wantStream ? { stream: true } : {}),
     ...(opts.req.maxTokens !== undefined ? { max_tokens: opts.req.maxTokens } : {}),
     ...(opts.req.temperature !== undefined ? { temperature: opts.req.temperature } : {}),
     ...(opts.req.user ? (isDeepSeek ? { user_id: opts.req.user } : { user: opts.req.user }) : {}),
@@ -867,25 +1250,40 @@ export async function callOpenAiCompatible(opts: {
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
   };
 
-  let answer: unknown;
+  let res: Response;
   if (isDeepSeek && !opts.req.think) {
     try {
-      answer = await post({ ...baseBody, thinking: { type: "disabled" } });
+      res = await postResponse({ ...baseBody, thinking: { type: "disabled" } });
     } catch (err) {
       if (!(err instanceof ProviderError) || err.status !== 400) throw err;
-      answer = await post({ ...baseBody, reasoning_effort: "low" });
+      res = await postResponse({ ...baseBody, reasoning_effort: "low" });
     }
   } else {
-    answer = await post(baseBody);
+    res = await postResponse(baseBody);
   }
 
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (wantStream && contentType.includes("text/event-stream") && res.body) {
+    return parseOpenAiSseStream({
+      providerLabel: opts.providerLabel,
+      model: opts.model,
+      req: opts.req,
+      body: res.body,
+    });
+  }
+
+  const answer = await providerJson(opts.providerLabel, res);
   const choice = asObject(asArray(asObject(answer)?.choices)?.[0]);
   const message = asObject(choice?.message);
   if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
+  const text = typeof message.content === "string" ? message.content : "";
+  if (wantStream && text.length > 0) {
+    opts.req.onDelta?.(text);
+  }
   const rawCalls = asArray(message.tool_calls);
   const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
   return {
-    text: typeof message.content === "string" ? message.content : "",
+    text,
     ...(calls ? { calls } : {}),
     provider: opts.providerLabel,
     model: typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : opts.model,
@@ -902,6 +1300,7 @@ async function callAnthropic(opts: {
   readonly timeoutMs: number;
   readonly fetcher: typeof fetch;
 }): Promise<RoutedChatAnswer> {
+  const wantStream = typeof opts.req.onDelta === "function";
   const systemParts: string[] = [];
   const messages: Array<{ role: "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [];
   for (const m of opts.req.messages) {
@@ -974,6 +1373,7 @@ async function callAnthropic(opts: {
   const requestBody: Record<string, unknown> = {
     model: opts.model,
     max_tokens: thinkingBudget > 0 ? maxTokens + thinkingBudget : maxTokens,
+    ...(wantStream ? { stream: true } : {}),
     ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
     ...(anthropicTools.length > 0 ? { tools: anthropicTools } : {}),
     ...(thinkingBudget >= 1_024 ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
@@ -1013,6 +1413,15 @@ async function callAnthropic(opts: {
       opts.timeoutMs,
     );
   }
+  if (!res.ok) await providerJson("Anthropic", res);
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (wantStream && contentType.includes("text/event-stream") && res.body) {
+    return parseAnthropicSseStream({
+      model: opts.model,
+      req: opts.req,
+      body: res.body,
+    });
+  }
   const answer = asObject(await providerJson("Anthropic", res));
   const blocks = asArray(answer?.content) ?? [];
   const textParts: string[] = [];
@@ -1033,10 +1442,14 @@ async function callAnthropic(opts: {
       });
     }
   }
+  const text = textParts.join("");
+  if (wantStream && text.length > 0) {
+    opts.req.onDelta?.(text);
+  }
   const usage = asObject(answer?.usage);
   const tokens = int(usage?.input_tokens) + int(usage?.output_tokens);
   return {
-    text: textParts.join(""),
+    text,
     ...(calls.length > 0 ? { calls } : {}),
     provider: "Anthropic",
     model: typeof answer?.model === "string" ? answer.model : opts.model,

@@ -14,10 +14,10 @@ export const AI_DEDICATED_SLOTS = ["fast", "vision", "writing", "assistant", "cu
 export type AiDedicatedSlot = (typeof AI_DEDICATED_SLOTS)[number];
 
 /** Atomic sub-capabilities that composable AI profiles may request and Embassy may narrow. */
-export type AiSubCapability = "records" | "blobs" | "vision" | "art" | "sandbox";
+export type AiSubCapability = "records" | "blobs" | "vision" | "web" | "art" | "sandbox";
 
 /** Ordered catalog of atomic sub-capabilities governed by capability profiles. */
-export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "art", "sandbox"];
+export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "web", "art", "sandbox"];
 
 /** Semantic city plugin domains readable via `query_plugin`. */
 export type AiQueryablePlugin = "events" | "spaces" | "archive" | "bulletin" | "who" | "embassy" | "post" | "role" | "live";
@@ -709,8 +709,8 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultThink: true,
     defaultWho: "resident",
     defaultUses: {
-      capabilities: ["records", "blobs", "vision"],
-      maxCapabilities: ["records", "blobs", "vision", "art", "sandbox"],
+      capabilities: ["records", "blobs", "vision", "web"],
+      maxCapabilities: ["records", "blobs", "vision", "web", "art", "sandbox"],
       plugins: ["events", "archive", "who", "post"],
       maxPlugins: ["events", "archive", "who", "post", "bulletin", "live"],
     },
@@ -730,8 +730,8 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultThink: false,
     defaultWho: "resident",
     defaultUses: {
-      capabilities: ["records", "blobs", "vision", "art", "sandbox"],
-      maxCapabilities: ["records", "blobs", "vision", "art", "sandbox"],
+      capabilities: ["records", "blobs", "vision", "web", "art", "sandbox"],
+      maxCapabilities: ["records", "blobs", "vision", "web", "art", "sandbox"],
       plugins: AI_QUERYABLE_PLUGINS,
       maxPlugins: AI_QUERYABLE_PLUGINS,
     },
@@ -751,8 +751,8 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultThink: false,
     defaultWho: "resident",
     defaultUses: {
-      capabilities: ["records", "blobs", "vision"],
-      maxCapabilities: ["records", "blobs", "vision", "sandbox"],
+      capabilities: ["records", "blobs", "vision", "web"],
+      maxCapabilities: ["records", "blobs", "vision", "web", "sandbox"],
       plugins: ["archive", "events", "who", "post"],
       maxPlugins: ["archive", "events", "who", "post", "bulletin"],
     },
@@ -773,7 +773,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultWho: "curator",
     defaultUses: {
       capabilities: ["records", "blobs"],
-      maxCapabilities: ["records", "blobs", "sandbox"],
+      maxCapabilities: ["records", "blobs", "web", "sandbox"],
       plugins: ["events", "spaces", "bulletin", "who", "embassy", "role", "live"],
       maxPlugins: AI_QUERYABLE_PLUGINS,
     },

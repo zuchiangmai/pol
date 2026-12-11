@@ -391,8 +391,17 @@ test("第三方服务 supports multi-field OAuth apps and custom OpenAI-compatib
 test("能力与路由 lets coordinators adjust multi-model routing slots", async () => {
   const { box, asked } = await draw({ sub: `${CITY}/capabilities` });
   expect(box.querySelector("[data-routes-summary]")?.textContent).toContain("主对话模型");
+  expect(box.querySelector("[data-routes-summary]")?.textContent).toContain("联网");
   await click(box.querySelector("[data-edit-routes]"));
   const open = await sheet();
+  const writingWeb = open.querySelector('[data-profile-cap="writing:web"]');
+  const opsWeb = open.querySelector('[data-profile-cap="operations:web"]');
+  expect(writingWeb?.textContent).toBe("联网");
+  expect(writingWeb?.getAttribute("aria-pressed")).toBe("true");
+  expect(opsWeb?.textContent).toBe("联网");
+  expect(opsWeb?.getAttribute("aria-pressed")).toBe("false");
+  await click(opsWeb);
+  expect(opsWeb?.getAttribute("aria-pressed")).toBe("true");
   const sel = open.querySelector('[data-route="main-provider"]') as HTMLSelectElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(sel, "openrouter");
@@ -401,6 +410,7 @@ test("能力与路由 lets coordinators adjust multi-model routing slots", async
   await click(open.querySelector("[data-yes]"));
   expect(asked[0]).toContain("setRoutes ");
   expect(asked[0]).toContain('"provider":"openrouter"');
+  expect(asked[0]).toContain('"operations":{"who":"curator","think":false,"capabilities":["records","blobs","web"]');
 });
 
 test("入城 and 逐个审核 render an applicant's self-introduction note and hide broken garden links when no handle exists", async () => {
