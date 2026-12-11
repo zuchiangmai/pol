@@ -1,0 +1,1143 @@
+import type { AppCommandSummary } from "@pol/app-kit";
+import { Button } from "@pol/ui-kit/button";
+import { Textarea } from "@pol/ui-kit/textarea";
+import { Unsent } from "@pol/ui-kit/unsent";
+import type { FieldDescription } from "@pol/zu";
+import { type ReactNode, useState } from "react";
+import { STARTER_PROMPTS_BY_ROLE } from "../bots.ts";
+import {
+  type AdoptTarget,
+  agentToneOf,
+  blobUrlOf,
+  type DemosDeliverable,
+  type DemosPluginActionItem,
+  type DemosPluginActionsPreview,
+  type DemosReceipt,
+  type DemosSnapshot,
+  type DemosTaskDetail,
+  defaultTargetFor,
+  deliverableToMarkdown,
+  extractErrorEventText,
+  isAiQuotaText,
+  isMissingAiKeyText,
+  previewDeliverable,
+} from "../model.ts";
+import { type DemosHomeTurn, projectHomeTurns } from "../turns.ts";
+import { HomeComposer } from "./composer.tsx";
+import { Markdown } from "./markdown.tsx";
+import {
+  adoptNavButtonOf,
+  botMonogramOf,
+  botSummaryOf,
+  botTitleOf,
+  copyToClipboardSafe,
+  type DemosFace,
+  type DemosProps,
+  type DemosTranslator,
+  deliverableKindLabel,
+  formatBytes,
+  formatTurnClock,
+  outcomeErrorMessage,
+  pluginTitleOf,
+  starterPromptLabel,
+} from "./shared.ts";
+import type { DemosUiActions, DemosUiState } from "./store.ts";
+
+function coerceEditedFieldValue(rawValue: string | boolean, fieldDesc: FieldDescription | undefined, initialValue: unknown): unknown {
+  const fieldType =
+    fieldDesc?.type ?? (typeof initialValue === "boolean" ? "boolean" : typeof initialValue === "number" ? "integer" : "string");
+  if (fieldType === "boolean") return Boolean(rawValue);
+  if (typeof rawValue === "boolean") return rawValue;
+  if (fieldType === "integer") {
+    const parsed = Number.parseInt(rawValue, 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof initialValue === "number") {
+    const parsed = Number.parseFloat(rawValue);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (fieldType === "list" || fieldType === "map") {
+    try {
+      return JSON.parse(rawValue);
+    } catch {
+      return initialValue;
+    }
+  }
+  return rawValue;
+}
+
+function extractEnumChoices(fieldDesc: FieldDescription | undefined): readonly string[] {
+  if (!fieldDesc || !("enum" in fieldDesc)) return [];
+  const rawEnum: unknown = Reflect.get(fieldDesc, "enum");
+  if (Array.isArray(rawEnum) && rawEnum.every((v): v is string => typeof v === "string")) {
+    return rawEnum;
+  }
+  return [];
+}
+
+function DeliverableAttachmentCard({
+  job,
+  deliverable,
+  receipts,
+  canManageCity,
+  cityClosed,
+  busy,
+  adopt,
+  onOpenCanvas,
+  go,
+  toast,
+  t,
+}: {
+  readonly job: string;
+  readonly deliverable: DemosDeliverable;
+  readonly receipts: readonly DemosReceipt[];
+  readonly canManageCity: boolean;
+  readonly cityClosed: boolean;
+  readonly busy: boolean;
+  readonly adopt: DemosFace["adopt"];
+  readonly onOpenCanvas: () => void;
+  readonly go: DemosProps["go"];
+  readonly toast: DemosProps["toast"];
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const preview = previewDeliverable(deliverable);
+  const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
+  const latestReceipt = matchingReceipts[0];
+
+  const handleAdopt = async (target: AdoptTarget): Promise<void> => {
+    const res = await adopt({ job, deliverableId: deliverable.id, target });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+    }
+  };
+
+  const firstImage =
+    preview.kind === "post_article"
+      ? preview.blocks.find((b) => b.kind === "image" && b.blob)?.blob
+      : deliverable.blobs.find((b) => b.mime.startsWith("image/"));
+
+  const headings =
+    preview.kind === "post_article" ? preview.blocks.filter((b) => b.kind === "heading" && b.text).map((b) => b.text ?? "") : [];
+
+  const subtitle =
+    preview.kind === "post_article"
+      ? preview.lead
+      : preview.kind === "bulletin_notice"
+        ? preview.text.slice(0, 140)
+        : preview.kind === "report"
+          ? preview.text.slice(0, 140)
+          : deliverable.summary;
+
+  const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
+
+  return (
+    <article className="dm-att-card" data-deliverable-id={deliverable.id}>
+      <button type="button" className="dm-att-hit" onClick={onOpenCanvas}>
+        <span className="dm-att-icon" aria-hidden="true">
+          📄
+        </span>
+        <span className="dm-att-body">
+          <span className="dm-att-title" dir="auto">
+            {deliverable.title}
+          </span>
+          <span className="dm-att-meta">
+            <span>{deliverableKindLabel(deliverable.kind, t)}</span>
+            {latestReceipt ? (
+              <>
+                <span>·</span>
+                <span className="dm-att-ok">{t("Signed Off")}</span>
+              </>
+            ) : null}
+          </span>
+          {subtitle ? (
+            <span className="dm-att-sub" dir="auto">
+              {subtitle}
+            </span>
+          ) : null}
+          {headings.length > 0 ? (
+            <span className="dm-att-sub" dir="auto">
+              {headings.slice(0, 3).join(" · ")}
+            </span>
+          ) : null}
+        </span>
+        <span className="dm-att-chev" aria-hidden="true">
+          ›
+        </span>
+      </button>
+
+      {firstImage ? (
+        <figure className="dm-att-thumb">
+          <img className="dm-img" src={blobUrlOf(firstImage.cid)} alt={firstImage.alt ?? deliverable.title} loading="lazy" />
+        </figure>
+      ) : null}
+
+      <div className="dm-att-foot">
+        <div className="dm-acts">
+          {latestReceipt ? <Unsent pending={latestReceipt.pending} /> : null}
+          <button type="button" className="dm-mini-link" onClick={onOpenCanvas}>
+            {t("Open Canvas")}
+          </button>
+        </div>
+
+        <div className="dm-acts">
+          {navSpec ? (
+            <button type="button" className="dm-pill-btn" onClick={() => go(navSpec.route)}>
+              {navSpec.label}
+            </button>
+          ) : null}
+
+          {deliverable.kind === "post_article" ? (
+            <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
+              {t("Save Draft")}
+            </button>
+          ) : null}
+
+          {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
+            <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
+              {t("Sign to Archive")}
+            </button>
+          ) : null}
+
+          {deliverable.kind === "bulletin_notice" ? (
+            canManageCity && !cityClosed ? (
+              <button
+                type="button"
+                className="dm-pill-btn dm-pill-primary"
+                disabled={busy}
+                onClick={() => void handleAdopt("bulletin_notice")}
+              >
+                {t("Post to Notices")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dm-pill-btn"
+                disabled={busy}
+                onClick={() => void handleAdopt(defaultTargetFor("post_article"))}
+              >
+                {t("Save Draft")}
+              </button>
+            )
+          ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function InlinePluginActionsCard({
+  job,
+  deliverable,
+  preview,
+  plugins,
+  receipts,
+  cityClosed,
+  busy,
+  runAction,
+  toast,
+  t,
+}: {
+  readonly job: string;
+  readonly deliverable: DemosDeliverable;
+  readonly preview: DemosPluginActionsPreview;
+  readonly plugins: readonly AppCommandSummary[];
+  readonly receipts: readonly DemosReceipt[];
+  readonly cityClosed: boolean;
+  readonly busy: boolean;
+  readonly runAction: DemosFace["runAction"];
+  readonly toast: DemosProps["toast"];
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const pluginMap = new Map(plugins.map((p) => [p.app, p]));
+  const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
+  const latestReceipt = matchingReceipts[0];
+
+  const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>(() =>
+    Object.fromEntries(preview.actions.map((act) => [act.id, true])),
+  );
+  const [selectedChoiceByAction, setSelectedChoiceByAction] = useState<Readonly<Record<string, string>>>(() =>
+    Object.fromEntries(
+      preview.actions.filter((act) => act.choices && act.choices.length > 0).map((act) => [act.id, act.choices?.[0]?.id ?? ""]),
+    ),
+  );
+  const [editedArgsByAction, setEditedArgsByAction] = useState<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({});
+  const [localDone, setLocalDone] = useState(false);
+
+  const effectiveArgsFor = (act: DemosPluginActionItem): Record<string, unknown> => {
+    const chosenId = selectedChoiceByAction[act.id];
+    const chosen = act.choices?.find((c) => c.id === chosenId);
+    const edits = editedArgsByAction[act.id] ?? {};
+    return {
+      ...act.args,
+      ...(chosen?.args ?? {}),
+      ...edits,
+    };
+  };
+
+  const setField = (act: DemosPluginActionItem, fieldName: string, rawVal: string | boolean, fieldDesc?: FieldDescription): void => {
+    const base = effectiveArgsFor(act);
+    const coerced = coerceEditedFieldValue(rawVal, fieldDesc, base[fieldName]);
+    setEditedArgsByAction((prev) => ({
+      ...prev,
+      [act.id]: {
+        ...(prev[act.id] ?? {}),
+        [fieldName]: coerced,
+      },
+    }));
+  };
+
+  const checkedActions = preview.actions.filter((act) => selectedIds[act.id] !== false);
+
+  const handleSignAndRun = async (): Promise<void> => {
+    if (checkedActions.length === 0) return;
+    for (const act of checkedActions) {
+      const finalArgs = effectiveArgsFor(act);
+      const res = await runAction({
+        job,
+        deliverableId: deliverable.id,
+        actionId: act.id,
+        app: act.app,
+        command: act.command,
+        argsJson: JSON.stringify(finalArgs),
+      });
+      if (!res.ok) {
+        toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+        return;
+      }
+    }
+    setLocalDone(true);
+  };
+
+  const isSignedOff = localDone || latestReceipt !== undefined;
+  const combinedChip = preview.actions.map((a) => `${a.app}.${a.command}`).join(" + ");
+
+  return (
+    <section className="dm-action-box" data-deliverable-id={deliverable.id} aria-label={preview.title}>
+      <div className="dm-action-head">
+        <h3 className="dm-action-title" dir="auto">
+          {preview.title}
+        </h3>
+        {isSignedOff ? (
+          <span className="dm-acts">
+            <span className="dm-badge" data-tone="ok">
+              {t("Signed Off")}
+            </span>
+            {latestReceipt ? <Unsent pending={latestReceipt.pending} /> : null}
+          </span>
+        ) : null}
+      </div>
+
+      {preview.summary ? (
+        <p className="dm-page-excerpt" dir="auto">
+          {preview.summary}
+        </p>
+      ) : null}
+
+      {preview.actions.map((act) => {
+        const cmdDesc = pluginMap.get(act.app)?.commands[act.command];
+        const schemaFields = cmdDesc?.args.fields ?? {};
+        const currentArgs = effectiveArgsFor(act);
+        const fieldNames = [...new Set([...Object.keys(schemaFields), ...Object.keys(currentArgs)])].filter(
+          (k) => k !== "limit" && k !== "cursor" && k !== "dryRun" && k !== "idempotencyKey",
+        );
+
+        return (
+          <div key={act.id} className="dm-action-item" data-action-id={act.id}>
+            <div className="dm-row">
+              <label className="dm-check-label">
+                <input
+                  type="checkbox"
+                  checked={selectedIds[act.id] !== false}
+                  onChange={(e) => setSelectedIds((prev) => ({ ...prev, [act.id]: e.target.checked }))}
+                />
+                <span dir="auto">{act.label}</span>
+              </label>
+              <span className="dm-code-chip">
+                {act.app}.{act.command}
+              </span>
+            </div>
+
+            {act.choices && act.choices.length > 0 ? (
+              <div className="dm-lib-list">
+                {act.choices.map((choice) => {
+                  const isOn = (selectedChoiceByAction[act.id] ?? act.choices?.[0]?.id) === choice.id;
+                  return (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      className="dm-choice-row"
+                      data-on={isOn ? "true" : "false"}
+                      onClick={() => setSelectedChoiceByAction((prev) => ({ ...prev, [act.id]: choice.id }))}
+                    >
+                      <span dir="auto">{choice.label}</span>
+                      {choice.badge ? (
+                        <span className="dm-badge" data-tone={isOn ? "ok" : undefined}>
+                          {choice.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {fieldNames.length > 0 ? (
+              <div className="dm-schema-fields">
+                {fieldNames.map((fieldName) => {
+                  const fieldDesc = schemaFields[fieldName];
+                  const val = currentArgs[fieldName];
+                  const enumChoices = extractEnumChoices(fieldDesc);
+                  const isBool = fieldDesc?.type === "boolean" || typeof val === "boolean";
+                  const isNum = fieldDesc?.type === "integer" || typeof val === "number";
+                  const isComplex = fieldDesc?.type === "list" || fieldDesc?.type === "map" || (typeof val === "object" && val !== null);
+                  const wide = !isBool && !isNum && enumChoices.length === 0;
+
+                  if (isBool) {
+                    return (
+                      <label key={fieldName} className="dm-check-label">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(val)}
+                          onChange={(e) => setField(act, fieldName, e.target.checked, fieldDesc)}
+                        />
+                        <span>{fieldName}</span>
+                      </label>
+                    );
+                  }
+
+                  if (enumChoices.length > 0) {
+                    return (
+                      <label key={fieldName} className="dm-schema-field">
+                        <span>{fieldName}</span>
+                        <select
+                          className="dm-select"
+                          value={typeof val === "string" ? val : (enumChoices[0] ?? "")}
+                          onChange={(e) => setField(act, fieldName, e.target.value, fieldDesc)}
+                        >
+                          {enumChoices.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  }
+
+                  const displayValue = isComplex ? JSON.stringify(val) : val === undefined || val === null ? "" : String(val);
+                  return (
+                    <label key={fieldName} className="dm-schema-field" data-wide={wide ? "true" : undefined}>
+                      <span>
+                        {fieldName} ({act.app}.{act.command})
+                      </span>
+                      <input
+                        className="dm-input"
+                        type={isNum ? "number" : "text"}
+                        value={displayValue}
+                        onChange={(e) => setField(act, fieldName, e.target.value, fieldDesc)}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+
+      <div className="dm-row">
+        {combinedChip ? <span className="dm-code-chip">{combinedChip}</span> : <span />}
+        {!cityClosed ? (
+          <Button type="button" variant="primary" disabled={busy || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
+            {t("Sign & Run")}
+          </Button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+interface HomeChatStageProps {
+  readonly snap: DemosSnapshot;
+  readonly activeForCurrentBot?: DemosTaskDetail;
+  readonly shellAppTitles: ReadonlyMap<string, string>;
+  readonly ui: DemosUiState;
+  readonly uiActions: DemosUiActions;
+  readonly configure: DemosFace["configure"];
+  readonly dispatch: DemosFace["dispatch"];
+  readonly answer: DemosFace["answer"];
+  readonly steer: DemosFace["steer"];
+  readonly restore: DemosFace["restore"];
+  readonly branchCheckpoint: DemosFace["branchCheckpoint"];
+  readonly handoffBot: DemosFace["handoffBot"];
+  readonly runAction: DemosFace["runAction"];
+  readonly adopt: DemosFace["adopt"];
+  readonly stop: DemosFace["stop"];
+  readonly go: DemosProps["go"];
+  readonly toast: DemosProps["toast"];
+  readonly t: DemosTranslator;
+}
+
+export function HomeChatStage({
+  snap,
+  activeForCurrentBot,
+  shellAppTitles,
+  ui,
+  uiActions,
+  configure,
+  dispatch,
+  answer,
+  steer,
+  restore,
+  branchCheckpoint,
+  handoffBot,
+  runAction,
+  adopt,
+  stop,
+  go,
+  toast,
+  t,
+}: HomeChatStageProps): ReactNode {
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
+  const activeBotTitle = botTitleOf(snap.activeBot, t);
+  const activeTone = agentToneOf(snap.activeBot);
+  const isWebLocked = Boolean(activeForCurrentBot?.tainted) || ui.includeLocalContext;
+  const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
+
+  const activeErrorText =
+    activeForCurrentBot && (activeForCurrentBot.state === "failed" || Boolean(activeForCurrentBot.error))
+      ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events)
+      : undefined;
+  const quotaOrSetupError =
+    !snap.personalAi &&
+    (isAiQuotaText(snap.error) || isAiQuotaText(activeErrorText) || isMissingAiKeyText(snap.error) || isMissingAiKeyText(activeErrorText))
+      ? (snap.error ?? activeErrorText)
+      : undefined;
+  const showSetupBanner = snap.mode === "none" || quotaOrSetupError !== undefined;
+
+  const turns: readonly DemosHomeTurn[] = projectHomeTurns(activeForCurrentBot);
+  const checkpoints = turns.flatMap((item) => (item.kind === "checkpoint" ? [item.checkpoint] : []));
+  const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
+  const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id && (b.scope === "self" || snap.canManageCity));
+
+  const botNameById = (botId: string): string => {
+    const found = snap.bots.find((b) => b.id === botId);
+    return found ? botTitleOf(found, t) : botId;
+  };
+
+  const onRetryActive = async (): Promise<void> => {
+    if (!activeForCurrentBot || snap.busy || snap.mode === "none") return;
+    const latestCheckpoint = snap.mode === "agent" ? activeForCurrentBot.checkpoints.at(-1) : undefined;
+    const res = await dispatch({
+      ask: activeForCurrentBot.ask,
+      bot: activeForCurrentBot.bot,
+      role: activeForCurrentBot.role,
+      scope: activeForCurrentBot.scope,
+      ...(latestCheckpoint ? { fromJob: activeForCurrentBot.job, fromCheckpoint: latestCheckpoint.seq, continueBot: false } : {}),
+    });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+    }
+  };
+
+  const onStarterPrompt = async (promptText: string): Promise<void> => {
+    if (snap.busy || snap.mode === "none") {
+      uiActions.setDraft(promptText);
+      return;
+    }
+    const res = await dispatch({
+      ask: promptText,
+      bot: snap.activeBot.id,
+      web: effectiveWebEnabled,
+      continueBot: true,
+    });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+    }
+  };
+
+  const onAnswerOption = async (choice: string): Promise<void> => {
+    if (!activeForCurrentBot) return;
+    const res = await answer({
+      job: activeForCurrentBot.job,
+      choice,
+      ...(activeForCurrentBot.question ? { callId: activeForCurrentBot.question.callId } : {}),
+      allow: true,
+    });
+    if (res.ok) uiActions.setCustomAnswer("");
+    else toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
+  };
+
+  const onRestoreConfirm = async (): Promise<void> => {
+    const job = ui.restoreJob ?? activeForCurrentBot?.job;
+    const seq = ui.restoreSeq;
+    if (!job || seq === null) return;
+    const ask = ui.restoreAsk.trim();
+    const res = await restore({
+      job,
+      seq,
+      ...(ask ? { ask } : {}),
+    });
+    if (res.ok) uiActions.openRestore(null);
+    else toast(outcomeErrorMessage(res, t("Couldn’t restore checkpoint. Try again.")), true);
+  };
+
+  const onBranchConfirm = async (): Promise<void> => {
+    const job = ui.restoreJob ?? activeForCurrentBot?.job;
+    const seq = ui.restoreSeq;
+    if (!job || seq === null) return;
+    const ask = ui.restoreAsk.trim() || activeForCurrentBot?.ask || t("Continue from checkpoint");
+    const res = await branchCheckpoint({
+      job,
+      seq,
+      ask,
+      bot: snap.activeBot.id,
+    });
+    if (res.ok) uiActions.openRestore(null);
+    else toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+  };
+
+  const onShareCopyMarkdown = async (): Promise<void> => {
+    const md = latestDeliverable
+      ? deliverableToMarkdown(latestDeliverable)
+      : turns
+          .filter((item) => item.kind === "user" || item.kind === "assistant")
+          .map((item) => (item.kind === "user" ? `**You:** ${item.text}` : `**${activeBotTitle}:**\n\n${item.text}`))
+          .join("\n\n");
+    await copyToClipboardSafe(md);
+    uiActions.setShareMenuOpen(false);
+  };
+
+  const onShareSaveDraft = async (): Promise<void> => {
+    if (!activeForCurrentBot || !latestDeliverable) return;
+    const res = await adopt({
+      job: activeForCurrentBot.job,
+      deliverableId: latestDeliverable.id,
+      target: "post_draft",
+    });
+    uiActions.setShareMenuOpen(false);
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+    }
+  };
+
+  const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
+  const doneSteps = activeForCurrentBot ? activeForCurrentBot.plan.filter((st) => st.status === "done").length : 0;
+  const activeStep = activeForCurrentBot?.plan.find((st) => st.status === "in_progress") ?? activeForCurrentBot?.plan.at(-1);
+  const starterPrompts = STARTER_PROMPTS_BY_ROLE[snap.activeBot.role];
+
+  return (
+    <main className="dm-stage">
+      <div className="dm-stage-float">
+        <div className="dm-float-left">
+          <button type="button" className="dm-mobile-agents-pill" aria-label={t("Agents")} onClick={() => uiActions.setAllAgentsOpen(true)}>
+            {t("Agents")}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="dm-agent-capsule"
+          data-tone={activeTone}
+          aria-expanded={ui.drawerOpen}
+          onClick={() => uiActions.setDrawerOpen(!ui.drawerOpen, ui.drawerTab === "canvas" ? "activity" : ui.drawerTab)}
+        >
+          <span className="dm-capsule-dot" data-running={isRunning ? "true" : "false"} />
+          <span className="dm-capsule-avatar" data-tone={activeTone} aria-hidden="true">
+            {botMonogramOf(snap.activeBot)}
+          </span>
+          <span className="dm-capsule-name">{activeBotTitle}</span>
+          {snap.activeBot.pending ? <Unsent pending={true} /> : null}
+          {isWebLocked ? <span className="dm-capsule-lock">{t("Private")}</span> : null}
+        </button>
+
+        <div className="dm-float-right">
+          {!ui.drawerOpen && activeForCurrentBot ? (
+            <div className="dm-share-wrap">
+              <button
+                type="button"
+                className="dm-share-pill"
+                aria-expanded={ui.shareMenuOpen}
+                onClick={() => uiActions.setShareMenuOpen(!ui.shareMenuOpen)}
+              >
+                {t("Share")}
+              </button>
+              {ui.shareMenuOpen ? (
+                <div className="dm-share-menu" role="menu">
+                  <button type="button" className="dm-popover-item" onClick={() => void onShareCopyMarkdown()}>
+                    {t("Copy Markdown")}
+                  </button>
+                  {latestDeliverable ? (
+                    <>
+                      <button type="button" className="dm-popover-item" onClick={() => void onShareSaveDraft()}>
+                        {t("Save Draft")}
+                      </button>
+                      <button
+                        type="button"
+                        className="dm-popover-item"
+                        onClick={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: latestDeliverable.id })}
+                      >
+                        {t("Open Canvas")}
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="dm-chat-scroll">
+        <div className="dm-chat-track">
+          {showSetupBanner ? (
+            <div className="dm-alert-banner" role="alert">
+              <p className="dm-alert-text" dir="auto">
+                {quotaOrSetupError ??
+                  snap.error ??
+                  t("AI isn’t set up on this device yet. Turn on Personal AI in AI Settings to continue.")}
+              </p>
+              <div className="dm-acts">
+                <Button type="button" variant="primary" onClick={() => go("/settings")}>
+                  {t("AI Settings")}
+                </Button>
+                {snap.canManageCity ? (
+                  <Button type="button" variant="ghost" onClick={() => go("/embassy/capabilities")}>
+                    {t("Embassy")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : snap.error && snap.error !== activeErrorText ? (
+            <p className="dm-alert" role="alert">
+              {snap.error}
+            </p>
+          ) : null}
+
+          {ui.fileError ? (
+            <p className="dm-alert" role="alert">
+              {ui.fileError}
+            </p>
+          ) : null}
+
+          {!activeForCurrentBot ? (
+            <div className="dm-welcome">
+              <span className="dm-welcome-avatar" data-tone={activeTone} aria-hidden="true">
+                {botMonogramOf(snap.activeBot)}
+              </span>
+              <h2 className="dm-welcome-title">{activeBotTitle}</h2>
+              <p className="dm-welcome-prompt">{botSummaryOf(snap.activeBot, t)}</p>
+              {snap.activeBot.plugins.length > 0 ? (
+                <div className="dm-acts">
+                  {snap.activeBot.plugins.map((p) => (
+                    <span key={p} className="dm-badge">
+                      {pluginTitleOf(p, undefined, shellAppTitles.get(p), t)}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="dm-starter-chips">
+                {starterPrompts.map((promptText) => (
+                  <button key={promptText} type="button" className="dm-starter-chip" onClick={() => void onStarterPrompt(promptText)}>
+                    {starterPromptLabel(promptText, t)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              {turns.map((turn, idx) => {
+                if (turn.kind === "checkpoint") return null;
+
+                const prevTurn = idx > 0 ? turns[idx - 1] : undefined;
+                const showTimestamp = turn.at > 0 && (!prevTurn || prevTurn.at <= 0 || Math.abs(turn.at - prevTurn.at) >= 600_000);
+                const clockLabel = showTimestamp ? formatTurnClock(turn.at) : "";
+
+                if (turn.kind === "routine") {
+                  return (
+                    <div key={turn.id} className="dm-provenance-block">
+                      <div className="dm-provenance-line">
+                        <span>
+                          {t("From Routine")} · {turn.name}
+                        </span>
+                        {clockLabel ? <span>· {clockLabel}</span> : null}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (turn.kind === "handoff") {
+                  const peerName = turn.direction === "outgoing" ? botNameById(turn.toBot) : botNameById(turn.fromBot);
+                  const provLabel =
+                    turn.direction === "outgoing" ? `${t("Handed off to")} · ${peerName}` : `${t("Handoff from")} · ${peerName}`;
+                  return (
+                    <div key={turn.id} className="dm-provenance-block">
+                      <div className="dm-provenance-line">
+                        <span>{provLabel}</span>
+                        {clockLabel ? <span>· {clockLabel}</span> : null}
+                      </div>
+                      {turn.summary || turn.ask ? (
+                        <div className="dm-bot-bubble" dir="auto">
+                          {turn.summary ? <p className="dm-md-p">{turn.summary}</p> : null}
+                          {turn.ask && turn.ask !== turn.summary ? <p className="dm-md-p dm-muted-line">{turn.ask}</p> : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                }
+
+                if (turn.kind === "user") {
+                  return (
+                    <div key={turn.id} className="dm-user-wrap">
+                      {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
+                      <div className="dm-user-pill" data-tone={activeTone} dir="auto">
+                        {turn.text ? <span>{turn.text}</span> : null}
+                        {turn.attachments.length > 0 || turn.localContext ? (
+                          <div className="dm-user-chips">
+                            {turn.attachments.map((att) => (
+                              <span key={att} className="dm-user-chip">
+                                {att}
+                              </span>
+                            ))}
+                            {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (turn.kind === "tools") {
+                  return (
+                    <div key={turn.id} className="dm-trace-stack">
+                      {turn.traces.map((tr) => (
+                        <details key={tr.id} className="dm-trace-details">
+                          <summary className="dm-trace-pill">
+                            <span className="dm-trace-dot" data-ok={tr.ok ? "true" : "false"} />
+                            <span className="dm-trace-name">{tr.tool}</span>
+                            {tr.outputSummary || tr.inputSummary ? (
+                              <span className="dm-trace-summary" dir="auto">
+                                · {tr.outputSummary || tr.inputSummary}
+                              </span>
+                            ) : null}
+                          </summary>
+                          <div className="dm-trace-panel">
+                            {tr.inputJson && tr.inputJson !== "{}" ? <pre className="dm-code">{tr.inputJson}</pre> : null}
+                            {tr.outputJson && tr.outputJson !== "{}" ? <pre className="dm-code">{tr.outputJson}</pre> : null}
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  );
+                }
+
+                if (turn.kind === "assistant") {
+                  const isCopied = copiedTurnId === turn.id;
+                  return (
+                    <div key={turn.id} className="dm-turn-group">
+                      {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
+                      <div className="dm-bot-bubble">
+                        <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
+                      </div>
+
+                      {turn.citations.length > 0 ? (
+                        <div className="dm-sources-row">
+                          {turn.citations.map((cite) => (
+                            <a key={cite.url} className="dm-source-card" href={cite.url} target="_blank" rel="noreferrer">
+                              <span>[{cite.index}]</span>
+                              <strong>{cite.site}</strong>
+                              <span>· {cite.title}</span>
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {!turn.streaming ? (
+                        <div className="dm-turn-actions">
+                          <button
+                            type="button"
+                            className="dm-hover-act"
+                            onClick={() => {
+                              void copyToClipboardSafe(turn.text);
+                              setCopiedTurnId(turn.id);
+                            }}
+                          >
+                            {isCopied ? t("Copied") : t("Copy")}
+                          </button>
+                          <button
+                            type="button"
+                            className="dm-hover-act"
+                            disabled={snap.busy || snap.mode === "none"}
+                            onClick={() => void onRetryActive()}
+                          >
+                            {t("Retry")}
+                          </button>
+                          {otherBots.length > 0 ? (
+                            <button type="button" className="dm-hover-act" onClick={() => uiActions.openHandoff(otherBots[0]?.id ?? "")}>
+                              {t("Handoff")}
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                }
+
+                if (turn.kind === "deliverable") {
+                  if (turn.deliverable.kind === "plugin_actions") {
+                    const parsed = previewDeliverable(turn.deliverable);
+                    if (parsed.kind === "plugin_actions") {
+                      return (
+                        <InlinePluginActionsCard
+                          key={turn.id}
+                          job={activeForCurrentBot.job}
+                          deliverable={turn.deliverable}
+                          preview={parsed}
+                          plugins={snap.plugins}
+                          receipts={snap.receipts}
+                          cityClosed={snap.cityClosed}
+                          busy={snap.busy}
+                          runAction={runAction}
+                          toast={toast}
+                          t={t}
+                        />
+                      );
+                    }
+                  }
+                  return (
+                    <DeliverableAttachmentCard
+                      key={turn.id}
+                      job={activeForCurrentBot.job}
+                      deliverable={turn.deliverable}
+                      receipts={snap.receipts}
+                      canManageCity={snap.canManageCity}
+                      cityClosed={snap.cityClosed}
+                      busy={snap.busy}
+                      adopt={adopt}
+                      onOpenCanvas={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: turn.deliverable.id })}
+                      go={go}
+                      toast={toast}
+                      t={t}
+                    />
+                  );
+                }
+
+                return (
+                  <section
+                    key={turn.id}
+                    className="dm-action-box dm-status-card"
+                    data-status={turn.status}
+                    role={turn.status === "failed" ? "alert" : "status"}
+                    aria-label={turn.status === "failed" ? t("Failed") : t("Stopped")}
+                  >
+                    <div className="dm-action-head">
+                      <span className="dm-badge" data-tone={turn.status === "failed" ? "danger" : "warn"}>
+                        {turn.status === "failed" ? t("Failed") : t("Stopped")}
+                      </span>
+                    </div>
+                    <p className="dm-article-p" dir="auto">
+                      {turn.status === "failed" ? turn.message || t("Task failed.") : turn.message || t("Task stopped.")}
+                    </p>
+                    {!snap.cityClosed ? (
+                      <div className="dm-acts">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          disabled={snap.busy || snap.mode === "none"}
+                          onClick={() => void onRetryActive()}
+                        >
+                          {t("Retry")}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </section>
+                );
+              })}
+
+              {isRunning && activeStep ? (
+                <div className="dm-provenance-line">
+                  <span>
+                    {doneSteps}/{activeForCurrentBot.plan.length} · {activeStep.title}
+                  </span>
+                </div>
+              ) : isRunning && !activeForCurrentBot.draftText ? (
+                <div className="dm-bot-bubble dm-typing-bubble" aria-live="polite">
+                  <span>{t("Thinking…")}</span>
+                </div>
+              ) : null}
+
+              {activeForCurrentBot.question ? (
+                <section className="dm-action-box" aria-label={t("Needs Your Input")}>
+                  <div className="dm-action-head">
+                    <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
+                    <span className="dm-badge" data-tone="warn">
+                      {t("Needs Your Input")}
+                    </span>
+                  </div>
+                  <p className="dm-article-p" dir="auto">
+                    {activeForCurrentBot.question.prompt}
+                  </p>
+                  {activeForCurrentBot.question.options.length > 0 ? (
+                    <div className="dm-lib-list">
+                      {activeForCurrentBot.question.options.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          className="dm-choice-row"
+                          disabled={snap.busy || snap.mode !== "agent"}
+                          onClick={() => void onAnswerOption(opt)}
+                        >
+                          <span dir="auto">{opt}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="dm-question-row">
+                    <Textarea
+                      className="dm-textarea-compact"
+                      rows={1}
+                      value={ui.customAnswer}
+                      onChange={(e) => uiActions.setCustomAnswer(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          if (!snap.busy && snap.mode === "agent" && ui.customAnswer.trim() !== "") {
+                            void onAnswerOption(ui.customAnswer.trim());
+                          }
+                        }
+                      }}
+                      placeholder={t("Or write a custom answer…")}
+                    />
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={snap.busy || snap.mode !== "agent" || ui.customAnswer.trim() === ""}
+                      onClick={() => void onAnswerOption(ui.customAnswer.trim())}
+                    >
+                      {t("Send Answer")}
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+
+              {!activeForCurrentBot.question && activeForCurrentBot.pending ? (
+                <section className="dm-action-box" aria-label={t("Needs Your Input")}>
+                  <div className="dm-action-head">
+                    <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
+                    <span className="dm-code-chip">{activeForCurrentBot.pending.tool}</span>
+                  </div>
+                  <pre className="dm-code">{activeForCurrentBot.pending.input}</pre>
+                  <div className="dm-acts">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={snap.busy || snap.mode !== "agent"}
+                      onClick={() =>
+                        void answer({
+                          job: activeForCurrentBot.job,
+                          callId: activeForCurrentBot.pending?.callId ?? "",
+                          choice: "",
+                          allow: true,
+                        })
+                      }
+                    >
+                      {t("Approve")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={snap.busy || snap.mode !== "agent"}
+                      onClick={() =>
+                        void answer({
+                          job: activeForCurrentBot.job,
+                          callId: activeForCurrentBot.pending?.callId ?? "",
+                          choice: "",
+                          allow: false,
+                        })
+                      }
+                    >
+                      {t("Deny")}
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+
+              {checkpoints.length > 0 ? (
+                <div className="dm-cp-strip">
+                  <div className="dm-cp-pills">
+                    {checkpoints.map((cp) => (
+                      <button
+                        key={cp.seq}
+                        type="button"
+                        className="dm-cp-pill"
+                        data-checkpoint-seq={cp.seq}
+                        disabled={snap.busy || snap.mode !== "agent"}
+                        onClick={() =>
+                          uiActions.openRestore(
+                            ui.restoreSeq === cp.seq && ui.restoreJob === activeForCurrentBot.job
+                              ? null
+                              : { job: activeForCurrentBot.job, seq: cp.seq },
+                          )
+                        }
+                      >
+                        <span>
+                          #{cp.seq} · {cp.label} ({formatBytes(cp.bytes)})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {ui.restoreSeq !== null && (ui.restoreJob === null || ui.restoreJob === activeForCurrentBot.job) ? (
+                    <div className="dm-action-box">
+                      <div className="dm-row">
+                        <strong>
+                          {t("Checkpoint")} · #{ui.restoreSeq}
+                        </strong>
+                      </div>
+                      <Textarea
+                        className="dm-textarea-compact"
+                        rows={2}
+                        value={ui.restoreAsk}
+                        onChange={(e) => uiActions.setRestoreAsk(e.target.value)}
+                        placeholder={t("Optional instruction after restoring or branching…")}
+                      />
+                      <div className="dm-acts">
+                        <Button type="button" variant="primary" disabled={snap.busy} onClick={() => void onRestoreConfirm()}>
+                          {t("Restore")}
+                        </Button>
+                        <Button type="button" variant="ghost" disabled={snap.busy} onClick={() => void onBranchConfirm()}>
+                          {t("Branch")}
+                        </Button>
+                        <Button type="button" variant="ghost" onClick={() => uiActions.openRestore(null)}>
+                          {t("Cancel")}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+
+      {!snap.cityClosed ? (
+        <HomeComposer
+          snap={snap}
+          {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
+          ui={ui}
+          uiActions={uiActions}
+          configure={configure}
+          dispatch={dispatch}
+          answer={answer}
+          steer={steer}
+          handoffBot={handoffBot}
+          stop={stop}
+          toast={toast}
+          t={t}
+        />
+      ) : null}
+    </main>
+  );
+}

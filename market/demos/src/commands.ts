@@ -18,6 +18,8 @@ import {
   type DemosAttachment,
   type DemosBot,
   type DemosCheckpoint,
+  type DemosMemoryItem,
+  type DemosRoutineItem,
   type DemosScope,
   type DemosSnapshot,
   type DemosTaskDetail,
@@ -56,6 +58,8 @@ export interface DispatchOptions {
   readonly bot?: string;
   readonly role?: AgentRoleId;
   readonly scope?: DemosScope;
+  readonly web?: boolean;
+  readonly continueBot?: boolean;
   readonly includeLocalPluginContext?: boolean;
   readonly attachments?: readonly DemosAttachment[];
   readonly fromJob?: string;
@@ -82,6 +86,34 @@ export interface SaveBotInput {
   readonly prompt?: string;
   readonly plugins?: readonly string[];
   readonly remove?: boolean;
+}
+
+export interface SaveMemoryInput {
+  readonly bot?: string;
+  readonly id?: string;
+  readonly topic?: string;
+  readonly text: string;
+}
+
+export interface SaveRoutineInput {
+  readonly id?: string;
+  readonly bot?: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly enabled?: boolean;
+  readonly schedule?: string;
+  readonly timezone?: string;
+  readonly eventType?: string;
+  readonly plugins?: readonly string[];
+}
+
+export interface HandoffBotOptions {
+  readonly toBot: string;
+  readonly summary: string;
+  readonly ask: string;
+  readonly fromBot?: string;
+  readonly fromJob?: string;
+  readonly includeWorkspace?: boolean;
 }
 
 export interface RunPluginActionInput {
@@ -114,9 +146,17 @@ export interface DemosCommandOps {
     readonly bot?: string;
     readonly scope?: DemosScope;
     readonly role?: AgentRoleId;
+    readonly webEnabled?: boolean;
     readonly clearActive?: boolean;
     readonly refresh?: boolean;
-  }): Promise<ActionOutcome<{ readonly activeBot: string; readonly scope: DemosScope; readonly activeRole: AgentRoleId }>>;
+  }): Promise<
+    ActionOutcome<{
+      readonly activeBot: string;
+      readonly scope: DemosScope;
+      readonly activeRole: AgentRoleId;
+      readonly webEnabled: boolean;
+    }>
+  >;
   open(jobId: string): Promise<DemosTaskDetail | undefined>;
   dispatch(options: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
   answer(input: {
@@ -128,6 +168,8 @@ export interface DemosCommandOps {
   steer(input: {
     readonly text: string;
     readonly job?: string;
+    readonly attachments?: readonly DemosAttachment[];
+    readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>>;
   checkpoints(jobId?: string): Promise<ActionOutcome<{ readonly job?: string; readonly checkpoints: readonly DemosCheckpoint[] }>>;
   restore(input: {
@@ -135,6 +177,29 @@ export interface DemosCommandOps {
     readonly ask?: string;
     readonly job?: string;
   }): Promise<ActionOutcome<{ readonly job: string; readonly restoredSeq: number; readonly state: string }>>;
+  branchCheckpoint(input: {
+    readonly seq: number;
+    readonly ask: string;
+    readonly job?: string;
+    readonly bot?: string;
+  }): Promise<ActionOutcome<DispatchResult>>;
+  saveMemory(input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>>;
+  deleteMemory(input: {
+    readonly id: string;
+    readonly bot?: string;
+    readonly dryRun?: boolean;
+  }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string; readonly dryRun?: boolean }>>;
+  saveRoutine(input: SaveRoutineInput): Promise<ActionOutcome<{ readonly routine: DemosRoutineItem }>>;
+  deleteRoutine(input: {
+    readonly id: string;
+    readonly bot?: string;
+    readonly dryRun?: boolean;
+  }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string; readonly dryRun?: boolean }>>;
+  runRoutine(input: {
+    readonly id: string;
+    readonly bot?: string;
+  }): Promise<ActionOutcome<{ readonly state: string; readonly job?: string; readonly skipped?: boolean; readonly reason?: string }>>;
+  handoffBot(input: HandoffBotOptions): Promise<ActionOutcome<{ readonly job: string; readonly state: string; readonly toBot: string }>>;
   runAction(input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>>;
   adopt(input: {
     readonly deliverableId: string;
@@ -223,15 +288,45 @@ const pendingSchema = s.object({
 });
 
 const botSchema = s.object({
-  id: s.doc(s.string(64), "Persistent Demos bot identifier"),
-  name: s.doc(s.string(120), "Display name of the Demos bot"),
-  icon: s.doc(s.string(16), "Avatar glyph for the Demos bot"),
-  scope: s.doc(s.oneOf("self", "city"), "Personal or City Demos ownership scope"),
+  id: s.doc(s.string(64), "Persistent Agent identifier"),
+  name: s.doc(s.string(120), "Display name of the Agent"),
+  icon: s.doc(s.string(16), "Avatar glyph for the Agent"),
+  scope: s.doc(s.oneOf("self", "city"), "Personal or City ownership scope"),
   role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template"),
-  prompt: s.doc(s.string(4000), "Custom standing instructions for this Demos bot"),
+  prompt: s.doc(s.string(4000), "Custom standing instructions for this Agent"),
   plugins: s.array(s.string(64), 32),
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
   custom: s.optional(s.boolean()),
+  pending: s.optional(s.boolean()),
+});
+
+const memorySchema = s.object({
+  id: s.doc(s.string(80), "Stable memory entry identifier"),
+  bot: s.doc(s.string(80), "Persistent Agent identifier"),
+  topic: s.doc(s.string(80), "Memory topic label"),
+  text: s.doc(s.string(4000), "Persistent memory fact or standing preference"),
+  tainted: s.doc(s.boolean(), "Whether this memory entry carries restricted reader taint"),
+  updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
+});
+
+const routineSchema = s.object({
+  id: s.doc(s.string(80), "Stable routine identifier"),
+  bot: s.doc(s.string(80), "Target persistent Agent identifier"),
+  owner: s.doc(s.string(256), "Owner DID of the routine"),
+  role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role for routine runs"),
+  name: s.doc(s.string(160), "Human-readable routine label"),
+  prompt: s.doc(s.string(8000), "Instruction prompt executed when triggered"),
+  enabled: s.doc(s.boolean(), "Whether automatic routine ticks are active"),
+  triggerKind: s.doc(s.oneOf("schedule", "event"), "Trigger kind: schedule or event"),
+  schedule: s.optional(s.doc(s.string(120), "Schedule specification (daily:HH:MM, weekly:<0-6>:HH:MM)")),
+  timezone: s.optional(s.doc(s.string(80), "IANA timezone identifier")),
+  eventType: s.optional(s.doc(s.string(80), "City record type watched by an event routine")),
+  plugins: s.optional(s.array(s.string(64), 32)),
+  lastRunAt: s.optional(s.int()),
+  lastStatus: s.optional(s.string(240)),
+  lastJob: s.optional(s.string(120)),
+  createdAt: s.int(),
+  updatedAt: s.int(),
 });
 
 const pluginSummarySchema = s.object({
@@ -244,9 +339,9 @@ const pluginSummarySchema = s.object({
 
 const taskSummarySchema = s.object({
   job: s.doc(s.string(120), "Job identifier"),
-  bot: s.doc(s.string(80), "Demos bot identifier"),
+  bot: s.doc(s.string(80), "Agent identifier"),
   owner: s.doc(s.string(256), "Owner DID (resident or city)"),
-  scope: s.doc(s.oneOf("self", "city"), "Personal or City Office task scope"),
+  scope: s.doc(s.oneOf("self", "city"), "Personal or City task scope"),
   role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role profile"),
   state: s.doc(s.string(40), "Current lifecycle state"),
   ask: s.doc(s.string(10_000), "Initial task instruction"),
@@ -304,11 +399,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
 
   const defs = {
     status: cmd({
-      doc: "Return local studio mode, active Demos bot, task scope, and task count offline.",
+      doc: "Return local studio mode, active Agent, task scope, and task count offline.",
       effect: "read",
       ret: s.object({
         mode: s.oneOf("agent", "ai", "none"),
         busy: s.boolean(),
+        webEnabled: s.boolean(),
         scope: s.oneOf("self", "city"),
         canManageCity: s.boolean(),
         activeBot: s.string(),
@@ -327,6 +423,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           data: {
             mode: snap.mode,
             busy: snap.busy,
+            webEnabled: snap.webEnabled,
             scope: snap.scope,
             canManageCity: snap.canManageCity,
             activeBot: snap.activeBot.id,
@@ -341,11 +438,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     bots: cmd({
-      doc: "List visible Personal Demos and (for coordinators) City Demos bots.",
+      doc: "List visible Personal Agents and (for coordinators) City Agents.",
       effect: "read",
       args: s.object({
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter bots by personal or city scope")),
-        limit: s.optional(s.doc(s.int(), "Maximum number of bots to return")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter Agents by personal or city scope")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of Agents to return")),
         cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
       }),
       ret: s.object({
@@ -369,27 +466,27 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     saveBot: cmd({
-      doc: "Create, update, or remove a Personal Demos bot or coordinator City Demos bot and its granted plugins.",
+      doc: "Create, update, or remove a Personal Agent or coordinator City Agent and its granted plugins.",
       effect: "write",
       args: s.object({
-        id: s.optional(s.doc(s.string(64), "Existing bot identifier to update (generated automatically when omitted)")),
-        name: s.doc(s.string(120), "Display name of the Demos bot"),
+        id: s.optional(s.doc(s.string(64), "Existing Agent identifier to update (generated automatically when omitted)")),
+        name: s.doc(s.string(120), "Display name of the Agent"),
         icon: s.optional(s.doc(s.string(16), "Avatar icon glyph")),
-        scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Demos (city) scope")),
+        scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Agent (city) scope")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template")),
-        prompt: s.optional(s.doc(s.string(4000), "Standing instructions for this Demos bot")),
+        prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
         plugins: s.optional(s.array(s.string(64), 32)),
-        remove: s.optional(s.doc(s.boolean(), "Remove a custom Demos bot")),
+        remove: s.optional(s.doc(s.boolean(), "Remove a custom Agent")),
       }),
       ret: s.object({
         bot: botSchema,
         removed: s.optional(s.boolean()),
       }),
       errs: {
-        invalid: "Enter a name for the Demos bot.",
-        forbidden: "Only coordinators can manage City Demos bots.",
+        invalid: "Enter a name for the Agent.",
+        forbidden: "Only coordinators can manage City Agents.",
       },
-      nextStep: "Run demos dispatch --bot <id> --ask <prompt> to message this Demos bot.",
+      nextStep: "Run demos dispatch --bot <id> --ask <prompt> to message this Agent.",
       async run(args) {
         await ops.ensureReady();
         if (!args.remove && !args.name.trim()) {
@@ -399,7 +496,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
               code: "invalid",
               field: "name",
               retryable: false,
-              messageKey: "Enter a name for the Demos bot.",
+              messageKey: "Enter a name for the Agent.",
             },
           };
         }
@@ -412,6 +509,362 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
           ...(args.plugins !== undefined ? { plugins: args.plugins } : {}),
           ...(args.remove !== undefined ? { remove: args.remove } : {}),
+        });
+      },
+    }),
+
+    memories: cmd({
+      doc: "List persistent transparent memories for the active or specified Agent.",
+      effect: "read",
+      args: s.object({
+        bot: s.optional(s.doc(s.string(80), "Agent identifier (defaults to active Agent)")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of memories to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        memories: s.array(memorySchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        await ops.ensureReady();
+        const snap = ops.snapshot();
+        const targetBot = args.bot?.trim() || snap.activeBot.id;
+        const list = snap.memories.filter((m) => m.bot === targetBot);
+        const page = paginateByKey(list, (m) => m.id, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: list.length,
+            memories: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    saveMemory: cmd({
+      doc: "Save or update a persistent memory fact or standing preference for an Agent.",
+      effect: "write",
+      args: s.object({
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
+        id: s.optional(s.doc(s.string(80), "Optional existing memory identifier to update")),
+        topic: s.optional(s.doc(s.string(80), "Optional topic label such as Style or Schedule")),
+        text: s.doc(s.string(4000), "Memory fact or preference to persist"),
+      }),
+      ret: s.object({
+        memory: memorySchema,
+      }),
+      errs: {
+        invalid: "Enter a memory fact to save.",
+        forbidden: "Only coordinators can update City Agent memories.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const text = args.text.trim();
+        if (!text) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "text",
+              retryable: false,
+              messageKey: "Enter a memory fact to save.",
+            },
+          };
+        }
+        return ops.saveMemory({
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.id !== undefined ? { id: args.id } : {}),
+          ...(args.topic !== undefined ? { topic: args.topic } : {}),
+          text,
+        });
+      },
+    }),
+
+    deleteMemory: cmd({
+      doc: "Delete a persistent memory entry by identifier from an Agent.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        id: s.doc(s.string(80), "Memory entry identifier to forget"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
+        dryRun: s.optional(s.doc(s.boolean(), "Preview memory removal without deleting")),
+      }),
+      ret: s.object({
+        deleted: s.boolean(),
+        id: s.string(),
+        dryRun: s.optional(s.boolean()),
+      }),
+      errs: {
+        invalid: "Pass a memory identifier to delete.",
+        forbidden: "Only coordinators can delete City Agent memories.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const id = args.id.trim();
+        if (!id) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "id",
+              retryable: false,
+              messageKey: "Pass a memory identifier to delete.",
+            },
+          };
+        }
+        return ops.deleteMemory({
+          id,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+        });
+      },
+    }),
+
+    routines: cmd({
+      doc: "List scheduled and event-triggered routines for the active or specified Agent.",
+      effect: "read",
+      args: s.object({
+        bot: s.optional(s.doc(s.string(80), "Optional Agent identifier filter")),
+        limit: s.optional(s.doc(s.int(), "Maximum number of routines to return")),
+        cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
+      }),
+      ret: s.object({
+        total: s.int(),
+        routines: s.array(routineSchema),
+        nextCursor: s.optional(s.string()),
+      }),
+      async run(args) {
+        await ops.ensureReady();
+        const snap = ops.snapshot();
+        const targetBot = args.bot?.trim() || snap.activeBot.id;
+        const list = snap.routines.filter((r) => r.bot === targetBot);
+        const page = paginateByKey(list, (r) => r.id, args.limit, args.cursor);
+        return {
+          ok: true,
+          data: {
+            total: list.length,
+            routines: [...page.items],
+            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+          },
+        };
+      },
+    }),
+
+    saveRoutine: cmd({
+      doc: "Create or update a scheduled or record-triggered routine for an Agent.",
+      effect: "write",
+      args: s.object({
+        id: s.optional(s.doc(s.string(80), "Existing routine identifier to update")),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
+        name: s.doc(s.string(160), "Human-readable routine label"),
+        prompt: s.doc(s.string(8000), "Instruction prompt executed when triggered"),
+        enabled: s.optional(s.doc(s.boolean(), "Whether automatic routine runs are active")),
+        schedule: s.optional(s.doc(s.string(120), "Schedule trigger such as daily:08:00 or weekly:5:09:00")),
+        timezone: s.optional(s.doc(s.string(80), "Optional IANA timezone (defaults to UTC)")),
+        eventType: s.optional(s.doc(s.string(80), "Optional city record trigger such as arc/item or ev/event")),
+        plugins: s.optional(s.array(s.string(64), 32)),
+      }),
+      ret: s.object({
+        routine: routineSchema,
+      }),
+      errs: {
+        invalid: "Enter a routine name, prompt, and trigger.",
+        forbidden: "Only coordinators can manage City Agent routines.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        if (!args.name.trim() || !args.prompt.trim()) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: "Enter a routine name, prompt, and trigger.",
+            },
+          };
+        }
+        return ops.saveRoutine({
+          ...(args.id !== undefined ? { id: args.id } : {}),
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          name: args.name.trim(),
+          prompt: args.prompt.trim(),
+          ...(args.enabled !== undefined ? { enabled: args.enabled } : {}),
+          ...(args.schedule !== undefined ? { schedule: args.schedule } : {}),
+          ...(args.timezone !== undefined ? { timezone: args.timezone } : {}),
+          ...(args.eventType !== undefined ? { eventType: args.eventType } : {}),
+          ...(args.plugins !== undefined ? { plugins: args.plugins } : {}),
+        });
+      },
+    }),
+
+    deleteRoutine: cmd({
+      doc: "Delete a saved routine by identifier from an Agent.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        id: s.doc(s.string(80), "Routine identifier to delete"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
+        dryRun: s.optional(s.doc(s.boolean(), "Preview routine deletion without mutating")),
+      }),
+      ret: s.object({
+        deleted: s.boolean(),
+        id: s.string(),
+        dryRun: s.optional(s.boolean()),
+      }),
+      errs: {
+        invalid: "Pass a routine identifier to delete.",
+        forbidden: "Only coordinators can delete City Agent routines.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const id = args.id.trim();
+        if (!id) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "id",
+              retryable: false,
+              messageKey: "Pass a routine identifier to delete.",
+            },
+          };
+        }
+        return ops.deleteRoutine({
+          id,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+        });
+      },
+    }),
+
+    runRoutine: cmd({
+      doc: "Trigger an immediate execution of a saved routine on the Agent's Home Chat.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.string(80), "Routine identifier to execute now"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier")),
+      }),
+      ret: s.object({
+        state: s.string(),
+        job: s.optional(s.string()),
+        skipped: s.optional(s.boolean()),
+        reason: s.optional(s.string()),
+      }),
+      errs: {
+        not_found: "No routine matches that identifier.",
+        offline: "Cloud Agent and AI services are unavailable.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const id = args.id.trim();
+        if (!id) {
+          return {
+            ok: false,
+            error: {
+              code: "not_found",
+              field: "id",
+              retryable: false,
+              messageKey: "No routine matches that identifier.",
+            },
+          };
+        }
+        return ops.runRoutine({
+          id,
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
+        });
+      },
+    }),
+
+    handoffBot: cmd({
+      doc: "Hand off current context, summary, and optional workspace files to another Agent.",
+      effect: "write",
+      args: s.object({
+        toBot: s.doc(s.string(80), "Destination Agent identifier"),
+        ask: s.doc(s.string(10_000), "Task instruction for the destination Agent"),
+        summary: s.optional(s.doc(s.string(4000), "Concise handoff summary from the current Agent")),
+        fromBot: s.optional(s.doc(s.string(80), "Source Agent identifier (defaults to active Agent)")),
+        fromJob: s.optional(s.doc(s.string(120), "Optional source job identifier")),
+        includeWorkspace: s.optional(s.doc(s.boolean(), "Forward workspace checkpoint archive to destination Agent")),
+      }),
+      ret: s.object({
+        job: s.string(),
+        state: s.string(),
+        toBot: s.string(),
+      }),
+      errs: {
+        invalid: "Choose a destination Agent and enter handoff instructions.",
+        forbidden: "Only coordinators can hand off to City Agents.",
+        offline: "Cloud Agent and AI services are unavailable.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const toBot = args.toBot.trim();
+        const ask = args.ask.trim();
+        const snap = ops.snapshot();
+        const summary = (args.summary?.trim() || snap.active?.text?.slice(0, 600) || snap.active?.ask || ask).trim();
+        if (!toBot || !ask) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: "Choose a destination Agent and enter handoff instructions.",
+            },
+          };
+        }
+        return ops.handoffBot({
+          toBot,
+          summary,
+          ask,
+          ...(args.fromBot !== undefined ? { fromBot: args.fromBot } : {}),
+          ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
+          ...(args.includeWorkspace !== undefined ? { includeWorkspace: args.includeWorkspace } : {}),
+        });
+      },
+    }),
+
+    branchCheckpoint: cmd({
+      doc: "Branch a fresh run from a saved workspace checkpoint with a new instruction.",
+      effect: "write",
+      args: s.object({
+        seq: s.doc(s.int(), "Checkpoint sequence number to branch from"),
+        ask: s.doc(s.string(10_000), "Instruction to execute on the branched workspace"),
+        job: s.optional(s.doc(s.string(120), "Source job identifier (defaults to active task)")),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier")),
+      }),
+      ret: s.object({
+        job: s.string(),
+        bot: s.string(),
+        state: s.string(),
+        mode: s.oneOf("agent", "ai"),
+        owner: s.string(),
+        scope: s.oneOf("self", "city"),
+        role: s.oneOf("editor", "curator", "clerk", "general"),
+      }),
+      errs: {
+        invalid: "Provide a valid checkpoint sequence and instruction.",
+        not_found: "No task or checkpoint matches that identifier.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const ask = args.ask.trim();
+        if (args.seq < 1 || !ask) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: "Provide a valid checkpoint sequence and instruction.",
+            },
+          };
+        }
+        return ops.branchCheckpoint({
+          seq: args.seq,
+          ask,
+          ...(args.job !== undefined ? { job: args.job } : {}),
+          ...(args.bot !== undefined ? { bot: args.bot } : {}),
         });
       },
     }),
@@ -476,10 +929,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     list: cmd({
-      doc: "List locally cached and synced personal or City Demos tasks.",
+      doc: "List locally cached and synced personal or City Agent tasks.",
       effect: "read",
       args: s.object({
-        bot: s.optional(s.doc(s.string(80), "Filter tasks by Demos bot identifier")),
+        bot: s.optional(s.doc(s.string(80), "Filter tasks by Agent identifier")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter tasks by personal or city ownership")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Filter tasks by specialist role")),
         limit: s.optional(s.doc(s.int(), "Maximum number of newest tasks to return")),
@@ -580,13 +1033,15 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     dispatch: cmd({
-      doc: "Send a message or task to a Personal or City Demos bot.",
+      doc: "Send a message or task to a Personal or City Agent.",
       effect: "write",
       args: s.object({
-        ask: s.doc(s.string(20_000), "Message or instruction for the Demos bot"),
-        bot: s.optional(s.doc(s.string(80), "Target Demos bot identifier (defaults to active bot)")),
+        ask: s.doc(s.string(20_000), "Message or instruction for the Agent"),
+        bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
+        web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
+        continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
         attachments: s.optional(s.array(attachmentSchema, 20)),
         fromJob: s.optional(s.doc(s.string(120), "Source job identifier when continuing from a checkpoint")),
@@ -604,7 +1059,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Enter a task instruction.",
-        forbidden: "Only coordinators can dispatch City Demos tasks.",
+        forbidden: "Only coordinators can dispatch City Agent tasks.",
         offline: "Cloud Agent and AI services are unavailable.",
       },
       nextStep: "Run demos open --job <job> to inspect progress and deliverables.",
@@ -655,6 +1110,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.bot !== undefined ? { bot: args.bot } : {}),
           ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          ...(args.web !== undefined ? { web: args.web } : {}),
+          ...(args.continueBot !== undefined ? { continueBot: args.continueBot } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
           ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
@@ -707,11 +1164,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     steer: cmd({
-      doc: "Send a mid-run steering instruction or follow-up message in the active conversation.",
+      doc: "Send a mid-run steering instruction or follow-up message with optional attachments in Home Chat.",
       effect: "write",
       args: s.object({
         text: s.doc(s.string(10_000), "Steering instruction or follow-up message"),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
+        attachments: s.optional(s.array(attachmentSchema, 20)),
+        includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
       }),
       ret: s.object({
         sent: s.boolean(),
@@ -741,6 +1200,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         return ops.steer({
           text,
           ...(args.job !== undefined ? { job: args.job } : {}),
+          ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
+          ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
         });
       },
     }),
@@ -844,7 +1305,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Pass a valid plugin name, command name, and JSON arguments object.",
-        forbidden: "Target plugin is not granted to this Demos bot.",
+        forbidden: "Target plugin is not granted to this Agent.",
         not_found: "Target plugin or command was not found on this device.",
         unavailable: "Device command bus is unavailable.",
       },
@@ -973,23 +1434,25 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     configure: cmd({
-      doc: "Select active Demos bot, clear active chat to start a fresh thread, or sync remote tasks.",
+      doc: "Select active Agent, toggle Web capability, reset active session, or sync remote state.",
       effect: "write",
       args: s.object({
-        bot: s.optional(s.doc(s.string(80), "Demos bot identifier to activate")),
+        bot: s.optional(s.doc(s.string(80), "Agent identifier to activate")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Default specialist role")),
-        clearActive: s.optional(s.doc(s.boolean(), "Start a fresh conversation thread on the active bot")),
-        refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks and device plugin schemas")),
+        webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
+        clearActive: s.optional(s.doc(s.boolean(), "Start a fresh session on the active Agent")),
+        refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks, routines, memories, and device plugin schemas")),
       }),
       ret: s.object({
         activeBot: s.string(),
         scope: s.oneOf("self", "city"),
         activeRole: s.oneOf("editor", "curator", "clerk", "general"),
+        webEnabled: s.boolean(),
       }),
       errs: {
-        forbidden: "Only coordinators can switch to City Demos bots.",
-        not_found: "No Demos bot matches that identifier.",
+        forbidden: "Only coordinators can switch to City Agents.",
+        not_found: "No Agent matches that identifier.",
       },
       async run(args) {
         await ops.ensureReady();

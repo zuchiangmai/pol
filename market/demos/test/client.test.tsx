@@ -9,8 +9,10 @@ import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
 import { Context } from "cordis";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
+import { Markdown } from "../src/client/markdown.tsx";
 import { readBrowserFileAttachment } from "../src/client/page.tsx";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
@@ -58,7 +60,7 @@ test("converts browser File objects at the edge into plain text or base64 payloa
   expect(hugeRes).toEqual({ ok: false, fileName: "huge.txt" });
 });
 
-test("regular resident sees only My Demos on the left rail with zero City Demos section or scope toggle", async () => {
+test("regular resident sees only Personal Agents on the 60px avatar dock with starter prompts and zero City Agents section", async () => {
   await applyLanguages(["en"]);
   const device = start(demosApp, {
     me: "did:zu:bob",
@@ -83,10 +85,11 @@ test("regular resident sees only My Demos on the left rail with zero City Demos 
   frame.open("demos");
   const { box } = frame;
 
-  await vi.waitFor(() => expect(box.textContent).toContain("My Demos"));
+  await vi.waitFor(() => expect(box.textContent).toContain("Personal Agents"));
   expect(box.textContent).toContain("Editorial Writer");
   expect(box.textContent).toContain("Personal Assistant");
-  expect(box.textContent).not.toContain("City Demos");
+  expect(box.textContent).toContain("Turn my latest talk notes into an illustrated article");
+  expect(box.textContent).not.toContain("City Agents");
   expect(box.textContent).not.toContain("Events & Spaces Steward");
   expect(box.querySelector('[data-drawer="closed"]')).not.toBeNull();
 
@@ -94,7 +97,7 @@ test("regular resident sees only My Demos on the left rail with zero City Demos 
   device.dispose();
 });
 
-test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout, answers inline choices, previews and signs off pages, runs schema-driven plugin actions, toggles Library drawer, and localizes to Chinese", async () => {
+test("coordinator sees City Agents and Personal Agents in Grok Bot layout, answers inline choices, previews Canvas and signs off drafts, runs schema-driven plugin actions, opens Brain drawer from floating capsule, and localizes to Chinese", async () => {
   await applyLanguages(["en"]);
   const bookedCalls: Array<Readonly<Record<string, unknown>>> = [];
 
@@ -284,10 +287,10 @@ test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout,
   const { box } = frame;
 
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="city-editor"]')).not.toBeNull());
-  expect(box.textContent).toContain("City Demos");
+  expect(box.textContent).toContain("City Agents");
   expect(box.textContent).toContain("Events & Spaces Steward");
   expect(box.textContent).toContain("City Editorial Lead");
-  expect(box.textContent).toContain("My Demos");
+  expect(box.textContent).toContain("Personal Agents");
   expect(box.textContent).toContain("Editorial Writer");
   expect(box.querySelector('[data-drawer="closed"]')).not.toBeNull();
 
@@ -318,20 +321,22 @@ test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout,
 
   await vi.waitFor(() => expect(box.textContent).toContain("Autumn Residency Illustrated Report"));
   expect(box.textContent).toContain("Audience: All Residents");
-  expect(box.textContent).toContain("On This Page");
   expect(box.textContent).toContain("Highlights");
   const img = box.querySelector("img.dm-img") as HTMLImageElement | null;
   expect(img?.getAttribute("src")).toBe("/.well-known/zu-blob/bafkreiuiimagecid999");
 
-  const readPageBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Read Page") as HTMLButtonElement;
-  readPageBtn.click();
-  await vi.waitFor(() => expect(box.textContent).toContain("Forty residents shipped twelve local-first tools."));
-  const closeReaderBtn = [...box.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Close") as HTMLButtonElement;
-  closeReaderBtn.click();
+  const openCanvasBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Open Canvas") as HTMLButtonElement;
+  openCanvasBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
+  expect(box.textContent).toContain("Forty residents shipped twelve local-first tools.");
+  const closeCanvasBtn = box.querySelector('.dm-canvas-pane [aria-label="Close"]') as HTMLButtonElement;
+  closeCanvasBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="closed"]')).not.toBeNull());
 
-  const signOffBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Save to Post Drafts") as HTMLButtonElement;
+  const signOffBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Save Draft") as HTMLButtonElement;
   signOffBtn.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Signed Off"));
+  expect(box.textContent).toContain("Open in Post");
   const savedDrafts = await device.ctx.data.read("post/draft");
   expect(savedDrafts).toHaveLength(1);
 
@@ -345,25 +350,26 @@ test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout,
   signAndRunBtn.click();
   await vi.waitFor(() => expect(bookedCalls).toEqual([{ room: "Garden Hall", hours: 2 }]));
 
-  const libBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Library") as HTMLButtonElement;
-  libBtn.click();
+  const topCapsule = box.querySelector(".dm-agent-capsule") as HTMLButtonElement;
+  topCapsule.click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
-  expect(box.querySelector(".dm-drawer-head")?.textContent).toContain("Library");
-  expect(box.querySelector(".dm-drawer-head")?.textContent).not.toContain("Settings");
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Activity");
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Library");
 
   const cpPill = box.querySelector('[data-checkpoint-seq="1"]') as HTMLButtonElement;
   cpPill.click();
-  await vi.waitFor(() => expect([...box.querySelectorAll("button")].some((b) => b.textContent === "Restore")).toBe(true));
+  await vi.waitFor(() => expect([...box.querySelectorAll(".dm-cp-strip button")].some((b) => b.textContent === "Restore")).toBe(true));
   const restoreBtn = [...box.querySelectorAll(".dm-cp-strip button")].find((b) => b.textContent === "Restore") as HTMLButtonElement;
   restoreBtn.click();
   await vi.waitFor(() => expect(restoredSeq).toBe(1));
 
   await applyLanguages(["zh-Hans"]);
-  await vi.waitFor(() => expect(box.textContent).toContain("城邦 Demos"));
-  expect(box.textContent).toContain("我的 Demos");
+  await vi.waitFor(() => expect(box.textContent).toContain("城邦助理"));
+  expect(box.textContent).toContain("个人助理");
   expect(box.textContent).toContain("资料库");
   expect(box.textContent).toContain("本机签名执行");
-  expect(box.textContent).toContain("一键存入发布草稿");
+  expect(box.textContent).toContain("存入发布草稿");
+  expect(box.textContent).toContain("在发布中打开");
 
   await app.dispose();
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(false));
@@ -595,7 +601,10 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
   expect(approvePayloads[1]?.input).toBeUndefined();
   await vi.waitFor(() => expect(box.textContent).toContain("Completed cleanly."));
 
-  const settingsBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Settings") as HTMLButtonElement;
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+
+  const settingsBtn = box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement;
   settingsBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
   const pluginLabels = [...box.querySelectorAll(".dm-plugin-toggle span")].map((s) => s.textContent);
@@ -647,4 +656,443 @@ test("renders Failed and Stopped status cards with Retry even with empty plan, r
 
   await offlineApp.dispose();
   offlineDevice.dispose();
+});
+
+test("Markdown renders headings, lists, tables, code copy button, and [1] citations while rejecting XSS script tags and javascript: URLs", async () => {
+  const copiedTexts: string[] = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (txt: string) => {
+        copiedTexts.push(txt);
+      },
+    },
+  });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+
+  const sample = [
+    "## Solar Overview",
+    "### Array Status",
+    "#### Inverter Detail",
+    "Peak output hit **42 kW** with *clean* `sinusoidal` wave [1].",
+    "Safe [Grid Link](https://zuzalu.org/grid) vs [Bad](javascript:alert(1)).",
+    "<script>window.__xss = true</script>",
+    "- North roof\n- South roof",
+    "1. Inspect meter\n2. Sign log",
+    "> Local-first resilience",
+    "| Metric | Value |\n| --- | --- |\n| Output | 42 kW |",
+    "```ts\nconst kw = 42;\n```",
+  ].join("\n\n");
+
+  reactRoot.render(
+    <Markdown
+      text={sample}
+      citations={[
+        {
+          index: 1,
+          url: "https://zuzalu.org/grid",
+          site: "zuzalu.org",
+          title: "Civic Grid Report",
+        },
+      ]}
+    />,
+  );
+
+  await vi.waitFor(() => expect(host.querySelector("h2.dm-md-h2")?.textContent).toBe("Solar Overview"));
+  expect(host.querySelector("h3.dm-md-h3")?.textContent).toBe("Array Status");
+  expect(host.querySelector("h4.dm-md-h4")?.textContent).toBe("Inverter Detail");
+  expect(host.querySelectorAll("ul.dm-md-list li")).toHaveLength(2);
+  expect(host.querySelectorAll("ol.dm-md-list li")).toHaveLength(2);
+  expect(host.querySelector("blockquote.dm-md-quote")?.textContent).toContain("Local-first resilience");
+  expect(host.querySelector("table.dm-md-table td")?.textContent).toBe("Output");
+
+  expect(host.querySelectorAll("script")).toHaveLength(0);
+  const links = [...host.querySelectorAll("a")];
+  expect(links.some((a) => a.getAttribute("href")?.startsWith("javascript:"))).toBe(false);
+  expect(links.some((a) => a.getAttribute("href") === "https://zuzalu.org/grid")).toBe(true);
+
+  const citeBadge = host.querySelector("a.dm-cite-badge") as HTMLAnchorElement;
+  expect(citeBadge.textContent).toBe("1");
+  expect(citeBadge.getAttribute("href")).toBe("https://zuzalu.org/grid");
+  expect(citeBadge.getAttribute("title")).toBe("zuzalu.org · Civic Grid Report");
+
+  const copyBtn = host.querySelector(".dm-md-copybtn") as HTMLButtonElement;
+  expect(copyBtn.textContent).toBe("Copy");
+  copyBtn.click();
+  await vi.waitFor(() => expect(copyBtn.textContent).toBe("Copied"));
+  expect(copiedTexts).toEqual(["const kw = 42;"]);
+
+  reactRoot.unmount();
+});
+
+test("Agent Brain manages Memory and Routines, executes Bot Handoff, renders Paper Canvas with Open in Post navigation, and locks Web Search when tainted", async () => {
+  await applyLanguages(["en"]);
+
+  const memories: Array<{ id: string; bot: string; topic: string; text: string; tainted: boolean; updatedAt: number }> = [];
+  const routines: Array<{
+    id: string;
+    bot: string;
+    owner: string;
+    role: string;
+    name: string;
+    prompt: string;
+    enabled: boolean;
+    triggerKind: string;
+    schedule?: string;
+    eventType?: string;
+    createdAt: number;
+    updatedAt: number;
+  }> = [];
+  let routineRunCount = 0;
+  let handoffPayload: Readonly<Record<string, unknown>> | undefined;
+  let taintedSession = false;
+
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok", provider: "DeepSeek" };
+        if (call === "list") return { jobs: [] };
+        if (call === "bots-status") {
+          return {
+            bots: [
+              {
+                bot: "my-writer",
+                owner: "did:zu:ada",
+                job: "job_brain_1",
+                state: "done",
+                unread: 0,
+                memoryCount: memories.length,
+                routineCount: routines.length,
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "memory-list") {
+          return { memories: memories.filter((m) => m.bot === String(input.bot)) };
+        }
+        if (call === "memory-save") {
+          const item = {
+            id: `mem_${memories.length + 1}`,
+            bot: String(input.bot),
+            topic: String(input.topic ?? "General"),
+            text: String(input.text),
+            tainted: false,
+            updatedAt: NOW + 5,
+          };
+          memories.push(item);
+          return { memory: item };
+        }
+        if (call === "memory-delete") {
+          const idx = memories.findIndex((m) => m.id === String(input.id));
+          if (idx >= 0) memories.splice(idx, 1);
+          return { deleted: true };
+        }
+        if (call === "routine-list") {
+          return { routines: routines.filter((r) => !input.bot || r.bot === String(input.bot)) };
+        }
+        if (call === "routine-save") {
+          const existingIdx = typeof input.id === "string" ? routines.findIndex((r) => r.id === input.id) : -1;
+          const item = {
+            id: typeof input.id === "string" ? input.id : `rt_${routines.length + 1}`,
+            bot: String(input.bot),
+            owner: "did:zu:ada",
+            role: "editor",
+            name: String(input.name),
+            prompt: String(input.prompt),
+            enabled: input.enabled !== false,
+            triggerKind: typeof input.eventType === "string" ? "event" : "schedule",
+            ...(typeof input.schedule === "string" ? { schedule: input.schedule } : {}),
+            ...(typeof input.eventType === "string" ? { eventType: input.eventType } : {}),
+            createdAt: NOW,
+            updatedAt: NOW + 10,
+          };
+          if (existingIdx >= 0) routines[existingIdx] = item;
+          else routines.push(item);
+          return { routine: item };
+        }
+        if (call === "routine-run") {
+          routineRunCount += 1;
+          return { job: "job_brain_1", state: "done" };
+        }
+        if (call === "routine-delete") {
+          const idx = routines.findIndex((r) => r.id === String(input.id));
+          if (idx >= 0) routines.splice(idx, 1);
+          return { deleted: true };
+        }
+        if (call === "handoff") {
+          handoffPayload = input;
+          return { job: "job_handoff_ui", state: "done", toBot: String(input.toBot) };
+        }
+        if (call === "start") {
+          return {
+            job: "job_brain_1",
+            bot: "my-writer",
+            owner: "did:zu:ada",
+            role: "editor",
+            state: "done",
+          };
+        }
+        if (call === "get") {
+          const jobId = String(input.job);
+          if (jobId === "job_handoff_ui") {
+            return {
+              job: "job_handoff_ui",
+              bot: "my-assistant",
+              owner: "did:zu:ada",
+              role: "general",
+              state: "done",
+              steps: 1,
+              tokens: 120,
+              text: "Scheduled Friday review room.",
+              events: [
+                {
+                  seq: 1,
+                  kind: "handoff",
+                  at: NOW + 30,
+                  data: JSON.stringify({
+                    fromBot: "my-writer",
+                    toBot: "my-assistant",
+                    summary: "Article draft ready",
+                    ask: "Book Friday review room",
+                  }),
+                },
+                {
+                  seq: 2,
+                  kind: "assistant",
+                  at: NOW + 35,
+                  data: JSON.stringify({ text: "Scheduled Friday review room." }),
+                },
+              ],
+            };
+          }
+          return {
+            job: "job_brain_1",
+            bot: "my-writer",
+            owner: "did:zu:ada",
+            role: "editor",
+            state: "done",
+            steps: 2,
+            tokens: 300,
+            tainted: taintedSession,
+            text: "Synthesized grid brief [1].",
+            deliverables: [
+              {
+                id: "deliv_canvas_1",
+                kind: "post_article",
+                title: "Microgrid Synthesis",
+                summary: "Clean solar synthesis",
+                body: JSON.stringify({
+                  title: "Microgrid Synthesis",
+                  lead: "Clean solar synthesis",
+                  blocks: [
+                    {
+                      kind: "paragraph",
+                      html: "<p>Verified <strong>42 kW</strong> array<script>alert(9)</script></p><ul><li><em>Battery</em> nominal</li></ul>",
+                    },
+                  ],
+                }),
+                createdAt: NOW + 20,
+                blobs: [],
+              },
+            ],
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Synthesize solar brief"}' },
+              {
+                seq: 2,
+                kind: "tool_call",
+                at: NOW + 5,
+                data: JSON.stringify({ callId: "tc_1", tool: "web_search", input: { query: "zuzalu solar" } }),
+              },
+              {
+                seq: 3,
+                kind: "tool_result",
+                at: NOW + 8,
+                data: JSON.stringify({
+                  callId: "tc_1",
+                  tool: "web_search",
+                  ok: true,
+                  output: JSON.stringify({
+                    provider: "brave",
+                    results: [{ url: "https://zuzalu.org/solar", site: "zuzalu.org", title: "Solar Notes" }],
+                  }),
+                }),
+              },
+              {
+                seq: 4,
+                kind: "assistant",
+                at: NOW + 12,
+                data: JSON.stringify({ text: "Synthesized grid brief [1]." }),
+              },
+              {
+                seq: 5,
+                kind: "deliverable",
+                at: NOW + 20,
+                data: JSON.stringify({ id: "deliv_canvas_1" }),
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  const goSpy = vi.spyOn(activeRoot.layout, "go");
+
+  frame.open("demos");
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
+
+  taintedSession = true;
+  (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
+
+  await vi.waitFor(() => expect(box.textContent).toContain("Microgrid Synthesis"));
+  expect(box.querySelector(".dm-source-card")?.textContent).toContain("Solar Notes");
+  expect(box.querySelector("details.dm-trace-details")?.textContent).toContain("web_search");
+
+  const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
+  plusBtn.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("Web Locked"));
+  const webMenuBtn = [...box.querySelectorAll(".dm-plus-popover button")].find((b) =>
+    b.textContent?.includes("Web Locked"),
+  ) as HTMLButtonElement;
+  expect(webMenuBtn.disabled).toBe(true);
+
+  const openCanvasBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Open Canvas") as HTMLButtonElement;
+  openCanvasBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
+  expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("42 kW");
+  expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Battery nominal");
+  expect(box.querySelectorAll(".dm-paper-doc script")).toHaveLength(0);
+
+  const canvasSaveDraft = [...box.querySelectorAll(".dm-canvas-foot button")].find(
+    (b) => b.textContent === "Save Draft",
+  ) as HTMLButtonElement;
+  canvasSaveDraft.click();
+  await vi.waitFor(() =>
+    expect([...box.querySelectorAll(".dm-canvas-foot button")].some((b) => b.textContent === "Open in Post")).toBe(true),
+  );
+  const openInPostBtn = [...box.querySelectorAll(".dm-canvas-foot button")].find(
+    (b) => b.textContent === "Open in Post",
+  ) as HTMLButtonElement;
+  openInPostBtn.click();
+  expect(goSpy).toHaveBeenCalledWith("/post");
+
+  frame.open("demos");
+  await vi.waitFor(() => expect(box.querySelector(".dm-agent-capsule")).not.toBeNull());
+  if (!box.querySelector('[data-drawer="open"]')) {
+    const backBtn = [...box.querySelectorAll(".dm-canvas-pane button")].find((b) => b.textContent?.includes("Profile"));
+    if (backBtn) (backBtn as HTMLButtonElement).click();
+    else (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  }
+  await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Private · Web Locked");
+
+  const newRoutineBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) =>
+    b.textContent?.includes("New Routine"),
+  ) as HTMLButtonElement;
+  newRoutineBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Routine name…"]')).not.toBeNull());
+
+  const rtNameInput = box.querySelector('.dm-drawer input[placeholder="Routine name…"]') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(rtNameInput, "Morning Solar Check");
+  rtNameInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const rtTriggerSelect = box.querySelector('.dm-drawer select[aria-label="Trigger"]') as HTMLSelectElement;
+  rtTriggerSelect.value = "weekly_fri_09";
+  rtTriggerSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+  const rtPromptInput = box.querySelector(".dm-drawer textarea") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(rtPromptInput, "Check solar grid metrics.");
+  rtPromptInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const saveRoutineBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Save Routine") as HTMLButtonElement;
+  saveRoutineBtn.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-routine-id]")).not.toBeNull());
+
+  const switchToggle = box.querySelector('.dm-drawer [role="switch"]') as HTMLButtonElement;
+  expect(switchToggle.getAttribute("aria-checked")).toBe("true");
+  switchToggle.click();
+  await vi.waitFor(() =>
+    expect((box.querySelector('.dm-drawer [role="switch"]') as HTMLButtonElement).getAttribute("aria-checked")).toBe("false"),
+  );
+
+  const runNowBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Run Now") as HTMLButtonElement;
+  runNowBtn.click();
+  await vi.waitFor(() => expect(routineRunCount).toBe(1));
+
+  const deleteRtBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Delete") as HTMLButtonElement;
+  deleteRtBtn.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-routine-id]")).toBeNull());
+
+  const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
+  libraryTabBtn.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).toContain("No saved memories yet."));
+
+  const addMemBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent?.includes("Add Memory")) as HTMLButtonElement;
+  addMemBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Topic"]')).not.toBeNull());
+
+  const memTopicInput = box.querySelector('.dm-drawer input[placeholder="Topic"]') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(memTopicInput, "Units");
+  memTopicInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const memTextInput = box.querySelector(".dm-drawer textarea") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(memTextInput, "Always quote kW and kWh.");
+  memTextInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const saveMemBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Save Memory") as HTMLButtonElement;
+  saveMemBtn.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Always quote kW and kWh."));
+
+  const forgetBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Forget") as HTMLButtonElement;
+  forgetBtn.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
+
+  if (!box.querySelector(".dm-plus-popover")) {
+    (box.querySelector(".dm-plus-btn") as HTMLButtonElement).click();
+  }
+  await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Handoff to Agent…"));
+  const handoffMenuBtn = [...box.querySelectorAll(".dm-plus-popover button")].find((b) =>
+    b.textContent?.includes("Handoff to Agent…"),
+  ) as HTMLButtonElement;
+  handoffMenuBtn.click();
+
+  await vi.waitFor(() => expect(box.textContent).toContain("Send Handoff"));
+  const handoffTextarea = box.querySelector(".dm-handoff-popover textarea") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(handoffTextarea, "Book Friday review room");
+  handoffTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+
+  const sendHandoffBtn = [...box.querySelectorAll(".dm-handoff-popover button")].find(
+    (b) => b.textContent === "Send Handoff",
+  ) as HTMLButtonElement;
+  sendHandoffBtn.click();
+
+  await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("my-assistant"));
+  await vi.waitFor(() => expect(box.textContent).toContain("Handoff from"));
+  expect(box.textContent).toContain("Scheduled Friday review room.");
+
+  await app.dispose();
+  device.dispose();
 });

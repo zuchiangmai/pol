@@ -1,0 +1,263 @@
+import { Button } from "@pol/ui-kit/button";
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type ReactNode, useState } from "react";
+import {
+  type AdoptTarget,
+  blobUrlOf,
+  type DemosDeliverable,
+  type DemosReceipt,
+  deliverableToMarkdown,
+  previewDeliverable,
+} from "../model.ts";
+import { Markdown, RichHtmlBlocks } from "./markdown.tsx";
+import {
+  adoptNavButtonOf,
+  copyToClipboardSafe,
+  type DemosFace,
+  type DemosProps,
+  type DemosTranslator,
+  deliverableKindLabel,
+  outcomeErrorMessage,
+} from "./shared.ts";
+
+interface PaperCanvasProps {
+  readonly job: string;
+  readonly deliverable: DemosDeliverable;
+  readonly deliverables: readonly DemosDeliverable[];
+  readonly receipts: readonly DemosReceipt[];
+  readonly canManageCity: boolean;
+  readonly cityClosed: boolean;
+  readonly busy: boolean;
+  readonly adopt: DemosFace["adopt"];
+  readonly go: DemosProps["go"];
+  readonly toast: DemosProps["toast"];
+  readonly onSelectDeliverable: (deliverableId: string) => void;
+  readonly onBackToProfile: () => void;
+  readonly onClose: () => void;
+  readonly t: DemosTranslator;
+}
+
+export function PaperCanvasPane({
+  job,
+  deliverable,
+  deliverables,
+  receipts,
+  canManageCity,
+  cityClosed,
+  busy,
+  adopt,
+  go,
+  toast,
+  onSelectDeliverable,
+  onBackToProfile,
+  onClose,
+  t,
+}: PaperCanvasProps): ReactNode {
+  const [copiedMd, setCopiedMd] = useState(false);
+  const preview = previewDeliverable(deliverable);
+  const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
+  const latestReceipt = matchingReceipts[0];
+
+  const handleAdopt = async (target: AdoptTarget): Promise<void> => {
+    const res = await adopt({ job, deliverableId: deliverable.id, target });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+    }
+  };
+
+  const handleCopyMarkdown = async (): Promise<void> => {
+    const md = deliverableToMarkdown(deliverable);
+    await copyToClipboardSafe(md);
+    setCopiedMd(true);
+  };
+
+  const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
+
+  return (
+    <aside className="dm-canvas-pane" aria-label={t("Canvas")}>
+      <div className="dm-drawer-top">
+        <div className="dm-acts">
+          <button type="button" className="dm-pill-btn" onClick={onBackToProfile}>
+            ← {t("Profile")}
+          </button>
+          <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>
+          {latestReceipt ? (
+            <>
+              <span className="dm-badge" data-tone="ok">
+                {t("Signed Off")}
+              </span>
+              <Unsent pending={latestReceipt.pending} />
+            </>
+          ) : null}
+        </div>
+        <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
+          ×
+        </button>
+      </div>
+
+      {deliverables.length > 1 ? (
+        <div className="dm-canvas-tabs">
+          {deliverables.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className="dm-seg-btn"
+              aria-pressed={d.id === deliverable.id}
+              onClick={() => onSelectDeliverable(d.id)}
+            >
+              {d.title}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="dm-paper-scroll">
+        <article className="dm-paper-doc">
+          {preview.kind === "post_article" ? (
+            <div className="dm-article">
+              <h2 className="dm-article-title" dir="auto">
+                {preview.title}
+              </h2>
+              {preview.lead ? (
+                <p className="dm-article-lead" dir="auto">
+                  {preview.lead}
+                </p>
+              ) : null}
+              {preview.blocks.map((block) => {
+                if (block.kind === "divider") return <hr key={block.id} className="dm-hr" />;
+                if (block.kind === "heading") {
+                  return (
+                    <h3 key={block.id} className="dm-article-h" dir="auto">
+                      {block.text}
+                    </h3>
+                  );
+                }
+                if (block.kind === "quote") {
+                  return (
+                    <blockquote key={block.id} className="dm-quote" dir="auto">
+                      {block.richBlocks ? <RichHtmlBlocks blocks={block.richBlocks} /> : block.text}
+                      {block.cite ? <cite className="dm-cite">{block.cite}</cite> : null}
+                    </blockquote>
+                  );
+                }
+                if (block.kind === "image" && block.blob) {
+                  return (
+                    <figure key={block.id} className="dm-figure">
+                      <img
+                        className="dm-img"
+                        src={blobUrlOf(block.blob.cid)}
+                        alt={block.caption ?? block.blob.alt ?? preview.title}
+                        loading="lazy"
+                      />
+                      {block.caption ? <figcaption className="dm-caption">{block.caption}</figcaption> : null}
+                    </figure>
+                  );
+                }
+                if (block.richBlocks && block.richBlocks.length > 0) {
+                  return <RichHtmlBlocks key={block.id} blocks={block.richBlocks} />;
+                }
+                return <Markdown key={block.id} text={block.text ?? ""} t={t} />;
+              })}
+            </div>
+          ) : null}
+
+          {preview.kind === "archive_batch" ? (
+            <div className="dm-article">
+              <h2 className="dm-article-title" dir="auto">
+                {deliverable.title}
+              </h2>
+              <ul className="dm-batch">
+                {preview.items.map((item) => (
+                  <li key={item.id} className="dm-batch-item">
+                    <strong dir="auto">{item.title}</strong>
+                    {item.url ? (
+                      <a className="dm-md-link" href={item.url} target="_blank" rel="noreferrer">
+                        {item.url}
+                      </a>
+                    ) : null}
+                    {item.text ? <Markdown text={item.text} t={t} /> : null}
+                    {item.tags.length > 0 ? (
+                      <div className="dm-acts">
+                        {item.tags.map((tag) => (
+                          <span key={tag} className="dm-badge">
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {preview.kind === "bulletin_notice" ? (
+            <div className="dm-article">
+              {preview.pinned ? <span className="dm-badge">{t("Pinned Notice")}</span> : null}
+              {preview.title ? (
+                <h2 className="dm-article-title" dir="auto">
+                  {preview.title}
+                </h2>
+              ) : null}
+              <Markdown text={preview.text} t={t} />
+            </div>
+          ) : null}
+
+          {preview.kind === "report" ? (
+            <div className="dm-article">
+              <h2 className="dm-article-title" dir="auto">
+                {preview.title}
+              </h2>
+              <Markdown text={preview.text} t={t} />
+              {preview.tags.length > 0 ? (
+                <div className="dm-acts">
+                  {preview.tags.map((tag) => (
+                    <span key={tag} className="dm-badge">
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </article>
+      </div>
+
+      <div className="dm-canvas-foot">
+        <Button type="button" variant="ghost" onClick={() => void handleCopyMarkdown()}>
+          {copiedMd ? t("Copied") : t("Copy Markdown")}
+        </Button>
+
+        <div className="dm-acts">
+          {navSpec ? (
+            <Button type="button" variant="ghost" onClick={() => go(navSpec.route)}>
+              {navSpec.label}
+            </Button>
+          ) : null}
+
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
+            {t("Save Draft")}
+          </Button>
+
+          {deliverable.kind === "post_article" && !cityClosed ? (
+            <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("post_note")}>
+              {t("Publish Note")}
+            </Button>
+          ) : null}
+
+          {(deliverable.kind === "archive_batch" || deliverable.kind === "report") && !cityClosed ? (
+            <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("archive_item")}>
+              {t("Sign to Archive")}
+            </Button>
+          ) : null}
+
+          {deliverable.kind === "bulletin_notice" && canManageCity && !cityClosed ? (
+            <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("bulletin_notice")}>
+              {t("Post to Notices")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </aside>
+  );
+}

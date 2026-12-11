@@ -2,8 +2,11 @@ import { checkUnit } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, recordCid, type ValueMap } from "@pol/zu";
 import { describe, expect, test } from "vitest";
+import { mergeCityBots } from "../src/bots.ts";
 import * as demosApp from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
+import { type DemosModel, type DemosTaskDetail, previewDeliverable } from "../src/model.ts";
+import { computeAdaptivePollDelayMs } from "../src/storage.ts";
+import { projectHomeTurns } from "../src/turns.ts";
 import { demosBotsUnit, demosReceiptsUnit } from "../src/units.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
@@ -914,7 +917,10 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     });
     expect(dispatched.ok).toBe(true);
     expect(lastStartPayload?.bot).toBe("my-writer");
-    expect(String(lastStartPayload?.ask)).toContain("[Standing instructions:");
+    expect(lastStartPayload?.ask).toBe("Turn my private notes into a workshop booking");
+    expect(String(lastStartPayload?.ask)).not.toContain("[Standing instructions:");
+    expect(String(lastStartPayload?.soul)).toContain("Turn personal notes");
+    expect(lastStartPayload?.continueBot).toBe(true);
     expect(coordModel.sources.state.getSnapshot().active?.ask).toBe("Turn my private notes into a workshop booking");
     expect(lastStartPayload?.tainted).toBeUndefined();
     expect(lastStartPayload?.sandbox).toBeUndefined();
@@ -1491,5 +1497,524 @@ describe("P0 reliability: personal AI routing, watch backoff, reload recovery, n
     expect(afterRestore?.text).toBeUndefined();
 
     device.dispose();
+  });
+});
+
+describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, handoff, and multi-turn svc.ai", () => {
+  test("projects chronological multi-turn events with attachments, steer, routine, handoff, tool traces, web citations, and live draftText", () => {
+    const detail: DemosTaskDetail = {
+      job: "job_turns_1",
+      bot: "my-writer",
+      owner: "did:zu:ada",
+      scope: "self",
+      role: "editor",
+      state: "running",
+      ask: "Summarize community energy notes",
+      steps: 4,
+      tokens: 640,
+      draftText: "Drafting section two with live metrics [1]...",
+      pollMs: 150,
+      tainted: false,
+      plan: [],
+      checkpoints: [{ seq: 3, label: "Fetched sources", createdAt: NOW + 30, bytes: 4096 }],
+      deliverables: [
+        {
+          id: "deliv_t1",
+          kind: "post_article",
+          title: "Solar Microgrid Recap",
+          summary: "Clean energy summary",
+          body: JSON.stringify({
+            title: "Solar Microgrid Recap",
+            blocks: [
+              {
+                kind: "paragraph",
+                html: '<p>Verified <strong>42 kW</strong> output and <a href="https://zuzalu.org/grid">grid report</a><script>alert(1)</script> <a href="javascript:evil()">bad</a></p><ul><li><em>North</em> array</li><li><code>18.4 kWh</code> battery</li></ul>',
+              },
+            ],
+          }),
+          createdAt: NOW + 40,
+          blobs: [],
+        },
+      ],
+      events: [
+        {
+          seq: 1,
+          kind: "routine",
+          at: NOW,
+          data: JSON.stringify({
+            routineId: "rt_morning",
+            name: "Morning Energy Check",
+            triggerKind: "schedule",
+            schedule: "daily:08:00",
+          }),
+        },
+        {
+          seq: 2,
+          kind: "user",
+          at: NOW + 1,
+          data: JSON.stringify({ text: "[Routine: Morning Energy Check]\nCheck solar metrics" }),
+        },
+        {
+          seq: 3,
+          kind: "tool_call",
+          at: NOW + 10,
+          data: JSON.stringify({
+            callId: "c_web_1",
+            tool: "web_search",
+            input: { query: "community microgrid benchmarks" },
+          }),
+        },
+        {
+          seq: 4,
+          kind: "tool_result",
+          at: NOW + 15,
+          data: JSON.stringify({
+            callId: "c_web_1",
+            tool: "web_search",
+            ok: true,
+            output: JSON.stringify({
+              provider: "brave",
+              results: [
+                {
+                  url: "https://zuzalu.org/grid-2026",
+                  site: "zuzalu.org",
+                  title: "Civic Microgrid Report 2026",
+                  snippet: "Peak solar output reached 42 kW.",
+                },
+              ],
+            }),
+          }),
+        },
+        {
+          seq: 5,
+          kind: "assistant",
+          at: NOW + 20,
+          data: JSON.stringify({ text: "Initial benchmark comparison is ready [1]." }),
+        },
+        {
+          seq: 6,
+          kind: "checkpoint",
+          at: NOW + 30,
+          data: JSON.stringify({ seq: 3, label: "Fetched sources" }),
+        },
+        {
+          seq: 7,
+          kind: "deliverable",
+          at: NOW + 40,
+          data: JSON.stringify({ id: "deliv_t1" }),
+        },
+        {
+          seq: 8,
+          kind: "user",
+          at: NOW + 50,
+          data: JSON.stringify({
+            text: "Fold in the attached inverter log",
+            attachments: ["uploads/inverter-q4.csv", "local-notes-list.json"],
+            localContext: true,
+          }),
+        },
+        {
+          seq: 9,
+          kind: "steer",
+          at: NOW + 55,
+          data: JSON.stringify({ text: "Keep the lead under 40 words" }),
+        },
+        {
+          seq: 10,
+          kind: "handoff",
+          at: NOW + 60,
+          data: JSON.stringify({
+            fromBot: "my-assistant",
+            toBot: "my-writer",
+            summary: " Verified schedule availability.",
+            ask: "Add Friday demo time",
+            includeWorkspace: true,
+          }),
+        },
+      ],
+      createdAt: NOW,
+      updatedAt: NOW + 65,
+    };
+
+    const turns = projectHomeTurns(detail);
+    expect(turns.map((t) => t.kind)).toEqual([
+      "routine",
+      "tools",
+      "assistant",
+      "checkpoint",
+      "deliverable",
+      "user",
+      "user",
+      "handoff",
+      "assistant",
+    ]);
+
+    const routineTurn = turns[0];
+    expect(routineTurn?.kind === "routine" && routineTurn.name).toBe("Morning Energy Check");
+
+    const toolGroup = turns[1];
+    expect(toolGroup?.kind === "tools" && toolGroup.traces[0]?.tool).toBe("web_search");
+    expect(toolGroup?.kind === "tools" && toolGroup.traces[0]?.inputSummary).toContain("community microgrid benchmarks");
+    expect(toolGroup?.kind === "tools" && toolGroup.traces[0]?.pending).toBe(false);
+
+    const firstAssistant = turns[2];
+    expect(firstAssistant?.kind === "assistant" && firstAssistant.streaming).toBe(false);
+    expect(firstAssistant?.kind === "assistant" && firstAssistant.citations).toEqual([
+      {
+        index: 1,
+        url: "https://zuzalu.org/grid-2026",
+        site: "zuzalu.org",
+        title: "Civic Microgrid Report 2026",
+        snippet: "Peak solar output reached 42 kW.",
+      },
+    ]);
+
+    const followUpUser = turns[5];
+    expect(followUpUser?.kind === "user" && followUpUser.attachments).toEqual(["inverter-q4.csv"]);
+    expect(followUpUser?.kind === "user" && followUpUser.localContext).toBe(true);
+
+    const steerTurn = turns[6];
+    expect(steerTurn?.kind === "user" && steerTurn.isSteer).toBe(true);
+
+    const handoffTurn = turns[7];
+    expect(handoffTurn?.kind === "handoff" && handoffTurn.direction).toBe("incoming");
+    expect(handoffTurn?.kind === "handoff" && handoffTurn.includeWorkspace).toBe(true);
+
+    const liveDraft = turns[8];
+    expect(liveDraft?.kind === "assistant" && liveDraft.streaming).toBe(true);
+    expect(liveDraft?.kind === "assistant" && liveDraft.text).toContain("Drafting section two");
+
+    const deliv = detail.deliverables[0];
+    expect(deliv).toBeDefined();
+    if (deliv) {
+      const preview = previewDeliverable(deliv);
+      expect(preview.kind).toBe("post_article");
+      if (preview.kind === "post_article") {
+        const rich = preview.blocks[0]?.richBlocks ?? [];
+        expect(rich.map((b) => b.kind)).toEqual(["paragraph", "ul"]);
+        const serialized = JSON.stringify(rich);
+        expect(serialized).not.toContain("alert(1)");
+        expect(serialized).not.toContain("javascript:");
+        expect(serialized).toContain("https://zuzalu.org/grid");
+      }
+    }
+  });
+
+  test("computes adaptive streaming/backoff poll intervals and preserves pending flag on unconfirmed City Agents", () => {
+    expect(computeAdaptivePollDelayMs({ draftText: "Streaming token", pollMs: 400 }, 0)).toBe(150);
+    expect(computeAdaptivePollDelayMs({ pollMs: 220 }, 0)).toBe(220);
+    expect(computeAdaptivePollDelayMs({}, 0)).toBe(400);
+    expect(computeAdaptivePollDelayMs(undefined, 1)).toBe(400);
+    expect(computeAdaptivePollDelayMs(undefined, 2)).toBe(800);
+    expect(computeAdaptivePollDelayMs(undefined, 3)).toBe(1600);
+    expect(computeAdaptivePollDelayMs(undefined, 6)).toBe(3200);
+
+    const merged = mergeCityBots(
+      [
+        {
+          key: "city-editor",
+          cid: "bafkreieditor",
+          id: "city-editor",
+          by: "did:zu:ada",
+          name: "City Editorial Lead",
+          icon: "✒️",
+          role: "editor",
+          prompt: "Updated city prompt",
+          plugins: ["post", "archive"],
+          removed: false,
+          at: NOW,
+          pending: true,
+        },
+        {
+          key: "city-salon",
+          cid: "bafkreisalon",
+          id: "city-salon",
+          by: "did:zu:ada",
+          name: "Salon Host",
+          icon: "🏛️",
+          role: "clerk",
+          prompt: "Host salons",
+          plugins: ["events"],
+          removed: false,
+          at: NOW,
+          pending: true,
+        },
+      ],
+      new Set(["did:zu:ada"]),
+    );
+    const editor = merged.find((b) => b.id === "city-editor");
+    const salon = merged.find((b) => b.id === "city-salon");
+    expect(editor?.pending).toBe(true);
+    expect(salon?.pending).toBe(true);
+    expect(salon?.custom).toBe(true);
+  });
+
+  test("drives Memory CRUD, Routine schedule/event CRUD & Run Now, Bot Handoff, Checkpoint Branching, follow-up Steer with attachments, Web taint locking, and multi-turn svc.ai history", async () => {
+    const startCalls: ValueMap[] = [];
+    const sayCalls: ValueMap[] = [];
+    const handoffCalls: ValueMap[] = [];
+    const storedMemories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
+    const storedRoutines: Array<{
+      id: string;
+      bot: string;
+      owner: string;
+      role: string;
+      name: string;
+      prompt: string;
+      enabled: boolean;
+      triggerKind: string;
+      schedule?: string;
+      eventType?: string;
+      updatedAt: number;
+    }> = [];
+    let nextTainted = false;
+
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+      services: {
+        agent: async (call, input) => {
+          if (call === "state") return { key: "ok", provider: "DeepSeek" };
+          if (call === "list") return { jobs: [] };
+          if (call === "bots-status") {
+            return {
+              bots: [
+                {
+                  bot: "my-writer",
+                  owner: "did:zu:ada",
+                  latestJob: "job_home_1",
+                  state: "done",
+                  unread: 2,
+                  tainted: nextTainted,
+                  summary: "Drafted energy lead",
+                  updatedAt: NOW + 10,
+                },
+              ],
+            };
+          }
+          if (call === "memory-list") {
+            const bot = String(input.bot ?? "");
+            return { memories: storedMemories.filter((m) => m.bot === bot) };
+          }
+          if (call === "memory-save") {
+            const mem = {
+              id: typeof input.id === "string" ? input.id : `mem_${storedMemories.length + 1}`,
+              bot: String(input.bot),
+              topic: typeof input.topic === "string" && input.topic ? input.topic : "general",
+              text: String(input.text),
+              updatedAt: NOW + 5,
+            };
+            const idx = storedMemories.findIndex((m) => m.id === mem.id);
+            if (idx >= 0) storedMemories[idx] = mem;
+            else storedMemories.push(mem);
+            return { memory: mem };
+          }
+          if (call === "memory-delete") {
+            const id = String(input.id);
+            const idx = storedMemories.findIndex((m) => m.id === id);
+            if (idx >= 0) storedMemories.splice(idx, 1);
+            return { deleted: true, id };
+          }
+          if (call === "routine-list") {
+            const bot = typeof input.bot === "string" ? input.bot : undefined;
+            return { routines: bot ? storedRoutines.filter((r) => r.bot === bot) : storedRoutines };
+          }
+          if (call === "routine-save") {
+            const triggerKind = typeof input.eventType === "string" && input.eventType ? "event" : "schedule";
+            const rt = {
+              id: typeof input.id === "string" ? input.id : `rt_${storedRoutines.length + 1}`,
+              bot: String(input.bot),
+              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              role: typeof input.role === "string" ? input.role : "editor",
+              name: String(input.name),
+              prompt: String(input.prompt),
+              enabled: input.enabled !== false,
+              triggerKind,
+              ...(typeof input.schedule === "string" ? { schedule: input.schedule } : {}),
+              ...(typeof input.eventType === "string" ? { eventType: input.eventType } : {}),
+              updatedAt: NOW + 8,
+            };
+            const idx = storedRoutines.findIndex((r) => r.id === rt.id);
+            if (idx >= 0) storedRoutines[idx] = rt;
+            else storedRoutines.push(rt);
+            return { routine: rt };
+          }
+          if (call === "routine-delete") {
+            const id = String(input.id);
+            const idx = storedRoutines.findIndex((r) => r.id === id);
+            if (idx >= 0) storedRoutines.splice(idx, 1);
+            return { deleted: true, id };
+          }
+          if (call === "routine-run") {
+            return { job: "job_routine_run_1", state: "done" };
+          }
+          if (call === "handoff") {
+            handoffCalls.push(input);
+            return { job: "job_handoff_dest", state: "done", toBot: String(input.toBot) };
+          }
+          if (call === "start") {
+            startCalls.push(input);
+            const jobId = `job_start_${startCalls.length}`;
+            return {
+              job: jobId,
+              bot: typeof input.bot === "string" ? input.bot : "my-writer",
+              owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+              role: typeof input.role === "string" ? input.role : "editor",
+              state: "done",
+            };
+          }
+          if (call === "say") {
+            sayCalls.push(input);
+            return { job: String(input.job), state: "done" };
+          }
+          if (call === "get") {
+            const jobId = String(input.job);
+            const bot = jobId === "job_handoff_dest" ? "my-assistant" : "my-writer";
+            return {
+              job: jobId,
+              bot,
+              owner: "did:zu:ada",
+              role: bot === "my-assistant" ? "general" : "editor",
+              state: "done",
+              steps: 2,
+              tokens: 200,
+              tainted: nextTainted,
+              text: `Completed ${jobId}`,
+              checkpoints: [{ seq: 1, label: "Outline checkpoint", createdAt: NOW, bytes: 2048 }],
+              deliverables: [],
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Initial prompt"}' },
+                { seq: 2, kind: "assistant", at: NOW + 5, data: JSON.stringify({ text: `Completed ${jobId}` }) },
+              ],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    device.seed("did:zu:city", {
+      type: "city/role",
+      key: "coord-ada",
+      to: "did:zu:city",
+      at: NOW - 10_000,
+      body: { who: "did:zu:ada", kind: "coordinator", ok: true },
+    });
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+    expect(model.sources.state.getSnapshot().botStatuses["my-writer"]?.unread).toBe(2);
+
+    const savedMem = await model.commands.saveMemory.run({
+      bot: "my-writer",
+      topic: "style",
+      text: "Prefer concise active-voice headings.",
+    });
+    expect(savedMem.ok).toBe(true);
+    expect(model.sources.state.getSnapshot().memories).toHaveLength(1);
+
+    const memId = savedMem.ok ? savedMem.data.memory.id : "";
+    const delMem = await model.commands.deleteMemory.run({ id: memId, bot: "my-writer" });
+    expect(delMem.ok).toBe(true);
+    expect(model.sources.state.getSnapshot().memories).toHaveLength(0);
+
+    const savedRt = await model.commands.saveRoutine.run({
+      bot: "my-writer",
+      name: "Daily Digest",
+      prompt: "Summarize new community posts.",
+      schedule: "daily:08:00",
+    });
+    expect(savedRt.ok).toBe(true);
+    expect(model.sources.state.getSnapshot().routines).toHaveLength(1);
+    const rtId = savedRt.ok ? savedRt.data.routine.id : "";
+
+    const ranRt = await model.commands.runRoutine.run({ id: rtId, bot: "my-writer" });
+    expect(ranRt.ok && ranRt.data.job).toBe("job_routine_run_1");
+    await settle();
+
+    const delRt = await model.commands.deleteRoutine.run({ id: rtId, bot: "my-writer" });
+    expect(delRt.ok).toBe(true);
+    expect(model.sources.state.getSnapshot().routines).toHaveLength(0);
+
+    await model.commands.dispatch.run({ ask: "Research solar pricing", bot: "my-writer", web: true });
+    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art", "sandbox"]);
+    await settle();
+
+    const steeredWithFile = await model.commands.steer.run({
+      text: "Compare against this quote",
+      attachments: [{ name: "quote.txt", mime: "text/plain", text: "Inverter: 1200" }],
+    });
+    expect(steeredWithFile.ok).toBe(true);
+    expect(sayCalls).toHaveLength(1);
+    expect(Array.isArray(sayCalls[0]?.attachments) && sayCalls[0]?.attachments).toHaveLength(1);
+    expect(String(sayCalls[0]?.soul)).toContain("Turn personal notes");
+
+    nextTainted = true;
+    await model.commands.configure.run({ refresh: true });
+    await settle();
+    await model.commands.dispatch.run({ ask: "Follow up while tainted", bot: "my-writer", web: true });
+    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "art", "sandbox"]);
+
+    const branched = await model.commands.branchCheckpoint.run({
+      seq: 1,
+      ask: "Branch into a short executive summary",
+    });
+    expect(branched.ok).toBe(true);
+    expect(startCalls.at(-1)?.fromCheckpoint).toBe(1);
+    expect(startCalls.at(-1)?.continueBot).toBe(true);
+
+    const handedOff = await model.commands.handoffBot.run({
+      toBot: "my-assistant",
+      ask: "Schedule Friday review room",
+      includeWorkspace: true,
+    });
+    expect(handedOff.ok).toBe(true);
+    expect(handoffCalls).toHaveLength(1);
+    expect(handoffCalls[0]?.toBot).toBe("my-assistant");
+    expect(model.sources.state.getSnapshot().activeBot.id).toBe("my-assistant");
+
+    device.dispose();
+
+    const aiMessagesSeen: unknown[] = [];
+    const aiDevice = start(demosApp, {
+      me: "did:zu:bob",
+      city: "did:zu:city",
+      residents: ["did:zu:bob"],
+      now: NOW,
+      services: {
+        ai: async (call, input) => {
+          if (call === "chat") {
+            aiMessagesSeen.push(input.messages);
+            return {
+              text: `Turn ${aiMessagesSeen.length} response`,
+              model: "personal-model",
+              tokens: 50,
+              cut: false,
+            };
+          }
+          return {};
+        },
+      },
+    });
+    await aiDevice.settle();
+    await settle();
+    const aiModel = aiDevice.model<DemosModel>("demos");
+
+    await aiModel.commands.dispatch.run({ ask: "First personal turn", bot: "my-writer" });
+    await settle();
+    await aiModel.commands.steer.run({ text: "Second personal turn" });
+    await settle();
+
+    expect(aiMessagesSeen).toHaveLength(2);
+    const secondCallMsgs = aiMessagesSeen[1] as ReadonlyArray<{ readonly role: string; readonly content: string }>;
+    expect(secondCallMsgs.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    const aiTurns = projectHomeTurns(aiModel.sources.state.getSnapshot().active);
+    expect(aiTurns.filter((t) => t.kind === "user")).toHaveLength(2);
+    expect(aiTurns.filter((t) => t.kind === "assistant")).toHaveLength(2);
+
+    aiDevice.dispose();
   });
 });

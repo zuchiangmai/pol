@@ -1,0 +1,470 @@
+import { type ReactNode, useState } from "react";
+import type { DemosRichBlockNode, DemosRichInlineNode } from "../model.ts";
+import type { DemosWebCitation } from "../turns.ts";
+import { copyToClipboardSafe, type DemosTranslator } from "./shared.ts";
+
+interface MarkdownProps {
+  readonly text: string;
+  readonly citations?: readonly DemosWebCitation[];
+  readonly streaming?: boolean;
+  readonly t?: DemosTranslator;
+}
+
+interface KeyedItem<T> {
+  readonly id: string;
+  readonly value: T;
+  readonly order: number;
+}
+
+function toKeyedList<T>(items: readonly T[], prefix: string): readonly KeyedItem<T>[] {
+  const out: KeyedItem<T>[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item !== undefined) {
+      out.push({ id: `${prefix}-${i}`, value: item, order: i });
+    }
+  }
+  return out;
+}
+
+type MdBlock =
+  | { readonly id: string; readonly kind: "heading"; readonly level: 2 | 3 | 4; readonly text: string }
+  | { readonly id: string; readonly kind: "paragraph"; readonly lines: readonly KeyedItem<string>[] }
+  | { readonly id: string; readonly kind: "code"; readonly lang: string; readonly code: string }
+  | { readonly id: string; readonly kind: "ul"; readonly items: readonly KeyedItem<string>[] }
+  | { readonly id: string; readonly kind: "ol"; readonly items: readonly KeyedItem<string>[] }
+  | { readonly id: string; readonly kind: "quote"; readonly lines: readonly KeyedItem<string>[] }
+  | {
+      readonly id: string;
+      readonly kind: "table";
+      readonly headers: readonly KeyedItem<string>[];
+      readonly rows: readonly KeyedItem<readonly KeyedItem<string>[]>[];
+    }
+  | { readonly id: string; readonly kind: "hr" };
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return false;
+  const cells = trimmed
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((c) => c.trim());
+  return cells.length >= 1 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
+
+function splitTableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((c) => c.trim());
+}
+
+function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
+  const normalized = raw.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const blocks: MdBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    const blockId = `b-${blocks.length}`;
+
+    if (trimmed === "") {
+      i += 1;
+      continue;
+    }
+
+    const fenceMatch = /^```([\w+-]*)\s*$/.exec(trimmed);
+    if (fenceMatch) {
+      const lang = fenceMatch[1] ?? "";
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length) {
+        const cur = lines[i] ?? "";
+        if (/^```\s*$/.test(cur.trim())) {
+          i += 1;
+          break;
+        }
+        codeLines.push(cur);
+        i += 1;
+      }
+      blocks.push({ id: blockId, kind: "code", lang, code: codeLines.join("\n") });
+      continue;
+    }
+
+    if (/^(?:---|\*\*\*|___)\s*$/.test(trimmed)) {
+      blocks.push({ id: blockId, kind: "hr" });
+      i += 1;
+      continue;
+    }
+
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const hashes = (headingMatch[1] ?? "##").length;
+      const level: 2 | 3 | 4 = hashes <= 2 ? 2 : hashes === 3 ? 3 : 4;
+      blocks.push({ id: blockId, kind: "heading", level, text: (headingMatch[2] ?? "").trim() });
+      i += 1;
+      continue;
+    }
+
+    if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1] ?? "")) {
+      const headers = toKeyedList(splitTableCells(line), `${blockId}-th`);
+      i += 2;
+      const rows: KeyedItem<readonly KeyedItem<string>[]>[] = [];
+      while (i < lines.length) {
+        const rowLine = lines[i] ?? "";
+        if (!rowLine.trim() || !rowLine.includes("|")) break;
+        const rowOrder = rows.length;
+        const rowId = `${blockId}-tr-${rowOrder}`;
+        rows.push({
+          id: rowId,
+          order: rowOrder,
+          value: toKeyedList(splitTableCells(rowLine), `${rowId}-td`),
+        });
+        i += 1;
+      }
+      blocks.push({ id: blockId, kind: "table", headers, rows });
+      continue;
+    }
+
+    if (/^>\s?/.test(trimmed)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length) {
+        const ql = (lines[i] ?? "").trim();
+        if (!/^>\s?/.test(ql)) break;
+        quoteLines.push(ql.replace(/^>\s?/, ""));
+        i += 1;
+      }
+      blocks.push({ id: blockId, kind: "quote", lines: toKeyedList(quoteLines, `${blockId}-q`) });
+      continue;
+    }
+
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const ul = (lines[i] ?? "").trim();
+        const m = /^[-*+]\s+(.+)$/.exec(ul);
+        if (!m) break;
+        items.push((m[1] ?? "").trim());
+        i += 1;
+      }
+      blocks.push({ id: blockId, kind: "ul", items: toKeyedList(items, `${blockId}-ul`) });
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length) {
+        const ol = (lines[i] ?? "").trim();
+        const m = /^\d+\.\s+(.+)$/.exec(ol);
+        if (!m) break;
+        items.push((m[1] ?? "").trim());
+        i += 1;
+      }
+      blocks.push({ id: blockId, kind: "ol", items: toKeyedList(items, `${blockId}-ol`) });
+      continue;
+    }
+
+    const paraLines: string[] = [line.trim()];
+    i += 1;
+    while (i < lines.length) {
+      const next = lines[i] ?? "";
+      const nt = next.trim();
+      if (
+        nt === "" ||
+        /^```/.test(nt) ||
+        /^#{1,6}\s+/.test(nt) ||
+        /^>\s?/.test(nt) ||
+        /^[-*+]\s+/.test(nt) ||
+        /^\d+\.\s+/.test(nt) ||
+        /^(?:---|\*\*\*|___)\s*$/.test(nt) ||
+        (nt.includes("|") && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1] ?? ""))
+      ) {
+        break;
+      }
+      paraLines.push(nt);
+      i += 1;
+    }
+    blocks.push({ id: blockId, kind: "paragraph", lines: toKeyedList(paraLines, `${blockId}-ln`) });
+  }
+
+  return blocks;
+}
+
+function isSafeExternalUrl(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!/^https?:\/\/[^\s<>"]+$/i.test(trimmed)) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function renderInlineMarkdown(
+  raw: string,
+  citationByIndex: ReadonlyMap<number, DemosWebCitation>,
+  keyPrefix: string,
+): readonly ReactNode[] {
+  const out: ReactNode[] = [];
+  const tokenRe = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\[(\d{1,2})\](?!\()/g;
+  let lastIdx = 0;
+  let count = 0;
+
+  for (const m of raw.matchAll(tokenRe)) {
+    const idx = m.index ?? 0;
+    if (idx > lastIdx) {
+      out.push(raw.slice(lastIdx, idx));
+    }
+    lastIdx = idx + m[0].length;
+    const key = `${keyPrefix}-${count++}`;
+
+    if (m[1] !== undefined) {
+      out.push(
+        <code key={key} className="dm-md-code-inline">
+          {m[1]}
+        </code>,
+      );
+      continue;
+    }
+    if (m[2] !== undefined && m[3] !== undefined) {
+      const safeHref = isSafeExternalUrl(m[3]);
+      if (safeHref) {
+        out.push(
+          <a key={key} className="dm-md-link" href={safeHref} target="_blank" rel="noreferrer">
+            {renderInlineMarkdown(m[2], citationByIndex, key)}
+          </a>,
+        );
+      } else {
+        out.push(m[2]);
+      }
+      continue;
+    }
+    if (m[4] !== undefined || m[5] !== undefined) {
+      const boldBody = m[4] ?? m[5] ?? "";
+      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key)}</strong>);
+      continue;
+    }
+    if (m[6] !== undefined || m[7] !== undefined) {
+      const italicBody = m[6] ?? m[7] ?? "";
+      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key)}</em>);
+      continue;
+    }
+    if (m[8] !== undefined) {
+      const citeNum = Number.parseInt(m[8], 10);
+      const cite = citationByIndex.get(citeNum);
+      if (cite) {
+        out.push(
+          <a key={key} className="dm-cite-badge" href={cite.url} target="_blank" rel="noreferrer" title={`${cite.site} · ${cite.title}`}>
+            {citeNum}
+          </a>,
+        );
+      } else {
+        out.push(
+          <span key={key} className="dm-cite-badge">
+            {citeNum}
+          </span>,
+        );
+      }
+    }
+  }
+
+  if (lastIdx < raw.length) {
+    out.push(raw.slice(lastIdx));
+  }
+  return out;
+}
+
+function CodeBlock({ lang, code, t }: { readonly lang: string; readonly code: string; readonly t?: DemosTranslator }): ReactNode {
+  const [copied, setCopied] = useState(false);
+
+  const onCopy = async (): Promise<void> => {
+    await copyToClipboardSafe(code);
+    setCopied(true);
+  };
+
+  const copyLabel = copied ? (t ? t("Copied") : "Copied") : t ? t("Copy") : "Copy";
+
+  return (
+    <div className="dm-md-codeblock">
+      <div className="dm-md-codehead">
+        <span className="dm-md-codelang">{lang || "code"}</span>
+        <button type="button" className="dm-md-copybtn" onClick={() => void onCopy()}>
+          {copyLabel}
+        </button>
+      </div>
+      <pre className="dm-md-pre">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+export function Markdown({ text, citations = [], streaming = false, t }: MarkdownProps): ReactNode {
+  const citationByIndex = new Map(citations.map((c) => [c.index, c]));
+  const blocks = parseMarkdownBlocks(text);
+
+  return (
+    <div className="dm-md" dir="auto">
+      {blocks.map((block) => {
+        if (block.kind === "hr") {
+          return <hr key={block.id} className="dm-hr" />;
+        }
+        if (block.kind === "heading") {
+          const content = renderInlineMarkdown(block.text, citationByIndex, block.id);
+          if (block.level === 2) {
+            return (
+              <h2 key={block.id} className="dm-md-h2">
+                {content}
+              </h2>
+            );
+          }
+          if (block.level === 3) {
+            return (
+              <h3 key={block.id} className="dm-md-h3">
+                {content}
+              </h3>
+            );
+          }
+          return (
+            <h4 key={block.id} className="dm-md-h4">
+              {content}
+            </h4>
+          );
+        }
+        if (block.kind === "code") {
+          return <CodeBlock key={block.id} lang={block.lang} code={block.code} {...(t ? { t } : {})} />;
+        }
+        if (block.kind === "quote") {
+          return (
+            <blockquote key={block.id} className="dm-md-quote">
+              {block.lines.map((line) => (
+                <p key={line.id}>{renderInlineMarkdown(line.value, citationByIndex, line.id)}</p>
+              ))}
+            </blockquote>
+          );
+        }
+        if (block.kind === "ul") {
+          return (
+            <ul key={block.id} className="dm-md-list">
+              {block.items.map((it) => (
+                <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.kind === "ol") {
+          return (
+            <ol key={block.id} className="dm-md-list">
+              {block.items.map((it) => (
+                <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id)}</li>
+              ))}
+            </ol>
+          );
+        }
+        if (block.kind === "table") {
+          return (
+            <div key={block.id} className="dm-md-table-wrap">
+              <table className="dm-md-table">
+                <thead>
+                  <tr>
+                    {block.headers.map((h) => (
+                      <th key={h.id}>{renderInlineMarkdown(h.value, citationByIndex, h.id)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.value.map((cell) => (
+                        <td key={cell.id}>{renderInlineMarkdown(cell.value, citationByIndex, cell.id)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        return (
+          <p key={block.id} className="dm-md-p">
+            {block.lines.map((ln) => (
+              <span key={ln.id}>
+                {ln.order > 0 ? <br /> : null}
+                {renderInlineMarkdown(ln.value, citationByIndex, ln.id)}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+      {streaming ? <span className="dm-stream-cursor" aria-hidden="true" /> : null}
+    </div>
+  );
+}
+
+function renderRichInlineNodes(nodes: readonly DemosRichInlineNode[], keyPrefix: string): readonly ReactNode[] {
+  const keyed = toKeyedList(nodes, keyPrefix);
+  return keyed.map((entry) => {
+    const node = entry.value;
+    if (node.kind === "text") return node.text;
+    if (node.kind === "br") return <br key={entry.id} />;
+    if (node.kind === "code") {
+      return (
+        <code key={entry.id} className="dm-md-code-inline">
+          {node.text}
+        </code>
+      );
+    }
+    if (node.kind === "strong") {
+      return <strong key={entry.id}>{renderRichInlineNodes(node.children, entry.id)}</strong>;
+    }
+    if (node.kind === "em") {
+      return <em key={entry.id}>{renderRichInlineNodes(node.children, entry.id)}</em>;
+    }
+    return (
+      <a key={entry.id} className="dm-md-link" href={node.href} target="_blank" rel="noreferrer">
+        {renderRichInlineNodes(node.children, entry.id)}
+      </a>
+    );
+  });
+}
+
+export function RichHtmlBlocks({ blocks }: { readonly blocks: readonly DemosRichBlockNode[] }): ReactNode {
+  const keyedBlocks = toKeyedList(blocks, "rh");
+  return (
+    <div className="dm-md" dir="auto">
+      {keyedBlocks.map((entry) => {
+        const block = entry.value;
+        if (block.kind === "ul") {
+          const items = toKeyedList(block.items, `${entry.id}-li`);
+          return (
+            <ul key={entry.id} className="dm-md-list">
+              {items.map((item) => (
+                <li key={item.id}>{renderRichInlineNodes(item.value, item.id)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.kind === "ol") {
+          const items = toKeyedList(block.items, `${entry.id}-li`);
+          return (
+            <ol key={entry.id} className="dm-md-list">
+              {items.map((item) => (
+                <li key={item.id}>{renderRichInlineNodes(item.value, item.id)}</li>
+              ))}
+            </ol>
+          );
+        }
+        return (
+          <p key={entry.id} className="dm-md-p">
+            {renderRichInlineNodes(block.inlines, entry.id)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
