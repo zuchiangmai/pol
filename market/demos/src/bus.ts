@@ -10,6 +10,7 @@ import {
   type DemosTaskDetail,
   isPlainRecord,
   previewDeliverable,
+  resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 
@@ -165,15 +166,16 @@ export async function executeGrantedPluginAction(params: {
   const botId = task?.bot ?? snap.activeBot.id;
   const targetBot = snap.bots.find((b) => b.id === botId) ?? DEFAULT_CITY_BOTS.find((b) => b.id === botId) ?? snap.activeBot;
 
-  if (!targetBot.plugins.includes(targetApp)) {
+  const effectivePlugins = resolveBotConnectedPlugins(targetBot, snap.plugins, snap.disabledPlugins);
+  if (!effectivePlugins.includes(targetApp)) {
     return {
       ok: false,
       error: {
         code: "forbidden",
         field: "app",
         retryable: false,
-        messageKey: `Plugin "${targetApp}" is not granted to ${targetBot.name}.`,
-        nextStep: "Grant this plugin in Agent Settings before running its commands.",
+        messageKey: `Plugin "${targetApp}" is not connected in Assistant.`,
+        nextStep: "Enable this plugin in Connect Apps before running its commands.",
       },
     };
   }

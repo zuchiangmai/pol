@@ -1608,3 +1608,123 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     piStorage.close();
   }
 });
+
+test("7) skill_save and routine_save tools crystallize conversational workflows into persistent Skill memories and live Routine schedules", async () => {
+  const dir = makeTempDir("pol-skill-routine-");
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ sandboxEnabled: false, sandboxAutoApprove: true, useInVmPi: false });
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      store,
+      getSandbox: () => undefined,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+    }),
+  );
+  let step = 0;
+
+  const harness = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys: new KeyState("sk-skill"),
+    completer: {
+      provider: "Mock",
+      model: "mock-v1",
+      chat: async () => {
+        step += 1;
+        if (step === 1) {
+          return {
+            text: "",
+            calls: [
+              {
+                id: "call_skill_1",
+                type: "function",
+                function: {
+                  name: "skill_save",
+                  arguments: JSON.stringify({
+                    name: "Talk to Illustrated Essay",
+                    summary: "Align timestamped speech with slides and strip filler.",
+                    steps: [
+                      "Inspect PPTX slides on host",
+                      "Align editorial angle via ask_owner",
+                      "Synthesize clean prose and slide figures",
+                    ],
+                  }),
+                },
+              },
+              {
+                id: "call_routine_1",
+                type: "function",
+                function: {
+                  name: "routine_save",
+                  arguments: JSON.stringify({
+                    name: "Daily Venue Conflict Check",
+                    prompt: "Check today's events and room bookings for overlaps.",
+                    schedule: "daily:08:00",
+                    enabled: true,
+                  }),
+                },
+              },
+            ],
+            model: "mock-v1",
+            tokens: 45,
+            cut: false,
+          };
+        }
+        return {
+          text: "Saved your reusable Skill and scheduled the daily 08:00 Routine.",
+          model: "mock-v1",
+          tokens: 20,
+          cut: false,
+        };
+      },
+    },
+    meter,
+    getSandbox: () => undefined,
+    is: (asker) => asker === ALICE,
+    now: () => 300_000,
+  });
+
+  try {
+    const started = await harness.provider.call(
+      "start",
+      {
+        bot: "pol",
+        owner: CITY,
+        ask: "Save our talk-to-essay recipe as a Skill and run venue conflict checks daily at 08:00",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await harness.runner.drain();
+
+    const snap = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(snap.state).toBe("done");
+
+    const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
+    const memories = asArray(memoriesRes.memories) ?? [];
+    expect(memories).toHaveLength(1);
+    expect(asObject(memories[0])?.topic).toBe("Skill: Talk to Illustrated Essay");
+    expect(String(asObject(memories[0])?.text)).toContain("Align timestamped speech with slides");
+
+    const routinesRes = await harness.provider.call("routine-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
+    const routines = asArray(routinesRes.routines) ?? [];
+    expect(routines).toHaveLength(1);
+    expect(asObject(routines[0])).toMatchObject({
+      bot: "pol",
+      owner: CITY,
+      name: "Daily Venue Conflict Check",
+      schedule: "daily:08:00",
+      enabled: true,
+    });
+  } finally {
+    harness.runner.dispose();
+    store.close();
+    storage.close();
+  }
+});

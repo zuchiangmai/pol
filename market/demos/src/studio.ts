@@ -41,6 +41,7 @@ import {
   isAgentRole,
   isMissingAiKeyText,
   isPlainRecord,
+  resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
@@ -69,6 +70,7 @@ export type { DemosCtx };
 
 const NON_WEB_USES = ["records", "blobs", "vision", "art", "sandbox"] as const;
 const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art", "sandbox"] as const;
+const CONNECTORS_STORE_TYPE = "demos/connectors";
 
 interface LocalDemosState {
   readonly hydrated: boolean;
@@ -76,6 +78,7 @@ interface LocalDemosState {
   readonly agentUnconfigured: boolean;
   readonly busy: boolean;
   readonly webEnabled: boolean;
+  readonly disabledPlugins: readonly string[];
   readonly scope: DemosScope;
   readonly activeRole: AgentRoleId;
   readonly activeBotId?: string;
@@ -118,6 +121,7 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   memories: [],
   routines: [],
   plugins: [],
+  disabledPlugins: [],
   tasks: [],
   receipts: [],
 };
@@ -147,6 +151,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     agentUnconfigured: false,
     busy: false,
     webEnabled: true,
+    disabledPlugins: [],
     scope: "city",
     activeRole: "general",
     byJob: new Map(),
@@ -211,6 +216,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       agentUnconfigured: nextAgentUnconfigured,
       busy: patch.busy ?? cur.busy,
       webEnabled: patch.webEnabled ?? cur.webEnabled,
+      disabledPlugins: patch.disabledPlugins ?? cur.disabledPlugins,
       scope: "city",
       activeRole: patch.activeRole ?? cur.activeRole,
       byJob: patch.byJob ?? cur.byJob,
@@ -300,12 +306,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const loadLocalState = async (): Promise<void> => {
-    const [taskRows, deletedRows, localReceiptRows, memRows, routineRows] = await Promise.all([
+    const [taskRows, deletedRows, localReceiptRows, memRows, routineRows, connectorRows] = await Promise.all([
       ctx.data.read(TASKS_STORE_TYPE).catch(() => []),
       ctx.data.read(DELETED_TASKS_STORE_TYPE).catch(() => []),
       ctx.data.read(LOCAL_RECEIPTS_STORE_TYPE).catch(() => []),
       ctx.data.read(MEMORIES_STORE_TYPE).catch(() => []),
       ctx.data.read(ROUTINES_STORE_TYPE).catch(() => []),
+      ctx.data.read(CONNECTORS_STORE_TYPE).catch(() => []),
     ]);
     if (disposed) return;
     const cityDid = ctx.city.source.getSnapshot().did;
@@ -354,6 +361,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    const savedConnectors = connectorRows.find((r) => r.key === "city")?.value;
+    const loadedDisabledPlugins =
+      savedConnectors && Array.isArray(savedConnectors.disabledPlugins)
+        ? cleanPluginsList(savedConnectors.disabledPlugins)
+        : cur.disabledPlugins;
+
     updateLocal({
       hydrated: true,
       byJob: nextTasks,
@@ -361,6 +374,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       localReceipts: nextLocalReceipts,
       memories: nextMemories,
       routines: nextRoutines,
+      disabledPlugins: loadedDisabledPlugins,
     });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
@@ -481,6 +495,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         memories,
         routines,
         plugins: local.plugins,
+        disabledPlugins: local.disabledPlugins,
         tasks,
         receipts: mergedReceipts,
         ...(active !== undefined ? { active } : {}),
@@ -558,6 +573,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (lastSeq > cursor) cursor = lastSeq;
           if (detail.state !== "queued" && detail.state !== "running") {
             void syncBotsStatusRef();
+            void syncBotBrainRef(detail.bot, false);
             return;
           }
           delayMs = computeAdaptivePollDelayMs(snap, 0);
@@ -848,8 +864,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
 
+    if (localState.getSnapshot().plugins.length === 0) {
+      await listPlugins();
+    }
+    const latestSnap = state.getSnapshot();
+    const effectivePlugins = resolveBotConnectedPlugins(targetBot, latestSnap.plugins, latestSnap.disabledPlugins);
     const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
-      targetBot.plugins,
+      effectivePlugins,
       options.includeLocalPluginContext === true,
     );
     const allAttachments: readonly DemosAttachment[] = [...(options.attachments ?? []), ...contextAttachments].slice(0, 20);
@@ -882,7 +903,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         role,
         ...(usesList !== undefined ? { uses: usesList } : {}),
         ask: options.ask,
-        ...(targetBot.plugins.length > 0 ? { plugins: [...targetBot.plugins] } : {}),
+        ...(effectivePlugins.length > 0 ? { plugins: [...effectivePlugins] } : {}),
         ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
         ...(allAttachments.length > 0
           ? {
@@ -1122,9 +1143,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
 
-    const targetBot = snap.bots.find((b) => b.id === target.bot) ?? snap.activeBot;
+    if (localState.getSnapshot().plugins.length === 0) {
+      await listPlugins();
+    }
+    const latestSnap = state.getSnapshot();
+    const targetBot = latestSnap.bots.find((b) => b.id === target.bot) ?? latestSnap.activeBot;
+    const effectivePlugins = resolveBotConnectedPlugins(targetBot, latestSnap.plugins, latestSnap.disabledPlugins);
     const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
-      targetBot.plugins,
+      effectivePlugins,
       input.includeLocalPluginContext === true,
     );
     const allAttachments: readonly DemosAttachment[] = [...(input.attachments ?? []), ...contextAttachments].slice(0, 20);
@@ -1494,13 +1520,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    const nextDisabledPlugins = input.disabledPlugins !== undefined ? cleanPluginsList(input.disabledPlugins) : undefined;
+
     updateLocal({
       ...(input.webEnabled !== undefined ? { webEnabled: input.webEnabled } : {}),
+      ...(nextDisabledPlugins !== undefined ? { disabledPlugins: nextDisabledPlugins } : {}),
       ...(nextBot ? { activeBotId: nextBot.id, scope: "city", activeRole: nextBot.role } : {}),
       ...(!nextBot && input.role !== undefined ? { activeRole: input.role } : {}),
       ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
     });
+
+    if (nextDisabledPlugins !== undefined) {
+      await ctx.data.write(CONNECTORS_STORE_TYPE, "city", { disabledPlugins: [...nextDisabledPlugins] }).catch(() => {});
+    }
 
     if (nextBot && ctx["svc.agent"] !== undefined) {
       const cur = localState.getSnapshot();

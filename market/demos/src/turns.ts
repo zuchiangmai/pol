@@ -110,11 +110,66 @@ interface DemosStatusTurn {
   readonly message: string;
 }
 
+interface DemosAskCardTurn {
+  readonly id: string;
+  readonly kind: "ask_card";
+  readonly seq: number;
+  readonly at: number;
+  readonly callId: string;
+  readonly prompt: string;
+  readonly options: readonly string[];
+  readonly answer: string;
+}
+
+interface DemosRoutineCardTurn {
+  readonly id: string;
+  readonly kind: "routine_card";
+  readonly seq: number;
+  readonly at: number;
+  readonly routineId: string;
+  readonly bot: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly enabled: boolean;
+  readonly triggerKind: "schedule" | "event";
+  readonly schedule?: string;
+  readonly eventType?: string;
+}
+
+interface DemosSkillCardTurn {
+  readonly id: string;
+  readonly kind: "skill_card";
+  readonly seq: number;
+  readonly at: number;
+  readonly skillId: string;
+  readonly bot: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly steps: readonly string[];
+}
+
+interface DemosPermissionCardTurn {
+  readonly id: string;
+  readonly kind: "permission_card";
+  readonly seq: number;
+  readonly at: number;
+  readonly variant: "connector" | "approval";
+  readonly app?: string;
+  readonly tool?: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly status: "blocked" | "approved" | "denied";
+}
+
 export type DemosHomeTurn =
   | DemosUserTurn
   | DemosRoutineTurn
   | DemosHandoffTurn
   | DemosToolGroupTurn
+  | DemosAskCardTurn
+  | DemosRoutineCardTurn
+  | DemosSkillCardTurn
+  | DemosPermissionCardTurn
   | DemosAssistantTurn
   | DemosDeliverableTurn
   | DemosCheckpointTurn
@@ -311,6 +366,18 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
   const openTraces: DemosToolTrace[] = [];
   const traceIndexByCallId = new Map<string, number>();
+  const toolInputByCallId = new Map<string, Record<string, unknown>>();
+
+  const removeOpenTrace = (callId: string): void => {
+    const idx = traceIndexByCallId.get(callId);
+    if (idx === undefined) return;
+    openTraces.splice(idx, 1);
+    traceIndexByCallId.clear();
+    for (let k = 0; k < openTraces.length; k++) {
+      const tr = openTraces[k];
+      if (tr) traceIndexByCallId.set(tr.callId, k);
+    }
+  };
 
   const flushOpenTraces = (seq: number, at: number): void => {
     if (openTraces.length === 0) return;
@@ -442,6 +509,12 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
             : "tool";
       const callId = typeof payload?.callId === "string" && payload.callId.trim() ? payload.callId.trim() : `call-${ev.seq}-${i}`;
       const inputVal = payload?.input ?? payload?.args ?? {};
+      if (isPlainRecord(inputVal)) {
+        toolInputByCallId.set(callId, inputVal);
+      }
+      if (tool === "ask_owner" || tool === "routine_save" || tool === "skill_save") {
+        continue;
+      }
       const trace: DemosToolTrace = {
         id: `trace-${callId}`,
         callId,
@@ -464,10 +537,147 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const callId = typeof payload?.callId === "string" && payload.callId.trim() ? payload.callId.trim() : "";
       const tool = typeof payload?.tool === "string" && payload.tool.trim() ? payload.tool.trim() : "tool";
       const resVal = payload?.result ?? payload?.output ?? {};
-      const resRec = isPlainRecord(resVal) ? resVal : undefined;
+      const parsedRes =
+        typeof resVal === "string"
+          ? (() => {
+              try {
+                const p: unknown = JSON.parse(resVal);
+                return isPlainRecord(p) ? p : undefined;
+              } catch {
+                return undefined;
+              }
+            })()
+          : isPlainRecord(resVal)
+            ? resVal
+            : undefined;
+      const resRec = parsedRes;
       const failed = Boolean(resRec && (resRec.blocked === true || resRec.denied === true || typeof resRec.error === "string"));
 
       collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
+
+      const recordedInput = callId ? toolInputByCallId.get(callId) : undefined;
+
+      if (tool === "ask_owner" && resRec && typeof resRec.answer === "string" && resRec.answer.trim() !== "") {
+        flushOpenTraces(ev.seq, ev.at);
+        const prompt = typeof recordedInput?.prompt === "string" ? recordedInput.prompt.trim() : "";
+        const options = Array.isArray(recordedInput?.options)
+          ? recordedInput.options.filter((o): o is string => typeof o === "string" && o.trim() !== "").map((o) => o.trim())
+          : [];
+        turns.push({
+          id: `ask-card-${callId || ev.seq}`,
+          kind: "ask_card",
+          seq: ev.seq,
+          at: ev.at,
+          callId: callId || `ask-${ev.seq}`,
+          prompt,
+          options,
+          answer: resRec.answer.trim(),
+        });
+        sawAnyPromptOrTurn = true;
+        continue;
+      }
+
+      if ((tool === "routine_save" || resRec?.widget === "routine") && isPlainRecord(resRec?.routine)) {
+        flushOpenTraces(ev.seq, ev.at);
+        const rt = resRec.routine;
+        const rtId = typeof rt.id === "string" && rt.id.trim() ? rt.id.trim() : `rt-${ev.seq}`;
+        const rtBot = typeof rt.bot === "string" && rt.bot.trim() ? rt.bot.trim() : detail.bot;
+        const rtName = typeof rt.name === "string" && rt.name.trim() ? rt.name.trim() : "Routine";
+        const rtPrompt = typeof rt.prompt === "string" ? rt.prompt.trim() : "";
+        const triggerKind = rt.triggerKind === "event" ? "event" : "schedule";
+        const schedule = typeof rt.schedule === "string" && rt.schedule.trim() ? rt.schedule.trim() : undefined;
+        const eventType = typeof rt.eventType === "string" && rt.eventType.trim() ? rt.eventType.trim() : undefined;
+        turns.push({
+          id: `routine-card-${callId || rtId}-${ev.seq}`,
+          kind: "routine_card",
+          seq: ev.seq,
+          at: ev.at,
+          routineId: rtId,
+          bot: rtBot,
+          name: rtName,
+          prompt: rtPrompt,
+          enabled: rt.enabled !== false,
+          triggerKind,
+          ...(schedule ? { schedule } : {}),
+          ...(eventType ? { eventType } : {}),
+        });
+        sawAnyPromptOrTurn = true;
+        continue;
+      }
+
+      if ((tool === "skill_save" || resRec?.widget === "skill") && isPlainRecord(resRec?.skill)) {
+        flushOpenTraces(ev.seq, ev.at);
+        const sk = resRec.skill;
+        const skId = typeof sk.id === "string" && sk.id.trim() ? sk.id.trim() : `sk-${ev.seq}`;
+        const skBot = typeof sk.bot === "string" && sk.bot.trim() ? sk.bot.trim() : detail.bot;
+        const skName = typeof sk.name === "string" && sk.name.trim() ? sk.name.trim() : "Skill";
+        const skSummary = typeof sk.summary === "string" ? sk.summary.trim() : "";
+        const steps = Array.isArray(sk.steps)
+          ? sk.steps.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim())
+          : [];
+        turns.push({
+          id: `skill-card-${callId || skId}-${ev.seq}`,
+          kind: "skill_card",
+          seq: ev.seq,
+          at: ev.at,
+          skillId: skId,
+          bot: skBot,
+          name: skName,
+          summary: skSummary,
+          steps,
+        });
+        sawAnyPromptOrTurn = true;
+        continue;
+      }
+
+      const rawError = typeof resRec?.error === "string" ? resRec.error : "";
+      const pluginDeniedMatch = /plugin\s+"?([a-z0-9-]+)"?\s+is\s+not\s+(?:granted|enabled|connected|allowed)/i.exec(rawError);
+      if (pluginDeniedMatch?.[1]) {
+        if (callId) removeOpenTrace(callId);
+        flushOpenTraces(ev.seq, ev.at);
+        const appName = pluginDeniedMatch[1].toLowerCase();
+        turns.push({
+          id: `perm-conn-${callId || ev.seq}`,
+          kind: "permission_card",
+          seq: ev.seq,
+          at: ev.at,
+          variant: "connector",
+          app: appName,
+          tool,
+          title: appName,
+          summary: rawError,
+          status: "blocked",
+        });
+        sawAnyPromptOrTurn = true;
+        continue;
+      }
+
+      if (resRec && (resRec.approved === true || resRec.denied === true)) {
+        if (callId) removeOpenTrace(callId);
+        flushOpenTraces(ev.seq, ev.at);
+        const draftRec = isPlainRecord(resRec.draft) ? resRec.draft : undefined;
+        const title =
+          (typeof draftRec?.summary === "string" && draftRec.summary.trim()) ||
+          (typeof recordedInput?.summary === "string" && recordedInput.summary.trim()) ||
+          tool;
+        const summary =
+          typeof draftRec?.type === "string"
+            ? `${draftRec.type}${typeof draftRec.key === "string" && draftRec.key ? ` · ${draftRec.key}` : ""}`
+            : compactValueSummary(recordedInput ?? resRec);
+        turns.push({
+          id: `perm-appr-${callId || ev.seq}`,
+          kind: "permission_card",
+          seq: ev.seq,
+          at: ev.at,
+          variant: "approval",
+          tool,
+          title,
+          summary,
+          status: resRec.denied === true ? "denied" : "approved",
+        });
+        sawAnyPromptOrTurn = true;
+        continue;
+      }
 
       const existingIdx = callId ? traceIndexByCallId.get(callId) : undefined;
       if (existingIdx !== undefined && openTraces[existingIdx]) {

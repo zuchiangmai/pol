@@ -81,6 +81,28 @@ export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
   "workshop",
 ]);
 
+export const CORE_CITY_MCP_PLUGINS = ["events", "spaces", "archive", "bulletin", "who", "embassy", "post", "role", "live"] as const;
+
+export function resolveBotConnectedPlugins(
+  bot: Pick<DemosBot, "plugins">,
+  availablePlugins: readonly AppCommandSummary[],
+  disabledPlugins: readonly string[] = [],
+): readonly string[] {
+  const disabled = new Set(disabledPlugins);
+  if (bot.plugins.length > 0) {
+    return bot.plugins.filter((app) => !SYSTEM_PLUGIN_APPS.has(app) && !disabled.has(app));
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const app of [...CORE_CITY_MCP_PLUGINS, ...availablePlugins.map((p) => p.app)]) {
+    const clean = app.trim();
+    if (!clean || SYSTEM_PLUGIN_APPS.has(clean) || disabled.has(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
 export interface DemosBot {
   readonly id: string;
   readonly name: string;
@@ -194,7 +216,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     role: "general",
     prompt:
       "Coordinate city operations in the name of the city: run daily event and room conflict checks, draft operational notices, manage automated routines, and hand off talk recordings or slide decks to Content.",
-    plugins: ["events", "spaces", "bulletin", "archive", "post", "who", "embassy", "role", "live"],
+    plugins: [],
     updatedAt: 0,
   },
   {
@@ -205,7 +227,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     role: "editor",
     prompt:
       "Run the city talk-to-article workflow in two phases: (1) Opening dialogue — when given an audio recording (or transcript) and a PPTX/PDF slide deck, call inspect_deck and transcribe_audio on the host first, summarize the detected slide chapters and talk themes, and use ask_owner to align with the coordinator on article angle, depth, or target audience unless already specified. (2) Synthesis — call synthesize_deck_article to align timestamped speech segments with slides, strip spoken filler while keeping authentic insights and quotes, and call deliver_draft with kind post_article embedding slideCid figures with captions alongside clean, publishable article prose.",
-    plugins: ["post", "archive", "events", "bulletin", "who"],
+    plugins: [],
     updatedAt: 0,
   },
 ] as const;
@@ -1107,6 +1129,7 @@ export interface DemosSnapshot {
   readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
   readonly plugins: readonly AppCommandSummary[];
+  readonly disabledPlugins: readonly string[];
   readonly tasks: readonly DemosTaskSummary[];
   readonly receipts: readonly DemosReceipt[];
   readonly active?: DemosTaskDetail;

@@ -219,6 +219,9 @@ export function buildRoleSystemPrompt(
         "Persistent Bot Memory (.pol/MEMORY.md): empty. Use `memory_save` to store durable standing preferences or facts and `memory_remove` to delete outdated entries.",
       );
     }
+    parts.push(
+      "Conversational Controls & Teach-by-Talking: never ask the user to edit a system prompt. Collapse multi-turn clarifications into a 1-tap `ask_owner` multiple-choice card (`2-5` options); crystallize repeatable workflows taught in chat into a `Skill` card via `skill_save`; schedule or toggle recurring automations via `routine_save` (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`); propose editable plugin executions via `propose_actions`; and publish long-form articles or reports to the split canvas via `deliver_draft`.",
+    );
     if (opts.workspaceBotFilesStaged) {
       parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
     }

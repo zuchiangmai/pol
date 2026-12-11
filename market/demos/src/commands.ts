@@ -95,6 +95,7 @@ export interface ConfigureInput {
   readonly scope?: RequestedScope;
   readonly role?: AgentRoleId;
   readonly webEnabled?: boolean;
+  readonly disabledPlugins?: readonly string[];
   readonly clearActive?: boolean;
   readonly refresh?: boolean;
 }
@@ -1479,6 +1480,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Default specialist role")),
         webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
+        disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Globally muted city MCP plugin identifiers")),
         clearActive: s.optional(s.doc(s.boolean(), "Start a fresh session on the active Agent")),
         refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks, routines, memories, and device plugin schemas")),
       }),

@@ -1017,6 +1017,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     if (!rejectedSelfDemos.ok) expect(rejectedSelfDemos.error.code).toBe("forbidden");
     expect(invoked).toHaveLength(0);
 
+    await coordModel.commands.configure.run({ disabledPlugins: ["spaces"] });
     const rejectedUngranted = await coordModel.commands.runAction.run({
       deliverableId: "deliv_act_1",
       actionId: "act_1",
@@ -1027,6 +1028,8 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     expect(rejectedUngranted.ok).toBe(false);
     if (!rejectedUngranted.ok) expect(rejectedUngranted.error.code).toBe("forbidden");
     expect(invoked).toHaveLength(0);
+
+    await coordModel.commands.configure.run({ disabledPlugins: [] });
 
     const executedDirect = await coordModel.commands.runAction.run({
       job: "",
@@ -1950,5 +1953,133 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(ownerCheckedCalls.every((c) => c.owner === "did:zu:city")).toBe(true);
 
     device.dispose();
+  });
+
+  test("projectHomeTurns projects ask_card, connector/approval permission_card, routine_card, and skill_card controls in-place without raw trace clutter", () => {
+    const detail: DemosTaskDetail = {
+      job: "job_controls_1",
+      bot: "pol",
+      owner: "did:zu:city",
+      scope: "city",
+      role: "general",
+      state: "done",
+      ask: "Set up daily routine and save skill",
+      steps: 4,
+      tokens: 480,
+      plan: [],
+      checkpoints: [],
+      deliverables: [],
+      createdAt: NOW,
+      updatedAt: NOW + 40,
+      events: [
+        { seq: 1, kind: "user", at: NOW, data: '{"text":"Set up daily routine and save skill"}' },
+        {
+          seq: 2,
+          kind: "tool_call",
+          at: NOW + 5,
+          data: JSON.stringify({
+            callId: "c_ask",
+            tool: "ask_owner",
+            input: { prompt: "When should it run?", options: ["08:00 Daily", "09:00 Weekdays"] },
+          }),
+        },
+        {
+          seq: 3,
+          kind: "tool_result",
+          at: NOW + 10,
+          data: JSON.stringify({ callId: "c_ask", tool: "ask_owner", result: { answered: true, answer: "08:00 Daily" } }),
+        },
+        {
+          seq: 4,
+          kind: "tool_call",
+          at: NOW + 12,
+          data: JSON.stringify({ callId: "c_conn", tool: "query_plugin", input: { plugin: "spaces" } }),
+        },
+        {
+          seq: 5,
+          kind: "tool_result",
+          at: NOW + 13,
+          data: JSON.stringify({
+            callId: "c_conn",
+            tool: "query_plugin",
+            result: { blocked: true, error: "plugin spaces is not granted to this Demos bot" },
+          }),
+        },
+        {
+          seq: 6,
+          kind: "tool_call",
+          at: NOW + 15,
+          data: JSON.stringify({
+            callId: "c_rt",
+            tool: "routine_save",
+            input: { name: "Morning Venue Check", prompt: "Check overlaps", schedule: "daily:08:00" },
+          }),
+        },
+        {
+          seq: 7,
+          kind: "tool_result",
+          at: NOW + 16,
+          data: JSON.stringify({
+            callId: "c_rt",
+            tool: "routine_save",
+            result: {
+              ok: true,
+              widget: "routine",
+              routine: {
+                id: "rtn_1",
+                bot: "pol",
+                name: "Morning Venue Check",
+                prompt: "Check overlaps",
+                enabled: true,
+                triggerKind: "schedule",
+                schedule: "daily:08:00",
+              },
+            },
+          }),
+        },
+        {
+          seq: 8,
+          kind: "tool_call",
+          at: NOW + 18,
+          data: JSON.stringify({
+            callId: "c_sk",
+            tool: "skill_save",
+            input: { name: "Conflict Brief", summary: "Summarize venue clashes", steps: ["Query events", "Draft notice"] },
+          }),
+        },
+        {
+          seq: 9,
+          kind: "tool_result",
+          at: NOW + 19,
+          data: JSON.stringify({
+            callId: "c_sk",
+            tool: "skill_save",
+            result: {
+              ok: true,
+              widget: "skill",
+              skill: {
+                id: "mem_sk_1",
+                bot: "pol",
+                name: "Conflict Brief",
+                summary: "Summarize venue clashes",
+                steps: ["Query events", "Draft notice"],
+              },
+            },
+          }),
+        },
+        { seq: 10, kind: "assistant", at: NOW + 25, data: '{"text":"All set."}' },
+      ],
+    };
+
+    const turns = projectHomeTurns(detail);
+    expect(turns.map((t) => t.kind)).toEqual(["user", "ask_card", "permission_card", "routine_card", "skill_card", "assistant"]);
+    const askTurn = turns[1];
+    expect(askTurn?.kind === "ask_card" && askTurn.answer).toBe("08:00 Daily");
+    const permTurn = turns[2];
+    expect(permTurn?.kind === "permission_card" && permTurn.app).toBe("spaces");
+    const rtTurn = turns[3];
+    expect(rtTurn?.kind === "routine_card" && rtTurn.schedule).toBe("daily:08:00");
+    const skTurn = turns[4];
+    expect(skTurn?.kind === "skill_card" && skTurn.steps).toEqual(["Query events", "Draft notice"]);
   });
 });

@@ -11,9 +11,11 @@ interface AgentRosterProps {
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly allAgentsOpen: boolean;
+  readonly connectorsOpen: boolean;
   readonly onSelectBot: (botId: string) => void;
   readonly onCreateBot: () => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
+  readonly onSetConnectorsOpen: (open: boolean) => void;
   readonly t: DemosTranslator;
 }
 
@@ -52,9 +54,11 @@ export function AgentRosterDock({
   botStatuses,
   tasks,
   allAgentsOpen,
+  connectorsOpen,
   onSelectBot,
   onCreateBot,
   onSetAllAgentsOpen,
+  onSetConnectorsOpen,
   t,
 }: AgentRosterProps): ReactNode {
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -163,10 +167,11 @@ export function AgentRosterDock({
           <button
             type="button"
             className="dm-dock-iconbtn"
-            aria-label={t("All Agents")}
-            aria-expanded={allAgentsOpen}
-            title={t("All Agents")}
-            onClick={() => onSetAllAgentsOpen(!allAgentsOpen)}
+            data-dock-action="connectors"
+            aria-label={t("Connect Apps")}
+            aria-expanded={connectorsOpen}
+            title={t("Connect Apps")}
+            onClick={() => onSetConnectorsOpen(!connectorsOpen)}
           >
             <span aria-hidden="true">⊞</span>
           </button>

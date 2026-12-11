@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useMemo, useState } from "react";
-import { AgentBrainDrawer, BotEditorSheet } from "./agent-brain.tsx";
+import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { HomeChatStage } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
@@ -33,6 +33,7 @@ export function DemosPage({
   branchCheckpoint,
   deleteMemory,
   saveRoutine,
+  runRoutine,
   handoffBot,
   runAction,
   adopt,
@@ -76,13 +77,14 @@ export function DemosPage({
   const onSaveBotEditor = async (removeBot = false): Promise<void> => {
     const ed = ui.botEditor;
     if (!ed) return;
+    const nextPrompt = ed.custom ? ed.description.trim() : ed.prompt;
     const res = await saveBot({
       ...(ed.id ? { id: ed.id } : {}),
       name: ed.name.trim() || "Agent",
       icon: ed.icon,
       scope: "city",
       role: ed.role,
-      prompt: ed.prompt,
+      prompt: nextPrompt,
       plugins: ed.plugins,
       ...(removeBot ? { remove: true } : {}),
     });
@@ -124,12 +126,14 @@ export function DemosPage({
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
               allAgentsOpen={ui.allAgentsOpen}
+              connectorsOpen={ui.connectorsOpen}
               onSelectBot={(botId) => {
                 uiActions.setShareMenuOpen(false);
                 void configure({ bot: botId });
               }}
               onCreateBot={() => uiActions.openCreateBot()}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
+              onSetConnectorsOpen={(openFlag) => uiActions.setConnectorsOpen(openFlag)}
               t={t}
             />
 
@@ -144,6 +148,8 @@ export function DemosPage({
               steer={steer}
               restore={restore}
               branchCheckpoint={branchCheckpoint}
+              saveRoutine={saveRoutine}
+              runRoutine={runRoutine}
               handoffBot={handoffBot}
               runAction={runAction}
               adopt={adopt}
@@ -196,11 +202,28 @@ export function DemosPage({
             <BotEditorSheet
               editor={ui.botEditor}
               availablePlugins={snap.plugins}
-              shellAppTitles={shellAppTitles}
+              disabledPlugins={snap.disabledPlugins}
               busy={snap.busy}
               onPatch={(patch) => uiActions.patchBotEditor(patch)}
+              onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
               onSave={(removeBot) => void onSaveBotEditor(removeBot)}
               onClose={() => uiActions.closeBotEditor()}
+              t={t}
+            />
+          ) : null}
+
+          {ui.connectorsOpen ? (
+            <ConnectorsSheet
+              availablePlugins={snap.plugins}
+              disabledPlugins={snap.disabledPlugins}
+              shellAppTitles={shellAppTitles}
+              webEnabled={snap.webEnabled}
+              webLocked={isWebLocked}
+              mode={snap.mode}
+              busy={snap.busy}
+              configure={configure}
+              go={go}
+              onClose={() => uiActions.setConnectorsOpen(false)}
               t={t}
             />
           ) : null}

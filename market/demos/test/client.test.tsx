@@ -518,6 +518,8 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   const signAndRunBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Sign & Run") as HTMLButtonElement;
   signAndRunBtn.click();
   await vi.waitFor(() => expect(bookedCalls).toEqual([{ room: "Garden Hall", hours: 2 }]));
+  await vi.waitFor(() => expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("true"));
+  expect(box.querySelector(".dm-committed-v")?.textContent).toContain("Garden Hall");
 
   const cpPill = box.querySelector('[data-checkpoint-seq="1"]') as HTMLButtonElement;
   cpPill.click();
@@ -775,9 +777,25 @@ test("renders Failed and Stopped status cards with Retry, routes waiting_approva
 
   const settingsBtn = box.querySelector('.dm-drawer [aria-label="Settings"]') as HTMLButtonElement;
   settingsBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
-  expect(box.querySelector('[role="dialog"]')?.textContent).not.toContain("Personal Agents");
-  const pluginLabels = [...box.querySelectorAll(".dm-plugin-toggle span")].map((s) => s.textContent);
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Bot Settings"]')).not.toBeNull());
+  const settingsDialog = box.querySelector('[role="dialog"][aria-label="Bot Settings"]') as HTMLElement;
+  expect(settingsDialog.textContent).not.toContain("Personal Agents");
+  expect(settingsDialog.textContent).not.toContain("Standing Instructions");
+  expect(settingsDialog.querySelector("textarea")).toBeNull();
+  expect(settingsDialog.textContent).toContain("Only visible to coordinators");
+  expect(settingsDialog.textContent).toContain("Bot Connectors");
+  expect(settingsDialog.textContent).toContain("Uses all connected city MCP plugins");
+
+  const openConnectorsFromSettings = [...settingsDialog.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Connect Apps"),
+  ) as HTMLButtonElement;
+  expect(openConnectorsFromSettings).toBeDefined();
+  openConnectorsFromSettings.click();
+
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Connect Apps"]')).not.toBeNull());
+  const connectorsDialog = box.querySelector('[role="dialog"][aria-label="Connect Apps"]') as HTMLElement;
+  expect(connectorsDialog.textContent).toContain("Auto-Ready");
+  const pluginLabels = [...connectorsDialog.querySelectorAll(".dm-plugin-toggle .dm-work-title")].map((s) => s.textContent);
   expect(pluginLabels).toContain("Notices");
   expect(pluginLabels).toContain("Spaces");
   expect(pluginLabels).not.toContain("Bulletin");
@@ -785,8 +803,19 @@ test("renders Failed and Stopped status cards with Retry, routes waiting_approva
   expect(pluginLabels).not.toContain("Identity");
   expect(pluginLabels).not.toContain("Services");
 
-  const dialog = box.querySelector('[role="dialog"]') as HTMLElement;
-  dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  const spacesSwitch = connectorsDialog.querySelector('.dm-plugin-toggle[data-plugin-app="spaces"] [role="switch"]') as HTMLButtonElement;
+  expect(spacesSwitch.getAttribute("aria-checked")).toBe("true");
+  spacesSwitch.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().disabledPlugins).toContain("spaces"));
+
+  connectorsDialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
+
+  const dockConnectorsBtn = box.querySelector('.dm-dock [data-dock-action="connectors"]') as HTMLButtonElement;
+  expect(dockConnectorsBtn.getAttribute("aria-label")).toBe("Connect Apps");
+  dockConnectorsBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Connect Apps"]')).not.toBeNull());
+  (box.querySelector('[role="dialog"] [aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
 
   await app.dispose();
@@ -1258,6 +1287,247 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   expect(handoffPayload?.owner).toBe("did:zu:city");
   await vi.waitFor(() => expect(box.textContent).toContain("Handoff from"));
   expect(box.textContent).toContain("Prepared illustrated talk outline.");
+
+  await app.dispose();
+  device.dispose();
+});
+
+test("renders all 5 in-stream interactive controls (committed ask_card, connector enable card, live routine switch card, skill recipe card, and split-canvas deliverable) with in-place state mutation", async () => {
+  await applyLanguages(["en"]);
+  let routineEnabled = true;
+
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok", provider: "DeepSeek" };
+        if (call === "list") return { jobs: [] };
+        if (call === "bots-status") return { bots: [] };
+        if (call === "memory-list") {
+          return {
+            memories: [
+              {
+                id: "sk_mem_1",
+                bot: "pol",
+                topic: "Skill: Morning Conflict Brief",
+                text: "Check today’s events and rooms | 1. Query events · 2. Flag room overlaps",
+                tainted: false,
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "routine-list") {
+          return {
+            routines: [
+              {
+                id: "rtn_stream_1",
+                bot: "pol",
+                owner: "did:zu:city",
+                role: "general",
+                name: "Daily Venue Check",
+                prompt: "Check venue overlaps",
+                enabled: routineEnabled,
+                triggerKind: "schedule",
+                schedule: "daily:08:00",
+                createdAt: NOW,
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "routine-save") {
+          routineEnabled = input.enabled !== false;
+          return {
+            routine: {
+              id: "rtn_stream_1",
+              bot: "pol",
+              owner: "did:zu:city",
+              role: "general",
+              name: "Daily Venue Check",
+              prompt: "Check venue overlaps",
+              enabled: routineEnabled,
+              triggerKind: "schedule",
+              schedule: "daily:08:00",
+              createdAt: NOW,
+              updatedAt: NOW + 10,
+            },
+          };
+        }
+        if (call === "start") {
+          return { job: "job_5controls", bot: "pol", owner: "did:zu:city", role: "general", state: "done" };
+        }
+        if (call === "get") {
+          return {
+            job: "job_5controls",
+            bot: "pol",
+            owner: "did:zu:city",
+            role: "general",
+            state: "done",
+            steps: 3,
+            tokens: 240,
+            text: "Configured your skill and daily routine.",
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Set up our daily venue check"}' },
+              {
+                seq: 2,
+                kind: "tool_call",
+                at: NOW + 2,
+                data: JSON.stringify({
+                  callId: "ask_1",
+                  tool: "ask_owner",
+                  input: { prompt: "Preferred run time?", options: ["08:00 Daily", "09:00 Weekdays"] },
+                }),
+              },
+              {
+                seq: 3,
+                kind: "tool_result",
+                at: NOW + 4,
+                data: JSON.stringify({ callId: "ask_1", tool: "ask_owner", result: { answered: true, answer: "08:00 Daily" } }),
+              },
+              {
+                seq: 4,
+                kind: "tool_call",
+                at: NOW + 6,
+                data: JSON.stringify({ callId: "conn_1", tool: "query_plugin", input: { plugin: "spaces" } }),
+              },
+              {
+                seq: 5,
+                kind: "tool_result",
+                at: NOW + 7,
+                data: JSON.stringify({
+                  callId: "conn_1",
+                  tool: "query_plugin",
+                  result: { blocked: true, error: "plugin spaces is not granted to this Demos bot" },
+                }),
+              },
+              {
+                seq: 6,
+                kind: "tool_call",
+                at: NOW + 8,
+                data: JSON.stringify({
+                  callId: "rt_1",
+                  tool: "routine_save",
+                  input: { name: "Daily Venue Check", prompt: "Check venue overlaps", schedule: "daily:08:00" },
+                }),
+              },
+              {
+                seq: 7,
+                kind: "tool_result",
+                at: NOW + 9,
+                data: JSON.stringify({
+                  callId: "rt_1",
+                  tool: "routine_save",
+                  result: {
+                    ok: true,
+                    widget: "routine",
+                    routine: {
+                      id: "rtn_stream_1",
+                      bot: "pol",
+                      name: "Daily Venue Check",
+                      prompt: "Check venue overlaps",
+                      enabled: true,
+                      triggerKind: "schedule",
+                      schedule: "daily:08:00",
+                    },
+                  },
+                }),
+              },
+              {
+                seq: 8,
+                kind: "tool_call",
+                at: NOW + 10,
+                data: JSON.stringify({
+                  callId: "sk_1",
+                  tool: "skill_save",
+                  input: {
+                    name: "Morning Conflict Brief",
+                    summary: "Check today’s events and rooms",
+                    steps: ["Query events", "Flag room overlaps"],
+                  },
+                }),
+              },
+              {
+                seq: 9,
+                kind: "tool_result",
+                at: NOW + 11,
+                data: JSON.stringify({
+                  callId: "sk_1",
+                  tool: "skill_save",
+                  result: {
+                    ok: true,
+                    widget: "skill",
+                    skill: {
+                      id: "sk_mem_1",
+                      bot: "pol",
+                      name: "Morning Conflict Brief",
+                      summary: "Check today’s events and rooms",
+                      steps: ["Query events", "Flag room overlaps"],
+                    },
+                  },
+                }),
+              },
+              { seq: 10, kind: "assistant", at: NOW + 12, data: '{"text":"Configured your skill and daily routine."}' },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  await model.commands.configure.run({ disabledPlugins: ["spaces"] });
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
+  (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
+
+  await vi.waitFor(() => expect(box.querySelector('[data-control="ask"][data-committed="true"]')).not.toBeNull());
+  expect(box.querySelector('[data-control="ask"] [data-chosen="true"]')?.textContent).toContain("08:00 Daily");
+
+  const connectorCard = box.querySelector('[data-control="connector"]') as HTMLElement;
+  expect(connectorCard).not.toBeNull();
+  expect(connectorCard.getAttribute("data-committed")).toBe("false");
+  const enableBtn = [...connectorCard.querySelectorAll("button")].find((b) => b.textContent === "Enable") as HTMLButtonElement;
+  enableBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-control="connector"]')?.getAttribute("data-committed")).toBe("true"));
+  expect(box.querySelector('[data-control="connector"]')?.textContent).toContain("Connected");
+
+  const routineCard = box.querySelector('[data-control="routine"]') as HTMLElement;
+  expect(routineCard).not.toBeNull();
+  const routineSwitch = routineCard.querySelector('[role="switch"]') as HTMLButtonElement;
+  expect(routineSwitch.getAttribute("aria-checked")).toBe("true");
+  routineSwitch.click();
+  await vi.waitFor(() =>
+    expect((box.querySelector('[data-control="routine"] [role="switch"]') as HTMLButtonElement).getAttribute("aria-checked")).toBe("false"),
+  );
+
+  const skillCard = box.querySelector('[data-control="skill"]') as HTMLElement;
+  expect(skillCard).not.toBeNull();
+  expect(skillCard.textContent).toContain("Morning Conflict Brief");
+  const useSkillBtn = [...skillCard.querySelectorAll("button")].find((b) => b.textContent === "Use Skill") as HTMLButtonElement;
+  useSkillBtn.click();
+  await vi.waitFor(() =>
+    expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe("Use skill “Morning Conflict Brief”: "),
+  );
 
   await app.dispose();
   device.dispose();

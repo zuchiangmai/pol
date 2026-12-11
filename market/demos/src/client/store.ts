@@ -1,7 +1,7 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type { Dispatch, SetStateAction } from "react";
-import { type AgentRoleId, DEFAULT_CITY_BOTS, type DemosAttachment, type DemosBot, type DemosScope } from "../model.ts";
+import type { AgentRoleId, DemosAttachment, DemosBot, DemosScope } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
@@ -14,6 +14,7 @@ export interface BotEditorDraft {
   readonly icon: string;
   readonly scope: DemosScope;
   readonly role: AgentRoleId;
+  readonly description: string;
   readonly prompt: string;
   readonly plugins: readonly string[];
   readonly custom?: boolean;
@@ -39,6 +40,7 @@ export interface DemosUiState {
   drawerOpen: boolean;
   drawerTab: DrawerTab;
   allAgentsOpen: boolean;
+  connectorsOpen: boolean;
   shareMenuOpen: boolean;
   restoreSeq: number | null;
   restoreJob: string | null;
@@ -78,6 +80,7 @@ export function createInitialDemosUiState(): DemosUiState {
     drawerOpen: false,
     drawerTab: "activity",
     allAgentsOpen: false,
+    connectorsOpen: false,
     shareMenuOpen: false,
     restoreSeq: null,
     restoreJob: null,
@@ -98,19 +101,19 @@ export function createInitialDemosUiState(): DemosUiState {
 }
 
 function makeBotEditorCreate(): BotEditorDraft {
-  const basePlugins = DEFAULT_CITY_BOTS[0]?.plugins ?? ["events", "spaces", "bulletin", "archive", "post", "who"];
   return {
     mode: "create",
     name: "",
     icon: "seal:aegean",
     scope: "city",
     role: "general",
+    description: "",
     prompt: "",
-    plugins: [...basePlugins],
+    plugins: [],
   };
 }
 
-function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft {
+function makeBotEditorEdit(bot: DemosBot, localizedName: string, localizedSummary = ""): BotEditorDraft {
   return {
     mode: "edit",
     id: bot.id,
@@ -118,6 +121,7 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
     icon: bot.icon,
     scope: "city",
     role: bot.role,
+    description: bot.custom ? bot.prompt : localizedSummary,
     prompt: bot.prompt,
     plugins: [...bot.plugins],
     ...(bot.custom ? { custom: true } : {}),
@@ -186,6 +190,15 @@ export const demosUiStore = () =>
       },
       setAllAgentsOpen(state, open: boolean) {
         state.allAgentsOpen = open;
+        if (open) state.connectorsOpen = false;
+      },
+      setConnectorsOpen(state, open: boolean) {
+        state.connectorsOpen = open;
+        if (open) {
+          state.allAgentsOpen = false;
+          state.botEditor = null;
+          state.shareMenuOpen = false;
+        }
       },
       setShareMenuOpen(state, open: boolean) {
         state.shareMenuOpen = open;
@@ -215,9 +228,11 @@ export const demosUiStore = () =>
       openCreateBot(state) {
         state.botEditor = makeBotEditorCreate();
         state.allAgentsOpen = false;
+        state.connectorsOpen = false;
       },
-      openEditBot(state, bot: DemosBot, localizedName: string) {
-        state.botEditor = makeBotEditorEdit(bot, localizedName);
+      openEditBot(state, bot: DemosBot, localizedName: string, localizedSummary?: string) {
+        state.botEditor = makeBotEditorEdit(bot, localizedName, localizedSummary);
+        state.connectorsOpen = false;
       },
       patchBotEditor(state, patch: Partial<BotEditorDraft>) {
         if (!state.botEditor) return;
@@ -274,13 +289,14 @@ export interface DemosUiActions {
   readonly setDrawerOpen: (open: boolean, tab?: DrawerTab) => void;
   readonly setDrawerTab: (tab: DrawerTab) => void;
   readonly setAllAgentsOpen: (open: boolean) => void;
+  readonly setConnectorsOpen: (open: boolean) => void;
   readonly setShareMenuOpen: (open: boolean) => void;
   readonly openRestore: (target: { readonly job: string; readonly seq: number } | null) => void;
   readonly setRestoreAsk: (ask: string) => void;
   readonly askRemove: (job: string | null) => void;
   readonly openCanvas: (target: { readonly job: string; readonly deliverableId: string } | null) => void;
   readonly openCreateBot: () => void;
-  readonly openEditBot: (bot: DemosBot, localizedName: string) => void;
+  readonly openEditBot: (bot: DemosBot, localizedName: string, localizedSummary?: string) => void;
   readonly patchBotEditor: (patch: Partial<BotEditorDraft>) => void;
   readonly closeBotEditor: () => void;
   readonly setMemoryAddOpen: (open: boolean) => void;
@@ -375,6 +391,16 @@ export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<D
     setAllAgentsOpen: (open) =>
       mutate((s) => {
         s.allAgentsOpen = open;
+        if (open) s.connectorsOpen = false;
+      }),
+    setConnectorsOpen: (open) =>
+      mutate((s) => {
+        s.connectorsOpen = open;
+        if (open) {
+          s.allAgentsOpen = false;
+          s.botEditor = null;
+          s.shareMenuOpen = false;
+        }
       }),
     setShareMenuOpen: (open) =>
       mutate((s) => {
@@ -410,10 +436,12 @@ export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<D
       mutate((s) => {
         s.botEditor = makeBotEditorCreate();
         s.allAgentsOpen = false;
+        s.connectorsOpen = false;
       }),
-    openEditBot: (bot, localizedName) =>
+    openEditBot: (bot, localizedName, localizedSummary) =>
       mutate((s) => {
-        s.botEditor = makeBotEditorEdit(bot, localizedName);
+        s.botEditor = makeBotEditorEdit(bot, localizedName, localizedSummary);
+        s.connectorsOpen = false;
       }),
     patchBotEditor: (patch) =>
       mutate((s) => {

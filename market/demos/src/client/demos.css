@@ -1408,13 +1408,15 @@
 
 .dm-pill-btn {
   min-height: 30px;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: var(--ui-radius-full);
   border: 1px solid var(--ui-line);
   background: var(--ui-raised);
   color: var(--ui-ink);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -2582,25 +2584,144 @@
   display: block;
 }
 
-.dm-advanced-details {
+.dm-bot-meta-block {
   width: 100%;
-  border-top: 1px solid var(--ui-line);
-  padding-top: 10px;
-}
-
-.dm-advanced-summary {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-muted);
-  cursor: pointer;
-  padding: 4px 0;
-}
-
-.dm-advanced-fields {
-  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
+}
+
+.dm-creator-desc-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-line) 75%, transparent);
+  background: color-mix(in srgb, var(--ui-ink) 2%, var(--ui-raised));
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+}
+
+.dm-creator-desc-input:disabled {
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.9;
+}
+
+.dm-visibility-pill {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+
+.dm-bot-connectors-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.dm-connector-notice-card {
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-line) 85%, transparent);
+  background: color-mix(in srgb, var(--ui-ink) 2.5%, var(--ui-raised));
+  color: var(--ui-ink);
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dm-connector-notice-card:hover {
+  background: var(--ui-hover);
+}
+
+.dm-connectors-sheet {
+  max-width: 480px;
+  border-radius: 22px;
+}
+
+.dm-control-card {
+  align-self: flex-start;
+  max-width: 520px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--ui-line) 85%, transparent);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dm-control-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dm-option-static {
+  cursor: default;
+}
+
+.dm-option-static:hover {
+  background: transparent;
+}
+
+.dm-option-static[data-chosen="true"] {
+  background: color-mix(in srgb, var(--ui-ok) 10%, var(--ui-raised));
+}
+
+.dm-option-static[data-chosen="true"] .dm-option-key {
+  background: var(--ui-ok);
+  color: var(--ui-on-accent);
+}
+
+.dm-option-static[data-chosen="false"] {
+  opacity: 0.56;
+}
+
+.dm-committed-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-ink) 3%, var(--ui-raised));
+  font-size: 13px;
+}
+
+.dm-committed-k {
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+
+.dm-committed-v {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+
+.dm-skill-steps {
+  margin: 0;
+  padding: 6px 0 2px 24px;
+  border-top: 1px solid color-mix(in srgb, var(--ui-line) 65%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ui-muted);
 }
 
 .dm-creator-foot {
@@ -2646,23 +2767,8 @@
   cursor: default;
 }
 
-.dm-plugin-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
 .dm-plugin-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 6px 10px;
-  border-radius: var(--ui-radius-md);
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg);
-  font-size: 14px;
-  cursor: pointer;
+  width: 100%;
 }
 
 @media (max-width: 760px) {
@@ -2699,235 +2805,7 @@
     opacity: 1;
   }
 
-  .dm-schema-fields,
-  .dm-creator-sheet {
-  max-width: 440px;
-  border-radius: 24px;
-}
-
-.dm-creator-head {
-  flex-shrink: 0;
-  padding: 18px 22px 6px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.dm-creator-close {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ui-radius-full);
-  background: transparent;
-  color: var(--ui-muted);
-  font-size: 22px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.dm-creator-close:hover {
-  background: var(--ui-hover);
-  color: var(--ui-ink);
-}
-
-.dm-creator-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px 24px 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
-}
-
-.dm-creator-preview {
-  width: 96px;
-  height: 96px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dm-creator-preview-svg {
-  width: 88px;
-  height: 88px;
-}
-
-.dm-creator-input {
-  width: 100%;
-  height: 42px;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--ui-line) 90%, transparent);
-  background: var(--ui-raised);
-  color: var(--ui-ink);
-  font: inherit;
-  font-size: 15px;
-  text-align: center;
-}
-
-.dm-creator-input:focus {
-  outline: 2px solid color-mix(in srgb, var(--ui-ink) 18%, transparent);
-  outline-offset: 1px;
-}
-
-.dm-shape-picker {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.dm-shape-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-
-.dm-shape-btn {
-  width: 48px;
-  height: 48px;
-  padding: 3px;
-  border-radius: 16px;
-  border: 1.5px solid transparent;
-  background: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.dm-shape-btn:hover {
-  background: var(--ui-hover);
-}
-
-.dm-shape-btn[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--ui-ink) 26%, var(--ui-line));
-  background: var(--ui-raised);
-}
-
-.dm-shape-choice-svg {
-  width: 38px;
-  height: 38px;
-}
-
-.dm-color-picker {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.dm-color-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
-.dm-color-dot {
-  width: 32px;
-  height: 32px;
-  padding: 3px;
-  border-radius: var(--ui-radius-full);
-  border: 1.5px solid transparent;
-  background: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.dm-color-dot[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--ui-ink) 32%, var(--ui-line));
-}
-
-.dm-color-swatch {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--ui-radius-full);
-  background: var(--dm-agent-bg);
-  display: block;
-}
-
-.dm-advanced-details {
-  width: 100%;
-  border-top: 1px solid var(--ui-line);
-  padding-top: 10px;
-}
-
-.dm-advanced-summary {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-muted);
-  cursor: pointer;
-  padding: 4px 0;
-}
-
-.dm-advanced-fields {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.dm-creator-foot {
-  flex-shrink: 0;
-  padding: 10px 22px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.dm-creator-btn {
-  min-height: 38px;
-  padding: 0 18px;
-  border-radius: var(--ui-radius-full);
-  border: 0;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.dm-creator-cancel {
-  background: color-mix(in srgb, var(--ui-ink) 6%, var(--ui-bg));
-  color: var(--ui-ink);
-}
-
-.dm-creator-cancel:hover:not(:disabled) {
-  background: var(--ui-hover);
-}
-
-.dm-creator-submit {
-  background: var(--ui-ink);
-  color: var(--ui-bg);
-}
-
-.dm-creator-submit:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.dm-creator-submit:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.dm-plugin-grid {
+  .dm-schema-fields {
     grid-template-columns: minmax(0, 1fr);
   }
 }

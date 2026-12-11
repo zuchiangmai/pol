@@ -1,13 +1,12 @@
 import type { AppCommandSummary } from "@pol/app-kit";
-import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef } from "react";
 import {
   agentToneOf,
   blobUrlOf,
+  CORE_CITY_MCP_PLUGINS,
   DEMOS_AGENT_TONES,
   DEMOS_BOT_SHAPES,
-  DEMOS_ROLES,
   type DemosAgentTone,
   type DemosBot,
   type DemosBotShape,
@@ -18,10 +17,12 @@ import {
   encodeBotIconSpec,
   parseBotIconSpec,
   previewDeliverable,
+  resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import {
+  botSummaryOf,
   botTitleOf,
   type DemosFace,
   type DemosProps,
@@ -30,7 +31,6 @@ import {
   formatRoutineSubtitle,
   outcomeErrorMessage,
   pluginTitleOf,
-  roleLabel,
 } from "./shared.ts";
 import type { BotEditorDraft, DemosUiActions, DemosUiState, LibraryFilter } from "./store.ts";
 
@@ -40,23 +40,24 @@ const SHAPE_ROWS: readonly (readonly DemosBotShape[])[] = [
   DEMOS_BOT_SHAPES.slice(8, 12),
 ];
 const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.slice(0, 6), DEMOS_AGENT_TONES.slice(6, 12)];
-const FALLBACK_PLUGIN_NAMES = ["archive", "bulletin", "curate", "events", "notes", "poap", "post", "role", "spaces", "who"] as const;
 
 export function BotEditorSheet({
   editor,
   availablePlugins,
-  shellAppTitles,
+  disabledPlugins,
   busy,
   onPatch,
+  onOpenConnectors,
   onSave,
   onClose,
   t,
 }: {
   readonly editor: BotEditorDraft;
   readonly availablePlugins: readonly AppCommandSummary[];
-  readonly shellAppTitles: ReadonlyMap<string, string>;
+  readonly disabledPlugins: readonly string[];
   readonly busy: boolean;
   readonly onPatch: (patch: Partial<BotEditorDraft>) => void;
+  readonly onOpenConnectors: () => void;
   readonly onSave: (remove?: boolean) => void;
   readonly onClose: () => void;
   readonly t: DemosTranslator;
@@ -66,23 +67,7 @@ export function BotEditorSheet({
     dialogRef.current?.focus();
   }, []);
 
-  const filteredAvailable = availablePlugins.filter((p) => !SYSTEM_PLUGIN_APPS.has(p.app));
-  const pluginNames =
-    filteredAvailable.length > 0
-      ? filteredAvailable.map((p) => ({
-          app: p.app,
-          label: pluginTitleOf(p.app, p.title, shellAppTitles.get(p.app), t),
-        }))
-      : FALLBACK_PLUGIN_NAMES.map((name) => ({
-          app: name,
-          label: pluginTitleOf(name, undefined, shellAppTitles.get(name), t),
-        }));
-
-  const togglePlugin = (appName: string): void => {
-    const has = editor.plugins.includes(appName);
-    const next = has ? editor.plugins.filter((p) => p !== appName) : [...editor.plugins, appName];
-    onPatch({ plugins: next });
-  };
+  const connectedCount = resolveBotConnectedPlugins({ plugins: editor.plugins }, availablePlugins, disabledPlugins).length;
 
   const parsedIcon = parseBotIconSpec({
     id: editor.id ?? "new-bot",
@@ -146,6 +131,21 @@ export function BotEditorSheet({
             }}
           />
 
+          {editor.mode === "edit" ? (
+            <div className="dm-bot-meta-block">
+              <input
+                className="dm-creator-desc-input"
+                type="text"
+                aria-label={t("Description")}
+                value={editor.description}
+                disabled={!editor.custom}
+                placeholder={t("Add a one-line description…")}
+                onChange={(e) => onPatch({ description: e.target.value })}
+              />
+              <span className="dm-visibility-pill">{t("Only visible to coordinators")}</span>
+            </div>
+          ) : null}
+
           <fieldset className="dm-shape-picker" aria-label={t("Character")}>
             {SHAPE_ROWS.map((row, rowIdx) => (
               <div key={row[0] ?? rowIdx} className="dm-shape-row">
@@ -188,49 +188,26 @@ export function BotEditorSheet({
           </fieldset>
 
           {editor.mode === "edit" ? (
-            <details className="dm-advanced-details">
-              <summary className="dm-advanced-summary">{t("Permissions & Instructions")}</summary>
-              <div className="dm-advanced-fields">
-                <nav className="dm-filter-pills" aria-label={t("Roles")}>
-                  {DEMOS_ROLES.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className="dm-filter-pill"
-                      aria-pressed={editor.role === r.id}
-                      onClick={() => onPatch({ role: r.id })}
-                    >
-                      {roleLabel(r.id, t)}
-                    </button>
-                  ))}
-                </nav>
-
-                <div className="dm-schema-field">
-                  <label htmlFor="dm-bot-instructions">
-                    <span>{t("Standing Instructions")}</span>
-                  </label>
-                  <Textarea
-                    id="dm-bot-instructions"
-                    value={editor.prompt}
-                    rows={3}
-                    placeholder={t("Standing instructions…")}
-                    onChange={(e) => onPatch({ prompt: e.target.value })}
-                  />
-                </div>
-
-                <div className="dm-schema-field">
-                  <span>{t("Connected Plugins")}</span>
-                  <div className="dm-plugin-grid">
-                    {pluginNames.map((entry) => (
-                      <label key={entry.app} className="dm-plugin-toggle">
-                        <input type="checkbox" checked={editor.plugins.includes(entry.app)} onChange={() => togglePlugin(entry.app)} />
-                        <span>{entry.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+            <section className="dm-bot-connectors-box" aria-label={t("Bot Connectors")}>
+              <div className="dm-brain-head">
+                <span>{t("Bot Connectors")}</span>
+                <button type="button" className="dm-brain-link" onClick={onOpenConnectors}>
+                  {t("Connect Apps")}
+                </button>
               </div>
-            </details>
+              <button type="button" className="dm-connector-notice-card" onClick={onOpenConnectors}>
+                <span className="dm-drawer-glyph" aria-hidden="true">
+                  ⚯
+                </span>
+                <span className="dm-work-main">
+                  <span className="dm-work-title">{t("Uses all connected city MCP plugins")}</span>
+                  <span className="dm-work-sub">{t("{count} connected", { count: connectedCount })}</span>
+                </span>
+                <span className="dm-drawer-chev" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            </section>
           ) : null}
         </div>
 
@@ -261,15 +238,188 @@ export function BotEditorSheet({
   );
 }
 
+export function ConnectorsSheet({
+  availablePlugins,
+  disabledPlugins,
+  shellAppTitles,
+  webEnabled,
+  webLocked,
+  mode,
+  busy,
+  configure,
+  go,
+  onClose,
+  t,
+}: {
+  readonly availablePlugins: readonly AppCommandSummary[];
+  readonly disabledPlugins: readonly string[];
+  readonly shellAppTitles: ReadonlyMap<string, string>;
+  readonly webEnabled: boolean;
+  readonly webLocked: boolean;
+  readonly mode: string;
+  readonly busy: boolean;
+  readonly configure: DemosFace["configure"];
+  readonly go: DemosProps["go"];
+  readonly onClose: () => void;
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    sheetRef.current?.focus();
+  }, []);
+
+  const disabledSet = new Set(disabledPlugins);
+  const byApp = new Map<string, { readonly app: string; readonly label: string; readonly commandCount: number }>();
+
+  for (const p of availablePlugins) {
+    if (SYSTEM_PLUGIN_APPS.has(p.app)) continue;
+    byApp.set(p.app, {
+      app: p.app,
+      label: pluginTitleOf(p.app, p.title, shellAppTitles.get(p.app), t),
+      commandCount: Object.keys(p.commands).length,
+    });
+  }
+  if (byApp.size === 0) {
+    for (const coreApp of CORE_CITY_MCP_PLUGINS) {
+      byApp.set(coreApp, {
+        app: coreApp,
+        label: pluginTitleOf(coreApp, undefined, shellAppTitles.get(coreApp), t),
+        commandCount: 0,
+      });
+    }
+  }
+
+  const pluginEntries = [...byApp.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const effectiveWeb = webEnabled && !webLocked;
+
+  const togglePluginGlobal = (appName: string): void => {
+    const nextDisabled = disabledSet.has(appName) ? disabledPlugins.filter((p) => p !== appName) : [...disabledPlugins, appName];
+    void configure({ disabledPlugins: nextDisabled });
+  };
+
+  return (
+    <div className="dm-modal-backdrop">
+      <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
+      <div
+        ref={sheetRef}
+        className="dm-sheet dm-connectors-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("Connect Apps")}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      >
+        <div className="dm-sheet-head">
+          <h2 className="dm-action-title">{t("Connect Apps")}</h2>
+          <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
+            ×
+          </button>
+        </div>
+
+        <div className="dm-sheet-body">
+          <section className="dm-brain-section">
+            <div className="dm-brain-head">
+              <span>{t("Capabilities & Services")}</span>
+            </div>
+            <div className="dm-drawer-card">
+              <div className="dm-drawer-routine-row">
+                <span className="dm-drawer-glyph" aria-hidden="true">
+                  🌐
+                </span>
+                <div className="dm-work-main">
+                  <strong className="dm-work-title">{t("Web Search")}</strong>
+                  <span className="dm-work-sub">{webLocked ? t("Private · Web Locked") : effectiveWeb ? t("On") : t("Off")}</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  className="dm-switch"
+                  aria-checked={effectiveWeb}
+                  aria-label={t("Web Search")}
+                  disabled={busy || webLocked}
+                  onClick={() => void configure({ webEnabled: !webEnabled })}
+                >
+                  <span className="dm-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="dm-drawer-routine-row">
+                <span className="dm-drawer-glyph" aria-hidden="true">
+                  ☁
+                </span>
+                <div className="dm-work-main">
+                  <strong className="dm-work-title">{t("Cloud Computer & AI")}</strong>
+                  <span className="dm-work-sub">{mode === "agent" ? t("Active") : t("Unavailable")}</span>
+                </div>
+                <button
+                  type="button"
+                  className="dm-pill-btn"
+                  onClick={() => {
+                    onClose();
+                    go("/embassy/capabilities");
+                  }}
+                >
+                  {t("Embassy")}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section className="dm-brain-section">
+            <div className="dm-brain-head">
+              <span>{t("City MCP Plugins")}</span>
+              <span className="dm-badge" data-tone="ok">
+                {t("Auto-Ready")}
+              </span>
+            </div>
+            <div className="dm-drawer-card">
+              {pluginEntries.map((entry) => {
+                const isConnected = !disabledSet.has(entry.app);
+                return (
+                  <div key={entry.app} className="dm-drawer-routine-row dm-plugin-toggle" data-plugin-app={entry.app}>
+                    <div className="dm-work-main">
+                      <span className="dm-work-title">{entry.label}</span>
+                      <span className="dm-work-sub">
+                        {entry.commandCount > 0 ? t("{count} MCP commands", { count: entry.commandCount }) : t("MCP Ready")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      className="dm-switch"
+                      aria-checked={isConnected}
+                      aria-label={entry.label}
+                      disabled={busy}
+                      onClick={() => togglePluginGlobal(entry.app)}
+                    >
+                      <span className="dm-switch-thumb" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface LibraryEntry {
   readonly id: string;
   readonly category: "pages" | "files";
-  readonly iconKind: "page" | "image" | "file" | "memory";
+  readonly iconKind: "page" | "image" | "file" | "memory" | "skill";
   readonly title: string;
   readonly subtitle?: string;
   readonly href?: string;
   readonly deliverableId?: string;
   readonly memoryId?: string;
+  readonly skillName?: string;
 }
 
 function collectLibraryEntries(
@@ -351,13 +501,16 @@ function collectLibraryEntries(
   }
 
   for (const mem of botMemories) {
+    const isSkill = /^skill:\s*/i.test(mem.topic);
+    const skillName = isSkill ? mem.topic.replace(/^skill:\s*/i, "").trim() : undefined;
     entries.push({
       id: `mem-${mem.id}`,
       category: "pages",
-      iconKind: "memory",
-      title: mem.text,
-      subtitle: mem.topic,
+      iconKind: isSkill ? "skill" : "memory",
+      title: skillName ? skillName : mem.text,
+      subtitle: skillName ? mem.text : mem.topic,
       memoryId: mem.id,
+      ...(skillName ? { skillName } : {}),
     });
   }
 
@@ -460,7 +613,7 @@ export function AgentBrainDrawer({
           className="dm-icon-pill"
           aria-label={t("Settings")}
           title={t("Settings")}
-          onClick={() => uiActions.openEditBot(activeBot, botTitle)}
+          onClick={() => uiActions.openEditBot(activeBot, botTitle, botSummaryOf(activeBot, t))}
         >
           ⚙
         </button>
@@ -699,7 +852,7 @@ export function AgentBrainDrawer({
                       return (
                         <div key={item.id} className="dm-lib-entry" data-memory-id={memId}>
                           <span className="dm-lib-icon-tile" aria-hidden="true">
-                            📌
+                            {item.iconKind === "skill" ? "✦" : "📌"}
                           </span>
                           <span className="dm-work-main">
                             <span className="dm-work-title" dir="auto">
@@ -707,9 +860,20 @@ export function AgentBrainDrawer({
                             </span>
                             {item.subtitle ? <span className="dm-work-sub">{item.subtitle}</span> : null}
                           </span>
-                          <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void handleForgetMemory(memId)}>
-                            {t("Forget")}
-                          </button>
+                          <span className="dm-acts">
+                            {item.skillName ? (
+                              <button
+                                type="button"
+                                className="dm-mini-link"
+                                onClick={() => uiActions.setDraft(t("Use skill “{name}”: ", { name: item.skillName ?? item.title }))}
+                              >
+                                {t("Use Skill")}
+                              </button>
+                            ) : null}
+                            <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void handleForgetMemory(memId)}>
+                              {t("Forget")}
+                            </button>
+                          </span>
                         </div>
                       );
                     }

@@ -37,8 +37,10 @@ import {
   type DemosTranslator,
   deliverableKindLabel,
   formatBytes,
+  formatRoutineSubtitle,
   formatTurnClock,
   outcomeErrorMessage,
+  pluginTitleOf,
   starterPromptLabel,
 } from "./shared.ts";
 import type { DemosUiActions, DemosUiState } from "./store.ts";
@@ -339,7 +341,13 @@ function InlinePluginActionsCard({
   const combinedChip = preview.actions.map((a) => `${a.app}.${a.command}`).join(" + ");
 
   return (
-    <section className="dm-action-box" data-deliverable-id={deliverable.id} aria-label={preview.title}>
+    <section
+      className="dm-action-box"
+      data-control="actions"
+      data-committed={isSignedOff ? "true" : "false"}
+      data-deliverable-id={deliverable.id}
+      aria-label={preview.title}
+    >
       <div className="dm-action-head">
         <h3 className="dm-action-title" dir="auto">
           {preview.title}
@@ -452,11 +460,17 @@ function InlinePluginActionsCard({
                   }
 
                   const displayValue = isComplex ? JSON.stringify(val) : val === undefined || val === null ? "" : String(val);
+                  if (isSignedOff) {
+                    return (
+                      <div key={fieldName} className="dm-committed-kv">
+                        <span className="dm-committed-k">{fieldName}</span>
+                        <span className="dm-committed-v">{displayValue || "—"}</span>
+                      </div>
+                    );
+                  }
                   return (
                     <label key={fieldName} className="dm-schema-field" data-wide={wide ? "true" : undefined}>
-                      <span>
-                        {fieldName} ({act.app}.{act.command})
-                      </span>
+                      <span>{fieldName}</span>
                       <input
                         className="dm-input"
                         type={isNum ? "number" : "text"}
@@ -474,7 +488,7 @@ function InlinePluginActionsCard({
 
       <div className="dm-row">
         {combinedChip ? <span className="dm-code-chip">{combinedChip}</span> : <span />}
-        {!cityClosed ? (
+        {!cityClosed && !isSignedOff ? (
           <Button type="button" variant="primary" disabled={busy || checkedActions.length === 0} onClick={() => void handleSignAndRun()}>
             {t("Sign & Run")}
           </Button>
@@ -495,6 +509,8 @@ interface HomeChatStageProps {
   readonly steer: DemosFace["steer"];
   readonly restore: DemosFace["restore"];
   readonly branchCheckpoint: DemosFace["branchCheckpoint"];
+  readonly saveRoutine: DemosFace["saveRoutine"];
+  readonly runRoutine: DemosFace["runRoutine"];
   readonly handoffBot: DemosFace["handoffBot"];
   readonly runAction: DemosFace["runAction"];
   readonly adopt: DemosFace["adopt"];
@@ -515,6 +531,8 @@ export function HomeChatStage({
   steer,
   restore,
   branchCheckpoint,
+  saveRoutine,
+  runRoutine,
   handoffBot,
   runAction,
   adopt,
@@ -924,6 +942,217 @@ export function HomeChatStage({
                   );
                 }
 
+                if (turn.kind === "ask_card") {
+                  const hasAnswerInOptions = turn.options.includes(turn.answer);
+                  return (
+                    <section key={turn.id} className="dm-prompt-card dm-control-committed" data-control="ask" data-committed="true">
+                      {turn.prompt ? (
+                        <h3 className="dm-prompt-title" dir="auto">
+                          {turn.prompt}
+                        </h3>
+                      ) : null}
+                      <div className="dm-option-list">
+                        {turn.options.map((opt, optIdx) => {
+                          const chosen = opt === turn.answer;
+                          return (
+                            <div key={opt} className="dm-option-row dm-option-static" data-chosen={chosen ? "true" : "false"}>
+                              <span className="dm-option-key" aria-hidden="true">
+                                {chosen ? "✓" : (OPTION_LETTERS[optIdx] ?? String(optIdx + 1))}
+                              </span>
+                              <span className="dm-option-label" dir="auto">
+                                {opt}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        {!hasAnswerInOptions ? (
+                          <div className="dm-option-row dm-option-static" data-chosen="true">
+                            <span className="dm-option-key" aria-hidden="true">
+                              ✓
+                            </span>
+                            <span className="dm-option-label" dir="auto">
+                              {turn.answer}
+                            </span>
+                          </div>
+                        ) : null}
+                      </div>
+                    </section>
+                  );
+                }
+
+                if (turn.kind === "permission_card") {
+                  if (turn.variant === "connector") {
+                    const appId = turn.app ?? turn.title;
+                    const appLabel = pluginTitleOf(appId, undefined, undefined, t);
+                    const isEnabledNow = !snap.disabledPlugins.includes(appId);
+                    return (
+                      <section
+                        key={turn.id}
+                        className="dm-control-card"
+                        data-control="connector"
+                        data-committed={isEnabledNow ? "true" : "false"}
+                      >
+                        <div className="dm-control-row">
+                          <span className="dm-drawer-glyph" aria-hidden="true">
+                            ⚯
+                          </span>
+                          <div className="dm-work-main">
+                            <strong className="dm-work-title">{appLabel}</strong>
+                            <span className="dm-work-sub">{isEnabledNow ? t("Connected") : t("Plugin connector is muted")}</span>
+                          </div>
+                          {isEnabledNow ? (
+                            <span className="dm-badge" data-tone="ok">
+                              ✓ {t("Connected")}
+                            </span>
+                          ) : (
+                            <div className="dm-acts">
+                              <button
+                                type="button"
+                                className="dm-pill-btn dm-pill-primary"
+                                disabled={snap.busy}
+                                onClick={() =>
+                                  void configure({
+                                    disabledPlugins: snap.disabledPlugins.filter((p) => p !== appId),
+                                  })
+                                }
+                              >
+                                {t("Enable")}
+                              </button>
+                              <button type="button" className="dm-pill-btn" onClick={() => uiActions.setConnectorsOpen(true)}>
+                                {t("Connect Apps")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </section>
+                    );
+                  }
+                  return (
+                    <section key={turn.id} className="dm-control-card" data-control="permission" data-committed="true">
+                      <div className="dm-control-row">
+                        <div className="dm-work-main">
+                          <strong className="dm-work-title" dir="auto">
+                            {turn.title}
+                          </strong>
+                          {turn.summary ? <span className="dm-work-sub">{turn.summary}</span> : null}
+                        </div>
+                        <span className="dm-badge" data-tone={turn.status === "approved" ? "ok" : "warn"}>
+                          {turn.status === "approved" ? `✓ ${t("Approved")}` : t("Denied")}
+                        </span>
+                      </div>
+                    </section>
+                  );
+                }
+
+                if (turn.kind === "routine_card") {
+                  const liveRt = snap.routines.find((r) => r.id === turn.routineId);
+                  const currentEnabled = liveRt ? liveRt.enabled : turn.enabled;
+                  const subtitle = formatRoutineSubtitle(
+                    liveRt ?? {
+                      id: turn.routineId,
+                      bot: turn.bot,
+                      owner: snap.city ?? "",
+                      role: snap.activeBot.role,
+                      name: turn.name,
+                      prompt: turn.prompt,
+                      enabled: currentEnabled,
+                      triggerKind: turn.triggerKind,
+                      ...(turn.schedule ? { schedule: turn.schedule } : {}),
+                      ...(turn.eventType ? { eventType: turn.eventType } : {}),
+                      createdAt: turn.at,
+                      updatedAt: turn.at,
+                    },
+                    t,
+                  );
+                  return (
+                    <section key={turn.id} className="dm-control-card" data-control="routine" data-routine-card-id={turn.routineId}>
+                      <div className="dm-control-row">
+                        <span className="dm-drawer-glyph" aria-hidden="true">
+                          ◷
+                        </span>
+                        <div className="dm-work-main">
+                          <strong className="dm-work-title" dir="auto">
+                            {liveRt?.name ?? turn.name}
+                          </strong>
+                          <span className="dm-work-sub">{subtitle}</span>
+                        </div>
+                        <div className="dm-acts">
+                          <button
+                            type="button"
+                            className="dm-pill-btn"
+                            disabled={snap.busy || snap.mode !== "agent"}
+                            onClick={() => void runRoutine({ id: turn.routineId, bot: turn.bot })}
+                          >
+                            {t("Run Now")}
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            className="dm-switch"
+                            aria-checked={currentEnabled}
+                            aria-label={liveRt?.name ?? turn.name}
+                            disabled={snap.busy || snap.mode !== "agent"}
+                            onClick={() =>
+                              void saveRoutine({
+                                id: turn.routineId,
+                                bot: turn.bot,
+                                name: liveRt?.name ?? turn.name,
+                                prompt: liveRt?.prompt ?? (turn.prompt || turn.name),
+                                enabled: !currentEnabled,
+                                ...((liveRt?.schedule ?? turn.schedule) ? { schedule: liveRt?.schedule ?? turn.schedule } : {}),
+                                ...((liveRt?.eventType ?? turn.eventType) ? { eventType: liveRt?.eventType ?? turn.eventType } : {}),
+                              })
+                            }
+                          >
+                            <span className="dm-switch-thumb" />
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+                  );
+                }
+
+                if (turn.kind === "skill_card") {
+                  return (
+                    <section key={turn.id} className="dm-control-card" data-control="skill" data-skill-card-id={turn.skillId}>
+                      <div className="dm-control-row">
+                        <span className="dm-drawer-glyph" aria-hidden="true">
+                          ✦
+                        </span>
+                        <div className="dm-work-main">
+                          <strong className="dm-work-title" dir="auto">
+                            {turn.name}
+                          </strong>
+                          {turn.summary ? (
+                            <span className="dm-work-sub" dir="auto">
+                              {turn.summary}
+                            </span>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          className="dm-pill-btn"
+                          onClick={() => {
+                            uiActions.setDraft(t("Use skill “{name}”: ", { name: turn.name }));
+                            composerInputRef.current?.focus();
+                          }}
+                        >
+                          {t("Use Skill")}
+                        </button>
+                      </div>
+                      {turn.steps.length > 0 ? (
+                        <ol className="dm-skill-steps">
+                          {turn.steps.map((st) => (
+                            <li key={st} dir="auto">
+                              {st}
+                            </li>
+                          ))}
+                        </ol>
+                      ) : null}
+                    </section>
+                  );
+                }
+
                 if (turn.kind === "assistant") {
                   const isCopied = copiedTurnId === turn.id;
                   return (
@@ -1118,12 +1347,17 @@ export function HomeChatStage({
               ) : null}
 
               {!activeForCurrentBot.question && activeForCurrentBot.pending ? (
-                <section className="dm-action-box" aria-label={t("Needs Your Input")}>
+                <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
                   <div className="dm-action-head">
                     <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
                     <span className="dm-code-chip">{activeForCurrentBot.pending.tool}</span>
                   </div>
-                  <pre className="dm-code">{activeForCurrentBot.pending.input}</pre>
+                  <details className="dm-trace-details">
+                    <summary className="dm-trace-pill">{t("Parameters")}</summary>
+                    <div className="dm-trace-panel">
+                      <pre className="dm-code">{activeForCurrentBot.pending.input}</pre>
+                    </div>
+                  </details>
                   <div className="dm-acts">
                     <Button
                       type="button"

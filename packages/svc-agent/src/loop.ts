@@ -2243,6 +2243,7 @@ export class AgentRunner {
       city: this.city,
       asker: run.asker,
       owner: job.owner,
+      role: job.role,
       ...(job.bot !== undefined ? { bot: job.bot } : {}),
       store: this.store,
       jobId: job.id,
