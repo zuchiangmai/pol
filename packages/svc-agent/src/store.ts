@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import {
   AI_SUB_CAPABILITIES,
   type AiCapabilityProfileId,
@@ -10,6 +10,7 @@ import {
   asArray,
   asObject,
   isAiCapabilityProfileId,
+  SvcFailure,
 } from "@pol/svc-kit";
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
@@ -83,6 +84,7 @@ export interface AgentJobRow {
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
   readonly bot?: string;
+  readonly soul?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly clientId?: string;
@@ -96,6 +98,7 @@ export interface AgentJobRow {
   readonly stepsUsed: number;
   readonly tokensUsed: number;
   readonly text?: string;
+  readonly stopReason?: string;
   readonly error?: string;
   readonly pending?: PendingApproval;
   readonly question?: OwnerQuestion;
@@ -123,6 +126,7 @@ export interface CreateJobInput {
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
   readonly bot?: string;
+  readonly soul?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly clientId?: string;
@@ -140,10 +144,17 @@ export interface CreateJobInput {
 
 export interface UpdateJobPatch {
   readonly state?: AgentJobState;
+  readonly role?: AgentRoleId;
+  readonly ask?: string;
+  readonly soul?: string | null;
+  readonly plugins?: readonly string[];
+  readonly pluginSchemas?: string | null;
+  readonly sandboxAllowed?: boolean;
   readonly model?: string;
   readonly stepsUsed?: number;
   readonly tokensUsed?: number;
   readonly text?: string | null;
+  readonly stopReason?: string | null;
   readonly error?: string | null;
   readonly pending?: PendingApproval | null;
   readonly question?: OwnerQuestion | null;
@@ -152,6 +163,115 @@ export interface UpdateJobPatch {
   readonly checkpoints?: readonly CheckpointRecord[];
   readonly taint?: ReaderScope;
   readonly messages?: readonly StoredMessage[];
+  readonly updatedAt: number;
+}
+
+export const MAX_BOT_MEMORIES = 100;
+export const MAX_BOT_MEMORY_BYTES = 32_768;
+export const MAX_RESIDENT_ROUTINES = 10;
+export const MAX_CITY_ROUTINES = 25;
+
+export interface AgentBotHeadRow {
+  readonly city: string;
+  readonly owner: string;
+  readonly bot: string;
+  readonly homeJobId?: string;
+  readonly soul?: string;
+  readonly latestCkptJobId?: string;
+  readonly latestCkptSeq?: number;
+  readonly latestCkptBytes?: number;
+  readonly taint: ReaderScope;
+  readonly unread: number;
+  readonly lastSummary?: string;
+  readonly updatedAt: number;
+}
+
+export interface UpsertBotHeadInput {
+  readonly city: string;
+  readonly owner: string;
+  readonly bot: string;
+  readonly homeJobId?: string | null;
+  readonly soul?: string | null;
+  readonly latestCkptJobId?: string | null;
+  readonly latestCkptSeq?: number | null;
+  readonly latestCkptBytes?: number | null;
+  readonly taint?: ReaderScope;
+  readonly unreadDelta?: number;
+  readonly markRead?: boolean;
+  readonly lastSummary?: string | null;
+  readonly updatedAt: number;
+}
+
+export interface AgentMemoryRow {
+  readonly id: string;
+  readonly city: string;
+  readonly owner: string;
+  readonly bot: string;
+  readonly topic: string;
+  readonly text: string;
+  readonly tainted: boolean;
+  readonly updatedAt: number;
+}
+
+export interface SaveMemoryInput {
+  readonly city: string;
+  readonly owner: string;
+  readonly bot: string;
+  readonly id?: string;
+  readonly topic?: string;
+  readonly text: string;
+  readonly tainted?: boolean;
+  readonly now: number;
+}
+
+export interface AgentRoutineRow {
+  readonly id: string;
+  readonly city: string;
+  readonly owner: string;
+  readonly asker: string;
+  readonly bot: string;
+  readonly role: AgentRoleId;
+  readonly name: string;
+  readonly prompt: string;
+  readonly enabled: boolean;
+  readonly triggerKind: AgentRoutineTriggerKind;
+  readonly schedule?: string;
+  readonly timezone?: string;
+  readonly eventType?: string;
+  readonly plugins?: readonly string[];
+  readonly lastCursor?: string;
+  readonly lastRunAt?: number;
+  readonly lastStatus?: string;
+  readonly lastJob?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface SaveRoutineInput {
+  readonly id?: string;
+  readonly city: string;
+  readonly owner: string;
+  readonly asker: string;
+  readonly bot: string;
+  readonly role: AgentRoleId;
+  readonly name: string;
+  readonly prompt: string;
+  readonly enabled: boolean;
+  readonly triggerKind: AgentRoutineTriggerKind;
+  readonly schedule?: string;
+  readonly timezone?: string;
+  readonly eventType?: string;
+  readonly plugins?: readonly string[];
+  readonly lastCursor?: string | null;
+  readonly now: number;
+}
+
+export interface UpdateRoutineRunPatch {
+  readonly enabled?: boolean;
+  readonly lastCursor?: string | null;
+  readonly lastRunAt?: number;
+  readonly lastStatus?: string;
+  readonly lastJob?: string | null;
   readonly updatedAt: number;
 }
 
@@ -165,6 +285,7 @@ const SCHEMA = `
     profile_id        text,
     uses_json         text,
     bot_id            text,
+    soul_text         text,
     plugins_json      text,
     plugin_schemas_json text,
     client_id         text,
@@ -178,6 +299,7 @@ const SCHEMA = `
     steps_used        integer not null default 0,
     tokens_used       integer not null default 0,
     text              text,
+    stop_reason       text,
     error             text,
     pending_json      text,
     question_json     text,
@@ -207,6 +329,61 @@ const SCHEMA = `
     snapshot_json text not null,
     primary key (job_id, seq)
   ) strict;
+
+  create table if not exists agent_bot_heads (
+    city               text not null,
+    owner_did          text not null,
+    bot_id             text not null,
+    home_job_id        text,
+    soul_text          text,
+    latest_ckpt_job_id text,
+    latest_ckpt_seq    integer,
+    latest_ckpt_bytes  integer,
+    taint_json         text,
+    unread_count       integer not null default 0,
+    last_summary       text,
+    updated_at         integer not null,
+    primary key (city, owner_did, bot_id)
+  ) strict;
+  create index if not exists agent_bot_heads_owner on agent_bot_heads(city, owner_did, updated_at desc);
+
+  create table if not exists agent_memories (
+    city       text not null,
+    owner_did  text not null,
+    bot_id     text not null,
+    id         text not null,
+    topic      text not null,
+    text       text not null,
+    tainted    integer not null default 0,
+    updated_at integer not null,
+    primary key (city, owner_did, bot_id, id)
+  ) strict;
+  create index if not exists agent_memories_owner_bot on agent_memories(city, owner_did, bot_id, updated_at desc);
+
+  create table if not exists agent_routines (
+    id           text primary key,
+    city         text not null,
+    owner_did    text not null,
+    asker_did    text not null,
+    bot_id       text not null,
+    role_id      text not null,
+    name         text not null,
+    prompt       text not null,
+    enabled      integer not null default 1,
+    trigger_kind text not null,
+    schedule     text,
+    timezone     text,
+    event_type   text,
+    plugins_json text,
+    last_cursor  text,
+    last_run_at  integer,
+    last_status  text,
+    last_job_id  text,
+    created_at   integer not null,
+    updated_at   integer not null
+  ) strict;
+  create index if not exists agent_routines_owner on agent_routines(city, owner_did, updated_at desc);
+  create index if not exists agent_routines_city_enabled on agent_routines(city, enabled);
 `;
 
 const MIGRATION_COLUMNS = [
@@ -218,6 +395,8 @@ const MIGRATION_COLUMNS = [
   "question_json",
   "checkpoints_json",
   "bot_id",
+  "soul_text",
+  "stop_reason",
   "plugins_json",
   "plugin_schemas_json",
   "profile_id",
@@ -423,6 +602,8 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const profile = isAiCapabilityProfileId(row.profile_id) ? row.profile_id : undefined;
   const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
+  const soul = typeof row.soul_text === "string" && row.soul_text.trim() !== "" ? row.soul_text : undefined;
+  const stopReason = typeof row.stop_reason === "string" && row.stop_reason.trim() !== "" ? row.stop_reason : undefined;
   const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
   const pluginSchemas =
     typeof row.plugin_schemas_json === "string" && row.plugin_schemas_json.trim() !== "" ? row.plugin_schemas_json : undefined;
@@ -435,6 +616,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(profile !== undefined ? { profile } : {}),
     ...(uses !== undefined ? { uses } : {}),
     ...(bot !== undefined ? { bot } : {}),
+    ...(soul !== undefined ? { soul } : {}),
     ...(plugins !== undefined ? { plugins } : {}),
     ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
     ...(typeof row.client_id === "string" ? { clientId: row.client_id } : {}),
@@ -448,6 +630,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     stepsUsed: Number(row.steps_used),
     tokensUsed: Number(row.tokens_used),
     ...(typeof row.text === "string" ? { text: row.text } : {}),
+    ...(stopReason !== undefined ? { stopReason } : {}),
     ...(typeof row.error === "string" ? { error: row.error } : {}),
     ...(pending ? { pending } : {}),
     ...(question ? { question } : {}),
@@ -459,6 +642,78 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
+}
+
+function rowToBotHead(row: Record<string, unknown>): AgentBotHeadRow {
+  return {
+    city: String(row.city),
+    owner: String(row.owner_did),
+    bot: String(row.bot_id),
+    ...(typeof row.home_job_id === "string" && row.home_job_id !== "" ? { homeJobId: row.home_job_id } : {}),
+    ...(typeof row.soul_text === "string" && row.soul_text !== "" ? { soul: row.soul_text } : {}),
+    ...(typeof row.latest_ckpt_job_id === "string" && row.latest_ckpt_job_id !== "" ? { latestCkptJobId: row.latest_ckpt_job_id } : {}),
+    ...(typeof row.latest_ckpt_seq === "number" ? { latestCkptSeq: Math.trunc(row.latest_ckpt_seq) } : {}),
+    ...(typeof row.latest_ckpt_bytes === "number" ? { latestCkptBytes: Math.trunc(row.latest_ckpt_bytes) } : {}),
+    taint: deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null),
+    unread: Math.max(0, Math.trunc(Number(row.unread_count ?? 0))),
+    ...(typeof row.last_summary === "string" && row.last_summary !== "" ? { lastSummary: row.last_summary } : {}),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
+  return {
+    id: String(row.id),
+    city: String(row.city),
+    owner: String(row.owner_did),
+    bot: String(row.bot_id),
+    topic: String(row.topic),
+    text: String(row.text),
+    tainted: Number(row.tainted) !== 0,
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
+  const plugins = parsePlugins(typeof row.plugins_json === "string" ? row.plugins_json : null);
+  const triggerKind: AgentRoutineTriggerKind = row.trigger_kind === "event" ? "event" : "schedule";
+  return {
+    id: String(row.id),
+    city: String(row.city),
+    owner: String(row.owner_did),
+    asker: String(row.asker_did),
+    bot: String(row.bot_id),
+    role: parseRoleOrGeneral(row.role_id),
+    name: String(row.name),
+    prompt: String(row.prompt),
+    enabled: Number(row.enabled) !== 0,
+    triggerKind,
+    ...(typeof row.schedule === "string" && row.schedule !== "" ? { schedule: row.schedule } : {}),
+    ...(typeof row.timezone === "string" && row.timezone !== "" ? { timezone: row.timezone } : {}),
+    ...(typeof row.event_type === "string" && row.event_type !== "" ? { eventType: row.event_type } : {}),
+    ...(plugins !== undefined ? { plugins } : {}),
+    ...(typeof row.last_cursor === "string" && row.last_cursor !== "" ? { lastCursor: row.last_cursor } : {}),
+    ...(typeof row.last_run_at === "number" ? { lastRunAt: Math.trunc(row.last_run_at) } : {}),
+    ...(typeof row.last_status === "string" && row.last_status !== "" ? { lastStatus: row.last_status } : {}),
+    ...(typeof row.last_job_id === "string" && row.last_job_id !== "" ? { lastJob: row.last_job_id } : {}),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function memoriesMatchByTopicPrefix(existingTopic: string, existingText: string, topic: string, text: string): boolean {
+  if (existingTopic.toLowerCase() !== topic.toLowerCase()) return false;
+  if (existingText === text) return true;
+  const colonIdx = text.indexOf(":");
+  if (colonIdx > 0 && colonIdx <= 32 && existingText.indexOf(":") === colonIdx) {
+    if (existingText.slice(0, colonIdx + 1).toLowerCase() === text.slice(0, colonIdx + 1).toLowerCase()) {
+      return true;
+    }
+  }
+  if (existingText.length >= 20 && text.length >= 20) {
+    return existingText.slice(0, 20).toLowerCase() === text.slice(0, 20).toLowerCase();
+  }
+  return false;
 }
 
 export function agentDbPath(root: string): string {
@@ -507,10 +762,10 @@ export class AgentStore {
     this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
-        id, city, asker, owner_did, role_id, profile_id, uses_json, bot_id, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
-        think, sandbox_allowed, max_steps, model, steps_used, tokens_used, text, error, pending_json, question_json,
+        id, city, asker, owner_did, role_id, profile_id, uses_json, bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
+        think, sandbox_allowed, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
         plan_json, deliverables_json, checkpoints_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
@@ -542,6 +797,7 @@ export class AgentStore {
       const profileId = input.profile ?? null;
       const serializedUses = input.uses !== undefined ? JSON.stringify([...new Set(input.uses)]) : null;
       const botId = input.bot?.trim() || null;
+      const soulText = input.soul?.trim() || null;
       const serializedPlugins =
         input.plugins !== undefined
           ? JSON.stringify([...new Set(input.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))])
@@ -559,6 +815,7 @@ export class AgentStore {
         profileId,
         serializedUses,
         botId,
+        soulText,
         serializedPlugins,
         serializedSchemas,
         input.clientId ?? null,
@@ -653,6 +910,18 @@ export class AgentStore {
     this.saveCkptStateStmt.run(jobId, seq, JSON.stringify(snapshot));
   }
 
+  pruneCheckpointStates(jobId: string, keptSeqs: readonly number[]): void {
+    if (!this.db.isOpen) return;
+    if (keptSeqs.length === 0) {
+      this.db.prepare("delete from agent_checkpoint_states where job_id = ?").run(jobId);
+      return;
+    }
+    const placeholders = keptSeqs.map(() => "?").join(", ");
+    this.db
+      .prepare(`delete from agent_checkpoint_states where job_id = ? and seq not in (${placeholders})`)
+      .run(jobId, ...keptSeqs.map((s) => Math.trunc(s)));
+  }
+
   getCheckpointState(jobId: string, seq: number): CheckpointStateSnapshot | undefined {
     const row = this.getCkptStateStmt.get(jobId, seq) as { snapshot_json?: unknown } | undefined;
     if (!row || typeof row.snapshot_json !== "string") return undefined;
@@ -699,6 +968,30 @@ export class AgentStore {
       sets.push("state = ?");
       args.push(patch.state);
     }
+    if (patch.role !== undefined) {
+      sets.push("role_id = ?");
+      args.push(patch.role);
+    }
+    if (patch.ask !== undefined) {
+      sets.push("ask = ?");
+      args.push(patch.ask);
+    }
+    if (patch.soul !== undefined) {
+      sets.push("soul_text = ?");
+      args.push(patch.soul && patch.soul.trim() !== "" ? patch.soul.trim() : null);
+    }
+    if (patch.plugins !== undefined) {
+      sets.push("plugins_json = ?");
+      args.push(JSON.stringify([...new Set(patch.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))]));
+    }
+    if (patch.pluginSchemas !== undefined) {
+      sets.push("plugin_schemas_json = ?");
+      args.push(patch.pluginSchemas && patch.pluginSchemas.trim() !== "" ? patch.pluginSchemas.trim() : null);
+    }
+    if (patch.sandboxAllowed !== undefined) {
+      sets.push("sandbox_allowed = ?");
+      args.push(patch.sandboxAllowed ? 1 : 0);
+    }
     if (patch.model !== undefined) {
       sets.push("model = ?");
       args.push(patch.model);
@@ -714,6 +1007,10 @@ export class AgentStore {
     if (patch.text !== undefined) {
       sets.push("text = ?");
       args.push(patch.text);
+    }
+    if (patch.stopReason !== undefined) {
+      sets.push("stop_reason = ?");
+      args.push(patch.stopReason);
     }
     if (patch.error !== undefined) {
       sets.push("error = ?");
@@ -765,6 +1062,394 @@ export class AgentStore {
       }
       return recovered;
     });
+  }
+
+  getBotHead(city: string, ownerDid: string, botId: string): AgentBotHeadRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const cleanBot = botId.trim();
+    if (!cleanBot) return undefined;
+    const row = this.db
+      .prepare("select * from agent_bot_heads where city = ? and owner_did = ? and bot_id = ?")
+      .get(city, ownerDid, cleanBot) as Record<string, unknown> | undefined;
+    return row ? rowToBotHead(row) : undefined;
+  }
+
+  listBotHeads(city: string, ownerDid: string): AgentBotHeadRow[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare("select * from agent_bot_heads where city = ? and owner_did = ? order by updated_at desc, bot_id asc")
+      .all(city, ownerDid) as Record<string, unknown>[];
+    return rows.map(rowToBotHead);
+  }
+
+  listKnownBotsForOwner(city: string, ownerDid: string): string[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare(`
+        select bot_id, max(updated_at) as latest from (
+          select bot_id, updated_at from agent_bot_heads where city = ? and owner_did = ?
+          union all
+          select bot_id, updated_at from agent_memories where city = ? and owner_did = ?
+          union all
+          select bot_id, updated_at from agent_routines where city = ? and owner_did = ?
+          union all
+          select bot_id, updated_at from agent_jobs where city = ? and coalesce(owner_did, asker) = ? and bot_id is not null
+        )
+        where bot_id is not null and bot_id != ''
+        group by bot_id
+        order by latest desc, bot_id asc
+      `)
+      .all(city, ownerDid, city, ownerDid, city, ownerDid, city, ownerDid) as Array<{ bot_id?: unknown }>;
+    return rows.map((r) => (typeof r.bot_id === "string" ? r.bot_id : "")).filter((b) => b !== "");
+  }
+
+  upsertBotHead(input: UpsertBotHeadInput): AgentBotHeadRow {
+    const cleanBot = input.bot.trim();
+    if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
+    return this.tx(() => {
+      const existing = this.getBotHead(input.city, input.owner, cleanBot);
+      const homeJobId = input.homeJobId === undefined ? (existing?.homeJobId ?? null) : input.homeJobId ? input.homeJobId.trim() : null;
+      const soul = input.soul === undefined ? (existing?.soul ?? null) : input.soul && input.soul.trim() !== "" ? input.soul.trim() : null;
+      const latestCkptJobId =
+        input.latestCkptJobId === undefined
+          ? (existing?.latestCkptJobId ?? null)
+          : input.latestCkptJobId
+            ? input.latestCkptJobId.trim()
+            : null;
+      const latestCkptSeq =
+        input.latestCkptSeq === undefined
+          ? (existing?.latestCkptSeq ?? null)
+          : input.latestCkptSeq !== null
+            ? Math.trunc(input.latestCkptSeq)
+            : null;
+      const latestCkptBytes =
+        input.latestCkptBytes === undefined
+          ? (existing?.latestCkptBytes ?? null)
+          : input.latestCkptBytes !== null
+            ? Math.trunc(input.latestCkptBytes)
+            : null;
+      const mergedTaint = input.taint
+        ? intersectReaderScopes(existing?.taint ?? PUBLIC_SCOPE, input.taint)
+        : (existing?.taint ?? PUBLIC_SCOPE);
+      const taintJson = mergedTaint.kind === "public" ? null : serializeReaderScope(mergedTaint);
+      const unread = input.markRead === true ? 0 : Math.max(0, (existing?.unread ?? 0) + Math.trunc(input.unreadDelta ?? 0));
+      const lastSummary =
+        input.lastSummary === undefined
+          ? (existing?.lastSummary ?? null)
+          : input.lastSummary && input.lastSummary.trim() !== ""
+            ? input.lastSummary.trim()
+            : null;
+      const updatedAt = Math.trunc(input.updatedAt);
+
+      this.db
+        .prepare(`
+          insert into agent_bot_heads (
+            city, owner_did, bot_id, home_job_id, soul_text, latest_ckpt_job_id, latest_ckpt_seq, latest_ckpt_bytes,
+            taint_json, unread_count, last_summary, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          on conflict(city, owner_did, bot_id) do update set
+            home_job_id = excluded.home_job_id,
+            soul_text = excluded.soul_text,
+            latest_ckpt_job_id = excluded.latest_ckpt_job_id,
+            latest_ckpt_seq = excluded.latest_ckpt_seq,
+            latest_ckpt_bytes = excluded.latest_ckpt_bytes,
+            taint_json = excluded.taint_json,
+            unread_count = excluded.unread_count,
+            last_summary = excluded.last_summary,
+            updated_at = excluded.updated_at
+        `)
+        .run(
+          input.city,
+          input.owner,
+          cleanBot,
+          homeJobId,
+          soul,
+          latestCkptJobId,
+          latestCkptSeq,
+          latestCkptBytes,
+          taintJson,
+          unread,
+          lastSummary,
+          updatedAt,
+        );
+
+      const saved = this.getBotHead(input.city, input.owner, cleanBot);
+      if (!saved) throw new Error("failed to persist agent_bot_heads entry");
+      return saved;
+    });
+  }
+
+  listMemories(city: string, ownerDid: string, botId: string): AgentMemoryRow[] {
+    if (!this.db.isOpen) return [];
+    const cleanBot = botId.trim();
+    if (!cleanBot) return [];
+    const rows = this.db
+      .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at desc, id asc")
+      .all(city, ownerDid, cleanBot) as Record<string, unknown>[];
+    return rows.map(rowToMemory);
+  }
+
+  countMemories(city: string, ownerDid: string, botId: string): number {
+    if (!this.db.isOpen) return 0;
+    const cleanBot = botId.trim();
+    if (!cleanBot) return 0;
+    const row = this.db
+      .prepare("select count(*) as c from agent_memories where city = ? and owner_did = ? and bot_id = ?")
+      .get(city, ownerDid, cleanBot) as { c?: unknown } | undefined;
+    return Math.trunc(Number(row?.c ?? 0));
+  }
+
+  saveMemory(input: SaveMemoryInput): AgentMemoryRow {
+    const cleanBot = input.bot.trim();
+    if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
+    const cleanText = input.text.trim();
+    if (!cleanText) throw new SvcFailure("bad", "give non-empty memory text");
+    const byteLen = Buffer.byteLength(cleanText, "utf8");
+    if (byteLen > MAX_BOT_MEMORY_BYTES) {
+      throw new SvcFailure("big", `memory text exceeds ${MAX_BOT_MEMORY_BYTES} byte limit`);
+    }
+    const cleanTopic = input.topic?.trim() || "general";
+    const explicitId = input.id?.trim() || undefined;
+    const now = Math.trunc(input.now);
+
+    return this.tx(() => {
+      const existingRows = this.db
+        .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at asc, rowid asc")
+        .all(input.city, input.owner, cleanBot) as Record<string, unknown>[];
+      const existing = existingRows.map(rowToMemory);
+
+      let matched: AgentMemoryRow | undefined;
+      if (explicitId) {
+        matched = existing.find((m) => m.id === explicitId);
+      } else {
+        matched = existing.find((m) => memoriesMatchByTopicPrefix(m.topic, m.text, cleanTopic, cleanText));
+      }
+
+      const targetId = explicitId ?? matched?.id ?? `mem_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const taintedFlag = input.tainted === true || matched?.tainted === true ? 1 : 0;
+
+      this.db
+        .prepare(`
+          insert into agent_memories (city, owner_did, bot_id, id, topic, text, tainted, updated_at)
+          values (?, ?, ?, ?, ?, ?, ?, ?)
+          on conflict(city, owner_did, bot_id, id) do update set
+            topic = excluded.topic,
+            text = excluded.text,
+            tainted = excluded.tainted,
+            updated_at = excluded.updated_at
+        `)
+        .run(input.city, input.owner, cleanBot, targetId, cleanTopic, cleanText, taintedFlag, now);
+
+      const allAfter = (
+        this.db
+          .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at asc, rowid asc")
+          .all(input.city, input.owner, cleanBot) as Record<string, unknown>[]
+      ).map(rowToMemory);
+
+      let totalBytes = allAfter.reduce((sum, item) => sum + Buffer.byteLength(item.text, "utf8"), 0);
+      let totalCount = allAfter.length;
+      const deleteStmt = this.db.prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?");
+      for (const candidate of allAfter) {
+        if (totalCount <= MAX_BOT_MEMORIES && totalBytes <= MAX_BOT_MEMORY_BYTES) break;
+        if (candidate.id === targetId) continue;
+        deleteStmt.run(input.city, input.owner, cleanBot, candidate.id);
+        totalCount -= 1;
+        totalBytes -= Buffer.byteLength(candidate.text, "utf8");
+      }
+
+      const savedRow = this.db
+        .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
+        .get(input.city, input.owner, cleanBot, targetId) as Record<string, unknown> | undefined;
+      if (!savedRow) throw new Error("failed to save bot memory");
+      return rowToMemory(savedRow);
+    });
+  }
+
+  deleteMemory(city: string, ownerDid: string, botId: string, id: string): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanBot = botId.trim();
+    const cleanId = id.trim();
+    if (!cleanBot || !cleanId) return false;
+    const res = this.db
+      .prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
+      .run(city, ownerDid, cleanBot, cleanId);
+    return Number(res.changes ?? 0) > 0;
+  }
+
+  getRoutine(city: string, id: string): AgentRoutineRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const cleanId = id.trim();
+    if (!cleanId) return undefined;
+    const row = this.db.prepare("select * from agent_routines where city = ? and id = ?").get(city, cleanId) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToRoutine(row) : undefined;
+  }
+
+  listRoutines(city: string, ownerDid: string, botId?: string): AgentRoutineRow[] {
+    if (!this.db.isOpen) return [];
+    const cleanBot = botId?.trim();
+    if (cleanBot) {
+      const rows = this.db
+        .prepare("select * from agent_routines where city = ? and owner_did = ? and bot_id = ? order by updated_at desc, id asc")
+        .all(city, ownerDid, cleanBot) as Record<string, unknown>[];
+      return rows.map(rowToRoutine);
+    }
+    const rows = this.db
+      .prepare("select * from agent_routines where city = ? and owner_did = ? order by updated_at desc, id asc")
+      .all(city, ownerDid) as Record<string, unknown>[];
+    return rows.map(rowToRoutine);
+  }
+
+  listEnabledRoutinesInCity(city: string): AgentRoutineRow[] {
+    if (!this.db.isOpen) return [];
+    const rows = this.db
+      .prepare("select * from agent_routines where city = ? and enabled = 1 order by created_at asc, id asc")
+      .all(city) as Record<string, unknown>[];
+    return rows.map(rowToRoutine);
+  }
+
+  countRoutines(city: string, ownerDid: string, botId?: string): number {
+    if (!this.db.isOpen) return 0;
+    const cleanBot = botId?.trim();
+    if (cleanBot) {
+      const row = this.db
+        .prepare("select count(*) as c from agent_routines where city = ? and owner_did = ? and bot_id = ?")
+        .get(city, ownerDid, cleanBot) as { c?: unknown } | undefined;
+      return Math.trunc(Number(row?.c ?? 0));
+    }
+    const row = this.db.prepare("select count(*) as c from agent_routines where city = ? and owner_did = ?").get(city, ownerDid) as
+      | { c?: unknown }
+      | undefined;
+    return Math.trunc(Number(row?.c ?? 0));
+  }
+
+  saveRoutine(input: SaveRoutineInput): AgentRoutineRow {
+    const cleanBot = input.bot.trim();
+    const cleanName = input.name.trim();
+    const cleanPrompt = input.prompt.trim();
+    if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
+    if (!cleanName) throw new SvcFailure("bad", "give a non-empty routine name");
+    if (!cleanPrompt) throw new SvcFailure("bad", "give a non-empty routine prompt");
+    const explicitId = input.id?.trim() || undefined;
+    const now = Math.trunc(input.now);
+    const serializedPlugins =
+      input.plugins !== undefined
+        ? JSON.stringify([...new Set(input.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))])
+        : null;
+
+    return this.tx(() => {
+      let existing: AgentRoutineRow | undefined;
+      if (explicitId) {
+        const anyExisting = this.db.prepare("select * from agent_routines where id = ?").get(explicitId) as
+          | Record<string, unknown>
+          | undefined;
+        if (anyExisting) {
+          const parsed = rowToRoutine(anyExisting);
+          if (parsed.city !== input.city || parsed.owner !== input.owner) {
+            throw new SvcFailure("deny", "routine belongs to another owner");
+          }
+          existing = parsed;
+        }
+      }
+
+      if (!existing) {
+        const cap = input.owner === input.city ? MAX_CITY_ROUTINES : MAX_RESIDENT_ROUTINES;
+        const currentCount = this.countRoutines(input.city, input.owner);
+        if (currentCount >= cap) {
+          throw new SvcFailure("big", `routine limit of ${cap} reached`);
+        }
+      }
+
+      const id = explicitId ?? `rtn_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const createdAt = existing?.createdAt ?? now;
+      const lastCursor = input.lastCursor === undefined ? (existing?.lastCursor ?? null) : input.lastCursor;
+
+      this.db
+        .prepare(`
+          insert into agent_routines (
+            id, city, owner_did, asker_did, bot_id, role_id, name, prompt, enabled, trigger_kind,
+            schedule, timezone, event_type, plugins_json, last_cursor, last_run_at, last_status, last_job_id,
+            created_at, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          on conflict(id) do update set
+            asker_did = excluded.asker_did,
+            bot_id = excluded.bot_id,
+            role_id = excluded.role_id,
+            name = excluded.name,
+            prompt = excluded.prompt,
+            enabled = excluded.enabled,
+            trigger_kind = excluded.trigger_kind,
+            schedule = excluded.schedule,
+            timezone = excluded.timezone,
+            event_type = excluded.event_type,
+            plugins_json = excluded.plugins_json,
+            last_cursor = excluded.last_cursor,
+            updated_at = excluded.updated_at
+        `)
+        .run(
+          id,
+          input.city,
+          input.owner,
+          input.asker,
+          cleanBot,
+          input.role,
+          cleanName,
+          cleanPrompt,
+          input.enabled ? 1 : 0,
+          input.triggerKind,
+          input.schedule ?? null,
+          input.timezone ?? null,
+          input.eventType ?? null,
+          serializedPlugins,
+          lastCursor,
+          existing?.lastRunAt ?? null,
+          existing?.lastStatus ?? null,
+          existing?.lastJob ?? null,
+          createdAt,
+          now,
+        );
+
+      const saved = this.getRoutine(input.city, id);
+      if (!saved) throw new Error("failed to save routine");
+      return saved;
+    });
+  }
+
+  updateRoutineRun(city: string, id: string, patch: UpdateRoutineRunPatch): void {
+    if (!this.db.isOpen) return;
+    const sets: string[] = ["updated_at = ?"];
+    const args: Array<string | number | null> = [Math.trunc(patch.updatedAt)];
+    if (patch.enabled !== undefined) {
+      sets.push("enabled = ?");
+      args.push(patch.enabled ? 1 : 0);
+    }
+    if (patch.lastCursor !== undefined) {
+      sets.push("last_cursor = ?");
+      args.push(patch.lastCursor);
+    }
+    if (patch.lastRunAt !== undefined) {
+      sets.push("last_run_at = ?");
+      args.push(Math.trunc(patch.lastRunAt));
+    }
+    if (patch.lastStatus !== undefined) {
+      sets.push("last_status = ?");
+      args.push(patch.lastStatus);
+    }
+    if (patch.lastJob !== undefined) {
+      sets.push("last_job_id = ?");
+      args.push(patch.lastJob);
+    }
+    args.push(city, id.trim());
+    this.db.prepare(`update agent_routines set ${sets.join(", ")} where city = ? and id = ?`).run(...args);
+  }
+
+  deleteRoutine(city: string, ownerDid: string, id: string): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanId = id.trim();
+    if (!cleanId) return false;
+    const res = this.db.prepare("delete from agent_routines where city = ? and owner_did = ? and id = ?").run(city, ownerDid, cleanId);
+    return Number(res.changes ?? 0) > 0;
   }
 
   close(): void {

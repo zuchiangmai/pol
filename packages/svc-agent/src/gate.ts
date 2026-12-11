@@ -23,6 +23,9 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "propose_actions",
   "ask_owner",
   "propose_draft",
+  "memory_save",
+  "memory_remove",
+  "handoff_to_bot",
 ]);
 
 export interface GateRunSession {
@@ -30,6 +33,9 @@ export interface GateRunSession {
   readonly city: string;
   readonly asker: string;
   readonly owner: string;
+  readonly bot?: string;
+  readonly soul?: string;
+  readonly memoryMarkdown?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly allowedTools?: ReadonlySet<string>;
@@ -50,6 +56,8 @@ export interface GateRunSession {
   };
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+  readonly onMemoryChanged?: () => Promise<void> | void;
+  readonly onHandoff?: ToolRunContext["onHandoff"];
 }
 
 export interface AgentGateOptions {
@@ -535,6 +543,8 @@ export class AgentGate {
       city: session.city,
       asker: session.asker,
       owner: session.owner,
+      ...(session.bot !== undefined ? { bot: session.bot } : {}),
+      store: this.opts.store,
       jobId: session.jobId,
       signal: session.signal,
       includeSandbox: true,
@@ -543,6 +553,8 @@ export class AgentGate {
       getTaint: () => this.opts.taint.current(session.jobId),
       ...(session.onPlanUpdated ? { onPlanUpdated: session.onPlanUpdated } : {}),
       ...(session.onDeliverableAdded ? { onDeliverableAdded: session.onDeliverableAdded } : {}),
+      ...(session.onMemoryChanged ? { onMemoryChanged: session.onMemoryChanged } : {}),
+      ...(session.onHandoff ? { onHandoff: session.onHandoff } : {}),
       ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
       ...(this.opts.drawIllustration ? { drawIllustration: this.opts.drawIllustration } : {}),
       now: this.now,
@@ -729,6 +741,21 @@ export function buildPolPiBridgeSource(): string {
     "      prompt: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }",
     "    }",
     "  }));",
+    "  if (process.env.POL_BOT) {",
+    "    pi.registerTool(makeTool('pol_memory_save', 'Save Bot Memory', 'Save or update a persistent bot memory entry.', {",
+    "      type: 'object', required: ['topic', 'text'], properties: {",
+    "        topic: { type: 'string' }, text: { type: 'string' }, id: { type: 'string' }",
+    "      }",
+    "    }));",
+    "    pi.registerTool(makeTool('pol_memory_remove', 'Remove Bot Memory', 'Remove a persistent bot memory entry by id.', {",
+    "      type: 'object', required: ['id'], properties: { id: { type: 'string' } }",
+    "    }));",
+    "    pi.registerTool(makeTool('pol_handoff_to_bot', 'Handoff to Bot', 'Hand off task context and optional workspace to another bot of the same owner.', {",
+    "      type: 'object', required: ['toBot', 'summary', 'ask'], properties: {",
+    "        toBot: { type: 'string' }, toRole: { type: 'string' }, summary: { type: 'string' }, ask: { type: 'string' }, includeWorkspace: { type: 'boolean' }",
+    "      }",
+    "    }));",
+    "  }",
     "}",
   ].join("\n");
 }
@@ -929,6 +956,22 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           },
         ]
       : []),
+    ...(opts.session.soul !== undefined || opts.session.bot !== undefined
+      ? [
+          {
+            path: ".pol/SOUL.md",
+            bytes: new Uint8Array(Buffer.from(opts.session.soul ?? "", "utf8")),
+          },
+        ]
+      : []),
+    ...(opts.session.memoryMarkdown !== undefined || opts.session.bot !== undefined
+      ? [
+          {
+            path: ".pol/MEMORY.md",
+            bytes: new Uint8Array(Buffer.from(opts.session.memoryMarkdown ?? "# Bot Memory\n\n(No saved memories yet.)\n", "utf8")),
+          },
+        ]
+      : []),
   ] as const;
 
   if (opts.sandbox.stageFiles) {
@@ -967,6 +1010,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
         POL_GATE_URL: opts.gateUrl.replace(/\/+$/, ""),
         POL_GATE_TOKEN: jobToken,
         POL_PROMPT: opts.prompt,
+        ...(opts.session.bot ? { POL_BOT: opts.session.bot } : {}),
       },
     });
 

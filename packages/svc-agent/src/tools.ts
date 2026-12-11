@@ -9,7 +9,7 @@ import { Cid, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
 import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
 import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
-import type { DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
+import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import {
   assertCanFlowTo,
   canFlowTo,
@@ -38,10 +38,26 @@ export interface IllustrationPicture {
   readonly mime: string;
 }
 
+export interface HandoffToolRequest {
+  readonly toBot: string;
+  readonly toRole?: string;
+  readonly summary: string;
+  readonly ask: string;
+  readonly includeWorkspace?: boolean;
+}
+
+export interface HandoffToolResult {
+  readonly job: string;
+  readonly state: string;
+  readonly toBot: string;
+}
+
 export interface ToolRunContext {
   readonly city: string;
   readonly asker: string;
   readonly owner?: string;
+  readonly bot?: string;
+  readonly store?: AgentStore;
   readonly jobId: string;
   readonly signal: AbortSignal;
   readonly includeSandbox?: boolean;
@@ -50,6 +66,8 @@ export interface ToolRunContext {
   readonly getTaint?: () => ReaderScope;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
+  readonly onMemoryChanged?: () => Promise<void> | void;
+  readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly now?: () => number;
@@ -65,6 +83,7 @@ export interface AgentTool {
   readonly description: string;
   readonly parameters: Record<string, unknown>;
   readonly requiresSandbox?: boolean;
+  readonly requiresBot?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
   readonly destination?: ToolDestination;
   execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown>;
@@ -565,16 +584,18 @@ const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 
 export interface BuiltinToolOptions {
   readonly storage?: Storage;
+  readonly store?: AgentStore;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly sandboxTimeoutMs: Live<number>;
   readonly sandboxMaxOutputBytes?: Live<number>;
   readonly sandboxAutoApprove: Live<boolean>;
   readonly listServices?: (asker: string) => readonly ServiceSummary[];
-  readonly getActiveTools?: (includeSandbox: boolean) => readonly AgentTool[];
+  readonly getActiveTools?: (includeSandbox: boolean, includeBot?: boolean) => readonly AgentTool[];
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
   readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
+  readonly onHandoff?: (req: HandoffToolRequest, ctx: ToolRunContext) => Promise<HandoffToolResult>;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly now?: () => number;
   readonly scratchpad?: CodemodeScratchpad;
@@ -884,10 +905,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const resolveActiveList = (ctx: ToolRunContext): readonly AgentTool[] => {
     const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
-    if (opts.getActiveTools) return opts.getActiveTools(includeSandbox);
+    const includeBot = Boolean(ctx.bot && ctx.bot.trim() !== "");
+    if (opts.getActiveTools) return opts.getActiveTools(includeSandbox, includeBot);
     const reg = boundRegistries.get(searchRecords);
-    if (reg) return reg.list(includeSandbox);
-    return builtinTools.filter((t) => includeSandbox || !t.requiresSandbox);
+    if (reg) return reg.list(includeSandbox, includeBot);
+    return builtinTools.filter((t) => (includeSandbox || !t.requiresSandbox) && (includeBot || !t.requiresBot));
   };
 
   const toolSearch: AgentTool = {
@@ -1806,6 +1828,134 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const memorySaveTool: AgentTool = {
+    name: "memory_save",
+    description: "Save or update a transparent persistent memory entry for the active bot (.pol/MEMORY.md).",
+    requiresBot: true,
+    parameters: {
+      type: "object",
+      required: ["topic", "text"],
+      properties: {
+        topic: { type: "string", description: "Short topic category for this memory entry." },
+        text: { type: "string", description: "Durable user preference, standing rule, or project fact." },
+        id: { type: "string", description: "Optional existing memory entry identifier to update." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const bot = ctx.bot?.trim();
+      if (!bot) throw new Error("memory_save requires an active persistent bot session");
+      const store = ctx.store ?? opts.store;
+      if (!store) throw new Error("agent store is not configured");
+      const topic = typeof input.topic === "string" && input.topic.trim() !== "" ? input.topic.trim() : "general";
+      const text = typeof input.text === "string" ? input.text.trim() : "";
+      if (!text) throw new Error("memory_save requires non-empty text");
+      const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
+      const taintedFlag = resolveScope(ctx).kind === "readers";
+      const saved = store.saveMemory({
+        city: ctx.city,
+        owner: ctx.owner ?? ctx.asker,
+        bot,
+        ...(id ? { id } : {}),
+        topic,
+        text,
+        tainted: taintedFlag,
+        now: readNow(ctx),
+      });
+      if (ctx.onMemoryChanged) {
+        await ctx.onMemoryChanged();
+      }
+      return {
+        ok: true,
+        memory: {
+          id: saved.id,
+          bot: saved.bot,
+          topic: saved.topic,
+          text: saved.text,
+          tainted: saved.tainted,
+          updatedAt: saved.updatedAt,
+        },
+      };
+    },
+  };
+
+  const memoryRemoveTool: AgentTool = {
+    name: "memory_remove",
+    description: "Delete a persistent memory entry by identifier from the active bot.",
+    requiresBot: true,
+    parameters: {
+      type: "object",
+      required: ["id"],
+      properties: {
+        id: { type: "string", description: "Memory entry identifier to remove." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const bot = ctx.bot?.trim();
+      if (!bot) throw new Error("memory_remove requires an active persistent bot session");
+      const store = ctx.store ?? opts.store;
+      if (!store) throw new Error("agent store is not configured");
+      const id = typeof input.id === "string" ? input.id.trim() : "";
+      if (!id) throw new Error("memory_remove requires a non-empty id");
+      const deleted = store.deleteMemory(ctx.city, ctx.owner ?? ctx.asker, bot, id);
+      if (deleted && ctx.onMemoryChanged) {
+        await ctx.onMemoryChanged();
+      }
+      return { ok: true, id, deleted };
+    },
+  };
+
+  const handoffToBotTool: AgentTool = {
+    name: "handoff_to_bot",
+    description:
+      "Hand off context, reader taint, and optional /workspace files to another specialist persistent bot owned by the same principal.",
+    requiresBot: true,
+    parameters: {
+      type: "object",
+      required: ["toBot", "summary", "ask"],
+      properties: {
+        toBot: { type: "string", description: "Destination persistent bot identifier." },
+        toRole: { type: "string", description: "Optional specialist role: general, editor, curator, or clerk." },
+        summary: { type: "string", description: "Concise handoff summary of findings so far." },
+        ask: { type: "string", description: "Specific task instruction for the destination bot." },
+        includeWorkspace: { type: "boolean", description: "Forward the current /workspace archive to the destination bot." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const fromBot = ctx.bot?.trim();
+      if (!fromBot) throw new Error("handoff_to_bot requires an active persistent bot session");
+      if (typeof input.owner === "string" && input.owner.trim() !== "" && input.owner.trim() !== (ctx.owner ?? ctx.asker)) {
+        throw new Error("cannot hand off across different owners");
+      }
+      const toBot = typeof input.toBot === "string" ? input.toBot.trim() : "";
+      if (!toBot) throw new Error("handoff_to_bot requires a non-empty toBot");
+      const summary = typeof input.summary === "string" ? input.summary.trim() : "";
+      if (!summary) throw new Error("handoff_to_bot requires a non-empty summary");
+      const ask = typeof input.ask === "string" ? input.ask.trim() : "";
+      if (!ask) throw new Error("handoff_to_bot requires a non-empty ask");
+      const toRole = typeof input.toRole === "string" && input.toRole.trim() !== "" ? input.toRole.trim() : undefined;
+      const includeWorkspace = input.includeWorkspace === true;
+      const req: HandoffToolRequest = {
+        toBot,
+        ...(toRole ? { toRole } : {}),
+        summary,
+        ask,
+        includeWorkspace,
+      };
+      if (ctx.onHandoff) {
+        const res = await ctx.onHandoff(req);
+        return { ok: true, ...res };
+      }
+      if (opts.onHandoff) {
+        const res = await opts.onHandoff(req, ctx);
+        return { ok: true, ...res };
+      }
+      throw new Error("bot handoff handler is not configured");
+    },
+  };
+
   builtinTools = [
     searchRecords,
     getRecord,
@@ -1819,6 +1969,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     proposeActionsTool,
     proposeDraft,
     codemode,
+    memorySaveTool,
+    memoryRemoveTool,
+    handoffToBotTool,
     sandboxExec,
     readFileTool,
     writeFileTool,
@@ -1863,10 +2016,11 @@ export class ToolRegistry {
     return this.tools.get(name);
   }
 
-  list(includeSandbox: boolean): AgentTool[] {
+  list(includeSandbox: boolean, includeBot = false): AgentTool[] {
     const out: AgentTool[] = [];
     for (const tool of this.tools.values()) {
       if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) continue;
+      if (!includeBot && tool.requiresBot === true) continue;
       out.push(tool);
     }
     return out;

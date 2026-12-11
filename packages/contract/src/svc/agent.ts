@@ -10,6 +10,9 @@ export type AgentRoleId = "general" | "editor" | "curator" | "clerk";
 /** Deliverable artifact kinds produced by an agent run for local device sign-off. */
 export type AgentDeliverableKind = "post_article" | "archive_batch" | "bulletin_notice" | "report" | "plugin_actions";
 
+/** Trigger kinds for persistent bot routines. */
+export type AgentRoutineTriggerKind = "schedule" | "event";
+
 /** Event kinds persisted in a job's append-only log. */
 export type AgentEventKind =
   | "user"
@@ -23,6 +26,8 @@ export type AgentEventKind =
   | "checkpoint"
   | "question"
   | "deliverable"
+  | "handoff"
+  | "routine"
   | "done"
   | "stopped"
   | "error";
@@ -34,7 +39,7 @@ const EVENT_SHAPE = {
     seq: { type: "integer", doc: "Monotonic sequence number within the job." },
     kind: {
       type: "string",
-      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, done, stopped, or error.",
+      doc: "Event kind: user, steer, assistant, tool_call, approval_req, approval_res, tool_result, plan, checkpoint, question, deliverable, handoff, routine, done, stopped, or error.",
     },
     at: { type: "integer", doc: "Timestamp in epoch milliseconds." },
     data: { type: "string", doc: "JSON-encoded event payload." },
@@ -140,6 +145,59 @@ const SUMMARY_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const MEMORY_SHAPE = {
+  type: "map",
+  req: ["id", "bot", "topic", "text", "tainted", "updatedAt"],
+  fields: {
+    id: { type: "string", doc: "Stable memory entry identifier." },
+    bot: { type: "string", doc: "Persistent bot identifier." },
+    topic: { type: "string", doc: "Memory topic category." },
+    text: { type: "string", doc: "Memory entry text." },
+    tainted: { type: "boolean", doc: "Whether this memory entry carries restricted reader taint." },
+    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
+  },
+} as const satisfies FieldShape;
+
+const ROUTINE_SHAPE = {
+  type: "map",
+  req: ["id", "bot", "owner", "role", "name", "prompt", "enabled", "triggerKind", "createdAt", "updatedAt"],
+  fields: {
+    id: { type: "string", doc: "Stable routine identifier." },
+    bot: { type: "string", doc: "Target persistent bot identifier." },
+    owner: { type: "string", doc: "Owner DID of the routine." },
+    role: { type: "string", doc: "Specialist role for routine turns." },
+    name: { type: "string", doc: "Human-readable routine label." },
+    prompt: { type: "string", doc: "Instruction prompt executed when triggered." },
+    enabled: { type: "boolean", doc: "Whether automatic routine ticks are active." },
+    triggerKind: { type: "string", doc: "Trigger kind: schedule or event." },
+    schedule: { type: "string", doc: "Schedule specification (once:<epochMs>, daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM)." },
+    timezone: { type: "string", doc: "IANA timezone identifier (defaults to UTC)." },
+    eventType: { type: "string", doc: "City record type watched by an event routine." },
+    plugins: { type: "list", items: { type: "string" }, doc: "Optional granted city plugin identifiers." },
+    lastRunAt: { type: "integer", doc: "Timestamp of the most recent run or precheck in epoch milliseconds." },
+    lastStatus: { type: "string", doc: "Most recent execution or precheck status." },
+    lastJob: { type: "string", doc: "Job identifier of the most recent execution." },
+    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
+    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
+  },
+} as const satisfies FieldShape;
+
+const BOT_STATUS_SHAPE = {
+  type: "map",
+  req: ["bot", "owner", "unread", "memoryCount", "routineCount", "updatedAt"],
+  fields: {
+    bot: { type: "string" },
+    owner: { type: "string" },
+    job: { type: "string" },
+    state: { type: "string" },
+    unread: { type: "integer" },
+    memoryCount: { type: "integer" },
+    routineCount: { type: "integer" },
+    lastSummary: { type: "string" },
+    updatedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
 export const description = service({
   $type: "svc",
   v: 1,
@@ -154,6 +212,8 @@ export const description = service({
         fields: {
           id: { type: "string", doc: "Optional client-chosen idempotency key." },
           bot: { type: "string", doc: "Optional persistent Demos bot identifier." },
+          soul: { type: "string", doc: "Optional system-layer bot persona and standing rules." },
+          continueBot: { type: "boolean", doc: "Continue or seed workspace and history from this bot's persistent Home Session." },
           owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
           role: { type: "string", doc: "Optional specialist role: general, editor, curator, or clerk." },
           profile: {
@@ -219,6 +279,14 @@ export const description = service({
           tokens: { type: "integer" },
           model: { type: "string" },
           text: { type: "string" },
+          draftText: { type: "string", doc: "In-progress streaming assistant text for the active step." },
+          pollMs: { type: "integer", doc: "Suggested client poll interval in milliseconds." },
+          tainted: { type: "boolean", doc: "Whether this session holds restricted or private reader taint." },
+          stopReason: {
+            type: "string",
+            doc: "Reason when state is stopped (e.g. step limit reached, wall time limit reached, stopped by user).",
+          },
+          unread: { type: "integer", doc: "Unread background routine or handoff items for this bot." },
           error: { type: "string" },
           pending: PENDING_SHAPE,
           question: QUESTION_SHAPE,
@@ -258,6 +326,9 @@ export const description = service({
         fields: {
           job: { type: "string" },
           text: { type: "string" },
+          attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional follow-up files staged into /workspace/inputs/." },
+          soul: { type: "string", doc: "Optional updated system-layer bot persona." },
+          pluginSchemas: { type: "string", doc: "Optional refreshed device plugin command schemas." },
         },
       },
       ret: {
@@ -341,6 +412,217 @@ export const description = service({
           job: { type: "string" },
           state: { type: "string" },
           restoredSeq: { type: "integer" },
+        },
+      },
+    },
+    "bot-home": {
+      doc: "Returns persistent Home Session state, unread count, memory and routine counts, and workspace status for a bot.",
+      args: {
+        type: "map",
+        req: ["bot"],
+        fields: {
+          bot: { type: "string", doc: "Persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
+          markRead: { type: "boolean", doc: "Reset unread count to zero when opening Home Chat." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["bot", "owner", "unread", "memoryCount", "routineCount"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+          job: { type: "string" },
+          state: { type: "string" },
+          unread: { type: "integer" },
+          memoryCount: { type: "integer" },
+          routineCount: { type: "integer" },
+          workspaceSeq: { type: "integer" },
+          workspaceBytes: { type: "integer" },
+          updatedAt: { type: "integer" },
+        },
+      },
+    },
+    "bots-status": {
+      doc: "Lists status summaries for all persistent bots owned by the caller or city.",
+      args: {
+        type: "map",
+        fields: {
+          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["bots"],
+        fields: {
+          bots: { type: "list", items: BOT_STATUS_SHAPE },
+        },
+      },
+    },
+    "memory-list": {
+      doc: "Lists transparent persistent memories for a bot.",
+      args: {
+        type: "map",
+        req: ["bot"],
+        fields: {
+          bot: { type: "string", doc: "Persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["memories"],
+        fields: {
+          memories: { type: "list", items: MEMORY_SHAPE },
+        },
+      },
+    },
+    "memory-save": {
+      doc: "Creates or updates a transparent persistent memory entry for a bot.",
+      args: {
+        type: "map",
+        req: ["bot", "text"],
+        fields: {
+          bot: { type: "string", doc: "Persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+          id: { type: "string", doc: "Optional existing memory identifier to update." },
+          topic: { type: "string", doc: "Optional memory topic label." },
+          text: { type: "string", doc: "Memory fact or standing preference." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["memory"],
+        fields: {
+          memory: MEMORY_SHAPE,
+        },
+      },
+    },
+    "memory-delete": {
+      doc: "Deletes a persistent memory entry from a bot.",
+      args: {
+        type: "map",
+        req: ["bot", "id"],
+        fields: {
+          bot: { type: "string", doc: "Persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+          id: { type: "string", doc: "Memory entry identifier to remove." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["deleted"],
+        fields: {
+          deleted: { type: "boolean" },
+        },
+      },
+    },
+    "routine-list": {
+      doc: "Lists scheduled and record-triggered routines for an owner or specific bot.",
+      args: {
+        type: "map",
+        fields: {
+          bot: { type: "string", doc: "Optional persistent bot identifier filter." },
+          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["routines"],
+        fields: {
+          routines: { type: "list", items: ROUTINE_SHAPE },
+        },
+      },
+    },
+    "routine-save": {
+      doc: "Creates or updates a scheduled or record-triggered bot routine.",
+      args: {
+        type: "map",
+        req: ["bot", "name", "prompt"],
+        fields: {
+          id: { type: "string", doc: "Optional existing routine identifier to update." },
+          bot: { type: "string", doc: "Target persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+          role: { type: "string", doc: "Optional specialist role: general, editor, curator, or clerk." },
+          name: { type: "string", doc: "Human-readable routine label." },
+          prompt: { type: "string", doc: "Instruction prompt executed when triggered." },
+          enabled: { type: "boolean", doc: "Whether automatic routine ticks are active." },
+          schedule: { type: "string", doc: "Optional schedule trigger specification." },
+          timezone: { type: "string", doc: "Optional IANA timezone identifier (defaults to UTC)." },
+          eventType: { type: "string", doc: "Optional city record type trigger." },
+          plugins: { type: "list", items: { type: "string" }, doc: "Optional granted city plugin identifiers." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["routine"],
+        fields: {
+          routine: ROUTINE_SHAPE,
+        },
+      },
+    },
+    "routine-delete": {
+      doc: "Deletes a saved bot routine.",
+      args: {
+        type: "map",
+        req: ["id"],
+        fields: {
+          id: { type: "string", doc: "Routine identifier to delete." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["deleted"],
+        fields: {
+          deleted: { type: "boolean" },
+        },
+      },
+    },
+    "routine-run": {
+      doc: "Executes an immediate run of a saved bot routine on the bot's Home Session.",
+      args: {
+        type: "map",
+        req: ["id"],
+        fields: {
+          id: { type: "string", doc: "Routine identifier to trigger." },
+          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["state"],
+        fields: {
+          job: { type: "string" },
+          state: { type: "string" },
+          skipped: { type: "boolean" },
+          reason: { type: "string" },
+        },
+      },
+    },
+    handoff: {
+      doc: "Hands off context, reader taint, and optional workspace archive to another bot owned by the same principal.",
+      args: {
+        type: "map",
+        req: ["fromBot", "toBot", "summary", "ask"],
+        fields: {
+          fromJob: { type: "string", doc: "Optional source job identifier." },
+          fromBot: { type: "string", doc: "Source persistent bot identifier." },
+          toBot: { type: "string", doc: "Destination persistent bot identifier." },
+          owner: { type: "string", doc: "Optional owner DID (must match source job owner)." },
+          toRole: { type: "string", doc: "Optional specialist role for destination bot." },
+          summary: { type: "string", doc: "Concise handoff summary from source bot." },
+          ask: { type: "string", doc: "Task instruction for destination bot." },
+          includeWorkspace: { type: "boolean", doc: "Import source bot workspace archive into destination bot." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["job", "state", "toBot"],
+        fields: {
+          job: { type: "string" },
+          state: { type: "string" },
+          toBot: { type: "string" },
         },
       },
     },
