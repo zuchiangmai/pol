@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
@@ -72,7 +72,12 @@ export interface AgentChatRequest {
   readonly tools?: readonly unknown[];
   readonly timeoutMs?: number;
   readonly user: string;
+  readonly onDelta?: (delta: string) => void;
   readonly onTextDelta?: (draftText: string) => void;
+}
+
+export interface AgentChatOptions {
+  readonly onDelta?: (delta: string) => void;
 }
 
 export interface AgentChatAnswer {
@@ -86,8 +91,10 @@ export interface AgentChatAnswer {
 export interface AgentCompleter {
   readonly provider: string;
   readonly model: string;
-  chat(req: AgentChatRequest, key: string): Promise<AgentChatAnswer>;
+  chat(req: AgentChatRequest, key: string, opts?: AgentChatOptions): Promise<AgentChatAnswer>;
 }
+
+export type LlmCompleter = AgentCompleter;
 
 export interface LoopLimits {
   readonly enabled: Live<boolean>;
@@ -194,6 +201,8 @@ export interface AgentRunnerOptions {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  readonly readWebPage?: ToolRunContext["readWebPage"];
+  readonly searchWeb?: ToolRunContext["searchWeb"];
   readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly now?: () => number;
@@ -205,6 +214,7 @@ interface PendingWorkspaceBootstrap {
 }
 
 interface ActiveRun {
+  readonly runKey: string;
   readonly asker: string;
   readonly owner: string;
   readonly controller: AbortController;
@@ -221,6 +231,7 @@ interface ActiveRun {
 
 const MAX_TOTAL_ATTACHMENT_BYTES = 32 * 1024 * 1024;
 const DEFAULT_SANDBOX_OP_TIMEOUT_MS = 60_000;
+const LIVE_DRAFT_THROTTLE_MS = 80;
 
 function parseSlot(raw: string | undefined): AiSlot {
   return parseAiSlot(raw);
@@ -237,6 +248,8 @@ const SANDBOX_WORKSPACE_TOOLS = new Set(["sandbox_exec", "codemode", "read_file"
 
 const RECORD_TOOLS = new Set(["search_records", "get_record", "propose_draft", "list_services"]);
 
+const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
+
 function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot">, includeSandbox: boolean): boolean {
   if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) {
     return false;
@@ -249,6 +262,7 @@ function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "b
   }
   const caps = new Set<AiSubCapability>(job.uses);
   if (tool.name === "draw_illustration" && !caps.has("art")) return false;
+  if (WEB_TOOLS.has(tool.name) && !caps.has("web")) return false;
   if (SANDBOX_WORKSPACE_TOOLS.has(tool.name) && !caps.has("sandbox")) return false;
   if (RECORD_TOOLS.has(tool.name) && !caps.has("records")) return false;
   return true;
@@ -505,6 +519,8 @@ export class AgentRunner {
   private readonly isFn?: (asker: string | undefined, who: Who) => boolean;
   private readonly keepBlob?: ToolRunContext["keepBlob"];
   private readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  private readonly readWebPage?: ToolRunContext["readWebPage"];
+  private readonly searchWeb?: ToolRunContext["searchWeb"];
   private readonly taint: SessionTaintTracker;
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
@@ -535,6 +551,8 @@ export class AgentRunner {
     if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
     if (opts.drawIllustration) this.drawIllustration = opts.drawIllustration;
+    if (opts.readWebPage) this.readWebPage = opts.readWebPage;
+    if (opts.searchWeb) this.searchWeb = opts.searchWeb;
     this.taint = opts.taint ?? opts.tools.taint;
     this.taint.bindPersistence({
       load: (jobId) => this.store.getJobTaint(jobId),
@@ -1725,6 +1743,7 @@ export class AgentRunner {
   ): void {
     const controller = new AbortController();
     const run: ActiveRun = {
+      runKey: `${jobId}:${randomUUID()}`,
       asker,
       owner,
       controller,
@@ -2132,6 +2151,12 @@ export class AgentRunner {
   }
 
   private buildToolContext(job: AgentJobRow, run: ActiveRun, messages: StoredMessage[], includeSandbox: boolean): ToolRunContext {
+    const allowedTools = new Set(
+      this.tools
+        .list(includeSandbox, Boolean(job.bot))
+        .filter((t) => isToolAllowedForJob(t, job, includeSandbox))
+        .map((t) => t.name),
+    );
     return {
       city: this.city,
       asker: run.asker,
@@ -2139,9 +2164,14 @@ export class AgentRunner {
       ...(job.bot !== undefined ? { bot: job.bot } : {}),
       store: this.store,
       jobId: job.id,
+      runKey: run.runKey,
       signal: run.controller.signal,
       includeSandbox,
       ...(job.plugins !== undefined ? { allowedPlugins: job.plugins } : {}),
+      allowedTools,
+      ...(this.hub ? { hub: this.hub } : {}),
+      ...(this.readWebPage ? { readWebPage: this.readWebPage } : {}),
+      ...(this.searchWeb ? { searchWeb: this.searchWeb } : {}),
       ...(this.isFn ? { is: this.isFn } : {}),
       getTaint: () => this.taint.current(job.id),
       onPlanUpdated: (steps) => {
@@ -2265,6 +2295,7 @@ export class AgentRunner {
 
           const gateSession: GateRunSession = {
             jobId,
+            runKey: run.runKey,
             city: this.city,
             asker: run.asker,
             owner: currentPiJob.owner,
@@ -2500,8 +2531,8 @@ export class AgentRunner {
           user: createHash("sha256").update(`${this.city}${job.owner}`).digest("hex").slice(0, 16),
           onTextDelta: (draft) => this.setLiveDraft(jobId, draft),
         });
-        this.clearLiveDraft(jobId);
         if (run.stopped || this.disposed) {
+          this.clearLiveDraft(jobId);
           this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
           return;
         }
@@ -2526,6 +2557,7 @@ export class AgentRunner {
           { step: stepsUsed, text: answer.text, model: answer.model, tokens: used, calls: calls.length },
           this.now(),
         );
+        this.clearLiveDraft(jobId);
 
         if (calls.length === 0) {
           if (run.steers.length > 0 && !run.stopped && !this.disposed) {
@@ -2823,33 +2855,77 @@ export class AgentRunner {
 
   async callModelForJob(jobId: string, req: AgentChatRequest): Promise<AgentChatAnswer> {
     const job = this.store.getJob(jobId);
-    return this.callModel(job, req);
+    return this.callModel(job, req, jobId);
   }
 
-  private async callModel(job: AgentJobRow | undefined, req: AgentChatRequest): Promise<AgentChatAnswer> {
+  private async callModel(job: AgentJobRow | undefined, req: AgentChatRequest, explicitJobId?: string): Promise<AgentChatAnswer> {
     const profileTimeoutMs = job?.profile ? AI_CAPABILITY_PROFILES[job.profile].budget.timeoutMs : undefined;
     const timeoutMs = req.timeoutMs ?? profileTimeoutMs;
-    if (this.useHub() && this.hub) {
-      const answer = await this.hub.chat({
-        messages: req.messages,
-        slot: req.slot,
-        maxTokens: req.maxTokens,
-        think: req.think,
-        ...(req.tools ? { tools: req.tools } : {}),
-        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-        user: req.user,
-      });
-      return {
-        text: answer.text,
-        ...(answer.calls ? { calls: asArray(answer.calls) ?? [] } : {}),
-        model: answer.model,
-        tokens: answer.tokens,
-        cut: answer.cut,
-      };
+    const targetJobId = explicitJobId ?? job?.id;
+
+    let accumulatedText = "";
+    let lastFlushAt = 0;
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+
+    const flushLiveDraft = (): void => {
+      if (flushTimer !== undefined) {
+        clearTimeout(flushTimer);
+        flushTimer = undefined;
+      }
+      if (finished || !accumulatedText) return;
+      lastFlushAt = Date.now();
+      if (req.onTextDelta) {
+        req.onTextDelta(accumulatedText);
+      } else if (targetJobId) {
+        this.setLiveDraft(targetJobId, accumulatedText);
+      }
+    };
+
+    const onDelta = (delta: string): void => {
+      if (finished || !delta) return;
+      accumulatedText += delta;
+      req.onDelta?.(delta);
+      const nowMs = Date.now();
+      const elapsed = nowMs - lastFlushAt;
+      if (lastFlushAt === 0 || elapsed >= LIVE_DRAFT_THROTTLE_MS) {
+        flushLiveDraft();
+      } else if (flushTimer === undefined) {
+        flushTimer = setTimeout(flushLiveDraft, LIVE_DRAFT_THROTTLE_MS - elapsed);
+        flushTimer.unref?.();
+      }
+    };
+
+    try {
+      if (this.useHub() && this.hub) {
+        const answer = await this.hub.chat({
+          messages: req.messages,
+          slot: req.slot,
+          maxTokens: req.maxTokens,
+          think: req.think,
+          ...(req.tools ? { tools: req.tools } : {}),
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          user: req.user,
+          onDelta,
+        });
+        return {
+          text: answer.text,
+          ...(answer.calls ? { calls: asArray(answer.calls) ?? [] } : {}),
+          model: answer.model,
+          tokens: answer.tokens,
+          cut: answer.cut,
+        };
+      }
+      const key = this.keys.need(this.completer.provider);
+      const answer = await this.completer.chat({ ...req, onDelta }, key, { onDelta });
+      this.keys.worked();
+      return answer;
+    } finally {
+      finished = true;
+      if (flushTimer !== undefined) {
+        clearTimeout(flushTimer);
+        flushTimer = undefined;
+      }
     }
-    const key = this.keys.need(this.completer.provider);
-    const answer = await this.completer.chat(req, key);
-    this.keys.worked();
-    return answer;
   }
 }

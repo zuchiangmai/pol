@@ -10,8 +10,8 @@ import {
   asObject,
   bearerProber,
   CityServiceHub,
+  callOpenAiCompatible,
   cityKeys,
-  int,
   isWho,
   type KeyState,
   type KeyStore,
@@ -52,6 +52,8 @@ import {
   type IllustrationPicture,
   type IllustrationRequest,
   type KeptBlobRef,
+  type ReadWebPageFn,
+  type SearchWebFn,
   type ServiceCallSummary,
   type ServiceSummary,
   ToolRegistry,
@@ -154,52 +156,39 @@ export const Config = fields<Config>({
 
 export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): AgentCompleter {
   const providerName = "DeepSeek";
-  const post = async (body: Record<string, unknown>, key: string): Promise<unknown> => {
-    const res = await timedFetch(
-      providerName,
-      fetcher,
-      `${base.replace(/\/+$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-        body: JSON.stringify(body),
-      },
-      readLive(timeoutMs),
-    );
-    return providerJson(providerName, res);
-  };
   return {
     provider: providerName,
     get model() {
       return readLive(model);
     },
-    async chat(req, key) {
+    async chat(req, key, opts) {
       const currentModel = readLive(model);
-      const body: Record<string, unknown> = {
+      const baseMs = readLive(timeoutMs);
+      const effectiveTimeoutMs = req.timeoutMs && req.timeoutMs > 0 ? Math.max(baseMs, req.timeoutMs) : baseMs;
+      const onDelta = opts?.onDelta ?? req.onDelta;
+      const answer = await callOpenAiCompatible({
+        providerLabel: providerName,
+        baseUrl: base,
         model: currentModel,
-        messages: req.messages,
-        max_tokens: req.maxTokens,
-        user_id: req.user,
-        ...(req.tools ? { tools: req.tools, tool_choice: "auto" } : {}),
-      };
-      let answer: unknown;
-      try {
-        answer = await post(req.think ? body : { ...body, thinking: { type: "disabled" } }, key);
-      } catch (err) {
-        if (req.think || !(err instanceof ProviderError) || err.status !== 400) throw err;
-        answer = await post({ ...body, reasoning_effort: "low" }, key);
-      }
-      const choice = asObject(asArray(asObject(answer)?.choices)?.[0]);
-      const message = asObject(choice?.message);
-      if (!message) throw new ProviderError(providerName, 502, "the answer has no message");
-      const rawCalls = asArray(message.tool_calls);
-      const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
+        key,
+        req: {
+          messages: req.messages,
+          slot: req.slot,
+          maxTokens: req.maxTokens,
+          think: req.think,
+          ...(req.tools && req.tools.length > 0 ? { tools: req.tools } : {}),
+          ...(req.user ? { user: req.user } : {}),
+          ...(onDelta ? { onDelta } : {}),
+        },
+        timeoutMs: effectiveTimeoutMs,
+        fetcher,
+      });
       return {
-        text: typeof message.content === "string" ? message.content : "",
-        ...(calls ? { calls } : {}),
-        model: typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : currentModel,
-        tokens: int(asObject(asObject(answer)?.usage)?.total_tokens),
-        cut: choice?.finish_reason === "length",
+        text: answer.text,
+        ...(answer.calls && answer.calls.length > 0 ? { calls: answer.calls } : {}),
+        model: answer.model,
+        tokens: answer.tokens,
+        cut: answer.cut,
       };
     },
   };
@@ -278,6 +267,8 @@ export interface AgentProviderOptions {
   readonly getPublicGateUrl?: () => string | undefined;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
+  readonly readWebPage?: ReadWebPageFn;
+  readonly searchWeb?: SearchWebFn;
   readonly taint?: SessionTaintTracker;
   readonly onJobClosed?: (jobId: string) => void;
   readonly is: (asker: string | undefined, who: Who) => boolean;
@@ -332,7 +323,12 @@ export function agentProvider(opts: AgentProviderOptions): {
         if (!runnerRef) throw new Error("agent runner is not initialized");
         return runnerRef.callModelForJob(jobId, req);
       },
+      setLiveDraft: (jobId, text) => runnerRef?.setLiveDraft(jobId, text),
+      clearLiveDraft: (jobId) => runnerRef?.clearLiveDraft(jobId),
       is: opts.is,
+      ...(opts.hub ? { hub: opts.hub } : {}),
+      ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
+      ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
       ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
       ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
       ...(opts.now ? { now: opts.now } : {}),
@@ -371,6 +367,8 @@ export function agentProvider(opts: AgentProviderOptions): {
     is: opts.is,
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
+    ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
+    ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
     taint,
     ...(opts.onJobClosed ? { onJobClosed: opts.onJobClosed } : {}),
     ...(opts.now ? { now: opts.now } : {}),
@@ -1063,6 +1061,7 @@ export function apply(ctx: Context, config: Config): void {
     createBuiltinTools({
       storage,
       store,
+      hub,
       getSandbox,
       sandboxTimeoutMs: config.sandboxTimeoutMs,
       sandboxAutoApprove: sandboxAutoApproveLive,

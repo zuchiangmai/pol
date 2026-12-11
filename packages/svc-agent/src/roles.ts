@@ -227,6 +227,11 @@ export function buildRoleSystemPrompt(
         ? `Enabled atomic sub-capabilities for this run: ${opts.uses.join(", ")}. Do not attempt tools outside these capabilities.`
         : "No external sub-capabilities are enabled for this run; operate strictly on the prompt text and deliver your draft.",
     );
+    if (opts.uses.includes("web")) {
+      parts.push(
+        "Public web research (`web_search`, `web_fetch`) is enabled when the session is untainted: ground external facts with inline numbered citations like `[1]` linked to verified source URLs.",
+      );
+    }
   }
   if (opts?.plugins !== undefined) {
     if (opts.plugins.length > 0) {
