@@ -312,3 +312,146 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
     storage.close();
   }
 });
+
+test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve device commandBus plugins, and allow coordinator on curator-gated operations", async () => {
+  const dir = makeTempDir();
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true });
+  const quota = memoryQuota(() => 500_000);
+  const { meter } = quota.register(agentMeter(cfg));
+
+  const seenModels: string[] = [];
+  const seenToolsByCall: string[][] = [];
+  const fakeFetch: typeof fetch = async (_input, init) => {
+    const body = init?.body ? (JSON.parse(String(init.body)) as { model?: string; tools?: Array<{ function: { name: string } }> }) : {};
+    seenModels.push(body.model ?? "");
+    seenToolsByCall.push((body.tools ?? []).map((tool) => tool.function.name));
+    return new Response(
+      JSON.stringify({
+        model: body.model,
+        usage: { total_tokens: 25 },
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: "Completed role-routed task." },
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  };
+
+  const hub = new CityServiceHub({
+    root: dir,
+    city: CITY,
+    env: {
+      DEEPSEEK_API_KEY: "ds-main-key",
+      OPENROUTER_API_KEY: "or-key",
+    },
+    fetcher: fakeFetch,
+  });
+  hub.saveRoutes({
+    ai: {
+      main: { provider: "deepseek", model: "deepseek-chat" },
+      fallbacks: [],
+      writing: { provider: "openrouter", model: "anthropic/claude-opus-4.6" },
+      assistant: { provider: "openrouter", model: "anthropic/claude-sonnet-4.6" },
+      curation: { provider: "openrouter", model: "google/gemini-2.5-pro" },
+      operations: { provider: "deepseek", model: "deepseek-reasoner" },
+    },
+    art: { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
+    stt: { provider: "soniox", model: "stt-async-v5" },
+    customProviders: [],
+    profiles: {
+      assistant: {
+        who: "resident",
+        think: false,
+        capabilities: ["records", "sandbox"],
+        plugins: ["events"],
+      },
+      operations: {
+        who: "curator",
+        think: false,
+        capabilities: ["records"],
+        plugins: ["bulletin", "events"],
+      },
+    },
+  });
+
+  const fakeSandbox: SandboxBackend = {
+    name: "fake-sandbox",
+    exec: async () => ({ stdout: "", stderr: "", exitCode: 0, timedOut: false }),
+  };
+
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => fakeSandbox,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+    }),
+  );
+
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys: new KeyState("ds-main-key"),
+    hub,
+    meter,
+    completer: { provider: "Mock", model: "unused", chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }) },
+    getSandbox: () => fakeSandbox,
+    is: (asker, who) => {
+      if (who === "anyone") return true;
+      if (who === "resident") return asker === RESIDENT || asker === COORD;
+      if (who === "curator") return asker === CURATOR;
+      if (who === "coordinator") return asker === COORD;
+      return false;
+    },
+    now: () => 30_000,
+  });
+
+  try {
+    const generalStart = await provider.call(
+      "start",
+      { role: "general", plugins: ["events", "embassy", "notes"], ask: "Plan my week." },
+      { asker: RESIDENT, to: CITY },
+    );
+    expect(generalStart.profile).toBe("assistant");
+    await runner.drain();
+    expect(seenModels[0]).toBe("anthropic/claude-sonnet-4.6");
+    expect(seenToolsByCall[0]).toContain("sandbox_exec");
+    expect(store.getJob(String(generalStart.job))?.plugins).toEqual(["events", "notes"]);
+
+    await expect(
+      provider.call("start", { role: "clerk", ask: "Draft weekly bulletin." }, { asker: RESIDENT, to: CITY }),
+    ).rejects.toMatchObject({ word: "deny" });
+
+    const coordClerkStart = await provider.call(
+      "start",
+      { role: "clerk", owner: CITY, ask: "Draft weekly bulletin." },
+      { asker: COORD, to: CITY },
+    );
+    expect(coordClerkStart.profile).toBe("operations");
+    await runner.drain();
+    expect(seenModels[1]).toBe("deepseek-reasoner");
+    expect(seenToolsByCall[1]).not.toContain("sandbox_exec");
+
+    const editorStart = await provider.call("start", { role: "editor", ask: "Draft essay." }, { asker: RESIDENT, to: CITY });
+    expect(editorStart.profile).toBe("writing");
+    await runner.drain();
+    expect(seenModels[2]).toBe("anthropic/claude-opus-4.6");
+
+    const curatorStart = await provider.call("start", { role: "curator", ask: "Catalog slides." }, { asker: RESIDENT, to: CITY });
+    expect(curatorStart.profile).toBe("curation");
+    await runner.drain();
+    expect(seenModels[3]).toBe("google/gemini-2.5-pro");
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+  }
+});

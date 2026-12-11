@@ -89,18 +89,6 @@
   ],
   "apps": [
     {
-      "id": "agent",
-      "package": "@pol-market/agent",
-      "route": "/agent",
-      "title": "Assistant",
-      "summary": "Asynchronous cloud assistant: search city records, approve drafts, steer mid-run, and run code sandboxes",
-      "category": "AI",
-      "audience": ["resident"],
-      "defaultInstalled": true,
-      "bundledClient": true,
-      "offlineReady": true
-    },
-    {
       "id": "archive",
       "package": "@pol-market/archive",
       "route": "/archive",

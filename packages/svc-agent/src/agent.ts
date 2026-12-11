@@ -23,6 +23,7 @@ import {
   type Prober,
   type Provider,
   ProviderError,
+  parseDeepSeekBalance,
   probeMsField,
   provider,
   providerJson,
@@ -34,7 +35,7 @@ import {
   whoField,
 } from "@pol/svc-kit";
 import { Cid, RAW, toHex, type ValueMap } from "@pol/zu";
-import { type Context, Service } from "cordis";
+import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import { CodemodeScratchpad } from "./codemode.ts";
 import { AgentGate } from "./gate.ts";
@@ -203,15 +204,7 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
 }
 
 export function agentKeyProber(base: string, fetcher: typeof fetch = fetch): Prober {
-  return bearerProber("DeepSeek", `${base.replace(/\/+$/, "")}/user/balance`, fetcher, (answer) => {
-    const o = asObject(answer);
-    const info = asObject(asArray(o?.balance_infos)?.[0]);
-    return {
-      ...(o?.is_available === false ? { empty: true } : {}),
-      ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
-      ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
-    };
-  });
+  return bearerProber("DeepSeek", `${base.replace(/\/+$/, "")}/user/balance`, fetcher, parseDeepSeekBalance);
 }
 
 export function agentMeter(config: LiveFields<Config>): MeterSpec {
@@ -815,16 +808,36 @@ export function apply(ctx: Context, config: Config): void {
   }, "agent blob sweep");
 
   const rawCfg = asObject(ctx.fiber.rawConfig);
-  const hasDiskTokenFile = existsSync(join(root, "exe-agent.token"));
-  const sandboxEnabledLive: Live<boolean> =
-    process.env.POL_AGENT_SANDBOX_ENABLED === "1"
-      ? true
-      : rawCfg?.sandboxEnabled === undefined && hasDiskTokenFile
-        ? true
-        : config.sandboxEnabled;
-  const sandboxAutoApproveLive: Live<boolean> =
-    rawCfg?.sandboxAutoApprove === undefined && hasDiskTokenFile ? true : config.sandboxAutoApprove;
-  const sandboxEgressLive: Live<ExeEgressPolicy> = rawCfg?.sandboxEgress === undefined && hasDiskTokenFile ? "all" : config.sandboxEgress;
+  const computeAutoSandbox = (): boolean =>
+    process.env.POL_AGENT_SANDBOX_ENABLED === "1" || Boolean(resolveExeSandboxToken(config, root, city));
+  const sandboxEnabledLive = createVolatile<boolean>(
+    rawCfg?.sandboxEnabled === undefined ? computeAutoSandbox() || readLive(config.sandboxEnabled) : readLive(config.sandboxEnabled),
+  );
+  const sandboxAutoApproveLive = createVolatile<boolean>(
+    rawCfg?.sandboxAutoApprove === undefined && computeAutoSandbox() ? true : readLive(config.sandboxAutoApprove),
+  );
+  const sandboxEgressLive = createVolatile<ExeEgressPolicy>(
+    rawCfg?.sandboxEgress === undefined && computeAutoSandbox() ? "all" : readLive(config.sandboxEgress),
+  );
+  const syncSandboxVolatiles = (): void => {
+    const autoOn = computeAutoSandbox();
+    updateVolatile(
+      sandboxEnabledLive,
+      createVolatile(rawCfg?.sandboxEnabled === undefined ? autoOn || readLive(config.sandboxEnabled) : readLive(config.sandboxEnabled)),
+    );
+    updateVolatile(
+      sandboxAutoApproveLive,
+      createVolatile(rawCfg?.sandboxAutoApprove === undefined && autoOn ? true : readLive(config.sandboxAutoApprove)),
+    );
+    updateVolatile(
+      sandboxEgressLive,
+      createVolatile<ExeEgressPolicy>(rawCfg?.sandboxEgress === undefined && autoOn ? "all" : readLive(config.sandboxEgress)),
+    );
+  };
+  ctx.on("svc/config", (changedCity) => {
+    if (changedCity === city) syncSandboxVolatiles();
+  });
+  ctx.on("loader/volatile-update", () => syncSandboxVolatiles());
 
   const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, (vmName, err) => {
     log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : String(err));

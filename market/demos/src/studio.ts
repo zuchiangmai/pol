@@ -401,7 +401,6 @@ function parseStoredTask(key: string, value: ValueMap, cityDid: string): DemosTa
     ask,
     steps: Number(value.steps ?? 0),
     tokens: Number(value.tokens ?? 0),
-    ...(typeof value.model === "string" && value.model ? { model: value.model } : {}),
     ...(typeof value.text === "string" ? { text: value.text } : {}),
     ...(typeof value.error === "string" && value.error ? { error: value.error } : {}),
     ...(pending ? { pending } : {}),
@@ -426,7 +425,6 @@ function serializeTask(task: DemosTaskDetail): ValueMap {
     ask: task.ask,
     steps: task.steps,
     tokens: task.tokens,
-    ...(task.model !== undefined ? { model: task.model } : {}),
     ...(task.text !== undefined ? { text: task.text } : {}),
     ...(task.error !== undefined ? { error: task.error } : {}),
     ...(task.pending !== undefined ? { pending: { ...task.pending } } : {}),
@@ -475,7 +473,6 @@ function toSummary(detail: DemosTaskDetail): DemosTaskSummary {
     ask: detail.ask,
     steps: detail.steps,
     tokens: detail.tokens,
-    ...(detail.model !== undefined ? { model: detail.model } : {}),
     deliverableCount: detail.deliverables.length,
     checkpointCount: detail.checkpoints.length,
     createdAt: detail.createdAt,
@@ -805,7 +802,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       readonly state: string;
       readonly steps: number | bigint;
       readonly tokens: number | bigint;
-      readonly model?: string;
       readonly text?: string;
       readonly error?: string;
       readonly pending?: DemosPending;
@@ -877,7 +873,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const deliverables = remote.deliverables !== undefined ? parseDeliverableList(remote.deliverables) : (existing?.deliverables ?? []);
     const question = remote.question !== undefined ? parseQuestion(remote.question) : undefined;
     const pending = remote.pending !== undefined ? parsePending(remote.pending) : undefined;
-    const mergedModel = remote.model ?? existing?.model;
     const mergedText = remote.text ?? existing?.text;
 
     const detail: DemosTaskDetail = {
@@ -890,7 +885,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ask: existing?.ask || userEventAsk || jobId,
       steps: Number(remote.steps),
       tokens: Number(remote.tokens),
-      ...(mergedModel !== undefined ? { model: mergedModel } : {}),
       ...(mergedText !== undefined ? { text: mergedText } : {}),
       ...(remote.error !== undefined ? { error: remote.error } : {}),
       ...(remote.state === "waiting_approval" && pending !== undefined ? { pending } : {}),
@@ -959,7 +953,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const scope: DemosScope = cityDid !== "" && owner === cityDid ? "city" : (existing?.scope ?? "self");
           const role: AgentRoleId = isAgentRole(j.role) ? j.role : (existing?.role ?? "editor");
           const bot = inferBotIdForTask(scope, role, j.bot ?? existing?.bot);
-          const mergedModel = j.model ?? existing?.model;
           const merged: DemosTaskDetail = {
             job: j.job,
             bot,
@@ -970,7 +963,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             ask: j.ask || existing?.ask || j.job,
             steps: Number(j.steps),
             tokens: Number(j.tokens),
-            ...(mergedModel !== undefined ? { model: mergedModel } : {}),
             ...(existing?.text !== undefined ? { text: existing.text } : {}),
             ...(existing?.error !== undefined ? { error: existing.error } : {}),
             ...(existing?.pending !== undefined ? { pending: existing.pending } : {}),
@@ -1149,13 +1141,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   ): Promise<{
     readonly pluginSchemas?: string;
     readonly contextAttachments: readonly DemosAttachment[];
-    readonly tainted: boolean;
   }> => {
     const bus = ctx.commandBus;
     if (!bus || grantedPlugins.length === 0) {
       return {
         contextAttachments: [],
-        tainted: includeLocalContext,
       };
     }
 
@@ -1196,7 +1186,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return {
       ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
       contextAttachments,
-      tainted: includeLocalContext || contextAttachments.length > 0,
     };
   };
 
@@ -1251,7 +1240,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const owner = scope === "city" ? cityDid : me;
     const agent = ctx["svc.agent"];
 
-    const { pluginSchemas, contextAttachments, tainted } = await collectGrantedPluginSchemasAndContext(
+    const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
       targetBot.plugins,
       options.includeLocalPluginContext === true,
     );
@@ -1273,7 +1262,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ask: effectiveAsk,
           ...(targetBot.plugins.length > 0 ? { plugins: [...targetBot.plugins] } : {}),
           ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
-          ...(tainted ? { tainted: true } : {}),
           ...(allAttachments.length > 0
             ? {
                 attachments: allAttachments.map((att) => ({
@@ -1287,7 +1275,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             : {}),
           ...(options.fromJob !== undefined ? { fromJob: options.fromJob } : {}),
           ...(options.fromCheckpoint !== undefined ? { fromCheckpoint: options.fromCheckpoint } : {}),
-          sandbox: options.sandbox ?? true,
         });
         if (disposed) {
           return {
@@ -1320,7 +1307,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               data: JSON.stringify({
                 text: options.ask,
                 attachments: allAttachments.map((a) => a.name),
-                tainted,
+                localContext: options.includeLocalPluginContext === true,
               }),
             },
           ],
@@ -1407,7 +1394,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ask: options.ask,
         steps: 1,
         tokens: Number(res.tokens),
-        model: res.model,
         text: res.text,
         plan: [{ title: "Draft deliverable", status: "done" }],
         checkpoints: [],
@@ -1420,7 +1406,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             data: JSON.stringify({
               text: options.ask,
               attachments: allAttachments.map((a) => a.name),
-              tainted,
+              localContext: options.includeLocalPluginContext === true,
             }),
           },
           { seq: 2, kind: "done", at: doneAt, data: JSON.stringify({ text: res.text, steps: 1, tokens: Number(res.tokens) }) },
@@ -1507,7 +1493,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ask: target.ask,
           steps: target.steps,
           tokens: target.tokens,
-          ...(target.model !== undefined ? { model: target.model } : {}),
           ...(target.text !== undefined ? { text: target.text } : {}),
           ...(target.error !== undefined ? { error: target.error } : {}),
           plan: target.plan,

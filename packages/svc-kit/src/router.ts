@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
@@ -37,6 +38,7 @@ import {
   type KeyReport,
   KeyState,
   type KeyStore,
+  type ProbeAnswer,
   type Prober,
   ProviderError,
   providerJson,
@@ -199,6 +201,28 @@ export function cityRoutesStore(root: string, city: string, warn?: (msg: string)
   });
 }
 
+/** Extracts the active currency balance from DeepSeek `/user/balance` (`balance_infos` lists USD before CNY). */
+export function parseDeepSeekBalance(answer: unknown): ProbeAnswer {
+  const o = asObject(answer);
+  const infos = (asArray(o?.balance_infos) ?? []).map(asObject).filter((x): x is Record<string, unknown> => x !== undefined);
+  const info =
+    infos.find((x) => {
+      const b = balanceOf(x.total_balance);
+      return b !== undefined && Number(b) > 0;
+    }) ??
+    infos.find((x) => {
+      const b = balanceOf(x.total_balance);
+      return b !== undefined && Number(b) !== 0;
+    }) ??
+    infos[0];
+  const balance = balanceOf(info?.total_balance);
+  return {
+    ...(o?.is_available === false ? { empty: true } : {}),
+    ...(balance !== undefined ? { balance } : {}),
+    ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
+  };
+}
+
 /** Builds a lightweight zero-cost key prober for known providers. */
 export function proberForProvider(id: string, baseUrl: string | undefined, fetcher: typeof fetch = fetch): Prober | undefined {
   if (id.startsWith("custom:")) {
@@ -210,15 +234,7 @@ export function proberForProvider(id: string, baseUrl: string | undefined, fetch
   if (!meta) return undefined;
   switch (meta.id) {
     case "deepseek":
-      return bearerProber("DeepSeek", `${base}/user/balance`, fetcher, (answer) => {
-        const o = asObject(answer);
-        const info = asObject(asArray(o?.balance_infos)?.[0]);
-        return {
-          ...(o?.is_available === false ? { empty: true } : {}),
-          ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
-          ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
-        };
-      });
+      return bearerProber("DeepSeek", `${base}/user/balance`, fetcher, parseDeepSeekBalance);
     case "openrouter":
       return bearerProber("OpenRouter", `${base}/key`, fetcher, (answer) => {
         const data = asObject(asObject(answer)?.data);
@@ -260,6 +276,32 @@ export function proberForProvider(id: string, baseUrl: string | undefined, fetch
       };
     case "github":
       return bearerProber("GitHub", `${base}/rate_limit`, fetcher);
+    case "exe":
+      return {
+        provider: "exe.xyz",
+        async probe(key, ms) {
+          const res = await timedFetch(
+            "exe.xyz",
+            fetcher,
+            `${base}/exec`,
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${key}`,
+                accept: "application/x-ndjson",
+                "content-type": "text/plain; charset=utf-8",
+              },
+              body: "ls",
+            },
+            ms,
+          );
+          if (!res.ok) {
+            const text = (await res.text().catch(() => "")).trim().slice(0, 200);
+            throw new ProviderError("exe.xyz", res.status, text);
+          }
+          return {};
+        },
+      };
     default:
       return undefined;
   }
@@ -314,6 +356,15 @@ function readStoredField(
   return undefined;
 }
 
+function readExeDiskToken(root: string): string | undefined {
+  try {
+    const val = readFileSync(join(root, "exe-agent.token"), "utf8").trim();
+    return val.length > 0 ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function writeStoredField(
   store: KeyStore,
   field: { readonly storeKey: string; readonly legacyKeys?: readonly string[] },
@@ -343,6 +394,7 @@ export class CityServiceHub {
   private readonly probeMs: Live<number>;
   private readonly timeoutMs: Live<number> | (() => number);
   private readonly fieldStates = new Map<string, KeyState>();
+  private readonly fieldHostValues = new Map<string, string | undefined>();
   private readonly probes = new Map<string, KeyProbe>();
   private readonly probeStops = new Map<string, () => void>();
   private startedProbes = false;
@@ -396,13 +448,22 @@ export class CityServiceHub {
       let changed = false;
       for (const field of meta.fields) {
         const entryKey = `${meta.id}:${field.name}`;
-        const envVal = readKey(field.envName, this.procEnv);
+        const envVal = readKey(field.envName, this.procEnv) ?? (meta.id === "exe" ? readExeDiskToken(this.root) : undefined);
         const ownVal = readStoredField(this.keyStore, field);
         let state = this.fieldStates.get(entryKey);
-        if (!state) {
+        const prevHost = this.fieldHostValues.get(entryKey);
+        if (!state || prevHost !== envVal) {
+          this.fieldHostValues.set(entryKey, envVal);
           state = new KeyState(envVal, this.now);
           state.setOwn(ownVal);
           this.fieldStates.set(entryKey, state);
+          const oldStop = this.probeStops.get(meta.id);
+          if (oldStop) {
+            oldStop();
+            this.probeStops.delete(meta.id);
+          }
+          this.probes.delete(meta.id);
+          if (prevHost !== undefined || envVal !== undefined) changed = true;
         } else if (state.key !== (ownVal ?? envVal)) {
           state.setOwn(ownVal);
           changed = true;

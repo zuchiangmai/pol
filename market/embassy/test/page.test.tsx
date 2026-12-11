@@ -428,6 +428,7 @@ test("主机服务: a service the operator offers has a switch, one it keeps has
   const { box } = await draw({ sub: `${CITY}/capabilities` });
   expect(texts(box, ".em-svcs li b")).toEqual([
     "AI",
+    "云端行政助手",
     "语音转写",
     "ZuTalk 实时字幕与额度",
     "纪念章绘制",
@@ -507,7 +508,7 @@ test("主机服务: turning a service on is at once; turning one off asks first 
 test("主机服务: a host that offers no switches shows every service's state, and a row being switched cannot be pressed again", async () => {
   const fixed = await draw({ sub: `${CITY}/capabilities`, switches: [] });
   expect(fixed.box.querySelector('.em-svcs [role="switch"]')).toBeNull();
-  expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(11);
+  expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(12);
   expect(fixed.box.querySelector('[data-svc="ai"] .em-tag')?.textContent).toBe("已启用");
   expect(fixed.box.querySelector('[data-svc="social"] .em-tag')?.textContent).toBe("未启用");
   await unmount();

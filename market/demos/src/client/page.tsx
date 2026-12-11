@@ -153,17 +153,17 @@ function formatBytes(bytes: number): string {
 function parseUserEventMeta(raw: string): {
   readonly text: string;
   readonly attachments: readonly string[];
-  readonly tainted: boolean;
+  readonly localContext: boolean;
 } {
   try {
-    const parsed = JSON.parse(raw) as { text?: unknown; ask?: unknown; attachments?: unknown; tainted?: unknown };
+    const parsed = JSON.parse(raw) as { text?: unknown; ask?: unknown; attachments?: unknown; localContext?: unknown };
     const text = typeof parsed.text === "string" ? parsed.text : typeof parsed.ask === "string" ? parsed.ask : "";
     const attachments = Array.isArray(parsed.attachments)
       ? parsed.attachments.filter((a): a is string => typeof a === "string" && a.trim() !== "")
       : [];
-    return { text, attachments, tainted: parsed.tainted === true };
+    return { text, attachments, localContext: parsed.localContext === true };
   } catch {
-    return { text: "", attachments: [], tainted: false };
+    return { text: "", attachments: [], localContext: false };
   }
 }
 
@@ -1136,7 +1136,6 @@ export function DemosPage({
       bot: snap.activeBot.id,
       ...(ui.includeLocalContext ? { includeLocalPluginContext: true } : {}),
       ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
-      sandbox: true,
     });
     if (res.ok) {
       uiActions.setDraft("");
@@ -1204,7 +1203,7 @@ export function DemosPage({
   };
 
   const firstUserEvent = active?.events.find((ev) => ev.kind === "user");
-  const firstUserMeta = firstUserEvent ? parseUserEventMeta(firstUserEvent.data) : { text: "", attachments: [], tainted: false };
+  const firstUserMeta = firstUserEvent ? parseUserEventMeta(firstUserEvent.data) : { text: "", attachments: [], localContext: false };
   const followUpMessages =
     active?.events
       .filter((ev) => ev.kind === "steer")
@@ -1338,9 +1337,7 @@ export function DemosPage({
                       {p}
                     </span>
                   ))}
-                  <span className="dm-badge" data-tone={snap.mode === "agent" ? "ok" : snap.mode === "ai" ? "warn" : undefined}>
-                    {snap.mode === "agent" ? t("Cloud Sandbox Ready") : snap.mode === "ai" ? t("Draft Mode") : t("Offline")}
-                  </span>
+                  {snap.mode === "none" ? <span className="dm-badge">{t("Offline")}</span> : null}
                 </div>
               </div>
 
@@ -1378,14 +1375,14 @@ export function DemosPage({
                   <>
                     <div className="dm-user-pill" dir="auto">
                       <span>{active.ask}</span>
-                      {firstUserMeta.attachments.length > 0 || firstUserMeta.tainted ? (
+                      {firstUserMeta.attachments.length > 0 || firstUserMeta.localContext ? (
                         <div className="dm-user-chips">
                           {firstUserMeta.attachments.map((att) => (
                             <span key={att} className="dm-user-chip">
                               {att}
                             </span>
                           ))}
-                          {firstUserMeta.tainted ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
+                          {firstUserMeta.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
                         </div>
                       ) : null}
                     </div>

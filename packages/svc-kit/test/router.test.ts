@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -342,5 +342,75 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     await hub.setCredentials("ins", { configId: "", appId: "", appSecret: "" });
     expect(hub.providerSnapshot("ins").status).toBe("ok");
     expect(hub.hasConfiguredKey("ins")).toBe(true);
+  });
+
+  test("exe.xyz sandbox credential stores under exe key and probes POST /exec", async () => {
+    const root = makeTempDir();
+    let seenAuth = "";
+    let seenBody = "";
+    let nextStatus = 200;
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url === "https://exe.dev/exec") {
+        seenAuth = new Headers(init?.headers).get("authorization") ?? "";
+        seenBody = typeof init?.body === "string" ? init.body : "";
+        return new Response("vm-list\n", { status: nextStatus });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const hub = new CityServiceHub({ root, city: "did:zu:testcity", env: {}, fetcher: fakeFetch });
+    expect(hub.providerSnapshot("exe").status).toBe("missing");
+
+    writeFileSync(join(root, "exe-agent.token"), "exe1_disk_token\n", { mode: 0o600 });
+    hub.reloadKeys();
+    const diskSnap = hub.providerSnapshot("exe");
+    expect(diskSnap.from).toBe("host");
+    expect(diskSnap.fields[0]?.set).toBe(true);
+    expect(hub.keyOf("exe")).toBe("exe1_disk_token");
+
+    const okSnap = await hub.setCredentials("exe", { key: "exe1_embassy_token" });
+    expect(okSnap.status).toBe("ok");
+    expect(okSnap.from).toBe("city");
+    expect(okSnap.powers).toEqual(["agent"]);
+    expect(hub.keyStore.read("exe")).toBe("exe1_embassy_token");
+    expect(seenAuth).toBe("Bearer exe1_embassy_token");
+    expect(seenBody).toBe("ls");
+
+    nextStatus = 401;
+    const badSnap = await hub.setCredentials("exe", { key: "exe1_bad_token" });
+    expect(badSnap.status).toBe("invalid");
+  });
+
+  test("DeepSeek balance probe selects funded CNY bucket when USD is listed first at 0.00", async () => {
+    const root = makeTempDir();
+    const fakeFetch: typeof fetch = async (input) => {
+      if (String(input).includes("api.deepseek.com/user/balance")) {
+        return new Response(
+          JSON.stringify({
+            is_available: true,
+            balance_infos: [
+              { currency: "USD", total_balance: "0.00", granted_balance: "0.00", topped_up_balance: "0.00" },
+              { currency: "CNY", total_balance: "284.11", granted_balance: "0.00", topped_up_balance: "284.11" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:zuchiangmai",
+      env: { DEEPSEEK_API_KEY: "ds-cny-key" },
+      fetcher: fakeFetch,
+    });
+    await hub.probe("deepseek");
+    expect(hub.providerSnapshot("deepseek")).toMatchObject({
+      status: "ok",
+      balance: "284.11",
+      currency: "CNY",
+    });
   });
 });

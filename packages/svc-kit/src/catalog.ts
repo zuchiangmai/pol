@@ -56,6 +56,7 @@ export type ProviderId =
   | "gemini"
   | "groq"
   | "zhipu"
+  | "exe"
   | "soniox"
   | "elevenlabs"
   | "brave"
@@ -75,7 +76,7 @@ export type ProviderId =
   | "neynar";
 
 /** Built-in city capability identifiers surfaced in Embassy and Settings. */
-export type CapabilityId = "ai" | "stt" | "zutalk" | "art" | "echo" | "link" | "shot" | "geo" | "sola" | "social" | "live";
+export type CapabilityId = "ai" | "agent" | "stt" | "zutalk" | "art" | "echo" | "link" | "shot" | "geo" | "sola" | "social" | "live";
 
 /** Metadata for one domain category. */
 export interface CategoryMeta {
@@ -168,7 +169,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       art: ["google/gemini-2.5-flash-image", "black-forest-labs/flux.2-pro"],
     },
     fields: singleKeyField("openrouter", "OPENROUTER_API_KEY", "openrouter"),
-    powers: ["ai", "art", "echo", "zutalk"],
+    powers: ["ai", "agent", "art", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -184,7 +185,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       fast: ["deepseek-flash", "deepseek-chat"],
     },
     fields: singleKeyField("deepseek", "DEEPSEEK_API_KEY", "ai", ["deepseek", "echo.ai"]),
-    powers: ["ai", "echo", "zutalk"],
+    powers: ["ai", "agent", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -203,7 +204,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       stt: ["gpt-4o-mini-transcribe", "whisper-1"],
     },
     fields: singleKeyField("openai", "OPENAI_API_KEY"),
-    powers: ["ai", "art", "stt", "echo", "zutalk"],
+    powers: ["ai", "agent", "art", "stt", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -220,7 +221,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       vision: ["claude-sonnet-4-6", "claude-opus-4-6"],
     },
     fields: singleKeyField("anthropic", "ANTHROPIC_API_KEY"),
-    powers: ["ai", "echo", "zutalk"],
+    powers: ["ai", "agent", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -237,7 +238,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       vision: ["gemini-2.5-flash", "gemini-2.5-pro"],
     },
     fields: singleKeyField("gemini", "GEMINI_API_KEY"),
-    powers: ["ai", "echo", "zutalk"],
+    powers: ["ai", "agent", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -253,7 +254,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       stt: ["whisper-large-v3-turbo", "whisper-large-v3"],
     },
     fields: singleKeyField("groq", "GROQ_API_KEY"),
-    powers: ["stt", "ai"],
+    powers: ["stt", "ai", "agent"],
     probeSupported: true,
   },
   {
@@ -268,7 +269,18 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       fast: ["glm-4-flash", "glm-4-air"],
     },
     fields: singleKeyField("zhipu", "ZHIPU_API_KEY", "echo.zhipu", ["zhipu"]),
-    powers: ["ai", "echo"],
+    powers: ["ai", "agent", "echo"],
+    probeSupported: true,
+  },
+  {
+    id: "exe",
+    label: "exe.xyz",
+    category: "ai",
+    transport: "api-key",
+    summary: "按会话拉起隔离云沙箱微虚拟机，支撑行政助手执行代码、文件处理与工作区存档点快照",
+    defaultBase: "https://exe.dev",
+    fields: singleKeyField("exe", "EXE_TOKEN", "exe", [], "API Token"),
+    powers: ["agent"],
     probeSupported: true,
   },
   {
@@ -493,6 +505,16 @@ export const CAPABILITY_CATALOG: readonly CapabilityMeta[] = [
     providers: ["openrouter", "deepseek", "openai", "anthropic", "gemini", "groq", "zhipu"],
     switchable: true,
     consumers: ["回声", "ZuTalk", "档案馆"],
+  },
+  {
+    id: "agent",
+    category: "ai",
+    title: "云端行政助手",
+    summary: "四类角色档位路由、多步记录检索、工作区存档点续做与可选 exe.xyz 隔离云沙箱",
+    stopNotice: "行政助手与发布长文成稿的多步任务将停止",
+    providers: ["openrouter", "deepseek", "openai", "anthropic", "gemini", "groq", "zhipu", "exe"],
+    switchable: true,
+    consumers: ["行政助手", "发布"],
   },
   {
     id: "stt",

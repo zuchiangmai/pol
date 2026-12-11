@@ -250,7 +250,6 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 /** The apps pol ships at a path of their own (/<name>/…): V0.2's plus pol's own additions in market/. */
 export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ...V02_APPS,
-  ["agent", "助手"],
   ["card", "名片"],
   ["demos", "行政助手"],
   ["health", "PhysiMind"],
@@ -275,7 +274,6 @@ export interface KnownListing {
  * `pol.default`, which the workshop reads from the catalogue; ui-notes missing.test.ts holds the two to each other).
  */
 export const V02_DEFAULTS: ReadonlySet<string> = new Set([
-  "agent",
   "archive",
   "card",
   "curate",
