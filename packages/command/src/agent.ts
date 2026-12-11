@@ -16,7 +16,7 @@ interface AgentCliIo {
 }
 
 const AGENT_USAGE = `usage:
-  pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--json]
+  pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--json]
   pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent watch --host <url> --job <id> [--after <seq>] [--interval <ms>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
   pol host-agent approve --host <url> --job <id> --call <callId> (--allow | --deny) [--input <json>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
@@ -25,7 +25,7 @@ const AGENT_USAGE = `usage:
   pol host-agent list --host <url> [--limit <n>] [--cursor <cursor>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]`;
 
 const AGENT_SUB_USAGE: Readonly<Record<string, string>> = {
-  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--sandbox] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
+  start: `Usage: pol host-agent start --host <url> --ask <prompt> [--key-file <file>] [--dir <path>] [--city <did>] [--id <key>] [--slot <main|fast|vision>] [--think] [--max-steps <n>] [--watch] [--interval <ms>] [--json]
 
 Start a new host agent job.`,
   get: `Usage: pol host-agent get --host <url> --job <id> [--after <seq>] [--key-file <file>] [--dir <path>] [--city <did>] [--json]
@@ -276,7 +276,6 @@ export async function runAgentCli(
         ask: { type: "string" },
         slot: { type: "string" },
         think: { type: "boolean" },
-        sandbox: { type: "boolean" },
         "max-steps": { type: "string" },
         watch: { type: "boolean" },
         job: { type: "string" },
@@ -464,7 +463,6 @@ export async function runAgentCli(
           ...(values.id !== undefined ? { id: values.id } : {}),
           ...(values.slot !== undefined ? { slot: values.slot } : {}),
           ...(values.think === true ? { think: true } : {}),
-          ...(values.sandbox === true ? { sandbox: true } : {}),
           ...(maxSteps !== undefined ? { maxSteps } : {}),
         },
         callOpts,
@@ -989,7 +987,6 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
         id: s.optional(s.doc(s.string(256), "Optional client idempotency key")),
         slot: s.optional(s.doc(s.oneOf("main", "fast", "vision"), "Optional AI router slot")),
         think: s.optional(s.doc(s.boolean(), "Enable model reasoning mode")),
-        sandbox: s.optional(s.doc(s.boolean(), "Request access to the host sandbox execution tool")),
         maxSteps: s.optional(s.doc(s.int(), "Optional positive step limit")),
       }),
       ret: s.object({
@@ -1025,7 +1022,6 @@ export function createHostAgentCommands(defaults: HostAgentCommandDefaults = {})
               ...(args.id !== undefined ? { id: args.id } : {}),
               ...(args.slot !== undefined ? { slot: args.slot } : {}),
               ...(args.think === true ? { think: true } : {}),
-              ...(args.sandbox === true ? { sandbox: true } : {}),
               ...(args.maxSteps !== undefined ? { maxSteps: args.maxSteps } : {}),
             },
             conn.callOpts,
