@@ -41,6 +41,7 @@ import {
   isAgentRole,
   isMissingAiKeyText,
   isPlainRecord,
+  RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
@@ -351,7 +352,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const nextTasks = new Map(cur.byJob);
     for (const row of taskRows) {
       const parsed = parseStoredTask(row.key, row.value, cityDid);
-      if (parsed && !nextDeleted.has(parsed.job) && !nextTasks.has(parsed.job)) {
+      if (parsed && !RETIRED_PRESET_BOT_IDS.has(parsed.bot) && !nextDeleted.has(parsed.job) && !nextTasks.has(parsed.job)) {
         nextTasks.set(parsed.job, parsed);
       }
     }
@@ -447,7 +448,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
       const visibleDetails = canManageCity
         ? [...local.byJob.values()]
-            .filter((task) => task.owner === "" || task.owner === cityDid)
+            .filter((task) => (task.owner === "" || task.owner === cityDid) && !RETIRED_PRESET_BOT_IDS.has(task.bot))
             .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job))
         : [];
 
@@ -742,7 +743,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const toHydrate: string[] = [];
 
       for (const j of res.jobs) {
-        if (deletedSet.has(j.job)) continue;
+        if (deletedSet.has(j.job) || (typeof j.bot === "string" && RETIRED_PRESET_BOT_IDS.has(j.bot))) continue;
         const merged = mergeListedJobSummary({
           summary: j,
           existing: curMap.get(j.job),
@@ -808,8 +809,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const role: AgentRoleId = input.role ?? existing?.role ?? "general";
 
     const now = ctx.clock.now();
-    const generatedId = `city-${slugBotId(input.name, hexId(ctx.random.bytes(3)))}`;
-    const id = (input.id?.trim() ? slugBotId(input.id, generatedId) : generatedId).slice(0, 64);
+    const baseGeneratedId = `city-${slugBotId(input.name, hexId(ctx.random.bytes(3)))}`;
+    const generatedId = RETIRED_PRESET_BOT_IDS.has(baseGeneratedId) ? `${baseGeneratedId}-${hexId(ctx.random.bytes(2))}` : baseGeneratedId;
+    const rawExplicitId = input.id?.trim();
+    const candidateId = rawExplicitId ? slugBotId(rawExplicitId, generatedId) : generatedId;
+    const id = (RETIRED_PRESET_BOT_IDS.has(candidateId) ? `${candidateId}-${hexId(ctx.random.bytes(2))}` : candidateId).slice(0, 64);
     const name = (input.name.trim() || existing?.name || id).slice(0, 120);
     const icon = (input.icon?.trim() || existing?.icon || defaultIconForRole(role)).slice(0, 48);
     const prompt = (input.prompt ?? existing?.prompt ?? "").slice(0, 4000);

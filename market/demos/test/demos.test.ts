@@ -251,6 +251,158 @@ describe("Stage-1 Assistant positioning: default Pol & Content agents, clean man
 
     resident.dispose();
   });
+
+  test("ignores retired v1 preset demos/bot records and tasks while avoiding retired slug collisions on new custom bots", async () => {
+    const appWithLegacyData: typeof demosApp = {
+      ...demosApp,
+      apply(ctx) {
+        const origRead = ctx.data.read.bind(ctx.data);
+        let seededConnectors = false;
+        let seededTasks = false;
+        const wrappedCtx: typeof ctx = {
+          ...ctx,
+          data: {
+            ...ctx.data,
+            async read(type: string) {
+              if (type === "demos/connectors" && !seededConnectors) {
+                seededConnectors = true;
+                await ctx.data.write("demos/connectors", "city", {
+                  pinnedBots: ["pol", "city-editor"],
+                  botOrder: ["pol", "city-editor", "my-assistant", "content"],
+                  unreadBots: ["my-assistant"],
+                });
+              }
+              if (type === "demos/tasks" && !seededTasks) {
+                seededTasks = true;
+                await ctx.data.write("demos/tasks", "ag_legacy_editor", {
+                  job: "ag_legacy_editor",
+                  bot: "city-editor",
+                  owner: "did:zu:city",
+                  role: "editor",
+                  scope: "city",
+                  state: "failed",
+                  ask: "Legacy editor check",
+                  error: "the provider failed",
+                  steps: 0,
+                  tokens: 0,
+                  createdAt: NOW - 5_000,
+                  updatedAt: NOW - 5_000,
+                });
+              }
+              return origRead(type);
+            },
+          },
+        };
+        demosApp.apply(wrappedCtx);
+      },
+    };
+
+    const device = start(appWithLegacyData, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+      services: {
+        agent: async (method) => {
+          if (method === "state") return { key: "ok", provider: "DeepSeek", model: "deepseek-chat" };
+          if (method === "bots") return { bots: [] };
+          if (method === "brain") return { memories: [], routines: [] };
+          if (method === "list") {
+            return {
+              jobs: [
+                {
+                  job: "ag_legacy_curator",
+                  bot: "city-curator",
+                  owner: "did:zu:city",
+                  role: "curator",
+                  state: "failed",
+                  ask: "Legacy curator ping",
+                  steps: 0,
+                  tokens: 0,
+                  createdAt: NOW - 4_000,
+                  updatedAt: NOW - 4_000,
+                },
+              ],
+            };
+          }
+          return {};
+        },
+      },
+    });
+    seedCoordinatorRole(device);
+    device.seed("did:zu:ada", {
+      type: "demos/bot",
+      key: "city-editor",
+      to: "did:zu:city",
+      at: NOW - 15_000,
+      body: {
+        id: "city-editor",
+        name: "城邦图文主编",
+        icon: "✒️",
+        role: "editor",
+        prompt: "Prepare official community articles, recaps, and illustrated pages.",
+        plugins: ["post", "archive"],
+      },
+    });
+    device.seed("did:zu:ada", {
+      type: "demos/bot",
+      key: "my-assistant",
+      to: "did:zu:city",
+      at: NOW - 14_000,
+      body: {
+        id: "my-assistant",
+        name: "个人日程与笔记助手",
+        icon: "📓",
+        role: "general",
+        prompt: "Organize personal schedules, room bookings, and private notes.",
+        plugins: ["events", "spaces"],
+      },
+    });
+    device.seed("did:zu:ada", {
+      type: "demos/bot",
+      key: "city-fellowship",
+      to: "did:zu:city",
+      at: NOW - 10_000,
+      body: {
+        id: "city-fellowship",
+        name: "Fellowship Steward",
+        icon: "tholos:aegean",
+        role: "clerk",
+        prompt: "Coordinate fellowship sessions.",
+        plugins: ["events", "spaces"],
+      },
+    });
+
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+    await model.commands.configure.run({ refresh: true });
+    await settle();
+
+    const snap = model.sources.state.getSnapshot();
+    expect(snap.bots.map((b) => b.id)).toEqual(["pol", "content", "city-fellowship"]);
+    expect(snap.pinnedBots).toEqual(["pol"]);
+    expect(snap.botOrder).toEqual(["pol", "content"]);
+    expect(snap.unreadBots).toEqual([]);
+    expect(snap.tasks).toEqual([]);
+
+    const saved = await model.commands.saveBot.run({
+      name: "Editor",
+      role: "editor",
+      prompt: "Custom editorial reviewer",
+    });
+    expect(saved.ok).toBe(true);
+    await device.settle();
+    await settle();
+    if (saved.ok) {
+      expect(saved.data.bot.id).not.toBe("city-editor");
+      expect(model.sources.state.getSnapshot().bots.some((b) => b.id === saved.data.bot.id)).toBe(true);
+    }
+
+    device.dispose();
+  });
 });
 
 describe("dead-host offline cold read and local sign-off", () => {

@@ -1,4 +1,11 @@
-import { type AgentRoleId, DEFAULT_CITY_BOTS, type DemosBot, type DemosCityBotRecord, SYSTEM_PLUGIN_APPS } from "./model.ts";
+import {
+  type AgentRoleId,
+  DEFAULT_CITY_BOTS,
+  type DemosBot,
+  type DemosCityBotRecord,
+  RETIRED_PRESET_BOT_IDS,
+  SYSTEM_PLUGIN_APPS,
+} from "./model.ts";
 
 export const CONTENT_RECORDING_PPT_STARTER = "Synthesize recording and PPT into an illustrated article";
 
@@ -94,7 +101,7 @@ export function cleanBotIdList(raw: unknown): readonly string[] {
   for (const item of raw) {
     if (typeof item !== "string") continue;
     const trimmed = item.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
+    if (!trimmed || RETIRED_PRESET_BOT_IDS.has(trimmed) || seen.has(trimmed)) continue;
     seen.add(trimmed);
     out.push(trimmed.slice(0, 64));
     if (out.length >= 64) break;
@@ -213,7 +220,7 @@ export function computeReplaceBotSidebarPatch(params: {
 export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinators: ReadonlySet<string>): DemosBot[] {
   const winningById = new Map<string, DemosCityBotRecord>();
   for (const rec of records) {
-    if (!coordinators.has(rec.by)) continue;
+    if (!coordinators.has(rec.by) || RETIRED_PRESET_BOT_IDS.has(rec.id)) continue;
     if (!winningById.has(rec.id)) {
       winningById.set(rec.id, rec);
     }
