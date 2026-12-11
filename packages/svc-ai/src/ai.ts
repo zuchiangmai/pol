@@ -21,6 +21,7 @@ import {
   type Prober,
   type Provider,
   ProviderError,
+  parseDeepSeekBalance,
   probeMsField,
   provider,
   providerJson,
@@ -158,15 +159,7 @@ export function deepseek(base: string, model: Live<string>, timeoutMs: Live<numb
 }
 
 export function deepseekProber(base: string, fetcher: typeof fetch = fetch): Prober {
-  return bearerProber("DeepSeek", `${base.replace(/\/$/, "")}/user/balance`, fetcher, (answer) => {
-    const o = asObject(answer);
-    const info = asObject(asArray(o?.balance_infos)?.[0]);
-    return {
-      ...(o?.is_available === false ? { empty: true } : {}),
-      ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
-      ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
-    };
-  });
+  return bearerProber("DeepSeek", `${base.replace(/\/$/, "")}/user/balance`, fetcher, parseDeepSeekBalance);
 }
 
 export interface AiOptions {

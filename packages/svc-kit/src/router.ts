@@ -38,6 +38,7 @@ import {
   type KeyReport,
   KeyState,
   type KeyStore,
+  type ProbeAnswer,
   type Prober,
   ProviderError,
   providerJson,
@@ -200,6 +201,28 @@ export function cityRoutesStore(root: string, city: string, warn?: (msg: string)
   });
 }
 
+/** Extracts the active currency balance from DeepSeek `/user/balance` (`balance_infos` lists USD before CNY). */
+export function parseDeepSeekBalance(answer: unknown): ProbeAnswer {
+  const o = asObject(answer);
+  const infos = (asArray(o?.balance_infos) ?? []).map(asObject).filter((x): x is Record<string, unknown> => x !== undefined);
+  const info =
+    infos.find((x) => {
+      const b = balanceOf(x.total_balance);
+      return b !== undefined && Number(b) > 0;
+    }) ??
+    infos.find((x) => {
+      const b = balanceOf(x.total_balance);
+      return b !== undefined && Number(b) !== 0;
+    }) ??
+    infos[0];
+  const balance = balanceOf(info?.total_balance);
+  return {
+    ...(o?.is_available === false ? { empty: true } : {}),
+    ...(balance !== undefined ? { balance } : {}),
+    ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
+  };
+}
+
 /** Builds a lightweight zero-cost key prober for known providers. */
 export function proberForProvider(id: string, baseUrl: string | undefined, fetcher: typeof fetch = fetch): Prober | undefined {
   if (id.startsWith("custom:")) {
@@ -211,15 +234,7 @@ export function proberForProvider(id: string, baseUrl: string | undefined, fetch
   if (!meta) return undefined;
   switch (meta.id) {
     case "deepseek":
-      return bearerProber("DeepSeek", `${base}/user/balance`, fetcher, (answer) => {
-        const o = asObject(answer);
-        const info = asObject(asArray(o?.balance_infos)?.[0]);
-        return {
-          ...(o?.is_available === false ? { empty: true } : {}),
-          ...(info && typeof info.total_balance === "string" ? { balance: info.total_balance } : {}),
-          ...(info && typeof info.currency === "string" ? { currency: info.currency } : {}),
-        };
-      });
+      return bearerProber("DeepSeek", `${base}/user/balance`, fetcher, parseDeepSeekBalance);
     case "openrouter":
       return bearerProber("OpenRouter", `${base}/key`, fetcher, (answer) => {
         const data = asObject(asObject(answer)?.data);

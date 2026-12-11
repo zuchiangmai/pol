@@ -381,4 +381,36 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     const badSnap = await hub.setCredentials("exe", { key: "exe1_bad_token" });
     expect(badSnap.status).toBe("invalid");
   });
+
+  test("DeepSeek balance probe selects funded CNY bucket when USD is listed first at 0.00", async () => {
+    const root = makeTempDir();
+    const fakeFetch: typeof fetch = async (input) => {
+      if (String(input).includes("api.deepseek.com/user/balance")) {
+        return new Response(
+          JSON.stringify({
+            is_available: true,
+            balance_infos: [
+              { currency: "USD", total_balance: "0.00", granted_balance: "0.00", topped_up_balance: "0.00" },
+              { currency: "CNY", total_balance: "284.11", granted_balance: "0.00", topped_up_balance: "284.11" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:zuchiangmai",
+      env: { DEEPSEEK_API_KEY: "ds-cny-key" },
+      fetcher: fakeFetch,
+    });
+    await hub.probe("deepseek");
+    expect(hub.providerSnapshot("deepseek")).toMatchObject({
+      status: "ok",
+      balance: "284.11",
+      currency: "CNY",
+    });
+  });
 });
