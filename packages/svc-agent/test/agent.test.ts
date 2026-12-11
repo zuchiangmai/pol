@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { Context, createVolatile, updateVolatile } from "cordis";
 import { expect, test } from "vitest";
@@ -328,5 +328,52 @@ test("AgentHostService plugin extension registers custom tools and sandboxes and
     expect(svc.getSandbox()?.name).toBe("default");
   } finally {
     await root.fiber.dispose();
+  }
+});
+
+test("state call reflects CityServiceHub AI provider credentials when legacy agent key slot is empty", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-hub-state-"));
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({});
+  const quota = memoryQuota(() => 10_000);
+  const { meter } = quota.register(agentMeter(cfg));
+  const keys = new KeyState(undefined);
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: {} });
+  const completer: AgentCompleter = {
+    provider: "DeepSeek",
+    model: "deepseek-flash",
+    chat: async () => ({ text: "ok", model: "deepseek-flash", tokens: 1, cut: false }),
+  };
+  const { provider, runner } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    tools: new ToolRegistry(),
+    keys,
+    hub,
+    completer,
+    meter,
+    getSandbox: () => undefined,
+    is: (asker, who) => who === "anyone" || asker === ALICE,
+    now: () => 10_000,
+  });
+
+  try {
+    const emptyState = await provider.call("state", {}, { asker: ALICE, to: CITY });
+    expect(emptyState.key).toBe("missing");
+
+    cityKeys(dir, CITY).write("ai", "sk-city-deepseek-from-embassy");
+    hub.reloadKeys();
+
+    const hubState = await provider.call("state", {}, { asker: ALICE, to: CITY });
+    expect(hubState.key).toBe("unknown");
+    expect(hubState.from).toBe("city");
+    expect(hubState.provider).toBe("DeepSeek");
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

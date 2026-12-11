@@ -398,19 +398,41 @@ export function agentProvider(opts: AgentProviderOptions): {
     return asker;
   };
 
+  const baseKeyCalls = keyCalls({
+    service: name,
+    keys: opts.keys,
+    store: opts.storeKey,
+    provider: opts.completer.provider,
+    model: () => opts.completer.model,
+    is: opts.is,
+    ...(opts.probe ? { probe: opts.probe } : {}),
+    ...(opts.noted ? { noted: opts.noted } : {}),
+  });
+
   const svc = provider(
     description,
     {
-      ...keyCalls({
-        service: name,
-        keys: opts.keys,
-        store: opts.storeKey,
-        provider: opts.completer.provider,
-        model: () => opts.completer.model,
-        is: opts.is,
-        ...(opts.probe ? { probe: opts.probe } : {}),
-        ...(opts.noted ? { noted: opts.noted } : {}),
-      }),
+      ...baseKeyCalls,
+      async state(input, ctx) {
+        const direct = await baseKeyCalls.state(input, ctx);
+        if (direct.key !== "missing" || !opts.hub) return direct;
+        const activeTarget = opts.hub.aiChain("assistant")[0] ?? opts.hub.aiChain("main")[0];
+        const fallbackTarget = opts.hub.routes().ai.assistant ?? opts.hub.routes().ai.main;
+        const target = activeTarget ?? (opts.hub.hasConfiguredKey(fallbackTarget.provider) ? fallbackTarget : undefined);
+        if (!target) return direct;
+        if (input.check === true) await opts.hub.probe(target.provider);
+        const snap = opts.hub.providerSnapshot(target.provider);
+        return {
+          key: snap.status,
+          at: snap.at,
+          from: snap.from,
+          probed: 0,
+          ...(snap.balance !== undefined ? { balance: snap.balance } : {}),
+          ...(snap.currency !== undefined ? { currency: snap.currency } : {}),
+          provider: snap.label,
+          model: target.model,
+        };
+      },
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);

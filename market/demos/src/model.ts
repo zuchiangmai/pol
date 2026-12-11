@@ -207,6 +207,14 @@ export function agentToneOf(bot: Pick<DemosBot, "id" | "role"> & { readonly icon
   return parseBotIconSpec({ id: bot.id, role: bot.role, icon: bot.icon ?? "" }).tone;
 }
 
+export const RETIRED_PRESET_BOT_IDS: ReadonlySet<string> = new Set([
+  "my-writer",
+  "my-assistant",
+  "city-ops",
+  "city-editor",
+  "city-curator",
+]);
+
 export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
   {
     id: "pol",
