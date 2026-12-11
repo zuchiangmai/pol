@@ -10,7 +10,7 @@ import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
-import { createPiVm, type PiVm } from "../src/testing.ts";
+import { createPiVm, GATE_URL, type PiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -346,6 +346,7 @@ test("state call reflects CityServiceHub AI provider credentials when legacy age
     completer,
     meter,
     getSandbox: () => undefined,
+    getPublicGateUrl: () => GATE_URL,
     is: (asker, who) => who === "anyone" || asker === ALICE,
     now: () => 10_000,
   });
