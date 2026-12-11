@@ -1,6 +1,6 @@
 import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, localReady } from "@pol/app-kit";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
-import { cleanPluginsList, defaultIconForRole, hexId, mergeCityBots, slugBotId } from "./bots.ts";
+import { cleanBotIdList, cleanPluginsList, defaultIconForRole, hexId, mergeCityBots, projectDockSidebarBots, slugBotId } from "./bots.ts";
 import { createBrainOperations } from "./brain.ts";
 import {
   collectGrantedPluginSchemasFromBus,
@@ -79,6 +79,10 @@ interface LocalDemosState {
   readonly busy: boolean;
   readonly webEnabled: boolean;
   readonly disabledPlugins: readonly string[];
+  readonly pinnedBots: readonly string[];
+  readonly hiddenBots: readonly string[];
+  readonly unreadBots: readonly string[];
+  readonly botOrder: readonly string[];
   readonly scope: DemosScope;
   readonly activeRole: AgentRoleId;
   readonly activeBotId?: string;
@@ -122,6 +126,10 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   routines: [],
   plugins: [],
   disabledPlugins: [],
+  pinnedBots: ["pol"],
+  hiddenBots: [],
+  unreadBots: [],
+  botOrder: [],
   tasks: [],
   receipts: [],
 };
@@ -152,6 +160,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     busy: false,
     webEnabled: true,
     disabledPlugins: [],
+    pinnedBots: ["pol"],
+    hiddenBots: [],
+    unreadBots: [],
+    botOrder: [],
     scope: "city",
     activeRole: "general",
     byJob: new Map(),
@@ -217,6 +229,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       busy: patch.busy ?? cur.busy,
       webEnabled: patch.webEnabled ?? cur.webEnabled,
       disabledPlugins: patch.disabledPlugins ?? cur.disabledPlugins,
+      pinnedBots: patch.pinnedBots ?? cur.pinnedBots,
+      hiddenBots: patch.hiddenBots ?? cur.hiddenBots,
+      unreadBots: patch.unreadBots ?? cur.unreadBots,
+      botOrder: patch.botOrder ?? cur.botOrder,
       scope: "city",
       activeRole: patch.activeRole ?? cur.activeRole,
       byJob: patch.byJob ?? cur.byJob,
@@ -366,6 +382,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       savedConnectors && Array.isArray(savedConnectors.disabledPlugins)
         ? cleanPluginsList(savedConnectors.disabledPlugins)
         : cur.disabledPlugins;
+    const loadedPinnedBots =
+      savedConnectors && Array.isArray(savedConnectors.pinnedBots) ? cleanBotIdList(savedConnectors.pinnedBots) : cur.pinnedBots;
+    const loadedHiddenBots =
+      savedConnectors && Array.isArray(savedConnectors.hiddenBots) ? cleanBotIdList(savedConnectors.hiddenBots) : cur.hiddenBots;
+    const loadedUnreadBots =
+      savedConnectors && Array.isArray(savedConnectors.unreadBots) ? cleanBotIdList(savedConnectors.unreadBots) : cur.unreadBots;
+    const loadedBotOrder =
+      savedConnectors && Array.isArray(savedConnectors.botOrder) ? cleanBotIdList(savedConnectors.botOrder) : cur.botOrder;
 
     updateLocal({
       hydrated: true,
@@ -375,6 +399,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       memories: nextMemories,
       routines: nextRoutines,
       disabledPlugins: loadedDisabledPlugins,
+      pinnedBots: loadedPinnedBots,
+      hiddenBots: loadedHiddenBots,
+      unreadBots: loadedUnreadBots,
+      botOrder: loadedBotOrder,
     });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
@@ -402,9 +430,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const canManageCity = me !== "" && cityDid !== "" && coordinators.has(me);
 
       const bots: readonly DemosBot[] = canManageCity ? mergeCityBots(cityBotRecords, coordinators) : [];
-      const matchedBot = local.activeBotId !== undefined ? bots.find((b) => b.id === local.activeBotId) : bots[0];
+      const defaultVisibleBot =
+        canManageCity && bots.length > 0
+          ? projectDockSidebarBots({
+              bots,
+              pinnedBots: local.pinnedBots,
+              hiddenBots: local.hiddenBots,
+              botOrder: local.botOrder,
+              activeBotId: "",
+            }).visible[0]
+          : undefined;
+      const matchedBot = local.activeBotId !== undefined ? bots.find((b) => b.id === local.activeBotId) : (defaultVisibleBot ?? bots[0]);
 
-      const activeBot: DemosBot = matchedBot ?? bots[0] ?? FALLBACK_BOT;
+      const activeBot: DemosBot = matchedBot ?? defaultVisibleBot ?? bots[0] ?? FALLBACK_BOT;
       const effectiveRole: AgentRoleId = activeBot.role;
 
       const visibleDetails = canManageCity
@@ -496,6 +534,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         routines,
         plugins: local.plugins,
         disabledPlugins: local.disabledPlugins,
+        pinnedBots: local.pinnedBots,
+        hiddenBots: local.hiddenBots,
+        unreadBots: local.unreadBots,
+        botOrder: local.botOrder,
         tasks,
         receipts: mergedReceipts,
         ...(active !== undefined ? { active } : {}),
@@ -1126,7 +1168,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>> => {
     const auth = requireCoordinator();
     if (!auth.ok) return auth.outcome;
-    const snap = state.getSnapshot();
     const target = resolveTargetTask(input.job);
     if (!target) {
       return {
@@ -1520,19 +1561,53 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    const curPrefs = localState.getSnapshot();
     const nextDisabledPlugins = input.disabledPlugins !== undefined ? cleanPluginsList(input.disabledPlugins) : undefined;
+    const nextPinnedBots = input.pinnedBots !== undefined ? cleanBotIdList(input.pinnedBots) : undefined;
+    const nextBotOrder = input.botOrder !== undefined ? cleanBotIdList(input.botOrder) : undefined;
+    const nextHiddenBots =
+      input.hiddenBots !== undefined
+        ? cleanBotIdList(input.hiddenBots)
+        : nextBot && curPrefs.hiddenBots.includes(nextBot.id)
+          ? curPrefs.hiddenBots.filter((id) => id !== nextBot.id)
+          : undefined;
+    const nextUnreadBots =
+      input.unreadBots !== undefined
+        ? cleanBotIdList(input.unreadBots)
+        : nextBot && curPrefs.unreadBots.includes(nextBot.id)
+          ? curPrefs.unreadBots.filter((id) => id !== nextBot.id)
+          : undefined;
 
     updateLocal({
       ...(input.webEnabled !== undefined ? { webEnabled: input.webEnabled } : {}),
       ...(nextDisabledPlugins !== undefined ? { disabledPlugins: nextDisabledPlugins } : {}),
+      ...(nextPinnedBots !== undefined ? { pinnedBots: nextPinnedBots } : {}),
+      ...(nextHiddenBots !== undefined ? { hiddenBots: nextHiddenBots } : {}),
+      ...(nextUnreadBots !== undefined ? { unreadBots: nextUnreadBots } : {}),
+      ...(nextBotOrder !== undefined ? { botOrder: nextBotOrder } : {}),
       ...(nextBot ? { activeBotId: nextBot.id, scope: "city", activeRole: nextBot.role } : {}),
       ...(!nextBot && input.role !== undefined ? { activeRole: input.role } : {}),
       ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
     });
 
-    if (nextDisabledPlugins !== undefined) {
-      await ctx.data.write(CONNECTORS_STORE_TYPE, "city", { disabledPlugins: [...nextDisabledPlugins] }).catch(() => {});
+    if (
+      nextDisabledPlugins !== undefined ||
+      nextPinnedBots !== undefined ||
+      nextHiddenBots !== undefined ||
+      nextUnreadBots !== undefined ||
+      nextBotOrder !== undefined
+    ) {
+      const latestPrefs = localState.getSnapshot();
+      await ctx.data
+        .write(CONNECTORS_STORE_TYPE, "city", {
+          disabledPlugins: [...latestPrefs.disabledPlugins],
+          pinnedBots: [...latestPrefs.pinnedBots],
+          hiddenBots: [...latestPrefs.hiddenBots],
+          unreadBots: [...latestPrefs.unreadBots],
+          botOrder: [...latestPrefs.botOrder],
+        })
+        .catch(() => {});
     }
 
     if (nextBot && ctx["svc.agent"] !== undefined) {

@@ -87,6 +87,129 @@ export function cleanPluginsList(raw: unknown): readonly string[] {
   return out;
 }
 
+export function cleanBotIdList(raw: unknown): readonly string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed.slice(0, 64));
+    if (out.length >= 64) break;
+  }
+  return out;
+}
+
+export function projectDockSidebarBots(params: {
+  readonly bots: readonly DemosBot[];
+  readonly pinnedBots: readonly string[];
+  readonly hiddenBots: readonly string[];
+  readonly botOrder: readonly string[];
+  readonly activeBotId: string;
+}): {
+  readonly orderedAll: readonly DemosBot[];
+  readonly visible: readonly DemosBot[];
+  readonly pinned: readonly DemosBot[];
+  readonly unpinned: readonly DemosBot[];
+  readonly hidden: readonly DemosBot[];
+} {
+  const orderIndex = new Map<string, number>();
+  params.botOrder.forEach((id, idx) => {
+    if (!orderIndex.has(id)) orderIndex.set(id, idx);
+  });
+  const naturalIndex = new Map<string, number>();
+  params.bots.forEach((bot, idx) => {
+    naturalIndex.set(bot.id, idx);
+  });
+  const orderedAll = [...params.bots].sort((a, b) => {
+    const ai = orderIndex.get(a.id);
+    const bi = orderIndex.get(b.id);
+    if (ai !== undefined && bi !== undefined) return ai - bi;
+    if (ai !== undefined) return -1;
+    if (bi !== undefined) return 1;
+    return (naturalIndex.get(a.id) ?? 0) - (naturalIndex.get(b.id) ?? 0);
+  });
+
+  const hiddenSet = new Set(params.hiddenBots);
+  let visible = orderedAll.filter((bot) => !hiddenSet.has(bot.id));
+  if (visible.length === 0 && orderedAll.length > 0) {
+    const fallback = orderedAll.find((bot) => bot.id === params.activeBotId) ?? orderedAll[0];
+    if (fallback) visible = [fallback];
+  }
+  const visibleSet = new Set(visible.map((bot) => bot.id));
+  const pinnedSet = new Set(params.pinnedBots);
+  const pinned = visible.filter((bot) => pinnedSet.has(bot.id));
+  const unpinned = visible.filter((bot) => !pinnedSet.has(bot.id));
+  const hidden = orderedAll.filter((bot) => !visibleSet.has(bot.id));
+
+  return { orderedAll, visible, pinned, unpinned, hidden };
+}
+
+export function computeReplaceBotSidebarPatch(params: {
+  readonly bots: readonly DemosBot[];
+  readonly pinnedBots: readonly string[];
+  readonly hiddenBots: readonly string[];
+  readonly botOrder: readonly string[];
+  readonly sourceBotId: string;
+  readonly targetBotId: string;
+}): {
+  readonly pinnedBots: readonly string[];
+  readonly hiddenBots: readonly string[];
+  readonly botOrder: readonly string[];
+} {
+  if (params.sourceBotId === params.targetBotId) {
+    return {
+      pinnedBots: params.pinnedBots,
+      hiddenBots: params.hiddenBots.filter((id) => id !== params.targetBotId),
+      botOrder: params.botOrder,
+    };
+  }
+  const projected = projectDockSidebarBots({
+    bots: params.bots,
+    pinnedBots: params.pinnedBots,
+    hiddenBots: params.hiddenBots,
+    botOrder: params.botOrder,
+    activeBotId: params.sourceBotId,
+  });
+  const baseIds = projected.orderedAll.map((b) => b.id);
+  if (!baseIds.includes(params.targetBotId)) {
+    baseIds.push(params.targetBotId);
+  }
+  const withoutTarget = baseIds.filter((id) => id !== params.targetBotId);
+  const sourceIdx = withoutTarget.indexOf(params.sourceBotId);
+  const nextOrder = [...withoutTarget];
+  if (sourceIdx >= 0) {
+    nextOrder.splice(sourceIdx, 0, params.targetBotId);
+  } else {
+    nextOrder.push(params.targetBotId);
+  }
+
+  const sourceWasPinned = params.pinnedBots.includes(params.sourceBotId);
+  let nextPinned: string[];
+  if (sourceWasPinned) {
+    nextPinned = [];
+    for (const id of params.pinnedBots) {
+      if (id === params.sourceBotId) {
+        if (!nextPinned.includes(params.targetBotId)) nextPinned.push(params.targetBotId);
+      } else if (id !== params.targetBotId) {
+        nextPinned.push(id);
+      }
+    }
+    if (!nextPinned.includes(params.targetBotId)) nextPinned.push(params.targetBotId);
+  } else {
+    nextPinned = params.pinnedBots.filter((id) => id !== params.targetBotId && id !== params.sourceBotId);
+  }
+
+  const nextHidden = [...params.hiddenBots.filter((id) => id !== params.targetBotId && id !== params.sourceBotId), params.sourceBotId];
+  return {
+    pinnedBots: nextPinned,
+    hiddenBots: nextHidden,
+    botOrder: nextOrder,
+  };
+}
+
 export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinators: ReadonlySet<string>): DemosBot[] {
   const winningById = new Map<string, DemosCityBotRecord>();
   for (const rec of records) {

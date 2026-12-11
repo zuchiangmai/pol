@@ -4,6 +4,7 @@ export const types = declareTypes([
   { type: "demos/bot", word: "Assistant", reach: "public", growth: "state", sign: "office", key: "the bot's id" },
   { type: "demos/receipt", word: "Assistant", reach: "public", growth: "state" },
   { type: "demos/bots", word: "Assistant", reach: "device", growth: "state" },
+  { type: "demos/connectors", word: "Assistant", reach: "device", growth: "state" },
   { type: "demos/tasks", word: "Assistant", reach: "device", growth: "state" },
   { type: "demos/deleted-tasks", word: "Assistant", reach: "device", growth: "state" },
   { type: "demos/local-receipts", word: "Assistant", reach: "device", growth: "state" },

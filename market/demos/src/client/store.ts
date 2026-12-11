@@ -18,6 +18,7 @@ export interface BotEditorDraft {
   readonly prompt: string;
   readonly plugins: readonly string[];
   readonly custom?: boolean;
+  readonly replaceSourceBotId?: string;
 }
 
 interface RoutineEditorDraft {
@@ -28,6 +29,8 @@ interface RoutineEditorDraft {
 
 export interface DemosUiState {
   draft: string;
+  draftBotId: string;
+  draftsByBot: Readonly<Record<string, string>>;
   customAnswer: string;
   attachments: readonly DemosAttachment[];
   includeLocalContext: boolean;
@@ -68,6 +71,8 @@ const DEFAULT_ROUTINE_DRAFT: RoutineEditorDraft = {
 export function createInitialDemosUiState(): DemosUiState {
   return {
     draft: "",
+    draftBotId: "",
+    draftsByBot: {},
     customAnswer: "",
     attachments: [],
     includeLocalContext: false,
@@ -100,7 +105,7 @@ export function createInitialDemosUiState(): DemosUiState {
   };
 }
 
-function makeBotEditorCreate(): BotEditorDraft {
+function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
   return {
     mode: "create",
     name: "",
@@ -110,6 +115,7 @@ function makeBotEditorCreate(): BotEditorDraft {
     description: "",
     prompt: "",
     plugins: [],
+    ...(replaceSourceBotId ? { replaceSourceBotId } : {}),
   };
 }
 
@@ -134,6 +140,19 @@ export const demosUiStore = () =>
     actions: {
       setDraft(state, draft: string) {
         state.draft = draft;
+        if (state.draftBotId !== "") {
+          state.draftsByBot = { ...state.draftsByBot, [state.draftBotId]: draft };
+        }
+      },
+      syncDraftBot(state, botId: string) {
+        if (!botId || state.draftBotId === botId) return;
+        const nextMap: Record<string, string> = { ...state.draftsByBot };
+        if (state.draftBotId !== "") {
+          nextMap[state.draftBotId] = state.draft;
+        }
+        state.draftsByBot = nextMap;
+        state.draftBotId = botId;
+        state.draft = nextMap[botId] ?? "";
       },
       setCustomAnswer(state, text: string) {
         state.customAnswer = text;
@@ -225,8 +244,8 @@ export const demosUiStore = () =>
           state.drawerTab = "activity";
         }
       },
-      openCreateBot(state) {
-        state.botEditor = makeBotEditorCreate();
+      openCreateBot(state, replaceSourceBotId?: string) {
+        state.botEditor = makeBotEditorCreate(replaceSourceBotId);
         state.allAgentsOpen = false;
         state.connectorsOpen = false;
       },
@@ -276,6 +295,7 @@ export const demosUiStore = () =>
 
 export interface DemosUiActions {
   readonly setDraft: (draft: string) => void;
+  readonly syncDraftBot: (botId: string) => void;
   readonly setCustomAnswer: (text: string) => void;
   readonly addAttachments: (items: readonly DemosAttachment[]) => void;
   readonly removeAttachment: (name: string) => void;
@@ -295,7 +315,7 @@ export interface DemosUiActions {
   readonly setRestoreAsk: (ask: string) => void;
   readonly askRemove: (job: string | null) => void;
   readonly openCanvas: (target: { readonly job: string; readonly deliverableId: string } | null) => void;
-  readonly openCreateBot: () => void;
+  readonly openCreateBot: (replaceSourceBotId?: string) => void;
   readonly openEditBot: (bot: DemosBot, localizedName: string, localizedSummary?: string) => void;
   readonly patchBotEditor: (patch: Partial<BotEditorDraft>) => void;
   readonly closeBotEditor: () => void;
@@ -322,6 +342,20 @@ export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<D
     setDraft: (draft) =>
       mutate((s) => {
         s.draft = draft;
+        if (s.draftBotId !== "") {
+          s.draftsByBot = { ...s.draftsByBot, [s.draftBotId]: draft };
+        }
+      }),
+    syncDraftBot: (botId) =>
+      mutate((s) => {
+        if (!botId || s.draftBotId === botId) return;
+        const nextMap: Record<string, string> = { ...s.draftsByBot };
+        if (s.draftBotId !== "") {
+          nextMap[s.draftBotId] = s.draft;
+        }
+        s.draftsByBot = nextMap;
+        s.draftBotId = botId;
+        s.draft = nextMap[botId] ?? "";
       }),
     setCustomAnswer: (text) =>
       mutate((s) => {
@@ -432,9 +466,9 @@ export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<D
           s.drawerTab = "activity";
         }
       }),
-    openCreateBot: () =>
+    openCreateBot: (replaceSourceBotId) =>
       mutate((s) => {
-        s.botEditor = makeBotEditorCreate();
+        s.botEditor = makeBotEditorCreate(replaceSourceBotId);
         s.allAgentsOpen = false;
         s.connectorsOpen = false;
       }),

@@ -1532,3 +1532,189 @@ test("renders all 5 in-stream interactive controls (committed ask_card, connecto
   await app.dispose();
   device.dispose();
 });
+
+test("left-rail dock supports pinned divider & star badge, per-bot unsent draft hover preview card, and right-click context menu (Unpin, Mark as Unread, New Window, Copy Conversation ID, Hide from Sidebar, Replace with Another Bot)", async () => {
+  await applyLanguages(["en"]);
+  const copiedTexts: string[] = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (txt: string) => {
+        copiedTexts.push(txt);
+      },
+    },
+  });
+  const openedUrls: string[] = [];
+  const origOpen = globalThis.open;
+  globalThis.open = ((url?: string | URL) => {
+    openedUrls.push(String(url ?? ""));
+    return null;
+  }) as typeof globalThis.open;
+
+  try {
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+    });
+    seedCoordinatorRole(device);
+    device.serve("agent", async (call) => {
+      if (call === "state") return { key: "ok", provider: "DeepSeek" };
+      if (call === "list") {
+        return {
+          jobs: [
+            {
+              job: "dm_pol_conv_99",
+              bot: "pol",
+              owner: "did:zu:city",
+              role: "general",
+              state: "done",
+              ask: "Check venue schedule",
+              steps: 1,
+              tokens: 120,
+              createdAt: NOW - 1000,
+              updatedAt: NOW,
+            },
+          ],
+        };
+      }
+      if (call === "get") {
+        return {
+          job: "dm_pol_conv_99",
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          state: "done",
+          ask: "Check venue schedule",
+          text: "All rooms clear today.",
+          steps: 1,
+          tokens: 120,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          events: [],
+          createdAt: NOW - 1000,
+          updatedAt: NOW,
+        };
+      }
+      if (call === "bots-status") return { statuses: [] };
+      if (call === "bot-home") return { job: "dm_pol_conv_99" };
+      if (call === "memory-list") return { items: [] };
+      if (call === "routine-list") return { items: [] };
+      return {};
+    });
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
+    await model.commands.saveBot.run({
+      id: "zu",
+      name: "Zu",
+      icon: "amphora:crimson",
+      prompt: "Personal routine helper",
+    });
+    await model.commands.configure.run({ bot: "pol" });
+
+    const activeRoot = new Context();
+    root = activeRoot;
+    await activeRoot.use(ViewService);
+    await activeRoot.use(renderer);
+    await activeRoot.use(locale);
+    const frame = await framed(activeRoot);
+    await activeRoot.use(client);
+    const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await app;
+    await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+    frame.open("demos");
+    const { box } = frame;
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"]')).not.toBeNull());
+
+    const polTile = box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement;
+    expect(polTile.getAttribute("data-pinned")).toBe("true");
+    expect(polTile.querySelector('[data-pinned-badge="true"]')).not.toBeNull();
+    expect(box.querySelector(".dm-dock-sep")).not.toBeNull();
+
+    const zuTile = box.querySelector('[data-bot-id="zu"]') as HTMLButtonElement;
+    zuTile.click();
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("zu"));
+
+    const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      composer,
+      "Help me set up a routine. Ask me what it should do and when to run.",
+    );
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(composer.value).toContain("Help me set up a routine."));
+
+    (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol"));
+    await vi.waitFor(() => expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe(""));
+
+    const zuTileAfterSwitch = box.querySelector('[data-bot-id="zu"]') as HTMLButtonElement;
+    zuTileAfterSwitch.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    await vi.waitFor(() => expect(box.querySelector('[data-dock-preview="zu"]')).not.toBeNull());
+    expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).toContain("Draft:");
+    expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).toContain("Help me set up a routine.");
+
+    const polTileActive = box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement;
+    polTileActive.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(box.querySelector('[data-dock-menu="pol"]')).not.toBeNull());
+    expect(box.querySelector('[data-dock-preview="zu"]')).toBeNull();
+
+    const menuText = box.querySelector('[data-dock-menu="pol"]')?.textContent ?? "";
+    expect(menuText).toContain("Unpin");
+    expect(menuText).toContain("Mark as Unread");
+    expect(menuText).toContain("New Window");
+    expect(menuText).toContain("Copy Conversation ID");
+    expect(menuText).toContain("Hide from Sidebar");
+    expect(menuText).toContain("Replace with Another Bot");
+
+    (box.querySelector('[data-menu-action="unread"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="pol"] [data-unread-dot="true"]')).not.toBeNull());
+
+    (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    await vi.waitFor(() => expect(box.querySelector('[data-menu-action="copy-id"]')).not.toBeNull());
+    (box.querySelector('[data-menu-action="copy-id"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(copiedTexts).toContain("dm_pol_conv_99"));
+
+    (box.querySelector('[data-bot-id="pol"]') as HTMLButtonElement).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    await vi.waitFor(() => expect(box.querySelector('[data-menu-action="new-window"]')).not.toBeNull());
+    (box.querySelector('[data-menu-action="new-window"]') as HTMLButtonElement).click();
+    expect(openedUrls.some((u) => u.includes("?bot=pol"))).toBe(true);
+
+    (box.querySelector('[data-bot-id="content"]') as HTMLButtonElement).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    await vi.waitFor(() => expect(box.querySelector('[data-dock-menu="content"] [data-menu-action="hide"]')).not.toBeNull());
+    (box.querySelector('[data-menu-action="hide"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')).toBeNull());
+    expect(box.querySelector('[data-dock-action="all-bots"]')).not.toBeNull();
+
+    (box.querySelector('[data-bot-id="zu"]') as HTMLButtonElement).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+    await vi.waitFor(() => expect(box.querySelector('[data-dock-menu="zu"] [data-menu-action="replace"]')).not.toBeNull());
+    (box.querySelector('[data-menu-action="replace"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(box.querySelector('[data-replace-target="content"]')).not.toBeNull());
+    (box.querySelector('[data-replace-target="content"]') as HTMLButtonElement).click();
+
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("content"));
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')).not.toBeNull());
+    expect(box.querySelector('[data-bot-id="zu"]')).toBeNull();
+
+    (box.querySelector('[data-dock-action="all-bots"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(box.querySelector('[data-unhide-bot="zu"]')).not.toBeNull());
+    (box.querySelector('[data-unhide-bot="zu"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(box.querySelector('[data-bot-id="zu"]')).not.toBeNull());
+
+    await app.dispose();
+    device.dispose();
+  } finally {
+    globalThis.open = origOpen;
+  }
+});

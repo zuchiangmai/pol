@@ -2,7 +2,8 @@ import type { SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { HomeChatStage } from "./home-chat.tsx";
@@ -55,6 +56,24 @@ export function DemosPage({
   const activeForCurrentBot = active && active.bot === snap.activeBot.id ? active : undefined;
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
+  const urlBotSyncedRef = useRef(false);
+
+  useEffect(() => {
+    if (!snap.ready || !snap.canManageCity) return;
+    uiActions.syncDraftBot(snap.activeBot.id);
+  }, [snap.ready, snap.canManageCity, snap.activeBot.id, uiActions]);
+
+  useEffect(() => {
+    if (!snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
+    urlBotSyncedRef.current = true;
+    const rawSearch = typeof globalThis.location?.search === "string" ? globalThis.location.search : "";
+    if (!rawSearch) return;
+    const requestedBot = new URLSearchParams(rawSearch).get("bot")?.trim();
+    if (requestedBot && requestedBot !== snap.activeBot.id && snap.bots.some((b) => b.id === requestedBot)) {
+      uiActions.syncDraftBot(requestedBot);
+      void configure({ bot: requestedBot });
+    }
+  }, [snap.ready, snap.canManageCity, snap.activeBot.id, snap.bots, configure, uiActions]);
 
   const canvasDeliverable =
     ui.drawerOpen && ui.drawerTab === "canvas" && activeForCurrentBot
@@ -89,6 +108,18 @@ export function DemosPage({
       ...(removeBot ? { remove: true } : {}),
     });
     if (res.ok) {
+      if (ed.mode === "create" && ed.replaceSourceBotId && !removeBot) {
+        const patch = computeReplaceBotSidebarPatch({
+          bots: [...snap.bots, res.data.bot],
+          pinnedBots: snap.pinnedBots,
+          hiddenBots: snap.hiddenBots,
+          botOrder: snap.botOrder,
+          sourceBotId: ed.replaceSourceBotId,
+          targetBotId: res.data.bot.id,
+        });
+        uiActions.syncDraftBot(res.data.bot.id);
+        void configure({ bot: res.data.bot.id, ...patch });
+      }
       uiActions.closeBotEditor();
     } else {
       toast(outcomeErrorMessage(res, t("Couldn’t save Agent settings. Try again.")), true);
@@ -122,18 +153,28 @@ export function DemosPage({
             <AgentRosterDock
               me={snap.me}
               activeBot={snap.activeBot}
+              {...(activeForCurrentBot ? { activeJobId: activeForCurrentBot.job } : {})}
               bots={snap.bots}
+              pinnedBots={snap.pinnedBots}
+              hiddenBots={snap.hiddenBots}
+              unreadBots={snap.unreadBots}
+              botOrder={snap.botOrder}
+              currentDraft={ui.draft}
+              draftsByBot={ui.draftsByBot}
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
               allAgentsOpen={ui.allAgentsOpen}
               connectorsOpen={ui.connectorsOpen}
+              configure={configure}
               onSelectBot={(botId) => {
                 uiActions.setShareMenuOpen(false);
+                uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
               }}
-              onCreateBot={() => uiActions.openCreateBot()}
+              onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
               onSetConnectorsOpen={(openFlag) => uiActions.setConnectorsOpen(openFlag)}
+              toast={toast}
               t={t}
             />
 

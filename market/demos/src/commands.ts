@@ -96,6 +96,10 @@ export interface ConfigureInput {
   readonly role?: AgentRoleId;
   readonly webEnabled?: boolean;
   readonly disabledPlugins?: readonly string[];
+  readonly pinnedBots?: readonly string[];
+  readonly hiddenBots?: readonly string[];
+  readonly unreadBots?: readonly string[];
+  readonly botOrder?: readonly string[];
   readonly clearActive?: boolean;
   readonly refresh?: boolean;
 }
@@ -1481,6 +1485,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Default specialist role")),
         webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
         disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Globally muted city MCP plugin identifiers")),
+        pinnedBots: s.optional(s.doc(s.array(s.string(64), 64), "Pinned Bot identifiers in the left sidebar")),
+        hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
+        unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
+        botOrder: s.optional(s.doc(s.array(s.string(64), 64), "Ordered Bot identifiers in the left sidebar")),
         clearActive: s.optional(s.doc(s.boolean(), "Start a fresh session on the active Agent")),
         refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks, routines, memories, and device plugin schemas")),
       }),

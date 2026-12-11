@@ -12,8 +12,26 @@ export const inject = {
 export const grants: Grants = {
   keys: { types: ["demos/bot", "demos/receipt", "post/note", "arc/item", "notice/post"] },
   data: {
-    read: ["demos/bots", "demos/tasks", "demos/deleted-tasks", "demos/local-receipts", "demos/memories", "demos/routines", "post/draft"],
-    write: ["demos/bots", "demos/tasks", "demos/deleted-tasks", "demos/local-receipts", "demos/memories", "demos/routines", "post/draft"],
+    read: [
+      "demos/bots",
+      "demos/connectors",
+      "demos/tasks",
+      "demos/deleted-tasks",
+      "demos/local-receipts",
+      "demos/memories",
+      "demos/routines",
+      "post/draft",
+    ],
+    write: [
+      "demos/bots",
+      "demos/connectors",
+      "demos/tasks",
+      "demos/deleted-tasks",
+      "demos/local-receipts",
+      "demos/memories",
+      "demos/routines",
+      "post/draft",
+    ],
   },
 };
 
