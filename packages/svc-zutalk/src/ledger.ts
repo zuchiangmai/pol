@@ -3,7 +3,7 @@ import { type Live, readLive } from "@pol/boot/config";
 import { asArray, asObject, StateFile } from "@pol/svc-kit";
 
 const DAY_MS = 86_400_000;
-const STREAM_WINDOW_S = 3 * 3_600;
+const STREAM_WINDOW_S = 1_800;
 const WARM_WINDOW_S = 900;
 const SONIOX_MAX_SESSION_S = 5 * 3_600;
 const RESERVATION_TTL_MS = 6 * 3_600_000;
@@ -642,6 +642,36 @@ export class LedgerBook {
     this.expireStale(nowMs);
     const state = this.file.load();
     return Object.values(state.sessions).some((s) => s.asker === asker && s.settledSeconds === null);
+  }
+
+  releaseIdleWarm(asker: string, nowMs: number): number {
+    this.expireStale(nowMs);
+    const state = this.file.load();
+    const today = utcDay(nowMs);
+    let dirty = false;
+    let refundDaily = 0;
+    for (const s of Object.values(state.sessions)) {
+      if (s.asker !== asker || s.settledSeconds !== null || !s.warm) continue;
+      if (s.day === today && s.keysIssued <= s.lanes) refundDaily += 1;
+      commitSessionCharge(state, s, 0, this.microsPerSecond, false);
+      dirty = true;
+    }
+    if (dirty) this.file.save(state);
+    return refundDaily;
+  }
+
+  refundableLiveMicros(asker: string, nowMs: number): number {
+    this.expireStale(nowMs);
+    const state = this.file.load();
+    let refundable = 0;
+    for (const s of Object.values(state.sessions)) {
+      if (s.asker !== asker || s.settledSeconds !== null) continue;
+      const reservedMicros = s.residentMicros + s.grantSlices.reduce((sum, g) => sum + g.micros, 0);
+      const elapsedLaneSeconds = Math.max(0, Math.floor((nowMs - s.createdAt) / 1_000)) * s.lanes;
+      const consumedMicros = elapsedLaneSeconds * this.microsPerSecond;
+      refundable += Math.max(0, reservedMicros - consumedMicros);
+    }
+    return refundable;
   }
 
   chargeAsync(q: BalanceQuery, audioSeconds: number, asyncMicrosPerSecond: number): AsyncChargeReceipt | undefined {

@@ -272,7 +272,7 @@ test("expired grants never swallow newly issued grants, monthly base resets on U
       return jsonResponse(404, {});
     };
 
-    await putGrant(storage, 100, nowMs + 86_400_000, GUEST, "g-first", nowMs - 1_000);
+    await putGrant(storage, 18, nowMs + 86_400_000, GUEST, "g-first", nowMs - 1_000);
 
     const svc = zutalkProvider({
       config: defaultConfig({ sonioxBase: "https://soniox.test" }),
@@ -287,7 +287,7 @@ test("expired grants never swallow newly issued grants, monthly base resets on U
     });
 
     const firstLive = await svc.call("live", { lanes: 2, count: 2 }, { asker: GUEST, to: CITY });
-    await svc.call("settle", { session: String(firstLive.session), usedSeconds: 20_000 }, { asker: GUEST, to: CITY });
+    await svc.call("settle", { session: String(firstLive.session), usedSeconds: 3_600 }, { asker: GUEST, to: CITY });
     const depleted = await svc.call("quota", {}, { asker: GUEST, to: CITY });
     expect(depleted.left).toBe(0);
 
@@ -315,7 +315,7 @@ test("expired grants never swallow newly issued grants, monthly base resets on U
     const abandonedSession = String(abandoned.session);
     nowMs = Date.UTC(2026, 10, 30, 18, 0, 0);
     const afterTtl = await svc.call("quota", {}, { asker: RESIDENT, to: CITY });
-    expect(afterTtl.left).toBe(3_600_000 - 10_800 * 50);
+    expect(afterTtl.left).toBe(3_600_000 - 1_800 * 50);
 
     const lateReconcile = await svc.call("settle", { session: abandonedSession, usedSeconds: 600 }, { asker: RESIDENT, to: CITY });
     expect(lateReconcile.alreadyClosed).toBe(false);
@@ -393,7 +393,7 @@ test("zutalk provider mints live keys, rolls back upstream errors without burnin
     expect(leased.sonioxUsed).toBe(1);
     expect(leased.sonioxLimit).toBe(1_000_001);
     expect(leased.aiLimit).toBe(1_000_000);
-    expect(Number(leased.sessionCapS)).toBe(10_000);
+    expect(Number(leased.sessionCapS)).toBe(1_800);
 
     const sessionId = String(leased.session);
     const renewed = await svc.call("live", { session: sessionId, count: 1 }, { asker: GUEST, to: CITY });
@@ -1218,7 +1218,7 @@ test("translate bisects batch on finish_reason length or malformed JSON instead 
       config: defaultConfig({
         sonioxBase: "https://soniox.test",
         aiBase: "https://ai.test/deepseek",
-        residentMonthlyMicros: 100_000,
+        residentMonthlyMicros: 90_000,
       }),
       storage,
       city: CITY,
@@ -1255,6 +1255,111 @@ test("translate bisects batch on finish_reason length or malformed JSON instead 
     await svc.call("live", { lanes: 1, count: 1 }, { asker: RESIDENT, to: CITY });
     await expect(svc.call("upload", { chunk: makeWavBytes(1), done: true }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({
       word: "busy",
+    });
+  } finally {
+    storage.close();
+  }
+});
+
+test("hub.chat receives 90s translate timeout, 30m rolling live window leaves refine headroom, idle warm releases on demand, and unpayable jobs fail quota", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-zutalk-rolling-quota-"));
+  const storage = new Storage(dir);
+  try {
+    const hubTimeouts: number[] = [];
+    const fakeHub = {
+      keyOf: () => "soniox-hub-key",
+      aiChain: () => [{ provider: "deepseek", model: "deepseek-chat" }],
+      async chat(req: { timeoutMs?: number; messages: ReadonlyArray<{ content: string }> }) {
+        hubTimeouts.push(req.timeoutMs ?? 0);
+        let userPayload: { lines?: Array<{ id: number }> } | undefined;
+        try {
+          userPayload = JSON.parse(req.messages[1]?.content ?? "{}") as { lines?: Array<{ id: number }> };
+        } catch {
+          userPayload = undefined;
+        }
+        if (userPayload?.lines) {
+          return {
+            provider: "DeepSeek",
+            model: "deepseek-chat",
+            text: JSON.stringify({
+              lines: userPayload.lines.map((l) => ({ id: l.id, unclear: false, facts: [], to: { zh: `译-${l.id}` } })),
+            }),
+          };
+        }
+        return {
+          provider: "DeepSeek",
+          model: "deepseek-chat",
+          text: JSON.stringify({ titles: ["Panel Recap"], tags: [{ label: "Panel", at_ms: 0 }] }),
+        };
+      },
+    };
+
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/auth/temporary-api-key") return jsonResponse(201, { api_key: "k-live" });
+      if (url.pathname === "/v1/files") return jsonResponse(201, { id: "f-1" });
+      if (url.pathname === "/v1/transcriptions") return jsonResponse(201, { id: "j-1" });
+      if (url.pathname === "/v1/transcriptions/j-1") return jsonResponse(200, { status: "completed" });
+      if (url.pathname === "/v1/transcriptions/j-1/transcript") {
+        return jsonResponse(200, { tokens: [{ text: "hello", start_ms: 0, end_ms: 500, speaker: "1", language: "en" }] });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return jsonResponse(404, {});
+    };
+
+    let nowMs = Date.UTC(2026, 11, 11, 7, 0, 0);
+    await putGrant(storage, 30, nowMs + 86_400_000, GUEST, "g-rolling", nowMs - 1_000);
+
+    const svc = zutalkProvider({
+      config: defaultConfig({
+        sonioxBase: "https://soniox.test",
+        residentMonthlyMicros: 120_000,
+        asyncMicrosPerSecond: 2_800,
+      }),
+      storage,
+      city: CITY,
+      sttKeys: new KeyState("soniox-key", () => nowMs),
+      aiKeys: new KeyState("ds-key", () => nowMs),
+      hub: fakeHub as never,
+      is: (asker, who) => (who === "resident" ? asker === RESIDENT : false),
+      maySignGrant: (by) => by === COORD,
+      now: () => nowMs,
+      fetcher,
+      sleep: async () => {},
+    });
+
+    await svc.call(
+      "translate",
+      { into: ["zh"], lines: [{ id: 0, speaker: "1", lang: "en", text: "Hello world" }] },
+      { asker: GUEST, to: CITY },
+    );
+    await svc.call("titles", { spoken: ["en"], excerpt: "Hello world", maxMs: 1_000 }, { asker: GUEST, to: CITY });
+    expect(hubTimeouts).toEqual([90_000, 30_000]);
+
+    const live = await svc.call("live", { lanes: 2, count: 2 }, { asker: GUEST, to: CITY });
+    expect(Number(live.sessionCapS)).toBe(1_800);
+    expect(Number(live.left)).toBeGreaterThan(100_000);
+
+    const uploaded = await svc.call("upload", { chunk: makeWavBytes(2), done: true }, { asker: GUEST, to: CITY });
+    expect(typeof uploaded.job).toBe("string");
+    await svc.idle();
+
+    const warm = await svc.call("live", { lanes: 2, count: 2, warm: true }, { asker: RESIDENT, to: CITY });
+    expect(Number(warm.left)).toBe(30_000);
+    const residentUpload = await svc.call("upload", { chunk: makeWavBytes(20), done: true }, { asker: RESIDENT, to: CITY });
+    expect(typeof residentUpload.job).toBe("string");
+    await svc.idle();
+
+    const afterWarmRelease = await svc.call("quota", {}, { asker: RESIDENT, to: CITY });
+    expect(afterWarmRelease.left).toBe(120_000 - 20 * 2_800);
+    expect(afterWarmRelease.sonioxUsed).toBe(1);
+
+    await svc.call("live", { lanes: 2, count: 2 }, { asker: RESIDENT, to: CITY });
+    await expect(svc.call("upload", { chunk: makeWavBytes(10), done: true }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({
+      word: "busy",
+    });
+    await expect(svc.call("upload", { chunk: makeWavBytes(30), done: true }, { asker: RESIDENT, to: CITY })).rejects.toMatchObject({
+      word: "quota",
     });
   } finally {
     storage.close();
