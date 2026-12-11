@@ -53,6 +53,8 @@ interface CityDraftSummary {
   readonly mediaCount: number;
   readonly updatedAt: number;
   readonly deckSections?: readonly CityDeckSectionSummary[];
+  readonly deckArticles?: Readonly<Record<string, readonly CityDeckSectionSummary[]>>;
+  readonly articleLangs?: readonly string[];
   readonly assetCids?: readonly string[];
   readonly assets?: readonly CityAssetSummary[];
   readonly pairedDraftId?: string;
@@ -125,6 +127,7 @@ function mimeExtension(mime: string | undefined): string {
   if (mime.includes("webp")) return "webp";
   if (mime.includes("gif")) return "gif";
   if (mime.includes("pdf")) return "pdf";
+  if (mime.includes("presentation") || mime.includes("powerpoint") || mime.endsWith("pptx")) return "pptx";
   if (mime.includes("mp4")) return "mp4";
   if (mime.includes("webm")) return "webm";
   if (mime.includes("quicktime")) return "mov";
@@ -210,6 +213,11 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
   const cid = item.cid ?? item.fileCid;
   const thumbCid = item.posterCid ?? (mime.startsWith("image/") ? cid : undefined);
   const thumbMime = item.posterMime ?? (mime.startsWith("image/") ? mime : undefined);
+  const deckDocFile = item.deck?.files.find((f) => f.cid !== "");
+  const docCid = item.deck ? (item.fileCid ?? deckDocFile?.cid) : undefined;
+  const docMime = item.deck ? (item.fileMime ?? deckDocFile?.type ?? "application/pdf") : undefined;
+  const docExt = mimeExtension(docMime);
+  const docName = deckDocFile?.name || `${item.title || "slides"}.${docExt}`;
   return {
     id: item.id,
     ref: item.ref,
@@ -238,6 +246,19 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
             origin: pool === "private" ? "pod" : "archive",
             fromRef: item.ref,
             source: { kind: "url", url: `/.well-known/pol-social/media/${cid}.${ext}` },
+          },
+        }
+      : {}),
+    ...(docCid && docMime
+      ? {
+          docAsset: {
+            cid: docCid,
+            name: docName,
+            mime: docMime,
+            size: deckDocFile?.size ?? item.size ?? 0,
+            origin: pool === "private" ? "pod" : "archive",
+            fromRef: item.ref,
+            source: { kind: "url", url: `/.well-known/pol-social/media/${docCid}.${docExt}` },
           },
         }
       : {}),
@@ -391,29 +412,41 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       const assets = deckFiles.map((f, idx) =>
         buildArchiveAssetSummary(f.cid, f.type || "image/jpeg", f.name || `${item.title || "slide"}-${idx + 1}`, f.size ?? 0, item.ref),
       );
+      const mapArticleSections = (content: DeckArticleContent): readonly CityDeckSectionSummary[] =>
+        content.sections.map((s) => {
+          const paragraphs = s.paragraphs.map((p) => p.text);
+          const slideFile = s.slide > 0 ? deckFiles[s.slide - 1] : undefined;
+          return {
+            slide: s.slide,
+            t: s.t,
+            timeMs: s.t,
+            text: paragraphs.join("\n\n"),
+            paragraphs,
+            ...(slideFile?.cid ? { imageCid: slideFile.cid, imageMime: slideFile.type || "image/jpeg" } : {}),
+          };
+        });
+
+      const deckArticlesByLang: Record<string, readonly CityDeckSectionSummary[]> = {};
+      const articleLangs: string[] = [];
+      for (const artRef of item.deck.articles) {
+        const langKey = artRef.lang.trim() || "original";
+        if (!articleLangs.includes(langKey)) articleLangs.push(langKey);
+        const hydratedArt = deckArticles?.get(artRef.cid);
+        if (hydratedArt) {
+          deckArticlesByLang[langKey] = mapArticleSections(hydratedArt);
+        }
+      }
+
       const primaryArtRef = item.deck.articles.find((a) => a.lang === "") ?? item.deck.articles[0];
-      const hydrated = primaryArtRef ? deckArticles?.get(primaryArtRef.cid) : undefined;
-      const deckSections: CityDeckSectionSummary[] | undefined = hydrated
-        ? hydrated.sections.map((s) => {
-            const paragraphs = s.paragraphs.map((p) => p.text);
-            const slideFile = s.slide > 0 ? deckFiles[s.slide - 1] : undefined;
-            return {
-              slide: s.slide,
-              t: s.t,
-              timeMs: s.t,
-              text: paragraphs.join("\n\n"),
-              paragraphs,
-              ...(slideFile?.cid ? { imageCid: slideFile.cid, imageMime: slideFile.type || "image/jpeg" } : {}),
-            };
-          })
-        : undefined;
+      const primaryLangKey = primaryArtRef ? primaryArtRef.lang.trim() || "original" : "";
+      const deckSections = primaryLangKey ? deckArticlesByLang[primaryLangKey] : undefined;
       const hydratedText = deckSections ? deckSections.flatMap((s) => s.paragraphs).join("\n\n") : "";
       const fallbackQuotes = (item.inlineQuotes ?? [])
         .map((q) => q.text.trim())
         .filter((t) => t !== "")
         .join("\n\n");
       const plainText = (hydratedText || item.fullText || item.excerpt || fallbackQuotes).trim();
-      if (!plainText && item.deck.articles.length === 0 && (item.inlineQuotes?.length ?? 0) === 0) continue;
+      if (deckFiles.length === 0 && !plainText && item.deck.articles.length === 0 && (item.inlineQuotes?.length ?? 0) === 0) continue;
       const assetCids = deckFiles.map((f) => f.cid);
       const lead = (deckSections?.[0]?.paragraphs[0] ?? item.excerpt ?? plainText.split("\n")[0] ?? "").slice(0, 220);
       if (item.eventRef && !deckIdByEvent.has(item.eventRef)) deckIdByEvent.set(item.eventRef, item.ref);
@@ -428,6 +461,8 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         mediaCount: assetCids.length,
         updatedAt: item.at,
         ...(deckSections ? { deckSections } : {}),
+        ...(Object.keys(deckArticlesByLang).length > 0 ? { deckArticles: deckArticlesByLang } : {}),
+        ...(articleLangs.length > 0 ? { articleLangs } : {}),
         ...(assetCids.length > 0 ? { assetCids } : {}),
         ...(assets.length > 0 ? { assets } : {}),
       });
@@ -625,23 +660,24 @@ export function attachZuPostBridge(
   let disposed = false;
 
   const hydrateDeckArticles = (snap: PostSnapshot): void => {
-    for (const item of snap.archiveMaterials ?? []) {
-      const primary = item.deck?.articles.find((a) => a.lang === "") ?? item.deck?.articles[0];
-      if (!primary || deckArticles.has(primary.cid) || loadingArticles.has(primary.cid)) continue;
-      loadingArticles.add(primary.cid);
-      void rpc
-        .readFile(primary.cid)
-        .then((bytes) => {
-          loadingArticles.delete(primary.cid);
-          if (disposed || !bytes) return;
-          const parsed = readDeckArticle(bytes);
-          if (!parsed) return;
-          deckArticles.set(primary.cid, parsed);
-          pushState();
-        })
-        .catch(() => {
-          loadingArticles.delete(primary.cid);
-        });
+    for (const item of [...(snap.archiveMaterials ?? []), ...(snap.privateMaterials ?? [])]) {
+      for (const art of item.deck?.articles ?? []) {
+        if (!art.cid || deckArticles.has(art.cid) || loadingArticles.has(art.cid)) continue;
+        loadingArticles.add(art.cid);
+        void rpc
+          .readFile(art.cid)
+          .then((bytes) => {
+            loadingArticles.delete(art.cid);
+            if (disposed || !bytes) return;
+            const parsed = readDeckArticle(bytes);
+            if (!parsed) return;
+            deckArticles.set(art.cid, parsed);
+            pushState();
+          })
+          .catch(() => {
+            loadingArticles.delete(art.cid);
+          });
+      }
     }
   };
 

@@ -221,3 +221,121 @@ test("delegated admin accounts propagate expectedHandles for x-article and mapDr
   expect(delegatedEntity?.expectedHandles["x-article"]).toBe("zuchiangmai");
   dev.dispose();
 });
+
+test("buildZuPostCityPayload preserves deck docAsset alongside cover image and exports all hydrated article languages", () => {
+  const dev = start(postApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    residents: ["did:zu:ada"],
+    now: NOW,
+  });
+  const model = dev.model<PostModel>("post");
+  const baseSnap = model.sources.studio.getSnapshot();
+
+  const deckArticles = new Map([
+    [
+      "cid-art-orig",
+      {
+        lang: "",
+        sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "Original bilingual insight." }] }],
+      },
+    ],
+    [
+      "cid-art-zh",
+      {
+        lang: "zh",
+        sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "中文整理稿第一段。" }] }],
+      },
+    ],
+    [
+      "cid-art-en",
+      {
+        lang: "en",
+        sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "English polished section one." }] }],
+      },
+    ],
+  ]);
+
+  const snapWithDecks: PostSnapshot = {
+    ...baseSnap,
+    archiveMaterials: [
+      {
+        id: "arc:deck-paid",
+        ref: "did:zu:ada~deck-paid",
+        source: "archive",
+        kind: "file",
+        title: "Paid to be right",
+        excerpt: "",
+        cid: "cid-cover-webp",
+        mime: "image/webp",
+        posterCid: "cid-cover-webp",
+        posterMime: "image/webp",
+        fileCid: "cid-paid-14p-pdf",
+        fileMime: "application/pdf",
+        size: 4_200_000,
+        authorDid: "did:zu:ada",
+        tags: [],
+        at: NOW,
+        deck: {
+          key: "deck-paid",
+          pages: 14,
+          files: [{ cid: "cid-paid-14p-pdf", type: "application/pdf", size: 4_200_000, name: "Paid to be right.pdf" }],
+          articles: [],
+        },
+      },
+      {
+        id: "arc:deck-sleep",
+        ref: "did:zu:ada~deck-sleep",
+        source: "archive",
+        kind: "file",
+        title: "Sleep & Focus",
+        excerpt: "Sleep summary",
+        cid: "cid-sleep-cover",
+        mime: "image/webp",
+        posterCid: "cid-sleep-cover",
+        posterMime: "image/webp",
+        fileCid: "cid-sleep-pdf",
+        fileMime: "application/pdf",
+        size: 8_000_000,
+        authorDid: "did:zu:ada",
+        tags: [],
+        at: NOW + 1000,
+        deck: {
+          key: "deck-sleep",
+          pages: 20,
+          files: [{ cid: "cid-sleep-pdf", type: "application/pdf", size: 8_000_000, name: "sleep.pdf" }],
+          articles: [
+            { lang: "", cid: "cid-art-orig", size: 1200 },
+            { lang: "zh", cid: "cid-art-zh", size: 1100 },
+            { lang: "en", cid: "cid-art-en", size: 1300 },
+          ],
+        },
+      },
+    ],
+  };
+
+  const payload = buildZuPostCityPayload(snapWithDecks, undefined, "Ada", deckArticles);
+  const materials = payload.materials as readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly docAsset?: { readonly cid: string; readonly mime: string };
+  }[];
+  const paidMat = materials.find((m) => m.id === "arc:deck-paid");
+  expect(paidMat?.kind).toBe("deck");
+  expect(paidMat?.docAsset?.cid).toBe("cid-paid-14p-pdf");
+  expect(paidMat?.docAsset?.mime).toBe("application/pdf");
+
+  const drafts = payload.drafts as readonly {
+    readonly id: string;
+    readonly articleLangs?: readonly string[];
+    readonly deckArticles?: Readonly<Record<string, readonly { readonly paragraphs: readonly string[] }[]>>;
+  }[];
+  const paidDraft = drafts.find((d) => d.id === "did:zu:ada~deck-paid");
+  expect(paidDraft).toBeTruthy();
+
+  const sleepDraft = drafts.find((d) => d.id === "did:zu:ada~deck-sleep");
+  expect(sleepDraft?.articleLangs).toEqual(["original", "zh", "en"]);
+  expect(sleepDraft?.deckArticles?.zh?.[0]?.paragraphs[0]).toBe("中文整理稿第一段。");
+  expect(sleepDraft?.deckArticles?.en?.[0]?.paragraphs[0]).toBe("English polished section one.");
+  dev.dispose();
+});
