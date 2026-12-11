@@ -7,6 +7,7 @@ import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { DeckRead, TranslateBar, useTranscriptLang } from "./deck.tsx";
+import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
@@ -28,7 +29,7 @@ import {
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
-import { ArrowIcon, ago, Editable, Kv, LinkIcon, Mine, PersonMark, Pic, Say } from "./parts.tsx";
+import { ago, Editable, Kv, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
 import { SharerName, SharerPick } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
@@ -116,6 +117,7 @@ interface BlockProps {
     | "fillCard"
     | "loadTapes"
     | "loadReports"
+    | "loadLinkCaches"
     | "keys"
     | "missing"
     | "openDeck"
@@ -183,11 +185,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
   const takeId = b && (b.kind === "audio" || b.kind === "deck") && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
   const reportId = b && b.kind === "report" && b.report && b.state !== "drop" && b.may.see ? b.report : "";
+  const cacheCid = b && b.kind === "link" && b.linkCache?.file && b.state !== "drop" && b.may.see ? b.linkCache.file : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
     if (takeId) void face.loadTapes?.([takeId]);
     if (reportId) void face.loadReports?.([reportId]);
-  }, [fillId, takeId, reportId, face]);
+    if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
+  }, [fillId, takeId, reportId, cacheCid, face]);
   if (!b) return <p className="ar-none">{t("Item not found")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("This item was deleted.")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("Item not found")}</p>;
@@ -246,19 +250,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     b.kind === "image" ? (
       <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
     ) : b.kind === "link" && lp ? (
-      <div className={`ar-link big${b.pic ? " pic" : ""}`}>
-        {b.pic ? <Pic useFile={useFile} b={b} className="ar-link-i" alt="" /> : null}
-        <span className="ar-link-h">
-          <LinkIcon />
-          {b.site ? `${b.site} · ${lp.host}` : lp.host}
-        </span>
-        <span className="ar-link-t">{lp.main}</span>
-        {b.desc ? <span className="ar-link-d">{b.desc}</span> : null}
-        <span className="ar-link-u">{b.url}</span>
-        <a className="btn primary" href={b.url} target="_blank" rel="noopener noreferrer">
-          {t("Open {host}", { host: lp.host })} <ArrowIcon />
-        </a>
-      </div>
+      <RichLinkView key={b.id} b={b} online={face.online()} useFile={useFile} t={t} />
+    ) : b.kind === "post" ? (
+      <PostNoteView key={b.id} b={b} online={face.online()} names={names} useFile={useFile} t={t} />
     ) : b.kind === "audio" ? (
       <Player b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
     ) : b.kind === "deck" ? (
@@ -331,7 +325,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         ) : (
           <h2 className="ar-btitle">{lp ? lp.main : nameOf(b, home, t)}</h2>
         )}
-        {b.kind === "text" || b.kind === "audio" ? null : mine ? (
+        {b.kind === "text" || b.kind === "audio" || b.kind === "post" || (b.kind === "link" && b.linkCache !== undefined) ? null : mine ? (
           <Editable
             as="p"
             className="ar-about"
@@ -440,14 +434,28 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                   <SharerName key="up" s={{ by: b.by }} name={names.of(b.by)} personHref={(did) => personHrefOf(w, names, did)} />,
                 ]
               : null,
-            b.url
+            b.kind === "post" && b.post && b.post.receipts.length > 0
               ? [
                   t("Source"),
-                  <a key="src" href={b.url} target="_blank" rel="noopener noreferrer">
-                    {lp ? lp.host : hostOf(b.url)}
-                  </a>,
+                  <span key="post-srcs" className="ar-evs">
+                    {b.post.receipts.map((rc, i) => (
+                      <Fragment key={`${rc.platform}:${rc.url}`}>
+                        {i ? " · " : ""}
+                        <a href={rc.url} target="_blank" rel="noopener noreferrer">
+                          {rc.label}
+                        </a>
+                      </Fragment>
+                    ))}
+                  </span>,
                 ]
-              : null,
+              : b.url
+                ? [
+                    t("Source"),
+                    <a key="src" href={b.url} target="_blank" rel="noopener noreferrer">
+                      {lp ? lp.host : hostOf(b.url)}
+                    </a>,
+                  ]
+                : null,
           ]}
         />
         {b.from.length ? (

@@ -4,6 +4,7 @@ export * from "./events.ts";
 export * from "./forms.ts";
 export * from "./live.ts";
 export * from "./materials.ts";
+export * from "./post.ts";
 export * from "./seat.ts";
 export * from "./site.ts";
 export * from "./source.ts";

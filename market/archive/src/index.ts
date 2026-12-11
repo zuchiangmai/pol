@@ -4,7 +4,7 @@ import { archiveOf, type Ctx } from "./archive.ts";
 export { types } from "./types.ts";
 
 export const name = "archive";
-export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: ["svc.ai", "svc.link", "svc.stt"] } as const;
+export const inject = { required: [...PAGE_SERVICES, "data", "files"], optional: ["svc.ai", "svc.link", "svc.stt", "svc.shot"] } as const;
 export const grants: Grants = {
   keys: {
     types: [

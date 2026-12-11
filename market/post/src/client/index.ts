@@ -398,6 +398,8 @@ export function apply(ctx: Context): void {
               ...(input.owner ? { owner: input.owner } : {}),
               ...(input.title ? { title: input.title } : {}),
               ...(input.text ? { text: input.text } : {}),
+              ...(input.segments ? { segments: input.segments } : {}),
+              ...(input.media ? { media: input.media } : {}),
               ...(input.event ? { event: input.event } : {}),
               ...(input.from ? { from: input.from } : {}),
               ...(input.archiveDraft !== undefined ? { archiveDraft: input.archiveDraft } : {}),

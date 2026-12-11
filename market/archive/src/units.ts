@@ -29,6 +29,8 @@ import {
   type Material,
   Materials,
   type Paths,
+  type PostNoteItem,
+  PostNotes,
   type RealRecord,
   Reviews,
   retractPath,
@@ -94,6 +96,7 @@ export interface ArchiveSlice {
   readonly takes: readonly Take[];
   readonly reports: readonly LiveReport[];
   readonly liveHides: readonly Item<object>[];
+  readonly postNotes: readonly PostNoteItem[];
   readonly v02: V02Archive;
   readonly calendar: (city: CityView) => readonly Happening[];
 }
@@ -114,6 +117,7 @@ type ArchiveEntry =
   | { readonly tag: "take"; readonly item: Take }
   | { readonly tag: "report"; readonly item: LiveReport }
   | { readonly tag: "liveHide"; readonly item: Item<object> }
+  | { readonly tag: "postNote"; readonly item: PostNoteItem }
   | { readonly tag: "deck"; readonly item: Item<DeckRecord> }
   | { readonly tag: "flip"; readonly item: Item<FlipRecord> }
   | { readonly tag: "tr"; readonly item: Item<TrRecord> }
@@ -137,6 +141,7 @@ function isRelevant(type: string): boolean {
     type.startsWith("tape/") ||
     type === "live/report" ||
     type === "live/hide" ||
+    type === "post/note" ||
     type === "sola/auto" ||
     type === LINK_TYPE
   );
@@ -219,6 +224,10 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
       const item = LiveHides.parse(record);
       return item ? { tag: "liveHide", item } : undefined;
     }
+    case PostNotes.type: {
+      const item = PostNotes.parse(record);
+      return item ? { tag: "postNote", item } : undefined;
+    }
     case Decks.type: {
       const item = Decks.parse(record);
       return item ? { tag: "deck", item } : undefined;
@@ -294,6 +303,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, type: "tape/*" },
       { to: city, type: "live/report" },
       { to: city, type: "live/hide" },
+      { to: city, type: "post/note" },
       { to: city, type: "sola/auto" },
       { to: city, by: city, type: LINK_TYPE },
       { to: city, by: city, type: "arc/*" },
@@ -301,7 +311,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, by: city, type: "tape/*" },
     ],
     settleMs: 32,
-    version: 4,
+    version: 5,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -331,6 +341,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const rawTakes: Take[] = [];
       const reports: LiveReport[] = [];
       const liveHides: Item<object>[] = [];
+      const postNotes: PostNoteItem[] = [];
       const rawEvents: Item<EventBody>[] = [];
       const rawJoins: Item<object>[] = [];
       const seen: Item<SeenBody>[] = [];
@@ -401,6 +412,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "liveHide":
             liveHides.push(value.item);
+            break;
+          case "postNote":
+            postNotes.push(value.item);
             break;
           case "event":
             rawEvents.push(value.item);
@@ -478,6 +492,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         takes: v02.with(Takes, rawTakes),
         reports,
         liveHides,
+        postNotes,
         v02,
         calendar: (view) => calendarOf(view, eventRecords),
       };

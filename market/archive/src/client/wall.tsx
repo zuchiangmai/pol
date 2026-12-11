@@ -149,6 +149,26 @@ export function Face({
           />
         </span>
       );
+    case "post": {
+      const channelsLabel = b.site || linkParts(b).host;
+      const excerpt = (b.body || b.title).trim();
+      return (
+        <span className={`ar-wc-box lk ps${b.pic ? " pic" : ""}`}>
+          {b.pic ? (
+            <span className="ar-wc-lkpic">
+              <Pic useFile={useFile} b={b} near={near} alt="" loading="lazy" draggable={false} />
+            </span>
+          ) : null}
+          <span className="ar-wc-lkw">
+            <small>
+              <KindIcon k="post" />
+              {channelsLabel}
+            </small>
+            {b.pic ? <b>{b.title}</b> : <span className="ar-wc-pstx">{excerpt}</span>}
+          </span>
+        </span>
+      );
+    }
     case "link": {
       const lp = linkParts(b);
       return (

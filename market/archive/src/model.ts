@@ -7,7 +7,48 @@ declare module "cordis" {
   }
 }
 
-export type ArcKind = "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report";
+export type ArcKind = "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report" | "post";
+
+export interface ArcPostMedia {
+  readonly cid: string;
+  readonly mime: string;
+  readonly alt: string;
+  readonly posterCid?: string;
+  readonly posterMime?: string;
+  readonly width: number;
+  readonly height: number;
+  readonly size: number;
+}
+
+export interface ArcPostReceipt {
+  readonly platform: string;
+  readonly label: string;
+  readonly id: string;
+  readonly url: string;
+  readonly handle?: string;
+}
+
+interface ArcPostNote {
+  readonly noteRef: string;
+  readonly segments: readonly string[];
+  readonly media: readonly ArcPostMedia[];
+  readonly receipts: readonly ArcPostReceipt[];
+}
+
+export interface ArcLinkPicture {
+  readonly cid: string;
+  readonly type: string;
+  readonly size: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+interface ArcLinkCache {
+  readonly file: string;
+  readonly size: number;
+  readonly chars: number;
+  readonly author?: string;
+}
 
 export interface ArcFlip {
   readonly t: number;
@@ -75,6 +116,10 @@ export interface ArcBlock {
   readonly done: boolean;
   readonly take: string;
   readonly report?: string;
+  readonly post?: ArcPostNote;
+  readonly linkPics?: readonly ArcLinkPicture[];
+  readonly linkCache?: ArcLinkCache;
+  readonly cachedText?: string;
   readonly dur: number;
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
@@ -190,6 +235,7 @@ export interface ArcCard {
   readonly title?: string;
   readonly desc?: string;
   readonly site?: string;
+  readonly image?: string;
 }
 
 interface ArcPicture {
@@ -336,4 +382,5 @@ export interface ArchiveModel {
   readonly commands: ArchiveCommands;
   loadTapes?(takeIds?: readonly string[]): Promise<void>;
   loadReports?(reportIds?: readonly string[]): Promise<void>;
+  loadLinkCaches?(cids?: readonly string[]): Promise<void>;
 }

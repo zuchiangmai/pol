@@ -286,6 +286,7 @@ export function apply(ctx: Context): void {
           ...(res.title !== undefined ? { title: res.title } : {}),
           ...(res.desc !== undefined ? { desc: res.desc } : {}),
           ...(res.site !== undefined ? { site: res.site } : {}),
+          ...(res.image !== undefined ? { src: res.image } : {}),
         };
         cardsGot.set(url, got);
         return got;
@@ -323,11 +324,15 @@ export function apply(ctx: Context): void {
         const asked = cards.get(url);
         if (!cardsGot.has(url) && asked) {
           void asked.then(
-            (x) => {
-              if (x) void cmds.fillCard({ id: res.id }, { silent: true }).catch(() => undefined);
+            () => {
+              void cmds.fillCard({ id: res.id }, { silent: true }).catch(() => undefined);
             },
-            () => undefined,
+            () => {
+              void cmds.fillCard({ id: res.id }, { silent: true }).catch(() => undefined);
+            },
           );
+        } else {
+          void cmds.fillCard({ id: res.id }, { silent: true }).catch(() => undefined);
         }
         return res.id;
       }
@@ -559,6 +564,11 @@ export function apply(ctx: Context): void {
     ...(model.loadReports
       ? {
           loadReports: (reportIds?: readonly string[]) => model.loadReports?.(reportIds).catch(() => undefined) ?? Promise.resolve(),
+        }
+      : {}),
+    ...(model.loadLinkCaches
+      ? {
+          loadLinkCaches: (cids?: readonly string[]) => model.loadLinkCaches?.(cids).catch(() => undefined) ?? Promise.resolve(),
         }
       : {}),
     card,

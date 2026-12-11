@@ -99,7 +99,7 @@ import {
 import { type ArchiveServices, servicesOf } from "./services.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
-export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt">;
+export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt" | "svc.shot">;
 
 const EMPTY_WORLD: World = {
   chans: new Map(),
@@ -389,7 +389,11 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
 export function archiveOf(
   ctx: Ctx,
   files: ArchiveFiles = filesOf(ctx.files),
-  services: ArchiveServices = servicesOf(ctx, () => ctx.city.now()),
+  services: ArchiveServices = servicesOf(
+    ctx,
+    () => ctx.city.now(),
+    (ms) => ctx.clock.pause?.(ms) ?? Promise.resolve(),
+  ),
 ): ArchiveModel {
   const pref = cell<ArchivePref>({});
   let world: World = EMPTY_WORLD;
@@ -398,7 +402,44 @@ export function archiveOf(
   const translations = new Map<string, TranslationFile>();
   const articles = new Map<string, ArticleFile>();
   const packs = new Map<string, LivePackFile>();
+  const linkCaches = new Map<string, { readonly text: string; readonly author?: string }>();
   const breath = (ms?: number): Promise<void> => ctx.clock.pause?.(ms) ?? Promise.resolve();
+
+  const parseLinkCacheBytes = (bytes: Uint8Array): { readonly text: string; readonly author?: string } | null => {
+    try {
+      const raw: unknown = JSON.parse(new TextDecoder("utf-8").decode(bytes));
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      const map = Object.fromEntries(Object.entries(raw));
+      const text = typeof map.text === "string" ? map.text.trim() : "";
+      if (!text) return null;
+      const author = typeof map.author === "string" && map.author.trim() !== "" ? map.author.trim() : undefined;
+      return { text, ...(author ? { author } : {}) };
+    } catch {
+      return null;
+    }
+  };
+
+  const readLinkCacheFiles = async (cids: readonly string[], remote: boolean): Promise<boolean> => {
+    const wanted = [...new Set(cids.filter((cid) => cid !== "" && !linkCaches.has(cid)))];
+    let loaded = false;
+    await Promise.all(
+      wanted.map(async (cid) => {
+        if (!remote) {
+          const st = await files.state(cid).catch(() => "absent");
+          if (st === "absent") return;
+        }
+        const bytes = await files.read(cid).catch(() => undefined);
+        if (bytes === undefined) return;
+        await breath();
+        const parsed = parseLinkCacheBytes(bytes);
+        if (parsed) {
+          linkCaches.set(cid, parsed);
+          loaded = true;
+        }
+      }),
+    );
+    return loaded;
+  };
 
   const tapeMemo: TapeMemo = new Map();
   const fileExtras = cell<{
@@ -495,10 +536,14 @@ export function archiveOf(
   const syncFiles = async (): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
-    const [loadedTape, loadedReport, loadedArticle] = await Promise.all([
+    const [loadedTape, loadedReport, loadedArticle, loadedLinkCache] = await Promise.all([
       readTapeFiles(data.takes, data.trs, false),
       readReportFiles(data.reports, false),
       readArticleFiles(data.arts, false),
+      readLinkCacheFiles(
+        data.edits.map((e) => e.body.cache?.file ?? "").filter((cid) => cid !== ""),
+        false,
+      ),
     ]);
     const who = ctx.city.source.getSnapshot().me ?? "";
     const prevWaiting = fileExtras.getSnapshot().waiting;
@@ -517,15 +562,27 @@ export function archiveOf(
       }
       for (const tr of data.trs) if (tr.by === who) cids.add(tr.body.file);
       for (const a of data.arts) if (a.by === who) cids.add(a.body.file);
-      for (const e of data.edits) if (e.by === who && e.body.pic) cids.add(e.body.pic.cid);
+      for (const e of data.edits) {
+        if (e.by !== who) continue;
+        if (e.body.pic) cids.add(e.body.pic.cid);
+        for (const p of e.body.pics ?? []) cids.add(p.cid);
+        if (e.body.cache) cids.add(e.body.cache.file);
+      }
       for (const r of data.reports) if (r.by === who && r.body.pack.file) cids.add(r.body.pack.file);
+      for (const n of data.postNotes) {
+        if (n.by !== who) continue;
+        for (const m of n.body.media ?? []) {
+          if (m.cid) cids.add(m.cid);
+          if (m.posterCid) cids.add(m.posterCid);
+        }
+      }
     }
     const states =
       cids.size > 0 ? await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const)) : [];
     const nextWaiting = new Set(states.filter(([, state]) => state === "pending").map(([cid]) => cid));
     const prev = fileExtras.getSnapshot();
     const waiting = run === generation ? nextWaiting : prev.waiting;
-    if (loadedTape || loadedReport || loadedArticle || !same(prev.waiting, waiting)) {
+    if (loadedTape || loadedReport || loadedArticle || loadedLinkCache || !same(prev.waiting, waiting)) {
       fileExtras.set({ waiting, revision: prev.revision + 1 });
     }
   };
@@ -570,6 +627,8 @@ export function archiveOf(
       calendar: data.calendar(view),
       tapes,
       reports,
+      postNotes: data.postNotes,
+      linkCaches,
     };
     world = fold(city, records, {
       waiting: (cid) => extras.waiting.has(cid),
@@ -590,7 +649,7 @@ export function archiveOf(
     const next: Archive = {
       ...archiveFrom(world, view.me ?? "", here, {
         ai: ctx["svc.ai"] !== undefined,
-        cards: ctx["svc.link"] !== undefined,
+        cards: ctx["svc.link"] !== undefined || ctx["svc.shot"] !== undefined,
       }),
       ...(status.syncing ? { syncing: true } : {}),
       ...(services.transcribing() ? { transcribe: true } : {}),
@@ -832,6 +891,28 @@ export function archiveOf(
   };
   void resumeStt().catch(() => undefined);
 
+  let fillDisposed = false;
+  ctx.effect(
+    () => () => {
+      fillDisposed = true;
+    },
+    "archive.fill",
+  );
+  const fillingCards = new Set<string>();
+
+  const loadLinkCaches = async (cids?: readonly string[]): Promise<void> => {
+    const targetCids =
+      cids ??
+      slice
+        .getSnapshot()
+        .edits.map((e) => e.body.cache?.file ?? "")
+        .filter((cid) => cid !== "");
+    if (targetCids.length === 0) return;
+    if (await readLinkCacheFiles(targetCids, true)) {
+      const prev = fileExtras.getSnapshot();
+      fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+    }
+  };
   const myEdit = async (ref: string): Promise<Edit> => {
     const mine = await Edits.list(ctx.store, { to: to(), by: me(), key: ref });
     return mine[0]?.body ?? {};
@@ -1453,26 +1534,83 @@ export function archiveOf(
 
     async fillCard(id) {
       const b = currentWorld().blocks.get(id);
-      if (b?.kind !== "link" || b.by !== me() || b.pic !== "" || b.desc !== "") return;
-      const card = await services.card(b.url).catch(() => null);
-      if (!card) return;
-      const auto = b.title === "" || b.title === linkTitle(b.url);
-      const was = await myEdit(b.ref);
-      const body: Edit = clean({
-        ...was,
-        desc: card.desc?.slice(0, 400),
-        site: card.site?.slice(0, 80),
-        title: card.title && auto && card.title !== b.title ? card.title.slice(0, 120) : was.title,
-      });
-      if (body.desc === was.desc && body.site === was.site && body.title === was.title) return;
-      await Edits.put(ctx.store, { key: b.ref, to: to(), body });
-      await load();
+      if (b?.kind !== "link" || b.by !== me() || b.state === "drop") return;
+      if (fillingCards.has(b.ref)) return;
+      let linkHost = "";
+      try {
+        linkHost = new URL(b.url).hostname
+          .toLowerCase()
+          .replace(/^www\./, "")
+          .replace(/^m\./, "");
+      } catch {
+        return;
+      }
+      const linkOnlySocial = linkHost === "instagram.com" || linkHost === "facebook.com" || linkHost === "fb.watch";
+      const initialWas = await myEdit(b.ref);
+      const wantText = b.desc === "" && b.site === "";
+      const wantCache = !linkOnlySocial && !initialWas.cache && b.body === "";
+      const wantPic = !linkOnlySocial && b.pic === "" && initialWas.bare !== true && !initialWas.pic;
+      if (!wantText && !wantCache && !wantPic) return;
+      fillingCards.add(b.ref);
+      try {
+        const card = await services.card(b.url, !linkOnlySocial).catch(() => null);
+        if (fillDisposed) return;
+        const firstServerPic = wantPic && card?.pictures && card.pictures.length > 0 ? card.pictures[0] : undefined;
+        if (card) {
+          const auto = b.title === "" || b.title === linkTitle(b.url);
+          const was = await myEdit(b.ref);
+          const keepPics = !linkOnlySocial && was.bare !== true && card.pictures && card.pictures.length > 0 ? card.pictures : was.pics;
+          const keepPic = !linkOnlySocial && was.bare !== true ? (was.pic ?? firstServerPic) : was.pic;
+          const keepBody = !linkOnlySocial && b.body === "" && !was.body && card.text ? card.text.slice(0, 20_000) : was.body;
+          const keepCache = !linkOnlySocial && !was.cache && card.cache ? card.cache : was.cache;
+          const body: Edit = clean({
+            ...was,
+            desc: b.desc === "" ? card.desc?.slice(0, 400) : was.desc,
+            site: b.site === "" ? card.site?.slice(0, 80) : was.site,
+            title: card.title && auto && card.title !== b.title ? card.title.slice(0, 120) : was.title,
+            body: keepBody,
+            cache: keepCache,
+            pic: keepPic,
+            pics: keepPics,
+          });
+          const changed =
+            body.desc !== was.desc ||
+            body.site !== was.site ||
+            body.title !== was.title ||
+            body.body !== was.body ||
+            body.cache?.file !== was.cache?.file ||
+            body.pic?.cid !== was.pic?.cid ||
+            (body.pics?.length ?? 0) !== (was.pics?.length ?? 0);
+          if (changed) {
+            await Edits.put(ctx.store, { key: b.ref, to: to(), body });
+            await load();
+          }
+        }
+        if (!wantPic || firstServerPic || fillDisposed) return;
+        const shotPic = services.shot ? await services.shot(b.url, () => fillDisposed).catch(() => null) : null;
+        if (!shotPic || fillDisposed) return;
+        const latestBlock = currentWorld().blocks.get(id);
+        if (!latestBlock || latestBlock.state === "drop" || latestBlock.pic !== "") return;
+        const latestWas = await myEdit(b.ref);
+        if (latestWas.bare === true || latestWas.pic) return;
+        await Edits.put(ctx.store, {
+          key: b.ref,
+          to: to(),
+          body: clean({
+            ...latestWas,
+            pic: shotPic,
+          }),
+        });
+        await load();
+      } finally {
+        fillingCards.delete(b.ref);
+      }
     },
 
     async card(url): Promise<ArcCard | null> {
       const got = await services.card(url).catch(() => null);
       if (!got) return null;
-      return clean({ title: got.title, desc: got.desc, site: got.site });
+      return clean({ title: got.title, desc: got.desc, site: got.site, image: got.image });
     },
     readFile: (cid) => files.read(cid),
     loadTapes,
@@ -1485,5 +1623,6 @@ export function archiveOf(
     commands,
     loadTapes,
     loadReports,
+    loadLinkCaches,
   };
 }
