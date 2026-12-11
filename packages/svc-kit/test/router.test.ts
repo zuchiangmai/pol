@@ -4,10 +4,15 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterEach, describe, expect, test } from "vitest";
 import {
+  AI_CAPABILITY_PROFILES,
+  AI_SUB_CAPABILITIES,
   CityServiceHub,
+  callOpenAiCompatible,
   canonicalProviderId,
   defaultCityRoutes,
+  narrowAiCapabilityUses,
   PROVIDER_CATALOG,
+  resolveAiCapabilityProfile,
   resolveAiChain,
   resolveArtChain,
   resolveSttChain,
@@ -412,5 +417,254 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
       balance: "284.11",
       currency: "CNY",
     });
+  });
+});
+
+function sseResponse(chunks: readonly (string | Uint8Array)[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const piece of chunks) {
+        controller.enqueue(typeof piece === "string" ? encoder.encode(piece) : piece);
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  });
+}
+
+describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
+  test("OpenAI-compatible SSE streams UTF-8 deltas live, assembles chunked tool_calls, and estimates tokens when usage is omitted", async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const deltas: string[] = [];
+    const utf8Greeting = new TextEncoder().encode('data: {"model":"deepseek-chat","choices":[{"delta":{"content":"你好，祖城"}}]}\n\n');
+    const splitAt = utf8Greeting.length - 9;
+
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      seenBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return sseResponse([
+        ": keep-alive\n\n",
+        utf8Greeting.subarray(0, splitAt),
+        utf8Greeting.subarray(splitAt),
+        'data: {"choices":[{"delta":{"content":"！"}}]}\n\n',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_web_1","type":"function","function":{"name":"search_web","arguments":"{\\"q\\":"}}]}}]}\n\n',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"zuzalu\\"}"}},{"index":1,"id":"call_read_2","type":"function","function":{"name":"read_page","arguments":"{\\"url\\":\\"https://zuzalu.city\\"}"}}]},"finish_reason":"length"}]}\n\n',
+        "data: [DONE]\n\n",
+      ]);
+    };
+
+    const result = await callOpenAiCompatible({
+      providerLabel: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-5.4",
+      key: "or-key",
+      timeoutMs: 10_000,
+      fetcher: fakeFetch,
+      req: {
+        messages: [{ role: "user", content: "Search Zuzalu" }],
+        onDelta: (d) => deltas.push(d),
+      },
+    });
+
+    expect(seenBodies[0]?.stream).toBe(true);
+    expect(deltas).toEqual(["你好，祖城", "！"]);
+    expect(result.text).toBe("你好，祖城！");
+    expect(result.model).toBe("deepseek-chat");
+    expect(result.cut).toBe(true);
+    expect(result.tokens).toBeGreaterThanOrEqual(1);
+    expect(result.calls).toEqual([
+      {
+        id: "call_web_1",
+        type: "function",
+        function: { name: "search_web", arguments: '{"q":"zuzalu"}' },
+      },
+      {
+        id: "call_read_2",
+        type: "function",
+        function: { name: "read_page", arguments: '{"url":"https://zuzalu.city"}' },
+      },
+    ]);
+  });
+
+  test("OpenAI-compatible streaming captures final chunk usage.total_tokens and falls back to JSON when proxy answers application/json", async () => {
+    const sseDeltas: string[] = [];
+    const sseRes = await callOpenAiCompatible({
+      providerLabel: "OpenAI",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5.4-mini",
+      key: "oa-key",
+      timeoutMs: 10_000,
+      fetcher: async () =>
+        sseResponse([
+          'data: {"model":"gpt-5.4-mini","choices":[{"delta":{"content":"Part A "}}]}\r\n\r\n',
+          'data: {"choices":[{"delta":{"content":"Part B"},"finish_reason":"stop"}]}\r\n\r\n',
+          'data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":12,"total_tokens":42}}\r\n\r\n',
+          "data: [DONE]\r\n\r\n",
+        ]),
+      req: {
+        messages: [{ role: "user", content: "Hello" }],
+        onDelta: (d) => sseDeltas.push(d),
+      },
+    });
+    expect(sseDeltas).toEqual(["Part A ", "Part B"]);
+    expect(sseRes).toEqual({
+      text: "Part A Part B",
+      provider: "OpenAI",
+      model: "gpt-5.4-mini",
+      tokens: 42,
+      cut: false,
+    });
+
+    const jsonDeltas: string[] = [];
+    const jsonFallback = await callOpenAiCompatible({
+      providerLabel: "Self Gateway",
+      baseUrl: "https://gw.example/v1",
+      model: "qwen-plus",
+      key: "gw-key",
+      timeoutMs: 10_000,
+      fetcher: async () =>
+        new Response(
+          JSON.stringify({
+            model: "qwen-plus",
+            choices: [{ message: { content: "Non-stream proxy response" }, finish_reason: "stop" }],
+            usage: { total_tokens: 19 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      req: {
+        messages: [{ role: "user", content: "Ping" }],
+        onDelta: (d) => jsonDeltas.push(d),
+      },
+    });
+    expect(jsonDeltas).toEqual(["Non-stream proxy response"]);
+    expect(jsonFallback.text).toBe("Non-stream proxy response");
+    expect(jsonFallback.tokens).toBe(19);
+  });
+
+  test("Anthropic SSE streams text_delta live, assembles input_json_delta tool_use blocks, and falls back cleanly on application/json", async () => {
+    const root = makeTempDir();
+    const seenBodies: Array<Record<string, unknown>> = [];
+    let returnJson = false;
+
+    const fakeFetch: typeof fetch = async (_input, init) => {
+      seenBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      if (returnJson) {
+        return new Response(
+          JSON.stringify({
+            model: "claude-sonnet-4-6",
+            stop_reason: "end_turn",
+            usage: { input_tokens: 15, output_tokens: 5 },
+            content: [{ type: "text", text: "Anthropic JSON fallback" }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return sseResponse([
+        'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-opus-4-6","usage":{"input_tokens":110,"output_tokens":1}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking "}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sources."}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_web_9","name":"read_public_web","input":{}}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"url\\":\\"https://"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"zuzalu.city/archive\\"}"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":64}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+      ]);
+    };
+
+    const hub = new CityServiceHub({
+      root,
+      city: "did:zu:testcity",
+      env: { ANTHROPIC_API_KEY: "ant-key" },
+      fetcher: fakeFetch,
+    });
+    hub.saveRoutes({
+      ...defaultCityRoutes(),
+      ai: {
+        main: { provider: "anthropic", model: "claude-opus-4-6" },
+        fallbacks: [],
+      },
+    });
+
+    const deltas: string[] = [];
+    const streamed = await hub.chat({
+      messages: [{ role: "user", content: "Read Zuzalu archive" }],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "read_public_web",
+            parameters: { type: "object", properties: { url: { type: "string" } } },
+          },
+        },
+      ],
+      onDelta: (d) => deltas.push(d),
+    });
+
+    expect(seenBodies[0]?.stream).toBe(true);
+    expect(deltas).toEqual(["Checking ", "sources."]);
+    expect(streamed).toEqual({
+      text: "Checking sources.",
+      calls: [
+        {
+          id: "toolu_web_9",
+          type: "function",
+          function: {
+            name: "read_public_web",
+            arguments: '{"url":"https://zuzalu.city/archive"}',
+          },
+        },
+      ],
+      provider: "Anthropic",
+      model: "claude-opus-4-6",
+      tokens: 174,
+      cut: true,
+    });
+
+    returnJson = true;
+    const jsonDeltas: string[] = [];
+    const fallbackAns = await hub.chat({
+      messages: [{ role: "user", content: "Fallback test" }],
+      onDelta: (d) => jsonDeltas.push(d),
+    });
+    expect(jsonDeltas).toEqual(["Anthropic JSON fallback"]);
+    expect(fallbackAns.text).toBe("Anthropic JSON fallback");
+    expect(fallbackAns.tokens).toBe(20);
+    expect(fallbackAns.cut).toBe(false);
+  });
+
+  test("web sub-capability defaults on for writing/assistant/curation, ceiling-only for operations, and narrows monotonically", () => {
+    expect(AI_SUB_CAPABILITIES).toContain("web");
+
+    for (const id of ["writing", "assistant", "curation"] as const) {
+      expect(AI_CAPABILITY_PROFILES[id].defaultUses.capabilities).toContain("web");
+      expect(AI_CAPABILITY_PROFILES[id].defaultUses.maxCapabilities).toContain("web");
+    }
+    expect(AI_CAPABILITY_PROFILES.operations.defaultUses.capabilities).not.toContain("web");
+    expect(AI_CAPABILITY_PROFILES.operations.defaultUses.maxCapabilities).toContain("web");
+
+    const defaultOps = resolveAiCapabilityProfile(defaultCityRoutes(), "operations", () => true);
+    expect(defaultOps.capabilities).toEqual(["records", "blobs"]);
+    expect(narrowAiCapabilityUses(defaultOps, ["records", "web"]).capabilities).toEqual(["records"]);
+
+    const optedInOps = resolveAiCapabilityProfile(
+      {
+        ...defaultCityRoutes(),
+        profiles: {
+          operations: {
+            capabilities: ["records", "web", "art"],
+          },
+        },
+      },
+      "operations",
+      () => true,
+    );
+    expect(optedInOps.capabilities).toEqual(["records", "web"]);
+    expect(narrowAiCapabilityUses(optedInOps, ["WEB"]).capabilities).toEqual(["web"]);
   });
 });

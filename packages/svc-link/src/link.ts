@@ -1,13 +1,10 @@
-import { lookup } from "node:dns/promises";
-import { request as httpRequest, type IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { isIP, type LookupFunction } from "node:net";
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description } from "@pol/contract/svc/link";
 import type { MadeBlobs } from "@pol/host";
 import {
   Allowance,
   checkUrl,
+  fetchPublic as fetchPublicKit,
   isPublicAddress,
   isWho,
   operatedCity,
@@ -85,94 +82,7 @@ export interface Fetched {
 
 export type Fetcher = (url: string, opts: { maxBytes: number; timeoutMs: number }) => Promise<Fetched>;
 
-const UA = "Mozilla/5.0 (compatible; pol link preview)";
-
-async function publicAddress(host: string): Promise<{ address: string; family: number }> {
-  const bare = host.replace(/^\[|\]$/g, "");
-  if (isIP(bare)) {
-    if (!isPublicAddress(bare)) throw new SvcFailure("blocked");
-    return { address: bare, family: isIP(bare) };
-  }
-  let found: { address: string; family: number }[];
-  try {
-    found = await lookup(bare, { all: true });
-  } catch {
-    throw new SvcFailure("unreachable", "the host name does not resolve");
-  }
-  const first = found[0];
-  if (!first || found.some((a) => !isPublicAddress(a.address))) throw new SvcFailure("blocked");
-  return first;
-}
-
-function get(url: URL, address: { address: string; family: number }, opts: { maxBytes: number; timeoutMs: number }) {
-  return new Promise<{ status: number; location?: string; type: string; bytes: Uint8Array }>((resolve, reject) => {
-    const request = url.protocol === "https:" ? httpsRequest : httpRequest;
-    const fixedLookup: LookupFunction = (_host, options, done) => {
-      if (options.all) done(null, [address]);
-      else done(null, address.address, address.family);
-    };
-    const req = request(
-      url,
-      {
-        method: "GET",
-        headers: { "user-agent": UA, "accept-language": "zh-CN,zh;q=0.9,en;q=0.8", "accept-encoding": "identity" },
-        lookup: fixedLookup,
-        timeout: opts.timeoutMs,
-      },
-      (res: IncomingMessage) => {
-        const status = res.statusCode ?? 0;
-        const location = res.headers.location;
-        const type = String(res.headers["content-type"] ?? "");
-        if (status !== 200) {
-          res.resume();
-          resolve({ status, type, bytes: new Uint8Array(), ...(location ? { location } : {}) });
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on("data", (chunk: Buffer) => {
-          chunks.push(chunk);
-          size += chunk.length;
-          if (size >= opts.maxBytes) res.destroy();
-        });
-        const done = () => resolve({ status, type, bytes: new Uint8Array(Buffer.concat(chunks).subarray(0, opts.maxBytes)) });
-        res.on("end", done);
-        res.on("close", done);
-        res.on("error", done);
-      },
-    );
-    req.on("timeout", () => req.destroy(new Error("timeout")));
-    req.on("error", reject);
-    req.end();
-  });
-}
-
-export const fetchPublic: Fetcher = async (text, opts) => {
-  let url = checkUrl(text);
-  if (!url) throw new SvcFailure("bad", "not an http or https URL");
-  const deadline = Date.now() + opts.timeoutMs;
-  for (let hop = 0; hop <= 5; hop++) {
-    if (url.port !== "" && url.port !== "80" && url.port !== "443") throw new SvcFailure("blocked", "only the ports 80 and 443");
-    const address = await publicAddress(url.hostname);
-    const left = deadline - Date.now();
-    if (left <= 0) throw new SvcFailure("unreachable", "the page is too slow");
-    let answer: Awaited<ReturnType<typeof get>>;
-    try {
-      answer = await get(url, address, { maxBytes: opts.maxBytes, timeoutMs: Math.min(left, 6_000) });
-    } catch {
-      throw new SvcFailure("unreachable", "the page could not be fetched");
-    }
-    if ([301, 302, 303, 307, 308].includes(answer.status) && answer.location) {
-      const next = checkUrl(new URL(answer.location, url).toString());
-      if (!next) throw new SvcFailure("unreachable", "the page redirects to something that is not http or https");
-      url = next;
-      continue;
-    }
-    if (answer.status !== 200) throw new SvcFailure("unreachable", `the page answered ${answer.status}`);
-    return { url: url.toString(), type: answer.type, bytes: answer.bytes };
-  }
-  throw new SvcFailure("unreachable", "too many redirects");
-};
+export const fetchPublic: Fetcher = fetchPublicKit;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 

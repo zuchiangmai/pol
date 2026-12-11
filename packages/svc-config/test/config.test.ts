@@ -263,5 +263,20 @@ describe("@pol/svc-config control plane", () => {
     expect(hub.aiChain("assistant")[0]).toEqual({ provider: "deepseek", model: "deepseek-reasoner" });
     await hub.chat({ slot: "assistant", maxTokens: 32, messages: [{ role: "user", content: "hi" }] });
     expect(seenModel).toBe("deepseek-reasoner");
+
+    expect(hub.capabilityProfile("curation").capabilities).toContain("web");
+    expect(hub.capabilityProfile("operations").capabilities).toEqual(["records", "blobs"]);
+    await svc.call(
+      "set-routes",
+      {
+        profiles: {
+          operations: {
+            capabilities: ["records", "blobs", "web"],
+          },
+        },
+      },
+      { asker: "did:zu:coord", to: "did:zu:city1" },
+    );
+    expect(hub.capabilityProfile("operations").capabilities).toEqual(["records", "blobs", "web"]);
   });
 });
