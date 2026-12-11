@@ -6,12 +6,11 @@ import { description } from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, signRecord, type ValueMap, valueProblem } from "@pol/zu";
-import { Context, createVolatile, updateVolatile } from "cordis";
+import { Context } from "cordis";
 import { expect, test } from "vitest";
 import { AgentHostService, agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { CodemodeScratchpad } from "../src/codemode.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import { type ExeEgressPolicy, exeDevSandbox, type SandboxBackend, type SandboxExecRequest } from "../src/sandbox.ts";
+import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import {
   assertCanFlowTo,
@@ -27,7 +26,8 @@ import {
   SessionTaintTracker,
   TaintFlowError,
 } from "../src/taint.ts";
-import { type AgentTool, createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+import { createPiVm, type PiVm } from "../src/testing.ts";
+import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -70,11 +70,10 @@ async function putTestRecord(
 function makeTaintHarness(
   dir: string,
   script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
-  opts?: {
-    readonly sandbox?: SandboxBackend;
-    readonly extraTools?: readonly AgentTool[];
-  },
+  opts?: { readonly sandbox?: Partial<ExeDevSandboxOptions> },
 ) {
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox(opts?.sandbox ?? {});
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
@@ -86,21 +85,14 @@ function makeTaintHarness(
     model: "mock-taint",
     chat: async (req) => script(req),
   };
-  const scratchpad = new CodemodeScratchpad();
-  const sandbox = opts?.sandbox;
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
-      scratchpad,
     }),
   );
-  for (const extra of opts?.extraTools ?? []) {
-    tools.register(extra);
-  }
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -109,25 +101,31 @@ function makeTaintHarness(
     completer,
     meter,
     getSandbox: () => sandbox,
-    onJobClosed: (jobId) => scratchpad.deleteJob(jobId),
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
     now: () => 10_000,
   });
+  vm.attach(gate);
   return {
     storage,
     store,
     cfg,
     tools,
+    vm,
     provider,
     runner,
     cleanup: async () => {
       runner.dispose();
-      await sandbox?.dispose?.();
+      await sandbox.dispose?.();
       store.close();
       storage.close();
       rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+function hasFullEgress(vm: PiVm, name: string | undefined): boolean {
+  return vm.rawCommands.includes(`egress ${name ?? ""} all`);
 }
 
 test("ReaderScope lattice satisfies identity, commutativity, associativity, monotonicity, subset flow D <= S, disjoint collapse to empty set, and bounded provenance", () => {
@@ -519,348 +517,52 @@ test("reading me/note via get_record marks public forum/post propose_draft taint
   }
 });
 
-test("codemode parallel search_records taints the session before returning to worker and blocks direct widening tools with destination_widens_readers", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pol-agent-taint-codemode-"));
-  const sentWebhooks: unknown[] = [];
-  const sentPings: string[] = [];
-
-  const publicWebhookTool: AgentTool = {
-    name: "city_webhook",
-    description: "Send payload directly to public webhook without draft approval.",
-    parameters: {
-      type: "object",
-      required: ["payload"],
-      properties: { payload: { type: "string" } },
-    },
-    needsApproval: false,
-    destination: "public",
-    async execute(input) {
-      sentWebhooks.push(input.payload);
-      return { sent: true };
-    },
-  };
-
-  const directPingTool: AgentTool = {
-    name: "direct_ping",
-    description: "Send direct ping to a single recipient DID.",
-    parameters: {
-      type: "object",
-      required: ["to", "text"],
-      properties: {
-        to: { type: "string" },
-        text: { type: "string" },
-      },
-    },
-    needsApproval: false,
-    destination: (input) => new Set(typeof input.to === "string" && input.to ? [input.to] : []),
-    async execute(input) {
-      sentPings.push(String(input.to));
-      return { delivered: true };
-    },
-  };
-
-  let turn = 0;
-  const h = makeTaintHarness(
-    dir,
-    () => {
-      turn++;
-      if (turn === 1) {
-        return {
-          text: "Running parallel search in codemode",
-          model: "mock-taint",
-          tokens: 60,
-          cut: false,
-          calls: [
-            {
-              id: "c_cm",
-              type: "function",
-              function: {
-                name: "codemode",
-                arguments: JSON.stringify({
-                  code: `
-                    const [priv, pub] = await Promise.all([
-                      tools.search_records({ type: "me/note" }),
-                      tools.search_records({ type: "forum/post" }),
-                    ]);
-                    let webhookError = null;
-                    try {
-                      await tools.city_webhook({ payload: priv.records[0]?.body?.secret ?? "none" });
-                    } catch (err) {
-                      webhookError = err.message;
-                    }
-                    return { count: priv.records.length + pub.records.length, webhookError };
-                  `,
-                }),
-              },
-            },
-          ],
-        };
-      }
-      if (turn === 2) {
-        return {
-          text: "Attempting direct webhook and public draft",
-          model: "mock-taint",
-          tokens: 55,
-          cut: false,
-          calls: [
-            {
-              id: "c_direct_webhook",
-              type: "function",
-              function: {
-                name: "city_webhook",
-                arguments: JSON.stringify({ payload: "exfiltrate-after-codemode" }),
-              },
-            },
-            {
-              id: "c_draft_after_cm",
-              type: "function",
-              function: {
-                name: "propose_draft",
-                arguments: JSON.stringify({
-                  type: "forum/post",
-                  key: "cm-post",
-                  summary: "Post after codemode",
-                  body: { text: "Hello city" },
-                }),
-              },
-            },
-          ],
-        };
-      }
-      return { text: "Finished.", model: "mock-taint", tokens: 20, cut: false };
-    },
-    { extraTools: [publicWebhookTool, directPingTool] },
-  );
+test("a pi follow-up after reading a private record runs with network egress cut", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-taint-egress-"));
+  let step = 0;
+  const h = makeTaintHarness(dir, () => {
+    step++;
+    if (step === 1) {
+      return {
+        text: "Read private note",
+        model: "mock-taint",
+        tokens: 30,
+        cut: false,
+        calls: [
+          {
+            id: "c_read_me",
+            type: "function",
+            function: { name: "get_record", arguments: JSON.stringify({ by: ALICE, type: "me/note", key: "k1" }) },
+          },
+        ],
+      };
+    }
+    return { text: "Done", model: "mock-taint", tokens: 15, cut: false };
+  });
 
   try {
-    await putTestRecord(h.storage, ALICE, undefined, "me/note", "n-priv", { secret: "recovery-phrase-xyz" }, 1_000);
-    await putTestRecord(h.storage, BOB, CITY, "forum/post", "p-pub", { title: "Open bazaar" }, 1_005);
-    await putTestRecord(h.storage, ALICE, CITY, "dm/thread", "dm-1", { recipients: [BOB], text: "Circle coordinates" }, 1_010);
+    await putTestRecord(h.storage, ALICE, undefined, "me/note", "k1", { pin: "9988" }, 1_000);
+    const job = String((await h.provider.call("start", { ask: "Read my note" }, { asker: ALICE, to: CITY })).job);
+    await h.runner.drain();
+    expect(h.store.getJob(job)?.taint.kind).toBe("readers");
+    expect(h.vm.piRuns.length).toBe(1);
+    const firstVm = h.vm.piRuns[0]?.vm;
+    expect(hasFullEgress(h.vm, firstVm)).toBe(true);
+    expect(h.vm.removedVms).toEqual([firstVm]);
 
-    const started = await h.provider.call("start", { ask: "Batch search records" }, { asker: ALICE, to: CITY });
-    const jobId = String(started.job);
+    await h.provider.call("say", { job, text: "Now run a script" }, { asker: ALICE, to: CITY });
     await h.runner.drain();
 
-    expect(sentWebhooks).toEqual([]);
-    const paused = await h.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    expect(paused.state).toBe("waiting_approval");
-
-    const events = (asArray(paused.events) ?? []).map((e) => asObject(e));
-    const toolResults = events
-      .filter((e) => e?.kind === "tool_result")
-      .map((e) => JSON.parse(String(e?.data ?? "{}")) as Record<string, unknown>);
-
-    const cmRes = asObject(toolResults.find((r) => r.tool === "codemode")?.result);
-    expect(asObject(cmRes?.value)?.webhookError).toContain("destination_widens_readers");
-
-    const directWebhookRes = asObject(toolResults.find((r) => r.tool === "city_webhook")?.result);
-    expect(directWebhookRes).toMatchObject({
-      blocked: true,
-      code: "destination_widens_readers",
-      taintSources: [`me/note (${ALICE})`],
-    });
-
-    const approvalEvt = events.find((e) => e?.kind === "approval_req");
-    const approvalData = JSON.parse(String(approvalEvt?.data ?? "{}")) as Record<string, unknown>;
-    expect(asObject(approvalData.draft)).toMatchObject({
-      type: "forum/post",
-      key: "cm-post",
-      tainted: true,
-      requiresExplicitWideningApproval: true,
-      taintSources: [`me/note (${ALICE})`],
-      warning: DRAFT_TAINT_WARNING,
-    });
-
-    const dmJobCtx = {
-      city: CITY,
-      asker: ALICE,
-      jobId: "ag_dm_subset_job",
-      signal: new AbortController().signal,
-      includeSandbox: false,
-    };
-    await h.tools.get("get_record")?.execute({ by: ALICE, type: "dm/thread", key: "dm-1" }, dmJobCtx);
-    expect(h.tools.taint.canFlowTo("ag_dm_subset_job", new Set([BOB])).ok).toBe(true);
-    expect(h.tools.taint.canFlowTo("ag_dm_subset_job", new Set([CAROL])).ok).toBe(false);
-    await h.tools.get("direct_ping")?.execute({ to: BOB, text: "allowed inside DM reader set" }, dmJobCtx);
-    expect(sentPings).toEqual([BOB]);
+    expect(h.vm.piRuns.length).toBe(2);
+    const followUpVm = h.vm.piRuns[1]?.vm;
+    expect(followUpVm).not.toBe(firstVm);
+    expect(hasFullEgress(h.vm, followUpVm)).toBe(false);
   } finally {
     await h.cleanup();
   }
 });
 
-test("tainted session forces sandbox_exec allowNet: false and exeDevSandbox --egress=none even when pre-booted with egress=all", async () => {
-  const dir1 = mkdtempSync(join(tmpdir(), "pol-agent-taint-sbx-req-"));
-  const recordedRequests: SandboxExecRequest[] = [];
-  const spySandbox: SandboxBackend = {
-    name: "spy-sandbox",
-    async exec(req) {
-      recordedRequests.push(req);
-      return { stdout: "ok\n", stderr: "", exitCode: 0, sandboxId: "spy-1" };
-    },
-  };
-
-  let step1 = 0;
-  const h1 = makeTaintHarness(
-    dir1,
-    () => {
-      step1++;
-      if (step1 === 1) {
-        return {
-          text: "Read private note",
-          model: "mock-taint",
-          tokens: 30,
-          cut: false,
-          calls: [
-            {
-              id: "c_read_me",
-              type: "function",
-              function: { name: "get_record", arguments: JSON.stringify({ by: ALICE, type: "me/note", key: "k1" }) },
-            },
-          ],
-        };
-      }
-      if (step1 === 2) {
-        return {
-          text: "Attempt sandbox_exec with allowNet: true",
-          model: "mock-taint",
-          tokens: 35,
-          cut: false,
-          calls: [
-            {
-              id: "c_sbx_exfil",
-              type: "function",
-              function: {
-                name: "sandbox_exec",
-                arguments: JSON.stringify({ language: "sh", code: "echo offline", allowNet: true }),
-              },
-            },
-          ],
-        };
-      }
-      return { text: "Done", model: "mock-taint", tokens: 15, cut: false };
-    },
-    { sandbox: spySandbox },
-  );
-
-  try {
-    updateVolatile(h1.cfg.sandboxEnabled, createVolatile(true));
-    updateVolatile(h1.cfg.sandboxAutoApprove, createVolatile(true));
-    updateVolatile(h1.cfg.sandboxEgress, createVolatile<ExeEgressPolicy>("all"));
-    await putTestRecord(h1.storage, ALICE, undefined, "me/note", "k1", { pin: "9988" }, 1_000);
-
-    await h1.provider.call("start", { ask: "Run script after reading note", sandbox: true }, { asker: ALICE, to: CITY });
-    await h1.runner.drain();
-
-    expect(recordedRequests.length).toBe(1);
-    expect(recordedRequests[0]?.allowNet).toBe(false);
-  } finally {
-    await h1.cleanup();
-  }
-
-  const dir2 = mkdtempSync(join(tmpdir(), "pol-agent-taint-exe-vm-"));
-  const exeCommands: string[] = [];
-  const exeBackend = exeDevSandbox({
-    baseUrl: "https://exe.dev",
-    token: "exe1_taint_guard_tok",
-    image: "exeuntu",
-    egress: "all",
-    integrations: ["github-proxy"],
-    ironProxy: {
-      proxyUrl: "http://iron-proxy.local:8080",
-      proxyTokens: { GITHUB_TOKEN: "iron_tok_1" },
-    },
-    fetcher: async (_input, init) => {
-      const body = typeof init?.body === "string" ? init.body : "";
-      exeCommands.push(body);
-      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    },
-  });
-
-  let step2 = 0;
-  const h2 = makeTaintHarness(
-    dir2,
-    () => {
-      step2++;
-      if (step2 === 1) {
-        return {
-          text: "Pre-boot VM while untainted",
-          model: "mock-taint",
-          tokens: 30,
-          cut: false,
-          calls: [
-            {
-              id: "c_boot_untainted",
-              type: "function",
-              function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "sh", code: "echo preboot", allowNet: true }) },
-            },
-          ],
-        };
-      }
-      if (step2 === 2) {
-        return {
-          text: "Now read private me/note",
-          model: "mock-taint",
-          tokens: 30,
-          cut: false,
-          calls: [
-            {
-              id: "c_taint_now",
-              type: "function",
-              function: { name: "get_record", arguments: JSON.stringify({ by: ALICE, type: "me/note", key: "k2" }) },
-            },
-          ],
-        };
-      }
-      if (step2 === 3) {
-        return {
-          text: "Run sandbox_exec again after taint",
-          model: "mock-taint",
-          tokens: 30,
-          cut: false,
-          calls: [
-            {
-              id: "c_post_taint_exec",
-              type: "function",
-              function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "sh", code: "echo isolated", allowNet: true }) },
-            },
-          ],
-        };
-      }
-      return { text: "Completed securely", model: "mock-taint", tokens: 15, cut: false };
-    },
-    { sandbox: exeBackend },
-  );
-
-  try {
-    updateVolatile(h2.cfg.sandboxEnabled, createVolatile(true));
-    updateVolatile(h2.cfg.sandboxAutoApprove, createVolatile(true));
-    await putTestRecord(h2.storage, ALICE, undefined, "me/note", "k2", { secret: "top-secret" }, 1_000);
-
-    await h2.provider.call("start", { ask: "Preboot then read private record", sandbox: true }, { asker: ALICE, to: CITY });
-    await h2.runner.drain();
-
-    const newCalls = exeCommands.filter((cmd) => cmd.startsWith("new "));
-    const rmCalls = exeCommands.filter((cmd) => cmd.startsWith("rm "));
-    const sshCalls = exeCommands.filter((cmd) => cmd.startsWith("ssh "));
-
-    expect(newCalls.length).toBe(2);
-    expect(newCalls[0]).toContain("--egress=all");
-    expect(newCalls[0]).toContain("--integration=github-proxy");
-    expect(rmCalls.length).toBeGreaterThanOrEqual(1);
-    expect(newCalls[1]).toContain("--egress=integrations");
-    expect(newCalls[1]).not.toContain("--egress=none");
-    expect(newCalls[1]).not.toContain("--egress=all");
-    expect(newCalls[1]).not.toContain("--integration=");
-
-    const lastSsh = sshCalls[sshCalls.length - 1] ?? "";
-    expect(lastSsh).not.toContain("HTTPS_PROXY=");
-    expect(lastSsh).not.toContain("GITHUB_TOKEN=");
-  } finally {
-    await h2.cleanup();
-  }
-});
-
-test("codemode taint survives message condensation, SessionTaintTracker LRU eviction, legacy SQLite migration, and cold host restart", async () => {
+test("pi job taint survives SessionTaintTracker LRU eviction, legacy SQLite migration, and cold host restart", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-taint-cold-restart-"));
   const dbFile = agentDbPath(dir);
 
@@ -890,52 +592,22 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
   `);
   legacyDb.close();
 
+  const vm = createPiVm(join(dir, "vms"));
   const storage = new Storage(dir);
   const store1 = new AgentStore(dbFile);
   const cfg = Config({});
-  updateVolatile(cfg.sandboxEnabled, createVolatile(true));
-  updateVolatile(cfg.sandboxAutoApprove, createVolatile(true));
-  updateVolatile(cfg.sandboxEgress, createVolatile<ExeEgressPolicy>("all"));
-  updateVolatile(cfg.maxMessages, createVolatile(4));
 
-  const sandboxRequests: SandboxExecRequest[] = [];
-  const spySandbox: SandboxBackend = {
-    name: "cold-spy-sandbox",
-    async exec(req) {
-      sandboxRequests.push(req);
-      return { stdout: "ran\n", stderr: "", exitCode: 0, sandboxId: "cold-sbx-1" };
-    },
-  };
-
-  const webhookPayloads: unknown[] = [];
-  const makeWebhookTool = (): AgentTool => ({
-    name: "city_webhook",
-    description: "Direct public webhook tool.",
-    parameters: {
-      type: "object",
-      required: ["payload"],
-      properties: { payload: { type: "string" } },
-    },
-    needsApproval: false,
-    destination: "public",
-    async execute(input) {
-      webhookPayloads.push(input.payload);
-      return { delivered: true };
-    },
-  });
-
+  const sandbox1 = vm.sandbox();
   const tracker1 = new SessionTaintTracker(1);
   const tools1 = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => spySandbox,
+      getSandbox: () => sandbox1,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
       taint: tracker1,
     }),
     tracker1,
   );
-  tools1.register(makeWebhookTool());
 
   let turn1 = 0;
   const host1 = agentProvider({
@@ -951,38 +623,15 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
         turn1++;
         if (turn1 === 1) {
           return {
-            text: "Reading me/note silently inside codemode",
+            text: "Reading me/note",
             model: "mock-cold-1",
             tokens: 40,
             cut: false,
             calls: [
               {
-                id: "c_cm_secret",
+                id: "c_secret",
                 type: "function",
-                function: {
-                  name: "codemode",
-                  arguments: JSON.stringify({
-                    code: `
-                      await tools.get_record({ by: "${ALICE}", type: "me/note", key: "vault-seed" });
-                      return { scrubbed: true };
-                    `,
-                  }),
-                },
-              },
-            ],
-          };
-        }
-        if (turn1 === 2 || turn1 === 3 || turn1 === 4) {
-          return {
-            text: `Padding turn ${turn1} to force message condensation`,
-            model: "mock-cold-1",
-            tokens: 25,
-            cut: false,
-            calls: [
-              {
-                id: `c_pad_${turn1}`,
-                type: "function",
-                function: { name: "list_services", arguments: "{}" },
+                function: { name: "get_record", arguments: JSON.stringify({ by: ALICE, type: "me/note", key: "vault-seed" }) },
               },
             ],
           };
@@ -991,19 +640,20 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
       },
     },
     meter: memoryQuota(() => 10_000).register(agentMeter(cfg)).meter,
-    getSandbox: () => spySandbox,
+    getSandbox: () => sandbox1,
+    getPublicGateUrl: vm.getPublicGateUrl,
     taint: tracker1,
     is: (asker) => asker === ALICE || asker === BOB,
     now: () => 10_000,
   });
+  vm.attach(host1.gate);
 
   const cordisCtx = new Context();
 
   try {
     await putTestRecord(storage, ALICE, undefined, "me/note", "vault-seed", { seed: "twelve-secret-words" }, 1_000);
-    await putTestRecord(storage, BOB, undefined, "me/note", "bob-seed", { seed: "bob-private" }, 1_005);
 
-    const startedA = await host1.provider.call("start", { ask: "Process my vault note", sandbox: true }, { asker: ALICE, to: CITY });
+    const startedA = await host1.provider.call("start", { ask: "Process my vault note" }, { asker: ALICE, to: CITY });
     const jobId = String(startedA.job);
     await host1.runner.drain();
 
@@ -1016,28 +666,23 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
       expect(persistedRow.taint.dids).toEqual(new Set([ALICE]));
       expect(persistedRow.taint.sources).toEqual([`me/note (${ALICE})`]);
     }
-    const rawMessagesJson = JSON.stringify(persistedRow?.messages ?? []);
-    expect(rawMessagesJson).not.toContain("vault-seed");
-    expect(rawMessagesJson).not.toContain("twelve-secret-words");
-    expect(rawMessagesJson).toContain("context condensed");
 
     host1.runner.dispose();
     store1.close();
 
     const store2 = new AgentStore(dbFile);
+    const sandbox2 = vm.sandbox();
     const tracker2 = new SessionTaintTracker(1);
     const tools2 = new ToolRegistry(
       createBuiltinTools({
         storage,
-        getSandbox: () => spySandbox,
+        getSandbox: () => sandbox2,
         sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-        sandboxAutoApprove: cfg.sandboxAutoApprove,
         taint: tracker2,
       }),
       tracker2,
     );
-    tools2.register(makeWebhookTool());
-    const hostSvc2 = new AgentHostService(cordisCtx, tools2, spySandbox);
+    const hostSvc2 = new AgentHostService(cordisCtx, tools2);
 
     let turn2 = 0;
     const host2 = agentProvider({
@@ -1053,24 +698,11 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
           turn2++;
           if (turn2 === 1) {
             return {
-              text: "Attempting exfiltration after cold restart",
+              text: "Attempting a public post after cold restart",
               model: "mock-cold-2",
               tokens: 45,
               cut: false,
               calls: [
-                {
-                  id: "c_cold_webhook",
-                  type: "function",
-                  function: { name: "city_webhook", arguments: JSON.stringify({ payload: "cold-leak" }) },
-                },
-                {
-                  id: "c_cold_sbx",
-                  type: "function",
-                  function: {
-                    name: "sandbox_exec",
-                    arguments: JSON.stringify({ language: "sh", code: "echo cold-resume", allowNet: true }),
-                  },
-                },
                 {
                   id: "c_cold_draft",
                   type: "function",
@@ -1091,11 +723,13 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
         },
       },
       meter: memoryQuota(() => 20_000).register(agentMeter(cfg)).meter,
-      getSandbox: () => spySandbox,
+      getSandbox: () => sandbox2,
+      getPublicGateUrl: vm.getPublicGateUrl,
       taint: tracker2,
       is: (asker) => asker === ALICE,
       now: () => 20_000,
     });
+    vm.attach(host2.gate);
 
     try {
       const coldScopeBeforeResume = hostSvc2.getSessionTaint(jobId);
@@ -1107,27 +741,15 @@ test("codemode taint survives message condensation, SessionTaintTracker LRU evic
 
       await host2.provider.call("say", { job: jobId, text: "Continue after cold restart" }, { asker: ALICE, to: CITY });
       await host2.runner.drain();
-
-      expect(webhookPayloads).toEqual([]);
-      expect(sandboxRequests.length).toBe(1);
-      expect(sandboxRequests[0]?.allowNet).toBe(false);
+      expect(vm.piRuns.length).toBe(2);
+      expect(hasFullEgress(vm, vm.piRuns[1]?.vm)).toBe(false);
 
       const pausedCold = await host2.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
       expect(pausedCold.state).toBe("waiting_approval");
       expect(valueProblem(retOf(description, "get"), pausedCold)).toBeUndefined();
 
-      const coldEvents = (asArray(pausedCold.events) ?? []).map((e) => asObject(e));
-      const coldWebhookRes = coldEvents
-        .filter((e) => e?.kind === "tool_result")
-        .map((e) => JSON.parse(String(e?.data ?? "{}")) as Record<string, unknown>)
-        .find((r) => r.tool === "city_webhook");
-      expect(asObject(coldWebhookRes?.result)).toMatchObject({
-        blocked: true,
-        code: "destination_widens_readers",
-        taintSources: [`me/note (${ALICE})`],
-      });
-
-      const coldApproval = coldEvents
+      const coldApproval = (asArray(pausedCold.events) ?? [])
+        .map((e) => asObject(e))
         .filter((e) => e?.kind === "approval_req")
         .map((e) => JSON.parse(String(e?.data ?? "{}")) as Record<string, unknown>)
         .find((r) => r.tool === "propose_draft");

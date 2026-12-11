@@ -48,7 +48,6 @@ import {
   validateCityPassCan,
   verifyLiveCityPass,
 } from "./city-pass.ts";
-import { CodemodeScratchpad } from "./codemode.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { AgentGate } from "./gate.ts";
 import { type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
@@ -58,7 +57,6 @@ import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTo
 import { type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
 import {
-  type AgentTool,
   createBuiltinTools,
   detectMediaMime,
   type IllustrationPicture,
@@ -114,17 +112,13 @@ export interface Config {
   readonly maxSteps: Volatile<number>;
   readonly maxTokensPerJob: Volatile<number>;
   readonly defaultStepTokens: Volatile<number>;
-  readonly maxMessages: Volatile<number>;
   readonly maxChars: Volatile<number>;
   readonly wallTimeMs: Volatile<number>;
   readonly timeoutMs: Volatile<number>;
   readonly probeMs: Volatile<number>;
-  readonly sandboxEnabled: Volatile<boolean>;
   readonly sandboxEgress: Volatile<ExeEgressPolicy>;
   readonly sandboxTimeoutMs: Volatile<number>;
   readonly sandboxIdleTtlMs: Volatile<number>;
-  readonly sandboxAutoApprove: Volatile<boolean>;
-  readonly useInVmPi: Volatile<boolean>;
   readonly exeStandalone: Volatile<boolean>;
   readonly exeIntegrations: Volatile<string>;
 }
@@ -151,17 +145,13 @@ export const Config = fields<Config>({
   maxSteps: field.volatile(field.integer(1, 100, 36)),
   maxTokensPerJob: field.volatile(field.integer(1_000, 2_000_000, 240_000)),
   defaultStepTokens: field.volatile(field.integer(256, 64_000, 8_000)),
-  maxMessages: field.volatile(field.integer(4, 300, 80)),
   maxChars: field.volatile(field.integer(2_000, 10_000_000, 160_000)),
   wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
   timeoutMs: field.volatile(field.integer(1_000, 600_000, 60_000)),
   probeMs: field.volatile(probeMsField()),
-  sandboxEnabled: field.volatile(field.boolean(false)),
   sandboxEgress: field.volatile(egressField("integrations")),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
-  sandboxAutoApprove: field.volatile(field.boolean(false)),
-  useInVmPi: field.volatile(field.boolean(true)),
   exeStandalone: field.volatile(field.boolean(true)),
   exeIntegrations: field.volatile(field.string("")),
 });
@@ -276,7 +266,7 @@ export interface AgentProviderOptions {
   readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate?: AgentGate;
-  readonly getPublicGateUrl?: () => string | undefined;
+  readonly getPublicGateUrl: () => string | undefined;
   readonly getCitySite?: () => string | undefined;
   readonly citySigner?: CityRecordSigner;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
@@ -367,12 +357,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       maxSteps: opts.config.maxSteps,
       maxTokensPerJob: opts.config.maxTokensPerJob,
       defaultStepTokens: opts.config.defaultStepTokens,
-      maxMessages: opts.config.maxMessages,
       maxChars: opts.config.maxChars,
       wallTimeMs: opts.config.wallTimeMs,
-      sandboxEnabled: opts.config.sandboxEnabled,
       sandboxTimeoutMs: opts.config.sandboxTimeoutMs,
-      useInVmPi: opts.config.useInVmPi,
     },
     keys: opts.keys,
     completer: opts.completer,
@@ -380,7 +367,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     meter: opts.meter,
     getSandbox: opts.getSandbox,
     gate,
-    ...(opts.getPublicGateUrl ? { getPublicGateUrl: opts.getPublicGateUrl } : {}),
+    getPublicGateUrl: opts.getPublicGateUrl,
     ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
     isCoordinator: (asker) => opts.is(asker, "coordinator"),
     is: opts.is,
@@ -470,7 +457,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.fromCheckpoint !== undefined ? { fromCheckpoint: Number(input.fromCheckpoint) } : {}),
           ...(input.slot !== undefined ? { slot: input.slot } : {}),
           ...(input.think !== undefined ? { think: input.think } : {}),
-          ...(input.sandbox !== undefined ? { sandbox: input.sandbox } : {}),
           ...(input.maxSteps !== undefined ? { maxSteps: Number(input.maxSteps) } : {}),
         });
       },
@@ -938,8 +924,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         return { key: built.key, cid: written.cid.toString(), type: "arc/item" };
       },
     },
-    (asker) =>
-      asker === opts.city || (runner.hasModelBackend() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
+    (asker) => asker === opts.city || (runner.isReady() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
     {
       ...keyWards(opts.is),
       "pass-grant": ward(opts.is, ["coordinator"], "only coordinators issue city agent passes"),
@@ -989,37 +974,10 @@ export function summarizeCityServices(services: Services | undefined, city: stri
 
 export class AgentHostService extends Service {
   private readonly tools: ToolRegistry;
-  private sandbox: SandboxBackend | undefined;
-  private readonly fallbackSandbox: SandboxBackend | undefined;
 
-  constructor(ctx: Context, tools: ToolRegistry, defaultSandbox: SandboxBackend | undefined) {
+  constructor(ctx: Context, tools: ToolRegistry) {
     super(ctx, "agent");
     this.tools = tools;
-    this.fallbackSandbox = defaultSandbox;
-    this.sandbox = defaultSandbox;
-  }
-
-  registerTool(tool: AgentTool): () => void {
-    const dispose = this.tools.register(tool);
-    this.ctx.effect(() => dispose, `agent.tool(${tool.name})`);
-    return dispose;
-  }
-
-  setSandbox(backend: SandboxBackend): () => void {
-    const prev = this.sandbox;
-    this.sandbox = backend;
-    const restore = (): void => {
-      if (this.sandbox === backend) this.sandbox = prev ?? this.fallbackSandbox;
-      if (backend !== this.fallbackSandbox) {
-        void backend.dispose?.().catch(() => undefined);
-      }
-    };
-    this.ctx.effect(() => restore, `agent.sandbox(${backend.name})`);
-    return restore;
-  }
-
-  getSandbox(): SandboxBackend | undefined {
-    return this.sandbox;
   }
 
   getSessionTaint(jobId: string): ReaderScope {
@@ -1216,45 +1174,24 @@ export function apply(ctx: Context, config: Config): void {
   }, "agent blob sweep");
 
   const rawCfg = asObject(ctx.fiber.rawConfig);
-  const computeAutoSandbox = (): boolean =>
-    process.env.POL_AGENT_SANDBOX_ENABLED === "1" || Boolean(resolveExeSandboxToken(config, root, city));
-  const sandboxEnabledLive = createVolatile<boolean>(
-    rawCfg?.sandboxEnabled === undefined ? computeAutoSandbox() || readLive(config.sandboxEnabled) : readLive(config.sandboxEnabled),
-  );
-  const sandboxAutoApproveLive = createVolatile<boolean>(
-    rawCfg?.sandboxAutoApprove === undefined && computeAutoSandbox() ? true : readLive(config.sandboxAutoApprove),
-  );
-  const sandboxEgressLive = createVolatile<ExeEgressPolicy>(
-    rawCfg?.sandboxEgress === undefined && computeAutoSandbox() ? "all" : readLive(config.sandboxEgress),
-  );
-  const syncSandboxVolatiles = (): void => {
-    const autoOn = computeAutoSandbox();
-    updateVolatile(
-      sandboxEnabledLive,
-      createVolatile(rawCfg?.sandboxEnabled === undefined ? autoOn || readLive(config.sandboxEnabled) : readLive(config.sandboxEnabled)),
-    );
-    updateVolatile(
-      sandboxAutoApproveLive,
-      createVolatile(rawCfg?.sandboxAutoApprove === undefined && autoOn ? true : readLive(config.sandboxAutoApprove)),
-    );
-    updateVolatile(
-      sandboxEgressLive,
-      createVolatile<ExeEgressPolicy>(rawCfg?.sandboxEgress === undefined && autoOn ? "all" : readLive(config.sandboxEgress)),
-    );
+  const hasExeKey = (): boolean => resolveExeSandboxToken(config, root, city) !== undefined;
+  const egressFor = (): ExeEgressPolicy => (rawCfg?.sandboxEgress === undefined && hasExeKey() ? "all" : readLive(config.sandboxEgress));
+  const sandboxEgressLive = createVolatile<ExeEgressPolicy>(egressFor());
+  const syncSandboxEgress = (): void => {
+    updateVolatile(sandboxEgressLive, createVolatile<ExeEgressPolicy>(egressFor()));
   };
   ctx.on("svc/config", (changedCity) => {
-    if (changedCity === city) syncSandboxVolatiles();
+    if (changedCity === city) syncSandboxEgress();
   });
-  ctx.on("loader/volatile-update", () => syncSandboxVolatiles());
+  ctx.on("loader/volatile-update", () => syncSandboxEgress());
 
   const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, (vmName, err) => {
     log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : String(err));
   });
-  const scratchpad = new CodemodeScratchpad();
   const taint = new SessionTaintTracker();
   const attachments = new HostAttachmentStore(root);
   let hostSvc: AgentHostService | undefined;
-  const getSandbox = (): SandboxBackend | undefined => hostSvc?.getSandbox() ?? defaultSandbox;
+  const getSandbox = (): SandboxBackend | undefined => (hasExeKey() ? defaultSandbox : undefined);
   const keepBlob = (bytes: Uint8Array): KeptBlobRef => {
     const cid = agentBlobs.put(bytes, storage.now());
     return { cid: cid.toString(), size: bytes.byteLength };
@@ -1274,21 +1211,19 @@ export function apply(ctx: Context, config: Config): void {
       attachments,
       getSandbox,
       sandboxTimeoutMs: config.sandboxTimeoutMs,
-      sandboxAutoApprove: sandboxAutoApproveLive,
       listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
       keepBlob,
       drawIllustration,
       is: (asker, who) => isWho(ctx, city, asker, who),
       citySigner,
       now: storage.now,
-      scratchpad,
       taint,
     }),
     taint,
     attachments,
   );
 
-  hostSvc = new AgentHostService(ctx, tools, defaultSandbox);
+  hostSvc = new AgentHostService(ctx, tools);
 
   const {
     provider: svc,
@@ -1297,8 +1232,6 @@ export function apply(ctx: Context, config: Config): void {
   } = agentProvider({
     config: {
       ...config,
-      sandboxEnabled: sandboxEnabledLive,
-      sandboxAutoApprove: sandboxAutoApproveLive,
       sandboxEgress: sandboxEgressLive,
     },
     city,
@@ -1312,7 +1245,6 @@ export function apply(ctx: Context, config: Config): void {
     completer: openAiCompleter(config.base, config.model, config.timeoutMs),
     getSandbox,
     getPublicGateUrl: () => {
-      if (!resolveExeSandboxToken(config, root, city)) return undefined;
       const site = ctx.cities.site()?.trim();
       if (!site) return undefined;
       return `${site.replace(/\/+$/, "")}/.well-known/pol-agent-gate`;
@@ -1323,10 +1255,7 @@ export function apply(ctx: Context, config: Config): void {
     drawIllustration,
     attachments,
     taint,
-    onJobClosed: (jobId) => {
-      scratchpad.deleteJob(jobId);
-      taint.deleteSession(jobId);
-    },
+    onJobClosed: (jobId) => taint.deleteSession(jobId),
     is: (asker, who) => isWho(ctx, city, asker, who),
     storeKey: keyStore,
     probe: () => probe.now(),

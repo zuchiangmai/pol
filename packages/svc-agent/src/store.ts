@@ -23,17 +23,10 @@ export interface StoredMessage {
   readonly tool_call_id?: string;
 }
 
-export interface ToolCallItem {
-  readonly id: string;
-  readonly name: string;
-  readonly arguments: string;
-}
-
 export interface PendingApproval {
   readonly callId: string;
   readonly tool: string;
   readonly input: string;
-  readonly remainingCalls: readonly ToolCallItem[];
 }
 
 export type PlanStepStatus = "pending" | "in_progress" | "done" | "skipped";
@@ -94,7 +87,6 @@ export interface AgentJobRow {
   readonly state: AgentJobState;
   readonly slot: string;
   readonly think: boolean;
-  readonly sandboxAllowed: boolean;
   readonly maxSteps?: number;
   readonly model?: string;
   readonly stepsUsed: number;
@@ -137,7 +129,6 @@ export interface CreateJobInput {
   readonly ask: string;
   readonly slot: string;
   readonly think: boolean;
-  readonly sandboxAllowed: boolean;
   readonly maxSteps?: number;
   readonly taint?: ReaderScope;
   readonly plan?: readonly PlanStepItem[];
@@ -155,7 +146,6 @@ export interface UpdateJobPatch {
   readonly soul?: string | null;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string | null;
-  readonly sandboxAllowed?: boolean;
   readonly model?: string;
   readonly stepsUsed?: number;
   readonly tokensUsed?: number;
@@ -326,7 +316,6 @@ const SCHEMA = `
     state             text not null,
     slot              text not null,
     think             integer not null default 0,
-    sandbox_allowed   integer not null default 0,
     max_steps         integer,
     model             text,
     steps_used        integer not null default 0,
@@ -474,7 +463,6 @@ function parsePending(raw: string | null): PendingApproval | undefined {
         callId: parsed.callId,
         tool: parsed.tool,
         input: parsed.input,
-        remainingCalls: Array.isArray(parsed.remainingCalls) ? parsed.remainingCalls : [],
       };
     }
     return undefined;
@@ -678,7 +666,6 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     state: String(row.state) as AgentJobState,
     slot: String(row.slot),
     think: Number(row.think) !== 0,
-    sandboxAllowed: Number(row.sandbox_allowed) !== 0,
     ...(typeof row.max_steps === "number" ? { maxSteps: row.max_steps } : {}),
     ...(typeof row.model === "string" ? { model: row.model } : {}),
     stepsUsed: Number(row.steps_used),
@@ -843,9 +830,9 @@ export class AgentStore {
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
         id, city, asker, owner_did, holder_did, cap_cid, role_id, profile_id, uses_json, bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
-        think, sandbox_allowed, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
+        think, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
         plan_json, deliverables_json, checkpoints_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
@@ -905,7 +892,6 @@ export class AgentStore {
         "queued",
         input.slot,
         input.think ? 1 : 0,
-        input.sandboxAllowed ? 1 : 0,
         input.maxSteps ?? null,
         serializedPlan,
         serializedDeliverables,
@@ -1077,10 +1063,6 @@ export class AgentStore {
     if (patch.pluginSchemas !== undefined) {
       sets.push("plugin_schemas_json = ?");
       args.push(patch.pluginSchemas && patch.pluginSchemas.trim() !== "" ? patch.pluginSchemas.trim() : null);
-    }
-    if (patch.sandboxAllowed !== undefined) {
-      sets.push("sandbox_allowed = ?");
-      args.push(patch.sandboxAllowed ? 1 : 0);
     }
     if (patch.model !== undefined) {
       sets.push("model = ?");

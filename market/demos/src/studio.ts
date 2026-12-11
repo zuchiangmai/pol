@@ -71,8 +71,8 @@ import { CityBots, demosBotsUnit, demosReceiptsUnit } from "./units.ts";
 
 export type { DemosCtx };
 
-const NON_WEB_USES = ["records", "blobs", "vision", "art", "sandbox"] as const;
-const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art", "sandbox"] as const;
+const NON_WEB_USES = ["records", "blobs", "vision", "art"] as const;
+const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art"] as const;
 const CONNECTORS_STORE_TYPE = "demos/connectors";
 
 interface LocalDemosState {
@@ -956,7 +956,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         continueBot: continueBotFlag,
         owner,
         role,
-        sandbox: true,
         ...(usesList !== undefined ? { uses: usesList } : {}),
         ask: options.ask,
         ...(effectivePlugins.length > 0 ? { plugins: [...effectivePlugins] } : {}),

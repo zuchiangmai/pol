@@ -21,7 +21,6 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
       ask: "Summarize city events",
       slot: "main",
       think: false,
-      sandboxAllowed: false,
       messages: [{ role: "user", content: "Summarize city events" }],
       now: 1_000,
     });
@@ -35,7 +34,6 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
       ask: "Different prompt ignored on idempotent retry",
       slot: "main",
       think: false,
-      sandboxAllowed: false,
       messages: [],
       now: 1_010,
     });
@@ -56,13 +54,12 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
       ask: "Publish post",
       slot: "main",
       think: false,
-      sandboxAllowed: false,
       messages: [{ role: "user", content: "Publish post" }],
       now: 1_030,
     });
     store.updateJob(paused.job.id, {
       state: "waiting_approval",
-      pending: { callId: "c1", tool: "propose_draft", input: "{}", remainingCalls: [] },
+      pending: { callId: "c1", tool: "propose_draft", input: "{}" },
       updatedAt: 1_040,
     });
 

@@ -12,6 +12,7 @@ import { tryExecViaDaemon } from "@pol/command/daemon-client";
 import { Services, svcCall, svcList } from "@pol/host";
 import { profiles } from "@pol/profiles";
 import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
+import { createPiVm } from "@pol/svc-agent/testing";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { NonceStore, randomSecretKey, secretKeySigner, service, toHex } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -312,19 +313,20 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
   const keyFile = join(dir, "alice-key.json");
   writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(secret) }));
 
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   let turn = 0;
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
     tools: new ToolRegistry(
       createBuiltinTools({
-        getSandbox: () => undefined,
+        getSandbox: () => sandbox,
         sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-        sandboxAutoApprove: cfg.sandboxAutoApprove,
       }),
     ),
     keys: new KeyState("sk-mcp-ops-test"),
@@ -355,10 +357,12 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => 20_000,
   });
+  vm.attach(gate);
 
   const alphaDesc = service({
     $type: "svc",

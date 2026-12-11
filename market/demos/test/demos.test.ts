@@ -2063,8 +2063,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(model.sources.state.getSnapshot().routines).toHaveLength(0);
 
     await model.commands.dispatch.run({ ask: "Research solar pricing", bot: "content", web: true });
-    expect(startCalls.at(-1)?.sandbox).toBe(true);
-    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art", "sandbox"]);
+    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
     await settle();
 
     const steeredWithFile = await model.commands.steer.run({
@@ -2080,7 +2079,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     await model.commands.configure.run({ refresh: true });
     await settle();
     await model.commands.dispatch.run({ ask: "Follow up while tainted", bot: "content", web: true });
-    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "art", "sandbox"]);
+    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "art"]);
 
     const branched = await model.commands.branchCheckpoint.run({
       seq: 1,

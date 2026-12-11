@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
-import { Context, createVolatile, updateVolatile } from "cordis";
+import { createVolatile, updateVolatile } from "cordis";
 import { expect, test } from "vitest";
-import { AgentHostService, agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import type { SandboxBackend, SandboxExecRequest } from "../src/sandbox.ts";
+import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm, type PiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -48,7 +49,20 @@ async function putTestRecord(
   }, at);
 }
 
-function makeHarness(dir: string, script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer, sandbox?: SandboxBackend) {
+interface HarnessOptions {
+  readonly piInstalled?: boolean;
+  readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
+  readonly gateUrl?: () => string | undefined;
+}
+
+function makeHarness(
+  dir: string,
+  script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
+  opts: HarnessOptions = {},
+) {
+  const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-vms-"));
+  const vm = createPiVm(vmRoot, opts.piInstalled === undefined ? {} : { piInstalled: opts.piInstalled });
+  const sandbox = opts.sandbox ? opts.sandbox(vm) : vm.sandbox();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
@@ -60,16 +74,14 @@ function makeHarness(dir: string, script: (req: AgentChatRequest) => Promise<Age
     model: "mock-model",
     chat: async (req) => script(req),
   };
-  let currentSandbox: SandboxBackend | undefined = sandbox;
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => currentSandbox,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -77,10 +89,12 @@ function makeHarness(dir: string, script: (req: AgentChatRequest) => Promise<Age
     keys,
     completer,
     meter,
-    getSandbox: () => currentSandbox,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
     is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
     now: () => 10_000,
   });
+  vm.attach(gate);
   return {
     storage,
     store,
@@ -88,14 +102,14 @@ function makeHarness(dir: string, script: (req: AgentChatRequest) => Promise<Age
     tools,
     provider,
     runner,
-    setSandbox: (next: SandboxBackend | undefined) => {
-      currentSandbox = next;
-    },
+    vm,
+    sandbox,
     cleanup: () => {
       runner.dispose();
       store.close();
       storage.close();
       rmSync(dir, { recursive: true, force: true });
+      rmSync(vmRoot, { recursive: true, force: true });
     },
   };
 }
@@ -171,6 +185,7 @@ test("async loop returns job id immediately, inherits record permissions, pauses
 
     const store2 = new AgentStore(agentDbPath(dir));
     expect(store2.recoverRunning(CITY, 11_000)).toEqual([]);
+    const resumedSandbox = h.vm.sandbox();
     const resumedHarness = agentProvider({
       config: h.cfg,
       city: CITY,
@@ -183,10 +198,12 @@ test("async loop returns job id immediately, inherits record permissions, pauses
         chat: async () => ({ text: "Draft approved after restart.", model: "mock-model", tokens: 50, cut: false }),
       },
       meter: memoryQuota(() => 11_000).register(agentMeter(h.cfg)).meter,
-      getSandbox: () => undefined,
+      getSandbox: () => resumedSandbox,
+      getPublicGateUrl: h.vm.getPublicGateUrl,
       is: (asker) => asker === ALICE,
       now: () => 11_000,
     });
+    h.vm.attach(resumedHarness.gate);
     try {
       const approved = await resumedHarness.provider.call(
         "approve",
@@ -213,57 +230,39 @@ test("async loop returns job id immediately, inherits record permissions, pauses
   }
 });
 
-test("prepareStep injects mid-run steer messages, respects volatile hot config, and runs sandbox_exec when enabled", async () => {
+test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer, and the operator switch pauses new jobs", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-steer-"));
-  const executed: SandboxExecRequest[] = [];
-  const fakeSandbox: SandboxBackend = {
-    name: "fake-exe",
-    async exec(req) {
-      executed.push(req);
-      return { stdout: "42\n", stderr: "", exitCode: 0, sandboxId: "sbx-1" };
-    },
-  };
-
   let releaseStep1!: () => void;
   const step1Gate = new Promise<void>((r) => {
     releaseStep1 = r;
   });
   let callCount = 0;
   const seenUserMessages: string[] = [];
+  let bashOutput = "";
 
-  const h = makeHarness(
-    dir,
-    async (req) => {
-      callCount++;
-      for (const m of req.messages) {
-        if (m.role === "user") seenUserMessages.push(m.content);
-      }
-      if (callCount === 1) {
-        await step1Gate;
-        return {
-          text: "Running calculation in sandbox",
-          model: "mock-model",
-          tokens: 60,
-          cut: false,
-          calls: [
-            {
-              id: "c_sbx",
-              type: "function",
-              function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "js", code: "console.log(6*7)" }) },
-            },
-          ],
-        };
-      }
-      return { text: "Result is 42", model: "mock-model", tokens: 40, cut: false };
-    },
-    fakeSandbox,
-  );
+  const h = makeHarness(dir, async (req) => {
+    callCount++;
+    for (const m of req.messages) {
+      if (m.role === "user") seenUserMessages.push(m.content);
+    }
+    if (callCount === 1) {
+      await step1Gate;
+      return {
+        text: "Running calculation in the cloud computer",
+        model: "mock-model",
+        tokens: 60,
+        cut: false,
+        calls: [{ id: "c_sbx", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "echo $((6*7))" }) } }],
+      };
+    }
+    if (callCount === 2) {
+      bashOutput = req.messages.filter((m) => m.role === "tool").at(-1)?.content ?? "";
+    }
+    return { text: "Result is 42", model: "mock-model", tokens: 40, cut: false };
+  });
 
   try {
-    updateVolatile(h.cfg.sandboxEnabled, createVolatile(true));
-    updateVolatile(h.cfg.sandboxAutoApprove, createVolatile(true));
-
-    const started = await h.provider.call("start", { ask: "Compute 6*7", sandbox: true }, { asker: ALICE, to: CITY });
+    const started = await h.provider.call("start", { ask: "Compute 6*7" }, { asker: ALICE, to: CITY });
     await Promise.resolve();
     await h.provider.call("say", { job: String(started.job), text: "Also mention units" }, { asker: ALICE, to: CITY });
     releaseStep1();
@@ -271,9 +270,9 @@ test("prepareStep injects mid-run steer messages, respects volatile hot config, 
 
     const final = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
     expect(final.state).toBe("done");
-    expect(executed.length).toBe(1);
-    expect(executed[0]?.language).toBe("js");
+    expect(bashOutput.trim()).toBe("42");
     expect(seenUserMessages).toContain("Also mention units");
+    expect(h.vm.piRuns.map((r) => r.prompt)).toEqual(["Compute 6*7", "Also mention units"]);
 
     updateVolatile(h.cfg.enabled, createVolatile(false));
     await expect(h.provider.call("start", { ask: "Blocked while paused" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
@@ -284,50 +283,42 @@ test("prepareStep injects mid-run steer messages, respects volatile hot config, 
   }
 });
 
-test("AgentHostService plugin extension registers custom tools and sandboxes and cleans up on fiber dispose", async () => {
-  const root = new Context();
-  const tools = new ToolRegistry();
-  const defaultSandbox: SandboxBackend = {
-    name: "default",
-    async exec() {
-      return { stdout: "", stderr: "", exitCode: 0 };
+test("jobs fail fast without a cloud computer and fail clearly when the VM has no pi", async () => {
+  const answer = (): AgentChatAnswer => ({ text: "unused", model: "mock-model", tokens: 1, cut: false });
+  const cases: ReadonlyArray<{ readonly opts: HarnessOptions; readonly message: string }> = [
+    { opts: { sandbox: () => undefined }, message: "The assistant needs a cloud computer: this city has no exe.dev key." },
+    { opts: { gateUrl: () => undefined }, message: "The assistant needs a cloud computer: this city has no public site URL." },
+    {
+      opts: { gateUrl: () => "http://127.0.0.1:8080/.well-known/pol-agent-gate" },
+      message: "The assistant needs a cloud computer: this city's site URL is not a public https address.",
     },
-  };
-  const customSandbox: SandboxBackend = {
-    name: "custom",
-    async exec() {
-      return { stdout: "custom", stderr: "", exitCode: 0 };
-    },
-  };
+  ];
+  for (const c of cases) {
+    const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nocloud-")), answer, c.opts);
+    try {
+      expect(h.runner.isReady()).toBe(false);
+      expect(h.runner.cloudComputerProblem()).toBe(c.message);
+      await expect(h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
+        word: "busy",
+      });
+      expect(() => h.runner.start(ALICE, { ask: "Hello" })).toThrow(c.message);
+      expect(h.runner.list(ALICE)).toEqual([]);
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-nopi-")), answer, { piInstalled: false });
   try {
-    const svc = new AgentHostService(root, tools, defaultSandbox);
-    expect(svc.getSandbox()?.name).toBe("default");
-
-    const child = root.use({
-      name: "ext-plugin",
-      inject: ["agent"],
-      apply(ctx: Context) {
-        ctx.agent.registerTool({
-          name: "city_ping",
-          description: "Ping",
-          parameters: { type: "object", properties: {} },
-          async execute() {
-            return { pong: true };
-          },
-        });
-        ctx.agent.setSandbox(customSandbox);
-      },
-    });
-    await child;
-
-    expect(tools.get("city_ping")).toBeDefined();
-    expect(svc.getSandbox()?.name).toBe("custom");
-
-    await child.dispose();
-    expect(tools.get("city_ping")).toBeUndefined();
-    expect(svc.getSandbox()?.name).toBe("default");
+    expect(h.runner.isReady()).toBe(true);
+    const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+    const failed = await h.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(failed.state).toBe("failed");
+    expect(failed.error).toBe("The assistant's cloud computer has no pi agent installed.");
+    expect(h.vm.piRuns).toEqual([]);
   } finally {
-    await root.fiber.dispose();
+    h.cleanup();
   }
 });
 

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { type AiSlot, asArray, asObject, type Meter } from "@pol/svc-kit";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import type { SandboxBackend } from "./sandbox.ts";
-import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage, ToolCallItem } from "./store.ts";
+import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 
@@ -450,7 +450,7 @@ export class AgentGate {
     if (messages.length === 0) {
       return openAiError(400, "messages must be a non-empty array");
     }
-    const rawTools = asArray(body.tools);
+    const rawTools = asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, session));
     const requestedMax =
       typeof body.max_completion_tokens === "number" && Number.isFinite(body.max_completion_tokens)
         ? Math.trunc(body.max_completion_tokens)
@@ -743,7 +743,6 @@ export class AgentGate {
       jobId: session.jobId,
       ...(session.runKey !== undefined ? { runKey: session.runKey } : {}),
       signal: session.signal,
-      includeSandbox: true,
       ...(session.plugins !== undefined ? { allowedPlugins: session.plugins } : {}),
       ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}),
       ...(this.opts.hub ? { hub: this.opts.hub } : {}),
@@ -801,7 +800,6 @@ export class AgentGate {
         callId,
         tool: "ask_owner",
         input: JSON.stringify(normalizedArgs),
-        remainingCalls: [],
       };
       const question: OwnerQuestion = { callId, prompt, options };
       session.parkedApproval = { pending, question };
@@ -824,7 +822,6 @@ export class AgentGate {
         callId,
         tool: canonical,
         input: JSON.stringify(args),
-        remainingCalls: [],
       };
       const draftPreview =
         canonical === "propose_draft" ? buildProposedDraft(args, toolCtx, this.opts.taint.current(session.jobId)) : undefined;
@@ -934,6 +931,9 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
     "    type: 'object', properties: { service: { type: 'string' } }",
     "  }));",
+    "  pi.registerTool(makeTool('pol_tool_search', 'Search Tools and Services', 'Search active agent tools and host city services by keyword query.', {",
+    "    type: 'object', required: ['query'], properties: { query: { type: 'string' }, limit: { type: 'integer' } }",
+    "  }));",
     "  pi.registerTool(makeTool('pol_inspect_deck', 'Inspect Presentation Deck', 'Extract slides, notes, and 16:9 visual slideCid blobs from a .pptx or .pdf deck.', {",
     "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, title: { type: 'string' } }",
     "  }));",
@@ -977,6 +977,11 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "      actions: { type: 'array', items: { type: 'object', required: ['app', 'command', 'args'], properties: {",
     "        id: { type: 'string' }, app: { type: 'string' }, command: { type: 'string' }, label: { type: 'string' }, args: { type: 'object' }",
     "      } } }",
+    "    }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_propose_draft', 'Propose Draft Record', 'Propose a structured draft record for owner review and approval before writing or publishing.', {",
+    "    type: 'object', required: ['type', 'key', 'summary', 'body'], properties: {",
+    "      type: { type: 'string' }, key: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' }",
     "    }",
     "  }));",
     "  pi.registerTool(makeTool('pol_ask_owner', 'Ask Owner', 'Pause the task and ask the owner a multiple-choice question.', {",
@@ -1023,6 +1028,12 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "  }",
     "}",
   ].join("\n");
+}
+
+function isToolOfferedToSession(tool: unknown, session: GateRunSession): boolean {
+  const name = asObject(asObject(tool)?.function)?.name;
+  if (typeof name !== "string" || !name.startsWith("pol_") || !session.allowedTools) return true;
+  return session.allowedTools.has(name.slice(4));
 }
 
 function buildPiModelsJson(gateUrl: string): string {
@@ -1153,6 +1164,8 @@ function parsePiStdoutEvents(
         if (text) lastAssistantText = text;
         if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
           errorMessage = msg.errorMessage;
+        } else {
+          errorMessage = undefined;
         }
       }
       continue;
@@ -1344,11 +1357,9 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       stepsUsed: opts.session.stepsUsed,
       tokensUsed: opts.session.tokensUsed,
       ...(opts.session.model ? { model: opts.session.model } : {}),
-      ...(parsed.error && !parsed.text ? { error: parsed.error } : {}),
+      ...(parsed.error ? { error: parsed.error } : {}),
     };
   } finally {
     opts.gate.revokeToken(jobToken);
   }
 }
-
-export type { ToolCallItem };

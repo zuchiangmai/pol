@@ -20,22 +20,12 @@ import {
   sortPrev,
   type ValueMap,
 } from "@pol/zu";
-import { createVolatile } from "cordis";
 import { afterEach, describe, expect, test } from "vitest";
 import { parsePass } from "../../command/src/pass.ts";
-import {
-  AgentStore,
-  agentProvider,
-  type CityRecordSigner,
-  Config,
-  createBuiltinTools,
-  type SandboxBackend,
-  type SandboxExecRequest,
-  type SandboxStagedFile,
-  ToolRegistry,
-} from "../src/index.ts";
+import { AgentStore, agentProvider, type CityRecordSigner, Config, createBuiltinTools, ToolRegistry } from "../src/index.ts";
+import { createPiVm } from "../src/testing.ts";
 
-describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat sandbox tools", () => {
+describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi tools", () => {
   const dirs: string[] = [];
 
   afterEach(() => {
@@ -124,26 +114,11 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
         who,
       );
 
-    const stagedFiles: SandboxStagedFile[] = [];
-    const execRequests: SandboxExecRequest[] = [];
-    const sandbox: SandboxBackend = {
-      name: "mock-exe",
-      async exec(req) {
-        execRequests.push(req);
-        return { stdout: "sandbox-ran\n", stderr: "", exitCode: 0, sandboxId: "pol-sbx-city" };
-      },
-      async stageFiles(_sessionId, files) {
-        stagedFiles.push(...files);
-      },
-    };
+    const vm = createPiVm(join(dir, "vms"));
+    const sandbox = vm.sandbox();
 
     const store = new AgentStore(join(dir, "agent.sqlite"));
-    const cfg = {
-      ...Config({}),
-      sandboxEnabled: createVolatile(true),
-      sandboxAutoApprove: createVolatile(true),
-      useInVmPi: createVolatile(false),
-    };
+    const cfg = Config({});
 
     const tools = new ToolRegistry(
       createBuiltinTools({
@@ -151,7 +126,6 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
         store,
         getSandbox: () => sandbox,
         sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-        sandboxAutoApprove: cfg.sandboxAutoApprove,
         listServices: () => [],
         is: isFn,
         citySigner,
@@ -160,6 +134,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
     );
 
     const seenToolNames: Record<string, string[]> = {};
+    const toolResults: Record<string, string[]> = {};
     const scriptedReplies: Array<(req: { messages: readonly { content: string }[] }) => { text: string; calls?: unknown[] }> = [];
 
     const keys = new KeyState("sk-test");
@@ -168,7 +143,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
       add() {},
     } as unknown as Meter;
 
-    const { provider, runner } = agentProvider({
+    const { provider, runner, gate } = agentProvider({
       config: cfg,
       city: CITY,
       store,
@@ -177,6 +152,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
       keys,
       meter,
       getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
       getCitySite: () => "https://polis.example",
       citySigner,
       is: isFn,
@@ -186,7 +162,8 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
         model: "deepseek-test",
         async chat(req) {
           const userMsg = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "turn";
-          seenToolNames[userMsg] = (req.tools ?? []).map((t) => (t as { function?: { name?: string } }).function?.name ?? "");
+          seenToolNames[userMsg] ??= (req.tools ?? []).map((t) => (t as { function?: { name?: string } }).function?.name ?? "");
+          toolResults[userMsg] = req.messages.filter((m) => m.role === "tool").map((m) => m.content);
           const next = scriptedReplies.shift();
           if (next) {
             const out = next(req);
@@ -196,6 +173,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
         },
       },
     });
+    vm.attach(gate);
 
     return {
       CITY,
@@ -206,9 +184,10 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
       provider,
       runner,
       isFn,
-      stagedFiles,
-      execRequests,
+      vm,
+      sandbox,
       seenToolNames,
+      toolResults,
       scriptedReplies,
       advanceMs: (ms: number) => {
         nowMs += ms;
@@ -226,12 +205,13 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
       expect(h.isFn(h.CITY, "inviter")).toBe(false);
     } finally {
       h.runner.dispose();
+      await h.sandbox.dispose?.();
       h.store.close();
       h.storage.close();
     }
   });
 
-  test("pass-grant signs city cap/grant record, stages parseable @pol/cli credential into sandbox, auto-publishes allowlisted records with provenance, and revokes immediately", async () => {
+  test("pass-grant signs city cap/grant record, stages parseable @pol/cli credential into the pi VM, auto-publishes allowlisted records with provenance, and revokes immediately", async () => {
     const h = await makeHarness();
     try {
       await expect(h.provider.call("pass-grant", { bot: "pol", can: ["ai/*"] }, { asker: h.RESIDENT, to: h.CITY })).rejects.toMatchObject({
@@ -281,7 +261,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
             {
               id: "c_sbx",
               type: "function",
-              function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "sh", code: "echo hi" }) },
+              function: { name: "bash", arguments: JSON.stringify({ command: "cat .pol/pass.json" }) },
             },
             {
               id: "c_notice",
@@ -311,23 +291,23 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
       );
       await h.runner.drain();
 
-      expect(h.seenToolNames.plain_city_dispatch).toContain("sandbox_exec");
-      expect(h.seenToolNames.plain_city_dispatch).toContain("publish_city_notice");
-      expect(h.seenToolNames.plain_city_dispatch).toContain("publish_city_archive");
+      expect(h.seenToolNames.plain_city_dispatch).toContain("bash");
+      expect(h.seenToolNames.plain_city_dispatch).toContain("pol_publish_city_notice");
+      expect(h.seenToolNames.plain_city_dispatch).toContain("pol_publish_city_archive");
 
       const view = await h.provider.call("get", { job: String(started.job) }, { asker: h.COORD, to: h.CITY });
       expect(view.state).toBe("done");
       expect(view.holder).toBe(pass.who);
       expect(view.cap).toBe(pass.cap);
 
-      const stagedPassFile = h.stagedFiles.find((f) => f.path === ".pol/pass.json");
-      if (!stagedPassFile) throw new Error("expected .pol/pass.json to be staged");
-      const parsedCred = parsePass(Buffer.from(stagedPassFile.bytes).toString("utf8"));
+      const stagedPassText = h.toolResults.plain_city_dispatch?.[0];
+      if (!stagedPassText) throw new Error("expected .pol/pass.json to be staged in the VM");
+      const parsedCred = parsePass(stagedPassText);
       expect(parsedCred.holderDid).toBe(pass.who);
       expect(parsedCred.capCid).toBe(pass.cap);
       expect(parsedCred.issuer).toBe(h.CITY);
 
-      expect(h.execRequests[0]?.env).toMatchObject({
+      expect(h.vm.piRuns[0]?.env).toMatchObject({
         POL_PASS_FILE: "/workspace/.pol/pass.json",
         POL_AGENT_DID: pass.who,
         POL_CAP_CID: pass.cap,
@@ -381,11 +361,13 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
         { asker: h.COORD, to: h.CITY },
       );
       await h.runner.drain();
-      expect(h.seenToolNames.after_revoke).not.toContain("publish_city_notice");
-      expect(h.seenToolNames.after_revoke).not.toContain("publish_city_archive");
-      expect(h.seenToolNames.after_revoke).toContain("sandbox_exec");
+      expect(h.seenToolNames.after_revoke).not.toContain("pol_publish_city_notice");
+      expect(h.seenToolNames.after_revoke).not.toContain("pol_publish_city_archive");
+      expect(h.seenToolNames.after_revoke).toContain("bash");
+      expect(h.vm.piRuns.at(-1)?.env.POL_CAP_CID).toBeUndefined();
     } finally {
       h.runner.dispose();
+      await h.sandbox.dispose?.();
       h.store.close();
       h.storage.close();
     }
@@ -421,6 +403,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and plain-chat s
       expect(toolResultEvent?.data).toContain("does not allow agent/publish-notice");
     } finally {
       h.runner.dispose();
+      await h.sandbox.dispose?.();
       h.store.close();
       h.storage.close();
     }
