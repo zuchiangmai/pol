@@ -85,13 +85,20 @@ export function listen(handler: (req: Request, peer: Peer) => Promise<Response>,
         res.end();
         return;
       }
+      if (res.destroyed) {
+        void response.body.cancel().catch(() => undefined);
+        return;
+      }
       const body = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>);
       pipeline(body, res, (err) => {
         if (err && err.name !== "AbortError" && (err as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") console.error(err);
       });
     } catch (err) {
-      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      res.end("internal error\n");
+      if (res.headersSent) res.destroy();
+      else {
+        res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        res.end("internal error\n");
+      }
       console.error(err);
     }
   });
