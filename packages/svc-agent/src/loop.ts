@@ -30,6 +30,7 @@ import {
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { type CheckpointRecord, type CheckpointStore, DEFAULT_CHECKPOINT_KEEP_COUNT, MemoryCheckpointStore } from "./checkpoints.ts";
+import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { buildRoleSystemPrompt, canAccessJob, formatBotMemoryMarkdown, parseAgentRole, resolveJobOwner } from "./roles.ts";
@@ -127,6 +128,8 @@ export interface StartJobInput {
   readonly soul?: string;
   readonly continueBot?: boolean;
   readonly owner?: string;
+  readonly holder?: string;
+  readonly cap?: string;
   readonly role?: string;
   readonly profile?: string;
   readonly uses?: readonly string[];
@@ -199,6 +202,7 @@ export interface AgentRunnerOptions {
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate?: AgentGate;
   readonly getPublicGateUrl?: () => string | undefined;
+  readonly getCitySite?: () => string | undefined;
   readonly isCoordinator?: (asker: string) => boolean;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly keepBlob?: ToolRunContext["keepBlob"];
@@ -256,11 +260,16 @@ const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 
 const DECK_AUDIO_BLOB_TOOLS = new Set(["inspect_deck", "transcribe_audio", "synthesize_deck_article"]);
 
-function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot">, includeSandbox: boolean): boolean {
+const CITY_PUBLISH_TOOLS = new Set(["publish_city_notice", "publish_city_archive"]);
+
+function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot" | "holder" | "cap">, includeSandbox: boolean): boolean {
   if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) {
     return false;
   }
   if (tool.requiresBot === true && (!job.bot || job.bot.trim() === "")) {
+    return false;
+  }
+  if (CITY_PUBLISH_TOOLS.has(tool.name) && (!job.holder || !job.cap)) {
     return false;
   }
   if (job.uses === undefined) {
@@ -522,6 +531,7 @@ export class AgentRunner {
   private readonly getSandbox: () => SandboxBackend | undefined;
   private readonly gate?: AgentGate;
   private readonly getPublicGateUrl?: () => string | undefined;
+  private readonly getCitySite?: () => string | undefined;
   private readonly isCoordinator: (asker: string) => boolean;
   private readonly isFn?: (asker: string | undefined, who: Who) => boolean;
   private readonly keepBlob?: ToolRunContext["keepBlob"];
@@ -557,6 +567,7 @@ export class AgentRunner {
     this.getSandbox = opts.getSandbox;
     if (opts.gate) this.gate = opts.gate;
     if (opts.getPublicGateUrl) this.getPublicGateUrl = opts.getPublicGateUrl;
+    if (opts.getCitySite) this.getCitySite = opts.getCitySite;
     this.isCoordinator = opts.isCoordinator ?? (opts.is ? (asker) => opts.is?.(asker, "coordinator") === true : () => false);
     if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
@@ -874,14 +885,21 @@ export class AgentRunner {
     const stagedFiles: SandboxStagedFile[] = [...preparedAtts.stagedFiles];
     const attachmentPaths = preparedAtts.attachmentPaths;
     const inlineAttachmentBlocks = preparedAtts.inlineAttachmentBlocks;
-    const hasAttachments = stagedFiles.length > 0;
     const sandboxPermittedByProfile = effectiveUses === undefined || effectiveUses.includes("sandbox");
     const sandboxRequested =
-      sandboxPermittedByProfile &&
-      input.sandbox !== false &&
-      (input.sandbox === true ||
-        ((hasAttachments || branchArchive !== undefined || resolvedProfile !== undefined) && readLive(this.limits.sandboxEnabled)));
+      sandboxPermittedByProfile && input.sandbox !== false && (input.sandbox === true || readLive(this.limits.sandboxEnabled));
     const sandboxWillRun = sandboxRequested && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
+    const activeCityPass =
+      owner === this.city && bot !== undefined
+        ? (() => {
+            const candidate = this.store.getCityPass(this.city, bot);
+            if (!candidate) return undefined;
+            const check = verifyLiveCityPass(this.storage, this.city, candidate, this.now());
+            return check.active ? candidate : undefined;
+          })()
+        : undefined;
+    const resolvedHolder = input.holder?.trim() || activeCityPass?.who;
+    const resolvedCap = input.cap?.trim() || activeCityPass?.cap;
     const userContent = !sandboxWillRun && inlineAttachmentBlocks.length > 0 ? `${ask}\n\n${inlineAttachmentBlocks.join("\n\n")}` : ask;
 
     if (bot && input.continueBot === true && (!input.fromJob || input.fromJob.trim() === "") && botHead?.homeJobId) {
@@ -963,10 +981,18 @@ export class AgentRunner {
               stagedFiles: [...(prevBoot?.stagedFiles ?? []), ...stagedFiles],
             });
           }
-          if (input.soul !== undefined || input.pluginSchemas !== undefined || nextSandboxAllowed !== homeJob.sandboxAllowed) {
+          if (
+            input.soul !== undefined ||
+            input.pluginSchemas !== undefined ||
+            nextSandboxAllowed !== homeJob.sandboxAllowed ||
+            resolvedHolder !== homeJob.holder ||
+            resolvedCap !== homeJob.cap
+          ) {
             this.store.updateJob(homeJob.id, {
               ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
               ...(input.pluginSchemas !== undefined ? { pluginSchemas: pluginSchemas ?? null } : {}),
+              holder: resolvedHolder ?? null,
+              cap: resolvedCap ?? null,
               sandboxAllowed: nextSandboxAllowed,
               updatedAt: now,
             });
@@ -999,6 +1025,8 @@ export class AgentRunner {
         this.store.updateJob(homeJob.id, {
           state: "queued",
           role: nextRole,
+          holder: resolvedHolder ?? null,
+          cap: resolvedCap ?? null,
           ask,
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
           ...(input.plugins !== undefined && plugins !== undefined ? { plugins } : {}),
@@ -1104,6 +1132,8 @@ export class AgentRunner {
       city: this.city,
       asker,
       owner,
+      ...(resolvedHolder !== undefined ? { holder: resolvedHolder } : {}),
+      ...(resolvedCap !== undefined ? { cap: resolvedCap } : {}),
       role,
       ...(profileId !== undefined ? { profile: profileId } : {}),
       ...(effectiveUses !== undefined ? { uses: effectiveUses } : {}),
@@ -2027,6 +2057,15 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(formatBotMemoryMarkdown(memories), "utf8")),
       });
     }
+    if (job.owner === this.city && job.bot !== undefined) {
+      const cityPass = this.store.getCityPass(this.city, job.bot);
+      if (cityPass && verifyLiveCityPass(this.storage, this.city, cityPass, this.now()).active) {
+        overlayFiles.push({
+          path: ".pol/pass.json",
+          bytes: new Uint8Array(Buffer.from(formatAssistantCredentialJson(cityPass), "utf8")),
+        });
+      }
+    }
     if (overlayFiles.length > 0) {
       await stageWorkspaceFiles(overlayFiles);
     }
@@ -2239,10 +2278,14 @@ export class AgentRunner {
         .filter((t) => isToolAllowedForJob(t, job, includeSandbox))
         .map((t) => t.name),
     );
+    const citySite = this.getCitySite?.()?.trim();
     return {
       city: this.city,
+      ...(citySite ? { citySite } : {}),
       asker: run.asker,
       owner: job.owner,
+      ...(job.holder !== undefined ? { holder: job.holder } : {}),
+      ...(job.cap !== undefined ? { cap: job.cap } : {}),
       role: job.role,
       ...(job.bot !== undefined ? { bot: job.bot } : {}),
       store: this.store,
@@ -2399,12 +2442,25 @@ export class AgentRunner {
           const memories = currentPiJob.bot ? this.store.listMemories(this.city, currentPiJob.owner, currentPiJob.bot) : [];
           const systemMsg = messages.find((m) => m.role === "system")?.content ?? buildRoleSystemPrompt(currentPiJob.role);
 
+          const liveCityPass =
+            currentPiJob.owner === this.city && currentPiJob.bot !== undefined
+              ? (() => {
+                  const candidate = this.store.getCityPass(this.city, currentPiJob.bot);
+                  if (!candidate) return undefined;
+                  return verifyLiveCityPass(this.storage, this.city, candidate, this.now()).active ? candidate : undefined;
+                })()
+              : undefined;
+          const citySite = this.getCitySite?.()?.trim();
           const gateSession: GateRunSession = {
             jobId,
             runKey: run.runKey,
             city: this.city,
+            ...(citySite ? { citySite } : {}),
             asker: run.asker,
             owner: currentPiJob.owner,
+            ...(currentPiJob.holder !== undefined ? { holder: currentPiJob.holder } : {}),
+            ...(currentPiJob.cap !== undefined ? { cap: currentPiJob.cap } : {}),
+            ...(liveCityPass ? { passCredentialJson: formatAssistantCredentialJson(liveCityPass) } : {}),
             ...(currentPiJob.bot !== undefined ? { bot: currentPiJob.bot } : {}),
             ...(soulText !== undefined ? { soul: soulText } : {}),
             ...(currentPiJob.bot !== undefined ? { memoryMarkdown: formatBotMemoryMarkdown(memories) } : {}),

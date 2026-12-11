@@ -371,10 +371,22 @@ export default class CitiesService extends Service {
    * which goes through the chain. Answers the host's word for it.
    */
   async put(type: string, key: string, body: ValueMap): Promise<Stat> {
+    return (await this.putRecord(type, key, body)).stat;
+  }
+
+  async putRecord(type: string, key: string, body: ValueMap): Promise<{ readonly stat: Stat; readonly cid?: Cid }> {
+    return this.writeRecord(type, key, body);
+  }
+
+  async remove(type: string, key: string): Promise<{ readonly stat: Stat; readonly cid?: Cid }> {
+    return this.writeRecord(type, key, null);
+  }
+
+  private async writeRecord(type: string, key: string, body: ValueMap | null): Promise<{ readonly stat: Stat; readonly cid?: Cid }> {
     const operated = this.operated;
     const did = this.ctx.get("did");
     if (type === ROLE_TYPE || type === INVITE_TYPE) throw new CityError(`${type} records are signed through the chain`);
-    if (!operated || !did || this.closed) return "busy";
+    if (!operated || !did || this.closed) return { stat: "busy" };
     this.storage.releaseHeldBack();
     const nowInt = Math.trunc(this.storage.now());
     const held = this.storage.existing(operated.did)?.atPath(type, key) ?? [];
@@ -382,6 +394,7 @@ export default class CitiesService extends Service {
     const { current } = resolvePath(active, (id) => this.storage.activeLookup(id, nowInt));
     const prev = sortPrev(current.map((r) => r.cid));
     const last = held.reduce((m, r) => Math.max(m, Number(r.header.at)), Number.NEGATIVE_INFINITY);
+    const bodyRef = body === null ? null : bodyCid(body);
     const signed = await signRecord(
       {
         by: operated.did,
@@ -394,10 +407,11 @@ export default class CitiesService extends Service {
           Number.isFinite(last) ? last : undefined,
         ),
         ...(prev.length === 0 ? {} : { prev }),
-        body: bodyCid(body),
+        body: bodyRef,
       },
       operated.signer,
     );
+    const cid = recordCid(signed);
     const stat = await deliver(
       {
         storage: this.storage,
@@ -405,9 +419,13 @@ export default class CitiesService extends Service {
         live: this.ctx.records.live,
         check: (h, c) => this.check(h, c, this.storage.now()),
       },
-      { recs: [signed], blocks: { [bodyCid(body).toString()]: body } },
+      {
+        recs: [signed],
+        blocks: bodyRef !== null && body !== null ? { [bodyRef.toString()]: body } : {},
+      },
     );
-    return stat[recordCid(signed).toString()] ?? "bad";
+    const word = stat[cid.toString()] ?? "bad";
+    return word === "ok" ? { stat: word, cid } : { stat: word };
   }
 
   /** Done when everything the city had to sign so far is signed or has failed. */

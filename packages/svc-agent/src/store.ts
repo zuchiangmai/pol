@@ -80,6 +80,8 @@ export interface AgentJobRow {
   readonly city: string;
   readonly asker: string;
   readonly owner: string;
+  readonly holder?: string;
+  readonly cap?: string;
   readonly role: AgentRoleId;
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
@@ -122,6 +124,8 @@ export interface CreateJobInput {
   readonly city: string;
   readonly asker: string;
   readonly owner?: string;
+  readonly holder?: string;
+  readonly cap?: string;
   readonly role?: AgentRoleId;
   readonly profile?: AiCapabilityProfileId;
   readonly uses?: readonly AiSubCapability[];
@@ -145,6 +149,8 @@ export interface CreateJobInput {
 export interface UpdateJobPatch {
   readonly state?: AgentJobState;
   readonly role?: AgentRoleId;
+  readonly holder?: string | null;
+  readonly cap?: string | null;
   readonly ask?: string;
   readonly soul?: string | null;
   readonly plugins?: readonly string[];
@@ -275,12 +281,39 @@ export interface UpdateRoutineRunPatch {
   readonly updatedAt: number;
 }
 
+export interface AgentCityPassRow {
+  readonly city: string;
+  readonly bot: string;
+  readonly key: string;
+  readonly who: string;
+  readonly secretHex: string;
+  readonly cap: string;
+  readonly can: readonly string[];
+  readonly end?: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface UpsertCityPassInput {
+  readonly city: string;
+  readonly bot: string;
+  readonly key: string;
+  readonly who: string;
+  readonly secretHex: string;
+  readonly cap: string;
+  readonly can: readonly string[];
+  readonly end?: number;
+  readonly now: number;
+}
+
 const SCHEMA = `
   create table if not exists agent_jobs (
     id                text primary key,
     city              text not null,
     asker             text not null,
     owner_did         text,
+    holder_did        text,
+    cap_cid           text,
     role_id           text,
     profile_id        text,
     uses_json         text,
@@ -384,11 +417,28 @@ const SCHEMA = `
   ) strict;
   create index if not exists agent_routines_owner on agent_routines(city, owner_did, updated_at desc);
   create index if not exists agent_routines_city_enabled on agent_routines(city, enabled);
+
+  create table if not exists agent_city_passes (
+    city        text not null,
+    bot_id      text not null,
+    record_key  text not null,
+    who_did     text not null,
+    secret_hex  text not null,
+    cap_cid     text not null,
+    can_json    text not null,
+    end_ms      integer,
+    created_at  integer not null,
+    updated_at  integer not null,
+    primary key (city, bot_id)
+  ) strict;
+  create index if not exists agent_city_passes_city on agent_city_passes(city, updated_at desc);
 `;
 
 const MIGRATION_COLUMNS = [
   "taint_json",
   "owner_did",
+  "holder_did",
+  "cap_cid",
   "role_id",
   "plan_json",
   "deliverables_json",
@@ -599,6 +649,8 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
   const question = parseQuestion(typeof row.question_json === "string" ? row.question_json : null);
   const asker = String(row.asker);
   const owner = typeof row.owner_did === "string" && row.owner_did.trim() !== "" ? row.owner_did : asker;
+  const holder = typeof row.holder_did === "string" && row.holder_did.trim() !== "" ? row.holder_did : undefined;
+  const cap = typeof row.cap_cid === "string" && row.cap_cid.trim() !== "" ? row.cap_cid : undefined;
   const profile = isAiCapabilityProfileId(row.profile_id) ? row.profile_id : undefined;
   const uses = parseUses(typeof row.uses_json === "string" ? row.uses_json : null);
   const bot = typeof row.bot_id === "string" && row.bot_id.trim() !== "" ? row.bot_id : undefined;
@@ -612,6 +664,8 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     city: String(row.city),
     asker,
     owner,
+    ...(holder !== undefined ? { holder } : {}),
+    ...(cap !== undefined ? { cap } : {}),
     role: parseRoleOrGeneral(row.role_id),
     ...(profile !== undefined ? { profile } : {}),
     ...(uses !== undefined ? { uses } : {}),
@@ -639,6 +693,32 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     checkpoints: parseCheckpoints(typeof row.checkpoints_json === "string" ? row.checkpoints_json : null),
     taint: deserializeReaderScope(typeof row.taint_json === "string" ? row.taint_json : null),
     messages: parseMessages(String(row.messages_json)),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function rowToCityPass(row: Record<string, unknown>): AgentCityPassRow {
+  let can: string[] = [];
+  if (typeof row.can_json === "string") {
+    try {
+      const parsed: unknown = JSON.parse(row.can_json);
+      if (Array.isArray(parsed)) {
+        can = parsed.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+      }
+    } catch {
+      can = [];
+    }
+  }
+  return {
+    city: String(row.city),
+    bot: String(row.bot_id),
+    key: String(row.record_key),
+    who: String(row.who_did),
+    secretHex: String(row.secret_hex),
+    cap: String(row.cap_cid),
+    can,
+    ...(typeof row.end_ms === "number" ? { end: row.end_ms } : {}),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -762,10 +842,10 @@ export class AgentStore {
     this.setTaintStmt = this.db.prepare("update agent_jobs set taint_json = ? where id = ?");
     this.insertJobStmt = this.db.prepare(`
       insert into agent_jobs (
-        id, city, asker, owner_did, role_id, profile_id, uses_json, bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
+        id, city, asker, owner_did, holder_did, cap_cid, role_id, profile_id, uses_json, bot_id, soul_text, plugins_json, plugin_schemas_json, client_id, ask, state, slot,
         think, sandbox_allowed, max_steps, model, steps_used, tokens_used, text, stop_reason, error, pending_json, question_json,
         plan_json, deliverables_json, checkpoints_json, taint_json, messages_json, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, 0, null, null, null, null, null, ?, ?, null, ?, ?, ?, ?)
     `);
     this.listOwnerStmt = this.db.prepare(
       "select * from agent_jobs where city = ? and coalesce(owner_did, asker) = ? order by updated_at desc, id desc limit ?",
@@ -811,6 +891,8 @@ export class AgentStore {
         input.city,
         input.asker,
         ownerDid,
+        input.holder?.trim() || null,
+        input.cap?.trim() || null,
         roleId,
         profileId,
         serializedUses,
@@ -971,6 +1053,14 @@ export class AgentStore {
     if (patch.role !== undefined) {
       sets.push("role_id = ?");
       args.push(patch.role);
+    }
+    if (patch.holder !== undefined) {
+      sets.push("holder_did = ?");
+      args.push(patch.holder && patch.holder.trim() !== "" ? patch.holder.trim() : null);
+    }
+    if (patch.cap !== undefined) {
+      sets.push("cap_cid = ?");
+      args.push(patch.cap && patch.cap.trim() !== "" ? patch.cap.trim() : null);
     }
     if (patch.ask !== undefined) {
       sets.push("ask = ?");
@@ -1449,6 +1539,67 @@ export class AgentStore {
     const cleanId = id.trim();
     if (!cleanId) return false;
     const res = this.db.prepare("delete from agent_routines where city = ? and owner_did = ? and id = ?").run(city, ownerDid, cleanId);
+    return Number(res.changes ?? 0) > 0;
+  }
+
+  upsertCityPass(input: UpsertCityPassInput): AgentCityPassRow {
+    const cleanBot = input.bot.trim().toLowerCase();
+    const now = Math.trunc(input.now);
+    const canJson = JSON.stringify([...input.can]);
+    const endMs = input.end !== undefined ? Math.trunc(input.end) : null;
+    return this.tx(() => {
+      const existing = this.getCityPass(input.city, cleanBot);
+      const createdAt = existing ? existing.createdAt : now;
+      this.db
+        .prepare(
+          `insert into agent_city_passes (
+            city, bot_id, record_key, who_did, secret_hex, cap_cid, can_json, end_ms, created_at, updated_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          on conflict(city, bot_id) do update set
+            record_key = excluded.record_key,
+            who_did = excluded.who_did,
+            secret_hex = excluded.secret_hex,
+            cap_cid = excluded.cap_cid,
+            can_json = excluded.can_json,
+            end_ms = excluded.end_ms,
+            updated_at = excluded.updated_at`,
+        )
+        .run(input.city, cleanBot, input.key, input.who, input.secretHex, input.cap, canJson, endMs, createdAt, now);
+      const saved = this.getCityPass(input.city, cleanBot);
+      if (!saved) throw new Error("failed to save city pass");
+      return saved;
+    });
+  }
+
+  getCityPass(city: string, bot: string): AgentCityPassRow | undefined {
+    if (!this.db.isOpen) return undefined;
+    const cleanBot = bot.trim().toLowerCase();
+    if (!cleanBot) return undefined;
+    const row = this.db.prepare("select * from agent_city_passes where city = ? and bot_id = ?").get(city, cleanBot) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? rowToCityPass(row) : undefined;
+  }
+
+  listCityPasses(city: string, bot?: string): AgentCityPassRow[] {
+    if (!this.db.isOpen) return [];
+    const cleanBot = bot?.trim().toLowerCase();
+    if (cleanBot) {
+      const single = this.getCityPass(city, cleanBot);
+      return single ? [single] : [];
+    }
+    const rows = this.db.prepare("select * from agent_city_passes where city = ? order by updated_at desc, bot_id asc").all(city) as Record<
+      string,
+      unknown
+    >[];
+    return rows.map(rowToCityPass);
+  }
+
+  deleteCityPass(city: string, bot: string): boolean {
+    if (!this.db.isOpen) return false;
+    const cleanBot = bot.trim().toLowerCase();
+    if (!cleanBot) return false;
+    const res = this.db.prepare("delete from agent_city_passes where city = ? and bot_id = ?").run(city, cleanBot);
     return Number(res.changes ?? 0) > 0;
   }
 

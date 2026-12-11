@@ -3105,3 +3105,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.dm-pass-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--ui-font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--ui-muted);
+}
+
+.dm-pass-id {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ui-ink) 5%, var(--ui-bg));
+}
+
+.dm-pass-actions {
+  margin-top: 4px;
+}

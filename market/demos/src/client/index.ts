@@ -14,6 +14,8 @@ export function apply(ctx: Context): void {
     hooks: { demos: model.sources.state },
     configure: (input) => cmds.configure(input),
     saveBot: (input) => cmds.saveBot(input),
+    grantCityPass: (input) => cmds.grantPass(input),
+    revokeCityPass: (bot) => cmds.revokePass({ bot }),
     open: (job) => cmds.open({ job }),
     dispatch: (input) => cmds.dispatch(input),
     answer: (input) => cmds.answer(input),

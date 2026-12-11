@@ -19,6 +19,7 @@ import {
   type DemosAttachment,
   type DemosBot,
   type DemosCheckpoint,
+  type DemosCityPass,
   type DemosMemoryItem,
   type DemosRoutineItem,
   type DemosScope,
@@ -90,6 +91,12 @@ export interface SaveBotInput {
   readonly remove?: boolean;
 }
 
+export interface GrantCityPassInput {
+  readonly bot: string;
+  readonly can: readonly string[];
+  readonly ttlSeconds?: number;
+}
+
 export interface ConfigureInput {
   readonly bot?: string;
   readonly scope?: RequestedScope;
@@ -158,6 +165,8 @@ export interface DemosCommandOps {
   snapshot(): DemosSnapshot;
   listPlugins(): Promise<readonly AppCommandSummary[]>;
   saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
+  grantCityPass(input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>>;
+  revokeCityPass(bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>>;
   configure(input: ConfigureInput): Promise<
     ActionOutcome<{
       readonly activeBot: string;
@@ -1507,6 +1516,67 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const denied = ensureCoordinator();
         if (denied) return denied;
         return ops.configure(args);
+      },
+    }),
+
+    grantPass: cmd({
+      doc: "Sign a city cap/grant pass for a city assistant did:key.",
+      effect: "write",
+      args: s.object({
+        bot: s.doc(s.string(64), "City bot identifier"),
+        can: s.doc(s.array(s.string(128), 32), "Allowed service calls"),
+        ttlSeconds: s.optional(s.doc(s.int(), "Optional expiry duration in seconds")),
+      }),
+      ret: s.object({
+        pass: s.object({
+          bot: s.string(),
+          key: s.string(),
+          who: s.string(),
+          cap: s.string(),
+          can: s.array(s.string(), 32),
+          end: s.optional(s.int()),
+          active: s.boolean(),
+          createdAt: s.int(),
+          updatedAt: s.int(),
+        }),
+      }),
+      errs: {
+        forbidden: "Only coordinators can manage city passes.",
+        invalid: "Invalid bot identifier or capability scope.",
+        offline: "City host agent service is unavailable.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.grantCityPass({
+          bot: args.bot,
+          can: args.can,
+          ...(args.ttlSeconds !== undefined ? { ttlSeconds: args.ttlSeconds } : {}),
+        });
+      },
+    }),
+
+    revokePass: cmd({
+      doc: "Revoke a city assistant cap/grant pass by signing a tombstone record.",
+      effect: "write",
+      confirm: true,
+      args: s.object({
+        bot: s.doc(s.string(64), "City bot identifier"),
+      }),
+      ret: s.object({
+        revoked: s.boolean(),
+        bot: s.string(),
+      }),
+      errs: {
+        forbidden: "Only coordinators can manage city passes.",
+        offline: "City host agent service is unavailable.",
+      },
+      async run(args) {
+        await ops.ensureReady();
+        const denied = ensureCoordinator();
+        if (denied) return denied;
+        return ops.revokeCityPass(args.bot);
       },
     }),
   };

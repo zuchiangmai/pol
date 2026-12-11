@@ -5,6 +5,7 @@ import type {
   ConfigureInput,
   DispatchOptions,
   DispatchResult,
+  GrantCityPassInput,
   HandoffBotOptions,
   RunPluginActionInput,
   RunPluginActionResult,
@@ -18,6 +19,7 @@ import type {
   AgentRoleId,
   DemosAttachment,
   DemosBot,
+  DemosCityPass,
   DemosMemoryItem,
   DemosRoutineItem,
   DemosScope,
@@ -36,6 +38,8 @@ export interface DemosFace {
     }>
   >;
   saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
+  grantCityPass(input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>>;
+  revokeCityPass(bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>>;
   open(job: string): Promise<ActionOutcome<{ readonly job: string }>>;
   dispatch(input: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
   answer(input: {
