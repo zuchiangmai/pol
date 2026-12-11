@@ -1,14 +1,71 @@
 import type { AppCommandSummary, Model, Source } from "@pol/app-kit";
-import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { DemosCommands } from "./commands.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
-export type DemosMode = "agent" | "ai" | "none";
-export type DemosScope = "self" | "city";
+export type DemosMode = "agent" | "none";
+export type DemosScope = "city";
 export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice";
 type DemosReceiptTarget = AdoptTarget | "plugin_command";
 export type DemosPlanStatus = "pending" | "in_progress" | "done" | "skipped";
+export type DemosAgentTone =
+  | "charcoal"
+  | "walnut"
+  | "terracotta"
+  | "amber"
+  | "gold"
+  | "crimson"
+  | "emerald"
+  | "forest"
+  | "teal"
+  | "aegean"
+  | "violet"
+  | "slate";
+
+export type DemosBotShape =
+  | "tholos"
+  | "stylus"
+  | "seal"
+  | "symbolon"
+  | "clepsydra"
+  | "salpinx"
+  | "lampas"
+  | "stele"
+  | "scrolls"
+  | "olive"
+  | "amphora"
+  | "astrolabe";
+
+export const DEMOS_AGENT_TONES: readonly DemosAgentTone[] = [
+  "charcoal",
+  "walnut",
+  "terracotta",
+  "amber",
+  "gold",
+  "crimson",
+  "emerald",
+  "forest",
+  "teal",
+  "aegean",
+  "violet",
+  "slate",
+] as const;
+
+export const DEMOS_BOT_SHAPES: readonly DemosBotShape[] = [
+  "tholos",
+  "stylus",
+  "seal",
+  "symbolon",
+  "clepsydra",
+  "salpinx",
+  "lampas",
+  "stele",
+  "scrolls",
+  "olive",
+  "amphora",
+  "astrolabe",
+] as const;
 
 export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
   "agent",
@@ -24,6 +81,28 @@ export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
   "workshop",
 ]);
 
+export const CORE_CITY_MCP_PLUGINS = ["events", "spaces", "archive", "bulletin", "who", "embassy", "post", "role", "live"] as const;
+
+export function resolveBotConnectedPlugins(
+  bot: Pick<DemosBot, "plugins">,
+  availablePlugins: readonly AppCommandSummary[],
+  disabledPlugins: readonly string[] = [],
+): readonly string[] {
+  const disabled = new Set(disabledPlugins);
+  if (bot.plugins.length > 0) {
+    return bot.plugins.filter((app) => !SYSTEM_PLUGIN_APPS.has(app) && !disabled.has(app));
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const app of [...CORE_CITY_MCP_PLUGINS, ...availablePlugins.map((p) => p.app)]) {
+    const clean = app.trim();
+    if (!clean || SYSTEM_PLUGIN_APPS.has(clean) || disabled.has(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
 export interface DemosBot {
   readonly id: string;
   readonly name: string;
@@ -34,60 +113,121 @@ export interface DemosBot {
   readonly plugins: readonly string[];
   readonly updatedAt: number;
   readonly custom?: boolean;
+  readonly pending?: boolean;
 }
 
-export const DEFAULT_PERSONAL_BOTS: readonly DemosBot[] = [
-  {
-    id: "my-writer",
-    name: "Editorial Writer",
-    icon: "📝",
-    scope: "self",
-    role: "editor",
-    prompt: "Turn personal notes, transcripts, and references into structured illustrated pages.",
-    plugins: ["post", "archive", "notes"],
-    updatedAt: 0,
-  },
-  {
-    id: "my-assistant",
-    name: "Personal Assistant",
-    icon: "📓",
-    scope: "self",
-    role: "general",
-    prompt: "Organize personal schedules, room bookings, and private notes.",
-    plugins: ["events", "spaces", "notes"],
-    updatedAt: 0,
-  },
-] as const;
+export interface DemosBotStatus {
+  readonly bot: string;
+  readonly owner: string;
+  readonly job?: string;
+  readonly state?: string;
+  readonly tainted?: boolean;
+  readonly unread: number;
+  readonly memoryCount: number;
+  readonly routineCount: number;
+  readonly lastSummary?: string;
+  readonly workspaceSeq?: number;
+  readonly workspaceBytes?: number;
+  readonly updatedAt: number;
+}
+
+export interface DemosMemoryItem {
+  readonly id: string;
+  readonly bot: string;
+  readonly topic: string;
+  readonly text: string;
+  readonly tainted: boolean;
+  readonly updatedAt: number;
+}
+
+export interface DemosRoutineItem {
+  readonly id: string;
+  readonly bot: string;
+  readonly owner: string;
+  readonly role: AgentRoleId;
+  readonly name: string;
+  readonly prompt: string;
+  readonly enabled: boolean;
+  readonly triggerKind: AgentRoutineTriggerKind;
+  readonly schedule?: string;
+  readonly timezone?: string;
+  readonly eventType?: string;
+  readonly plugins?: readonly string[];
+  readonly lastRunAt?: number;
+  readonly lastStatus?: string;
+  readonly lastJob?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+const TONE_SET: ReadonlySet<string> = new Set(DEMOS_AGENT_TONES);
+const SHAPE_SET: ReadonlySet<string> = new Set(DEMOS_BOT_SHAPES);
+
+function isDemosAgentTone(value: string): value is DemosAgentTone {
+  return TONE_SET.has(value);
+}
+
+function isDemosBotShape(value: string): value is DemosBotShape {
+  return SHAPE_SET.has(value);
+}
+
+export function encodeBotIconSpec(shape: DemosBotShape, tone: DemosAgentTone): string {
+  return `${shape}:${tone}`;
+}
+
+export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "role" | "icon">): {
+  readonly shape: DemosBotShape;
+  readonly tone: DemosAgentTone;
+} {
+  const raw = bot.icon.trim();
+  const sep = raw.indexOf(":");
+  if (sep > 0) {
+    const rawShape = raw.slice(0, sep);
+    const rawTone = raw.slice(sep + 1);
+    if (isDemosBotShape(rawShape) && isDemosAgentTone(rawTone)) {
+      return { shape: rawShape, tone: rawTone };
+    }
+  }
+  if (bot.id === "pol") return { shape: "tholos", tone: "emerald" };
+  if (bot.id === "content") return { shape: "stylus", tone: "terracotta" };
+  if (bot.role === "editor") return { shape: "stylus", tone: "terracotta" };
+  if (bot.role === "clerk") return { shape: "clepsydra", tone: "aegean" };
+  if (bot.role === "curator") return { shape: "scrolls", tone: "teal" };
+  let hash = 0;
+  for (let i = 0; i < bot.id.length; i++) {
+    hash = (hash * 31 + bot.id.charCodeAt(i)) >>> 0;
+  }
+  return {
+    shape: DEMOS_BOT_SHAPES[hash % DEMOS_BOT_SHAPES.length] ?? "seal",
+    tone: DEMOS_AGENT_TONES[hash % DEMOS_AGENT_TONES.length] ?? "aegean",
+  };
+}
+
+export function agentToneOf(bot: Pick<DemosBot, "id" | "role"> & { readonly icon?: string }): DemosAgentTone {
+  return parseBotIconSpec({ id: bot.id, role: bot.role, icon: bot.icon ?? "" }).tone;
+}
 
 export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
   {
-    id: "city-ops",
-    name: "Events & Spaces Steward",
-    icon: "🏛️",
+    id: "pol",
+    name: "Pol",
+    icon: "tholos:emerald",
     scope: "city",
-    role: "clerk",
-    prompt: "Check space availability, schedule community events without conflicts, and draft notices.",
-    plugins: ["events", "spaces", "bulletin", "who"],
+    role: "general",
+    prompt:
+      "Coordinate city operations in the name of the city: run daily event and room conflict checks, draft operational notices, manage automated routines, and hand off talk recordings or slide decks to Content.",
+    plugins: [],
     updatedAt: 0,
   },
   {
-    id: "city-editor",
-    name: "City Editorial Lead",
-    icon: "✒️",
+    id: "content",
+    name: "Content",
+    icon: "stylus:terracotta",
     scope: "city",
     role: "editor",
-    prompt: "Prepare official community articles, recaps, and illustrated pages.",
-    plugins: ["post", "archive", "events"],
-    updatedAt: 0,
-  },
-  {
-    id: "city-curator",
-    name: "Archive Curator",
-    icon: "🗂️",
-    scope: "city",
-    role: "curator",
-    prompt: "Curate transcripts, recordings, links, and session notes into Archive materials.",
-    plugins: ["archive", "events"],
+    prompt:
+      "Run the city talk-to-article workflow in two phases: (1) Opening dialogue — when given an audio recording (or transcript) and a PPTX/PDF slide deck, call inspect_deck and transcribe_audio on the host first, summarize the detected slide chapters and talk themes, and use ask_owner to align with the coordinator on article angle, depth, or target audience unless already specified. (2) Synthesis — call synthesize_deck_article to align timestamped speech segments with slides, strip spoken filler while keeping authentic insights and quotes, and call deliver_draft with kind post_article embedding slideCid figures with captions alongside clean, publishable article prose.",
+    plugins: [],
     updatedAt: 0,
   },
 ] as const;
@@ -126,12 +266,12 @@ export const DEMOS_ROLES: readonly DemosRoleSpec[] = [
   },
 ] as const;
 
-export function isAgentRole(value: unknown): value is AgentRoleId {
-  return value === "editor" || value === "curator" || value === "clerk" || value === "general";
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function isDemosScope(value: unknown): value is DemosScope {
-  return value === "self" || value === "city";
+export function isAgentRole(value: unknown): value is AgentRoleId {
+  return value === "editor" || value === "curator" || value === "clerk" || value === "general";
 }
 
 export function isDeliverableKind(value: unknown): value is AgentDeliverableKind {
@@ -146,6 +286,10 @@ export function isAdoptTarget(value: unknown): value is AdoptTarget {
 
 export function isDemosReceiptTarget(value: unknown): value is DemosReceiptTarget {
   return isAdoptTarget(value) || value === "plugin_command";
+}
+
+export function isRoutineTriggerKind(value: unknown): value is AgentRoutineTriggerKind {
+  return value === "schedule" || value === "event";
 }
 
 export function defaultTargetFor(kind: AgentDeliverableKind): AdoptTarget {
@@ -288,6 +432,11 @@ export interface DemosTaskDetail {
   readonly steps: number;
   readonly tokens: number;
   readonly text?: string;
+  readonly draftText?: string;
+  readonly pollMs?: number;
+  readonly tainted?: boolean;
+  readonly stopReason?: string;
+  readonly unread?: number;
   readonly error?: string;
   readonly pending?: DemosPending;
   readonly question?: DemosQuestion;
@@ -299,10 +448,184 @@ export interface DemosTaskDetail {
   readonly updatedAt: number;
 }
 
+export type DemosRichInlineNode =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "strong"; readonly children: readonly DemosRichInlineNode[] }
+  | { readonly kind: "em"; readonly children: readonly DemosRichInlineNode[] }
+  | { readonly kind: "code"; readonly text: string }
+  | { readonly kind: "link"; readonly href: string; readonly children: readonly DemosRichInlineNode[] }
+  | { readonly kind: "br" };
+
+export type DemosRichBlockNode =
+  | { readonly kind: "paragraph"; readonly inlines: readonly DemosRichInlineNode[] }
+  | { readonly kind: "ul"; readonly items: readonly (readonly DemosRichInlineNode[])[] }
+  | { readonly kind: "ol"; readonly items: readonly (readonly DemosRichInlineNode[])[] };
+
+const HTML_ENTITY_TABLE: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+};
+
+function decodeBasicHtmlEntities(raw: string): string {
+  return raw.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, code: string) => {
+    if (code[0] === "#") {
+      const n = code[1] === "x" || code[1] === "X" ? Number.parseInt(code.slice(2), 16) : Number.parseInt(code.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
+    }
+    return HTML_ENTITY_TABLE[code.toLowerCase()] ?? whole;
+  });
+}
+
+function stripDangerousHtmlBlocks(raw: string): string {
+  return raw
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(?:script|style|iframe|object|embed|svg|math|template|noscript)\b[^>]*\/?>/gi, "");
+}
+
+function parseSafeHref(attrs: string): string | undefined {
+  const match = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(attrs);
+  const raw = decodeBasicHtmlEntities((match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim());
+  return /^https?:\/\/[^\s<>"]+$/i.test(raw) ? raw : undefined;
+}
+
+function parseRichInlineHtml(raw: string): DemosRichInlineNode[] {
+  const clean = stripDangerousHtmlBlocks(raw);
+  const tokenRe = /<(\/?)([a-zA-Z0-9]+)(\s[^>]*)?>/g;
+  interface StackFrame {
+    readonly tag: string;
+    readonly href?: string;
+    readonly nodes: DemosRichInlineNode[];
+  }
+  const root: DemosRichInlineNode[] = [];
+  const stack: StackFrame[] = [];
+  const currentTarget = (): DemosRichInlineNode[] => stack.at(-1)?.nodes ?? root;
+
+  let lastIdx = 0;
+  for (const m of clean.matchAll(tokenRe)) {
+    const idx = m.index ?? 0;
+    if (idx > lastIdx) {
+      const text = decodeBasicHtmlEntities(clean.slice(lastIdx, idx));
+      if (text) currentTarget().push({ kind: "text", text });
+    }
+    lastIdx = idx + m[0].length;
+    const closing = m[1] === "/";
+    const tag = (m[2] ?? "").toLowerCase();
+    const attrs = m[3] ?? "";
+
+    if (!closing && tag === "br") {
+      currentTarget().push({ kind: "br" });
+      continue;
+    }
+    if (!closing && (tag === "strong" || tag === "b" || tag === "em" || tag === "i" || tag === "code" || tag === "a")) {
+      const href = tag === "a" ? parseSafeHref(attrs) : undefined;
+      stack.push({ tag, ...(href ? { href } : {}), nodes: [] });
+      continue;
+    }
+    if (closing && stack.length > 0) {
+      const matchIdx = stack.map((f) => f.tag).lastIndexOf(tag);
+      if (matchIdx >= 0) {
+        while (stack.length > matchIdx) {
+          const popped = stack.pop();
+          if (!popped) break;
+          if (popped.tag === "strong" || popped.tag === "b") {
+            currentTarget().push({ kind: "strong", children: popped.nodes });
+          } else if (popped.tag === "em" || popped.tag === "i") {
+            currentTarget().push({ kind: "em", children: popped.nodes });
+          } else if (popped.tag === "code") {
+            const codeText = popped.nodes.map((n) => (n.kind === "text" || n.kind === "code" ? n.text : "")).join("");
+            currentTarget().push({ kind: "code", text: codeText });
+          } else if (popped.tag === "a" && popped.href) {
+            currentTarget().push({ kind: "link", href: popped.href, children: popped.nodes });
+          } else {
+            currentTarget().push(...popped.nodes);
+          }
+        }
+      }
+    }
+  }
+  if (lastIdx < clean.length) {
+    const tail = decodeBasicHtmlEntities(clean.slice(lastIdx));
+    if (tail) currentTarget().push({ kind: "text", text: tail });
+  }
+  while (stack.length > 0) {
+    const popped = stack.pop();
+    if (popped) currentTarget().push(...popped.nodes);
+  }
+  return root;
+}
+
+function sanitizeRichHtmlBlocks(rawHtml: string): readonly DemosRichBlockNode[] {
+  const stripped = stripDangerousHtmlBlocks(rawHtml).trim();
+  if (!stripped) return [];
+  const out: DemosRichBlockNode[] = [];
+  const blockRe = /<(ul|ol|p)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let lastIdx = 0;
+
+  const pushLooseInline = (segment: string): void => {
+    const trimmed = segment.trim();
+    if (!trimmed) return;
+    const inlines = parseRichInlineHtml(trimmed);
+    if (inlines.length > 0) out.push({ kind: "paragraph", inlines });
+  };
+
+  for (const m of stripped.matchAll(blockRe)) {
+    const idx = m.index ?? 0;
+    if (idx > lastIdx) {
+      pushLooseInline(stripped.slice(lastIdx, idx));
+    }
+    lastIdx = idx + m[0].length;
+    const tag = (m[1] ?? "").toLowerCase();
+    const inner = m[2] ?? "";
+    if (tag === "ul" || tag === "ol") {
+      const items: (readonly DemosRichInlineNode[])[] = [];
+      for (const li of inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
+        const parsedLi = parseRichInlineHtml((li[1] ?? "").trim());
+        if (parsedLi.length > 0) items.push(parsedLi);
+      }
+      if (items.length > 0) {
+        out.push({ kind: tag === "ol" ? "ol" : "ul", items });
+      }
+    } else {
+      pushLooseInline(inner);
+    }
+  }
+  if (lastIdx < stripped.length) {
+    pushLooseInline(stripped.slice(lastIdx));
+  }
+  return out;
+}
+
+function richBlocksToPlainText(nodes: readonly DemosRichBlockNode[]): string {
+  const inlineToText = (list: readonly DemosRichInlineNode[]): string =>
+    list
+      .map((n) => {
+        if (n.kind === "text" || n.kind === "code") return n.text;
+        if (n.kind === "br") return "\n";
+        return inlineToText(n.children);
+      })
+      .join("");
+  return nodes
+    .map((b) => {
+      if (b.kind === "paragraph") return inlineToText(b.inlines);
+      return b.items.map((it, idx) => `${b.kind === "ol" ? `${idx + 1}.` : "-"} ${inlineToText(it)}`).join("\n");
+    })
+    .filter((s) => s.trim() !== "")
+    .join("\n\n");
+}
+
 interface DemosArticlePreviewBlock {
   readonly id: string;
   readonly kind: "heading" | "paragraph" | "quote" | "image" | "divider";
   readonly text?: string;
+  readonly richBlocks?: readonly DemosRichBlockNode[];
   readonly level?: 2 | 3;
   readonly cite?: string;
   readonly caption?: string;
@@ -310,7 +633,7 @@ interface DemosArticlePreviewBlock {
   readonly blob?: DemosBlobItem;
 }
 
-export interface DemosArticlePreview {
+interface DemosArticlePreview {
   readonly kind: "post_article";
   readonly title: string;
   readonly lead: string;
@@ -380,12 +703,8 @@ type DemosDeliverablePreview =
 function parseBodyJson(raw: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-    if (Array.isArray(parsed)) {
-      return { actions: parsed };
-    }
+    if (isPlainRecord(parsed)) return parsed;
+    if (Array.isArray(parsed)) return { actions: parsed };
     return undefined;
   } catch {
     return undefined;
@@ -393,8 +712,7 @@ function parseBodyJson(raw: string): Record<string, unknown> | undefined {
 }
 
 function findBlobRef(raw: Record<string, unknown>, blobs: readonly DemosBlobItem[]): DemosBlobItem | undefined {
-  const media =
-    raw.media !== null && typeof raw.media === "object" && !Array.isArray(raw.media) ? (raw.media as Record<string, unknown>) : undefined;
+  const media = isPlainRecord(raw.media) ? raw.media : undefined;
   const cid = typeof raw.cid === "string" ? raw.cid.trim() : typeof media?.cid === "string" ? media.cid.trim() : "";
   const path = typeof raw.path === "string" ? raw.path.trim() : "";
   if (cid !== "") {
@@ -436,16 +754,12 @@ function parseArgsObject(raw: unknown): Readonly<Record<string, unknown>> {
   if (typeof raw === "string") {
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
+      if (isPlainRecord(parsed)) return parsed;
     } catch {
       return {};
     }
   }
-  if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
-  }
+  if (isPlainRecord(raw)) return raw;
   return {};
 }
 
@@ -453,13 +767,12 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
   if (!Array.isArray(raw)) return [];
   const out: DemosPluginActionChoice[] = [];
   for (const item of raw) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
-    const rec = item as Record<string, unknown>;
-    const label = typeof rec.label === "string" ? rec.label.trim() : "";
+    if (!isPlainRecord(item)) continue;
+    const label = typeof item.label === "string" ? item.label.trim() : "";
     if (!label) continue;
-    const id = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `choice-${out.length}`;
-    const badge = typeof rec.badge === "string" && rec.badge.trim() ? rec.badge.trim() : undefined;
-    const args = rec.args !== undefined ? parseArgsObject(rec.args) : undefined;
+    const id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `choice-${out.length}`;
+    const badge = typeof item.badge === "string" && item.badge.trim() ? item.badge.trim() : undefined;
+    const args = item.args !== undefined ? parseArgsObject(item.args) : undefined;
     out.push({
       id,
       label,
@@ -472,6 +785,82 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
 
 export function blobUrlOf(cid: string): string {
   return `/.well-known/zu-blob/${encodeURIComponent(cid)}`;
+}
+
+export function deliverableToCleanArticleText(d: DemosDeliverable): string {
+  const preview = previewDeliverable(d);
+  if (preview.kind === "post_article") {
+    const parts: string[] = [];
+    if (preview.title.trim()) parts.push(preview.title.trim());
+    if (preview.lead.trim()) parts.push(preview.lead.trim());
+    for (const block of preview.blocks) {
+      if (block.kind === "image" || block.kind === "divider") continue;
+      const blockText = (block.text ?? (block.richBlocks ? richBlocksToPlainText(block.richBlocks) : "")).trim();
+      if (!blockText) continue;
+      if (block.kind === "heading") {
+        parts.push(`${block.level === 3 ? "###" : "##"} ${blockText}`);
+      } else if (block.kind === "quote") {
+        const cleanedQuote = blockText.replace(/^[“"]+|[”"]+$/g, "").trim();
+        parts.push(`“${cleanedQuote}”${block.cite ? `\n— ${block.cite}` : ""}`);
+      } else {
+        parts.push(blockText);
+      }
+    }
+    return parts.join("\n\n");
+  }
+  if (preview.kind === "bulletin_notice") {
+    return [preview.title, preview.text].filter(Boolean).join("\n\n");
+  }
+  if (preview.kind === "archive_batch") {
+    return [d.title, ...preview.items.map((it) => [it.title, it.text ?? it.desc ?? it.about ?? ""].filter(Boolean).join("\n"))]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  if (preview.kind === "plugin_actions") {
+    return [preview.title, preview.summary].filter(Boolean).join("\n\n");
+  }
+  return [preview.title, preview.text].filter(Boolean).join("\n\n");
+}
+
+export function deliverableToMarkdown(d: DemosDeliverable): string {
+  const preview = previewDeliverable(d);
+  if (preview.kind === "post_article") {
+    const parts: string[] = [`# ${preview.title}`];
+    if (preview.lead) parts.push(preview.lead);
+    for (const block of preview.blocks) {
+      if (block.kind === "divider") {
+        parts.push("---");
+      } else if (block.kind === "heading" && block.text) {
+        parts.push(`${block.level === 3 ? "###" : "##"} ${block.text}`);
+      } else if (block.kind === "quote" && block.text) {
+        parts.push(`> ${block.text}${block.cite ? `\n> — ${block.cite}` : ""}`);
+      } else if (block.kind === "image" && block.blob) {
+        parts.push(`![${block.caption ?? block.blob.alt ?? preview.title}](${blobUrlOf(block.blob.cid)})`);
+      } else if (block.text) {
+        parts.push(block.text);
+      }
+    }
+    return parts.join("\n\n");
+  }
+  if (preview.kind === "archive_batch") {
+    return [
+      `# ${d.title}`,
+      ...preview.items.map((it) => {
+        const header = it.url ? `- [${it.title}](${it.url})` : `- **${it.title}**`;
+        const body = it.text ?? it.desc ?? it.about ?? "";
+        return body ? `${header}\n  ${body}` : header;
+      }),
+    ].join("\n\n");
+  }
+  if (preview.kind === "bulletin_notice") {
+    return [preview.title ? `# ${preview.title}` : "", preview.text].filter(Boolean).join("\n\n");
+  }
+  if (preview.kind === "plugin_actions") {
+    return [`# ${preview.title}`, preview.summary, ...preview.actions.map((a) => `- \`${a.app}.${a.command}\`: ${a.label}`)]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  return [`# ${preview.title}`, preview.text].filter(Boolean).join("\n\n");
 }
 
 export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview {
@@ -487,26 +876,25 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
           : [];
     const actions: DemosPluginActionItem[] = [];
     for (const item of rawList) {
-      if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
-      const rec = item as Record<string, unknown>;
-      let app = typeof rec.app === "string" ? rec.app.trim() : "";
-      let command = typeof rec.command === "string" ? rec.command.trim() : "";
-      const compound = typeof rec.tool === "string" ? rec.tool.trim() : typeof rec.name === "string" ? rec.name.trim() : "";
+      if (!isPlainRecord(item)) continue;
+      let app = typeof item.app === "string" ? item.app.trim() : "";
+      let command = typeof item.command === "string" ? item.command.trim() : "";
+      const compound = typeof item.tool === "string" ? item.tool.trim() : typeof item.name === "string" ? item.name.trim() : "";
       if ((!app || !command) && compound.includes(".")) {
         const dot = compound.indexOf(".");
         app = app || compound.slice(0, dot).trim();
         command = command || compound.slice(dot + 1).trim();
       }
       if (!app || !command) continue;
-      const id = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `${d.id}-act-${actions.length}`;
+      const id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `${d.id}-act-${actions.length}`;
       const label =
-        typeof rec.label === "string" && rec.label.trim()
-          ? rec.label.trim()
-          : typeof rec.title === "string" && rec.title.trim()
-            ? rec.title.trim()
+        typeof item.label === "string" && item.label.trim()
+          ? item.label.trim()
+          : typeof item.title === "string" && item.title.trim()
+            ? item.title.trim()
             : `${app}.${command}`;
-      const args = parseArgsObject(rec.args ?? rec.arguments ?? rec.input);
-      const choices = parsePluginChoices(rec.choices);
+      const args = parseArgsObject(item.args ?? item.arguments ?? item.input);
+      const choices = parsePluginChoices(item.choices);
       actions.push({
         id,
         app,
@@ -532,17 +920,16 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
 
     if (Array.isArray(parsed?.blocks)) {
       for (const item of parsed.blocks) {
-        if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
-        const rec = item as Record<string, unknown>;
-        const kind = rec.kind;
+        if (!isPlainRecord(item)) continue;
+        const kind = item.kind;
         if (kind === "divider") {
           blocks.push({ id: `${d.id}-b-${blocks.length}`, kind: "divider" });
           continue;
         }
         if (kind === "image") {
-          const blob = findBlobRef(rec, d.blobs);
-          const caption = typeof rec.caption === "string" && rec.caption.trim() ? rec.caption.trim() : blob?.alt;
-          const width = rec.width === "wide" ? "wide" : "column";
+          const blob = findBlobRef(item, d.blobs ?? []);
+          const caption = typeof item.caption === "string" && item.caption.trim() ? item.caption.trim() : blob?.alt;
+          const width = item.width === "wide" ? "wide" : "column";
           if (blob) usedCids.add(blob.cid);
           blocks.push({
             id: `${d.id}-b-${blocks.length}`,
@@ -554,18 +941,33 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
           continue;
         }
         if (kind === "heading" || kind === "paragraph" || kind === "quote") {
-          const text = typeof rec.text === "string" ? rec.text.trim() : "";
-          if (!text) continue;
-          const level = rec.level === 3 ? 3 : 2;
-          const cite = typeof rec.cite === "string" && rec.cite.trim() ? rec.cite.trim() : undefined;
+          const rawHtml = typeof item.html === "string" && item.html.trim() ? item.html.trim() : undefined;
+          const richBlocks = rawHtml ? sanitizeRichHtmlBlocks(rawHtml) : undefined;
+          const explicitText = typeof item.text === "string" ? item.text.trim() : "";
+          const text = explicitText || (richBlocks && richBlocks.length > 0 ? richBlocksToPlainText(richBlocks) : "");
+          if (!text && (!richBlocks || richBlocks.length === 0)) continue;
+          const level = item.level === 3 ? 3 : 2;
+          const cite = typeof item.cite === "string" && item.cite.trim() ? item.cite.trim() : undefined;
           blocks.push({
             id: `${d.id}-b-${blocks.length}`,
             kind,
-            text,
+            ...(text ? { text } : {}),
+            ...(richBlocks && richBlocks.length > 0 ? { richBlocks } : {}),
             ...(kind === "heading" ? { level } : {}),
             ...(kind === "quote" && cite ? { cite } : {}),
           });
         }
+      }
+    } else if (typeof parsed?.html === "string" && parsed.html.trim()) {
+      const richBlocks = sanitizeRichHtmlBlocks(parsed.html);
+      const plain = richBlocksToPlainText(richBlocks);
+      if (richBlocks.length > 0) {
+        blocks.push({
+          id: `${d.id}-b-0`,
+          kind: "paragraph",
+          text: plain,
+          richBlocks,
+        });
       }
     } else if (typeof parsed?.text === "string" && parsed.text.trim()) {
       blocks.push(...paragraphsToBlocks(parsed.text));
@@ -573,7 +975,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       blocks.push(...paragraphsToBlocks(d.body));
     }
 
-    for (const blob of d.blobs) {
+    for (const blob of d.blobs ?? []) {
       if (!usedCids.has(blob.cid) && blob.mime.startsWith("image/")) {
         blocks.push({
           id: `${d.id}-b-${blocks.length}`,
@@ -596,16 +998,15 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
     const items: DemosArchivePreviewItem[] = [];
     const rawItems = Array.isArray(parsed?.items) ? parsed.items : parsed ? [parsed] : [];
     for (const entry of rawItems) {
-      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
-      const rec = entry as Record<string, unknown>;
-      const url = typeof rec.url === "string" && /^https?:\/\//i.test(rec.url.trim()) ? rec.url.trim() : undefined;
-      const itemKind: "link" | "note" = rec.kind === "link" || url !== undefined ? "link" : "note";
-      const title = (typeof rec.title === "string" && rec.title.trim() ? rec.title.trim() : d.title).slice(0, 120);
-      const text = typeof rec.text === "string" && rec.text.trim() ? rec.text.trim() : undefined;
-      const about = typeof rec.about === "string" && rec.about.trim() ? rec.about.trim() : undefined;
-      const desc = typeof rec.desc === "string" && rec.desc.trim() ? rec.desc.trim() : undefined;
-      const tags = Array.isArray(rec.tags)
-        ? rec.tags
+      if (!isPlainRecord(entry)) continue;
+      const url = typeof entry.url === "string" && /^https?:\/\//i.test(entry.url.trim()) ? entry.url.trim() : undefined;
+      const itemKind: "link" | "note" = entry.kind === "link" || url !== undefined ? "link" : "note";
+      const title = (typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : d.title).slice(0, 120);
+      const text = typeof entry.text === "string" && entry.text.trim() ? entry.text.trim() : undefined;
+      const about = typeof entry.about === "string" && entry.about.trim() ? entry.about.trim() : undefined;
+      const desc = typeof entry.desc === "string" && entry.desc.trim() ? entry.desc.trim() : undefined;
+      const tags = Array.isArray(entry.tags)
+        ? entry.tags
             .filter((t): t is string => typeof t === "string" && t.trim() !== "")
             .map((t) => t.trim().slice(0, 40))
             .slice(0, 12)
@@ -680,8 +1081,8 @@ export function extractStoppedReason(events: readonly DemosEventItem[]): string 
     const ev = events[i];
     if (ev?.kind !== "stopped") continue;
     try {
-      const parsed = JSON.parse(ev.data) as { reason?: unknown };
-      if (typeof parsed.reason === "string" && parsed.reason.trim() !== "") {
+      const parsed: unknown = JSON.parse(ev.data);
+      if (isPlainRecord(parsed) && typeof parsed.reason === "string" && parsed.reason.trim() !== "") {
         return parsed.reason.trim();
       }
     } catch {
@@ -696,7 +1097,8 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
     const ev = events[i];
     if (ev?.kind !== "error") continue;
     try {
-      const parsed = JSON.parse(ev.data) as { error?: unknown; message?: unknown };
+      const parsed: unknown = JSON.parse(ev.data);
+      if (!isPlainRecord(parsed)) continue;
       if (typeof parsed.error === "string" && parsed.error.trim() !== "") {
         return parsed.error.trim();
       }
@@ -713,8 +1115,8 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly ready: boolean;
   readonly mode: DemosMode;
-  readonly personalAi: boolean;
   readonly busy: boolean;
+  readonly webEnabled: boolean;
   readonly me: string;
   readonly city: string | null;
   readonly cityClosed: boolean;
@@ -723,7 +1125,15 @@ export interface DemosSnapshot {
   readonly activeRole: AgentRoleId;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
+  readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
+  readonly memories: readonly DemosMemoryItem[];
+  readonly routines: readonly DemosRoutineItem[];
   readonly plugins: readonly AppCommandSummary[];
+  readonly disabledPlugins: readonly string[];
+  readonly pinnedBots: readonly string[];
+  readonly hiddenBots: readonly string[];
+  readonly unreadBots: readonly string[];
+  readonly botOrder: readonly string[];
   readonly tasks: readonly DemosTaskSummary[];
   readonly receipts: readonly DemosReceipt[];
   readonly active?: DemosTaskDetail;

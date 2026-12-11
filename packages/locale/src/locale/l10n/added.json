@@ -17941,14 +17941,14 @@
   ],
   "demos": [
     {
-      "s": "行政助手",
+      "s": "助手",
       "ctx": "manifest.name",
-      "en": "Demos"
+      "en": "Assistant"
     },
     {
-      "s": "个人与社区云端行政工作室：长文配图成稿、素材归档整理、公告简报起草与存档点续做",
+      "s": "城邦运营自动化工作流助手：日常巡检、活动场地协调与录音课件图文成稿",
       "ctx": "manifest.about",
-      "en": "Personal and community administrative studio for illustrated articles, archive curation, notices, and checkpoints"
+      "en": "City operations automation assistant for daily workflows, event coordination, and illustrated talk articles"
     }
   ]
 }

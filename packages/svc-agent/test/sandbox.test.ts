@@ -97,8 +97,8 @@ test("exeDevSandbox omits -- in ssh, maps egress none to --egress=integrations w
   expect(calls[0]?.body).toContain("--egress=integrations");
   expect(calls[0]?.body).toContain("--integration=github-proxy");
   expect(calls[1]?.body).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
-  expect(calls[2]?.body).toMatch(/^ssh pol-sbx-[a-z0-9]+ sh -lc '/);
-  expect(calls[2]?.body).not.toContain(" -- sh -lc");
+  expect(calls[2]?.body).toMatch(/^ssh pol-sbx-[a-z0-9]+ '/);
+  expect(calls[2]?.body).not.toContain(" sh -lc ");
   expect(calls[2]?.body).toContain("HTTPS_PROXY=");
   expect(calls[2]?.body).toContain("http://proxy.local:8080");
   expect(calls[2]?.body).toContain("API_TOKEN=");
@@ -160,7 +160,8 @@ test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back t
   expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --sandbox$/);
   expect(commands[1]).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
   expect(commands[2]).toMatch(/^egress pol-sbx-[a-z0-9]+ all$/);
-  expect(commands[3]).toMatch(/^ssh pol-sbx-[a-z0-9]+ sh -lc 'mkdir -p \/workspace'$/);
+  expect(commands[3]).toMatch(/^ssh pol-sbx-[a-z0-9]+ '/);
+  expect(commands[3]).toContain("mkdir -p /workspace");
 
   commands.length = 0;
   await sandbox.pauseSession?.("job-clone");
@@ -207,7 +208,7 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
     }
     if (body.startsWith("ssh ")) {
       sshBodies.push(body);
-      const m = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
       const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
       if (!dirs || !m?.[2]) return new Response("missing vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const inner = unquote(m[2])

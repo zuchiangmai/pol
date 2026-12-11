@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
-import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
   asArray,
@@ -86,6 +86,7 @@ export interface ToolRunContext {
   readonly asker: string;
   readonly owner?: string;
   readonly bot?: string;
+  readonly role?: AgentRoleId;
   readonly store?: AgentStore;
   readonly jobId: string;
   readonly runKey?: string;
@@ -2116,6 +2117,176 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const VALID_ROUTINE_EVENTS = new Set(["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"]);
+
+  const isValidRoutineScheduleString = (raw: string): boolean => {
+    if (/^once:(\d+)$/.test(raw)) {
+      const ms = Number(raw.slice(5));
+      return Number.isSafeInteger(ms) && ms > 0;
+    }
+    if (/^daily:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
+    if (/^weekdays:([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
+    if (/^weekly:([0-6]):([01]?\d|2[0-3]):([0-5]\d)$/.test(raw)) return true;
+    return false;
+  };
+
+  const skillSaveTool: AgentTool = {
+    name: "skill_save",
+    description:
+      "Crystallize a workflow taught or refined in conversation into a named reusable Skill card stored in persistent bot memory (.pol/MEMORY.md).",
+    requiresBot: true,
+    parameters: {
+      type: "object",
+      required: ["name", "summary", "steps"],
+      properties: {
+        name: { type: "string", description: "Short, clear Skill name (for example `Weekly Venue Conflict Brief`)." },
+        summary: { type: "string", description: "One-line summary of what this Skill produces." },
+        steps: {
+          type: "array",
+          items: { type: "string" },
+          description: "Ordered list of 2 to 8 concrete workflow rules or steps.",
+        },
+        id: { type: "string", description: "Optional existing Skill memory identifier to update." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const bot = ctx.bot?.trim();
+      if (!bot) throw new Error("skill_save requires an active persistent bot session");
+      const store = ctx.store ?? opts.store;
+      if (!store) throw new Error("agent store is not configured");
+      const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
+      if (!name) throw new Error("skill_save requires a non-empty name");
+      const summary = typeof input.summary === "string" ? input.summary.trim().slice(0, 240) : "";
+      if (!summary) throw new Error("skill_save requires a non-empty summary");
+      const rawSteps = asArray(input.steps) ?? [];
+      const steps = rawSteps
+        .filter((s): s is string => typeof s === "string" && s.trim() !== "")
+        .map((s) => s.trim().slice(0, 240))
+        .slice(0, 8);
+      if (steps.length === 0) throw new Error("skill_save requires at least one step");
+      const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
+      const taintedFlag = resolveScope(ctx).kind === "readers";
+      const serializedText = `${summary} | ${steps.map((s, idx) => `${idx + 1}. ${s}`).join(" · ")}`;
+      const saved = store.saveMemory({
+        city: ctx.city,
+        owner: ctx.owner ?? ctx.asker,
+        bot,
+        ...(id ? { id } : {}),
+        topic: `Skill: ${name}`,
+        text: serializedText,
+        tainted: taintedFlag,
+        now: readNow(ctx),
+      });
+      if (ctx.onMemoryChanged) {
+        await ctx.onMemoryChanged();
+      }
+      return {
+        ok: true,
+        widget: "skill",
+        skill: {
+          id: saved.id,
+          bot: saved.bot,
+          name,
+          summary,
+          steps,
+          tainted: saved.tainted,
+          updatedAt: saved.updatedAt,
+        },
+      };
+    },
+  };
+
+  const routineSaveTool: AgentTool = {
+    name: "routine_save",
+    description:
+      "Create, schedule, or toggle an automated Routine for the active bot directly from conversation (renders an inline Routine switch card).",
+    requiresBot: true,
+    parameters: {
+      type: "object",
+      required: ["name", "prompt"],
+      properties: {
+        name: { type: "string", description: "Concise Routine title shown on the switch card." },
+        prompt: { type: "string", description: "Self-contained workflow instruction the bot runs when triggered." },
+        schedule: {
+          type: "string",
+          description: "Time schedule matching `daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or `once:<epochMs>`.",
+        },
+        eventType: {
+          type: "string",
+          enum: [...VALID_ROUTINE_EVENTS],
+          description: "City record event trigger instead of a clock schedule.",
+        },
+        timezone: { type: "string", description: "Optional IANA timezone (defaults to `UTC`)." },
+        enabled: { type: "boolean", description: "Whether the Routine is active (defaults to true)." },
+        id: { type: "string", description: "Optional existing Routine identifier to update or toggle." },
+      },
+    },
+    needsApproval: false,
+    async execute(input, ctx) {
+      const bot = ctx.bot?.trim();
+      if (!bot) throw new Error("routine_save requires an active persistent bot session");
+      const store = ctx.store ?? opts.store;
+      if (!store) throw new Error("agent store is not configured");
+      const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
+      if (!name) throw new Error("routine_save requires a non-empty name");
+      const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
+      if (!prompt) throw new Error("routine_save requires a non-empty prompt");
+      const rawEvent = typeof input.eventType === "string" && input.eventType.trim() !== "" ? input.eventType.trim() : undefined;
+      const rawSchedule = typeof input.schedule === "string" && input.schedule.trim() !== "" ? input.schedule.trim() : undefined;
+      if (rawEvent !== undefined && !VALID_ROUTINE_EVENTS.has(rawEvent)) {
+        throw new Error(`eventType must be one of ${[...VALID_ROUTINE_EVENTS].join(", ")}`);
+      }
+      const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
+      if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
+        throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, or once:<epochMs>");
+      }
+      const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: rawTz }).format(new Date(0));
+      } catch {
+        throw new Error(`invalid timezone ${rawTz}`);
+      }
+      const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
+      const enabled = input.enabled !== false;
+      const saved = store.saveRoutine({
+        ...(id ? { id } : {}),
+        city: ctx.city,
+        owner: ctx.owner ?? ctx.asker,
+        asker: ctx.asker,
+        bot,
+        role: ctx.role ?? "general",
+        name,
+        prompt,
+        enabled,
+        triggerKind: rawEvent ? "event" : "schedule",
+        ...(schedule ? { schedule, timezone: rawTz } : {}),
+        ...(rawEvent ? { eventType: rawEvent } : {}),
+        ...(ctx.allowedPlugins !== undefined ? { plugins: [...ctx.allowedPlugins] } : {}),
+        now: readNow(ctx),
+      });
+      return {
+        ok: true,
+        widget: "routine",
+        routine: {
+          id: saved.id,
+          bot: saved.bot,
+          owner: saved.owner,
+          role: saved.role,
+          name: saved.name,
+          prompt: saved.prompt,
+          enabled: saved.enabled,
+          triggerKind: saved.triggerKind,
+          ...(saved.schedule !== undefined ? { schedule: saved.schedule } : {}),
+          ...(saved.timezone !== undefined ? { timezone: saved.timezone } : {}),
+          ...(saved.eventType !== undefined ? { eventType: saved.eventType } : {}),
+          createdAt: saved.createdAt,
+          updatedAt: saved.updatedAt,
+        },
+      };
+    },
+  };
+
   const handoffToBotTool: AgentTool = {
     name: "handoff_to_bot",
     description:
@@ -2481,6 +2652,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     codemode,
     memorySaveTool,
     memoryRemoveTool,
+    skillSaveTool,
+    routineSaveTool,
     handoffToBotTool,
     sandboxExec,
     readFileTool,

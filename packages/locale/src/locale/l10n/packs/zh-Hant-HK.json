@@ -476,8 +476,12 @@
   "2bovp5sfmh0": "按名字、@用户名或 DID 搜索"
  },
  "demos": {
-  "11vzkm13wp3": "展開閲讀",
-  "10w7zpqgahx": "當前設備尚未配置 AI 服務，請前往 AI 設置開啓個人 AI。"
+  "0k0jyy12s1x": "已開啓",
+  "2f0z9hiacew": "給接收助理的交辦説明…",
+  "1nwjag11zfo": "盤點近期居民名錄、角色與已開啓的城邦服務",
+  "0trx7lmyj6u": "啓用",
+  "10qkvak3xr4": "已啓用 {count} 個",
+  "1xupoxd8dbj": "正在查閲資料"
  },
  "pol-identity": {
   "014qgo0fjif": "點這裏，從密碼管理器填入",

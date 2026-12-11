@@ -6,14 +6,32 @@ export { types } from "./types.ts";
 export const name = "demos";
 export const inject = {
   required: [...PAGE_SERVICES, "data", "random"],
-  optional: ["svc.agent", "svc.ai", "commandBus"],
+  optional: ["svc.agent", "commandBus"],
 } as const;
 
 export const grants: Grants = {
   keys: { types: ["demos/bot", "demos/receipt", "post/note", "arc/item", "notice/post"] },
   data: {
-    read: ["demos/bots", "demos/tasks", "demos/deleted-tasks", "demos/local-receipts", "post/draft"],
-    write: ["demos/bots", "demos/tasks", "demos/deleted-tasks", "demos/local-receipts", "post/draft"],
+    read: [
+      "demos/bots",
+      "demos/connectors",
+      "demos/tasks",
+      "demos/deleted-tasks",
+      "demos/local-receipts",
+      "demos/memories",
+      "demos/routines",
+      "post/draft",
+    ],
+    write: [
+      "demos/bots",
+      "demos/connectors",
+      "demos/tasks",
+      "demos/deleted-tasks",
+      "demos/local-receipts",
+      "demos/memories",
+      "demos/routines",
+      "post/draft",
+    ],
   },
 };
 

@@ -18,7 +18,7 @@ export const Receipts = record("demos/receipt", ReceiptBodySchema);
 const CityBotBodySchema = s.object({
   id: s.string(64),
   name: s.string(120),
-  icon: s.string(16),
+  icon: s.string(48),
   role: s.oneOf("general", "editor", "curator", "clerk"),
   prompt: s.string(4000),
   plugins: s.array(s.string(64), 32),
@@ -63,7 +63,7 @@ export function demosReceiptsUnit(city: string): Unit<Paths<HeldRecord>, readonl
           deliverableId: parsed.body.deliverableId,
           ...(parsed.body.bot ? { bot: parsed.body.bot } : {}),
           role: parsed.body.role,
-          scope: parsed.body.scope,
+          scope: "city",
           kind: parsed.body.kind,
           target: parsed.body.target,
           title: parsed.body.title,

@@ -111,7 +111,7 @@ function createLocalVmMock(baseDir: string, extraBinDir?: string) {
       return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("ssh ")) {
-      const m = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
       const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
       if (!dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const inner = unquote(m[2])
@@ -1363,6 +1363,21 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
             ],
           };
         }
+        if (brokenSandboxMode === "stage_throw") {
+          return {
+            text: "Waking sandbox",
+            model: "mock-bugs",
+            tokens: 12,
+            cut: false,
+            calls: [
+              {
+                id: "c_wake_sbx",
+                type: "function",
+                function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "sh", code: "ls" }) },
+              },
+            ],
+          };
+        }
         return { text: "Recovered.", model: "mock-bugs", tokens: 15, cut: false };
       },
     },
@@ -1373,11 +1388,28 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   });
 
   try {
+    brokenSandboxMode = "ok";
+    const lazyChat = await provider.call(
+      "start",
+      {
+        bot: "ops",
+        sandbox: true,
+        ask: "Plain chat while VM stays sleeping",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.drain();
+    const lazyView = await provider.call("get", { job: String(lazyChat.job) }, { asker: ALICE, to: CITY });
+    expect(lazyView.state).toBe("done");
+    expect(lazyView.text).toBe("Recovered.");
+
+    brokenSandboxMode = "stage_throw";
     const failedSbx = await provider.call(
       "start",
       {
         bot: "ops",
         sandbox: true,
+        continueBot: false,
         ask: "Trigger sandbox staging failure",
       },
       { asker: ALICE, to: CITY },
@@ -1574,5 +1606,125 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     piHarness.runner.dispose();
     piStore.close();
     piStorage.close();
+  }
+});
+
+test("7) skill_save and routine_save tools crystallize conversational workflows into persistent Skill memories and live Routine schedules", async () => {
+  const dir = makeTempDir("pol-skill-routine-");
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({ sandboxEnabled: false, sandboxAutoApprove: true, useInVmPi: false });
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      store,
+      getSandbox: () => undefined,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      sandboxAutoApprove: cfg.sandboxAutoApprove,
+    }),
+  );
+  let step = 0;
+
+  const harness = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    storage,
+    tools,
+    keys: new KeyState("sk-skill"),
+    completer: {
+      provider: "Mock",
+      model: "mock-v1",
+      chat: async () => {
+        step += 1;
+        if (step === 1) {
+          return {
+            text: "",
+            calls: [
+              {
+                id: "call_skill_1",
+                type: "function",
+                function: {
+                  name: "skill_save",
+                  arguments: JSON.stringify({
+                    name: "Talk to Illustrated Essay",
+                    summary: "Align timestamped speech with slides and strip filler.",
+                    steps: [
+                      "Inspect PPTX slides on host",
+                      "Align editorial angle via ask_owner",
+                      "Synthesize clean prose and slide figures",
+                    ],
+                  }),
+                },
+              },
+              {
+                id: "call_routine_1",
+                type: "function",
+                function: {
+                  name: "routine_save",
+                  arguments: JSON.stringify({
+                    name: "Daily Venue Conflict Check",
+                    prompt: "Check today's events and room bookings for overlaps.",
+                    schedule: "daily:08:00",
+                    enabled: true,
+                  }),
+                },
+              },
+            ],
+            model: "mock-v1",
+            tokens: 45,
+            cut: false,
+          };
+        }
+        return {
+          text: "Saved your reusable Skill and scheduled the daily 08:00 Routine.",
+          model: "mock-v1",
+          tokens: 20,
+          cut: false,
+        };
+      },
+    },
+    meter,
+    getSandbox: () => undefined,
+    is: (asker) => asker === ALICE,
+    now: () => 300_000,
+  });
+
+  try {
+    const started = await harness.provider.call(
+      "start",
+      {
+        bot: "pol",
+        owner: CITY,
+        ask: "Save our talk-to-essay recipe as a Skill and run venue conflict checks daily at 08:00",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await harness.runner.drain();
+
+    const snap = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(snap.state).toBe("done");
+
+    const memoriesRes = await harness.provider.call("memory-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
+    const memories = asArray(memoriesRes.memories) ?? [];
+    expect(memories).toHaveLength(1);
+    expect(asObject(memories[0])?.topic).toBe("Skill: Talk to Illustrated Essay");
+    expect(String(asObject(memories[0])?.text)).toContain("Align timestamped speech with slides");
+
+    const routinesRes = await harness.provider.call("routine-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
+    const routines = asArray(routinesRes.routines) ?? [];
+    expect(routines).toHaveLength(1);
+    expect(asObject(routines[0])).toMatchObject({
+      bot: "pol",
+      owner: CITY,
+      name: "Daily Venue Conflict Check",
+      schedule: "daily:08:00",
+      enabled: true,
+    });
+  } finally {
+    harness.runner.dispose();
+    store.close();
+    storage.close();
   }
 });

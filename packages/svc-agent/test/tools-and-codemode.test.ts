@@ -110,7 +110,7 @@ function createDiskBackedExeMock(baseDir: string) {
     }
 
     if (body.startsWith("ssh ")) {
-      const sshMatch = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const sshMatch = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
       const vmName = sshMatch?.[1] ?? "";
       const dirs = vmDirs.get(vmName);
       if (!dirs || !sshMatch?.[2]) {
