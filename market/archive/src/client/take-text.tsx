@@ -21,7 +21,7 @@ export function TakeText({
   const pick = useRef<HTMLInputElement | null>(null);
   const [importing, setImporting] = useState(false);
   const { transcribeTake, importTranscript } = face;
-  if (w.me === "" || tp.by !== w.me || tp.archived === true) return null;
+  if (w.me === "" || tp.by !== w.me || tp.archived === true || tp.reel !== undefined) return null;
   const stt = w.stt?.get(tp.id);
   const running = stt === "";
   const canTranscribe = !!transcribeTake && w.transcribe === true && tp.text !== true;

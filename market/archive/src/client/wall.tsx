@@ -79,7 +79,12 @@ export function Face({
         .join(" ")
         .trim();
       return (
-        <span className={`ar-wc-box au${snip ? " has-snip" : ""}`}>
+        <span className={`ar-wc-box au${snip ? " has-snip" : ""}${b.reel ? " is-reel" : ""}`}>
+          {b.reel ? (
+            <span className={`ar-wc-kd reel${b.reel.state === "recording" ? " live" : ""}`}>
+              {b.reel.state === "recording" ? t("Recording live") : t("Venue", { $ctx: "Tag: raw venue recording badge" })}
+            </span>
+          ) : null}
           {snip ? (
             <span className="ar-wc-aus">{snip}</span>
           ) : (

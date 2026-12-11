@@ -97,6 +97,13 @@ export interface ArcFile {
 
 export type ArcState = "open" | "hide" | "drop";
 
+export interface ArcReelMeta {
+  readonly ref: string;
+  readonly space: string;
+  readonly spaceName: string;
+  readonly state: "recording" | "sealed";
+}
+
 export interface ArcBlock {
   readonly id: string;
   readonly ref: string;
@@ -134,6 +141,7 @@ export interface ArcBlock {
   readonly sharer: ArcSharer | null;
   readonly pending: boolean;
   readonly archived?: boolean;
+  readonly reel?: ArcReelMeta;
 }
 
 export interface ArcEvent {
@@ -194,6 +202,7 @@ export interface ArcComment {
   readonly body: { readonly text: string };
   readonly pending: boolean;
   readonly archived?: boolean;
+  readonly reel?: ArcReelMeta;
 }
 
 interface ArcCity {
@@ -201,6 +210,7 @@ interface ArcCity {
   readonly name: string;
   readonly members: ReadonlySet<string>;
   readonly coordinators: ReadonlySet<string>;
+  readonly reviewers?: ReadonlySet<string>;
 }
 
 export interface ArcWorld {
@@ -296,6 +306,7 @@ export interface ArcTape {
   readonly trText: readonly { readonly t: number; readonly text: string }[];
   readonly archived?: boolean;
   readonly text?: true;
+  readonly reel?: ArcReelMeta;
 }
 
 export interface ArcLiveReport {

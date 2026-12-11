@@ -338,7 +338,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
     });
   const blocks = new Map<string, Block>();
   for (const b of w.blocks.values()) {
-    const inCity = homes(w, b).length > 0 || b.in.some((k) => !k.auto && w.chans.get(k.chan)?.city !== "");
+    const inCity = b.reel !== undefined || homes(w, b).length > 0 || b.in.some((k) => !k.auto && w.chans.get(k.chan)?.city !== "");
     const may = {
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
@@ -576,6 +576,10 @@ export function archiveOf(
           if (m.posterCid) cids.add(m.posterCid);
         }
       }
+      for (const rl of data.reels) {
+        if (rl.by !== who) continue;
+        for (const p of rl.body.parts) cids.add(p.file);
+      }
     }
     const states =
       cids.size > 0 ? await Promise.all([...cids].map(async (cid) => [cid, await files.state(cid).catch(() => "absent")] as const)) : [];
@@ -625,6 +629,8 @@ export function archiveOf(
       hides: data.hides,
       comments: data.comments,
       calendar: data.calendar(view),
+      reels: data.reels,
+      spaces: data.spaces,
       tapes,
       reports,
       postNotes: data.postNotes,

@@ -1053,3 +1053,161 @@ test("archiveMaterialsUnit resolves settled did:seat sharer attribution and deck
   ]);
   device.dispose();
 });
+
+test("archiveMaterialsUnit folds authorized tape/reel immediately while recording and after sealing, resolves space/item names, and respects curator arc/hide", async () => {
+  const CURATOR = "did:zu:curator";
+  const STRANGER = "did:zu:stranger";
+  const device = start(dummyApp, {
+    me: ADA,
+    residents: [HOST, ADA, BOB, COORD, CURATOR],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+  device.office("curator", [CURATOR]);
+
+  device.seed(COORD, {
+    type: "space/item",
+    key: "main-hall",
+    to: CITY,
+    at: NOW - 80_000,
+    body: {
+      name: "Main Hall",
+      rule: "open",
+    },
+  });
+
+  device.seed(CURATOR, {
+    type: "tape/reel",
+    key: "reel-live-1",
+    to: CITY,
+    at: NOW - 40_000,
+    body: {
+      space: `${COORD}~main-hall`,
+      start: NOW - 300_000,
+      end: NOW - 120_000,
+      state: "recording",
+      mime: "audio/ogg",
+      parts: [
+        {
+          n: 0,
+          file: "bafkreireelpart0",
+          size: 12_000,
+          t0: 0,
+          dur: 180_000,
+          mime: "audio/ogg",
+          lv: "2468",
+        },
+      ],
+      spoken: ["en", "zh"],
+      shown: ["en", "zh", "th"],
+      terms: ["Zuzalu", "ZuTalk"],
+    },
+  });
+
+  device.seed(ADA, {
+    type: "tape/reel",
+    key: "reel-unauthorized-resident",
+    to: CITY,
+    at: NOW - 35_000,
+    body: {
+      space: `${COORD}~main-hall`,
+      spaceName: "Main Hall",
+      start: NOW - 200_000,
+      end: NOW - 100_000,
+      state: "sealed",
+      mime: "audio/ogg",
+      parts: [],
+    },
+  });
+  device.seed(STRANGER, {
+    type: "tape/reel",
+    key: "reel-unauthorized-stranger",
+    to: CITY,
+    at: NOW - 34_000,
+    body: {
+      space: `${COORD}~main-hall`,
+      spaceName: "Main Hall",
+      start: NOW - 200_000,
+      end: NOW - 100_000,
+      state: "sealed",
+      mime: "audio/ogg",
+      parts: [],
+    },
+  });
+
+  await device.settle();
+  const liveHeld = await device.ctx.store.query({ to: CITY });
+  const liveFolded = checkUnit(archiveMaterialsUnit(CITY), liveHeld);
+  const liveResolved = liveFolded.resolve(device.ctx.city.now());
+
+  const reelRef = `${CURATOR}~reel-live-1`;
+  const liveItem = liveResolved.archiveMaterials.find((m) => m.ref === reelRef);
+  expect(liveItem).toBeDefined();
+  expect(liveItem?.id).toBe(`arc:reel:${reelRef}`);
+  expect(liveItem?.kind).toBe("audio");
+  expect(liveItem?.title).toBe("Main Hall · Venue Recording");
+  expect(liveItem?.reelState).toBe("recording");
+  expect(liveItem?.spaceName).toBe("Main Hall");
+  expect(liveItem?.tags).toEqual(["Venue", "Recording"]);
+  expect(liveItem?.tapeDurationMs).toBe(180_000);
+  expect(liveItem?.tapeWave).toBe("2468");
+  expect(liveResolved.reelsByItemId.get(`arc:reel:${reelRef}`)?.body.terms).toEqual(["Zuzalu", "ZuTalk"]);
+  expect(liveResolved.archiveMaterials.some((m) => m.ref.includes("unauthorized"))).toBe(false);
+
+  device.seed(CURATOR, {
+    type: "tape/reel",
+    key: "reel-live-1",
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      space: `${COORD}~main-hall`,
+      spaceName: "Main Hall",
+      start: NOW - 300_000,
+      end: NOW - 60_000,
+      state: "sealed",
+      mime: "audio/ogg",
+      parts: [
+        {
+          n: 0,
+          file: "bafkreireelpart0",
+          size: 12_000,
+          t0: 0,
+          dur: 180_000,
+          mime: "audio/ogg",
+          lv: "2468",
+        },
+        {
+          n: 1,
+          file: "bafkreireelpart1",
+          size: 8_000,
+          t0: 180_000,
+          dur: 60_000,
+          mime: "audio/ogg",
+          lv: "57",
+        },
+      ],
+    },
+  });
+
+  await device.settle();
+  const sealedHeld = await device.ctx.store.query({ to: CITY });
+  const sealedResolved = checkUnit(archiveMaterialsUnit(CITY), sealedHeld).resolve(device.ctx.city.now());
+  const sealedItem = sealedResolved.archiveMaterials.find((m) => m.ref === reelRef);
+  expect(sealedItem?.reelState).toBe("sealed");
+  expect(sealedItem?.tapeDurationMs).toBe(240_000);
+  expect(sealedItem?.size).toBe(20_000);
+
+  device.seed(CURATOR, {
+    type: "arc/hide",
+    key: reelRef,
+    to: CITY,
+    at: NOW - 10_000,
+    body: {},
+  });
+  await device.settle();
+  const hiddenHeld = await device.ctx.store.query({ to: CITY });
+  const hiddenResolved = checkUnit(archiveMaterialsUnit(CITY), hiddenHeld).resolve(device.ctx.city.now());
+  expect(hiddenResolved.archiveMaterials.find((m) => m.ref === reelRef)).toBeUndefined();
+
+  device.dispose();
+});
