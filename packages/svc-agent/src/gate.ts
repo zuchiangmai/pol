@@ -21,6 +21,9 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "web_search",
   "web_fetch",
   "tool_search",
+  "inspect_deck",
+  "transcribe_audio",
+  "synthesize_deck_article",
   "draw_illustration",
   "deliver_draft",
   "propose_actions",
@@ -78,6 +81,8 @@ export interface AgentGateOptions {
   readonly searchWeb?: ToolRunContext["searchWeb"];
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  readonly attachments?: ToolRunContext["attachments"];
+  readonly transcribeAudio?: ToolRunContext["transcribeAudio"];
   readonly is?: ToolRunContext["is"];
   readonly now?: () => number;
 }
@@ -741,6 +746,23 @@ export class AgentGate {
       ...(session.onHandoff ? { onHandoff: session.onHandoff } : {}),
       ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
       ...(this.opts.drawIllustration ? { drawIllustration: this.opts.drawIllustration } : {}),
+      attachments: this.opts.attachments ?? this.opts.tools.attachments,
+      ...(this.opts.transcribeAudio ? { transcribeAudio: this.opts.transcribeAudio } : {}),
+      callModel: async (subReq) => {
+        const ans = await this.opts.callModel(session.jobId, {
+          messages: subReq.messages,
+          slot: subReq.slot,
+          maxTokens: subReq.maxTokens,
+          think: subReq.think,
+          user: createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16),
+          onTextDelta: () => undefined,
+        });
+        return {
+          text: ans.text,
+          model: ans.model,
+          tokens: ans.tokens,
+        };
+      },
       now: this.now,
     };
 
@@ -900,6 +922,19 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "  }));",
     "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
     "    type: 'object', properties: { service: { type: 'string' } }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_inspect_deck', 'Inspect Presentation Deck', 'Extract slides, notes, and 16:9 visual slideCid blobs from a .pptx or .pdf deck.', {",
+    "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, title: { type: 'string' } }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_transcribe_audio', 'Transcribe Audio or Subtitles', 'Transcribe audio or parse subtitles into timestamped speech segments.', {",
+    "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, transcriptText: { type: 'string' }, lang: { type: 'string' }, mime: { type: 'string' } }",
+    "  }));",
+    "  pi.registerTool(makeTool('pol_synthesize_deck_article', 'Synthesize Deck Article', 'Align presentation slides with recorded speech and deliver an illustrated post_article.', {",
+    "    type: 'object', properties: {",
+    "      deckPath: { type: 'string' }, deckCid: { type: 'string' }, audioPath: { type: 'string' }, audioCid: { type: 'string' },",
+    "      transcriptPath: { type: 'string' }, transcriptText: { type: 'string' }, title: { type: 'string' },",
+    "      direction: { type: 'string' }, instructions: { type: 'string' }, lang: { type: 'string' }, deliver: { type: 'boolean' }, maxSlideImages: { type: 'integer' }",
+    "    }",
     "  }));",
     "  pi.registerTool(makeTool('pol_draw_illustration', 'Draw Illustration', 'Generate an illustration via city art provider and optionally stage into /workspace.', {",
     "    type: 'object', required: ['prompt'], properties: {",
