@@ -1,14 +1,21 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
   BadgeDefs,
   BadgeGrants,
+  buildDeckChapters,
   CohortDefs,
   calendarFromHeld,
   cardsUnit,
   citySpacesUnit,
   DEFAULT_SPACE_HOLD_MS,
+  type DeckArticleContent,
+  DeckArticles,
+  type DeckFlipPoint,
+  DeckFlips,
   foldCohorts,
   foldDraft,
   isReading,
@@ -18,9 +25,13 @@ import {
   PoapDropFacts,
   PoapGrantFacts,
   parseHeld,
+  readDeckArticle,
+  readTranscript,
   record,
   s,
   spaceConflict,
+  Takes,
+  translationLang,
   type Unit,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -29,7 +40,7 @@ import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord, RecordQuery } from "@pol/contract/records";
 import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
-import { decode, isHeldBack, isValueMap, type Role, resolvePath, type ValueMap } from "@pol/zu";
+import { Cid, DRISL, decode, isHeldBack, isValueMap, type Role, resolvePath, toHex, type ValueMap } from "@pol/zu";
 import type { SessionTaintTracker } from "./taint.ts";
 
 export const QUERYABLE_PLUGINS = ["events", "spaces", "archive", "bulletin", "who", "embassy", "post", "role", "live"] as const;
@@ -558,6 +569,7 @@ export async function queryCityPlugin(ctx: PluginBridgeContext, rawInput: Record
   if (plugin === "archive") {
     const held = await queryMany([
       { to: ctx.city, type: "arc/*" },
+      { to: ctx.city, type: "tape/*" },
       { to: ctx.city, by: ctx.city, type: "v02/link" },
     ]);
     const v02 = v02FromHeld(held, ctx.city);
@@ -565,6 +577,25 @@ export async function queryCityPlugin(ctx: PluginBridgeContext, rawInput: Record
       if (fromMs !== undefined && at < fromMs) return false;
       if (toMs !== undefined && at >= toMs) return false;
       return true;
+    };
+
+    const readStoredBlobBytes = (rawCid: string | undefined): Uint8Array | undefined => {
+      if (!rawCid || !ctx.storage) return undefined;
+      let parsedCid: Cid;
+      try {
+        parsedCid = Cid.parse(rawCid.trim());
+      } catch {
+        return undefined;
+      }
+      if (parsedCid.codec === DRISL) {
+        return ctx.storage.block(parsedCid);
+      }
+      try {
+        const blobFile = join(ctx.storage.root, "blobs", toHex(parsedCid.digest.subarray(0, 1)), parsedCid.toString());
+        return new Uint8Array(readFileSync(blobFile));
+      } catch {
+        return undefined;
+      }
     };
 
     const items = archiveFromHeld(held, view, v02)
@@ -605,18 +636,109 @@ export async function queryCityPlugin(ctx: PluginBridgeContext, rawInput: Record
       .sort((a, b) => b.at - a.at)
       .slice(0, limit);
 
+    const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
+      a.at - b.at || compareCid(a.cid, b.cid);
+    const chronoArticles = [...parseHeld(held, DeckArticles, ctx.city)].sort(byChrono);
+    const chronoFlips = [...parseHeld(held, DeckFlips, ctx.city)].sort(byChrono);
+    const takes = v02.with(Takes, parseHeld(held, Takes, ctx.city));
+    const takesByRef = new Map<string, (typeof takes)[number]>();
+    for (const tk of takes) {
+      takesByRef.set(`${tk.by}~${tk.key}`, tk);
+      takesByRef.set(`${resolveCityDid(view, tk.by)}~${tk.key}`, tk);
+    }
+
     const decks = archiveDecksFromHeld(held, view, v02)
       .filter((d) => withinWindow(d.at))
-      .map((d) => ({
-        ref: `${d.by}~${d.key}`,
-        key: d.key,
-        by: resolveCityDid(view, d.by),
-        at: d.at,
-        title: d.body.title,
-        pages: d.body.pages,
-        ...(d.body.about ? { about: d.body.about } : {}),
-        ...(d.body.event ? { event: d.body.event } : {}),
-      }))
+      .map((d) => {
+        const rawRef = `${d.by}~${d.key}`;
+        const resolvedBy = resolveCityDid(view, d.by);
+        const resolvedRef = `${resolvedBy}~${d.key}`;
+        const firstFile = d.body.files[0];
+        const docCid = firstFile?.cid;
+        const docMime = firstFile?.type;
+        const coverCid = d.body.cover?.cid;
+        const takeRef = d.body.take ? v02.here(d.body.take) : undefined;
+        const matchedTake = takeRef ? takesByRef.get(takeRef) : undefined;
+
+        let flips: readonly DeckFlipPoint[] | undefined;
+        let flipEnd: number | undefined;
+        if (matchedTake?.body.turns && matchedTake.body.turns.length > 0) {
+          const turn =
+            matchedTake.body.turns.find(
+              (tr) => tr.deck !== undefined && (v02.here(tr.deck) === rawRef || v02.here(tr.deck) === resolvedRef),
+            ) ??
+            (docCid ? matchedTake.body.turns.find((tr) => tr.src === docCid) : undefined) ??
+            (matchedTake.body.turns.length === 1 ? matchedTake.body.turns[0] : undefined);
+          if (turn && turn.flips.length > 0) {
+            flips = turn.flips;
+            flipEnd = turn.end;
+          }
+        }
+        for (const fl of chronoFlips) {
+          const flKey = v02.here(fl.key);
+          if (flKey === rawRef || flKey === resolvedRef || fl.key === rawRef) {
+            flips = fl.body.flips;
+            flipEnd = fl.body.end;
+          }
+        }
+
+        const articleByLang = new Map<string, { readonly lang: string; readonly cid: string; readonly size: number }>();
+        for (const art of chronoArticles) {
+          const targetDeck = v02.here(art.body.deck);
+          if (targetDeck !== rawRef && targetDeck !== resolvedRef && art.body.deck !== rawRef) continue;
+          const lang = art.body.lang.trim() === "" ? "" : translationLang(art.body.lang.trim());
+          articleByLang.set(lang, {
+            lang,
+            cid: art.body.file,
+            size: art.body.size,
+          });
+        }
+
+        let parsedArticle: DeckArticleContent | undefined;
+        for (const artRef of [...articleByLang.values()].reverse()) {
+          const bytes = readStoredBlobBytes(artRef.cid);
+          if (!bytes) continue;
+          const decodedArticle = readDeckArticle(bytes);
+          if (decodedArticle) {
+            parsedArticle = decodedArticle;
+            break;
+          }
+        }
+
+        const transcriptBytes = matchedTake?.body.text?.file ? readStoredBlobBytes(matchedTake.body.text.file) : undefined;
+        const parsedTranscript = transcriptBytes ? readTranscript(transcriptBytes) : undefined;
+        const chapters =
+          parsedArticle || parsedTranscript
+            ? buildDeckChapters({
+                title: d.body.title,
+                ...(d.body.about ? { about: d.body.about } : {}),
+                pages: d.body.pages,
+                ...(parsedArticle ? { article: parsedArticle } : {}),
+                ...(flips ? { flips } : {}),
+                ...(flipEnd !== undefined ? { flipEnd } : {}),
+                ...(matchedTake ? { take: matchedTake } : {}),
+                ...(parsedTranscript ? { transcript: parsedTranscript } : {}),
+              })
+            : undefined;
+
+        return {
+          ref: rawRef,
+          key: d.key,
+          by: resolvedBy,
+          at: d.at,
+          title: d.body.title,
+          pages: d.body.pages,
+          ...(d.body.about ? { about: d.body.about } : {}),
+          ...(d.body.event ? { event: d.body.event } : {}),
+          ...(docCid ? { docCid } : {}),
+          ...(docMime ? { docMime } : {}),
+          ...(coverCid ? { coverCid } : {}),
+          ...(takeRef ? { take: takeRef } : {}),
+          ...(articleByLang.size > 0 ? { articles: [...articleByLang.values()] } : {}),
+          ...(parsedArticle ? { article: parsedArticle } : {}),
+          ...(chapters && chapters.length > 0 ? { chapters } : {}),
+        };
+      })
       .filter((d) => matchesSearch(d, query))
       .sort((a, b) => b.at - a.at)
       .slice(0, limit);

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
@@ -17,8 +17,17 @@ import {
   searchPublicWeb,
   type Who,
 } from "@pol/svc-kit";
-import { Cid, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
+import {
+  HostAttachmentStore,
+  type HostModelCallInput,
+  type HostModelCallOutput,
+  inspectDeckFile,
+  synthesizeDeckArticle,
+  type TranscribeAudioFn,
+  transcribeHostAudio,
+} from "./deck-audio.ts";
 import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
 import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -29,6 +38,7 @@ import {
   DRAFT_TAINT_WARNING,
   type FlowDecision,
   intersectReaderScopes,
+  observeRecord,
   PUBLIC_SCOPE,
   type ReaderScope,
   SessionTaintTracker,
@@ -94,6 +104,9 @@ export interface ToolRunContext {
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
+  readonly attachments?: HostAttachmentStore;
+  readonly transcribeAudio?: TranscribeAudioFn;
+  readonly callModel?: (req: HostModelCallInput) => Promise<HostModelCallOutput>;
   readonly now?: () => number;
 }
 
@@ -605,11 +618,15 @@ export function proposeActionsDestination(input: Record<string, unknown>, ctx: T
 
 const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
 const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
+const boundAttachmentStores = new WeakMap<AgentTool, HostAttachmentStore>();
 
 export interface BuiltinToolOptions {
   readonly storage?: Storage;
   readonly store?: AgentStore;
   readonly hub?: CityServiceHub;
+  readonly attachments?: HostAttachmentStore;
+  readonly transcribeAudio?: TranscribeAudioFn;
+  readonly callModel?: (req: HostModelCallInput) => Promise<HostModelCallOutput>;
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly getSandbox: () => SandboxBackend | undefined;
@@ -651,6 +668,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const scratchpad = opts.scratchpad ?? new CodemodeScratchpad();
   const taint = opts.taint ?? new SessionTaintTracker();
   const storageRoot = opts.storage?.root;
+  const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
+  const mintedBlobSizes = new Map<string, number>();
   const webCallsByRun = new Map<string, number>();
   let builtinTools: readonly AgentTool[] = [];
 
@@ -679,14 +698,112 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   };
 
   const storeBlob = async (ctx: ToolRunContext, bytes: Uint8Array, mime: string): Promise<KeptBlobRef> => {
-    if (ctx.keepBlob) return await ctx.keepBlob(bytes, mime);
-    if (opts.keepBlob) return await opts.keepBlob(bytes, mime);
-    if (storageRoot) {
+    let kept: KeptBlobRef;
+    const keepFn = ctx.keepBlob ?? opts.keepBlob;
+    if (keepFn) kept = await keepFn(bytes, mime);
+    else if (storageRoot) {
       const cid = putStorageAgentBlob(storageRoot, bytes, readNow(ctx));
-      return { cid: cid.toString(), size: bytes.byteLength };
+      kept = { cid: cid.toString(), size: bytes.byteLength };
+    } else {
+      const cid = Cid.of(RAW, bytes);
+      kept = { cid: cid.toString(), size: bytes.byteLength };
     }
-    const cid = Cid.of(RAW, bytes);
-    return { cid: cid.toString(), size: bytes.byteLength };
+    mintedBlobSizes.set(kept.cid, kept.size);
+    return kept;
+  };
+
+  const lookupKnownBlobSize = (rawCid: string): number => {
+    const cached = mintedBlobSizes.get(rawCid);
+    if (cached !== undefined) return cached;
+    if (storageRoot) {
+      try {
+        const parsed = Cid.parse(rawCid.trim());
+        const p = join(storageRoot, "blobs", toHex(parsed.digest.subarray(0, 1)), parsed.toString());
+        const st = statSync(p, { throwIfNoEntry: false });
+        if (st?.isFile()) return st.size;
+      } catch {
+        return 0;
+      }
+    }
+    return 0;
+  };
+
+  const readAuthorizedHostBlob = (ctx: ToolRunContext, rawCid: string): Uint8Array | undefined => {
+    if (!opts.storage) return undefined;
+    let cid: Cid;
+    try {
+      cid = Cid.parse(rawCid.trim());
+    } catch {
+      throw new SvcFailure("bad", `invalid blob cid: ${rawCid}`);
+    }
+    let bytes: Uint8Array | undefined;
+    if (cid.codec === DRISL) {
+      bytes = opts.storage.block(cid);
+    } else {
+      try {
+        const hostBlobFile = join(opts.storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+        bytes = new Uint8Array(readFileSync(hostBlobFile));
+      } catch {
+        bytes = undefined;
+      }
+    }
+    if (!bytes) return undefined;
+
+    const ownerDid = ctx.owner ?? ctx.asker;
+    let sawPublic = false;
+    let sawForeignRestricted = false;
+    const readableRecords: Array<{ readonly by: string; readonly type: string; readonly body?: Record<string, unknown> }> = [];
+
+    for (const holder of opts.storage.blobHolders(cid)) {
+      for (const ref of holder.referring(cid)) {
+        const top = resolvePath(holder.atPath(ref.type, ref.key), opts.storage.lookup).current[0];
+        if (!top?.cid.equals(ref.cid) || top.header.body === null) continue;
+        if (isPrivateRecordType(top.header.type)) {
+          if (holder.did === ctx.asker || holder.did === ownerDid) {
+            readableRecords.push({ by: holder.did, type: top.header.type });
+          } else {
+            sawForeignRestricted = true;
+          }
+          continue;
+        }
+        const bodyBytes = holder.getBody(top.header.body);
+        let bodyObj: Record<string, unknown> | undefined;
+        if (bodyBytes) {
+          try {
+            bodyObj = asObject(decode(bodyBytes));
+          } catch {
+            bodyObj = undefined;
+          }
+        }
+        const classified = classifyRecordScope({
+          by: holder.did,
+          type: top.header.type,
+          ...(bodyObj ? { body: bodyObj } : {}),
+        });
+        if (classified.readers === "public") {
+          sawPublic = true;
+        } else if (classified.readers.has(ctx.asker) || classified.readers.has(ownerDid)) {
+          readableRecords.push({
+            by: holder.did,
+            type: top.header.type,
+            ...(bodyObj ? { body: bodyObj } : {}),
+          });
+        } else {
+          sawForeignRestricted = true;
+        }
+      }
+    }
+
+    if (!sawPublic && readableRecords.length === 0 && sawForeignRestricted) {
+      throw new SvcFailure("deny", "blob belongs to another user's private record");
+    }
+    if (!sawPublic && readableRecords.length > 0) {
+      for (const rec of readableRecords) {
+        taint.observe(ctx.jobId, rec);
+        observeRecord(PUBLIC_SCOPE, rec);
+      }
+    }
+    return bytes;
   };
 
   const sandboxNeedsApproval = (): boolean => !readLive(opts.sandboxAutoApprove);
@@ -1227,33 +1344,53 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const rawFiles = asArray(input.files) ?? [];
       const blobs: DeliverableBlobItem[] = [];
       if (rawFiles.length > 0) {
+        const activeAttachments = ctx.attachments ?? attachments;
         const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
-        if (!includeSandbox || !opts.getSandbox()) {
-          throw new Error("deliver_draft cannot promote workspace files when sandbox is inactive");
-        }
+        const hasLiveSandbox = Boolean(includeSandbox && opts.getSandbox());
         for (const rawFile of rawFiles) {
           const fileObj = asObject(rawFile);
           if (!fileObj || typeof fileObj.path !== "string") {
             throw new Error("each deliver_draft file entry requires a string path");
           }
           const { relPath, absPath } = resolveWorkspacePath(fileObj.path, false);
-          const readOut = asObject(
-            await runWorkspaceJs(
-              ctx,
-              { relPath, absPath, maxBytes: MAX_PROMOTED_BLOB_BYTES },
-              `
-              const real = resolveExisting(args.relPath);
-              const st = fs.statSync(real);
-              if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
-              if (st.size > args.maxBytes) throw new Error(args.absPath + " exceeds maximum blob size");
-              const buf = fs.readFileSync(real);
-              process.stdout.write(JSON.stringify({ b64: buf.toString("base64"), size: buf.byteLength }));
-              `,
-              MAX_PROMOTED_OUTPUT_BYTES,
-            ),
-          );
-          const b64 = typeof readOut?.b64 === "string" ? readOut.b64 : "";
-          const bytes = new Uint8Array(Buffer.from(b64, "base64"));
+          let bytes: Uint8Array;
+          if (hasLiveSandbox) {
+            try {
+              const readOut = asObject(
+                await runWorkspaceJs(
+                  ctx,
+                  { relPath, absPath, maxBytes: MAX_PROMOTED_BLOB_BYTES },
+                  `
+                  const real = resolveExisting(args.relPath);
+                  const st = fs.statSync(real);
+                  if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
+                  if (st.size > args.maxBytes) throw new Error(args.absPath + " exceeds maximum blob size");
+                  const buf = fs.readFileSync(real);
+                  process.stdout.write(JSON.stringify({ b64: buf.toString("base64"), size: buf.byteLength }));
+                  `,
+                  MAX_PROMOTED_OUTPUT_BYTES,
+                ),
+              );
+              const b64 = typeof readOut?.b64 === "string" ? readOut.b64 : "";
+              bytes = new Uint8Array(Buffer.from(b64, "base64"));
+            } catch (sandboxErr) {
+              const stagedFallback = activeAttachments.readFile(ctx.jobId, relPath);
+              if (!stagedFallback) throw sandboxErr;
+              if (stagedFallback.byteLength > MAX_PROMOTED_BLOB_BYTES) {
+                throw new Error(`${absPath} exceeds maximum blob size`);
+              }
+              bytes = stagedFallback;
+            }
+          } else {
+            const stagedBytes = activeAttachments.readFile(ctx.jobId, relPath);
+            if (!stagedBytes) {
+              throw new Error("deliver_draft cannot promote workspace files when sandbox is inactive");
+            }
+            if (stagedBytes.byteLength > MAX_PROMOTED_BLOB_BYTES) {
+              throw new Error(`${absPath} exceeds maximum blob size`);
+            }
+            bytes = stagedBytes;
+          }
           const explicitMime = typeof fileObj.mime === "string" ? fileObj.mime : undefined;
           const mime = detectMediaMime(bytes, relPath, explicitMime);
           const kept = await storeBlob(ctx, bytes, mime);
@@ -1269,22 +1406,50 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
 
       const bodyRecord = asObject(parsedBody);
-      if (kind === "post_article" && bodyRecord && Array.isArray(bodyRecord.blocks) && blobs.length > 0) {
+      if (kind === "post_article" && bodyRecord && Array.isArray(bodyRecord.blocks)) {
         const byPath = new Map<string, DeliverableBlobItem>();
+        const seenBlobCids = new Set<string>();
         for (const blob of blobs) {
           byPath.set(blob.path, blob);
           byPath.set(`/workspace/${blob.path}`, blob);
+          seenBlobCids.add(blob.cid);
         }
-        const nextBlocks = bodyRecord.blocks.map((rawBlock) => {
+        const nextBlocks = bodyRecord.blocks.map((rawBlock, blockIdx) => {
           const block = asObject(rawBlock);
-          if (block?.kind !== "image") return rawBlock;
+          if (block?.kind !== "image" && block?.kind !== "figure") return rawBlock;
           const mediaPath = typeof block.mediaPath === "string" ? block.mediaPath.trim() : "";
           const matched = mediaPath ? byPath.get(mediaPath) : undefined;
-          if (!matched) return rawBlock;
-          return {
-            ...block,
-            ...(typeof block.cid === "string" && block.cid.trim() !== "" ? {} : { cid: matched.cid }),
-          };
+          const explicitCid = typeof block.cid === "string" && block.cid.trim() !== "" ? block.cid.trim() : "";
+          const resolvedCid = explicitCid || (matched?.cid ?? "");
+          const nextBlock = matched && !explicitCid ? { ...block, cid: matched.cid } : rawBlock;
+          if (resolvedCid && !seenBlobCids.has(resolvedCid)) {
+            seenBlobCids.add(resolvedCid);
+            const mime =
+              typeof block.mime === "string" && block.mime.trim() !== "" ? block.mime.trim() : (matched?.mime ?? "image/svg+xml");
+            const altText =
+              typeof block.alt === "string" && block.alt.trim() !== ""
+                ? block.alt.trim()
+                : typeof block.caption === "string" && block.caption.trim() !== ""
+                  ? block.caption.trim()
+                  : undefined;
+            const slideNum = typeof block.slide === "number" && Number.isFinite(block.slide) ? Math.trunc(block.slide) : undefined;
+            const syntheticPath =
+              mediaPath !== ""
+                ? mediaPath.replace(/^\/workspace\//, "")
+                : slideNum !== undefined && slideNum > 0
+                  ? `slides/slide-${String(slideNum).padStart(2, "0")}.svg`
+                  : `media/image-${blockIdx + 1}`;
+            const rawSize = typeof block.size === "number" && Number.isFinite(block.size) ? Math.max(0, Math.trunc(block.size)) : undefined;
+            const size = rawSize ?? lookupKnownBlobSize(resolvedCid);
+            blobs.push({
+              path: syntheticPath,
+              cid: resolvedCid,
+              mime,
+              size,
+              ...(altText ? { alt: altText } : {}),
+            });
+          }
+          return nextBlock;
         });
         parsedBody = { ...bodyRecord, blocks: nextBlocks };
       }
@@ -2085,6 +2250,217 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const readStagedOrWorkspaceFile = async (ctx: ToolRunContext, rawPath: string): Promise<Uint8Array> => {
+    const activeAttachments = ctx.attachments ?? attachments;
+    const direct = activeAttachments.readFile(ctx.jobId, rawPath);
+    if (direct) return direct;
+    const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
+    if (includeSandbox && opts.getSandbox()) {
+      const { relPath, absPath } = resolveWorkspacePath(rawPath, false);
+      const readOut = asObject(
+        await runWorkspaceJs(
+          ctx,
+          { relPath, absPath, maxBytes: 48 * 1024 * 1024 },
+          `
+          const real = resolveExisting(args.relPath);
+          const st = fs.statSync(real);
+          if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
+          if (st.size > args.maxBytes) throw new Error(args.absPath + " exceeds maximum file size");
+          const buf = fs.readFileSync(real);
+          process.stdout.write(JSON.stringify({ b64: buf.toString("base64") }));
+          `,
+          64 * 1024 * 1024,
+        ),
+      );
+      if (typeof readOut?.b64 === "string") {
+        return new Uint8Array(Buffer.from(readOut.b64, "base64"));
+      }
+    }
+    throw new Error(`staged attachment "${rawPath}" not found`);
+  };
+
+  const inspectDeckTool: AgentTool = {
+    name: "inspect_deck",
+    description:
+      "Parse a `.pptx` or `.pdf` presentation from staged attachments (`path`) or a host blob (`cid`), extract slide order, titles, bullets, speaker notes, and embedded images, and mint crisp 16:9 `slideCid` visual blobs on the host without requiring a sandbox VM.",
+    requiresSandbox: false,
+    needsApproval: false,
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Staged attachment path such as `/workspace/inputs/talk.pptx` or `inputs/talk.pdf`." },
+        cid: { type: "string", description: "Host blob CID of a `.pptx` or `.pdf` presentation." },
+        title: { type: "string", description: "Optional presentation title override." },
+      },
+    },
+    async execute(input, ctx) {
+      const pathArg = typeof input.path === "string" && input.path.trim() !== "" ? input.path.trim() : undefined;
+      const cidArg = typeof input.cid === "string" && input.cid.trim() !== "" ? input.cid.trim() : undefined;
+      const titleArg = typeof input.title === "string" && input.title.trim() !== "" ? input.title.trim() : undefined;
+      let bytes: Uint8Array | undefined;
+      if (pathArg) {
+        bytes = await readStagedOrWorkspaceFile(ctx, pathArg);
+      } else if (cidArg) {
+        bytes = readAuthorizedHostBlob(ctx, cidArg);
+        if (!bytes) throw new SvcFailure("none", `deck blob ${cidArg} is not held by this host`);
+      } else {
+        throw new Error("inspect_deck requires path or cid");
+      }
+      return inspectDeckFile({
+        bytes,
+        ...(pathArg ? { fileName: pathArg } : {}),
+        ...(titleArg ? { title: titleArg } : {}),
+        keepBlob: (blobBytes, mime) => storeBlob(ctx, blobBytes, mime),
+      });
+    },
+  };
+
+  const transcribeAudioTool: AgentTool = {
+    name: "transcribe_audio",
+    description:
+      "Transcribe an audio recording (`.m4a`, `.mp3`, `.wav`, `.webm`, `.ogg`, `.aac`, `.flac`) or parse subtitles/transcripts (`.srt`, `.vtt`, `.txt`, `.md`, `.json`) from staged attachments (`path`) or a host blob (`cid`) into timestamped speech segments.",
+    requiresSandbox: false,
+    needsApproval: false,
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Staged attachment path such as `/workspace/inputs/talk.m4a` or `inputs/captions.srt`." },
+        cid: { type: "string", description: "Host blob CID of the audio recording or transcript file." },
+        transcriptText: { type: "string", description: "Optional raw transcript or subtitle text to segment directly." },
+        lang: { type: "string", description: "Optional primary language code hint (for example `en` or `zh`)." },
+        mime: { type: "string", description: "Optional media MIME hint." },
+      },
+    },
+    async execute(input, ctx) {
+      const pathArg = typeof input.path === "string" && input.path.trim() !== "" ? input.path.trim() : undefined;
+      const cidArg = typeof input.cid === "string" && input.cid.trim() !== "" ? input.cid.trim() : undefined;
+      const textArg = typeof input.transcriptText === "string" && input.transcriptText.trim() !== "" ? input.transcriptText : undefined;
+      const langArg = typeof input.lang === "string" && input.lang.trim() !== "" ? input.lang.trim() : undefined;
+      const mimeArg = typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim() : undefined;
+      const activeAttachments = ctx.attachments ?? attachments;
+      if (pathArg && !activeAttachments.readFile(ctx.jobId, pathArg)) {
+        const fallbackBytes = await readStagedOrWorkspaceFile(ctx, pathArg);
+        const { relPath } = resolveWorkspacePath(pathArg, false);
+        activeAttachments.stageFiles(ctx.jobId, [{ path: relPath, bytes: fallbackBytes }]);
+      }
+      const res = await transcribeHostAudio({
+        jobId: ctx.jobId,
+        ...(pathArg ? { path: pathArg } : {}),
+        ...(cidArg ? { cid: cidArg } : {}),
+        ...(textArg ? { transcriptText: textArg } : {}),
+        ...(langArg ? { lang: langArg } : {}),
+        ...(mimeArg ? { mime: mimeArg } : {}),
+        attachments: activeAttachments,
+        readBlob: (c) => readAuthorizedHostBlob(ctx, c),
+        ...((ctx.transcribeAudio ?? opts.transcribeAudio) ? { transcribeAudio: ctx.transcribeAudio ?? opts.transcribeAudio } : {}),
+        ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
+        signal: ctx.signal,
+      });
+      return {
+        source: res.source,
+        ...(res.model ? { model: res.model } : {}),
+        durationMs: res.durationMs,
+        segmentCount: res.segments.length,
+        text: res.text,
+        segments: res.segments,
+      };
+    },
+  };
+
+  const synthesizeDeckArticleTool: AgentTool = {
+    name: "synthesize_deck_article",
+    description:
+      "Run the complete server-host Illustrated Deck + Audio synthesis pipeline: extract `.pptx`/`.pdf` slides and mint 16:9 `slideCid` visuals, transcribe the recording or subtitles, align speech timestamps to slide flips (`flips`), build `arcArticle` sections, and register a polished publishable `post_article` deliverable.",
+    requiresSandbox: false,
+    needsApproval: false,
+    destination: (input) => (input.deliver === false ? undefined : "public"),
+    parameters: {
+      type: "object",
+      properties: {
+        deckPath: { type: "string", description: "Staged `.pptx` or `.pdf` path such as `/workspace/inputs/slides.pptx`." },
+        deckCid: { type: "string", description: "Host blob CID of a `.pptx` or `.pdf` deck." },
+        audioPath: { type: "string", description: "Staged audio or subtitle path such as `/workspace/inputs/talk.m4a`." },
+        audioCid: { type: "string", description: "Host blob CID of an audio recording or transcript." },
+        transcriptPath: {
+          type: "string",
+          description: "Optional staged subtitle/transcript path (`.srt`, `.vtt`, `.txt`, `.md`, `.json`).",
+        },
+        transcriptText: { type: "string", description: "Optional inline transcript or subtitle text." },
+        title: { type: "string", description: "Optional editorial article title override." },
+        direction: { type: "string", description: "Editorial angle, audience focus, or tone chosen with the owner." },
+        instructions: { type: "string", description: "Additional structural or formatting instructions from the dialogue." },
+        lang: { type: "string", description: "Optional language hint (for example `en` or `zh-Hans`)." },
+        deliver: { type: "boolean", description: "Whether to register the synthesized `post_article` deliverable (defaults to true)." },
+        maxSlideImages: { type: "integer", description: "Maximum slide visual blocks to interleave into the article (1 to 24)." },
+      },
+    },
+    async execute(input, ctx) {
+      const deliver = input.deliver !== false;
+      if (deliver) {
+        assertCanFlowTo(resolveScope(ctx), "public");
+      }
+      const deckPath = typeof input.deckPath === "string" && input.deckPath.trim() !== "" ? input.deckPath.trim() : undefined;
+      const deckCid = typeof input.deckCid === "string" && input.deckCid.trim() !== "" ? input.deckCid.trim() : undefined;
+      const audioPath = typeof input.audioPath === "string" && input.audioPath.trim() !== "" ? input.audioPath.trim() : undefined;
+      const audioCid = typeof input.audioCid === "string" && input.audioCid.trim() !== "" ? input.audioCid.trim() : undefined;
+      const transcriptPath =
+        typeof input.transcriptPath === "string" && input.transcriptPath.trim() !== "" ? input.transcriptPath.trim() : undefined;
+      const transcriptText =
+        typeof input.transcriptText === "string" && input.transcriptText.trim() !== "" ? input.transcriptText : undefined;
+      const title = typeof input.title === "string" && input.title.trim() !== "" ? input.title.trim() : undefined;
+      const direction = typeof input.direction === "string" && input.direction.trim() !== "" ? input.direction.trim() : undefined;
+      const instructions =
+        typeof input.instructions === "string" && input.instructions.trim() !== "" ? input.instructions.trim() : undefined;
+      const lang = typeof input.lang === "string" && input.lang.trim() !== "" ? input.lang.trim() : undefined;
+      const maxSlideImages =
+        typeof input.maxSlideImages === "number" && Number.isFinite(input.maxSlideImages) ? Math.trunc(input.maxSlideImages) : undefined;
+
+      const activeAttachments = ctx.attachments ?? attachments;
+      for (const candidatePath of [deckPath, audioPath, transcriptPath]) {
+        if (candidatePath && !activeAttachments.readFile(ctx.jobId, candidatePath)) {
+          const fallbackBytes = await readStagedOrWorkspaceFile(ctx, candidatePath);
+          const { relPath } = resolveWorkspacePath(candidatePath, false);
+          activeAttachments.stageFiles(ctx.jobId, [{ path: relPath, bytes: fallbackBytes }]);
+        }
+      }
+
+      const activeCallModel = ctx.callModel ?? opts.callModel;
+      const activeTranscribe = ctx.transcribeAudio ?? opts.transcribeAudio;
+      const activeHub = ctx.hub ?? opts.hub;
+
+      return synthesizeDeckArticle({
+        jobId: ctx.jobId,
+        ...(deckPath ? { deckPath } : {}),
+        ...(deckCid ? { deckCid } : {}),
+        ...(audioPath ? { audioPath } : {}),
+        ...(audioCid ? { audioCid } : {}),
+        ...(transcriptPath ? { transcriptPath } : {}),
+        ...(transcriptText ? { transcriptText } : {}),
+        ...(title ? { title } : {}),
+        ...(direction ? { direction } : {}),
+        ...(instructions ? { instructions } : {}),
+        ...(lang ? { lang } : {}),
+        deliver,
+        ...(maxSlideImages !== undefined ? { maxSlideImages } : {}),
+        attachments: activeAttachments,
+        readBlob: (c) => readAuthorizedHostBlob(ctx, c),
+        keepBlob: (blobBytes, mime) => storeBlob(ctx, blobBytes, mime),
+        ...(activeTranscribe ? { transcribeAudio: activeTranscribe } : {}),
+        ...(activeHub ? { hub: activeHub } : {}),
+        ...(activeCallModel ? { callModel: activeCallModel } : {}),
+        onDeliverableAdded: async (deliverable) => {
+          if (ctx.onDeliverableAdded) {
+            await ctx.onDeliverableAdded(deliverable);
+          } else if (opts.onDeliverableAdded) {
+            await opts.onDeliverableAdded(ctx.jobId, deliverable);
+          }
+        },
+        signal: ctx.signal,
+        now: () => readNow(ctx),
+      });
+    },
+  };
+
   builtinTools = [
     searchRecords,
     getRecord,
@@ -2095,6 +2471,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     toolSearch,
     updatePlan,
     askOwner,
+    inspectDeckTool,
+    transcribeAudioTool,
+    synthesizeDeckArticleTool,
     drawIllustrationTool,
     deliverDraft,
     proposeActionsTool,
@@ -2114,6 +2493,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   for (const tool of builtinTools) {
     boundTaints.set(tool, taint);
+    boundAttachmentStores.set(tool, attachments);
   }
 
   return builtinTools;
@@ -2122,13 +2502,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
   readonly taint: SessionTaintTracker;
+  readonly attachments: HostAttachmentStore;
 
-  constructor(initial: readonly AgentTool[] = [], taint?: SessionTaintTracker) {
+  constructor(initial: readonly AgentTool[] = [], taint?: SessionTaintTracker, attachments?: HostAttachmentStore) {
     let discovered = taint;
+    let discoveredAttachments = attachments;
     for (const tool of initial) {
       if (!discovered) discovered = boundTaints.get(tool);
+      if (!discoveredAttachments) discoveredAttachments = boundAttachmentStores.get(tool);
     }
     this.taint = discovered ?? new SessionTaintTracker();
+    this.attachments = discoveredAttachments ?? new HostAttachmentStore();
     for (const tool of initial) {
       this.tools.set(tool.name, tool);
       boundRegistries.set(tool, this);

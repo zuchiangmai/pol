@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorize, callService, type Description, fromHex, fromJson, listServices, SvcError, secretKeySigner } from "@pol/zu";
+import { authorize, Cid, callService, type Description, fromHex, fromJson, listServices, SvcError, secretKeySigner } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { vector } from "../../zu/test/vectors.ts";
 import { createHandler, listen, type Provider, Services, Storage, SvcFailure, staticKeys } from "../src/index.ts";
@@ -41,9 +41,14 @@ let server: Server;
 let host: string;
 let services: Services;
 
-async function start() {
+async function start(maxRequestBytes?: number) {
   server = await listen(
-    createHandler({ storage, keys: staticKeys({ [ALICE]: [alice.pub], [BOB]: [bob.pub] }), services, maxRequestBytes: 1024 }),
+    createHandler({
+      storage,
+      keys: staticKeys({ [ALICE]: [alice.pub], [BOB]: [bob.pub] }),
+      services,
+      ...(maxRequestBytes !== undefined ? { maxRequestBytes } : {}),
+    }),
     0,
   );
   host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -76,7 +81,7 @@ test("list what is loaded, with descriptions that check against their CIDs, then
 
 test("failures carry svc.md's words and statuses", async () => {
   services.load(CITY, sttProvider());
-  await start();
+  await start(1024);
   const fails = (p: Promise<unknown>) =>
     p.then(
       () => "ok",
@@ -139,4 +144,21 @@ test("per-call wards return 403 deny with reason for disallowed callers and allo
   });
   const asAlice = await authorize(ALICE, host, alice);
   expect(await callService(host, "stt", "start", input, { authorization: asAlice })).toHaveProperty("job");
+});
+
+test("default request limit allows 48 MB payloads on agent and stt while capping other services at 8 MB", async () => {
+  services.load(CITY, sttProvider());
+  services.load(CITY, {
+    ...sttProvider(),
+    description: { ...stt, name: "echo" },
+  });
+  await start();
+
+  const nineMb = "x".repeat(9 * 1024 * 1024);
+  const sttRes = await callService(host, "stt", "start", { ref: Cid.parse(ref.$link), pad: nineMb });
+  expect(sttRes).toHaveProperty("job");
+  await expect(callService(host, "echo", "start", { ref: Cid.parse(ref.$link), pad: nineMb })).rejects.toMatchObject({
+    err: "big",
+    status: 413,
+  });
 });

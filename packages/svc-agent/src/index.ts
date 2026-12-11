@@ -1,6 +1,7 @@
 export * from "./agent.ts";
 export * from "./checkpoints.ts";
 export * from "./codemode.ts";
+export * from "./deck-audio.ts";
 export * from "./gate.ts";
 export * from "./loop.ts";
 export * from "./plugin-bridge.ts";

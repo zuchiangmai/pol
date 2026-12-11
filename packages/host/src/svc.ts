@@ -214,9 +214,10 @@ export const svcCall: Endpoint<
       return failure("deny", COMMON_ERRORS.deny, callWard.reason);
     }
 
+    const defaultMaxRequestBytes = service === "agent" || service === "stt" ? 48 * 1024 * 1024 : 8 * 1024 * 1024;
     let input: Value;
     try {
-      input = decode(await readLimited(req, opts.maxRequestBytes ?? 8 * 1024 * 1024));
+      input = decode(await readLimited(req, opts.maxRequestBytes ?? defaultMaxRequestBytes));
     } catch (err) {
       if ((err as Error).name === "TooLarge") return failure("big", COMMON_ERRORS.big);
       return failure("bad", COMMON_ERRORS.bad, "the input is not DRISL");

@@ -38,6 +38,7 @@ import { Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
 import { CodemodeScratchpad } from "./codemode.ts";
+import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { AgentGate } from "./gate.ts";
 import { type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { resolveJobOwner } from "./roles.ts";
@@ -267,6 +268,8 @@ export interface AgentProviderOptions {
   readonly getPublicGateUrl?: () => string | undefined;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
+  readonly attachments?: HostAttachmentStore;
+  readonly transcribeAudio?: TranscribeAudioFn;
   readonly readWebPage?: ReadWebPageFn;
   readonly searchWeb?: SearchWebFn;
   readonly taint?: SessionTaintTracker;
@@ -331,6 +334,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
       ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
       ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
+      ...(opts.attachments ? { attachments: opts.attachments } : {}),
+      ...(opts.transcribeAudio ? { transcribeAudio: opts.transcribeAudio } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     });
 
@@ -367,6 +372,8 @@ export function agentProvider(opts: AgentProviderOptions): {
     is: opts.is,
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     ...(opts.drawIllustration ? { drawIllustration: opts.drawIllustration } : {}),
+    ...(opts.attachments ? { attachments: opts.attachments } : {}),
+    ...(opts.transcribeAudio ? { transcribeAudio: opts.transcribeAudio } : {}),
     ...(opts.readWebPage ? { readWebPage: opts.readWebPage } : {}),
     ...(opts.searchWeb ? { searchWeb: opts.searchWeb } : {}),
     taint,
@@ -1049,6 +1056,7 @@ export function apply(ctx: Context, config: Config): void {
   });
   const scratchpad = new CodemodeScratchpad();
   const taint = new SessionTaintTracker();
+  const attachments = new HostAttachmentStore(root);
   let hostSvc: AgentHostService | undefined;
   const getSandbox = (): SandboxBackend | undefined => hostSvc?.getSandbox() ?? defaultSandbox;
   const keepBlob = (bytes: Uint8Array): KeptBlobRef => {
@@ -1062,6 +1070,7 @@ export function apply(ctx: Context, config: Config): void {
       storage,
       store,
       hub,
+      attachments,
       getSandbox,
       sandboxTimeoutMs: config.sandboxTimeoutMs,
       sandboxAutoApprove: sandboxAutoApproveLive,
@@ -1074,6 +1083,7 @@ export function apply(ctx: Context, config: Config): void {
       taint,
     }),
     taint,
+    attachments,
   );
 
   hostSvc = new AgentHostService(ctx, tools, defaultSandbox);
@@ -1107,6 +1117,7 @@ export function apply(ctx: Context, config: Config): void {
     },
     keepBlob,
     drawIllustration,
+    attachments,
     taint,
     onJobClosed: (jobId) => {
       scratchpad.deleteJob(jobId);
