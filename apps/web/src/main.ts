@@ -1,5 +1,5 @@
 import { type App, boot, type PolLoader } from "@pol/boot";
-import { cachedCityLabel, isHealthStandalonePath, isPolisOrigin, previewBundle } from "@pol/bundle-page";
+import { cachedCityLabel, devThemesBundle, isHealthStandalonePath } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
 import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
@@ -186,7 +186,6 @@ const bootCityPage = async (): Promise<App> => {
   );
   quietBoot = markQuietBoot;
   const devMode = readDeveloperMode(storage);
-  const onPolis = isPolisOrigin(location.hostname, DIRECTORY, DEV);
 
   const lastSeen = (): Running | undefined => {
     try {
@@ -274,16 +273,7 @@ const bootCityPage = async (): Promise<App> => {
     const device = await boot(
       profiles.page,
       [
-        ...(onPolis
-          ? [previewBundle]
-          : devMode
-            ? [
-                {
-                  source: "pol-dev-themes",
-                  patches: [{ op: "insert" as const, row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } }],
-                },
-              ]
-            : []),
+        ...(devMode ? [devThemesBundle] : []),
         {
           source: "page",
           patches: [
@@ -369,9 +359,9 @@ const bootCityPage = async (): Promise<App> => {
           const loader = device.ctx.get("loader") as PolLoader | undefined;
           if (!loader) return;
           const hasWidgets = Boolean(loader.store["ui-widgets"]);
-          if ((on || onPolis) && !hasWidgets) {
+          if (on && !hasWidgets) {
             await loader.create({ id: "ui-widgets", name: "@pol/ui-widgets/client" });
-          } else if (!on && !onPolis && hasWidgets) {
+          } else if (!on && hasWidgets) {
             await loader.remove("ui-widgets");
           }
         })

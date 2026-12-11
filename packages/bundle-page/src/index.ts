@@ -32,23 +32,10 @@ export const bundle = {
   ],
 } as const satisfies Layer;
 
-export const previewBundle = {
-  source: "pol-preview-page",
-  patches: [
-    { op: "config", id: "ui-theme", config: { default: "pol.pages" } },
-    { op: "config", id: "ui-desk", config: { now: true } },
-    { op: "insert", row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } },
-  ],
+export const devThemesBundle = {
+  source: "pol-dev-themes",
+  patches: [{ op: "insert", row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } }],
 } as const satisfies Layer;
-
-const DEVPLC_DIRECTORY = "https://devplc.zuzalu.ink";
-
-export function isPolisOrigin(hostname: string, directory: string, dev: boolean): boolean {
-  const host = hostname.toLowerCase();
-  if (host === "zuchiangmai.com" || host.endsWith(".zuchiangmai.com")) return false;
-  if (dev && (host === "localhost" || host === "127.0.0.1")) return true;
-  return directory.replace(/\/+$/, "") === DEVPLC_DIRECTORY && (host === "polis.exe.xyz" || host.endsWith(".polis.exe.xyz"));
-}
 
 const HEALTH_STANDALONE_PATH = /^\/health(?:\/|$)/;
 const CITY_KEPT_KEY = "pol.city";

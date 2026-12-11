@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type App, boot, type Layer } from "@pol/boot";
 import { appSurface } from "@pol/boot/sandbox";
 import { deviceModules } from "@pol/bundle-device/modules";
-import { isPolisOrigin, previewBundle } from "@pol/bundle-page";
+import { devThemesBundle } from "@pol/bundle-page";
 import { pageModules } from "@pol/bundle-page/modules";
 import { previewModules } from "@pol/bundle-page/preview-modules";
 import { cell, type Source } from "@pol/contract/source";
@@ -242,16 +242,9 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...box.querySelectorAll("#desk-classic .grid .tile > span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
 }, 30_000);
 
-test("previewBundle defaults to Cards and switches to classic when manually chosen", async () => {
-  expect(isPolisOrigin("zuchiangmai.com", "https://plc.zuzalu.ink", false)).toBe(false);
-  expect(isPolisOrigin("zuchiangmai.com", "https://devplc.zuzalu.ink", false)).toBe(false);
-  expect(isPolisOrigin("dev.zuchiangmai.com", "https://devplc.zuzalu.ink", false)).toBe(false);
-  expect(isPolisOrigin("polis.exe.xyz", "https://plc.zuzalu.ink", false)).toBe(false);
-  expect(isPolisOrigin("polis.exe.xyz", "https://devplc.zuzalu.ink", false)).toBe(true);
-  expect(isPolisOrigin("alice.polis.exe.xyz", "https://devplc.zuzalu.ink", false)).toBe(true);
-
+test("developer themes keep the classic desk by default and switch to Cards only when chosen", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-  page = await boot(profiles.page, [previewBundle, layer(await silentHost())], {
+  page = await boot(profiles.page, [devThemesBundle, layer(await silentHost())], {
     modules: { ...MODULES, ...previewModules },
   });
   const { ctx } = page;
@@ -260,8 +253,9 @@ test("previewBundle defaults to Cards and switches to classic when manually chos
   document.body.append(box);
   ctx.effect(() => ctx.uiRenderer.mount(box), "test.mount");
   ctx.layout.go("/");
-  await vi.waitFor(() => expect(box.querySelector("#desk .pages .tile.add")).not.toBeNull(), { timeout: 5000 });
-  expect(ctx.get("theme")?.choose("pol.classic")).toBe(true);
   await vi.waitFor(() => expect(box.querySelector("#desk-classic .grid .tile.add")).not.toBeNull(), { timeout: 5000 });
+  expect(box.querySelector("#desk .pages")).toBeNull();
+  expect(ctx.get("theme")?.choose("pol.pages")).toBe(true);
+  await vi.waitFor(() => expect(box.querySelector("#desk .pages .tile.add")).not.toBeNull(), { timeout: 5000 });
   localStorage.removeItem("pol.theme");
 }, 30_000);
