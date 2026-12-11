@@ -439,7 +439,7 @@ function PeopleView({
         </div>
       </div>
       {picked ? (
-        <PersonDetail desk={desk} q={q} did={picked} person={person} close={() => setPicked("")} />
+        <PersonDetail key={picked} desk={desk} q={q} did={picked} person={person} close={() => setPicked("")} />
       ) : (
         <aside className="em-card em-detail">
           <p className="em-quiet">{t("Choose someone to see their quota.")}</p>

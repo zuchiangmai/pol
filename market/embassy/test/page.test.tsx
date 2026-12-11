@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cell, seatDid } from "@pol/app-kit";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
@@ -906,4 +908,26 @@ test("open did:seat:<cid> appears in Appoint/Nominate/SocialGrant pickers and is
   await click(socialView.box.querySelector('[data-social-account="x:x-org-1"]'));
   await click((await sheet()).querySelector('[data-social-grant="x:x-org-1"]'));
   expect((await sheet()).querySelector(`[data-member="${SEAT}"]`)).not.toBeNull();
+});
+
+test("sticky desktop detail pane scrolls independently within em-scroll and resets scroll position when switching people", async () => {
+  const css = readFileSync(join(import.meta.dirname, "../src/client/embassy.css"), "utf8");
+  const desktopAppBlock = css.match(/@container\s+app\s*\(min-width:\s*720px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const desktopSplitBlock = css.match(/@container\s+emmain\s*\(min-width:\s*740px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+  expect(desktopAppBlock).toMatch(/\.em-scroll\s*\{[^}]*container-type:\s*size\b/);
+  expect(desktopSplitBlock).toMatch(/\.em-detail\s*\{[^}]*position:\s*sticky\b/);
+  expect(desktopSplitBlock).toMatch(/\.em-detail\s*\{[^}]*max-height:\s*100cqb\b/);
+  expect(desktopSplitBlock).toMatch(/\.em-detail\s*\{[^}]*overflow-y:\s*auto\b/);
+  expect(desktopSplitBlock).toMatch(/\.em-detail\s*>\s*\*\s*\{[^}]*flex-shrink:\s*0\b/);
+
+  const quotaView = await draw({ sub: `${data.CITY}/quota/people` });
+  const rows = [...quotaView.box.querySelectorAll<HTMLButtonElement>(".em-qpeople button")];
+  expect(rows.length).toBeGreaterThanOrEqual(2);
+  await click(rows[0] ?? null);
+  const firstDetail = quotaView.box.querySelector<HTMLElement>(".em-detail");
+  expect(firstDetail).not.toBeNull();
+  if (firstDetail) firstDetail.scrollTop = 240;
+  await click(rows[1] ?? null);
+  const secondDetail = quotaView.box.querySelector<HTMLElement>(".em-detail");
+  expect(secondDetail?.scrollTop).toBe(0);
 });

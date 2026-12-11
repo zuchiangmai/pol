@@ -289,9 +289,9 @@ export function People({ desk, item }: { readonly desk: Desk; readonly item: str
       </div>
       {sel ? (
         sel.kind === "resident" ? (
-          <Person desk={desk} p={sel.resident} tree={tree} />
+          <Person key={sel.id} desk={desk} p={sel.resident} tree={tree} />
         ) : (
-          <VisitorDetail desk={desk} v={sel.visitor} />
+          <VisitorDetail key={sel.id} desk={desk} v={sel.visitor} />
         )
       ) : null}
     </div>
