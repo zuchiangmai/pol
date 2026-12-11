@@ -795,3 +795,114 @@ test("a creator run reads the WeChat account's own posts and keeps them as the a
   expect(own).toMatchObject({ of: "did:zu:coord~w-zcm2", title: "Winter residency" });
   expect((own?.snaps as { views?: number }[] | undefined)?.at(-1)?.views).toBe(40);
 });
+
+const KEYED_ENV = (fetcher: typeof fetch, providers: readonly string[]) => ({
+  fetcher,
+  timeoutMs: 5_000,
+  aiBase: "https://ai.invalid",
+  aiModel: "none",
+  keyOf: (p: string) => (providers.includes(p) ? `${p}-key` : undefined),
+});
+
+test("an X account is read by numeric id on JustOneAPI with views and engagement, keeping only the account's own tweets", async () => {
+  const seen: string[] = [];
+  const fetcher = (async (input: string | URL | Request) => {
+    seen.push(String(input));
+    return new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          timeline: [
+            {
+              tweet_id: "2131239442853892562",
+              text: "Winter residency applications are open",
+              created_at: "Fri Dec 11 04:07:34 +0000 2026",
+              favorites: 5576,
+              replies: 551,
+              retweets: 513,
+              quotes: 46,
+              bookmarks: 136,
+              views: "782278",
+              author: { rest_id: "44196397", screen_name: "4seasDeSoc" },
+            },
+            {
+              tweet_id: "9",
+              text: "someone else",
+              created_at: "Fri Dec 11 04:00:00 +0000 2026",
+              author: { rest_id: "1", screen_name: "other" },
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const posts = await fetchAccountPosts(
+    "x",
+    "44196397",
+    { fromMs: 0, toMs: 4_000_000_000_000 },
+    KEYED_ENV(fetcher, ["justoneapi"]) as never,
+  );
+  expect(seen[0]).toContain("/api/twitter/get-user-posts/v1");
+  expect(seen[0]).toContain("restId=44196397");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({
+    key: "x:2131239442853892562",
+    url: "https://x.com/4seasDeSoc/status/2131239442853892562",
+    role: "own",
+    author: "4seasDeSoc",
+    views: 782_278,
+  });
+  expect(posts[0]?.metrics).toContainEqual({ kind: "like", count: 5576 });
+  expect(posts[0]?.metrics).toContainEqual({ kind: "save", count: 136 });
+});
+
+test("an X username cannot be read on JustOneAPI alone, and says so", async () => {
+  const fetcher = (async () => new Response("{}", { status: 200 })) as typeof fetch;
+  await expect(
+    fetchAccountPosts("x", "4seasDeSoc", { fromMs: 0, toMs: 4_000_000_000_000 }, KEYED_ENV(fetcher, ["justoneapi"]) as never),
+  ).rejects.toThrow(/numeric id/);
+});
+
+test("with a TwitterAPI.io key an X account is read by username, sending the key in its header", async () => {
+  let called = "";
+  let keyHeader: string | null = null;
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    called = String(input);
+    keyHeader = new Headers(init?.headers).get("x-api-key");
+    return new Response(
+      JSON.stringify({
+        status: "success",
+        data: {
+          tweets: [
+            {
+              id: "1860000000000000999",
+              url: "https://x.com/ZuChiangMai/status/1860000000000000999",
+              text: "Longevity month starts",
+              createdAt: "Thu Dec 10 10:00:00 +0000 2026",
+              likeCount: 12,
+              replyCount: 3,
+              retweetCount: 4,
+              viewCount: 900,
+              author: { userName: "ZuChiangMai", name: "ZuChiangMai" },
+            },
+            { id: "5", text: "reply by someone", createdAt: "Thu Dec 10 10:00:00 +0000 2026", author: { userName: "someoneelse" } },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const posts = await fetchAccountPosts(
+    "x",
+    "ZuChiangMai",
+    { fromMs: 0, toMs: 4_000_000_000_000 },
+    KEYED_ENV(fetcher, ["twitterapi", "justoneapi"]) as never,
+  );
+  expect(called).toContain("/twitter/user/last_tweets?userName=ZuChiangMai");
+  expect(keyHeader).toBe("twitterapi-key");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ key: "x:1860000000000000999", role: "own", views: 900 });
+});
