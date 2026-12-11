@@ -21,6 +21,7 @@ const kindName = (k: string, t: T): string =>
     video: t("Video"),
     image: t("Image"),
     file: t("Files"),
+    post: t("Post"),
     link: t("Link"),
     text: t("Text"),
   })[k] || t("Text");
@@ -31,6 +32,7 @@ export const kindsName = (k: string, t: T): string =>
     video: t("Videos", { $ctx: "View: filter by kind, all items of this kind" }),
     image: t("Images", { $ctx: "View: filter by kind, all items of this kind" }),
     file: t("Files", { $ctx: "View: filter by kind, all items of this kind" }),
+    post: t("Posts", { $ctx: "View: filter by kind, all items of this kind" }),
     link: t("Links", { $ctx: "View: filter by kind, all items of this kind" }),
     text: t("Text", { $ctx: "View: filter by kind, all items of this kind" }),
     minutes: t("Summaries", { $ctx: "View: filter by kind, all items of this kind" }),
@@ -42,6 +44,7 @@ const PATHS: Readonly<Record<string, string>> = {
   video: "M3 5h13a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm14 5l5-3v10l-5-3",
   image: "M3 3h18v18H3zM21 15l-4.5-4.5L6 21",
   file: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
+  post: "M21 3L3 10.5l7.2 2.8L13 20.5 21 3zM10.2 13.3L21 3",
   link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
   text: "M4 6h16M4 12h16M4 18h10",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3",
@@ -147,9 +150,11 @@ export function Results({
             : ""
           : b.kind === "file"
             ? pagesOf(b.pages, t)
-            : b.kind === "link"
-              ? b.site || linkParts(b).host
-              : "";
+            : b.kind === "post"
+              ? b.site
+              : b.kind === "link"
+                ? b.site || linkParts(b).host
+                : "";
   return (
     <div className="ar-results">
       {lines.length ? (

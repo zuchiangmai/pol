@@ -2829,8 +2829,13 @@ export function postStudio(ctx: PostCtx): PostModel {
       mergedReceipts.push(incomingReceipt);
 
       const draftSegments = draft ? contentOf(draft) : [];
+      const explicitSegments = (input.segments ?? [])
+        .map((s) => s.slice(0, 5000))
+        .filter((t) => t.trim().length > 0)
+        .slice(0, 25);
       const fallbackText =
         input.text?.trim() ||
+        (explicitSegments.length > 0 ? explicitSegments.join("\n\n").trim() : "") ||
         input.title?.trim() ||
         (draft?.format === "article"
           ? articleToLongPostText(draft).text
@@ -2841,22 +2846,27 @@ export function postStudio(ctx: PostCtx): PostModel {
         "Post";
 
       const noteSegments =
-        existing && existing.segments.length > 0
-          ? [...existing.segments]
-          : draftSegments.length > 0
-            ? draftSegments
-                .map((s) => s.text.slice(0, 5000))
-                .filter((t) => t.trim().length > 0)
-                .slice(0, 25)
-            : [fallbackText.slice(0, 5000)];
+        explicitSegments.length > 0
+          ? explicitSegments
+          : existing && existing.segments.length > 0
+            ? [...existing.segments]
+            : draftSegments.length > 0
+              ? draftSegments
+                  .map((s) => s.text.slice(0, 5000))
+                  .filter((t) => t.trim().length > 0)
+                  .slice(0, 25)
+              : [fallbackText.slice(0, 5000)];
 
-      const rawMedia = existing
-        ? existing.media
-        : draft
-          ? draft.format === "article"
-            ? articleToLongPostText(draft).media.slice(0, 20)
-            : draftSegments.flatMap((s) => s.media).slice(0, 20)
-          : [];
+      const rawMedia =
+        input.media && input.media.length > 0
+          ? input.media.slice(0, 20)
+          : existing && existing.media.length > 0
+            ? existing.media
+            : draft
+              ? draft.format === "article"
+                ? articleToLongPostText(draft).media.slice(0, 20)
+                : draftSegments.flatMap((s) => s.media).slice(0, 20)
+              : [];
       const allMedia = await withNoteBlobs(rawMedia);
 
       const fromRefs = [

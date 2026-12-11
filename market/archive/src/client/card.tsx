@@ -162,6 +162,8 @@ export function kindWord(b: Block, t: T): string {
       return t("Image");
     case "report":
       return t("Live");
+    case "post":
+      return t("Post");
     default:
       return t("Text");
   }

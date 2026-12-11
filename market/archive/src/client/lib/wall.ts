@@ -2,8 +2,8 @@ import type { Block, Chan } from "../../model.ts";
 import { itemsOf, niceTitle, type Shelf } from "./shelf.ts";
 import { type WallRole, wallRank } from "./wall-rank.ts";
 
-type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "link" | "text";
-const WALL_KINDS: readonly WallKind[] = ["deck", "minutes", "audio", "video", "image", "file", "link", "text"];
+type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "post" | "link" | "text";
+const WALL_KINDS: readonly WallKind[] = ["deck", "minutes", "audio", "video", "image", "file", "post", "link", "text"];
 export type WallView = "all" | WallKind;
 
 export interface WallCell {

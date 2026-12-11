@@ -150,7 +150,7 @@ const blockSummarySchema = s.object({
   id: s.string(),
   code: s.string(),
   ref: s.string(),
-  kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report"),
+  kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post"),
   wallKind: s.string(),
   title: s.string(),
   body: s.string(),
@@ -480,7 +480,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       args: s.object({
         channel: s.optional(s.doc(s.string(256), "Channel ID, short code, slug, or title")),
         kind: s.optional(
-          s.doc(s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "minutes"), "Filter by material kind"),
+          s.doc(s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"), "Filter by material kind"),
         ),
         by: s.optional(s.doc(s.string(128), "Filter by author or sharer DID")),
         query: s.optional(s.doc(s.string(256), "Filter by title, body, URL, or site")),
@@ -551,7 +551,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           s.object({
             id: s.string(),
             code: s.string(),
-            kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report"),
+            kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post"),
             title: s.string(),
             channelId: s.optional(s.string()),
             channelTitle: s.optional(s.string()),
@@ -1600,6 +1600,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         title: s.optional(s.string()),
         desc: s.optional(s.string()),
         site: s.optional(s.string()),
+        image: s.optional(s.string()),
       }),
       run: ({ url }) =>
         guard("Check link service connectivity and retry archive.card.", async () => {
@@ -1610,12 +1611,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             readonly title?: string;
             readonly desc?: string;
             readonly site?: string;
+            readonly image?: string;
           } = got
             ? {
                 found: true,
                 ...(got.title !== undefined ? { title: got.title } : {}),
                 ...(got.desc !== undefined ? { desc: got.desc } : {}),
                 ...(got.site !== undefined ? { site: got.site } : {}),
+                ...(got.image !== undefined ? { image: got.image } : {}),
               }
             : { found: false };
           return { ok: true, data };

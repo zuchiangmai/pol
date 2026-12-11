@@ -9,6 +9,27 @@ interface LinkCard {
   readonly desc?: string;
   readonly site?: string;
   readonly image?: string;
+  readonly author?: string;
+  readonly text?: string;
+  readonly cache?: CachedTextPack;
+  readonly pictures?: readonly ShotPicture[];
+}
+
+interface CachedTextPack {
+  readonly file: string;
+  readonly size: number;
+  readonly chars: number;
+  readonly author?: string;
+  readonly blob: BlobRef;
+}
+
+interface ShotPicture {
+  readonly cid: string;
+  readonly type: string;
+  readonly size: number;
+  readonly w: number;
+  readonly h: number;
+  readonly blob: BlobRef;
 }
 
 interface DesignPolicy {
@@ -33,7 +54,8 @@ interface TranslateResult {
 }
 
 export interface ArchiveServices {
-  card(url: string): Promise<LinkCard | null>;
+  card(url: string, cache?: boolean): Promise<LinkCard | null>;
+  shot?(url: string, aborted?: () => boolean): Promise<ShotPicture | null>;
   policy(city: string): DesignPolicy;
   design(payload: unknown): Promise<unknown>;
   translate(payload: TranslatePayload): Promise<TranslateResult>;
@@ -345,9 +367,13 @@ function articleClean(got: Map_, p: Map_): ArcArticle {
   return cleanArticle(got, maxPage) ?? { sections: [] };
 }
 
+const SHOT_POLL_MS = 500;
+const SHOT_POLL_MAX = 40;
+
 export function servicesOf(
-  svc: Partial<Pick<AppServices, "svc.ai" | "svc.link" | "svc.stt">>,
+  svc: Partial<Pick<AppServices, "svc.ai" | "svc.link" | "svc.stt" | "svc.shot">>,
   here: () => { readonly did: string; readonly resident: boolean },
+  pause: (ms: number) => Promise<void> = () => Promise.resolve(),
 ): ArchiveServices {
   const ask = async (messages: { role: string; content: string }[], max: number, think: boolean): Promise<Map_> => {
     const ai = svc["svc.ai"];
@@ -356,18 +382,78 @@ export function servicesOf(
     return aiJson(answer.text, answer.cut);
   };
   return {
-    async card(url) {
+    async card(url, wantCache = false) {
       const link = svc["svc.link"];
       if (!link) return null;
-      const got = await link.call("card", { url });
+      const got = await link.call("card", wantCache ? { url, cache: true } : { url });
       const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+      const title = str(got.title);
+      const desc = str(got.desc);
+      const site = str(got.site);
+      const image = str(got.image);
+      const author = str(got.author)?.slice(0, 160);
+      const text = str(got.text)?.slice(0, 20_000);
+      let cache: CachedTextPack | undefined;
+      if (got.cache?.ref && typeof got.cache.mime === "string") {
+        const size = Number(got.cache.size);
+        const chars = Number(got.cache.chars);
+        if (Number.isFinite(size) && size > 0 && Number.isFinite(chars) && chars > 0) {
+          cache = {
+            file: got.cache.ref.toString(),
+            size,
+            chars,
+            ...(author !== undefined ? { author } : {}),
+            blob: { $type: "blob", ref: got.cache.ref, mime: got.cache.mime, size },
+          };
+        }
+      }
+      const pictures: ShotPicture[] = [];
+      for (const p of got.pictures ?? []) {
+        if (!p.ref || typeof p.mime !== "string" || p.mime === "") continue;
+        const size = Number(p.size);
+        const w = Number(p.width);
+        const h = Number(p.height);
+        if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(w) || w <= 0 || !Number.isFinite(h) || h <= 0) continue;
+        pictures.push({
+          cid: p.ref.toString(),
+          type: p.mime,
+          size,
+          w: Math.round(w),
+          h: Math.round(h),
+          blob: { $type: "blob", ref: p.ref, mime: p.mime, size },
+        });
+      }
       const card: LinkCard = {
-        ...(str(got.title) ? { title: str(got.title) as string } : {}),
-        ...(str(got.desc) ? { desc: str(got.desc) as string } : {}),
-        ...(str(got.site) ? { site: str(got.site) as string } : {}),
-        ...(str(got.image) ? { image: str(got.image) as string } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(desc !== undefined ? { desc } : {}),
+        ...(site !== undefined ? { site } : {}),
+        ...(image !== undefined ? { image } : {}),
+        ...(author !== undefined ? { author } : {}),
+        ...(text !== undefined ? { text } : {}),
+        ...(cache !== undefined ? { cache } : {}),
+        ...(pictures.length > 0 ? { pictures } : {}),
       };
       return Object.keys(card).length > 0 ? card : null;
+    },
+    async shot(url, aborted) {
+      const shotSvc = svc["svc.shot"];
+      if (!shotSvc || !here().resident) return null;
+      const started = await shotSvc.call("start", { url });
+      for (let step = 0; step < SHOT_POLL_MAX; step++) {
+        if (aborted?.()) return null;
+        const res = await shotSvc.call("get", { job: started.job });
+        if (res.done) {
+          if (!res.ref || typeof res.mime !== "string" || res.mime === "" || res.size === undefined) return null;
+          const size = Number(res.size);
+          if (!Number.isFinite(size) || size <= 0) return null;
+          const w = typeof res.width === "number" && Number.isFinite(res.width) && res.width > 0 ? Math.round(res.width) : 1280;
+          const h = typeof res.height === "number" && Number.isFinite(res.height) && res.height > 0 ? Math.round(res.height) : 800;
+          const blob: BlobRef = { $type: "blob", ref: res.ref, mime: res.mime, size };
+          return { cid: res.ref.toString(), type: res.mime, size, w, h, blob };
+        }
+        await pause(SHOT_POLL_MS);
+      }
+      return null;
     },
     policy(city) {
       const view = here();

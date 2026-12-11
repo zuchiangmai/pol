@@ -1,4 +1,7 @@
-import { SvcFailure } from "@pol/host";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { blobPath, madeBlobs, Storage, SvcFailure } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import {
   Config,
@@ -12,6 +15,7 @@ import {
   type LinkOptions,
   linkProvider,
 } from "@pol/svc-link";
+import { Cid } from "@pol/zu";
 import { expect, test } from "vitest";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -126,4 +130,157 @@ test("residents only; a card is kept ten minutes; 30 a minute; a few fetches at 
   expect(await words(slow.call("card", { url: "https://b.com/" }, as))).toBe("busy");
   release();
   await first;
+});
+
+function makePngBytes(width: number, height: number): Uint8Array {
+  const out = new Uint8Array(64);
+  out.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(8, 13, false);
+  out.set([0x49, 0x48, 0x44, 0x52], 12);
+  dv.setUint32(16, width, false);
+  dv.setUint32(20, height, false);
+  out[24] = 8;
+  out[25] = 6;
+  return out;
+}
+
+test("cache=true archives full >20k-char articles, multi-image X and Bluesky posts as blobs while leaving Instagram and Facebook link-only", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-svc-link-"));
+  const storage = new Storage(dir);
+  try {
+    const store = madeBlobs(storage, "link");
+    const pngA = makePngBytes(800, 600);
+    const pngB = makePngBytes(1024, 768);
+    const longParagraph = "Decentralized city archives preserve primary knowledge offline across decades. ";
+    const longEssayBody = Array.from({ length: 480 }, (_, idx) => `<p>Section ${idx + 1}: ${longParagraph}</p>`).join("\n");
+    const articleHtml = `<!doctype html><html><head>
+      <meta property="og:title" content="Long Essay on Local-First Archives">
+      <meta property="og:site_name" content="Zuzalu Journal">
+      <meta name="author" content="Alice">
+      <meta property="og:image" content="https://journal.example/cover.png">
+    </head><body>
+      <nav>Menu Home About</nav>
+      <article>
+        <h1>Long Essay on Local-First Archives</h1>
+        <img src="/diagram.png" alt="Architecture diagram" width="1024" height="768">
+        ${longEssayBody}
+      </article>
+      <footer>Copyright footer</footer>
+    </body></html>`;
+
+    const fetcher: Fetcher = async (url) => {
+      if (url === "https://journal.example/essay") {
+        return { url, type: "text/html; charset=utf-8", bytes: new TextEncoder().encode(articleHtml) };
+      }
+      if (url === "https://journal.example/cover.png") {
+        return { url, type: "image/png", bytes: pngA };
+      }
+      if (url === "https://journal.example/diagram.png") {
+        return { url, type: "image/png", bytes: pngB };
+      }
+      if (url === "https://x.com/alice/status/1800000000000000001") {
+        throw new SvcFailure("unreachable", "the page answered 403");
+      }
+      if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result?id=1800000000000000001")) {
+        const payload = {
+          text: "Shipped full offline post caching today https://t.co/abc123",
+          user: { name: "Alice", screen_name: "alice" },
+          entities: { urls: [{ url: "https://t.co/abc123", expanded_url: "https://zuzalu.city/notes" }] },
+          photos: [
+            { url: "https://pbs.twimg.com/media/one.png", altText: "Slide one" },
+            { url: "https://pbs.twimg.com/media/two.png", altText: "Slide two" },
+          ],
+          quoted_tweet: {
+            text: "Original thread context",
+            user: { screen_name: "bob" },
+          },
+        };
+        return { url, type: "application/json", bytes: new TextEncoder().encode(JSON.stringify(payload)) };
+      }
+      if (url === "https://pbs.twimg.com/media/one.png") return { url, type: "image/png", bytes: pngA };
+      if (url === "https://pbs.twimg.com/media/two.png") return { url, type: "image/png", bytes: pngB };
+      if (url.startsWith("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle")) {
+        return { url, type: "application/json", bytes: new TextEncoder().encode(JSON.stringify({ did: "did:plc:alice123" })) };
+      }
+      if (url.startsWith("https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread")) {
+        const payload = {
+          thread: {
+            post: {
+              author: { handle: "alice.bsky.social", displayName: "Alice" },
+              record: { text: "Bluesky decentralized archive note" },
+              embed: {
+                images: [{ fullsize: "https://cdn.bsky.app/img/full.png", alt: "Bluesky card" }],
+              },
+            },
+          },
+        };
+        return { url, type: "application/json", bytes: new TextEncoder().encode(JSON.stringify(payload)) };
+      }
+      if (url === "https://cdn.bsky.app/img/full.png") return { url, type: "image/png", bytes: pngA };
+      if (url.startsWith("https://www.instagram.com/p/ABC123")) {
+        return {
+          url,
+          type: "text/html",
+          bytes: new TextEncoder().encode(
+            `<meta property="og:title" content="IG Post"><meta property="og:site_name" content="Instagram"><body>Login wall</body>`,
+          ),
+        };
+      }
+      throw new SvcFailure("unreachable", `unexpected ${url}`);
+    };
+
+    const p = provider(fetcher, { store });
+    const as = { asker: ANA, to: CITY };
+
+    const essay = await p.call("card", { url: "https://journal.example/essay", cache: true }, as);
+    expect(essay.title).toBe("Long Essay on Local-First Archives");
+    expect(essay.author).toBe("Alice");
+    expect(typeof essay.text === "string" ? essay.text.length : 0).toBe(20_000);
+    const cacheVal =
+      essay.cache &&
+      typeof essay.cache === "object" &&
+      !Array.isArray(essay.cache) &&
+      !(essay.cache instanceof Uint8Array) &&
+      !("bytes" in essay.cache)
+        ? essay.cache
+        : null;
+    expect(cacheVal).not.toBeNull();
+    expect(Number(cacheVal?.chars ?? 0)).toBeGreaterThan(35_000);
+    const picsVal = Array.isArray(essay.pictures) ? essay.pictures : [];
+    expect(picsVal).toHaveLength(2);
+    expect(picsVal[0]).toMatchObject({ mime: "image/png", width: 800, height: 600 });
+    expect(picsVal[1]).toMatchObject({ mime: "image/png", width: 1024, height: 768 });
+    const cacheRef = cacheVal?.ref;
+    if (cacheRef instanceof Cid) {
+      const { readFileSync } = await import("node:fs");
+      const rawJson: unknown = JSON.parse(readFileSync(blobPath(dir, cacheRef), "utf8"));
+      const savedPack = rawJson && typeof rawJson === "object" ? Object.fromEntries(Object.entries(rawJson)) : {};
+      expect(savedPack.author).toBe("Alice");
+      expect(typeof savedPack.text === "string" ? savedPack.text.length : 0).toBeGreaterThan(35_000);
+      expect(String(savedPack.text)).toContain("Section 480:");
+    }
+
+    const tweet = await p.call("card", { url: "https://x.com/alice/status/1800000000000000001", cache: true }, as);
+    expect(tweet.site).toBe("X");
+    expect(tweet.author).toBe("Alice (@alice)");
+    expect(String(tweet.text)).toContain("https://zuzalu.city/notes");
+    expect(String(tweet.text)).toContain("> @bob");
+    expect(String(tweet.text)).toContain("> Original thread context");
+    expect(Array.isArray(tweet.pictures) ? tweet.pictures : []).toHaveLength(2);
+
+    const bsky = await p.call("card", { url: "https://bsky.app/profile/alice.bsky.social/post/3ktest", cache: true }, as);
+    expect(bsky.site).toBe("Bluesky");
+    expect(bsky.author).toBe("Alice (@alice.bsky.social)");
+    expect(String(bsky.text)).toContain("Bluesky decentralized archive note");
+    expect(Array.isArray(bsky.pictures) ? bsky.pictures : []).toHaveLength(1);
+
+    const ig = await p.call("card", { url: "https://www.instagram.com/p/ABC123/", cache: true }, as);
+    expect(ig.title).toBe("IG Post");
+    expect(ig.cache).toBeUndefined();
+    expect(ig.pictures).toBeUndefined();
+  } finally {
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

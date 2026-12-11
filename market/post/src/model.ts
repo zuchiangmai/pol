@@ -144,6 +144,8 @@ export interface UpsertExternalReceiptInput {
   readonly owner?: AccountOwner;
   readonly title?: string;
   readonly text?: string;
+  readonly segments?: readonly string[];
+  readonly media?: readonly MediaAttachment[];
   readonly event?: string;
   readonly from?: readonly string[];
   readonly archiveDraft?: boolean;

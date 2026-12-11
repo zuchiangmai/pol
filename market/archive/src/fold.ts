@@ -8,6 +8,10 @@ import {
   type LiveReport,
   liveReportArchiveKey,
   type Material,
+  type PostNoteItem,
+  postNoteArchiveKey,
+  postNoteTitle,
+  postPlatformLabel,
   type Take,
   type TranscriptFile,
   type TranslationFile,
@@ -27,6 +31,8 @@ import type {
   ArcKind,
   ArcLiveReport,
   ArcMarkTo,
+  ArcPostMedia,
+  ArcPostReceipt,
   ArcSharer,
   ArcState,
   ArcTape,
@@ -81,6 +87,8 @@ export interface Records {
     readonly packs: ReadonlyMap<string, LivePackFile>;
     readonly liveHides: readonly Item<object>[];
   };
+  readonly postNotes?: readonly PostNoteItem[];
+  readonly linkCaches?: ReadonlyMap<string, { readonly text: string; readonly author?: string }>;
 }
 
 interface Fold {
@@ -605,6 +613,83 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     });
     standaloneReports.push({ entry, ref: synthRef });
   }
+  const standalonePosts: { readonly note: PostNoteItem; readonly ref: string; readonly eventRef: string }[] = [];
+  for (const note of r.postNotes ?? []) {
+    if (note.archived !== true && note.by !== city.did && !residents.has(note.by) && !coordinators.has(note.by)) continue;
+    const receipts: ArcPostReceipt[] = (note.body.receipts ?? [])
+      .map((rc) => ({
+        platform: rc.platform,
+        label: postPlatformLabel(rc.platform),
+        id: rc.id,
+        url: safe(rc.url),
+        ...(rc.handle ? { handle: rc.handle } : {}),
+      }))
+      .filter((rc) => rc.url !== "");
+    if (receipts.length === 0) continue;
+    const synthRef = `${note.by}~${postNoteArchiveKey(note.key)}`;
+    if (byRef.has(synthRef)) continue;
+    const id = idOf(synthRef);
+    byRef.set(synthRef, id);
+    const rawNoteRef = refOf(note);
+    if (!byRef.has(rawNoteRef)) byRef.set(rawNoteRef, id);
+    const segments = note.body.segments.map((seg) => seg.trim()).filter((seg) => seg !== "");
+    const fullText = (note.body.text?.trim() || segments.join("\n\n")).trim();
+    const media: ArcPostMedia[] = (note.body.media ?? [])
+      .filter((m) => m.cid.trim() !== "")
+      .map((m) => ({
+        cid: m.cid,
+        mime: m.mime || "image/jpeg",
+        alt: m.alt ?? "",
+        ...(m.posterCid ? { posterCid: m.posterCid } : {}),
+        ...(m.posterMime ? { posterMime: m.posterMime } : {}),
+        width: m.width && m.width > 0 ? m.width : 0,
+        height: m.height && m.height > 0 ? m.height : 0,
+        size: m.size && m.size > 0 ? m.size : 0,
+      }));
+    const cover = media.find((m) => m.mime.startsWith("image/")) ?? media.find((m) => m.posterCid !== undefined);
+    const pic = cover ? (cover.mime.startsWith("image/") ? cover.cid : (cover.posterCid ?? "")) : "";
+    const picType = cover ? (cover.mime.startsWith("image/") ? cover.mime : (cover.posterMime ?? "image/jpeg")) : "";
+    const site = [...new Set(receipts.map((rc) => rc.label))].join(" · ").slice(0, 80);
+    const title = postNoteTitle(note.body) || site || "Post";
+    const mediaWaiting = media.some((m) => how.waiting(m.cid) || (m.posterCid !== undefined && how.waiting(m.posterCid)));
+    const postBlock: Block = {
+      id,
+      ref: synthRef,
+      by: note.by,
+      at: note.at,
+      kind: "post",
+      title,
+      body: fullText,
+      url: receipts[0]?.url ?? "",
+      pic,
+      picType,
+      desc: fullText.slice(0, 400),
+      site,
+      w: cover?.width ?? 0,
+      h: cover?.height ?? 0,
+      ups: 0,
+      done: false,
+      take: "",
+      post: {
+        noteRef: rawNoteRef,
+        segments: segments.length > 0 ? segments : fullText !== "" ? [fullText] : [],
+        media,
+        receipts,
+      },
+      dur: 0,
+      from: [],
+      in: [],
+      state: "open",
+      private: false,
+      sharer: null,
+      pending: note.pending || mediaWaiting,
+      ...(note.archived === true ? { archived: true } : {}),
+    };
+    blocks.set(id, postBlock);
+    fromOf.push([postBlock, note.body.from ?? []]);
+    const eventRef = note.body.event !== undefined ? here(note.body.event) : "";
+    if (eventRef !== "") standalonePosts.push({ note, ref: synthRef, eventRef });
+  }
   for (const item of r.files) {
     const b = common(item, item.body.kind);
     b.body = item.body.about ?? "";
@@ -706,6 +791,28 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b.kind === "link") {
       if (e.body.desc !== undefined) b.desc = e.body.desc.slice(0, 400);
       if (e.body.site !== undefined) b.site = e.body.site.slice(0, 80);
+      if (e.body.cache) {
+        const hydrated = r.linkCaches?.get(e.body.cache.file);
+        const author = e.body.cache.author ?? hydrated?.author;
+        b.linkCache = {
+          file: e.body.cache.file,
+          size: e.body.cache.size,
+          chars: e.body.cache.chars,
+          ...(author !== undefined ? { author } : {}),
+        };
+        if (hydrated?.text) b.cachedText = hydrated.text;
+        b.pending ||= how.waiting(e.body.cache.file);
+      }
+      if (e.body.pics && e.body.pics.length > 0 && e.body.bare !== true) {
+        b.linkPics = e.body.pics.map((p) => ({
+          cid: p.cid,
+          type: p.type,
+          size: p.size,
+          w: p.w,
+          h: p.h,
+        }));
+        for (const p of e.body.pics) b.pending ||= how.waiting(p.cid);
+      }
       if (e.body.pic) {
         b.pic = e.body.pic.cid;
         b.picType = e.body.pic.type;
@@ -717,6 +824,14 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
         b.picType = "";
         b.w = 0;
         b.h = 0;
+        delete b.linkPics;
+      } else if (!b.pic && e.body.pics && e.body.pics[0]) {
+        const firstPic = e.body.pics[0];
+        b.pic = firstPic.cid;
+        b.picType = firstPic.type;
+        b.pending ||= how.waiting(b.pic);
+        b.w = firstPic.w;
+        b.h = firstPic.h;
       }
     }
   }
@@ -786,6 +901,18 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       off: false,
       named: true,
       ...(entry.item.archived === true ? { kept: true } : {}),
+    });
+  }
+  for (const { note, ref: synthRef, eventRef } of standalonePosts) {
+    placings.push({
+      chan: eventRef,
+      to: synthRef,
+      by: note.by,
+      at: note.at,
+      cid: note.cid,
+      off: false,
+      named: true,
+      ...(note.archived === true ? { kept: true } : {}),
     });
   }
   for (const p of placings.sort(byTime)) {
@@ -984,7 +1111,11 @@ export function homes(w: World, b: ArcBlock): ArcChan[] {
 
 function steers(w: World, b: ArcBlock, who: string): boolean {
   const { coordinators } = cityOf(w);
-  return who !== "" && coordinators.has(who) && (b.by === w.city.did || homes(w, b).some((c) => c.city !== "" || c.kind === "event"));
+  return (
+    who !== "" &&
+    coordinators.has(who) &&
+    (b.by === w.city.did || b.kind === "post" || homes(w, b).some((c) => c.city !== "" || c.kind === "event"))
+  );
 }
 
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {

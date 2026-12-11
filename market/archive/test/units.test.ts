@@ -48,6 +48,12 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
       }),
       rec(10, "live/hide", `${ALICE}~q1`, {}),
       rec(11, "arc/auto", `${ALICE}~c1`, { events: [`${ALICE}~e1`], tags: ["longevity"] }),
+      rec(12, "post/note", "n1", {
+        text: "Sleep Week recap",
+        segments: ["Sleep Week recap"],
+        receipts: [{ platform: "x", id: "123", url: "https://x.com/alice/status/123", handle: "alice" }],
+        event: `${ALICE}~e1`,
+      }),
     ],
     [rec(7, "other/type", "x", { ok: true }), rec(8, "arc/channel", "c2", { title: "Other city" }, "did:zu:other")],
   );
@@ -59,6 +65,7 @@ test("archiveUnit is order-invariant and ignores unrelated records", () => {
   expect(res.reports).toHaveLength(1);
   expect(res.liveHides).toHaveLength(1);
   expect(res.autos).toHaveLength(1);
+  expect(res.postNotes).toHaveLength(1);
 
   let state = unit.init();
   for (const r of [

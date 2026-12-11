@@ -26,12 +26,22 @@ export const Orders = record("arc/order", OrderBody);
 
 const Pic = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 
+const CachePack = s.object({
+  file: s.string(200),
+  size: s.int(),
+  chars: s.int(),
+  author: s.optional(s.string(160)),
+  blob: s.optional(blobSchema),
+});
+
 const EditBody = s.object({
   title: s.optional(s.string(120)),
   body: s.optional(s.string(20_000)),
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
   pic: s.optional(Pic),
+  pics: s.optional(s.array(Pic, 12)),
+  cache: s.optional(CachePack),
   bare: s.optional(s.boolean()),
 });
 export type Edit = Infer<typeof EditBody>;

@@ -107,6 +107,7 @@ export interface ArchiveFace {
   fillCard(id: string): Promise<void>;
   loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
   loadReports?: (reportIds?: readonly string[]) => Promise<void>;
+  loadLinkCaches?: (cids?: readonly string[]) => Promise<void>;
 
   add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;
   addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: ArcSharer | null) => Promise<string>;

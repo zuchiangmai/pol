@@ -2,6 +2,7 @@ import { type DeckArticleContent, readDeckArticle } from "@pol/app-kit";
 import { useEffect, useState } from "react";
 import type {
   MaterialItem,
+  MediaAttachment,
   PostDraft,
   PostEvents,
   PostSnapshot,
@@ -140,6 +141,36 @@ function parseUpsertPayload(raw: unknown): UpsertExternalReceiptInput | null {
   const owner = obj.owner === "city" || obj.owner === "me" || obj.owner === "delegated" ? obj.owner : undefined;
   const title = typeof obj.title === "string" ? obj.title : undefined;
   const text = typeof obj.text === "string" ? obj.text : undefined;
+  const segments = Array.isArray(obj.segments)
+    ? obj.segments.filter((v): v is string => typeof v === "string" && v.trim() !== "").slice(0, 25)
+    : undefined;
+  const media = Array.isArray(obj.media)
+    ? obj.media
+        .flatMap((entry): MediaAttachment[] => {
+          if (!entry || typeof entry !== "object") return [];
+          const rec: Record<string, unknown> = Object.fromEntries(Object.entries(entry));
+          const cid = typeof rec.cid === "string" ? rec.cid.trim() : "";
+          if (cid === "") return [];
+          const mime = typeof rec.mime === "string" && rec.mime.trim() !== "" ? rec.mime.trim() : "image/jpeg";
+          const alt = typeof rec.alt === "string" && rec.alt !== "" ? rec.alt : undefined;
+          const fromRef = typeof rec.fromRef === "string" && rec.fromRef !== "" ? rec.fromRef : undefined;
+          const width = typeof rec.width === "number" && Number.isFinite(rec.width) ? Math.round(rec.width) : undefined;
+          const height = typeof rec.height === "number" && Number.isFinite(rec.height) ? Math.round(rec.height) : undefined;
+          const size = typeof rec.size === "number" && Number.isFinite(rec.size) ? Math.round(rec.size) : undefined;
+          return [
+            {
+              cid,
+              mime,
+              ...(alt ? { alt } : {}),
+              ...(fromRef ? { fromRef } : {}),
+              ...(width !== undefined ? { width } : {}),
+              ...(height !== undefined ? { height } : {}),
+              ...(size !== undefined ? { size } : {}),
+            },
+          ];
+        })
+        .slice(0, 20)
+    : undefined;
   const event = typeof obj.event === "string" ? obj.event : typeof obj.eventId === "string" ? obj.eventId : undefined;
   const from = Array.isArray(obj.from) ? obj.from.filter((v): v is string => typeof v === "string") : undefined;
   const archiveDraft = typeof obj.archiveDraft === "boolean" ? obj.archiveDraft : undefined;
@@ -152,6 +183,8 @@ function parseUpsertPayload(raw: unknown): UpsertExternalReceiptInput | null {
     ...(owner ? { owner } : {}),
     ...(title ? { title } : {}),
     ...(text ? { text } : {}),
+    ...(segments && segments.length > 0 ? { segments } : {}),
+    ...(media && media.length > 0 ? { media } : {}),
     ...(event ? { event } : {}),
     ...(from && from.length > 0 ? { from } : {}),
     ...(archiveDraft !== undefined ? { archiveDraft } : {}),

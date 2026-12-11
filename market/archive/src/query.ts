@@ -1,7 +1,7 @@
 import type { ArcBlock, ArcChan, Archive, ArcTape, Block, Chan } from "./model.ts";
 
 export type WallRole = "whole" | "rec" | "minutes" | "plain";
-type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "link" | "text";
+type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "post" | "link" | "text";
 
 const WALL_RANK: Readonly<Record<WallRole, number>> = {
   whole: 0,
