@@ -30,6 +30,7 @@ import {
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
 import { type CheckpointRecord, type CheckpointStore, DEFAULT_CHECKPOINT_KEEP_COUNT, MemoryCheckpointStore } from "./checkpoints.ts";
+import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { buildRoleSystemPrompt, canAccessJob, formatBotMemoryMarkdown, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
@@ -164,6 +165,7 @@ export interface BackgroundBotTrigger {
   readonly eventPayload: Record<string, unknown>;
   readonly extraTaint?: ReaderScope;
   readonly branchArchive?: Uint8Array;
+  readonly copyAttachmentsFromJobId?: string;
   readonly incrementUnreadOnStart?: boolean;
   readonly incrementUnreadOnDone?: boolean;
   readonly onComplete?: (jobId: string, state: AgentJobState) => void;
@@ -201,6 +203,8 @@ export interface AgentRunnerOptions {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  readonly attachments?: HostAttachmentStore;
+  readonly transcribeAudio?: TranscribeAudioFn;
   readonly readWebPage?: ToolRunContext["readWebPage"];
   readonly searchWeb?: ToolRunContext["searchWeb"];
   readonly taint?: SessionTaintTracker;
@@ -250,6 +254,8 @@ const RECORD_TOOLS = new Set(["search_records", "get_record", "propose_draft", "
 
 const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 
+const DECK_AUDIO_BLOB_TOOLS = new Set(["inspect_deck", "transcribe_audio", "synthesize_deck_article"]);
+
 function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot">, includeSandbox: boolean): boolean {
   if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) {
     return false;
@@ -262,6 +268,7 @@ function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "b
   }
   const caps = new Set<AiSubCapability>(job.uses);
   if (tool.name === "draw_illustration" && !caps.has("art")) return false;
+  if (DECK_AUDIO_BLOB_TOOLS.has(tool.name) && !caps.has("blobs")) return false;
   if (WEB_TOOLS.has(tool.name) && !caps.has("web")) return false;
   if (SANDBOX_WORKSPACE_TOOLS.has(tool.name) && !caps.has("sandbox")) return false;
   if (RECORD_TOOLS.has(tool.name) && !caps.has("records")) return false;
@@ -519,6 +526,8 @@ export class AgentRunner {
   private readonly isFn?: (asker: string | undefined, who: Who) => boolean;
   private readonly keepBlob?: ToolRunContext["keepBlob"];
   private readonly drawIllustration?: ToolRunContext["drawIllustration"];
+  private readonly attachments: HostAttachmentStore;
+  private readonly transcribeAudio?: TranscribeAudioFn;
   private readonly readWebPage?: ToolRunContext["readWebPage"];
   private readonly searchWeb?: ToolRunContext["searchWeb"];
   private readonly taint: SessionTaintTracker;
@@ -551,6 +560,14 @@ export class AgentRunner {
     if (opts.is) this.isFn = opts.is;
     if (opts.keepBlob) this.keepBlob = opts.keepBlob;
     if (opts.drawIllustration) this.drawIllustration = opts.drawIllustration;
+    if (opts.attachments) {
+      this.attachments = opts.attachments;
+    } else if (opts.tools.attachments.hasDiskBacking || !opts.storage) {
+      this.attachments = opts.tools.attachments;
+    } else {
+      this.attachments = new HostAttachmentStore(opts.storage.root);
+    }
+    if (opts.transcribeAudio) this.transcribeAudio = opts.transcribeAudio;
     if (opts.readWebPage) this.readWebPage = opts.readWebPage;
     if (opts.searchWeb) this.searchWeb = opts.searchWeb;
     this.taint = opts.taint ?? opts.tools.taint;
@@ -802,12 +819,14 @@ export class AgentRunner {
     }
 
     let branchArchive: Uint8Array | undefined = bgTrigger?.branchArchive;
+    let branchedFromJobId: string | undefined;
     let branchedHistory: readonly StoredMessage[] | undefined;
     let branchedPlan: readonly PlanStepItem[] | undefined;
     let branchedDeliverables: readonly DeliverableItem[] | undefined;
 
     if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
       const srcJob = this.requireAccessible(asker, input.fromJob.trim());
+      branchedFromJobId = srcJob.id;
       const targetSeq =
         input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : srcJob.checkpoints[srcJob.checkpoints.length - 1]?.seq;
       if (targetSeq === undefined) {
@@ -893,6 +912,22 @@ export class AgentRunner {
         const nextSandboxAllowed = homeJob.sandboxAllowed || sandboxRequested;
         const nextSandboxWillRun = nextSandboxAllowed && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
 
+        if (bgTrigger?.copyAttachmentsFromJobId) {
+          this.attachments.copyJobFiles(bgTrigger.copyAttachmentsFromJobId, homeJob.id);
+        }
+        if (preparedAtts.stagedFiles.length > 0) {
+          this.attachments.stageFiles(homeJob.id, preparedAtts.stagedFiles);
+        }
+        const homeAttachmentPaths = [
+          ...new Set([
+            ...this.attachments
+              .listFiles(homeJob.id)
+              .filter((p) => !p.startsWith(".pol/"))
+              .map((p) => `/workspace/${p}`),
+            ...attachmentPaths,
+          ]),
+        ];
+
         const refreshedSystem = buildRoleSystemPrompt(nextRole, {
           city: this.city,
           owner,
@@ -903,7 +938,7 @@ export class AgentRunner {
           ...(nextPlugins !== undefined ? { plugins: nextPlugins } : {}),
           ...(homeJob.uses !== undefined ? { uses: homeJob.uses } : {}),
           ...(nextSchemas !== undefined ? { pluginSchemas: nextSchemas, pluginSchemasStaged: nextSandboxWillRun } : {}),
-          ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+          ...(homeAttachmentPaths.length > 0 ? { attachmentPaths: homeAttachmentPaths } : {}),
         });
 
         const activeRun = this.active.get(homeJob.id);
@@ -1021,6 +1056,23 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(pluginSchemas, "utf8")),
       });
     }
+    const inheritedSourceIds = [
+      branchedFromJobId,
+      bot && input.continueBot === true ? botHead?.latestCkptJobId : undefined,
+      bgTrigger?.copyAttachmentsFromJobId,
+    ].filter((id): id is string => typeof id === "string" && id.trim() !== "");
+    const allAttachmentPaths = [
+      ...new Set([
+        ...inheritedSourceIds.flatMap((srcId) =>
+          this.attachments
+            .listFiles(srcId)
+            .filter((p) => !p.startsWith(".pol/"))
+            .map((p) => `/workspace/${p}`),
+        ),
+        ...attachmentPaths,
+      ]),
+    ];
+
     const systemPrompt = buildRoleSystemPrompt(role, {
       city: this.city,
       owner,
@@ -1030,7 +1082,7 @@ export class AgentRunner {
       ...(plugins !== undefined ? { plugins } : {}),
       ...(effectiveUses !== undefined ? { uses: effectiveUses } : {}),
       ...(pluginSchemas !== undefined ? { pluginSchemas, pluginSchemasStaged: sandboxWillRun } : {}),
-      ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+      ...(allAttachmentPaths.length > 0 ? { attachmentPaths: allAttachmentPaths } : {}),
     });
 
     const priorWithoutSystem = (branchedHistory ?? []).filter((m, idx) => !(idx === 0 && m.role === "system"));
@@ -1102,6 +1154,17 @@ export class AgentRunner {
         this.store.updateJob(job.id, { state: "failed", error: message, updatedAt: this.now() });
         this.store.appendEvent(job.id, "error", { error: message }, this.now());
         throw err;
+      }
+      if (branchedFromJobId) {
+        this.attachments.copyJobFiles(branchedFromJobId, job.id);
+      } else if (bot && input.continueBot === true && botHead?.latestCkptJobId) {
+        this.attachments.copyJobFiles(botHead.latestCkptJobId, job.id);
+      }
+      if (bgTrigger?.copyAttachmentsFromJobId) {
+        this.attachments.copyJobFiles(bgTrigger.copyAttachmentsFromJobId, job.id);
+      }
+      if (preparedAtts.stagedFiles.length > 0) {
+        this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
       }
       if (branchArchive || stagedFiles.length > 0) {
         this.pendingBootstraps.set(job.id, {
@@ -1284,6 +1347,7 @@ export class AgentRunner {
         eventPayload,
         extraTaint: sourceTaint,
         ...(handoffArchive ? { branchArchive: handoffArchive } : {}),
+        ...(input.includeWorkspace === true && srcJob ? { copyAttachmentsFromJobId: srcJob.id } : {}),
         incrementUnreadOnStart: true,
       },
     );
@@ -1548,6 +1612,19 @@ export class AgentRunner {
         ? `${text}\n\n${preparedAtts.inlineAttachmentBlocks.join("\n\n")}`
         : text;
 
+    if (preparedAtts.stagedFiles.length > 0) {
+      this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
+    }
+    const jobAttachmentPaths = [
+      ...new Set([
+        ...this.attachments
+          .listFiles(job.id)
+          .filter((p) => !p.startsWith(".pol/"))
+          .map((p) => `/workspace/${p}`),
+        ...preparedAtts.attachmentPaths,
+      ]),
+    ];
+
     const active = this.active.get(job.id);
     if (active && !active.stopped) {
       if (preparedAtts.stagedFiles.length > 0) {
@@ -1594,7 +1671,7 @@ export class AgentRunner {
       ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
       ...(job.uses !== undefined ? { uses: job.uses } : {}),
       ...(effectiveSchemas !== undefined ? { pluginSchemas: effectiveSchemas, pluginSchemasStaged: sandboxWillRun } : {}),
-      ...(preparedAtts.attachmentPaths.length > 0 ? { attachmentPaths: preparedAtts.attachmentPaths } : {}),
+      ...(jobAttachmentPaths.length > 0 ? { attachmentPaths: jobAttachmentPaths } : {}),
     });
 
     const priorWithoutSystem = job.messages.filter((m, idx) => !(idx === 0 && m.role === "system"));
@@ -2209,6 +2286,29 @@ export class AgentRunner {
       },
       ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),
       ...(this.drawIllustration ? { drawIllustration: this.drawIllustration } : {}),
+      attachments: this.attachments,
+      ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
+      callModel: async (subReq) => {
+        const answer = await this.callModel(
+          job,
+          {
+            messages: subReq.messages,
+            slot: subReq.slot,
+            maxTokens: subReq.maxTokens,
+            think: subReq.think,
+            user: createHash("sha256").update(`${this.city}${job.owner}`).digest("hex").slice(0, 16),
+            onTextDelta: () => undefined,
+          },
+          job.id,
+        );
+        const used = answer.tokens > 0 ? answer.tokens : estimateTokens(subReq.messages, answer.text);
+        this.meter.add(job.owner, used);
+        return {
+          text: answer.text,
+          model: answer.model,
+          tokens: used,
+        };
+      },
       now: this.now,
     };
   }

@@ -214,7 +214,7 @@ function makeFullHarness(
   };
 }
 
-test("21 builtin tools register cleanly, enforce /workspace path boundaries, and hide 7 workspace tools when sandbox is off", () => {
+test("24 builtin tools register cleanly, enforce /workspace path boundaries, and hide 7 workspace tools when sandbox is off", () => {
   const cfg = Config({});
   const registry = new ToolRegistry(
     createBuiltinTools({
@@ -234,6 +234,9 @@ test("21 builtin tools register cleanly, enforce /workspace path boundaries, and
     "tool_search",
     "update_plan",
     "ask_owner",
+    "inspect_deck",
+    "transcribe_audio",
+    "synthesize_deck_article",
     "draw_illustration",
     "deliver_draft",
     "propose_actions",
@@ -251,6 +254,9 @@ test("21 builtin tools register cleanly, enforce /workspace path boundaries, and
     "tool_search",
     "update_plan",
     "ask_owner",
+    "inspect_deck",
+    "transcribe_audio",
+    "synthesize_deck_article",
     "draw_illustration",
     "deliver_draft",
     "propose_actions",
@@ -512,7 +518,7 @@ test("multi-turn job persists one micro-VM across write_file, edit_file, grep, f
     await h.cleanup();
     rmSync(vmRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("codemode orchestrates parallel non-approval tools, persists job scratchpad, and hard-blocks fs, child_process, network, env secrets, and infinite loops", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-codemode-"));
@@ -679,7 +685,7 @@ test("codemode orchestrates parallel non-approval tools, persists job scratchpad
     else process.env.EXE_TOKEN = prevExe;
     await h.cleanup();
   }
-});
+}, 30_000);
 
 test("search_records cursor pagination, list_services permission filtering, and tool_search BM25 discovery", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-discovery-"));

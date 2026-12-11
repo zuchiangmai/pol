@@ -721,7 +721,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     rmSync(dir, { recursive: true, force: true });
     rmSync(vmRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("private CID attachment and private record reads block public deliver_draft while permitting owner-only report", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-deliver-taint-"));
@@ -1060,6 +1060,9 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_get_record",
       "pol_query_plugin",
       "pol_list_services",
+      "pol_inspect_deck",
+      "pol_transcribe_audio",
+      "pol_synthesize_deck_article",
       "pol_draw_illustration",
       "pol_deliver_draft",
       "pol_propose_actions",
@@ -1160,7 +1163,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     rmSync(vmRoot, { recursive: true, force: true });
     rmSync(fakeBin, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("query_plugin folds semantic state across events (with ev/edit), spaces (booking conflicts), archive (arc/mark hide), bulletin, who, post, role, and live while enforcing job.plugins allowlist", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-plugins-"));

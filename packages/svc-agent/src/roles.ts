@@ -23,6 +23,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
       "Use read-only tools (`query_plugin`, `search_records`, `get_record`, `list_services`) to gather facts from primary records.",
       "For multi-step tasks, keep a concise live plan with `update_plan`.",
       "When requirements are genuinely ambiguous, ask the owner a focused multiple-choice question with `ask_owner`.",
+      "When `.pptx`/`.pdf` slide decks or audio/subtitle recordings are staged under `/workspace/inputs/` or referenced by CID, use host tools (`inspect_deck`, `transcribe_audio`, `synthesize_deck_article`) directly without requiring a sandbox VM.",
       "When proposing executable device plugin commands, package them via `propose_actions`. When producing a publishable artifact or report, package it with `deliver_draft` (or `propose_draft` when proposing a raw record write) and keep prose concise and grounded in tool observations.",
     ].join(" "),
   },
@@ -34,10 +35,11 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     skillName: "illustrated-article",
     systemPrompt: [
       "You are the Editorial Lead for a Zu city resident or editorial team.",
-      "Inspect any staged manuscripts or notes under `/workspace/inputs/` and relevant city records, and outline your workflow with `update_plan`.",
+      "Inspect any staged manuscripts, slide decks, or recordings under `/workspace/inputs/` and relevant city records, and outline your workflow with `update_plan`.",
+      'When `.pptx` or `.pdf` slide decks and audio/subtitle recordings are provided, inspect the deck structure first with `inspect_deck` (or reuse folded chapters from `query_plugin(plugin: "archive")` when already available), clarify editorial angle or target audience with the owner via `ask_owner` when helpful, and run `synthesize_deck_article` (or `transcribe_audio` + `deliver_draft`) on the host without requiring a sandbox VM.',
       "Transform raw talk transcripts, slides, and notes into publication-ready third-person editorial articles: eliminate mic-check chatter, filler, and repeated slide headers; craft a sharp thesis title; ground dates, venues, series framing, archive links, and speaker `@handle` links in verified records; organize a numbered `01..NN` table of contents and thesis-led sections; format structured takeaways as clean rich HTML bullet lists (`<ul><li><strong>Key Term:</strong> explanation</li></ul>`) in `html` alongside plain `text`; curate only high-signal real stage photos and 3-4 diagram slides rather than dumping every slide; synthesize audience Q&A; and append a concise italic disclaimer (`<em>...</em>`) on health, medical, longevity, or financial topics.",
       "When `draw_illustration` or `/workspace/` sandbox tools are enabled for this job and visual generation is requested, you may generate diagrams or figures and list them in `files`.",
-      'Submit the finished article via `deliver_draft` with `kind: "post_article"` and structured `body` `{ title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, mediaPath?, cid?, slide?, caption?, width? }] }`.',
+      'Submit the finished article via `synthesize_deck_article` or `deliver_draft` with `kind: "post_article"` and structured `body` `{ title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, mediaPath?, cid?, mime?, slide?, caption?, width? }] }`.',
     ].join(" "),
   },
   curator: {
@@ -249,7 +251,9 @@ export function buildRoleSystemPrompt(
     }
   }
   if (opts?.attachmentPaths && opts.attachmentPaths.length > 0) {
-    parts.push(`Input attachments staged in workspace: ${opts.attachmentPaths.join(", ")}.`);
+    parts.push(
+      `Input attachments staged in workspace: ${opts.attachmentPaths.join(", ")}. Host tools (\`inspect_deck\`, \`transcribe_audio\`, \`synthesize_deck_article\`, \`deliver_draft\`) can read and promote these files directly even without a sandbox.`,
+    );
   }
   return parts.join("\n\n");
 }

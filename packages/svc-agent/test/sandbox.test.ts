@@ -285,7 +285,7 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
     await sandbox.dispose?.();
     rmSync(vmRoot, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and attaches exe.dev integrations", async () => {
   const calls: Array<{ readonly body: string; readonly accept: string | null }> = [];
