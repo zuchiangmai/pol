@@ -10,10 +10,12 @@ import {
   description,
   echoProvider,
   evaluateCandidateEvidence,
+  fetchAccountPosts,
   fileEchoStateStore,
   mergeSnapshots,
   parseExternalUrl,
   parseMetricCount,
+  searchChannel,
   verifyVerbatimQuote,
 } from "../src/index.ts";
 
@@ -593,4 +595,203 @@ test("creator discovery queries all bound account handles and classifies X posts
     role: "own",
     ai: "y",
   });
+});
+
+const WX_ENV = (fetcher: typeof fetch) => ({
+  fetcher,
+  timeoutMs: 5_000,
+  aiBase: "https://ai.invalid",
+  aiModel: "none",
+  keyOf: (p: string) => (p === "justoneapi" ? "jo-key" : undefined),
+});
+
+const formOf = (init: RequestInit | undefined): URLSearchParams => new URLSearchParams(String(init?.body ?? ""));
+
+test("JustOne WeChat search posts a form with the token inside it and reads the nested result groups", async () => {
+  const seen: { url: string; type: string | null; form: URLSearchParams }[] = [];
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    seen.push({ url, type: new Headers(init?.headers).get("content-type"), form: formOf(init) });
+    return new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          data: [
+            {
+              items: [
+                {
+                  doc_url: "http://mp.weixin.qq.com/s?__biz=AAA&mid=1&idx=1",
+                  title: "<em>Zu</em>Chiangmai winter residency",
+                  desc: "Applications are open",
+                  timestamp: 1_796_893_401,
+                  source: { title: "ZuChiangmai" },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const hits = await searchChannel("wx", { query: "ZuChiangMai", fromMs: 0, toMs: 4_000_000_000_000 }, WX_ENV(fetcher) as never);
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.url).toContain("/api/weixin/search-article/v1");
+  expect(seen[0]?.type).toContain("application/x-www-form-urlencoded");
+  expect(seen[0]?.form.get("token")).toBe("jo-key");
+  expect(seen[0]?.form.get("keyword")).toBe("ZuChiangMai");
+  expect(hits).toHaveLength(1);
+  expect(hits[0]).toMatchObject({ pf: "wx", title: "ZuChiangmai winter residency", author: "ZuChiangmai" });
+  expect(hits[0]?.at).toBe(1_796_893_401_000);
+});
+
+test("a JustOne answer with a non-zero code fails the channel with its reason, and retries only the transient collect failure", async () => {
+  let calls = 0;
+  const transient = (async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ code: 301, message: "COLLECT FAILED, SEND REQUEST AGAIN", data: null }), { status: 200 });
+  }) as typeof fetch;
+  await expect(searchChannel("x", { query: "a", fromMs: 0, toMs: 1e13 }, WX_ENV(transient) as never)).rejects.toThrow(
+    /JustOneAPI: 301 COLLECT FAILED/,
+  );
+  expect(calls).toBe(3);
+
+  calls = 0;
+  const missing = (async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ code: 300, message: "API NOT EXISTS", data: null }), { status: 200 });
+  }) as typeof fetch;
+  await expect(searchChannel("x", { query: "a", fromMs: 0, toMs: 1e13 }, WX_ENV(missing) as never)).rejects.toThrow(
+    /JustOneAPI: 300 API NOT EXISTS/,
+  );
+  expect(calls).toBe(1);
+});
+
+test("a WeChat account is found by name and its own history is read with reads and likes", async () => {
+  const urls: string[] = [];
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.includes("/search-account/v3")) {
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data: [{ wx_id: "ZuzaluChiangmai", wx_name: "ZuChiangmai", wx_user: "gh_0a1256f67dbb", wx_biz: "AAA" }],
+        }),
+        { status: 200 },
+      );
+    }
+    expect(formOf(init).get("username")).toBe("gh_0a1256f67dbb");
+    return new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          is_end: 1,
+          next_offset: "",
+          articles: [
+            {
+              appMsg: {
+                baseInfo: { updateTime: 1_796_958_932 },
+                detailInfo: [
+                  {
+                    title: "Sleep and the nervous system",
+                    digest: "Longevity month, sleep week",
+                    contentUrl: "http://mp.weixin.qq.com/s?__biz=AAA&mid=2&idx=1",
+                    sendTime: 1_796_958_921,
+                    showDesc: "Reads:  15  Likes:  2  ",
+                    statInfo: { likeNum: 2, readNum: 0 },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const posts = await fetchAccountPosts("wx", "zuchiangmai", { fromMs: 0, toMs: 4_000_000_000_000 }, WX_ENV(fetcher) as never);
+  expect(urls[0]).toContain("/api/weixin/search-account/v3");
+  expect(urls[1]).toContain("/api/weixin/get-account-history-articles/v1");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ pf: "wx", role: "own", author: "ZuChiangmai", title: "Sleep and the nervous system", views: 15 });
+  expect(posts[0]?.metrics).toEqual([{ kind: "like", count: 2 }]);
+});
+
+test("a creator run reads the WeChat account's own posts and keeps them as the account's content", async () => {
+  const keyStore = cityKeys(dir, CITY);
+  const stateStore = fileEchoStateStore(dir, CITY, { perEvent: 40, perMonth: 400 });
+  const signed = new Map<string, Record<string, unknown>>();
+  const fetcher = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes("/search-account/v3")) {
+      return new Response(JSON.stringify({ code: 0, data: [{ wx_name: "ZuChiangmai", wx_user: "gh_0a1256f67dbb" }] }), { status: 200 });
+    }
+    if (url.includes("/get-account-history-articles/v1")) {
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data: {
+            is_end: 1,
+            articles: [
+              {
+                appMsg: {
+                  detailInfo: [
+                    {
+                      title: "Winter residency",
+                      contentUrl: "http://mp.weixin.qq.com/s?__biz=AAA&mid=3&idx=1",
+                      sendTime: Math.floor(Date.now() / 1000) - 3600,
+                      showDesc: "Reads:  40  Likes:  5  ",
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ code: 0, data: { data: [] } }), { status: 200 });
+  }) as typeof fetch;
+  const svc = echoProvider({
+    city: CITY,
+    config: validConfig(),
+    keyStore,
+    stateStore,
+    is,
+    fetcher,
+    signCityMention: async (k, body) => {
+      signed.set(k, body);
+    },
+  });
+  await svc.call("key", { provider: "justoneapi", key: "jo-key" }, { asker: COORD, to: CITY });
+  await svc.call(
+    "start",
+    {
+      event: "did:zu:coord~w-zcm2",
+      kind: "creator",
+      title: "ZuChiangMai",
+      start: 0,
+      terms: ["ZuChiangMai"],
+      accounts: ["wx:zuchiangmai", "x:4seasDeSoc"],
+      links: [],
+      queries: [],
+      channels: ["wx"],
+      max: 10,
+    },
+    { asker: COORD, to: CITY },
+  );
+  await vi.waitFor(async () => {
+    const res = (await svc.call("job", { event: "did:zu:coord~w-zcm2" }, { asker: COORD, to: CITY })) as {
+      job?: { state: string; kept: number };
+    };
+    expect(res.job?.state).toBe("done");
+    expect(res.job?.kept).toBeGreaterThanOrEqual(1);
+  });
+  const own = [...signed.values()].find((b) => b.pf === "wx" && b.role === "own");
+  expect(own).toMatchObject({ of: "did:zu:coord~w-zcm2", title: "Winter residency" });
+  expect((own?.snaps as { views?: number }[] | undefined)?.at(-1)?.views).toBe(40);
 });

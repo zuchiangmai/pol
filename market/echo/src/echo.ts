@@ -110,7 +110,13 @@ export const REFUSED = {
   unknownEvent: "Couldn’t find this event.",
 } as const;
 
-const DEFAULT_SOURCES = ["bsky", "hn", "github", "mastodon", "reddit"] as const;
+const DEFAULT_SOURCES = ["hn", "github", "mastodon"] as const;
+const LEGACY_DEFAULT_SOURCES = ["bsky", "hn", "github", "mastodon", "reddit"];
+
+function sourcesOf(saved: readonly string[]): string[] {
+  const legacy = saved.length === LEGACY_DEFAULT_SOURCES.length && LEGACY_DEFAULT_SOURCES.every((id) => saved.includes(id));
+  return saved.length === 0 || legacy ? [...DEFAULT_SOURCES] : [...saved];
+}
 const ECHO_CHANNEL_SET: ReadonlySet<string> = new Set(ECHO_CHANNELS);
 
 function handleChannelsOf(handles: readonly { readonly pf: string }[]): string[] {
@@ -1627,7 +1633,7 @@ export function echoOf(ctx: Ctx): EchoModel {
               accounts: [...w.accounts],
               links: [...w.links],
               queries: [...w.queries],
-              channels: w.sources.length > 0 ? [...w.sources] : [...DEFAULT_SOURCES],
+              channels: sourcesOf(w.sources),
               max: Math.max(1, Math.min(200, Math.round(maxCalls))),
             })
           : await svcEcho.call("start", {
@@ -1638,11 +1644,11 @@ export function echoOf(ctx: Ctx): EchoModel {
               ...(w.about ? { about: w.about.slice(0, 500) } : {}),
               terms: w.terms.length > 0 ? [...w.terms] : [w.title],
               ...(w.exclude.length > 0 ? { exclude: [...w.exclude] } : {}),
-              accounts: w.handles.map((h) => h.handle),
+              accounts: w.handles.map((h) => `${h.pf}:${h.handle}`),
               ...(w.domains.length > 0 ? { domains: [...w.domains] } : {}),
               links: w.handles.map((h) => h.url ?? "").filter(Boolean),
               queries: [...w.queries],
-              channels: [...new Set([...handleChannelsOf(w.handles), ...(w.sources.length > 0 ? w.sources : DEFAULT_SOURCES)])],
+              channels: [...new Set([...handleChannelsOf(w.handles), ...sourcesOf(w.sources)])],
               max: Math.max(1, Math.min(200, Math.round(maxCalls))),
             });
 
