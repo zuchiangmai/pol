@@ -163,6 +163,8 @@ export class SyncService extends Service {
     releaseSyncLock: undefined as (() => void) | undefined,
     syncElectDone: undefined as Promise<void> | undefined,
     syncCoordStop: undefined as (() => void) | undefined,
+    lastPending: undefined as number | undefined,
+    lastRefused: undefined as number | undefined,
   };
 
   constructor(ctx: Context, rawConfig: LiveFields<SyncConfig>) {
@@ -183,11 +185,12 @@ export class SyncService extends Service {
       } else if (state === "down") {
         this.release("pending");
       }
-      this.home.emit("sync/status");
+      this.emitStatus();
     });
     ctx.on("sync/go", () => {
-      this.kick();
-      this.home.emit("sync/status");
+      if (this.leads()) this.kick();
+      else this.postSyncBus({ kind: "kick" });
+      this.emitStatus();
     });
     ctx.on("keys/loaded", (did) => {
       let reopened = false;
@@ -208,6 +211,7 @@ export class SyncService extends Service {
       if (reopened) this.kick();
     });
     ctx.on("store/batch", (headers) => this.changed(headers));
+    ctx.on("store/reset", () => this.reconcileOutboxState());
     ctx.on("loader/volatile-update", () => {
       if (this.s.stopped) return;
       this.s.lot = Math.min(config.deliverLimit, this.s.lot);
@@ -431,7 +435,7 @@ export class SyncService extends Service {
         if (run) {
           run.from = typeof msg.from === "string" ? msg.from : undefined;
           run.syncedAt = run.from === undefined ? msg.syncedAt : undefined;
-          this.home.emit("sync/status");
+          this.emitStatus();
         }
         return;
       }
@@ -540,6 +544,7 @@ export class SyncService extends Service {
       this.s.syncLeader = false;
       this.yieldLeadership();
       this.queueSyncStandby(env, lockKey);
+      if (this.carriedPendingCount() > 0) this.postSyncBus({ kind: "kick" });
     })().finally(() => {
       if (this.s.syncElectInFlight === attempt) this.s.syncElectInFlight = undefined;
     });
@@ -650,7 +655,7 @@ export class SyncService extends Service {
     const hadStreams = this.s.streams.size > 0;
     this.clearDueTimers();
     this.closeAllStreams();
-    if (hadStreams) this.home.emit("sync/status");
+    if (hadStreams) this.emitStatus();
   }
 
   private enterVisible(): void {
@@ -676,12 +681,12 @@ export class SyncService extends Service {
   private yieldLeadership(): void {
     this.clearDueTimers();
     this.closeAllStreams();
-    this.home.emit("sync/status");
+    this.emitStatus();
   }
 
   private adoptLeader(): void {
     this.loadSetsFromStore();
-    this.home.emit("sync/status");
+    this.emitStatus();
     const scheduleKick = (): void => {
       const timer = setTimeout(() => {
         this.s.due.delete(timer);
@@ -757,7 +762,7 @@ export class SyncService extends Service {
    */
   async send(id: string, must: boolean): Promise<string> {
     if (this.s.stopped) return must ? "offline" : "pending";
-    this.home.emit("sync/status");
+    this.emitStatus();
     if (this.s.syncElectDone) await this.s.syncElectDone;
     if (this.s.stopped) return must ? "offline" : "pending";
     if (!this.leads() && !must) {
@@ -959,7 +964,7 @@ export class SyncService extends Service {
   /** Puts a refused record back in the queue: the person tries again (after making room, say). */
   async retry(cid: string): Promise<void> {
     await this.home.store.queue(cid);
-    this.home.emit("sync/status");
+    this.emitStatus();
     if (!this.leads()) {
       this.postSyncBus({ kind: "kick" });
       return;
@@ -970,7 +975,7 @@ export class SyncService extends Service {
   /** Lets a refused record go: it is forgotten on this device. */
   async forget(cid: string): Promise<void> {
     await this.home.store.discard(cid);
-    this.home.emit("sync/status");
+    this.emitStatus();
   }
 
   private add(set: SyncSet): Run {
@@ -1018,14 +1023,14 @@ export class SyncService extends Service {
       .finally(() => {
         run.running = undefined;
         for (const done of run.paged.splice(0)) done();
-        this.home.emit("sync/status");
+        this.emitStatus();
         if (run.again && !this.s.stopped && !this.s.busyRuns.has(run) && this.home.link.state === "up") {
           run.again = false;
           void this.run(run);
         }
       });
     run.running = work;
-    this.home.emit("sync/status");
+    this.emitStatus();
     return work;
   }
 
@@ -1256,6 +1261,35 @@ export class SyncService extends Service {
     return items;
   }
 
+  private carriedPendingCount(): number {
+    const store = this.home.get("store");
+    return store ? store.pending().filter((e) => this.carries(e.header.to, true)).length : 0;
+  }
+
+  private carriedRefusedCount(): number {
+    const store = this.home.get("store");
+    return store ? store.refused().filter(({ entry }) => this.carries(entry.header.to, true)).length : 0;
+  }
+
+  private emitStatus(): void {
+    if (this.s.stopped) return;
+    this.s.lastPending = this.carriedPendingCount();
+    this.s.lastRefused = this.carriedRefusedCount();
+    this.home.emit("sync/status");
+  }
+
+  private reconcileOutboxState(): void {
+    if (this.s.stopped) return;
+    const pending = this.carriedPendingCount();
+    const refused = this.carriedRefusedCount();
+    if (!this.s.draining && (pending !== this.s.lastPending || refused !== this.s.lastRefused)) {
+      this.emitStatus();
+    }
+    if (pending > 0 && this.leads() && this.home.link.state === "up" && !this.s.draining && this.s.busyTimer === undefined) {
+      this.drain();
+    }
+  }
+
   private changed(headers: readonly Header[]): void {
     for (const run of this.s.runs.values()) {
       if (!headers.some((h) => mayHoldRecord(run.set, { by: h.by, type: h.type, at: h.at, ...(h.to === undefined ? {} : { to: h.to }) })))
@@ -1267,6 +1301,7 @@ export class SyncService extends Service {
         this.s.sortedItems -= kept.size;
       }
     }
+    this.reconcileOutboxState();
   }
 
   private cutShort(run: Run, cut: boolean): void {
@@ -1507,7 +1542,7 @@ export class SyncService extends Service {
       }
       stream.open = true;
       armIdle();
-      this.home.emit("sync/status");
+      this.emitStatus();
       const openedSeq = ++this.s.seq;
       for (const run of this.s.runs.values()) {
         if (!run.declined && covers(filter, run.set)) this.due(run, openedSeq, !resuming);
@@ -1544,7 +1579,7 @@ export class SyncService extends Service {
       const ceiling = Math.min(this.config.liveRetryMaxMs, this.config.liveRetryMs * 2 ** Math.min(this.s.liveFailures, 20));
       this.scheduleLiveRetry(Math.random() * ceiling);
       if (was) link.lost();
-      this.home.emit("sync/status");
+      this.emitStatus();
     })();
   }
 
@@ -1699,7 +1734,7 @@ export class SyncService extends Service {
       .finally(() => {
         this.s.draining = false;
         if (this.s.drainWork === work) this.s.drainWork = undefined;
-        this.home.emit("sync/status");
+        this.emitStatus();
       });
     this.s.drainWork = work;
   }
@@ -1764,7 +1799,7 @@ export class SyncService extends Service {
         else if (!waiting) this.home.emit("sync/refused", e.header, word);
       }
       this.delivered(kept);
-      if (settled.length > 0) this.home.emit("sync/status");
+      if (settled.length > 0) this.emitStatus();
       if (stop >= 0 && words[stop] === "pending") {
         this.release("pending");
         this.scheduleBusyRetry();

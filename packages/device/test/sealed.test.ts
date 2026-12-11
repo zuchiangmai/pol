@@ -1,6 +1,22 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boot, type Profile } from "@pol/boot";
 import { deviceModules, identityOf, SEALED_TYPE } from "@pol/device";
-import { bodyCid, decodeVaultKeyring, deriveInitialVault, encode, fromHex, recordCid, signRecord, utf8 } from "@pol/zu";
+import { createHandler, deliver, Storage, staticKeys } from "@pol/host";
+import {
+  blobRef,
+  bodyCid,
+  decode,
+  decodeVaultKeyring,
+  deriveInitialVault,
+  encode,
+  findBlobRefs,
+  fromHex,
+  recordCid,
+  signRecord,
+  utf8,
+} from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -166,5 +182,46 @@ describe("sealedSlot causal frontier and scoped watching", () => {
 
     await ctx.store.remove({ type: SEALED_TYPE, key: nextKey });
     expect(await appsSlot.read()).toEqual([]);
+  });
+
+  it("exposes embedded BlobRefs on outer me/box body automatically so host accepts zu-blob uploads without 403", async () => {
+    const { root, ctx } = await bootLocalDevice();
+    const slot = ctx.store.sealed("self:post/draft:d1");
+
+    const imgBytes = utf8("draft-cover-image-bytes");
+    const extraBytes = utf8("explicit-extra-blob");
+    const imgRef = blobRef(imgBytes, "image/png");
+    const extraRef = blobRef(extraBytes, "application/octet-stream");
+
+    await slot.write({ v: 1, row: { title: "Draft", cover: imgRef, gallery: [imgRef] } }, [imgRef, extraRef]);
+
+    const slotKey = await root.keys.slotOf("self:post/draft:d1");
+    const [held] = await root.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: slotKey });
+    if (!held?.body) throw new Error("expected sealed me/box body");
+    expect(findBlobRefs(held.body).map((b) => b.ref.toString())).toEqual([imgRef.ref.toString(), extraRef.ref.toString()]);
+
+    const slotImplicit = ctx.store.sealed("self:post/draft:d2");
+    await slotImplicit.write({ v: 1, row: { title: "Implicit", cover: imgRef } });
+    const implicitKey = await root.keys.slotOf("self:post/draft:d2");
+    const [implicitHeld] = await root.store.localQuery({ by: ALICE, type: SEALED_TYPE, key: implicitKey });
+    if (!implicitHeld?.body) throw new Error("expected implicit me/box body");
+    expect(findBlobRefs(implicitHeld.body).map((b) => b.ref.toString())).toEqual([imgRef.ref.toString()]);
+
+    const hostDir = mkdtempSync(join(tmpdir(), "pol-sealed-blob-host-"));
+    const storage = new Storage(hostDir);
+    stops.push(async () => {
+      storage.close();
+      rmSync(hostDir, { recursive: true, force: true });
+    });
+    const opts = { storage, keys: staticKeys({ [ALICE]: [aliceId.signer.pub] }) };
+    const handler = createHandler(opts);
+    await deliver(
+      opts,
+      decode(encode({ recs: [implicitHeld.header], blocks: { [bodyCid(implicitHeld.body).toString()]: implicitHeld.body } })),
+    );
+    const putRes = await handler(
+      new Request(`http://host.test/.well-known/zu-blob/${imgRef.ref}`, { method: "PUT", body: imgBytes.slice() }),
+    );
+    expect(putRes.status).toBe(201);
   });
 });

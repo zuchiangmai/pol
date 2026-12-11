@@ -1,9 +1,9 @@
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { chooseRecordDb, IndexedDb, KeyService, RecordClient, type RecordDb } from "../src/index.ts";
+import { chooseRecordDb, IndexedDb, KeyService, LinkService, RecordClient, type RecordDb, SyncService } from "../src/index.ts";
 import { FakeKeyRange } from "./fake-idb.ts";
 import { opfsWorld, Page, type World } from "./opfs-world.ts";
-import { ALICE, alice, BOB, bob, CITY, type Made, make, STORE, T } from "./rig.ts";
+import { ALICE, alice, BOB, bob, CITY, LINK, type Made, make, STORE, SYNC, T } from "./rig.ts";
 
 const NOTE = "pol/note";
 const NAME = `pol-records:${ALICE}`;
@@ -374,6 +374,58 @@ test("an account removed from this device closes its database on every page, so 
     expect(world.open).toBe(0);
     await expect(a.db.open()).rejects.toThrow(/closed/);
     await expect(b.db.open()).rejects.toThrow(/closed/);
+  } finally {
+    world.dispose();
+  }
+});
+
+test("hidden tab that misses BroadcastChannel settle deltas heals m.waiting and emits sync/status to 0 on foreground", async () => {
+  const world = await opfsWorld();
+  try {
+    const page1 = new Page();
+    const page2 = new Page();
+    const tab1 = await storeOn((await choose(world, "auto", page1)).db);
+    const tab2 = await storeOn((await choose(world, "auto", page2)).db);
+
+    for (const tab of [tab1, tab2]) {
+      tab.on("link/fetch", async () => new Response(new Uint8Array([0xa0]), { status: 200 }));
+      await tab.use(LinkService, LINK);
+      await tab.use(SyncService, { ...SYNC, live: false });
+    }
+    await vi.waitFor(() => {
+      expect(tab1.sync.inspect().leader).toBe(true);
+      expect(tab2.sync.inspect().leader).toBe(false);
+    });
+
+    let followerShownPending = tab2.sync.status().pending;
+    tab2.on("sync/status", () => {
+      followerShownPending = tab2.sync.status().pending;
+    });
+
+    for (let i = 0; i < 18; i++) {
+      await write(tab1, `item-${i}`, `Item ${i}`, T + 100 + i);
+    }
+    await vi.waitFor(() => {
+      expect(tab2.store.pending()).toHaveLength(18);
+      expect(followerShownPending).toBe(18);
+    });
+
+    page2.background();
+    const ids = tab1.store.pending().map((e) => e.id);
+    await tab1.store.settleAll(ids.map((id) => [id, "ok"] as const));
+    expect(tab1.store.pending()).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(tab2.store.pending()).toHaveLength(18);
+
+    page2.foreground();
+    await vi.waitFor(() => {
+      expect(tab2.sync.inspect().leader).toBe(false);
+      expect(tab2.store.pending()).toEqual([]);
+      expect(followerShownPending).toBe(0);
+    });
+
+    await tab1.fiber.dispose();
+    await tab2.fiber.dispose();
   } finally {
     world.dispose();
   }

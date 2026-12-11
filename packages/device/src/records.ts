@@ -578,7 +578,17 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       target.addEventListener?.("visibilitychange", onVisibility);
       let unwatch: (() => void) | undefined;
       let stopLeads: (() => void) | undefined;
+      let stopPageCatchUp: (() => void) | undefined;
       let stopped = false;
+      const enqueueCatchUp = (): void => {
+        if (stopped || this.m.disposed) return;
+        this.rereadQueue = this.rereadQueue
+          .then(() => this.catchUpExternal())
+          .then(
+            () => undefined,
+            (err: unknown) => this.home.logger("store").warn(err),
+          );
+      };
       const accountDid = this.dbName.startsWith("pol-records:did:") ? this.dbName.slice("pol-records:".length) : undefined;
       const stopPurge = accountDid && this.checkpointStore ? onPodAccountPurge(accountDid, () => this.checkpointStore?.close()) : undefined;
       void this.opened.then(
@@ -595,6 +605,23 @@ export class RecordClient extends Service implements AppFacing, AppStore {
             this.leadsCell.set(src.getSnapshot());
             stopLeads = src.subscribe(() => this.leadsCell.set(src.getSnapshot()));
           }
+          const coordPage = paged?.coordEnv?.page;
+          if (coordPage && typeof paged?.deltaSince === "function") {
+            const onPageVisible = (): void => {
+              if (coordPage.hidden !== true) enqueueCatchUp();
+            };
+            const onPageShow = (ev: { readonly persisted?: boolean }): void => {
+              if (ev.persisted === true && coordPage.hidden !== true) enqueueCatchUp();
+            };
+            coordPage.addEventListener("visibilitychange", onPageVisible);
+            coordPage.addEventListener("resume", onPageVisible);
+            coordPage.addEventListener("pageshow", onPageShow);
+            stopPageCatchUp = () => {
+              coordPage.removeEventListener("visibilitychange", onPageVisible);
+              coordPage.removeEventListener("resume", onPageVisible);
+              coordPage.removeEventListener("pageshow", onPageShow);
+            };
+          }
         },
         () => undefined,
       );
@@ -609,6 +636,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
         this.m.armedReleaseAt = undefined;
         stopPurge?.();
         this.checkpointStore?.close();
+        stopPageCatchUp?.();
         unwatch?.();
         stopLeads?.();
         this.pool.close();
