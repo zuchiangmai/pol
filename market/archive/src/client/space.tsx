@@ -277,6 +277,9 @@ export function SpacePage({
       const bTags: string[] = [];
       const bDays: string[] = [];
       const bEvs: string[] = [];
+      if (b.reel) {
+        bTags.push("Venue", "Recording");
+      }
       for (const conn of b.in) {
         const ch = w.chans.get(conn.chan);
         const ev = ch?.kind === "event" ? ch.ev : undefined;
@@ -634,7 +637,7 @@ export function SpacePage({
       {tabs ? <SpaceSwitch tabs={tabs} t={t} /> : null}
       {head}
       {query ? (
-        <Results w={w} rows={rows} q={query} tapes={w.tapes} useFile={useFile} t={t} />
+        <Results w={w} rows={rows} blocks={blocks} q={query} tapes={w.tapes} useFile={useFile} t={t} />
       ) : (
         <>
           <div className="ar-sp-tools">

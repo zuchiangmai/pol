@@ -677,6 +677,27 @@
     },
     {
       "s": "This recording is being transcribed. Try again when it’s done."
+    },
+    {
+      "s": "{space} · Venue Recording"
+    },
+    {
+      "s": "Venue Recording"
+    },
+    {
+      "s": "Recording live"
+    },
+    {
+      "s": "Venue",
+      "ctx": "Tag: raw venue recording badge"
+    },
+    {
+      "s": "Space",
+      "ctx": "Detail label: venue space name"
+    },
+    {
+      "s": "Status",
+      "ctx": "Detail label: recording state"
     }
   ],
   "card": [

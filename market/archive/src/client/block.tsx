@@ -406,6 +406,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         )}
         <Kv
           rows={[
+            b.reel?.spaceName ? [t("Space", { $ctx: "Detail label: venue space name" }), b.reel.spaceName] : null,
+            b.reel?.state === "recording" ? [t("Status", { $ctx: "Detail label: recording state" }), t("Recording live")] : null,
             b.sharer || b.may.share ? [t("Creator"), creator] : null,
             events.length
               ? [
@@ -466,7 +468,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 const x = w.blocks.get(f);
                 return x?.may.see ? (
                   <a key={f} href={blockHrefOf(w, x.id, undefined, chanCodes, blockCodes)}>
-                    {x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
+                    {x.reel
+                      ? nameOf(x, undefined, t)
+                      : x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
                   </a>
                 ) : null;
               })}
@@ -772,6 +776,7 @@ function Player({
         <button
           type="button"
           className="ar-play"
+          disabled={tp.reel !== undefined && !part ? true : undefined}
           aria-label={playing ? t("Pause", { $ctx: "Button: pause recording" }) : t("Play")}
           onClick={toggle}
         >
@@ -797,6 +802,7 @@ function Player({
           onTimeUpdate={(ev) => setCur(part.t0 + ev.currentTarget.currentTime * 1000)}
         />
       ) : null}
+      {!part && tp.reel?.state === "recording" ? <p className="ar-none-s">{t("Recording live")}</p> : null}
       {part && missing ? (
         <p className="ar-none-s">
           {offline

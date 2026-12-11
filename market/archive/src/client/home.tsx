@@ -1,3 +1,4 @@
+import { defaultVenueReelTitle } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useMemo, useState } from "react";
@@ -64,6 +65,12 @@ export const PlayIcon = (): ReactNode => (
 );
 
 export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
+  if (b.reel) {
+    const def = defaultVenueReelTitle(b.reel.spaceName);
+    if (!b.title || b.title === def) {
+      return b.reel.spaceName ? t("{space} · Venue Recording", { space: b.reel.spaceName }) : t("Venue Recording");
+    }
+  }
   const n = niceTitle(b.title, b.kind, c?.title || "");
   if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
@@ -120,14 +127,43 @@ const LIMIT = 100;
 export function Results({
   w,
   rows,
+  blocks = [],
   q,
   tapes,
   useFile,
   t,
-}: Shared & { readonly w: Archive; readonly rows: readonly Row[]; readonly q: string }): ReactNode {
+}: Shared & { readonly w: Archive; readonly rows: readonly Row[]; readonly blocks?: readonly Block[]; readonly q: string }): ReactNode {
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
-  const pool: Doc[] = useMemo(() => poolOf(rows, (b, c) => nameOf(b, c, t)), [rows, t]);
+  const pool: Doc[] = useMemo(() => {
+    const base = poolOf(rows, (b, c) => nameOf(b, c, t));
+    const extraReels = blocks.filter((b) => b.reel !== undefined && !base.some((d) => d.block.id === b.id));
+    if (extraReels.length === 0) return base;
+    const seen = new Set(base.map((d) => d.block.id));
+    const out = [...base];
+    for (const b of extraReels) {
+      if (seen.has(b.id)) continue;
+      seen.add(b.id);
+      const synthChan: Chan = {
+        id: "",
+        ref: "",
+        kind: "channel",
+        by: b.by,
+        at: b.at,
+        updated: b.at,
+        title: b.reel?.spaceName || t("Venue Recording"),
+        about: "",
+        status: "open",
+        city: w.here?.id ?? "",
+        list: [],
+        in: [],
+        pending: false,
+        may: { add: false, file: false },
+      };
+      out.push({ block: b, chan: synthChan, name: nameOf(b, undefined, t) });
+    }
+    return out;
+  }, [rows, blocks, w.here?.id, t]);
   const segs = useMemo(
     () =>
       (b: Block): ArcTape["segs"] | null =>
@@ -194,7 +230,7 @@ export function Results({
             <span className="n">{fmt.number(items.length)}</span>
           </h3>
           {(more.items ? items : items.slice(0, LIMIT)).map((x) => (
-            <a key={x.block.id} className="ar-hit" href={blockHrefOf(w, x.block.id, x.chan.id, chanCodes, blockCodes)}>
+            <a key={x.block.id} className="ar-hit" href={blockHrefOf(w, x.block.id, x.chan.id || undefined, chanCodes, blockCodes)}>
               <Square b={x.block} useFile={useFile} />
               <span className="ar-hit-m">
                 <b>

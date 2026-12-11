@@ -593,6 +593,9 @@ mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--
 .ar-wc-bd.quiet .ar-ic { width: 9px; height: 9px; }
 
 .ar-wc-box.au { display: flex; align-items: center; padding: 14px; background: var(--ui-raised); color: color-mix(in srgb, var(--ui-ink) 30%, transparent); }
+.ar-wc-kd.reel { position: absolute; left: 8px; top: 8px; z-index: 1; margin: 0; padding: 0 7px; border-radius: 6px; border: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-raised) 92%, transparent); color: var(--ui-ink); font-size: 11px; font-weight: 600; line-height: 20px; }
+.ar-wc-kd.reel.live { border-color: color-mix(in srgb, var(--ar-rec) 32%, transparent); background: color-mix(in srgb, var(--ar-rec) 14%, var(--ui-raised)); color: var(--ar-rec); }
+.ar-wc.marked .ar-wc-kd.reel { top: 38px; }
 .ar-wc-wave { flex: 1 1 auto; min-width: 0; height: 42%; }
 .ar-wc-wave .ar-wv i { opacity: .65; }
 

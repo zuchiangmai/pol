@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   DeckArticles,
   DeckFlips,
@@ -44,6 +45,8 @@ import { openInZuPost } from "../../../market/archive/src/client/lib/zupost.ts";
 import { buildCityPayload } from "../../../market/post/src/client/zupost-bridge.ts";
 import type { PostSnapshot } from "../../../market/post/src/model.ts";
 import {
+  createDefaultVenueComposer,
+  createSonioxVenueTranscriber,
   makeSyntheticOpusPacket,
   muxOggOpus,
   parseOggOpusStream,
@@ -52,6 +55,7 @@ import {
   Config as VenueConfig,
   type VenueEngine,
   type VenueSpeechToken,
+  VenueStore,
 } from "../src/index.ts";
 
 class InMemoryHttpService extends HttpService {
@@ -1404,5 +1408,312 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(hallWindows).toHaveLength(2);
     expect(hallWindows[1]?.status).toBe("unlinked_draft");
     expect(hallWindows[1]?.eventRef).toBeUndefined();
+  });
+
+  test("9. upgrades pre-existing v0.3.66 venue.sqlite idempotently with zero data loss and persists spoken, shown, and terms", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pol-venue-v0366-migration-"));
+    try {
+      const dbPath = join(dir, "venue.sqlite");
+      const legacyDb = new DatabaseSync(dbPath);
+      legacyDb.exec(`
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE venue_reels (
+          reel_ref TEXT PRIMARY KEY,
+          by_did TEXT NOT NULL,
+          reel_key TEXT NOT NULL,
+          record_cid TEXT NOT NULL,
+          space_ref TEXT NOT NULL,
+          space_name TEXT NOT NULL,
+          start_ms INTEGER NOT NULL,
+          end_ms INTEGER NOT NULL,
+          state TEXT NOT NULL,
+          parts_json TEXT NOT NULL,
+          blobs_ready INTEGER NOT NULL,
+          stt_state TEXT NOT NULL,
+          last_error TEXT,
+          updated_at_ms INTEGER NOT NULL
+        );
+        CREATE TABLE venue_utterances (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          reel_ref TEXT NOT NULL,
+          space_ref TEXT NOT NULL,
+          wall_start_ms INTEGER NOT NULL,
+          wall_end_ms INTEGER NOT NULL,
+          speaker TEXT NOT NULL,
+          lang TEXT NOT NULL,
+          text TEXT NOT NULL,
+          assigned_window_id TEXT
+        );
+        CREATE TABLE venue_windows (
+          window_id TEXT PRIMARY KEY,
+          space_ref TEXT NOT NULL,
+          space_name TEXT NOT NULL,
+          from_ms INTEGER NOT NULL,
+          to_ms INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          hold_until_ms INTEGER,
+          event_ref TEXT,
+          confidence REAL NOT NULL DEFAULT 0,
+          title TEXT NOT NULL DEFAULT '',
+          take_key TEXT,
+          deck_key TEXT,
+          note_key TEXT,
+          part_index INTEGER NOT NULL DEFAULT 1,
+          reel_refs_json TEXT NOT NULL DEFAULT '[]',
+          photo_cids_json TEXT NOT NULL DEFAULT '[]',
+          updated_at_ms INTEGER NOT NULL
+        );
+      `);
+      legacyDb
+        .prepare(
+          `INSERT INTO venue_reels (
+            reel_ref, by_did, reel_key, record_cid, space_ref, space_name,
+            start_ms, end_ms, state, parts_json, blobs_ready, stt_state, last_error, updated_at_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "did:zu:coord~legacy-reel-1",
+          "did:zu:coord",
+          "legacy-reel-1",
+          "bafyreilegacycid",
+          "did:zu:coord~main-hall",
+          "Main Hall",
+          1_700_000_000_000,
+          1_700_000_600_000,
+          "sealed",
+          JSON.stringify([{ n: 0, file: "bafkreipart0", size: 4096, t0: 0, dur: 600_000, mime: "audio/ogg", lv: "4567" }]),
+          1,
+          "done",
+          null,
+          1_700_000_601_000,
+        );
+      legacyDb
+        .prepare(
+          `INSERT INTO venue_utterances (
+            reel_ref, space_ref, wall_start_ms, wall_end_ms, speaker, lang, text, assigned_window_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "did:zu:coord~legacy-reel-1",
+          "did:zu:coord~main-hall",
+          1_700_000_010_000,
+          1_700_000_020_000,
+          "1",
+          "en",
+          "Legacy v0.3.66 production utterance.",
+          "win-legacy-1",
+        );
+      legacyDb.close();
+
+      const store1 = new VenueStore(dbPath);
+      const migrated = store1.getReel("did:zu:coord~legacy-reel-1");
+      expect(migrated).toBeDefined();
+      expect(migrated?.spaceName).toBe("Main Hall");
+      expect(migrated?.sttState).toBe("done");
+      expect(migrated?.parts).toHaveLength(1);
+      expect(migrated?.spoken).toEqual([]);
+      expect(migrated?.shown).toEqual([]);
+      expect(migrated?.terms).toEqual([]);
+      expect(store1.listReelUtterances("did:zu:coord~legacy-reel-1")).toHaveLength(1);
+
+      store1.upsertReel({
+        reelRef: "did:zu:coord~reel-v0367",
+        byDid: "did:zu:coord",
+        reelKey: "reel-v0367",
+        recordCid: "bafyreinextcid",
+        spaceRef: "did:zu:coord~main-hall",
+        spaceName: "Main Hall",
+        startMs: 1_700_001_000_000,
+        endMs: 1_700_001_300_000,
+        state: "sealed",
+        parts: [{ n: 0, file: "bafkreipart1", size: 2048, t0: 0, dur: 300_000, mime: "audio/ogg", lv: "345" }],
+        spoken: ["zh", "en", "th"],
+        shown: ["zh", "th"],
+        terms: ["Zuzalu", "ZuChiangMai", "Cordis"],
+        blobsReady: true,
+        updatedAtMs: 1_700_001_301_000,
+      });
+      store1.close();
+
+      const store2 = new VenueStore(dbPath);
+      expect(store2.getReel("did:zu:coord~legacy-reel-1")?.sttState).toBe("done");
+      const fresh = store2.getReel("did:zu:coord~reel-v0367");
+      expect(fresh?.spoken).toEqual(["zh", "en", "th"]);
+      expect(fresh?.shown).toEqual(["zh", "th"]);
+      expect(fresh?.terms).toEqual(["Zuzalu", "ZuChiangMai", "Cordis"]);
+      store2.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("10. forwards spoken, shown, and terms through Soniox STT, LLM composer, normalized translations, and raw reel from provenance", async () => {
+    const sonioxBodies: Array<Record<string, unknown>> = [];
+    const sonioxFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/v1/files") && method === "POST") {
+        return new Response(JSON.stringify({ id: "file-venue-1" }), { status: 200 });
+      }
+      if (url.endsWith("/v1/transcriptions") && method === "POST") {
+        sonioxBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        return new Response(JSON.stringify({ id: "job-venue-1" }), { status: 200 });
+      }
+      if (url.endsWith("/v1/transcriptions/job-venue-1") && method === "GET") {
+        return new Response(JSON.stringify({ status: "completed" }), { status: 200 });
+      }
+      if (url.endsWith("/v1/transcriptions/job-venue-1/transcript") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            tokens: [
+              { text: "Zuzalu and Cordis power ZuChiangMai.", start_ms: 0, end_ms: 45_000, speaker: "1", language: "en" },
+              { text: "ZuTalk seals whole-session venue reels.", start_ms: 90_000, end_ms: 160_000, speaker: "2", language: "en" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const soniox = createSonioxVenueTranscriber({
+      base: "https://api.soniox.test",
+      model: "stt-async-v5",
+      getKey: () => "test-soniox-key",
+      waitMs: 10_000,
+      pollMs: 10,
+      fetcher: sonioxFetcher as unknown as typeof fetch,
+      sleep: async () => {},
+    });
+
+    const chatPrompts: string[] = [];
+    const fakeHub = {
+      aiChain: () => [{ provider: "test" }],
+      chat: vi.fn(async (req: { messages: ReadonlyArray<{ role: string; content: string }> }) => {
+        const userPrompt = req.messages.find((m) => m.role === "user")?.content ?? "";
+        chatPrompts.push(userPrompt);
+        if (userPrompt.startsWith("Target language:")) {
+          return { text: JSON.stringify({ segs: [{ t: 0, text: "Translated Zuzalu line" }] }) };
+        }
+        if (userPrompt.startsWith("Slides:\n") && userPrompt.includes("Page turns:")) {
+          return {
+            text: JSON.stringify({
+              sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "Slide section mentioning Zuzalu and Cordis." }] }],
+            }),
+          };
+        }
+        if (userPrompt.startsWith("Slides:\n")) {
+          return { text: JSON.stringify({ flips: [{ t: 0, page: 1 }] }) };
+        }
+        return {
+          text: JSON.stringify({
+            lead: "Concise lead covering Zuzalu and Cordis.",
+            text: "# Zuzalu Session\n\nDetailed synthesis mentioning Zuzalu, ZuTalk, and Cordis.",
+          }),
+        };
+      }),
+    };
+    const llmComposer = createDefaultVenueComposer(fakeHub as unknown as Parameters<typeof createDefaultVenueComposer>[0]);
+
+    const h = await createVenueHarness({ photoDebounceMs: 50 });
+    const customEngine = startVenueDaemon(
+      h.root,
+      VenueConfig({
+        holdBreakMs: 25 * 60_000,
+        photoDebounceMs: 50,
+      }),
+      {
+        transcriber: soniox,
+        composer: llmComposer,
+      },
+    );
+    h.engine.dispose();
+
+    const hallRef = `${h.coordinator.did}~main-hall`;
+    const t0 = Date.UTC(2026, 10, 21, 10, 0, 0);
+    expect(
+      await h.deliverSigned(h.coordinator, "ev/event", "ev-hints", {
+        title: "Zuzalu Architecture Workshop",
+        about: "Zuzalu, Cordis, and ZuTalk session.",
+        start: t0,
+        end: t0 + 3_600_000,
+        place: "Main Hall",
+        space: hallRef,
+      }),
+    ).toBe("ok");
+    const evRef = `${h.coordinator.did}~ev-hints`;
+
+    const photoBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9, 1, 2, 3, 4]);
+    const uploadedPhoto = await h.uploadRawBlob(photoBytes);
+    expect(
+      await h.deliverSigned(
+        h.resident,
+        "arc/file",
+        "photo-hints-1",
+        {
+          kind: "image",
+          title: "Architecture Whiteboard",
+          about: "Cordis diagram",
+          event: evRef,
+          w: 1600,
+          h: 900,
+          file: {
+            cid: uploadedPhoto.cid.toString(),
+            type: "image/jpeg",
+            size: photoBytes.byteLength,
+            name: "board.jpg",
+            blob: { $type: "blob", ref: uploadedPhoto.cid, mime: "image/jpeg", size: photoBytes.byteLength },
+          },
+        },
+        t0 + 10_000,
+      ),
+    ).toBe("ok");
+    const photoRef = `${h.resident.did}~photo-hints-1`;
+
+    const reelPart = makeOggPartBytes(60, 77, 0);
+    const reelKey = "reel-with-hints";
+    const reelRef = `${h.coordinator.did}~${reelKey}`;
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, reelKey, {
+        space: hallRef,
+        spaceName: "Main Hall",
+        start: t0,
+        end: t0 + 180_000,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, reelPart, 0)],
+        spoken: ["zh", "th"],
+        shown: ["zh", "th", "ja"],
+        terms: ["Zuzalu", "ZuTalk", "Cordis"],
+      }),
+    ).toBe("ok");
+    await h.uploadRawBlob(reelPart.bytes);
+    await customEngine.settled();
+    await customEngine.flushTimers();
+
+    expect(sonioxBodies).toHaveLength(1);
+    expect(sonioxBodies[0]?.language_hints).toEqual(["zh", "th"]);
+    expect(sonioxBodies[0]?.context).toEqual({ terms: ["Zuzalu", "ZuTalk", "Cordis"] });
+
+    const win = customEngine.store.listSpaceWindows(hallRef)[0];
+    expect(win?.status).toBe("settled");
+    expect(win?.takeKey).toBeDefined();
+    expect(win?.noteKey).toBeDefined();
+    expect(win?.deckKey).toBeDefined();
+
+    const takeRec = h.readActiveCityRecord(Takes.type, win?.takeKey ?? "");
+    const translations = (takeRec?.body.translations as Array<{ lang: string }> | undefined) ?? [];
+    expect(translations.map((t) => t.lang)).toEqual(["en", "zh-Hans", "th", "ja"]);
+
+    const noteRec = h.readActiveCityRecord(Materials.type, win?.noteKey ?? "");
+    const deckRec = h.readActiveCityRecord(DeckMaterials.type, win?.deckKey ?? "");
+    const takeRef = `${h.cityDid}~${win?.takeKey ?? ""}`;
+    expect(noteRec?.body.from).toEqual([takeRef, reelRef, photoRef]);
+    expect(deckRec?.body.from).toEqual([takeRef, reelRef, photoRef]);
+
+    expect(chatPrompts.some((p) => p.includes("Title: Zuzalu Architecture Workshop") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
+    expect(chatPrompts.some((p) => p.includes("Page turns:") && p.includes("Zuzalu, ZuTalk, Cordis"))).toBe(true);
+
+    customEngine.dispose();
   });
 });

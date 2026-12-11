@@ -1,5 +1,6 @@
 import {
   compareCid,
+  defaultVenueReelTitle,
   type FileMaterial,
   formatLiveReportSummary,
   type Happening,
@@ -12,6 +13,8 @@ import {
   postNoteArchiveKey,
   postNoteTitle,
   postPlatformLabel,
+  type Reel,
+  type SpaceItemBody,
   type Take,
   type TranscriptFile,
   type TranslationFile,
@@ -33,6 +36,7 @@ import type {
   ArcMarkTo,
   ArcPostMedia,
   ArcPostReceipt,
+  ArcReelMeta,
   ArcSharer,
   ArcState,
   ArcTape,
@@ -77,6 +81,8 @@ export interface Records {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ item: string; text: string }>[];
   readonly calendar: readonly Happening[];
+  readonly reels?: readonly Reel[];
+  readonly spaces?: readonly Item<SpaceItemBody>[];
   readonly tapes?: {
     readonly takes: readonly Take[];
     readonly transcripts: ReadonlyMap<string, TranscriptFile>;
@@ -389,12 +395,66 @@ function ordersOf(
 export function fold(city: CityNow, r: Records, how: Fold): World {
   const residents = new Set(city.residents);
   const coordinators = new Set(city.coordinators);
+  const reviewers = new Set([...city.coordinators, ...(city.reviewers ?? [])]);
+  const office = new Set([city.did, ...reviewers]);
   const chans = new Map<string, Chan>();
   const blocks = new Map<string, Block>();
   const events = new Map<string, ArcEvent>();
   const byRef = new Map<string, string>();
   const hereFn = how.here ?? ((ref: string) => ref);
   const tapes = tapesOf(r.tapes, hereFn, how.tapes, r.trs);
+  const spaceNameByRef = new Map<string, string>();
+  for (const sp of r.spaces ?? []) {
+    if (!office.has(sp.by)) continue;
+    const nm = sp.body.name.trim();
+    if (!nm) continue;
+    spaceNameByRef.set(refOf(sp), nm);
+    if (!spaceNameByRef.has(sp.key)) spaceNameByRef.set(sp.key, nm);
+  }
+  const validReels = (r.reels ?? []).filter((rl) => office.has(rl.by));
+  for (const reel of validReels) {
+    const reelRef = refOf(reel);
+    const synthRef = `${reel.by}~reel-${reel.key}`;
+    const spaceName = (reel.body.spaceName ?? "").trim() || spaceNameByRef.get(reel.body.space) || "";
+    const reelMeta: ArcReelMeta = {
+      ref: reelRef,
+      space: reel.body.space,
+      spaceName,
+      state: reel.body.state,
+    };
+    const from = [reel.cid, spaceName, reel.body.state].join("\u0000");
+    const had = how.tapes?.get(synthRef);
+    if (had !== undefined && had.from === from) {
+      tapes.set(synthRef, had.tape);
+      continue;
+    }
+    const files = new Map<number, ArcTapePart>();
+    for (const p of reel.body.parts) {
+      if (!files.has(p.n)) {
+        files.set(p.n, { n: p.n, file: p.file, size: p.size, t0: p.t0, dur: p.dur, mime: p.mime, lv: p.lv });
+      }
+    }
+    const list = [...files.values()].sort((a, c) => a.n - c.n || a.t0 - c.t0);
+    const partsDur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
+    const dur = partsDur > 0 ? partsDur : Math.max(0, reel.body.end - reel.body.start);
+    const tape: ArcTape = {
+      id: synthRef,
+      by: reel.by,
+      event: "",
+      at: reel.body.start,
+      dur,
+      parts: list,
+      marks: [],
+      segs: [],
+      names: new Map(),
+      langs: new Map(),
+      tr: "",
+      trText: [],
+      reel: reelMeta,
+    };
+    tapes.set(synthRef, tape);
+    how.tapes?.set(synthRef, { from, tape });
+  }
   const { byRef: reports, valid: validReports } = reportsOf(r.reports, r.calendar, city, hereFn);
 
   for (const c of r.channels) {
@@ -547,6 +607,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (byRef.has(synthRef)) continue;
     const id = idOf(synthRef);
     byRef.set(synthRef, id);
+    if (!byRef.has(takeRef)) byRef.set(takeRef, id);
     blocks.set(id, {
       id,
       ref: synthRef,
@@ -575,6 +636,44 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       ...(take.archived === true ? { archived: true } : {}),
     });
     standaloneTakes.push({ take, ref: synthRef });
+  }
+  for (const reel of validReels) {
+    const reelRef = refOf(reel);
+    const synthRef = `${reel.by}~reel-${reel.key}`;
+    const tape = tapes.get(synthRef);
+    if (!tape || !tape.reel || byRef.has(synthRef)) continue;
+    const id = idOf(synthRef);
+    byRef.set(synthRef, id);
+    if (!byRef.has(reelRef)) byRef.set(reelRef, id);
+    const pendingParts = tape.parts.some((p) => how.waiting(p.file));
+    const spaceName = tape.reel.spaceName;
+    blocks.set(id, {
+      id,
+      ref: synthRef,
+      by: reel.by,
+      at: reel.at,
+      kind: "audio",
+      title: defaultVenueReelTitle(spaceName),
+      body: "",
+      url: "",
+      pic: "",
+      picType: "",
+      desc: [spaceName, "Venue Recording", reel.body.state === "recording" ? "Recording live" : ""].filter(Boolean).join(" · "),
+      site: "",
+      w: 0,
+      h: 0,
+      ups: 0,
+      done: false,
+      take: tape.id,
+      dur: tape.dur,
+      from: [],
+      in: [],
+      state: "open",
+      private: false,
+      sharer: null,
+      pending: reel.pending || pendingParts,
+      reel: tape.reel,
+    });
   }
   const standaloneReports: { readonly entry: ValidReport; readonly ref: string }[] = [];
   for (const entry of validReports) {
@@ -780,7 +879,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     b.from = from.map((ref) => byRef.get(how.here?.(ref) ?? ref)).filter((id): id is string => id !== undefined && blocks.has(id));
 
   for (const e of [...r.edits].sort(byTime)) {
-    const id = byRef.get(e.key);
+    const id = byRef.get(here(e.key)) ?? byRef.get(e.key);
     const b = id === undefined ? undefined : blocks.get(id);
     if (!b) continue;
     const own = b.by === e.by;
@@ -992,7 +1091,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   }
 
   const w = { chans, blocks, conns, comments: new Map<string, ArcComment[]>(), cities: new Map(), events, city, byRef, tapes, reports };
-  w.cities.set(city.did, { id: city.did, name: city.label, members: residents, coordinators });
+  w.cities.set(city.did, { id: city.did, name: city.label, members: residents, coordinators, reviewers });
 
   for (const s of [...r.sharers].sort(byTime)) {
     const id = byRef.get(s.key);
@@ -1025,7 +1124,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   ];
   const taken = new Set<string>();
   for (const m of marking.sort(byTime)) {
-    const id = byRef.get(m.key);
+    const id = byRef.get(here(m.key)) ?? byRef.get(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
     if (!b || b.archived) continue;
     if (m.by === b.by && (m.to === "mine" || m.to === "open")) b.private = m.to === "mine";
@@ -1082,9 +1181,13 @@ function submits(w: World, b: ArcBlock): boolean {
 
 const hostsChan = (c: ArcChan, who: string): boolean => !!c.ev && (c.ev.hosts ?? [c.ev.host]).includes(who);
 
-const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string> } => {
+const cityOf = (w: World): { residents: ReadonlySet<string>; coordinators: ReadonlySet<string>; reviewers: ReadonlySet<string> } => {
   const c = w.cities.get(w.city.did);
-  return { residents: c?.members ?? new Set(), coordinators: c?.coordinators ?? new Set() };
+  return {
+    residents: c?.members ?? new Set(),
+    coordinators: c?.coordinators ?? new Set(),
+    reviewers: c?.reviewers ?? c?.coordinators ?? new Set(),
+  };
 };
 
 export const canAdd = (w: World, c: ArcChan, who: string): boolean => {
@@ -1114,12 +1217,18 @@ function steers(w: World, b: ArcBlock, who: string): boolean {
   return (
     who !== "" &&
     coordinators.has(who) &&
-    (b.by === w.city.did || b.kind === "post" || homes(w, b).some((c) => c.city !== "" || c.kind === "event"))
+    (b.by === w.city.did || b.kind === "post" || b.reel !== undefined || homes(w, b).some((c) => c.city !== "" || c.kind === "event"))
   );
 }
 
 export function markable(w: World, b: ArcBlock, who: string, what: ArcMarkTo): boolean {
   if (who === "" || b.archived === true) return false;
+  if (b.reel !== undefined) {
+    if (what === "mine") return false;
+    const { coordinators, reviewers } = cityOf(w);
+    if (b.by === who || coordinators.has(who)) return true;
+    return (what === "hide" || what === "open") && reviewers.has(who);
+  }
   if (b.by === who) return true;
   if (what === "mine") return false;
   if (steers(w, b, who)) return true;

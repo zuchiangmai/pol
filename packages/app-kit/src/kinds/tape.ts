@@ -49,10 +49,21 @@ export const ReelBody = s.object({
   state: s.oneOf("recording", "sealed"),
   mime: s.oneOf("audio/ogg"),
   parts: s.array(PartEntry, 64),
+  spoken: s.optional(s.array(s.string(40), 20)),
+  shown: s.optional(s.array(s.string(40), 20)),
+  terms: s.optional(s.array(s.text(120), 200)),
 });
 export type ReelBody = Infer<typeof ReelBody>;
+/** Recording lifecycle state of a venue `tape/reel` stream. */
+export type ReelState = ReelBody["state"];
 export const Reels = record("tape/reel", ReelBody);
 export type Reel = Item<ReelBody>;
+
+/** Canonical English baseline Archive title for a whole-session venue `tape/reel` recording. */
+export function defaultVenueReelTitle(spaceName?: string): string {
+  const clean = (spaceName ?? "").trim();
+  return clean !== "" ? `${clean} · Venue Recording` : "Venue Recording";
+}
 
 /** The media type of a take's transcript and translations: JSON, as below. */
 export const TAPE_FILE_TYPE = "application/json";

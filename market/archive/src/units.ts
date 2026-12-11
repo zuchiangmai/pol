@@ -32,12 +32,16 @@ import {
   type PostNoteItem,
   PostNotes,
   type RealRecord,
+  type Reel,
+  Reels,
   Reviews,
   retractPath,
   Seen,
   type SeenBody,
   type SelfCheckinBody,
   SelfCheckins,
+  type SpaceItemBody,
+  SpaceItems,
   type Take,
   Takes,
   Trash,
@@ -94,6 +98,8 @@ export interface ArchiveSlice {
   readonly hides: readonly Item<object>[];
   readonly comments: readonly Item<{ readonly item: string; readonly text: string }>[];
   readonly takes: readonly Take[];
+  readonly reels: readonly Reel[];
+  readonly spaces: readonly Item<SpaceItemBody>[];
   readonly reports: readonly LiveReport[];
   readonly liveHides: readonly Item<object>[];
   readonly postNotes: readonly PostNoteItem[];
@@ -115,6 +121,8 @@ type ArchiveEntry =
   | { readonly tag: "hide"; readonly item: Item<object> }
   | { readonly tag: "comment"; readonly item: ArchiveSlice["comments"][number] }
   | { readonly tag: "take"; readonly item: Take }
+  | { readonly tag: "reel"; readonly item: Reel }
+  | { readonly tag: "space"; readonly item: Item<SpaceItemBody> }
   | { readonly tag: "report"; readonly item: LiveReport }
   | { readonly tag: "liveHide"; readonly item: Item<object> }
   | { readonly tag: "postNote"; readonly item: PostNoteItem }
@@ -139,6 +147,7 @@ function isRelevant(type: string): boolean {
     type.startsWith("arc/") ||
     type.startsWith("ev/") ||
     type.startsWith("tape/") ||
+    type === "space/item" ||
     type === "live/report" ||
     type === "live/hide" ||
     type === "post/note" ||
@@ -215,6 +224,14 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
     case Takes.type: {
       const item = Takes.parse(record);
       return item ? { tag: "take", item } : undefined;
+    }
+    case Reels.type: {
+      const item = Reels.parse(record);
+      return item ? { tag: "reel", item } : undefined;
+    }
+    case SpaceItems.type: {
+      const item = SpaceItems.parse(record);
+      return item ? { tag: "space", item } : undefined;
     }
     case LiveReports.type: {
       const item = LiveReports.parse(record);
@@ -301,6 +318,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, type: "arc/*" },
       { to: city, type: "ev/*" },
       { to: city, type: "tape/*" },
+      { to: city, type: "space/item" },
       { to: city, type: "live/report" },
       { to: city, type: "live/hide" },
       { to: city, type: "post/note" },
@@ -311,7 +329,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       { to: city, by: city, type: "tape/*" },
     ],
     settleMs: 32,
-    version: 5,
+    version: 6,
     init: () => EMPTY_PATHS,
     apply(state, record, draft) {
       if (record.header.to !== city || !isRelevant(record.header.type)) return state;
@@ -339,6 +357,8 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const hides: Item<object>[] = [];
       const rawComments: ArchiveSlice["comments"][number][] = [];
       const rawTakes: Take[] = [];
+      const rawReels: Reel[] = [];
+      const rawSpaces: Item<SpaceItemBody>[] = [];
       const reports: LiveReport[] = [];
       const liveHides: Item<object>[] = [];
       const postNotes: PostNoteItem[] = [];
@@ -406,6 +426,12 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "take":
             rawTakes.push(value.item);
+            break;
+          case "reel":
+            rawReels.push(value.item);
+            break;
+          case "space":
+            rawSpaces.push(value.item);
             break;
           case "report":
             reports.push(value.item);
@@ -490,6 +516,8 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         hides,
         comments: v02.with(Comments, rawComments),
         takes: v02.with(Takes, rawTakes),
+        reels: rawReels,
+        spaces: rawSpaces,
         reports,
         liveHides,
         postNotes,

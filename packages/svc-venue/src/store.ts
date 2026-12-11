@@ -17,6 +17,9 @@ export interface StoredVenueReel {
   readonly endMs: number;
   readonly state: "recording" | "sealed";
   readonly parts: readonly TakePart[];
+  readonly spoken: readonly string[];
+  readonly shown: readonly string[];
+  readonly terms: readonly string[];
   readonly blobsReady: boolean;
   readonly sttState: VenueReelSttState;
   readonly lastError?: string;
@@ -73,6 +76,21 @@ function parseJsonArray<T>(raw: unknown): T[] {
   }
 }
 
+function cleanStringList(raw: readonly unknown[] | undefined, maxLen: number, maxItems: number): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim().slice(0, maxLen);
+    if (trimmed === "" || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 function mapReelRow(row: Record<string, unknown>): StoredVenueReel {
   const lastError = typeof row.last_error === "string" && row.last_error !== "" ? row.last_error : undefined;
   return {
@@ -86,6 +104,9 @@ function mapReelRow(row: Record<string, unknown>): StoredVenueReel {
     endMs: Number(row.end_ms ?? 0),
     state: row.state === "sealed" ? "sealed" : "recording",
     parts: parseJsonArray<TakePart>(row.parts_json),
+    spoken: cleanStringList(parseJsonArray<unknown>(row.spoken_json), 40, 20),
+    shown: cleanStringList(parseJsonArray<unknown>(row.shown_json), 40, 20),
+    terms: cleanStringList(parseJsonArray<unknown>(row.terms_json), 120, 200),
     blobsReady: Number(row.blobs_ready ?? 0) === 1,
     sttState:
       row.stt_state === "running" || row.stt_state === "done" || row.stt_state === "failed" || row.stt_state === "duplicate_backup"
@@ -163,6 +184,9 @@ export class VenueStore {
         end_ms INTEGER NOT NULL,
         state TEXT NOT NULL,
         parts_json TEXT NOT NULL,
+        spoken_json TEXT NOT NULL DEFAULT '[]',
+        shown_json TEXT NOT NULL DEFAULT '[]',
+        terms_json TEXT NOT NULL DEFAULT '[]',
         blobs_ready INTEGER NOT NULL,
         stt_state TEXT NOT NULL,
         last_error TEXT,
@@ -208,6 +232,17 @@ export class VenueStore {
       CREATE INDEX IF NOT EXISTS idx_venue_windows_space_time ON venue_windows (space_ref, from_ms);
       CREATE INDEX IF NOT EXISTS idx_venue_windows_status ON venue_windows (status);
     `);
+    this.ensureVenueReelColumns();
+  }
+
+  private ensureVenueReelColumns(): void {
+    const cols = this.db.prepare("PRAGMA table_info(venue_reels)").all() as Record<string, unknown>[];
+    const existing = new Set(cols.map((c) => String(c.name ?? "")));
+    for (const col of ["spoken_json", "shown_json", "terms_json"] as const) {
+      if (!existing.has(col)) {
+        this.db.exec(`ALTER TABLE venue_reels ADD COLUMN ${col} TEXT NOT NULL DEFAULT '[]'`);
+      }
+    }
   }
 
   close(): void {
@@ -232,6 +267,9 @@ export class VenueStore {
     readonly endMs: number;
     readonly state: "recording" | "sealed";
     readonly parts: readonly TakePart[];
+    readonly spoken?: readonly string[];
+    readonly shown?: readonly string[];
+    readonly terms?: readonly string[];
     readonly blobsReady: boolean;
     readonly sttState?: VenueReelSttState;
     readonly updatedAtMs: number;
@@ -242,6 +280,9 @@ export class VenueStore {
       (existing && (existing.sttState === "done" || existing.sttState === "running" || existing.sttState === "duplicate_backup")
         ? existing.sttState
         : "pending");
+    const spoken = input.spoken !== undefined ? cleanStringList(input.spoken, 40, 20) : (existing?.spoken ?? []);
+    const shown = input.shown !== undefined ? cleanStringList(input.shown, 40, 20) : (existing?.shown ?? []);
+    const terms = input.terms !== undefined ? cleanStringList(input.terms, 120, 200) : (existing?.terms ?? []);
     const strippedParts = input.parts.map((p) => ({
       n: p.n,
       file: p.file,
@@ -255,8 +296,9 @@ export class VenueStore {
       .prepare(
         `INSERT INTO venue_reels (
           reel_ref, by_did, reel_key, record_cid, space_ref, space_name,
-          start_ms, end_ms, state, parts_json, blobs_ready, stt_state, last_error, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          start_ms, end_ms, state, parts_json, spoken_json, shown_json, terms_json,
+          blobs_ready, stt_state, last_error, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(reel_ref) DO UPDATE SET
           record_cid = excluded.record_cid,
           space_ref = excluded.space_ref,
@@ -265,6 +307,9 @@ export class VenueStore {
           end_ms = excluded.end_ms,
           state = excluded.state,
           parts_json = excluded.parts_json,
+          spoken_json = excluded.spoken_json,
+          shown_json = excluded.shown_json,
+          terms_json = excluded.terms_json,
           blobs_ready = excluded.blobs_ready,
           stt_state = excluded.stt_state,
           updated_at_ms = excluded.updated_at_ms`,
@@ -280,6 +325,9 @@ export class VenueStore {
         input.endMs,
         input.state,
         JSON.stringify(strippedParts),
+        JSON.stringify(spoken),
+        JSON.stringify(shown),
+        JSON.stringify(terms),
         input.blobsReady ? 1 : 0,
         nextStt,
         existing?.lastError ?? null,

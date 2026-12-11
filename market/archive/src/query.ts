@@ -477,6 +477,8 @@ export function queryRecordingOptions(archive: Archive, opts: RecordingQueryOpti
 
   for (const b of blocks) {
     if (seenTakes.has(b.take)) continue;
+    const tape = archive.tapes.get(b.take);
+    if (tape?.reel !== undefined) continue;
     seenTakes.add(b.take);
 
     const directEvent = b.event ? archive.chans.get(b.event) : undefined;
@@ -487,7 +489,6 @@ export function queryRecordingOptions(archive: Archive, opts: RecordingQueryOpti
     const eventTz = evChan?.ev?.tz || undefined;
     if (!firstTz && eventTz) firstTz = eventTz;
 
-    const tape = archive.tapes.get(b.take);
     const at = tape && tape.at > 0 ? tape.at : b.at;
     const dur = tape && tape.dur > 0 ? tape.dur : b.dur;
     const short = dur > 0 && dur < SHORT_RECORDING_MS;

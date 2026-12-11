@@ -19,7 +19,19 @@ import {
 } from "./archive.ts";
 import { calendarFromHeld, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
-import { fromUtf8, type Take, Takes, type TranscriptFile, type TranscriptSeg, translationLang } from "./tape.ts";
+import { SpaceItems } from "./spaces.ts";
+import {
+  defaultVenueReelTitle,
+  fromUtf8,
+  type Reel,
+  type ReelState,
+  Reels,
+  type Take,
+  Takes,
+  type TranscriptFile,
+  type TranscriptSeg,
+  translationLang,
+} from "./tape.ts";
 import { parseHeld, type V02Archive, v02FromHeld } from "./v02.ts";
 
 /** Supported Archive material kinds exposed to studio pickers. */
@@ -159,6 +171,9 @@ export interface ArchiveMaterialItem {
   readonly tapeTextCid?: string;
   readonly tapeWave?: string;
   readonly inlineQuotes?: readonly TapeQuote[];
+  readonly reelState?: ReelState;
+  readonly spaceRef?: string;
+  readonly spaceName?: string;
   readonly deck?: DeckMaterialMeta;
 }
 
@@ -173,6 +188,7 @@ export interface ArchiveMaterialsResolved {
   readonly archiveMaterials: readonly ArchiveMaterialItem[];
   readonly ownPrivateMaterials: readonly ArchiveMaterialItem[];
   readonly takesByItemId: ReadonlyMap<string, Take>;
+  readonly reelsByItemId: ReadonlyMap<string, Reel>;
 }
 
 /** Pure projection view returned by `archiveMaterialsUnit`. */
@@ -217,6 +233,8 @@ function isRelevantType(type: string, includeEvents: boolean): boolean {
   if (
     type.startsWith("arc/") ||
     type === "tape/take" ||
+    type === "tape/reel" ||
+    type === "space/item" ||
     type === "live/report" ||
     type === "v02/link" ||
     type.startsWith("v02-arc/") ||
@@ -783,6 +801,8 @@ export function archiveMaterialsUnit(
         : []),
       { to: city, type: "arc/*" },
       { to: city, type: "tape/take" },
+      { to: city, type: "tape/reel" },
+      { to: city, type: "space/item" },
       { to: city, type: "live/report" },
       { to: city, by: city, type: "v02/link" },
       { to: city, by: city, type: "arc/item" },
@@ -791,7 +811,7 @@ export function archiveMaterialsUnit(
       { to: city, by: city, type: "tape/take" },
     ],
     settleMs: 32,
-    version: 1,
+    version: 2,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevantType(rec.header.type, includeEvents)) return state;
@@ -816,6 +836,8 @@ export function archiveMaterialsUnit(
       const arcChannels = parseHeld(all, ArcChannels, city);
       const arcConnects = parseHeld(all, ArcConnects, city);
       const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
+      const realReels = parseHeld(all, Reels, city);
+      const rawSpaces = parseHeld(all, SpaceItems, city);
       const rawReports = parseHeld(all, LiveReports, city);
 
       const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
@@ -981,12 +1003,21 @@ export function archiveMaterialsUnit(
 
           const archiveMaterials: ArchiveMaterialItem[] = [];
           const takesByItemId = new Map<string, Take>();
+          const reelsByItemId = new Map<string, Reel>();
           const takesByRef = new Map<string, Take>();
           for (const t of realTakes) takesByRef.set(ref(t.by, t.key), t);
           const calByRef = new Map(cal.map((ev) => [ev.ref, ev]));
           const residents = new Set(cityView.residents);
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
           const coordinators = new Set(cityView.holders.coordinator);
+          const spaceNameByRef = new Map<string, string>();
+          for (const sp of rawSpaces) {
+            if (sp.by !== cityView.did && !inOffice.has(sp.by)) continue;
+            const nm = sp.body.name.trim();
+            if (!nm) continue;
+            spaceNameByRef.set(ref(sp.by, sp.key), nm);
+            if (!spaceNameByRef.has(sp.key)) spaceNameByRef.set(sp.key, nm);
+          }
 
           const hiddenRefs = new Set(arcHidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
           const itemAuthorByRef = new Map<string, string>();
@@ -994,6 +1025,10 @@ export function archiveMaterialsUnit(
           for (const f of rawFiles) itemAuthorByRef.set(ref(f.by, f.key), f.by);
           for (const d of rawDecks) itemAuthorByRef.set(ref(d.by, d.key), d.by);
           for (const rep of rawReports) itemAuthorByRef.set(ref(rep.by, liveReportArchiveKey(rep.key)), rep.by);
+          for (const rl of realReels) {
+            itemAuthorByRef.set(ref(rl.by, rl.key), rl.by);
+            itemAuthorByRef.set(ref(rl.by, `reel-${rl.key}`), rl.by);
+          }
           for (const m of arcMarks) {
             if (m.body.to === "open") continue;
             const byAuthor = itemAuthorByRef.get(m.key) === m.by;
@@ -1250,6 +1285,61 @@ export function archiveMaterialsUnit(
             });
           }
 
+          for (const reel of realReels) {
+            if (reel.by !== cityView.did && !inOffice.has(reel.by)) continue;
+            const reelRef = ref(reel.by, reel.key);
+            const synthRef = ref(reel.by, `reel-${reel.key}`);
+            if (hiddenRefs.has(reelRef) || hiddenRefs.has(synthRef)) continue;
+            const itemId = `arc:reel:${reelRef}`;
+            reelsByItemId.set(itemId, reel);
+
+            const spaceName = (reel.body.spaceName ?? "").trim() || spaceNameByRef.get(reel.body.space) || "";
+            const defaultTitle = defaultVenueReelTitle(spaceName);
+            const ed = editByRef.get(synthRef) ?? editByRef.get(reelRef);
+            const canEdit = ed !== undefined && (ed.by === reel.by || coordinators.has(ed.by));
+            const title = canEdit && ed?.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title.trim() : defaultTitle;
+
+            const ctxInfo = resolveContext(synthRef, undefined, ["Venue", "Recording"], reelRef);
+            const orderedParts = [...reel.body.parts].sort((a, b) => a.n - b.n || a.t0 - b.t0);
+            const partsDur = orderedParts.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
+            const durMs = partsDur > 0 ? partsDur : Math.max(0, reel.body.end - reel.body.start);
+            const totalSize = orderedParts.reduce((sum, p) => sum + p.size, 0);
+            const firstPart = orderedParts[0];
+            const wave = orderedParts
+              .map((p) => p.lv)
+              .join("")
+              .slice(0, 120);
+            const excerpt =
+              reel.body.state === "recording"
+                ? spaceName
+                  ? `${spaceName} · Recording live`
+                  : "Recording live"
+                : spaceName
+                  ? `${spaceName} · Venue recording`
+                  : "Venue recording";
+
+            archiveMaterials.push({
+              id: itemId,
+              ref: reelRef,
+              source: "archive",
+              kind: "audio",
+              title,
+              excerpt,
+              ...(firstPart?.file ? { fileCid: firstPart.file } : {}),
+              fileMime: firstPart?.mime || reel.body.mime,
+              ...(totalSize > 0 ? { size: totalSize } : {}),
+              ...(durMs > 0 ? { durationMs: durMs, tapeDurationMs: durMs } : {}),
+              authorDid: reel.by,
+              ...ctxInfo,
+              at: reel.at,
+              tapeKey: `reel-${reel.key}`,
+              ...(wave ? { tapeWave: wave } : {}),
+              reelState: reel.body.state,
+              spaceRef: reel.body.space,
+              ...(spaceName ? { spaceName } : {}),
+            });
+          }
+
           const latestReportByEvent = new Map<string, LiveReport>();
           const sortedReports = [...rawReports].sort(
             (a, b) => b.body.archivedAt - a.body.archivedAt || b.at - a.at || compareCid(b.cid, a.cid),
@@ -1432,6 +1522,7 @@ export function archiveMaterialsUnit(
             archiveMaterials,
             ownPrivateMaterials,
             takesByItemId,
+            reelsByItemId,
           };
         },
       };
