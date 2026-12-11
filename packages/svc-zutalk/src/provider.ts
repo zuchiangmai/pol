@@ -462,6 +462,28 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
     ledger.chargeAi({ asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs: doneMs }, micros);
   };
 
+  const releaseWarmFor = (asker: string, nowMs: number): void => {
+    const refundCount = ledger.releaseIdleWarm(asker, nowMs);
+    if (refundCount > 0) meters.soniox.giveBack(asker, refundCount);
+  };
+
+  const makeShortfall = (asker: string, leftMicros: number, neededMicros: number, nowMs: number, quotaText: string): SvcFailure => {
+    if (ledger.hasOpenLive(asker, nowMs) && leftMicros + ledger.refundableLiveMicros(asker, nowMs) >= neededMicros) {
+      return new SvcFailure("busy", "balance temporarily reserved by an active live session");
+    }
+    return new SvcFailure("quota", quotaText);
+  };
+
+  const ensureBalanceFor = (asker: string, neededMicros: number, nowMs: number, quotaText: string): void => {
+    if (neededMicros <= 0) return;
+    let bal = balanceOf(asker, nowMs);
+    if (bal.left >= neededMicros) return;
+    releaseWarmFor(asker, nowMs);
+    bal = balanceOf(asker, nowMs);
+    if (bal.left >= neededMicros) return;
+    throw makeShortfall(asker, bal.left, neededMicros, nowMs, quotaText);
+  };
+
   const calls = provider(
     description,
     {
@@ -635,12 +657,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           if (runningAsyncCount() >= readLive(config.maxAsyncRunning)) {
             throw new SvcFailure("busy", "transcription service is busy");
           }
-          const bal = balanceOf(asker, nowMs);
-          if (bal.left < readLive(config.asyncMicrosPerSecond)) {
-            if (ledger.hasOpenLive(asker, nowMs)) {
-              throw new SvcFailure("busy", "balance temporarily reserved by an active live session");
-            }
-            throw new SvcFailure("quota", "no quota remains for transcription");
+          if (!isDone) {
+            ensureBalanceFor(asker, readLive(config.asyncMicrosPerSecond), nowMs, "no quota remains for transcription");
           }
           const id = randomBytes(12).toString("hex");
           mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
@@ -684,21 +702,29 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             throw new SvcFailure("bad", "recording audio is empty");
           }
           const audioSeconds = audioDurationSeconds(job.wavPath, job.size);
+          const asyncRate = readLive(config.asyncMicrosPerSecond);
+          const neededCost = Math.max(1, Math.trunc(audioSeconds)) * Math.max(1, Math.trunc(asyncRate));
           const isResident = is(asker, "resident");
-          const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker, resolveDid);
-          const receipt = ledger.chargeAsync(
-            { asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs },
-            audioSeconds,
-            readLive(config.asyncMicrosPerSecond),
-          );
+          const tryCharge = () => {
+            const grants = collectActiveGrants(storage, city, opts.maySignGrant, nowMs, asker, resolveDid);
+            return ledger.chargeAsync(
+              { asker, isResident, grants, residentMonthlyMicros: meters.money.perPerson(), nowMs },
+              audioSeconds,
+              asyncRate,
+            );
+          };
+          let receipt = tryCharge();
+          if (!receipt) {
+            releaseWarmFor(asker, nowMs);
+            receipt = tryCharge();
+          }
           if (!receipt) {
             rmSync(job.wavPath, { force: true });
             jobs.delete(job.id);
-            if (ledger.hasOpenLive(asker, nowMs)) {
-              throw new SvcFailure("busy", "balance temporarily reserved by an active live session");
-            }
-            throw new SvcFailure("quota", "no quota remains for transcription");
+            const bal = balanceOf(asker, nowMs);
+            throw makeShortfall(asker, bal.left, neededCost, nowMs, "no quota remains for transcription");
           }
+          const finalReceipt = receipt;
           meters.soniox.add(asker, 1);
 
           job.started = true;
@@ -739,7 +765,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 target.tokens = tokens;
               },
               (err: unknown) => {
-                ledger.refundAsync(asker, receipt);
+                ledger.refundAsync(asker, finalReceipt);
                 const failNow = now();
                 if (Math.floor(failNow / 86_400_000) === startedDay) {
                   meters.soniox.giveBack(asker, 1);
@@ -783,8 +809,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         if (!Number.isFinite(maxMs) || maxMs < 0) throw new SvcFailure("bad", "invalid maxMs");
 
         const titleCost = readLive(config.titleMicros);
-        if (titleCost > 0 && balanceOf(asker, now()).left <= 0) {
-          throw new SvcFailure("quota", "no quota remains");
+        if (titleCost > 0) {
+          ensureBalanceFor(asker, 1, now(), "no quota remains");
         }
 
         return runAiSlot(asker, async () => {
@@ -869,11 +895,8 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const chars = lines.reduce((sum, line) => sum + line.text.length, 0);
         const preCost = aiTranslateCostMicros(chars, readLive(config.aiMicrosPerKChars));
         const translateNowMs = now();
-        if (preCost > 0 && balanceOf(asker, translateNowMs).left <= 0) {
-          if (ledger.hasOpenLive(asker, translateNowMs)) {
-            throw new SvcFailure("busy", "balance temporarily reserved by an active live session");
-          }
-          throw new SvcFailure("quota", "no quota remains");
+        if (preCost > 0) {
+          ensureBalanceFor(asker, 1, translateNowMs, "no quota remains");
         }
 
         return runAiSlot(asker, async () => {

@@ -426,6 +426,7 @@ async function runDeepSeekJson(opts: {
       slot: "fast",
       json: true,
       maxTokens: AI_TRANSLATE_MAX_TOKENS,
+      timeoutMs: opts.timeoutMs,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: opts.user },
