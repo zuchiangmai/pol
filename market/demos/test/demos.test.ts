@@ -2063,6 +2063,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(model.sources.state.getSnapshot().routines).toHaveLength(0);
 
     await model.commands.dispatch.run({ ask: "Research solar pricing", bot: "content", web: true });
+    expect(startCalls.at(-1)?.sandbox).toBe(true);
     expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art", "sandbox"]);
     await settle();
 

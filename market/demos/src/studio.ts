@@ -16,6 +16,7 @@ import {
   type DispatchOptions,
   type DispatchResult,
   demosCommands,
+  type GrantCityPassInput,
   type RunPluginActionInput,
   type RunPluginActionResult,
   type SaveBotInput,
@@ -28,6 +29,7 @@ import {
   type DemosBot,
   type DemosBotStatus,
   type DemosCheckpoint,
+  type DemosCityPass,
   type DemosDeliverable,
   type DemosEventItem,
   type DemosMemoryItem,
@@ -92,6 +94,7 @@ interface LocalDemosState {
   readonly deletedJobs: ReadonlyMap<string, number>;
   readonly localReceipts: ReadonlyMap<string, DemosReceipt>;
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
+  readonly cityPasses: ReadonlyMap<string, DemosCityPass>;
   readonly memories: ReadonlyMap<string, DemosMemoryItem>;
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
   readonly plugins: readonly AppCommandSummary[];
@@ -123,6 +126,7 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   activeBot: FALLBACK_BOT,
   bots: [],
   botStatuses: {},
+  cityPasses: [],
   memories: [],
   routines: [],
   plugins: [],
@@ -171,6 +175,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     deletedJobs: new Map(),
     localReceipts: new Map(),
     botStatuses: new Map(),
+    cityPasses: new Map(),
     memories: new Map(),
     routines: new Map(),
     plugins: [],
@@ -240,6 +245,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       deletedJobs: patch.deletedJobs ?? cur.deletedJobs,
       localReceipts: patch.localReceipts ?? cur.localReceipts,
       botStatuses: patch.botStatuses ?? cur.botStatuses,
+      cityPasses: patch.cityPasses ?? cur.cityPasses,
       memories: patch.memories ?? cur.memories,
       routines: patch.routines ?? cur.routines,
       plugins: patch.plugins ?? cur.plugins,
@@ -531,6 +537,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         activeBot,
         bots,
         botStatuses: statusRecord,
+        cityPasses: canManageCity
+          ? [...local.cityPasses.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.bot.localeCompare(b.bot))
+          : [],
         memories,
         routines,
         plugins: local.plugins,
@@ -730,7 +739,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (disposed) return;
     resumeCachedRunningWatches();
     const curActiveBotId = state.getSnapshot().activeBot.id;
-    await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false)]);
+    await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncCityPasses()]);
     if (disposed) return;
 
     try {
@@ -947,6 +956,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         continueBot: continueBotFlag,
         owner,
         role,
+        sandbox: true,
         ...(usesList !== undefined ? { uses: usesList } : {}),
         ask: options.ask,
         ...(effectivePlugins.length > 0 ? { plugins: [...effectivePlugins] } : {}),
@@ -1683,12 +1693,106 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   }, "demos.lifecycle");
 
+  const syncCityPasses = async (): Promise<void> => {
+    const agent = ctx["svc.agent"];
+    if (!agent || disposed || !requireCoordinator().ok) return;
+    try {
+      const res = await agent.call("pass-list", {});
+      if (disposed) return;
+      const nextMap = new Map<string, DemosCityPass>();
+      for (const item of res.passes) {
+        nextMap.set(item.bot, {
+          bot: item.bot,
+          key: item.key,
+          who: item.who,
+          cap: item.cap,
+          can: [...item.can],
+          ...(item.end !== undefined ? { end: Number(item.end) } : {}),
+          active: item.active === true,
+          createdAt: Number(item.createdAt),
+          updatedAt: Number(item.updatedAt),
+        });
+      }
+      updateLocal({ cityPasses: nextMap });
+    } catch {
+      return;
+    }
+  };
+
+  const grantCityPass = async (input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>> => {
+    const auth = requireCoordinator();
+    if (!auth.ok) return auth.outcome;
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      return { ok: false, error: { code: "offline", retryable: true, messageKey: "City assistant service is unavailable." } };
+    }
+    updateLocal({ busy: true, clearError: true });
+    try {
+      const res = await agent.call("pass-grant", {
+        bot: input.bot,
+        can: [...input.can],
+        ...(input.ttlSeconds !== undefined ? { ttlSeconds: input.ttlSeconds } : {}),
+      });
+      const item = res.pass;
+      const pass: DemosCityPass = {
+        bot: item.bot,
+        key: item.key,
+        who: item.who,
+        cap: item.cap,
+        can: [...item.can],
+        ...(item.end !== undefined ? { end: Number(item.end) } : {}),
+        active: item.active === true,
+        createdAt: Number(item.createdAt),
+        updatedAt: Number(item.updatedAt),
+      };
+      if (!disposed) {
+        const nextMap = new Map(localState.getSnapshot().cityPasses);
+        nextMap.set(pass.bot, pass);
+        updateLocal({ cityPasses: nextMap });
+      }
+      return { ok: true, data: { pass } };
+    } catch (err) {
+      const msg = errorMessage(err);
+      if (!disposed) updateLocal({ error: msg });
+      return { ok: false, error: { code: "invalid", retryable: false, messageKey: msg } };
+    } finally {
+      if (!disposed) updateLocal({ busy: false });
+    }
+  };
+
+  const revokeCityPass = async (bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>> => {
+    const auth = requireCoordinator();
+    if (!auth.ok) return auth.outcome;
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      return { ok: false, error: { code: "offline", retryable: true, messageKey: "City assistant service is unavailable." } };
+    }
+    updateLocal({ busy: true, clearError: true });
+    try {
+      const res = await agent.call("pass-revoke", { bot });
+      if (!disposed) {
+        const nextMap = new Map(localState.getSnapshot().cityPasses);
+        nextMap.delete(bot.trim().toLowerCase());
+        updateLocal({ cityPasses: nextMap });
+      }
+      return { ok: true, data: { revoked: res.revoked === true, bot } };
+    } catch (err) {
+      const msg = errorMessage(err);
+      if (!disposed) updateLocal({ error: msg });
+      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+    } finally {
+      if (!disposed) updateLocal({ busy: false });
+    }
+  };
+
   const commands = demosCommands(
     {
       ensureReady,
       snapshot: () => state.getSnapshot(),
       listPlugins,
       saveBot,
+      grantCityPass,
+      revokeCityPass,
       configure,
       open,
       dispatch,

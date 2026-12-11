@@ -35,6 +35,7 @@ export function whoField(fallback: Who): (value: unknown) => Who {
 export function isWho(ctx: CityHostFace, city: string, asker: string | undefined, who: Who): boolean {
   if (who === "anyone") return true;
   if (asker === undefined) return false;
+  if (asker === city) return who === "resident";
   const state = ctx.cities.state(city);
   if (who === "resident") return state.residents.has(asker);
   return hasRole(state, asker, who);

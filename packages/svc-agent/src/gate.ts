@@ -26,6 +26,8 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "synthesize_deck_article",
   "draw_illustration",
   "deliver_draft",
+  "publish_city_notice",
+  "publish_city_archive",
   "propose_actions",
   "ask_owner",
   "propose_draft",
@@ -40,8 +42,12 @@ export interface GateRunSession {
   readonly jobId: string;
   readonly runKey?: string;
   readonly city: string;
+  readonly citySite?: string;
   readonly asker: string;
   readonly owner: string;
+  readonly holder?: string;
+  readonly cap?: string;
+  readonly passCredentialJson?: string;
   readonly bot?: string;
   readonly soul?: string;
   readonly memoryMarkdown?: string;
@@ -727,8 +733,11 @@ export class AgentGate {
     const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
       city: session.city,
+      ...(session.citySite !== undefined ? { citySite: session.citySite } : {}),
       asker: session.asker,
       owner: session.owner,
+      ...(session.holder !== undefined ? { holder: session.holder } : {}),
+      ...(session.cap !== undefined ? { cap: session.cap } : {}),
       ...(session.bot !== undefined ? { bot: session.bot } : {}),
       store: this.opts.store,
       jobId: session.jobId,
@@ -950,6 +959,18 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "      files: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, mime: { type: 'string' }, alt: { type: 'string' } } } }",
     "    }",
     "  }));",
+    "  if (process.env.POL_CAP_CID) {",
+    "    pi.registerTool(makeTool('pol_publish_city_notice', 'Publish City Notice', 'Publish a city-signed notice/post when authorized by this session cap/grant pass.', {",
+    "      type: 'object', required: ['text'], properties: {",
+    "        title: { type: 'string' }, text: { type: 'string' }, pinned: { type: 'boolean' }, key: { type: 'string' }",
+    "      }",
+    "    }));",
+    "    pi.registerTool(makeTool('pol_publish_city_archive', 'Publish City Archive Item', 'Publish a city-signed arc/item when authorized by this session cap/grant pass.', {",
+    "      type: 'object', required: ['title'], properties: {",
+    "        title: { type: 'string' }, kind: { type: 'string', enum: ['note', 'link', 'quote'] }, text: { type: 'string' }, url: { type: 'string' }, about: { type: 'string' }, desc: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, key: { type: 'string' }",
+    "      }",
+    "    }));",
+    "  }",
     "  pi.registerTool(makeTool('pol_propose_actions', 'Propose Plugin Actions', 'Propose structured device plugin command actions for local owner confirmation.', {",
     "    type: 'object', required: ['title', 'summary', 'actions'], properties: {",
     "      title: { type: 'string' }, summary: { type: 'string' },",
@@ -1216,6 +1237,14 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           },
         ]
       : []),
+    ...(opts.session.passCredentialJson
+      ? [
+          {
+            path: ".pol/pass.json",
+            bytes: new Uint8Array(Buffer.from(opts.session.passCredentialJson, "utf8")),
+          },
+        ]
+      : []),
   ] as const;
 
   if (opts.sandbox.stageFiles) {
@@ -1258,6 +1287,15 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
         POL_PROMPT: opts.prompt,
         ...(opts.session.bot ? { POL_BOT: opts.session.bot } : {}),
         ...(webAllowed ? { POL_WEB: "1" } : {}),
+        ...(opts.session.holder && opts.session.cap
+          ? {
+              POL_PASS_FILE: "/workspace/.pol/pass.json",
+              POL_AGENT_DID: opts.session.holder,
+              POL_CAP_CID: opts.session.cap,
+              POL_CITY_DID: opts.session.city,
+              ...(opts.session.citySite ? { POL_CITY_URL: opts.session.citySite } : {}),
+            }
+          : {}),
       },
     });
 

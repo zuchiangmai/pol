@@ -1,15 +1,17 @@
 import type { AppCommandSummary } from "@pol/app-kit";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   agentToneOf,
   blobUrlOf,
+  CITY_PASS_SCOPE_OPTIONS,
   CORE_CITY_MCP_PLUGINS,
   DEMOS_AGENT_TONES,
   DEMOS_BOT_SHAPES,
   type DemosAgentTone,
   type DemosBot,
   type DemosBotShape,
+  type DemosCityPass,
   type DemosDeliverable,
   type DemosMemoryItem,
   type DemosRoutineItem,
@@ -45,9 +47,12 @@ export function BotEditorSheet({
   editor,
   availablePlugins,
   disabledPlugins,
+  cityPass,
   busy,
   onPatch,
   onOpenConnectors,
+  onGrantPass,
+  onRevokePass,
   onSave,
   onClose,
   t,
@@ -55,17 +60,34 @@ export function BotEditorSheet({
   readonly editor: BotEditorDraft;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
+  readonly cityPass?: DemosCityPass;
   readonly busy: boolean;
   readonly onPatch: (patch: Partial<BotEditorDraft>) => void;
   readonly onOpenConnectors: () => void;
+  readonly onGrantPass?: (botId: string, can: readonly string[]) => Promise<void> | void;
+  readonly onRevokePass?: (botId: string) => Promise<void> | void;
   readonly onSave: (remove?: boolean) => void;
   readonly onClose: () => void;
   readonly t: DemosTranslator;
 }): ReactNode {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [selectedScopes, setSelectedScopes] = useState<readonly string[]>(() =>
+    cityPass && cityPass.can.length > 0 ? cityPass.can : CITY_PASS_SCOPE_OPTIONS.map((item) => item.scope),
+  );
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
+  const cityPassCap = cityPass?.cap;
+  const cityPassCan = cityPass?.can;
+  useEffect(() => {
+    if (cityPassCap && cityPassCan && cityPassCan.length > 0) {
+      setSelectedScopes(cityPassCan);
+    }
+  }, [cityPassCap, cityPassCan]);
+
+  const toggleScope = (scope: string): void => {
+    setSelectedScopes((prev) => (prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope]));
+  };
 
   const connectedCount = resolveBotConnectedPlugins({ plugins: editor.plugins }, availablePlugins, disabledPlugins).length;
 
@@ -209,6 +231,54 @@ export function BotEditorSheet({
               </button>
             </section>
           ) : null}
+
+          {editor.mode === "edit" && editor.id
+            ? (() => {
+                const editorBotId = editor.id;
+                return (
+                  <section className="dm-bot-connectors-box" aria-label={t("City Pass")}>
+                    <div className="dm-brain-head">
+                      <span>{t("City Pass")}</span>
+                      <span className="dm-visibility-pill">{cityPass?.active ? t("Active") : t("Not issued")}</span>
+                    </div>
+                    {cityPass?.active ? (
+                      <div className="dm-pass-meta">
+                        <span className="dm-pass-id">{`${cityPass.who.slice(0, 18)}…`}</span>
+                        <span className="dm-pass-id">{`${cityPass.cap.slice(0, 14)}…`}</span>
+                      </div>
+                    ) : null}
+                    <div className="dm-lib-filters">
+                      {CITY_PASS_SCOPE_OPTIONS.map((item) => (
+                        <button
+                          key={item.scope}
+                          type="button"
+                          className="dm-lib-pill"
+                          aria-pressed={selectedScopes.includes(item.scope)}
+                          onClick={() => toggleScope(item.scope)}
+                        >
+                          {t(item.label)}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="dm-acts dm-pass-actions">
+                      <button
+                        type="button"
+                        className="dm-pill-btn dm-pill-primary"
+                        disabled={busy || selectedScopes.length === 0}
+                        onClick={() => void onGrantPass?.(editorBotId, selectedScopes)}
+                      >
+                        {cityPass?.active ? t("Reissue") : t("Grant Pass")}
+                      </button>
+                      {cityPass?.active ? (
+                        <button type="button" className="dm-pill-btn" disabled={busy} onClick={() => void onRevokePass?.(editorBotId)}>
+                          {t("Revoke")}
+                        </button>
+                      ) : null}
+                    </div>
+                  </section>
+                );
+              })()
+            : null}
         </div>
 
         <div className="dm-creator-foot">

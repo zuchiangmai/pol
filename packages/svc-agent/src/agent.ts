@@ -31,12 +31,23 @@ import {
   SvcFailure,
   timedFetch,
   type Who,
+  ward,
   watchKey,
   whoField,
 } from "@pol/svc-kit";
-import { Cid, RAW, toHex, type ValueMap } from "@pol/zu";
+import { CAP_GRANT_TYPE, Cid, RAW, toHex, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
+import {
+  buildArchivePublishRecord,
+  buildNoticePublishRecord,
+  type CityRecordSigner,
+  cityPassRecordKey,
+  generateCityAgentKey,
+  normalizeCityPassBotId,
+  validateCityPassCan,
+  verifyLiveCityPass,
+} from "./city-pass.ts";
 import { CodemodeScratchpad } from "./codemode.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { AgentGate } from "./gate.ts";
@@ -266,6 +277,8 @@ export interface AgentProviderOptions {
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate?: AgentGate;
   readonly getPublicGateUrl?: () => string | undefined;
+  readonly getCitySite?: () => string | undefined;
+  readonly citySigner?: CityRecordSigner;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
@@ -368,6 +381,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     getSandbox: opts.getSandbox,
     gate,
     ...(opts.getPublicGateUrl ? { getPublicGateUrl: opts.getPublicGateUrl } : {}),
+    ...(opts.getCitySite ? { getCitySite: opts.getCitySite } : {}),
     isCoordinator: (asker) => opts.is(asker, "coordinator"),
     is: opts.is,
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
@@ -442,6 +456,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.soul !== undefined ? { soul: input.soul } : {}),
           ...(input.continueBot !== undefined ? { continueBot: input.continueBot } : {}),
           ...(input.owner !== undefined ? { owner: input.owner } : {}),
+          ...(ctx.holder !== undefined ? { holder: ctx.holder } : {}),
+          ...(ctx.cap !== undefined ? { cap: ctx.cap } : {}),
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
           ...(input.uses !== undefined ? { uses: input.uses } : {}),
@@ -469,6 +485,8 @@ export function agentProvider(opts: AgentProviderOptions): {
           job: job.id,
           ...(job.bot !== undefined ? { bot: job.bot } : {}),
           owner: job.owner,
+          ...(job.holder !== undefined ? { holder: job.holder } : {}),
+          ...(job.cap !== undefined ? { cap: job.cap } : {}),
           role: job.role,
           ...(job.profile !== undefined ? { profile: job.profile } : {}),
           state: job.state,
@@ -581,6 +599,8 @@ export function agentProvider(opts: AgentProviderOptions): {
             job: j.id,
             ...(j.bot !== undefined ? { bot: j.bot } : {}),
             owner: j.owner,
+            ...(j.holder !== undefined ? { holder: j.holder } : {}),
+            ...(j.cap !== undefined ? { cap: j.cap } : {}),
             role: j.role,
             ...(j.profile !== undefined ? { profile: j.profile } : {}),
             state: j.state,
@@ -769,9 +789,163 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
       },
+      async "pass-grant"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators issue city agent passes");
+        if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
+        const bot = normalizeCityPassBotId(input.bot);
+        const rawCan = (asArray(input.can) ?? []).filter((item): item is string => typeof item === "string");
+        const can = validateCityPassCan(rawCan);
+        const now = Math.trunc(readNow());
+        let end: number | undefined;
+        if (input.end !== undefined) {
+          const parsedEnd = Math.trunc(Number(input.end));
+          if (!Number.isSafeInteger(parsedEnd) || parsedEnd <= now) {
+            throw new SvcFailure("bad", "end must be a future epoch millisecond timestamp");
+          }
+          end = parsedEnd;
+        } else if (input.ttlSeconds !== undefined) {
+          const ttl = Math.trunc(Number(input.ttlSeconds));
+          if (!Number.isSafeInteger(ttl) || ttl < 1) {
+            throw new SvcFailure("bad", "ttlSeconds must be a positive integer");
+          }
+          end = now + ttl * 1000;
+        }
+        const key = cityPassRecordKey(bot, input.key);
+        const { who, secretHex } = generateCityAgentKey();
+        const body: ValueMap = {
+          who,
+          can,
+          ...(end !== undefined ? { end } : {}),
+        };
+        const written = await opts.citySigner.putRecord(CAP_GRANT_TYPE, key, body);
+        if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
+          throw new SvcFailure("busy", `could not sign city cap/grant record (${written.stat})`);
+        }
+        const saved = opts.store.upsertCityPass({
+          city: opts.city,
+          bot,
+          key,
+          who,
+          secretHex,
+          cap: written.cid.toString(),
+          can,
+          ...(end !== undefined ? { end } : {}),
+          now,
+        });
+        const live = opts.storage ? verifyLiveCityPass(opts.storage, opts.city, saved, now).active : true;
+        return {
+          pass: {
+            bot: saved.bot,
+            key: saved.key,
+            who: saved.who,
+            cap: saved.cap,
+            can: [...saved.can],
+            ...(saved.end !== undefined ? { end: saved.end } : {}),
+            active: live,
+            createdAt: saved.createdAt,
+            updatedAt: saved.updatedAt,
+          },
+        };
+      },
+      async "pass-list"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators list city agent passes");
+        const now = Math.trunc(readNow());
+        const rows = opts.store.listCityPasses(opts.city, input.bot);
+        return {
+          passes: rows.map((row) => ({
+            bot: row.bot,
+            key: row.key,
+            who: row.who,
+            cap: row.cap,
+            can: [...row.can],
+            ...(row.end !== undefined ? { end: row.end } : {}),
+            active: opts.storage ? verifyLiveCityPass(opts.storage, opts.city, row, now).active : row.end === undefined || row.end > now,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          })),
+        };
+      },
+      async "pass-revoke"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        if (!isCoordinator(asker)) throw new SvcFailure("deny", "only coordinators revoke city agent passes");
+        if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
+        const bot = normalizeCityPassBotId(input.bot);
+        const existing = opts.store.getCityPass(opts.city, bot);
+        if (!existing) return { revoked: false };
+        const removed = await opts.citySigner.remove(CAP_GRANT_TYPE, existing.key);
+        if (removed.stat !== "ok" && removed.stat !== "have") {
+          throw new SvcFailure("busy", `could not revoke city cap/grant record (${removed.stat})`);
+        }
+        opts.store.deleteCityPass(opts.city, bot);
+        return {
+          revoked: true,
+          ...(removed.cid ? { cid: removed.cid.toString() } : {}),
+        };
+      },
+      async "publish-notice"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const viaCityPass = asker === opts.city && ctx.holder !== undefined && ctx.cap !== undefined;
+        if (!viaCityPass && !isCoordinator(asker)) {
+          throw new SvcFailure("deny", "publish-notice requires a city cap/grant pass or coordinator role");
+        }
+        if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
+        const built = buildNoticePublishRecord(
+          {
+            text: input.text,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.pinned === true ? { pinned: true } : {}),
+            ...(input.key !== undefined ? { key: input.key } : {}),
+            ...(input.bot !== undefined ? { bot: input.bot } : {}),
+            ...(input.job !== undefined ? { job: input.job } : {}),
+          },
+          { agent: ctx.holder ?? asker, ...(ctx.cap !== undefined ? { cap: ctx.cap } : {}) },
+        );
+        const written = await opts.citySigner.putRecord("notice/post", built.key, built.body);
+        if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
+          throw new SvcFailure("busy", `could not sign city notice (${written.stat})`);
+        }
+        return { key: built.key, cid: written.cid.toString(), type: "notice/post" };
+      },
+      async "publish-archive"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const viaCityPass = asker === opts.city && ctx.holder !== undefined && ctx.cap !== undefined;
+        if (!viaCityPass && !isCoordinator(asker)) {
+          throw new SvcFailure("deny", "publish-archive requires a city cap/grant pass or coordinator role");
+        }
+        if (!opts.citySigner) throw new SvcFailure("busy", "city signer is not configured on this host");
+        const rawTags = asArray(input.tags)?.filter((item): item is string => typeof item === "string");
+        const built = buildArchivePublishRecord(
+          {
+            title: input.title,
+            ...(input.kind !== undefined ? { kind: input.kind } : {}),
+            ...(input.text !== undefined ? { text: input.text } : {}),
+            ...(input.url !== undefined ? { url: input.url } : {}),
+            ...(input.about !== undefined ? { about: input.about } : {}),
+            ...(input.desc !== undefined ? { desc: input.desc } : {}),
+            ...(rawTags ? { tags: rawTags } : {}),
+            ...(input.key !== undefined ? { key: input.key } : {}),
+            ...(input.bot !== undefined ? { bot: input.bot } : {}),
+            ...(input.job !== undefined ? { job: input.job } : {}),
+          },
+          { agent: ctx.holder ?? asker, ...(ctx.cap !== undefined ? { cap: ctx.cap } : {}) },
+        );
+        const written = await opts.citySigner.putRecord("arc/item", built.key, built.body);
+        if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
+          throw new SvcFailure("busy", `could not sign city archive item (${written.stat})`);
+        }
+        return { key: built.key, cid: written.cid.toString(), type: "arc/item" };
+      },
     },
-    (asker) => (runner.hasModelBackend() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
-    keyWards(opts.is),
+    (asker) =>
+      asker === opts.city || (runner.hasModelBackend() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
+    {
+      ...keyWards(opts.is),
+      "pass-grant": ward(opts.is, ["coordinator"], "only coordinators issue city agent passes"),
+      "pass-list": ward(opts.is, ["coordinator"], "only coordinators list city agent passes"),
+      "pass-revoke": ward(opts.is, ["coordinator"], "only coordinators revoke city agent passes"),
+    },
   );
 
   return { provider: svc, runner, gate, routines };
@@ -1087,6 +1261,11 @@ export function apply(ctx: Context, config: Config): void {
   };
   const drawIllustration = createCityIllustrator(hub, config.timeoutMs);
 
+  const citySigner: CityRecordSigner = {
+    putRecord: (type, key, body) => ctx.cities.putRecord(type, key, body),
+    remove: (type, key) => ctx.cities.remove(type, key),
+  };
+
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
@@ -1100,6 +1279,7 @@ export function apply(ctx: Context, config: Config): void {
       keepBlob,
       drawIllustration,
       is: (asker, who) => isWho(ctx, city, asker, who),
+      citySigner,
       now: storage.now,
       scratchpad,
       taint,
@@ -1137,6 +1317,8 @@ export function apply(ctx: Context, config: Config): void {
       if (!site) return undefined;
       return `${site.replace(/\/+$/, "")}/.well-known/pol-agent-gate`;
     },
+    getCitySite: () => ctx.cities.site()?.trim(),
+    citySigner,
     keepBlob,
     drawIllustration,
     attachments,

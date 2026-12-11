@@ -27,6 +27,8 @@ export function DemosPage({
   t,
   configure,
   saveBot,
+  grantCityPass,
+  revokeCityPass,
   dispatch,
   answer,
   steer,
@@ -239,19 +241,41 @@ export function DemosPage({
             ) : null}
           </div>
 
-          {ui.botEditor ? (
-            <BotEditorSheet
-              editor={ui.botEditor}
-              availablePlugins={snap.plugins}
-              disabledPlugins={snap.disabledPlugins}
-              busy={snap.busy}
-              onPatch={(patch) => uiActions.patchBotEditor(patch)}
-              onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
-              onSave={(removeBot) => void onSaveBotEditor(removeBot)}
-              onClose={() => uiActions.closeBotEditor()}
-              t={t}
-            />
-          ) : null}
+          {ui.botEditor
+            ? (() => {
+                const matchedPass = ui.botEditor.id ? snap.cityPasses.find((p) => p.bot === ui.botEditor?.id) : undefined;
+                return (
+                  <BotEditorSheet
+                    editor={ui.botEditor}
+                    availablePlugins={snap.plugins}
+                    disabledPlugins={snap.disabledPlugins}
+                    {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}
+                    busy={snap.busy}
+                    onPatch={(patch) => uiActions.patchBotEditor(patch)}
+                    onOpenConnectors={() => uiActions.setConnectorsOpen(true)}
+                    onGrantPass={async (botId, can) => {
+                      const res = await grantCityPass({ bot: botId, can });
+                      if (!res.ok) {
+                        toast(outcomeErrorMessage(res, t("Couldn’t issue city pass.")), true);
+                      } else {
+                        toast(t("City pass issued."));
+                      }
+                    }}
+                    onRevokePass={async (botId) => {
+                      const res = await revokeCityPass(botId);
+                      if (!res.ok) {
+                        toast(outcomeErrorMessage(res, t("Couldn’t revoke city pass.")), true);
+                      } else {
+                        toast(t("City pass revoked."));
+                      }
+                    }}
+                    onSave={(removeBot) => void onSaveBotEditor(removeBot)}
+                    onClose={() => uiActions.closeBotEditor()}
+                    t={t}
+                  />
+                );
+              })()
+            : null}
 
           {ui.connectorsOpen ? (
             <ConnectorsSheet

@@ -131,6 +131,8 @@ const SUMMARY_SHAPE = {
     job: { type: "string" },
     bot: { type: "string" },
     owner: { type: "string" },
+    holder: { type: "string" },
+    cap: { type: "string" },
     role: { type: "string" },
     profile: { type: "string" },
     state: { type: "string" },
@@ -142,6 +144,22 @@ const SUMMARY_SHAPE = {
     checkpointCount: { type: "integer" },
     createdAt: { type: "integer" },
     updatedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
+const CITY_PASS_SHAPE = {
+  type: "map",
+  req: ["bot", "key", "who", "cap", "can", "active", "createdAt", "updatedAt"],
+  fields: {
+    bot: { type: "string", doc: "City bot identifier bound to this pass." },
+    key: { type: "string", doc: "Record key of the city-signed cap/grant record." },
+    who: { type: "string", doc: "Agent Ed25519 did:key public identity." },
+    cap: { type: "string", doc: "CID of the current city-signed cap/grant record." },
+    can: { type: "list", items: { type: "string" }, doc: "Granted service call scopes (<service>/<call> or <service>/*)." },
+    end: { type: "integer", doc: "Optional expiry timestamp in epoch milliseconds." },
+    active: { type: "boolean", doc: "Whether the cap/grant record is currently live and unexpired in city storage." },
+    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
+    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
   },
 } as const satisfies FieldShape;
 
@@ -272,6 +290,8 @@ export const description = service({
           job: { type: "string" },
           bot: { type: "string" },
           owner: { type: "string" },
+          holder: { type: "string" },
+          cap: { type: "string" },
           role: { type: "string" },
           profile: { type: "string" },
           state: { type: "string" },
@@ -623,6 +643,113 @@ export const description = service({
           job: { type: "string" },
           state: { type: "string" },
           toBot: { type: "string" },
+        },
+      },
+    },
+    "pass-grant": {
+      doc: "Signs a city-issued cap/grant pass for a city assistant's independent did:key.",
+      args: {
+        type: "map",
+        req: ["bot", "can"],
+        fields: {
+          bot: { type: "string", doc: "City bot identifier." },
+          can: { type: "list", items: { type: "string" }, doc: "Allowed service call scopes (<service>/<call> or <service>/*)." },
+          ttlSeconds: { type: "integer", doc: "Optional time-to-live in seconds from now." },
+          end: { type: "integer", doc: "Optional expiry timestamp in epoch milliseconds." },
+          key: { type: "string", doc: "Optional cap/grant record key override." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["pass"],
+        fields: {
+          pass: CITY_PASS_SHAPE,
+        },
+      },
+    },
+    "pass-list": {
+      doc: "Lists city-signed cap/grant passes with live validity status.",
+      args: {
+        type: "map",
+        fields: {
+          bot: { type: "string", doc: "Optional city bot identifier filter." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["passes"],
+        fields: {
+          passes: { type: "list", items: CITY_PASS_SHAPE },
+        },
+      },
+    },
+    "pass-revoke": {
+      doc: "Revokes a city assistant's cap/grant pass by signing a tombstone record.",
+      args: {
+        type: "map",
+        req: ["bot"],
+        fields: {
+          bot: { type: "string", doc: "City bot identifier whose pass should be revoked." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["revoked"],
+        fields: {
+          revoked: { type: "boolean" },
+          cid: { type: "string" },
+        },
+      },
+    },
+    "publish-notice": {
+      doc: "Publishes a city-signed notice/post record when authorized by a city cap/grant pass or coordinator.",
+      args: {
+        type: "map",
+        req: ["text"],
+        fields: {
+          title: { type: "string", doc: "Optional notice title (max 80 chars)." },
+          text: { type: "string", doc: "Notice body text (max 4000 chars)." },
+          pinned: { type: "boolean", doc: "Optional pin flag." },
+          key: { type: "string", doc: "Optional record key." },
+          bot: { type: "string", doc: "Optional originating bot id." },
+          job: { type: "string", doc: "Optional originating job id." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["key", "cid", "type"],
+        fields: {
+          key: { type: "string" },
+          cid: { type: "string" },
+          type: { type: "string" },
+        },
+      },
+    },
+    "publish-archive": {
+      doc: "Publishes a city-signed arc/item record when authorized by a city cap/grant pass or coordinator.",
+      args: {
+        type: "map",
+        req: ["title"],
+        fields: {
+          title: { type: "string", doc: "Archive item title (max 120 chars)." },
+          kind: { type: "string", doc: "Item kind: note, link, or quote." },
+          text: { type: "string", doc: "Optional text content (max 20000 chars)." },
+          url: { type: "string", doc: "Optional URL (max 2000 chars)." },
+          about: { type: "string", doc: "Optional summary (max 1000 chars)." },
+          desc: { type: "string", doc: "Optional short description (max 400 chars)." },
+          tags: { type: "list", items: { type: "string" }, doc: "Optional tag list." },
+          key: { type: "string", doc: "Optional record key." },
+          bot: { type: "string", doc: "Optional originating bot id." },
+          job: { type: "string", doc: "Optional originating job id." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["key", "cid", "type"],
+        fields: {
+          key: { type: "string" },
+          cid: { type: "string" },
+          type: { type: "string" },
         },
       },
     },

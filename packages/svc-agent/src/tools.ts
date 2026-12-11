@@ -18,6 +18,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
 import {
   HostAttachmentStore,
@@ -83,8 +84,11 @@ const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
   readonly city: string;
+  readonly citySite?: string;
   readonly asker: string;
   readonly owner?: string;
+  readonly holder?: string;
+  readonly cap?: string;
   readonly bot?: string;
   readonly role?: AgentRoleId;
   readonly store?: AgentStore;
@@ -642,6 +646,7 @@ export interface BuiltinToolOptions {
   readonly onDeliverableAdded?: (jobId: string, deliverable: DeliverableItem) => Promise<void> | void;
   readonly onHandoff?: (req: HandoffToolRequest, ctx: ToolRunContext) => Promise<HandoffToolResult>;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
+  readonly citySigner?: CityRecordSigner;
   readonly now?: () => number;
   readonly scratchpad?: CodemodeScratchpad;
   readonly taint?: SessionTaintTracker;
@@ -1713,6 +1718,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const maxOutputBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : undefined;
       const tainted = resolveScope(ctx).kind === "readers";
       const allowNet = tainted ? false : typeof input.allowNet === "boolean" ? input.allowNet : undefined;
+      const passEnv: Record<string, string> = {};
+      if (ctx.holder && ctx.cap) {
+        passEnv.POL_PASS_FILE = "/workspace/.pol/pass.json";
+        passEnv.POL_AGENT_DID = ctx.holder;
+        passEnv.POL_CAP_CID = ctx.cap;
+        passEnv.POL_CITY_DID = ctx.city;
+        if (ctx.citySite) passEnv.POL_CITY_URL = ctx.citySite;
+      }
       return backend.exec({
         code,
         language,
@@ -1721,6 +1734,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         signal: ctx.signal,
         sessionId: ctx.jobId,
         cwd: resolvedCwd,
+        ...(Object.keys(passEnv).length > 0 ? { env: passEnv } : {}),
         ...(allowNet !== undefined ? { allowNet } : {}),
       });
     },
@@ -2632,6 +2646,123 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const publishCityNoticeTool: AgentTool = {
+    name: "publish_city_notice",
+    description:
+      "Publish a public notice/post record signed by the city key when this session holds a live city cap/grant pass allowing agent/publish-notice.",
+    destination: "public",
+    parameters: {
+      type: "object",
+      required: ["text"],
+      properties: {
+        title: { type: "string", description: "Optional notice title (max 80 chars)." },
+        text: { type: "string", description: "Notice body text (max 4000 chars)." },
+        pinned: { type: "boolean", description: "Whether to pin this notice." },
+        key: { type: "string", description: "Optional record key." },
+      },
+    },
+    async execute(input, ctx) {
+      if (!opts.citySigner) {
+        return { published: false, error: "city signer is not configured on this host" };
+      }
+      const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", "publish-notice", readNow(ctx));
+      if (!check.active || !ctx.holder || !ctx.cap) {
+        return { published: false, denied: true, error: check.reason ?? "city cap/grant pass denied agent/publish-notice" };
+      }
+      const text = typeof input.text === "string" ? input.text : "";
+      const title = typeof input.title === "string" ? input.title : undefined;
+      const pinned = input.pinned === true;
+      const key = typeof input.key === "string" ? input.key : undefined;
+      const built = buildNoticePublishRecord(
+        {
+          text,
+          ...(title !== undefined ? { title } : {}),
+          ...(pinned ? { pinned: true } : {}),
+          ...(key !== undefined ? { key } : {}),
+          ...(ctx.bot ? { bot: ctx.bot } : {}),
+          job: ctx.jobId,
+        },
+        { agent: ctx.holder, cap: ctx.cap },
+      );
+      const written = await opts.citySigner.putRecord("notice/post", built.key, built.body);
+      if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
+        return { published: false, error: `city host returned ${written.stat}` };
+      }
+      return {
+        published: true,
+        type: "notice/post",
+        key: built.key,
+        cid: written.cid.toString(),
+        via: { agent: ctx.holder, cap: ctx.cap },
+      };
+    },
+  };
+
+  const publishCityArchiveTool: AgentTool = {
+    name: "publish_city_archive",
+    description:
+      "Publish a public arc/item archive record signed by the city key when this session holds a live city cap/grant pass allowing agent/publish-archive.",
+    destination: "public",
+    parameters: {
+      type: "object",
+      required: ["title"],
+      properties: {
+        title: { type: "string", description: "Archive item title (max 120 chars)." },
+        kind: { type: "string", enum: ["note", "link", "quote"], description: "Item kind (defaults to note)." },
+        text: { type: "string", description: "Text body for note/quote items." },
+        url: { type: "string", description: "URL for link items." },
+        about: { type: "string", description: "Optional summary." },
+        desc: { type: "string", description: "Optional short description." },
+        tags: { type: "array", items: { type: "string" }, description: "Optional tags." },
+        key: { type: "string", description: "Optional record key." },
+      },
+    },
+    async execute(input, ctx) {
+      if (!opts.citySigner) {
+        return { published: false, error: "city signer is not configured on this host" };
+      }
+      const check = verifyLivePassCall(opts.storage, ctx.city, ctx.holder, ctx.cap, "agent", "publish-archive", readNow(ctx));
+      if (!check.active || !ctx.holder || !ctx.cap) {
+        return { published: false, denied: true, error: check.reason ?? "city cap/grant pass denied agent/publish-archive" };
+      }
+      const title = typeof input.title === "string" ? input.title : "";
+      const kind = typeof input.kind === "string" ? input.kind : undefined;
+      const text = typeof input.text === "string" ? input.text : undefined;
+      const url = typeof input.url === "string" ? input.url : undefined;
+      const about = typeof input.about === "string" ? input.about : undefined;
+      const desc = typeof input.desc === "string" ? input.desc : undefined;
+      const rawTags = asArray(input.tags);
+      const tags = rawTags?.filter((item): item is string => typeof item === "string");
+      const key = typeof input.key === "string" ? input.key : undefined;
+      const built = buildArchivePublishRecord(
+        {
+          title,
+          ...(kind !== undefined ? { kind } : {}),
+          ...(text !== undefined ? { text } : {}),
+          ...(url !== undefined ? { url } : {}),
+          ...(about !== undefined ? { about } : {}),
+          ...(desc !== undefined ? { desc } : {}),
+          ...(tags !== undefined ? { tags } : {}),
+          ...(key !== undefined ? { key } : {}),
+          ...(ctx.bot ? { bot: ctx.bot } : {}),
+          job: ctx.jobId,
+        },
+        { agent: ctx.holder, cap: ctx.cap },
+      );
+      const written = await opts.citySigner.putRecord("arc/item", built.key, built.body);
+      if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
+        return { published: false, error: `city host returned ${written.stat}` };
+      }
+      return {
+        published: true,
+        type: "arc/item",
+        key: built.key,
+        cid: written.cid.toString(),
+        via: { agent: ctx.holder, cap: ctx.cap },
+      };
+    },
+  };
+
   builtinTools = [
     searchRecords,
     getRecord,
@@ -2647,6 +2778,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     synthesizeDeckArticleTool,
     drawIllustrationTool,
     deliverDraft,
+    publishCityNoticeTool,
+    publishCityArchiveTool,
     proposeActionsTool,
     proposeDraft,
     codemode,
