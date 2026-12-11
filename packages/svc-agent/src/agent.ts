@@ -40,8 +40,10 @@ import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts
 import { CodemodeScratchpad } from "./codemode.ts";
 import { AgentGate } from "./gate.ts";
 import { type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
+import { resolveJobOwner } from "./roles.ts";
+import { RoutineScheduler } from "./routines.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
-import { AgentStore, agentDbPath } from "./store.ts";
+import { type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
 import {
   type AgentTool,
@@ -285,12 +287,37 @@ export interface AgentProviderOptions {
   readonly now?: () => number;
 }
 
+function formatRoutineForRpc(r: AgentRoutineRow) {
+  return {
+    id: r.id,
+    bot: r.bot,
+    owner: r.owner,
+    role: r.role,
+    name: r.name,
+    prompt: r.prompt,
+    enabled: r.enabled,
+    triggerKind: r.triggerKind,
+    ...(r.schedule !== undefined ? { schedule: r.schedule } : {}),
+    ...(r.timezone !== undefined ? { timezone: r.timezone } : {}),
+    ...(r.eventType !== undefined ? { eventType: r.eventType } : {}),
+    ...(r.plugins !== undefined ? { plugins: [...r.plugins] } : {}),
+    ...(r.lastRunAt !== undefined ? { lastRunAt: r.lastRunAt } : {}),
+    ...(r.lastStatus !== undefined ? { lastStatus: r.lastStatus } : {}),
+    ...(r.lastJob !== undefined ? { lastJob: r.lastJob } : {}),
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
 export function agentProvider(opts: AgentProviderOptions): {
   readonly provider: Provider;
   readonly runner: AgentRunner;
   readonly gate: AgentGate;
+  readonly routines: RoutineScheduler;
 } {
   const taint = opts.taint ?? opts.tools.taint;
+  const readNow = opts.now ?? Date.now;
+  const isCoordinator = (did: string): boolean => opts.is(did, "coordinator");
   let runnerRef: AgentRunner | undefined;
 
   const gate =
@@ -350,6 +377,17 @@ export function agentProvider(opts: AgentProviderOptions): {
   });
   runnerRef = runner;
 
+  const routines = new RoutineScheduler({
+    city: opts.city,
+    store: opts.store,
+    ...(opts.storage ? { storage: opts.storage } : {}),
+    runner,
+    isCoordinator,
+    now: readNow,
+  });
+  routines.startTimer();
+  runner.onDispose(() => routines.dispose());
+
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
     return asker;
@@ -374,6 +412,8 @@ export function agentProvider(opts: AgentProviderOptions): {
         return runner.start(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(input.bot !== undefined ? { bot: input.bot } : {}),
+          ...(input.soul !== undefined ? { soul: input.soul } : {}),
+          ...(input.continueBot !== undefined ? { continueBot: input.continueBot } : {}),
           ...(input.owner !== undefined ? { owner: input.owner } : {}),
           ...(input.role !== undefined ? { role: input.role } : {}),
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
@@ -394,6 +434,10 @@ export function agentProvider(opts: AgentProviderOptions): {
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
+        const draftText = runner.getLiveDraft(job.id);
+        const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
+        const isTainted = runner.getSessionTaint(job.id).kind === "readers" || job.taint.kind === "readers";
+        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
         return {
           job: job.id,
           ...(job.bot !== undefined ? { bot: job.bot } : {}),
@@ -405,6 +449,11 @@ export function agentProvider(opts: AgentProviderOptions): {
           tokens: job.tokensUsed,
           ...(job.model !== undefined ? { model: job.model } : {}),
           ...(job.text !== undefined ? { text: job.text } : {}),
+          ...(draftText !== undefined ? { draftText } : {}),
+          pollMs,
+          tainted: isTainted,
+          ...(job.stopReason !== undefined ? { stopReason: job.stopReason } : {}),
+          ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
           ...(job.pending
             ? {
@@ -484,7 +533,12 @@ export function agentProvider(opts: AgentProviderOptions): {
       },
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
-        return runner.say(asker, input.job, input.text);
+        const attachments = parseInputAttachments(input.attachments);
+        return runner.say(asker, input.job, input.text, {
+          ...(attachments ? { attachments } : {}),
+          ...(input.soul !== undefined ? { soul: input.soul } : {}),
+          ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
+        });
       },
       async stop(input, ctx) {
         const asker = requireAsker(ctx.asker);
@@ -535,12 +589,165 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.ask !== undefined ? { ask: input.ask } : {}),
         });
       },
+      async "bot-home"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const bot = input.bot.trim();
+        if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
+        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        let head = opts.store.getBotHead(opts.city, owner, bot);
+        if (input.markRead === true && head && head.unread > 0) {
+          head = opts.store.upsertBotHead({
+            city: opts.city,
+            owner,
+            bot,
+            markRead: true,
+            updatedAt: readNow(),
+          });
+        }
+        const homeJob = head?.homeJobId
+          ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
+          : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+        const memoryCount = opts.store.countMemories(opts.city, owner, bot);
+        const routineCount = opts.store.countRoutines(opts.city, owner, bot);
+        const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
+        return {
+          bot,
+          owner,
+          ...(homeJob ? { job: homeJob.id, state: homeJob.state } : {}),
+          unread: head?.unread ?? 0,
+          memoryCount,
+          routineCount,
+          ...(head?.latestCkptSeq !== undefined ? { workspaceSeq: head.latestCkptSeq } : {}),
+          ...(head?.latestCkptBytes !== undefined ? { workspaceBytes: head.latestCkptBytes } : {}),
+          ...(updatedAt !== undefined ? { updatedAt } : {}),
+        };
+      },
+      async "bots-status"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const botIds = opts.store.listKnownBotsForOwner(opts.city, owner);
+        const bots = botIds.map((bot) => {
+          const head = opts.store.getBotHead(opts.city, owner, bot);
+          const homeJob = head?.homeJobId
+            ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
+            : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+          const memoryCount = opts.store.countMemories(opts.city, owner, bot);
+          const routineCount = opts.store.countRoutines(opts.city, owner, bot);
+          const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
+          const updatedAt = Math.max(head?.updatedAt ?? 0, homeJob?.updatedAt ?? 0);
+          return {
+            bot,
+            owner,
+            ...(homeJob ? { job: homeJob.id, state: homeJob.state } : {}),
+            unread: head?.unread ?? 0,
+            memoryCount,
+            routineCount,
+            ...(lastSummary ? { lastSummary } : {}),
+            updatedAt,
+          };
+        });
+        return { bots };
+      },
+      async "memory-list"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const bot = input.bot.trim();
+        if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
+        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const items = opts.store.listMemories(opts.city, owner, bot);
+        return {
+          memories: items.map((m) => ({
+            id: m.id,
+            bot: m.bot,
+            topic: m.topic,
+            text: m.text,
+            tainted: m.tainted,
+            updatedAt: m.updatedAt,
+          })),
+        };
+      },
+      async "memory-save"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const saved = opts.store.saveMemory({
+          city: opts.city,
+          owner,
+          bot: input.bot,
+          ...(input.id !== undefined ? { id: input.id } : {}),
+          ...(input.topic !== undefined ? { topic: input.topic } : {}),
+          text: input.text,
+          now: readNow(),
+        });
+        return {
+          memory: {
+            id: saved.id,
+            bot: saved.bot,
+            topic: saved.topic,
+            text: saved.text,
+            tainted: saved.tainted,
+            updatedAt: saved.updatedAt,
+          },
+        };
+      },
+      async "memory-delete"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
+        return { deleted };
+      },
+      async "routine-list"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
+        return {
+          routines: routines.list(owner, input.bot).map(formatRoutineForRpc),
+        };
+      },
+      async "routine-save"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const saved = routines.save(asker, {
+          ...(input.id !== undefined ? { id: input.id } : {}),
+          bot: input.bot,
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+          ...(input.role !== undefined ? { role: input.role } : {}),
+          name: input.name,
+          prompt: input.prompt,
+          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+          ...(input.schedule !== undefined ? { schedule: input.schedule } : {}),
+          ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+          ...(input.eventType !== undefined ? { eventType: input.eventType } : {}),
+          ...(input.plugins !== undefined ? { plugins: input.plugins } : {}),
+        });
+        return {
+          routine: formatRoutineForRpc(saved),
+        };
+      },
+      async "routine-delete"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        const deleted = routines.delete(asker, input.id, input.owner);
+        return { deleted };
+      },
+      async "routine-run"(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        return routines.runNow(asker, input.id, input.owner);
+      },
+      async handoff(input, ctx) {
+        const asker = requireAsker(ctx.asker);
+        return runner.handoff(asker, {
+          ...(input.fromJob !== undefined ? { fromJob: input.fromJob } : {}),
+          fromBot: input.fromBot,
+          toBot: input.toBot,
+          ...(input.owner !== undefined ? { owner: input.owner } : {}),
+          ...(input.toRole !== undefined ? { toRole: input.toRole } : {}),
+          summary: input.summary,
+          ask: input.ask,
+          ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
+        });
+      },
     },
     (asker) => (runner.hasModelBackend() ? opts.is(asker, readLive(opts.config.who)) : opts.is(asker, "coordinator")),
     keyWards(opts.is),
   );
 
-  return { provider: svc, runner, gate };
+  return { provider: svc, runner, gate, routines };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -855,6 +1062,7 @@ export function apply(ctx: Context, config: Config): void {
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
+      store,
       getSandbox,
       sandboxTimeoutMs: config.sandboxTimeoutMs,
       sandboxAutoApprove: sandboxAutoApproveLive,

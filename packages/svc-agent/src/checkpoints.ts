@@ -11,11 +11,35 @@ export interface CheckpointRecord {
   readonly sha256: string;
 }
 
+export const DEFAULT_CHECKPOINT_KEEP_COUNT = 6;
+
 export interface CheckpointStore {
   save(city: string, ownerDid: string, jobId: string, label: string, bytes: Uint8Array, now?: number): CheckpointRecord;
   load(city: string, ownerDid: string, jobId: string, seq: number): Uint8Array | undefined;
   list(city: string, ownerDid: string, jobId: string): readonly CheckpointRecord[];
+  prune(city: string, ownerDid: string, jobId: string, keepCount?: number, protectedSeq?: number): readonly CheckpointRecord[];
   deleteJob(city: string, ownerDid: string, jobId: string): void;
+}
+
+function selectKeptCheckpoints(
+  existing: readonly CheckpointRecord[],
+  keepCount = DEFAULT_CHECKPOINT_KEEP_COUNT,
+  protectedSeq?: number,
+): CheckpointRecord[] {
+  const cap = Math.max(1, Math.trunc(keepCount));
+  const sorted = [...existing].sort((a, b) => a.seq - b.seq);
+  if (sorted.length <= cap) return sorted;
+  const keptSeqs = new Set<number>();
+  const newest = sorted[sorted.length - 1];
+  if (newest) keptSeqs.add(newest.seq);
+  if (protectedSeq !== undefined && sorted.some((r) => r.seq === protectedSeq)) {
+    keptSeqs.add(protectedSeq);
+  }
+  for (let i = sorted.length - 1; i >= 0 && keptSeqs.size < cap; i--) {
+    const item = sorted[i];
+    if (item) keptSeqs.add(item.seq);
+  }
+  return sorted.filter((r) => keptSeqs.has(r.seq));
 }
 
 function safeSegment(raw: string, fieldName: string): string {
@@ -156,6 +180,28 @@ export class LocalDiskCheckpointStore implements CheckpointStore {
     return this.readManifest(dir);
   }
 
+  prune(
+    city: string,
+    ownerDid: string,
+    jobId: string,
+    keepCount = DEFAULT_CHECKPOINT_KEEP_COUNT,
+    protectedSeq?: number,
+  ): readonly CheckpointRecord[] {
+    const dir = this.jobDir(city, ownerDid, jobId);
+    if (!existsSync(dir)) return [];
+    const existing = this.readManifest(dir);
+    const kept = selectKeptCheckpoints(existing, keepCount, protectedSeq);
+    if (kept.length === existing.length) return existing;
+    const keptSet = new Set(kept.map((item) => item.seq));
+    this.writeAtomic(join(dir, "manifest.json"), `${JSON.stringify({ v: 1, checkpoints: kept }, null, 2)}\n`);
+    for (const rec of existing) {
+      if (!keptSet.has(rec.seq)) {
+        rmSync(join(dir, `${rec.seq}.tar.zst`), { force: true });
+      }
+    }
+    return kept;
+  }
+
   deleteJob(city: string, ownerDid: string, jobId: string): void {
     const dir = this.jobDir(city, ownerDid, jobId);
     rmSync(dir, { recursive: true, force: true });
@@ -200,6 +246,29 @@ export class MemoryCheckpointStore implements CheckpointStore {
 
   list(city: string, ownerDid: string, jobId: string): readonly CheckpointRecord[] {
     return (this.jobs.get(this.keyOf(city, ownerDid, jobId)) ?? []).map((item) => item.record);
+  }
+
+  prune(
+    city: string,
+    ownerDid: string,
+    jobId: string,
+    keepCount = DEFAULT_CHECKPOINT_KEEP_COUNT,
+    protectedSeq?: number,
+  ): readonly CheckpointRecord[] {
+    const key = this.keyOf(city, ownerDid, jobId);
+    const list = this.jobs.get(key) ?? [];
+    const kept = selectKeptCheckpoints(
+      list.map((item) => item.record),
+      keepCount,
+      protectedSeq,
+    );
+    if (kept.length === list.length) return kept;
+    const keptSet = new Set(kept.map((item) => item.seq));
+    this.jobs.set(
+      key,
+      list.filter((item) => keptSet.has(item.record.seq)),
+    );
+    return kept;
   }
 
   deleteJob(city: string, ownerDid: string, jobId: string): void {

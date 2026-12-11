@@ -164,12 +164,33 @@ function summarizePluginSchemas(rawSchemas: string): string {
   return `Granted plugin command schemas:\n${trimmed.slice(0, 8_000)}`;
 }
 
+export interface BotPromptMemoryItem {
+  readonly id: string;
+  readonly topic: string;
+  readonly text: string;
+  readonly tainted?: boolean;
+}
+
+export function formatBotMemoryMarkdown(memories: readonly BotPromptMemoryItem[]): string {
+  if (memories.length === 0) {
+    return "# Bot Memory\n\n(No saved memories yet.)\n";
+  }
+  const lines = ["# Bot Memory", ""];
+  for (const item of memories) {
+    lines.push(`- [${item.id}] (${item.topic})${item.tainted ? " [private]" : ""}: ${item.text}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 export function buildRoleSystemPrompt(
   role: AgentRoleId,
   opts?: {
     readonly city?: string;
     readonly owner?: string;
     readonly bot?: string;
+    readonly soul?: string;
+    readonly memories?: readonly BotPromptMemoryItem[];
+    readonly workspaceBotFilesStaged?: boolean;
     readonly plugins?: readonly string[];
     readonly pluginSchemas?: string;
     readonly pluginSchemasStaged?: boolean;
@@ -184,6 +205,21 @@ export function buildRoleSystemPrompt(
   }
   if (opts?.bot && opts.bot.trim() !== "") {
     parts.push(`Active Demos bot identifier: ${opts.bot.trim()}.`);
+  }
+  if (opts?.soul && opts.soul.trim() !== "") {
+    parts.push(`Bot Soul & Standing Persona (.pol/SOUL.md):\n${opts.soul.trim()}`);
+  }
+  if (opts?.bot && opts.bot.trim() !== "") {
+    if (opts.memories && opts.memories.length > 0) {
+      parts.push(`Persistent Bot Memory (.pol/MEMORY.md):\n${formatBotMemoryMarkdown(opts.memories).trim()}`);
+    } else {
+      parts.push(
+        "Persistent Bot Memory (.pol/MEMORY.md): empty. Use `memory_save` to store durable standing preferences or facts and `memory_remove` to delete outdated entries.",
+      );
+    }
+    if (opts.workspaceBotFilesStaged) {
+      parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
+    }
   }
   if (opts?.uses !== undefined) {
     parts.push(
