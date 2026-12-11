@@ -46,13 +46,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("pol --help and pol --list expose all 33 non-health apps cleanly with exit 0", () => {
-  expect(APP_CATALOG).toHaveLength(33);
+test("pol --help and pol --list expose all 32 non-health apps cleanly with exit 0", () => {
+  expect(APP_CATALOG).toHaveLength(32);
 
   const help = runPol(["--help"]);
   expect(help.status).toBe(0);
   expect(help.stdout).toContain("System Apps (10):");
-  expect(help.stdout).toContain("Market Apps (23):");
+  expect(help.stdout).toContain("Market Apps (22):");
   expect(help.stdout).toContain("events");
   expect(help.stdout).toContain("bulletin");
   expect(help.stderr).not.toContain("ERR_PARSE_ARGS");
@@ -67,7 +67,7 @@ test("pol --help and pol --list expose all 33 non-health apps cleanly with exit 
   const listJson = runPol(["--list", "--json"]);
   expect(listJson.status).toBe(0);
   const parsed = JSON.parse(listJson.stdout) as { apps: { app: string }[] };
-  expect(parsed.apps).toHaveLength(33);
+  expect(parsed.apps).toHaveLength(32);
 });
 
 test("pol <app> --help and pol <app> <cmd> --help never execute commands or touch filesystem", () => {
@@ -175,16 +175,16 @@ test("identity create --local defaults submitPlc to false and standalone events 
   expect(bulletinHuman.stdout).toContain("(none)");
   expect(bulletinHuman.stdout).not.toContain("本城");
 
-  const agentHelp = runPol(["agent", "--help"]);
-  expect(agentHelp.status).toBe(0);
-  expect(agentHelp.stdout).toContain("Usage: pol agent <command> [options]");
-  expect(agentHelp.stdout).toContain("status");
-  expect(agentHelp.stdout).toContain("open");
-  expect(agentHelp.stdout).not.toContain("--host <url>");
+  const demosHelp = runPol(["demos", "--help"]);
+  expect(demosHelp.status).toBe(0);
+  expect(demosHelp.stdout).toContain("Usage: pol demos <command> [options]");
+  expect(demosHelp.stdout).toContain("status");
+  expect(demosHelp.stdout).toContain("open");
+  expect(demosHelp.stdout).not.toContain("--host <url>");
 
-  const helpAgent = runPol(["--help", "agent"]);
-  expect(helpAgent.status).toBe(0);
-  expect(helpAgent.stdout).toContain("Usage: pol agent <command> [options]");
+  const helpDemos = runPol(["--help", "demos"]);
+  expect(helpDemos.status).toBe(0);
+  expect(helpDemos.stdout).toContain("Usage: pol demos <command> [options]");
 
   const hostAgentHelp = runPol(["host-agent", "--help"]);
   expect(hostAgentHelp.status).toBe(0);
@@ -194,11 +194,11 @@ test("identity create --local defaults submitPlc to false and standalone events 
   expect(helpHostAgent.status).toBe(0);
   expect(helpHostAgent.stdout).toContain("pol host-agent start --host <url>");
 
-  const agentSchema = runPol(["agent", "--schema"]);
-  expect(agentSchema.status).toBe(0);
-  const agentSchemaJson = JSON.parse(agentSchema.stdout) as { app: string; commands: Record<string, unknown> };
-  expect(agentSchemaJson.app).toBe("agent");
-  expect(Object.keys(agentSchemaJson.commands)).toContain("status");
+  const demosSchema = runPol(["demos", "--schema"]);
+  expect(demosSchema.status).toBe(0);
+  const demosSchemaJson = JSON.parse(demosSchema.stdout) as { app: string; commands: Record<string, unknown> };
+  expect(demosSchemaJson.app).toBe("demos");
+  expect(Object.keys(demosSchemaJson.commands)).toContain("status");
 
   const hostAgentSchema = runPol(["host-agent", "--schema"]);
   expect(hostAgentSchema.status).toBe(0);
@@ -206,20 +206,20 @@ test("identity create --local defaults submitPlc to false and standalone events 
   expect(hostAgentSchemaJson.app).toBe("host-agent");
   expect(Object.keys(hostAgentSchemaJson.commands).sort()).toEqual(["approve", "get", "list", "say", "start", "stop", "watch"]);
 
-  const agentStatus = runPol(["agent", "status", "--local", "--json", "--dir", dir]);
-  expect(agentStatus.status, agentStatus.stderr).toBe(0);
-  expect(JSON.parse(agentStatus.stdout)).toEqual({
+  const demosStatus = runPol(["demos", "status", "--local", "--json", "--dir", dir]);
+  expect(demosStatus.status, demosStatus.stderr).toBe(0);
+  expect(JSON.parse(demosStatus.stdout)).toMatchObject({
     ok: true,
-    data: { mode: "none", busy: false, totalJobs: 0 },
+    data: { mode: "none", busy: false, totalTasks: 0 },
   });
 
-  const agentListWithPolHost = runPol(["agent", "list", "--local", "--json", "--dir", dir], {
+  const demosListWithPolHost = runPol(["demos", "list", "--local", "--json", "--dir", dir], {
     POL_HOST: "https://remote.polis.example",
   });
-  expect(agentListWithPolHost.status, agentListWithPolHost.stderr).toBe(0);
-  expect(JSON.parse(agentListWithPolHost.stdout)).toEqual({
+  expect(demosListWithPolHost.status, demosListWithPolHost.stderr).toBe(0);
+  expect(JSON.parse(demosListWithPolHost.stdout)).toEqual({
     ok: true,
-    data: { total: 0, jobs: [] },
+    data: { total: 0, tasks: [] },
   });
 }, 30_000);
 
@@ -300,9 +300,9 @@ test("stateful CLI subprocess suppresses Node SQLite ExperimentalWarning while p
   expect(isSqliteExperimentalWarning("Something went wrong", "Warning")).toBe(false);
 });
 
-test("SSOT catalog derives descriptors for all 33 plugins and human formatters render tables, kv, and errors cleanly", async () => {
+test("SSOT catalog derives descriptors for all 32 plugins and human formatters render tables, kv, and errors cleanly", async () => {
   const schemas = await loadAllAppSchemas();
-  expect(schemas).toHaveLength(33);
+  expect(schemas).toHaveLength(32);
   for (const entry of schemas) {
     expect(Object.keys(entry.commands).length).toBeGreaterThan(0);
     expect(entry.tools.length).toBe(Object.keys(entry.commands).length);

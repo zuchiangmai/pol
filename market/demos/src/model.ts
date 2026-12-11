@@ -238,7 +238,6 @@ export interface DemosTaskSummary {
   readonly ask: string;
   readonly steps: number;
   readonly tokens: number;
-  readonly model?: string;
   readonly deliverableCount: number;
   readonly checkpointCount: number;
   readonly createdAt: number;
@@ -255,7 +254,6 @@ export interface DemosTaskDetail {
   readonly ask: string;
   readonly steps: number;
   readonly tokens: number;
-  readonly model?: string;
   readonly text?: string;
   readonly error?: string;
   readonly pending?: DemosPending;

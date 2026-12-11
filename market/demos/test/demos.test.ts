@@ -726,7 +726,7 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     residentDevice.dispose();
   });
 
-  test("manages City and Personal Demos bots, enforces coordinator ward, attaches tainted plugin context, and executes cross-plugin actions via commandBus", async () => {
+  test("manages City and Personal Demos bots, enforces coordinator ward, attaches local plugin context without tainting, and executes cross-plugin actions via commandBus", async () => {
     const invoked: Array<{
       readonly app: string;
       readonly command: string;
@@ -913,7 +913,10 @@ describe("end-to-end specialist roles, personal vs city scope, interactive check
     });
     expect(dispatched.ok).toBe(true);
     expect(lastStartPayload?.bot).toBe("my-writer");
-    expect(lastStartPayload?.tainted).toBe(true);
+    expect(lastStartPayload?.tainted).toBeUndefined();
+    expect(lastStartPayload?.sandbox).toBeUndefined();
+    expect(lastStartPayload?.profile).toBeUndefined();
+    expect(lastStartPayload?.uses).toBeUndefined();
     expect(typeof lastStartPayload?.pluginSchemas).toBe("string");
     expect(String(lastStartPayload?.pluginSchemas)).toContain("notes");
     const stagedAtts = Array.isArray(lastStartPayload?.attachments) ? lastStartPayload.attachments : [];

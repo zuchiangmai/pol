@@ -58,7 +58,6 @@ export interface DispatchOptions {
   readonly scope?: DemosScope;
   readonly includeLocalPluginContext?: boolean;
   readonly attachments?: readonly DemosAttachment[];
-  readonly sandbox?: boolean;
   readonly fromJob?: string;
   readonly fromCheckpoint?: number;
   readonly idempotencyKey?: string;
@@ -253,7 +252,6 @@ const taskSummarySchema = s.object({
   ask: s.doc(s.string(10_000), "Initial task instruction"),
   steps: s.doc(s.int(), "Completed step count"),
   tokens: s.doc(s.int(), "Tokens consumed"),
-  model: s.optional(s.doc(s.string(120), "Model identifier")),
   deliverableCount: s.doc(s.int(), "Number of ready deliverables"),
   checkpointCount: s.doc(s.int(), "Number of saved checkpoints"),
   createdAt: s.doc(s.int(), "Creation timestamp in milliseconds"),
@@ -529,7 +527,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         state: s.string(),
         steps: s.int(),
         tokens: s.int(),
-        model: s.optional(s.string()),
         plan: s.array(planStepSchema),
         checkpoints: s.array(checkpointSchema),
         deliverables: s.array(deliverableSchema),
@@ -569,7 +566,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             state: detail.state,
             steps: detail.steps,
             tokens: detail.tokens,
-            ...(detail.model !== undefined ? { model: detail.model } : {}),
             plan: [...detail.plan],
             checkpoints: [...detail.checkpoints],
             deliverables: [...delivPage.items],
@@ -584,18 +580,15 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     dispatch: cmd({
-      doc: "Send a message or task to a Personal or City Demos bot in an ephemeral cloud sandbox.",
+      doc: "Send a message or task to a Personal or City Demos bot.",
       effect: "write",
       args: s.object({
         ask: s.doc(s.string(20_000), "Message or instruction for the Demos bot"),
         bot: s.optional(s.doc(s.string(80), "Target Demos bot identifier (defaults to active bot)")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
-        includeLocalPluginContext: s.optional(
-          s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins and mark session tainted"),
-        ),
+        includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
         attachments: s.optional(s.array(attachmentSchema, 20)),
-        sandbox: s.optional(s.doc(s.boolean(), "Run inside an isolated cloud sandbox (true by default)")),
         fromJob: s.optional(s.doc(s.string(120), "Source job identifier when continuing from a checkpoint")),
         fromCheckpoint: s.optional(s.doc(s.int(), "Checkpoint sequence number to branch from")),
         idempotencyKey: s.optional(s.doc(s.string(120), "Client idempotency key for safe retries")),
@@ -664,7 +657,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
-          sandbox: args.sandbox ?? true,
           ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
           ...(args.fromCheckpoint !== undefined ? { fromCheckpoint: args.fromCheckpoint } : {}),
           ...(idemKey ? { idempotencyKey: idemKey } : {}),

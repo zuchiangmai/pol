@@ -562,9 +562,9 @@ test("precedence flag > env > config.json drives command.ts, pol svc, and pol ho
   expect(hostAgentSubRouted.status).toBe(2);
   expect((JSON.parse(hostAgentSubRouted.stdout) as { error: { messageKey: string } }).error.messageKey).toBe("--job <id> is required.");
 
-  const localAgentRouted = runPol(dir, ["agent", "list", "--dir", cfgDir, "--json"]);
-  expect(localAgentRouted.status, localAgentRouted.stderr).toBe(0);
-  expect(JSON.parse(localAgentRouted.stdout)).toEqual({ ok: true, data: { total: 0, jobs: [] } });
+  const localDemosRouted = runPol(dir, ["demos", "list", "--dir", cfgDir, "--json"]);
+  expect(localDemosRouted.status, localDemosRouted.stderr).toBe(0);
+  expect(JSON.parse(localDemosRouted.stdout)).toEqual({ ok: true, data: { total: 0, tasks: [] } });
 
   const svcOutCfg: string[] = [];
   expect(

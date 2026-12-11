@@ -2070,6 +2070,22 @@
       "en": "Live sessions will not be able to issue anonymous passes"
     },
     {
+      "s": "云端行政助手",
+      "en": "Cloud Agent"
+    },
+    {
+      "s": "行政助手",
+      "en": "Demos"
+    },
+    {
+      "s": "四类角色档位路由、多步记录检索、工作区存档点续做与可选 exe.xyz 隔离云沙箱",
+      "en": "Role-routed multi-step tasks, record search, workspace checkpoints, and optional exe.xyz cloud sandboxes"
+    },
+    {
+      "s": "行政助手与发布长文成稿的多步任务将停止",
+      "en": "Multi-step tasks in Demos and Post article synthesis will stop"
+    },
+    {
       "s": "记录",
       "ctx": "Embassy navigation group: the city log",
       "en": "Records"

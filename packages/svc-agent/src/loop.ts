@@ -7,7 +7,10 @@ import type { Storage } from "@pol/host";
 import {
   AI_CAPABILITY_PROFILE_IDS,
   AI_CAPABILITY_PROFILES,
+  AI_QUERYABLE_PLUGINS,
+  type AiAccessStanding,
   type AiCapabilityProfileId,
+  type AiQueryablePlugin,
   type AiSlot,
   type AiSubCapability,
   asArray,
@@ -498,7 +501,28 @@ export class AgentRunner {
     this.assertEnabled();
     const ask = input.ask.trim();
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
-    const profileId = parseCapabilityProfile(input.profile);
+    const explicitProfileId = parseCapabilityProfile(input.profile);
+    const role = parseAgentRole(
+      input.role ??
+        (explicitProfileId === "writing"
+          ? "editor"
+          : explicitProfileId === "curation"
+            ? "curator"
+            : explicitProfileId === "operations"
+              ? "clerk"
+              : undefined),
+    );
+    const profileId: AiCapabilityProfileId | undefined =
+      explicitProfileId ??
+      (this.hub
+        ? role === "editor"
+          ? "writing"
+          : role === "curator"
+            ? "curation"
+            : role === "clerk"
+              ? "operations"
+              : "assistant"
+        : undefined);
     const resolvedProfile = profileId
       ? this.hub
         ? this.hub.capabilityProfile(profileId)
@@ -510,13 +534,15 @@ export class AgentRunner {
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
     const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
-    if (resolvedProfile && this.isFn && !this.isFn(asker, resolvedProfile.who)) {
+    const meetsStanding = (who: AiAccessStanding): boolean => {
+      if (!this.isFn) return true;
+      if (who === "coordinator") return this.isFn(asker, "coordinator");
+      if (who === "curator") return this.isFn(asker, "curator") || this.isFn(asker, "coordinator");
+      return this.isFn(asker, "resident") || this.isFn(asker, "curator") || this.isFn(asker, "coordinator");
+    };
+    if (resolvedProfile && !meetsStanding(resolvedProfile.who)) {
       throw new SvcFailure("deny", `the ${resolvedProfile.id} capability requires ${resolvedProfile.who} standing in this city`);
     }
-    const role = parseAgentRole(
-      input.role ??
-        (profileId === "writing" ? "editor" : profileId === "curation" ? "curator" : profileId === "operations" ? "clerk" : undefined),
-    );
     const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
     const bot = input.bot !== undefined && input.bot.trim() !== "" ? input.bot.trim() : undefined;
     const requestedPlugins = Array.isArray(input.plugins)
@@ -529,6 +555,7 @@ export class AgentRunner {
           ),
         ]
       : undefined;
+    const isQueryableCityPlugin = (p: string): p is AiQueryablePlugin => (AI_QUERYABLE_PLUGINS as readonly string[]).includes(p);
     const narrowed = resolvedProfile ? narrowAiCapabilityUses(resolvedProfile, input.uses, requestedPlugins) : undefined;
     const effectiveUses: readonly AiSubCapability[] | undefined = narrowed
       ? narrowed.capabilities
@@ -537,7 +564,8 @@ export class AgentRunner {
             input.uses?.some((u) => typeof u === "string" && u.trim().toLowerCase() === c),
           )
         : undefined;
-    const plugins: readonly string[] | undefined = narrowed ? narrowed.plugins : requestedPlugins;
+    const nonCityDevicePlugins = requestedPlugins ? requestedPlugins.filter((p) => !isQueryableCityPlugin(p)) : [];
+    const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
     this.meter.check(owner, 1);
@@ -635,7 +663,9 @@ export class AgentRunner {
     const hasAttachments = stagedFiles.length > 0;
     const sandboxPermittedByProfile = effectiveUses === undefined || effectiveUses.includes("sandbox");
     const sandboxRequested =
-      sandboxPermittedByProfile && (input.sandbox === true || (hasAttachments && readLive(this.limits.sandboxEnabled)));
+      sandboxPermittedByProfile &&
+      input.sandbox !== false &&
+      (input.sandbox === true || ((hasAttachments || resolvedProfile !== undefined) && readLive(this.limits.sandboxEnabled)));
     const sandboxWillRun = sandboxRequested && readLive(this.limits.sandboxEnabled) && this.getSandbox() !== undefined;
     if (pluginSchemas !== undefined && sandboxRequested) {
       stagedFiles.push({
