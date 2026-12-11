@@ -6,7 +6,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { AdoptResult } from "../adopt.ts";
 import type { DispatchOptions, DispatchResult, RunPluginActionInput, RunPluginActionResult, SaveBotInput } from "../commands.ts";
 import {
@@ -22,7 +22,13 @@ import {
   type DemosReceipt,
   type DemosScope,
   type DemosSnapshot,
+  extractErrorEventText,
+  extractStoppedReason,
+  isAiQuotaText,
+  isMissingAiKeyText,
   previewDeliverable,
+  SYSTEM_PLUGIN_APPS,
+  stripStandingInstructionsPrefix,
 } from "../model.ts";
 import type { BotEditorDraft, DemosStoreProps, DemosUiState, LibraryFilter } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
@@ -41,7 +47,7 @@ export interface DemosFace {
   open(job: string): Promise<ActionOutcome<{ readonly job: string }>>;
   dispatch(input: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
   answer(input: {
-    readonly choice: string;
+    readonly choice?: string;
     readonly job?: string;
     readonly callId?: string;
     readonly allow?: boolean;
@@ -121,10 +127,43 @@ function botSummaryOf(bot: DemosBot, t: T): string {
   if (bot.custom && bot.prompt.trim() !== "") return bot.prompt;
   if (bot.id === "my-writer") return t("Turn personal notes, transcripts, and references into structured illustrated pages.");
   if (bot.id === "my-assistant") return t("Organize personal schedules, room bookings, and private notes.");
-  if (bot.id === "city-ops") return t("Check space availability, schedule community events without conflicts, and draft Bulletin notices.");
+  if (bot.id === "city-ops") return t("Check space availability, schedule community events without conflicts, and draft notices.");
   if (bot.id === "city-editor") return t("Prepare official community articles, recaps, and illustrated pages.");
   if (bot.id === "city-curator") return t("Curate transcripts, recordings, links, and session notes into Archive materials.");
   return bot.prompt || roleLabel(bot.role, t);
+}
+
+function pluginTitleOf(app: string, summaryTitle: string | undefined, shellTitle: string | undefined, t: T): string {
+  if (app === "archive") return t("Archive");
+  if (app === "bulletin") return t("Notices");
+  if (app === "card") return t("Profile Card");
+  if (app === "clock") return t("Clock");
+  if (app === "curate") return t("Curation");
+  if (app === "echo") return t("Echo");
+  if (app === "embassy") return t("Embassy");
+  if (app === "events") return t("Events");
+  if (app === "garden") return t("Garden");
+  if (app === "live") return t("Live");
+  if (app === "local") return t("Nearby");
+  if (app === "notes") return t("Notes");
+  if (app === "plaza") return t("Plaza");
+  if (app === "poap") return t("POAP");
+  if (app === "podcast") return t("Podcast");
+  if (app === "podcast-r2") return t("Podcast Hosting");
+  if (app === "post") return t("Post");
+  if (app === "role") return t("Role Groups");
+  if (app === "sola") return t("Social Layer");
+  if (app === "spaces") return t("Spaces", { $ctx: "plugin.name" });
+  if (app === "who") return t("Directory");
+  if (app === "zutalk") return t("ZuTalk");
+  if (shellTitle && shellTitle.trim() !== "" && shellTitle !== app && shellTitle !== "Bulletin") return shellTitle.trim();
+  if (summaryTitle && summaryTitle.trim() !== "" && summaryTitle !== "Bulletin") return summaryTitle.trim();
+  return app.charAt(0).toUpperCase() + app.slice(1);
+}
+
+function outcomeErrorMessage(res: { readonly error: { readonly messageKey: string } }, fallback: string): string {
+  const msg = res.error.messageKey.trim();
+  return msg !== "" ? msg : fallback;
 }
 
 function roleLabel(role: AgentRoleId, t: T): string {
@@ -157,7 +196,8 @@ function parseUserEventMeta(raw: string): {
 } {
   try {
     const parsed = JSON.parse(raw) as { text?: unknown; ask?: unknown; attachments?: unknown; localContext?: unknown };
-    const text = typeof parsed.text === "string" ? parsed.text : typeof parsed.ask === "string" ? parsed.ask : "";
+    const rawText = typeof parsed.text === "string" ? parsed.text : typeof parsed.ask === "string" ? parsed.ask : "";
+    const text = stripStandingInstructionsPrefix(rawText);
     const attachments = Array.isArray(parsed.attachments)
       ? parsed.attachments.filter((a): a is string => typeof a === "string" && a.trim() !== "")
       : [];
@@ -240,7 +280,7 @@ function InlinePageCard({
   const handleAdopt = async (target: AdoptTarget): Promise<void> => {
     const res = await adopt({ job, deliverableId: deliverable.id, target });
     if (!res.ok) {
-      toast(t("Couldn’t sign off deliverable. Try again."), true);
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
     }
   };
 
@@ -408,7 +448,7 @@ function InlinePluginActionsCard({
         argsJson: JSON.stringify(finalArgs),
       });
       if (!res.ok) {
-        toast(t("Couldn’t sign off deliverable. Try again."), true);
+        toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
         return;
       }
     }
@@ -594,7 +634,7 @@ function InlineRecordDeliverableCard({
   const handleAdopt = async (target: AdoptTarget): Promise<void> => {
     const res = await adopt({ job, deliverableId: deliverable.id, target });
     if (!res.ok) {
-      toast(t("Couldn’t sign off deliverable. Try again."), true);
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
     }
   };
 
@@ -666,7 +706,7 @@ function InlineRecordDeliverableCard({
           <>
             {canManageCity && !cityClosed ? (
               <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("bulletin_notice")}>
-                {t("Post to Bulletin")}
+                {t("Post to Notices")}
               </Button>
             ) : null}
             <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
@@ -698,83 +738,103 @@ function ArticleReaderSheet({
   readonly toast: DemosProps["toast"];
   readonly t: T;
 }): ReactNode {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
   const preview = previewDeliverable(deliverable);
   const handleAdopt = async (target: AdoptTarget): Promise<void> => {
     const res = await adopt({ job, deliverableId: deliverable.id, target });
-    if (!res.ok) toast(t("Couldn’t sign off deliverable. Try again."), true);
+    if (!res.ok) toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
   };
 
   return (
     <div className="dm-modal-backdrop">
-      <div className="dm-sheet" role="dialog" aria-modal="true" aria-label={deliverable.title}>
-        <div className="dm-row">
+      <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
+      <div
+        ref={dialogRef}
+        className="dm-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={deliverable.title}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      >
+        <div className="dm-sheet-head">
           <span className="dm-badge">{t("Page")}</span>
           <Button type="button" variant="ghost" onClick={onClose}>
             {t("Close")}
           </Button>
         </div>
 
-        {preview.kind === "post_article" ? (
-          <div className="dm-article">
-            <h2 className="dm-article-title" dir="auto">
-              {preview.title}
-            </h2>
-            {preview.lead ? (
-              <p className="dm-article-lead" dir="auto">
-                {preview.lead}
-              </p>
-            ) : null}
-            {preview.blocks.map((block) => {
-              if (block.kind === "divider") return <hr key={block.id} className="dm-hr" />;
-              if (block.kind === "heading") {
-                return (
-                  <h3 key={block.id} className="dm-article-h" dir="auto">
-                    {block.text}
-                  </h3>
-                );
-              }
-              if (block.kind === "quote") {
-                return (
-                  <blockquote key={block.id} className="dm-quote" dir="auto">
-                    {block.text}
-                    {block.cite ? <cite className="dm-cite">{block.cite}</cite> : null}
-                  </blockquote>
-                );
-              }
-              if (block.kind === "image" && block.blob) {
-                return (
-                  <figure key={block.id} className="dm-figure">
-                    <img
-                      className="dm-img"
-                      src={blobUrlOf(block.blob.cid)}
-                      alt={block.caption ?? block.blob.alt ?? preview.title}
-                      loading="lazy"
-                    />
-                    {block.caption ? <figcaption className="dm-caption">{block.caption}</figcaption> : null}
-                  </figure>
-                );
-              }
-              return (
-                <p key={block.id} className="dm-article-p" dir="auto">
-                  {block.text}
+        <div className="dm-sheet-body">
+          {preview.kind === "post_article" ? (
+            <div className="dm-article">
+              <h2 className="dm-article-title" dir="auto">
+                {preview.title}
+              </h2>
+              {preview.lead ? (
+                <p className="dm-article-lead" dir="auto">
+                  {preview.lead}
                 </p>
-              );
-            })}
-          </div>
-        ) : null}
+              ) : null}
+              {preview.blocks.map((block) => {
+                if (block.kind === "divider") return <hr key={block.id} className="dm-hr" />;
+                if (block.kind === "heading") {
+                  return (
+                    <h3 key={block.id} className="dm-article-h" dir="auto">
+                      {block.text}
+                    </h3>
+                  );
+                }
+                if (block.kind === "quote") {
+                  return (
+                    <blockquote key={block.id} className="dm-quote" dir="auto">
+                      {block.text}
+                      {block.cite ? <cite className="dm-cite">{block.cite}</cite> : null}
+                    </blockquote>
+                  );
+                }
+                if (block.kind === "image" && block.blob) {
+                  return (
+                    <figure key={block.id} className="dm-figure">
+                      <img
+                        className="dm-img"
+                        src={blobUrlOf(block.blob.cid)}
+                        alt={block.caption ?? block.blob.alt ?? preview.title}
+                        loading="lazy"
+                      />
+                      {block.caption ? <figcaption className="dm-caption">{block.caption}</figcaption> : null}
+                    </figure>
+                  );
+                }
+                return (
+                  <p key={block.id} className="dm-article-p" dir="auto">
+                    {block.text}
+                  </p>
+                );
+              })}
+            </div>
+          ) : null}
 
-        {preview.kind === "report" ? (
-          <div className="dm-article">
-            <h2 className="dm-article-title" dir="auto">
-              {preview.title}
-            </h2>
-            <p className="dm-article-p" dir="auto">
-              {preview.text}
-            </p>
-          </div>
-        ) : null}
+          {preview.kind === "report" ? (
+            <div className="dm-article">
+              <h2 className="dm-article-title" dir="auto">
+                {preview.title}
+              </h2>
+              <p className="dm-article-p" dir="auto">
+                {preview.text}
+              </p>
+            </div>
+          ) : null}
+        </div>
 
-        <div className="dm-row">
+        <div className="dm-sheet-foot">
           <Button type="button" variant="ghost" onClick={onClose}>
             {t("Close")}
           </Button>
@@ -798,6 +858,7 @@ function BotEditorSheet({
   editor,
   canManageCity,
   availablePlugins,
+  shellAppTitles,
   busy,
   onPatch,
   onSave,
@@ -807,16 +868,29 @@ function BotEditorSheet({
   readonly editor: BotEditorDraft;
   readonly canManageCity: boolean;
   readonly availablePlugins: readonly AppCommandSummary[];
+  readonly shellAppTitles: ReadonlyMap<string, string>;
   readonly busy: boolean;
   readonly onPatch: (patch: Partial<BotEditorDraft>) => void;
   readonly onSave: (remove?: boolean) => void;
   readonly onClose: () => void;
   readonly t: T;
 }): ReactNode {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
+
+  const filteredAvailable = availablePlugins.filter((p) => !SYSTEM_PLUGIN_APPS.has(p.app));
   const pluginNames =
-    availablePlugins.length > 0
-      ? availablePlugins.map((p) => ({ app: p.app, label: p.title || p.app }))
-      : FALLBACK_PLUGIN_NAMES.map((name) => ({ app: name, label: name }));
+    filteredAvailable.length > 0
+      ? filteredAvailable.map((p) => ({
+          app: p.app,
+          label: pluginTitleOf(p.app, p.title, shellAppTitles.get(p.app), t),
+        }))
+      : FALLBACK_PLUGIN_NAMES.map((name) => ({
+          app: name,
+          label: pluginTitleOf(name, undefined, shellAppTitles.get(name), t),
+        }));
 
   const togglePlugin = (appName: string): void => {
     const has = editor.plugins.includes(appName);
@@ -826,107 +900,116 @@ function BotEditorSheet({
 
   return (
     <div className="dm-modal-backdrop">
+      <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
       <div
+        ref={dialogRef}
         className="dm-sheet"
         role="dialog"
         aria-modal="true"
         aria-label={editor.mode === "create" ? t("New Demos") : t("Demos Settings")}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
       >
-        <div className="dm-row">
+        <div className="dm-sheet-head">
           <h2 className="dm-action-title">{editor.mode === "create" ? t("New Demos") : t("Demos Settings")}</h2>
           <Button type="button" variant="ghost" onClick={onClose}>
             {t("Close")}
           </Button>
         </div>
 
-        {canManageCity ? (
-          <nav className="dm-filter-pills" aria-label={t("Scope")}>
-            <button
-              type="button"
-              className="dm-filter-pill"
-              aria-pressed={editor.scope === "self"}
-              onClick={() => onPatch({ scope: "self" })}
-            >
-              {t("My Demos")}
-            </button>
-            <button
-              type="button"
-              className="dm-filter-pill"
-              aria-pressed={editor.scope === "city"}
-              onClick={() => onPatch({ scope: "city" })}
-            >
-              {t("City Demos")}
-            </button>
-          </nav>
-        ) : null}
+        <div className="dm-sheet-body">
+          {canManageCity ? (
+            <nav className="dm-filter-pills" aria-label={t("Scope")}>
+              <button
+                type="button"
+                className="dm-filter-pill"
+                aria-pressed={editor.scope === "self"}
+                onClick={() => onPatch({ scope: "self" })}
+              >
+                {t("My Demos")}
+              </button>
+              <button
+                type="button"
+                className="dm-filter-pill"
+                aria-pressed={editor.scope === "city"}
+                onClick={() => onPatch({ scope: "city" })}
+              >
+                {t("City Demos")}
+              </button>
+            </nav>
+          ) : null}
 
-        <div className="dm-filter-pills">
-          {BOT_ICONS.map((ic) => (
-            <button
-              key={ic}
-              type="button"
-              className="dm-filter-pill"
-              aria-pressed={editor.icon === ic}
-              onClick={() => onPatch({ icon: ic })}
-            >
-              {ic}
-            </button>
-          ))}
-        </div>
-
-        <label className="dm-schema-field">
-          <span>{t("Name")}</span>
-          <input
-            className="dm-input"
-            type="text"
-            value={editor.name}
-            placeholder={t("Name your Demos…")}
-            onChange={(e) => onPatch({ name: e.target.value })}
-          />
-        </label>
-
-        <nav className="dm-filter-pills" aria-label={t("Roles")}>
-          {DEMOS_ROLES.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className="dm-filter-pill"
-              aria-pressed={editor.role === r.id}
-              onClick={() => onPatch({ role: r.id })}
-            >
-              {roleLabel(r.id, t)}
-            </button>
-          ))}
-        </nav>
-
-        <div className="dm-schema-field">
-          <label htmlFor="dm-bot-instructions">
-            <span>{t("Instructions")}</span>
-          </label>
-          <Textarea
-            id="dm-bot-instructions"
-            value={editor.prompt}
-            rows={3}
-            placeholder={t("Standing instructions for how this Demos works…")}
-            onChange={(e) => onPatch({ prompt: e.target.value })}
-          />
-        </div>
-
-        <div className="dm-schema-field">
-          <span>{t("Connected Plugins")}</span>
-          <div className="dm-plugin-grid">
-            {pluginNames.map((entry) => (
-              <label key={entry.app} className="dm-plugin-toggle">
-                <input type="checkbox" checked={editor.plugins.includes(entry.app)} onChange={() => togglePlugin(entry.app)} />
-                <span>
-                  {entry.label} ({entry.app})
-                </span>
-              </label>
+          <div className="dm-filter-pills">
+            {BOT_ICONS.map((ic) => (
+              <button
+                key={ic}
+                type="button"
+                className="dm-filter-pill"
+                aria-pressed={editor.icon === ic}
+                onClick={() => onPatch({ icon: ic })}
+              >
+                {ic}
+              </button>
             ))}
+          </div>
+
+          <label className="dm-schema-field">
+            <span>{t("Name")}</span>
+            <input
+              className="dm-input"
+              type="text"
+              value={editor.name}
+              placeholder={t("Name your Demos…")}
+              onChange={(e) => onPatch({ name: e.target.value })}
+            />
+          </label>
+
+          <nav className="dm-filter-pills" aria-label={t("Roles")}>
+            {DEMOS_ROLES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className="dm-filter-pill"
+                aria-pressed={editor.role === r.id}
+                onClick={() => onPatch({ role: r.id })}
+              >
+                {roleLabel(r.id, t)}
+              </button>
+            ))}
+          </nav>
+
+          <div className="dm-schema-field">
+            <label htmlFor="dm-bot-instructions">
+              <span>{t("Instructions")}</span>
+            </label>
+            <Textarea
+              id="dm-bot-instructions"
+              value={editor.prompt}
+              rows={3}
+              placeholder={t("Standing instructions for how this Demos works…")}
+              onChange={(e) => onPatch({ prompt: e.target.value })}
+            />
+          </div>
+
+          <div className="dm-schema-field">
+            <span>{t("Connected Plugins")}</span>
+            <div className="dm-plugin-grid">
+              {pluginNames.map((entry) => (
+                <label key={entry.app} className="dm-plugin-toggle">
+                  <input type="checkbox" checked={editor.plugins.includes(entry.app)} onChange={() => togglePlugin(entry.app)} />
+                  <span>{entry.label}</span>
+                </label>
+              ))}
+            </div>
           </div>
         </div>
 
-        <div className="dm-row">
+        <div className="dm-sheet-foot">
           {editor.mode === "edit" && editor.custom ? (
             <Button type="button" variant="ghost" disabled={busy} onClick={() => onSave(true)}>
               {t("Remove")}
@@ -969,7 +1052,9 @@ export function DemosPage({
   stop,
   remove,
 }: DemosProps): ReactNode {
-  const title = useApps((apps) => apps.find((a) => a.name === "demos")?.title ?? t("Demos"));
+  const allShellApps = useApps((apps) => apps);
+  const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Demos");
+  const shellAppTitles = new Map(allShellApps.map((a) => [a.name, a.title]));
   const snap = useDemos((s) => s);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1067,9 +1152,21 @@ export function DemosPage({
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const isRunning = active?.state === "queued" || active?.state === "running";
   const isWaiting = active?.state === "waiting_approval";
+  const activeForCurrentBot = active && active.bot === snap.activeBot.id ? active : undefined;
+  const isWaitingQuestion = Boolean(
+    activeForCurrentBot &&
+      activeForCurrentBot.state === "waiting_approval" &&
+      (activeForCurrentBot.question !== undefined || activeForCurrentBot.pending?.tool === "ask_owner"),
+  );
+  const isPendingToolApproval = Boolean(
+    activeForCurrentBot &&
+      activeForCurrentBot.state === "waiting_approval" &&
+      !isWaitingQuestion &&
+      activeForCurrentBot.pending !== undefined,
+  );
 
   const barActions = (
-    <div className="dm-acts">
+    <div className="dm-acts dm-bar-acts">
       {active ? (
         <Button type="button" variant="ghost" onClick={() => void configure({ clearActive: true })}>
           {t("New Chat")}
@@ -1115,18 +1212,34 @@ export function DemosPage({
     if (parsed.length > 0) uiActions.addAttachments(parsed);
   };
 
-  const onSendMessage = async (e: FormEvent): Promise<void> => {
-    e.preventDefault();
+  const submitComposer = async (): Promise<void> => {
     const text = ui.draft.trim();
-    if (!text || snap.busy || snap.mode === "none") return;
+    if (!text || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
 
-    if (active && active.bot === snap.activeBot.id && snap.mode === "agent" && ui.attachments.length === 0) {
-      const res = await steer({ job: active.job, text });
+    if (isWaitingQuestion && activeForCurrentBot) {
+      const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
+      const res = await answer({
+        job: activeForCurrentBot.job,
+        choice: text,
+        ...(callId !== undefined ? { callId } : {}),
+        allow: true,
+      });
       if (res.ok) {
         uiActions.setDraft("");
         uiActions.setPlusOpen(false);
       } else {
-        toast(t("Couldn’t send message. Try again."), true);
+        toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
+      }
+      return;
+    }
+
+    if (activeForCurrentBot && snap.mode === "agent" && ui.attachments.length === 0 && !ui.includeLocalContext) {
+      const res = await steer({ job: activeForCurrentBot.job, text });
+      if (res.ok) {
+        uiActions.setDraft("");
+        uiActions.setPlusOpen(false);
+      } else {
+        toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
       }
       return;
     }
@@ -1140,9 +1253,37 @@ export function DemosPage({
     if (res.ok) {
       uiActions.setDraft("");
       uiActions.clearAttachments();
+      uiActions.setIncludeLocalContext(false);
       uiActions.setPlusOpen(false);
     } else {
-      toast(t("Couldn’t dispatch task. Check your connection and try again."), true);
+      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+    }
+  };
+
+  const onSendMessage = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    await submitComposer();
+  };
+
+  const onComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submitComposer();
+    }
+  };
+
+  const onRetryActive = async (): Promise<void> => {
+    if (!active || snap.busy || snap.mode === "none") return;
+    const latestCheckpoint = snap.mode === "agent" ? active.checkpoints.at(-1) : undefined;
+    const res = await dispatch({
+      ask: active.ask,
+      bot: active.bot,
+      role: active.role,
+      scope: active.scope,
+      ...(latestCheckpoint ? { fromJob: active.job, fromCheckpoint: latestCheckpoint.seq } : {}),
+    });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
     }
   };
 
@@ -1155,7 +1296,7 @@ export function DemosPage({
       allow: true,
     });
     if (res.ok) uiActions.setCustomAnswer("");
-    else toast(t("Couldn’t send answer. Try again."), true);
+    else toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
   };
 
   const onRestoreConfirm = async (): Promise<void> => {
@@ -1169,7 +1310,7 @@ export function DemosPage({
       ...(ask ? { ask } : {}),
     });
     if (res.ok) uiActions.openRestore(null);
-    else toast(t("Couldn’t restore checkpoint. Try again."), true);
+    else toast(outcomeErrorMessage(res, t("Couldn’t restore checkpoint. Try again.")), true);
   };
 
   const onSaveBotEditor = async (removeBot = false): Promise<void> => {
@@ -1188,7 +1329,7 @@ export function DemosPage({
     if (res.ok) {
       uiActions.closeBotEditor();
     } else {
-      toast(t("Couldn’t save Demos settings. Try again."), true);
+      toast(outcomeErrorMessage(res, t("Couldn’t save Demos settings. Try again.")), true);
     }
   };
 
@@ -1220,6 +1361,17 @@ export function DemosPage({
 
   const doneSteps = active ? active.plan.filter((st) => st.status === "done").length : 0;
   const activeStep = active?.plan.find((st) => st.status === "in_progress") ?? active?.plan.at(-1);
+  const activeStopReason = active ? extractStoppedReason(active.events) : undefined;
+  const activeErrorText =
+    active && (active.state === "failed" || Boolean(active.error)) ? active.error || extractErrorEventText(active.events) : undefined;
+  const isActiveFailed = Boolean(active && (active.state === "failed" || Boolean(active.error)));
+  const isActiveStopped = Boolean(active && !isActiveFailed && active.state === "stopped");
+  const quotaOrSetupError =
+    !snap.personalAi &&
+    (isAiQuotaText(snap.error) || isAiQuotaText(activeErrorText) || isMissingAiKeyText(snap.error) || isMissingAiKeyText(activeErrorText))
+      ? (snap.error ?? activeErrorText)
+      : undefined;
+  const showSetupBanner = snap.mode === "none" || quotaOrSetupError !== undefined;
 
   const botTasks = snap.tasks.filter((tk) => tk.bot === snap.activeBot.id);
   const activeDeliverables = active && active.bot === snap.activeBot.id ? active.deliverables : [];
@@ -1334,281 +1486,351 @@ export function DemosPage({
                 <div className="dm-stage-meta">
                   {snap.activeBot.plugins.slice(0, 4).map((p) => (
                     <span key={p} className="dm-code-chip">
-                      {p}
+                      {pluginTitleOf(p, undefined, shellAppTitles.get(p), t)}
                     </span>
                   ))}
-                  {snap.mode === "none" ? <span className="dm-badge">{t("Offline")}</span> : null}
                 </div>
               </div>
 
-              <div className="dm-chat-track">
-                {snap.error ? (
-                  <p className="dm-alert" role="alert">
-                    {snap.error}
-                  </p>
-                ) : null}
-
-                {ui.fileError ? (
-                  <p className="dm-alert" role="alert">
-                    {ui.fileError}
-                  </p>
-                ) : null}
-
-                {!active ? (
-                  <div className="dm-welcome">
-                    <span className="dm-welcome-avatar" aria-hidden="true">
-                      {snap.activeBot.icon}
-                    </span>
-                    <h2 className="dm-welcome-title">{activeBotTitle}</h2>
-                    <p className="dm-welcome-prompt">{botSummaryOf(snap.activeBot, t)}</p>
-                    {snap.activeBot.plugins.length > 0 ? (
+              <div className="dm-chat-scroll">
+                <div className="dm-chat-track">
+                  {showSetupBanner ? (
+                    <div className="dm-alert-banner" role="alert">
+                      <p className="dm-alert-text" dir="auto">
+                        {quotaOrSetupError ??
+                          snap.error ??
+                          t("AI isn’t set up on this device yet. Turn on Personal AI in AI Settings to continue.")}
+                      </p>
                       <div className="dm-acts">
-                        {snap.activeBot.plugins.map((p) => (
-                          <span key={p} className="dm-code-chip">
-                            {p}
-                          </span>
-                        ))}
+                        <Button type="button" variant="primary" onClick={() => go("/settings")}>
+                          {t("AI Settings")}
+                        </Button>
+                        {snap.canManageCity ? (
+                          <Button type="button" variant="ghost" onClick={() => go("/embassy/capabilities")}>
+                            {t("Embassy")}
+                          </Button>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
-                ) : (
-                  <>
-                    <div className="dm-user-pill" dir="auto">
-                      <span>{active.ask}</span>
-                      {firstUserMeta.attachments.length > 0 || firstUserMeta.localContext ? (
-                        <div className="dm-user-chips">
-                          {firstUserMeta.attachments.map((att) => (
-                            <span key={att} className="dm-user-chip">
-                              {att}
+                    </div>
+                  ) : snap.error && snap.error !== activeErrorText ? (
+                    <p className="dm-alert" role="alert">
+                      {snap.error}
+                    </p>
+                  ) : null}
+
+                  {ui.fileError ? (
+                    <p className="dm-alert" role="alert">
+                      {ui.fileError}
+                    </p>
+                  ) : null}
+
+                  {!active ? (
+                    <div className="dm-welcome">
+                      <span className="dm-welcome-avatar" aria-hidden="true">
+                        {snap.activeBot.icon}
+                      </span>
+                      <h2 className="dm-welcome-title">{activeBotTitle}</h2>
+                      <p className="dm-welcome-prompt">{botSummaryOf(snap.activeBot, t)}</p>
+                      {snap.activeBot.plugins.length > 0 ? (
+                        <div className="dm-acts">
+                          {snap.activeBot.plugins.map((p) => (
+                            <span key={p} className="dm-code-chip">
+                              {pluginTitleOf(p, undefined, shellAppTitles.get(p), t)}
                             </span>
                           ))}
-                          {firstUserMeta.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
                         </div>
                       ) : null}
                     </div>
-
-                    {active.plan.length > 0 || toolTraces.length > 0 || isRunning ? (
-                      <div className="dm-trace">
-                        <span className="dm-badge" data-tone={active.state === "done" ? "ok" : isWaiting ? "warn" : undefined}>
-                          {stateLabel(active.state, t)}
-                        </span>
-                        {activeStep ? (
-                          <span dir="auto">
-                            {doneSteps}/{active.plan.length} · {activeStep.title}
-                          </span>
-                        ) : null}
-                        {toolTraces.map((toolName) => (
-                          <span key={toolName} className="dm-code-chip">
-                            {toolName}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {active.text ? (
-                      <div className="dm-bot-bubble" dir="auto">
-                        {active.text}
-                      </div>
-                    ) : null}
-
-                    {followUpMessages.map((msg) => (
-                      <div key={msg.key} className="dm-user-pill" dir="auto">
-                        <span>{msg.text}</span>
-                      </div>
-                    ))}
-
-                    {active.question ? (
-                      <section className="dm-action-box" aria-label={t("Needs Your Input")}>
-                        <div className="dm-action-head">
-                          <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
-                          <span className="dm-badge" data-tone="warn">
-                            {t("Needs Your Input")}
-                          </span>
-                        </div>
-                        <p className="dm-article-p" dir="auto">
-                          {active.question.prompt}
-                        </p>
-                        {active.question.options.length > 0 ? (
-                          <div className="dm-lib-list">
-                            {active.question.options.map((opt) => (
-                              <button
-                                key={opt}
-                                type="button"
-                                className="dm-choice-row"
-                                disabled={snap.busy || snap.mode !== "agent"}
-                                onClick={() => void onAnswerOption(opt)}
-                              >
-                                <span dir="auto">{opt}</span>
-                              </button>
+                  ) : (
+                    <>
+                      <div className="dm-user-pill" dir="auto">
+                        <span>{active.ask}</span>
+                        {firstUserMeta.attachments.length > 0 || firstUserMeta.localContext ? (
+                          <div className="dm-user-chips">
+                            {firstUserMeta.attachments.map((att) => (
+                              <span key={att} className="dm-user-chip">
+                                {att}
+                              </span>
                             ))}
+                            {firstUserMeta.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
                           </div>
                         ) : null}
-                        <div className="dm-row">
-                          <input
-                            className="dm-input"
-                            type="text"
-                            value={ui.customAnswer}
-                            onChange={(e) => uiActions.setCustomAnswer(e.target.value)}
-                            placeholder={t("Or write a custom answer…")}
-                          />
-                          <Button
-                            type="button"
-                            variant="primary"
-                            disabled={snap.busy || snap.mode !== "agent" || ui.customAnswer.trim() === ""}
-                            onClick={() => void onAnswerOption(ui.customAnswer.trim())}
-                          >
-                            {t("Send Answer")}
-                          </Button>
-                        </div>
-                      </section>
-                    ) : null}
+                      </div>
 
-                    {!active.question && active.pending ? (
-                      <section className="dm-action-box" aria-label={t("Needs Your Input")}>
-                        <div className="dm-action-head">
-                          <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
-                          <span className="dm-code-chip">{active.pending.tool}</span>
-                        </div>
-                        <pre className="dm-code">{active.pending.input}</pre>
-                        <div className="dm-acts">
-                          <Button
-                            type="button"
-                            variant="primary"
-                            disabled={snap.busy || snap.mode !== "agent"}
-                            onClick={() =>
-                              void answer({
-                                job: active.job,
-                                callId: active.pending?.callId ?? "",
-                                choice: "Approve",
-                                allow: true,
-                              })
+                      {active.plan.length > 0 || toolTraces.length > 0 || isRunning ? (
+                        <div className="dm-trace">
+                          <span
+                            className="dm-badge"
+                            data-tone={
+                              active.state === "done" ? "ok" : isActiveFailed ? "danger" : isWaiting || isActiveStopped ? "warn" : undefined
                             }
                           >
-                            {t("Approve")}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            disabled={snap.busy || snap.mode !== "agent"}
-                            onClick={() =>
-                              void answer({
-                                job: active.job,
-                                callId: active.pending?.callId ?? "",
-                                choice: "Reject",
-                                allow: false,
-                              })
-                            }
-                          >
-                            {t("Reject")}
-                          </Button>
+                            {stateLabel(active.state, t)}
+                          </span>
+                          {activeStep ? (
+                            <span dir="auto">
+                              {doneSteps}/{active.plan.length} · {activeStep.title}
+                            </span>
+                          ) : null}
+                          {toolTraces.map((toolName) => (
+                            <span key={toolName} className="dm-code-chip">
+                              {toolName}
+                            </span>
+                          ))}
                         </div>
-                      </section>
-                    ) : null}
+                      ) : null}
 
-                    {active.deliverables.map((deliv) => {
-                      if (deliv.kind === "post_article" || deliv.kind === "report") {
-                        return (
-                          <InlinePageCard
-                            key={deliv.id}
-                            job={active.job}
-                            deliverable={deliv}
-                            receipts={snap.receipts}
-                            cityClosed={snap.cityClosed}
-                            busy={snap.busy}
-                            adopt={adopt}
-                            onOpenReader={() => uiActions.openReader({ job: active.job, deliverableId: deliv.id })}
-                            toast={toast}
-                            t={t}
-                          />
-                        );
-                      }
-                      if (deliv.kind === "plugin_actions") {
-                        const parsedPreview = previewDeliverable(deliv);
-                        if (parsedPreview.kind === "plugin_actions") {
+                      {active.text ? (
+                        <div className="dm-bot-bubble" dir="auto">
+                          {active.text}
+                        </div>
+                      ) : null}
+
+                      {followUpMessages.map((msg) => (
+                        <div key={msg.key} className="dm-user-pill" dir="auto">
+                          <span>{msg.text}</span>
+                        </div>
+                      ))}
+
+                      {isActiveFailed || isActiveStopped ? (
+                        <section
+                          className="dm-action-box dm-status-card"
+                          data-status={isActiveFailed ? "failed" : "stopped"}
+                          role={isActiveFailed ? "alert" : "status"}
+                          aria-label={isActiveFailed ? t("Failed") : t("Stopped")}
+                        >
+                          <div className="dm-action-head">
+                            <span className="dm-badge" data-tone={isActiveFailed ? "danger" : "warn"}>
+                              {isActiveFailed ? t("Failed") : t("Stopped")}
+                            </span>
+                          </div>
+                          <p className="dm-article-p" dir="auto">
+                            {isActiveFailed ? (activeErrorText ?? t("Task failed.")) : (activeStopReason ?? t("Task stopped."))}
+                          </p>
+                          {!snap.cityClosed ? (
+                            <div className="dm-acts">
+                              <Button
+                                type="button"
+                                variant="primary"
+                                disabled={snap.busy || snap.mode === "none"}
+                                onClick={() => void onRetryActive()}
+                              >
+                                {t("Retry")}
+                              </Button>
+                            </div>
+                          ) : null}
+                        </section>
+                      ) : null}
+
+                      {active.question ? (
+                        <section className="dm-action-box" aria-label={t("Needs Your Input")}>
+                          <div className="dm-action-head">
+                            <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
+                            <span className="dm-badge" data-tone="warn">
+                              {t("Needs Your Input")}
+                            </span>
+                          </div>
+                          <p className="dm-article-p" dir="auto">
+                            {active.question.prompt}
+                          </p>
+                          {active.question.options.length > 0 ? (
+                            <div className="dm-lib-list">
+                              {active.question.options.map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  className="dm-choice-row"
+                                  disabled={snap.busy || snap.mode !== "agent"}
+                                  onClick={() => void onAnswerOption(opt)}
+                                >
+                                  <span dir="auto">{opt}</span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          <div className="dm-question-row">
+                            <Textarea
+                              className="dm-textarea-compact"
+                              rows={1}
+                              value={ui.customAnswer}
+                              onChange={(e) => uiActions.setCustomAnswer(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                  e.preventDefault();
+                                  if (!snap.busy && snap.mode === "agent" && ui.customAnswer.trim() !== "") {
+                                    void onAnswerOption(ui.customAnswer.trim());
+                                  }
+                                }
+                              }}
+                              placeholder={t("Or write a custom answer…")}
+                            />
+                            <Button
+                              type="button"
+                              variant="primary"
+                              disabled={snap.busy || snap.mode !== "agent" || ui.customAnswer.trim() === ""}
+                              onClick={() => void onAnswerOption(ui.customAnswer.trim())}
+                            >
+                              {t("Send Answer")}
+                            </Button>
+                          </div>
+                        </section>
+                      ) : null}
+
+                      {!active.question && active.pending ? (
+                        <section className="dm-action-box" aria-label={t("Needs Your Input")}>
+                          <div className="dm-action-head">
+                            <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
+                            <span className="dm-code-chip">{active.pending.tool}</span>
+                          </div>
+                          <pre className="dm-code">{active.pending.input}</pre>
+                          <div className="dm-acts">
+                            <Button
+                              type="button"
+                              variant="primary"
+                              disabled={snap.busy || snap.mode !== "agent"}
+                              onClick={() =>
+                                void answer({
+                                  job: active.job,
+                                  callId: active.pending?.callId ?? "",
+                                  choice: "",
+                                  allow: true,
+                                })
+                              }
+                            >
+                              {t("Approve")}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={snap.busy || snap.mode !== "agent"}
+                              onClick={() =>
+                                void answer({
+                                  job: active.job,
+                                  callId: active.pending?.callId ?? "",
+                                  choice: "",
+                                  allow: false,
+                                })
+                              }
+                            >
+                              {t("Reject")}
+                            </Button>
+                          </div>
+                        </section>
+                      ) : null}
+
+                      {active.deliverables.map((deliv) => {
+                        if (deliv.kind === "post_article" || deliv.kind === "report") {
                           return (
-                            <InlinePluginActionsCard
+                            <InlinePageCard
                               key={deliv.id}
                               job={active.job}
                               deliverable={deliv}
-                              preview={parsedPreview}
-                              plugins={snap.plugins}
                               receipts={snap.receipts}
                               cityClosed={snap.cityClosed}
                               busy={snap.busy}
-                              runAction={runAction}
+                              adopt={adopt}
+                              onOpenReader={() => uiActions.openReader({ job: active.job, deliverableId: deliv.id })}
                               toast={toast}
                               t={t}
                             />
                           );
                         }
-                      }
-                      return (
-                        <InlineRecordDeliverableCard
-                          key={deliv.id}
-                          job={active.job}
-                          deliverable={deliv}
-                          receipts={snap.receipts}
-                          canManageCity={snap.canManageCity}
-                          cityClosed={snap.cityClosed}
-                          busy={snap.busy}
-                          adopt={adopt}
-                          toast={toast}
-                          t={t}
-                        />
-                      );
-                    })}
+                        if (deliv.kind === "plugin_actions") {
+                          const parsedPreview = previewDeliverable(deliv);
+                          if (parsedPreview.kind === "plugin_actions") {
+                            return (
+                              <InlinePluginActionsCard
+                                key={deliv.id}
+                                job={active.job}
+                                deliverable={deliv}
+                                preview={parsedPreview}
+                                plugins={snap.plugins}
+                                receipts={snap.receipts}
+                                cityClosed={snap.cityClosed}
+                                busy={snap.busy}
+                                runAction={runAction}
+                                toast={toast}
+                                t={t}
+                              />
+                            );
+                          }
+                        }
+                        return (
+                          <InlineRecordDeliverableCard
+                            key={deliv.id}
+                            job={active.job}
+                            deliverable={deliv}
+                            receipts={snap.receipts}
+                            canManageCity={snap.canManageCity}
+                            cityClosed={snap.cityClosed}
+                            busy={snap.busy}
+                            adopt={adopt}
+                            toast={toast}
+                            t={t}
+                          />
+                        );
+                      })}
 
-                    {active.checkpoints.length > 0 ? (
-                      <div className="dm-cp-strip">
-                        <div className="dm-cp-pills">
-                          {active.checkpoints.map((cp) => (
-                            <button
-                              key={cp.seq}
-                              type="button"
-                              className="dm-cp-pill"
-                              data-checkpoint-seq={cp.seq}
-                              disabled={snap.busy || snap.mode !== "agent"}
-                              onClick={() =>
-                                uiActions.openRestore(
-                                  ui.restoreSeq === cp.seq && ui.restoreJob === active.job ? null : { job: active.job, seq: cp.seq },
-                                )
-                              }
-                            >
-                              <span>
-                                #{cp.seq} · {cp.label} ({formatBytes(cp.bytes)})
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-
-                        {ui.restoreSeq !== null && (ui.restoreJob === null || ui.restoreJob === active.job) ? (
-                          <div className="dm-action-box">
-                            <div className="dm-row">
-                              <strong>
-                                {t("Continue from Here")} · #{ui.restoreSeq}
-                              </strong>
-                            </div>
-                            <input
-                              className="dm-input"
-                              type="text"
-                              value={ui.restoreAsk}
-                              onChange={(e) => uiActions.setRestoreAsk(e.target.value)}
-                              placeholder={t("Optional instruction after restoring…")}
-                            />
-                            <div className="dm-acts">
-                              <Button type="button" variant="primary" disabled={snap.busy} onClick={() => void onRestoreConfirm()}>
-                                {t("Restore")}
-                              </Button>
-                              <Button type="button" variant="ghost" onClick={() => uiActions.openRestore(null)}>
-                                {t("Cancel")}
-                              </Button>
-                            </div>
+                      {active.checkpoints.length > 0 ? (
+                        <div className="dm-cp-strip">
+                          <div className="dm-cp-pills">
+                            {active.checkpoints.map((cp) => (
+                              <button
+                                key={cp.seq}
+                                type="button"
+                                className="dm-cp-pill"
+                                data-checkpoint-seq={cp.seq}
+                                disabled={snap.busy || snap.mode !== "agent"}
+                                onClick={() =>
+                                  uiActions.openRestore(
+                                    ui.restoreSeq === cp.seq && ui.restoreJob === active.job ? null : { job: active.job, seq: cp.seq },
+                                  )
+                                }
+                              >
+                                <span>
+                                  #{cp.seq} · {cp.label} ({formatBytes(cp.bytes)})
+                                </span>
+                              </button>
+                            ))}
                           </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </>
-                )}
+
+                          {ui.restoreSeq !== null && (ui.restoreJob === null || ui.restoreJob === active.job) ? (
+                            <div className="dm-action-box">
+                              <div className="dm-row">
+                                <strong>
+                                  {t("Continue from Here")} · #{ui.restoreSeq}
+                                </strong>
+                              </div>
+                              <Textarea
+                                className="dm-textarea-compact"
+                                rows={2}
+                                value={ui.restoreAsk}
+                                onChange={(e) => uiActions.setRestoreAsk(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                    e.preventDefault();
+                                    if (!snap.busy) {
+                                      void onRestoreConfirm();
+                                    }
+                                  }
+                                }}
+                                placeholder={t("Optional instruction after restoring…")}
+                              />
+                              <div className="dm-acts">
+                                <Button type="button" variant="primary" disabled={snap.busy} onClick={() => void onRestoreConfirm()}>
+                                  {t("Restore")}
+                                </Button>
+                                <Button type="button" variant="ghost" onClick={() => uiActions.openRestore(null)}>
+                                  {t("Cancel")}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
               </div>
 
               {!snap.cityClosed ? (
@@ -1671,19 +1893,29 @@ export function DemosPage({
                     >
                       +
                     </button>
-                    <input
+                    <Textarea
                       className="dm-capsule-input"
-                      type="text"
+                      rows={1}
                       value={ui.draft}
+                      disabled={isPendingToolApproval}
                       onChange={(e) => uiActions.setDraft(e.target.value)}
-                      placeholder={t("Message {name}…", { name: activeBotTitle })}
+                      onKeyDown={onComposerKeyDown}
+                      placeholder={
+                        isPendingToolApproval
+                          ? t("Approve or deny the pending action above…")
+                          : t("Message {name}…", { name: activeBotTitle })
+                      }
                     />
                     {active && (isRunning || isWaiting) ? (
                       <Button type="button" variant="ghost" disabled={snap.busy} onClick={() => void stop(active.job)}>
                         {t("Stop")}
                       </Button>
                     ) : null}
-                    <button type="submit" className="dm-send-btn" disabled={snap.busy || snap.mode === "none" || ui.draft.trim() === ""}>
+                    <button
+                      type="submit"
+                      className="dm-send-btn"
+                      disabled={snap.busy || snap.mode === "none" || isPendingToolApproval || ui.draft.trim() === ""}
+                    >
                       {t("Send")}
                     </button>
                   </div>
@@ -1693,9 +1925,7 @@ export function DemosPage({
 
             <aside className="dm-drawer" aria-label={t("Library")}>
               <div className="dm-drawer-head">
-                <Button type="button" variant="ghost" onClick={() => uiActions.openEditBot(snap.activeBot, activeBotTitle)}>
-                  {t("Settings")}
-                </Button>
+                <strong className="dm-drawer-title">{t("Library")}</strong>
                 <Button type="button" variant="ghost" aria-label={t("Close Library")} onClick={() => uiActions.setLibraryOpen(false)}>
                   ✕
                 </Button>
@@ -1839,6 +2069,7 @@ export function DemosPage({
               editor={ui.botEditor}
               canManageCity={snap.canManageCity}
               availablePlugins={snap.plugins}
+              shellAppTitles={shellAppTitles}
               busy={snap.busy}
               onPatch={(patch) => uiActions.patchBotEditor(patch)}
               onSave={(removeBot) => void onSaveBotEditor(removeBot)}

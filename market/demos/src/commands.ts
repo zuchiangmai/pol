@@ -676,7 +676,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       doc: "Answer a parked clarifying question or approve a pending tool call.",
       effect: "write",
       args: s.object({
-        choice: s.doc(s.string(2000), "Selected answer choice or approval note"),
+        choice: s.optional(s.doc(s.string(2000), "Selected answer choice or optional JSON tool argument override")),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),
         allow: s.optional(s.doc(s.boolean(), "Whether to approve and continue (true by default)")),
@@ -696,19 +696,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       async run(args) {
         await ops.ensureReady();
         const allow = args.allow ?? true;
-        if (allow && !args.choice.trim()) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "choice",
-              retryable: false,
-              messageKey: "Choose or enter an answer.",
-            },
-          };
-        }
+        const choice = args.choice?.trim() ?? "";
         return ops.answer({
-          choice: args.choice.trim(),
+          choice,
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.callId !== undefined ? { callId: args.callId } : {}),
           allow,
@@ -832,6 +822,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     runAction: cmd({
       doc: "Sign and execute a proposed cross-plugin command action locally on this device via commandBus.",
       effect: "write",
+      confirm: true,
       args: s.object({
         app: s.doc(s.string(64), "Target device plugin short name or identifier"),
         command: s.doc(s.string(64), "Target plugin command name"),
@@ -853,6 +844,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         invalid: "Pass a valid plugin name, command name, and JSON arguments object.",
+        forbidden: "Target plugin is not granted to this Demos bot.",
         not_found: "Target plugin or command was not found on this device.",
         unavailable: "Device command bus is unavailable.",
       },
@@ -882,15 +874,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     adopt: cmd({
-      doc: "Sign and adopt a deliverable locally into Post drafts, Post notes, Archive, or Bulletin.",
+      doc: "Sign and adopt a deliverable locally into Post drafts, Post notes, Archive, or Notices.",
       effect: "write",
       args: s.object({
         deliverableId: s.doc(s.string(120), "Deliverable identifier to sign off locally"),
         target: s.optional(
-          s.doc(
-            s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice", "plugin_command"),
-            "Destination store or public record type",
-          ),
+          s.doc(s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice"), "Destination store or public record type"),
         ),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
       }),
@@ -898,16 +887,16 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         adopted: s.boolean(),
         job: s.string(),
         deliverableId: s.string(),
-        target: s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice", "plugin_command"),
+        target: s.oneOf("post_draft", "post_note", "archive_item", "bulletin_notice"),
         keys: s.array(s.string()),
         receiptKey: s.optional(s.string()),
       }),
       errs: {
         invalid: "Choose a valid deliverable and destination.",
-        forbidden: "Only coordinators can post notices to Bulletin.",
+        forbidden: "Only coordinators can post to Notices.",
         not_found: "No deliverable matches that identifier.",
       },
-      nextStep: "Open Post, Archive, or Bulletin to view the adopted record.",
+      nextStep: "Open Post, Archive, or Notices to view the adopted record.",
       async run(args) {
         await ops.ensureReady();
         if (!args.deliverableId.trim()) {

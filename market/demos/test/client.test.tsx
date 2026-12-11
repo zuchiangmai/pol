@@ -294,8 +294,17 @@ test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout,
   (box.querySelector('[data-bot-id="city-editor"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="city-editor"]')?.getAttribute("aria-current")).toBe("true"));
 
-  const capsuleInput = box.querySelector(".dm-capsule-input") as HTMLInputElement;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(capsuleInput, "Draft residency recap and book hall");
+  await model.commands.saveBot.run({
+    id: "city-editor",
+    name: "City Editorial Lead",
+    scope: "city",
+    role: "editor",
+    prompt: "Prepare official community articles, recaps, and illustrated pages.",
+    plugins: ["post", "archive", "events", "spaces"],
+  });
+
+  const capsuleInput = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(capsuleInput, "Draft residency recap and book hall");
   capsuleInput.dispatchEvent(new Event("input", { bubbles: true }));
 
   const sendBtn = box.querySelector(".dm-send-btn") as HTMLButtonElement;
@@ -339,6 +348,8 @@ test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout,
   const libBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Library") as HTMLButtonElement;
   libBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  expect(box.querySelector(".dm-drawer-head")?.textContent).toContain("Library");
+  expect(box.querySelector(".dm-drawer-head")?.textContent).not.toContain("Settings");
 
   const cpPill = box.querySelector('[data-checkpoint-seq="1"]') as HTMLButtonElement;
   cpPill.click();
@@ -357,4 +368,283 @@ test("coordinator sees City Demos and My Demos in Grok Bot single-stream layout,
   await app.dispose();
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(false));
   device.dispose();
+});
+
+test("renders Failed and Stopped status cards with Retry even with empty plan, routes waiting_approval composer cleanly, resets includeLocalContext, filters system apps, uses Notices label, and shows AI Settings readiness banner", async () => {
+  await applyLanguages(["en"]);
+
+  let modePhase: "failed" | "stopped" | "question" | "tool_pending" | "done" = "failed";
+  const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
+  const startPayloads: Array<Readonly<Record<string, unknown>>> = [];
+  let sayCalled = false;
+
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+    commandBus: {
+      async listApps() {
+        return [
+          { app: "bulletin", title: "Bulletin", summary: "City notices", commands: {} },
+          { app: "spaces", title: "Spaces", summary: "Rooms", commands: {} },
+          { app: "demos", title: "Demos", summary: "Demos", commands: {} },
+          { app: "vault", title: "Vault", summary: "Vault", commands: {} },
+          { app: "identity", title: "Identity", summary: "Identity", commands: {} },
+          { app: "services", title: "Services", summary: "Services", commands: {} },
+        ];
+      },
+      async describeApp(appName: string) {
+        const list = await this.listApps();
+        return list.find((item) => item.app === appName);
+      },
+      async invoke() {
+        return { ok: true, data: {} };
+      },
+    },
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok", provider: "DeepSeek" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") {
+          startPayloads.push(input);
+          const nextJob = `dm_p0_${startPayloads.length}`;
+          if (startPayloads.length === 2) modePhase = "stopped";
+          else if (startPayloads.length === 3) modePhase = "question";
+          return {
+            job: nextJob,
+            bot: typeof input.bot === "string" ? input.bot : "my-writer",
+            owner: typeof input.owner === "string" ? input.owner : "did:zu:ada",
+            role: "editor",
+            state: "queued",
+          };
+        }
+        if (call === "get") {
+          const jobId = String(input.job);
+          if (modePhase === "failed") {
+            return {
+              job: jobId,
+              bot: "my-writer",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "failed",
+              steps: 0,
+              tokens: 0,
+              error: "This city’s AI allowance for this period is used up.",
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+            };
+          }
+          if (modePhase === "stopped") {
+            return {
+              job: jobId,
+              bot: "my-writer",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "stopped",
+              steps: 12,
+              tokens: 4000,
+              checkpoints: [{ seq: 2, label: "Drafted outline", createdAt: NOW, bytes: 4096 }],
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' },
+                { seq: 2, kind: "stopped", at: NOW + 30, data: JSON.stringify({ reason: "step limit reached" }) },
+              ],
+            };
+          }
+          if (modePhase === "question") {
+            return {
+              job: jobId,
+              bot: "my-writer",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "waiting_approval",
+              steps: 1,
+              tokens: 90,
+              question: {
+                callId: "q_comp_1",
+                prompt: "Preferred length?",
+                options: ["Short", "Long"],
+              },
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+            };
+          }
+          if (modePhase === "tool_pending") {
+            return {
+              job: jobId,
+              bot: "my-writer",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "waiting_approval",
+              steps: 2,
+              tokens: 160,
+              pending: {
+                callId: "call_sbx_9",
+                tool: "sandbox_exec",
+                input: JSON.stringify({ language: "sh", code: "ls -la" }),
+              },
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+            };
+          }
+          return {
+            job: jobId,
+            bot: "my-writer",
+            owner: "did:zu:ada",
+            role: "editor",
+            state: "done",
+            steps: 3,
+            tokens: 240,
+            text: "Completed cleanly.",
+            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Summarize notes"}' }],
+          };
+        }
+        if (call === "approve") {
+          approvePayloads.push(input);
+          modePhase = modePhase === "question" ? "tool_pending" : "done";
+          return { job: String(input.job), state: "queued" };
+        }
+        if (call === "say") {
+          sayCalled = true;
+          throw new Error("job is waiting for approval");
+        }
+        return {};
+      },
+    },
+  });
+  device.seed("did:zu:city", {
+    type: "city/role",
+    key: "coord-ada",
+    to: "did:zu:city",
+    at: NOW - 10_000,
+    body: { who: "did:zu:ada", kind: "coordinator", ok: true },
+  });
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
+
+  const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
+  plusBtn.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("Include Local Plugin Data"));
+  const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Include Local Plugin Data"),
+  ) as HTMLButtonElement;
+  localDataToggle.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-files")?.textContent).toContain("Local Plugin Data"));
+
+  const setTextarea = (el: HTMLTextAreaElement, val: string) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(el, val);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  setTextarea(composer, "Summarize notes");
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
+  expect(startPayloads).toHaveLength(0);
+
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: false, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(startPayloads).toHaveLength(1));
+  await vi.waitFor(() => expect(box.querySelector(".dm-files")).toBeNull());
+
+  await vi.waitFor(() => expect(box.querySelector('[data-status="failed"]')).not.toBeNull());
+  expect(box.textContent).toContain("Failed");
+  expect(box.textContent).toContain("This city’s AI allowance for this period is used up.");
+  expect([...box.querySelectorAll(".dm-alert-banner button")].map((b) => b.textContent)).toEqual(["AI Settings", "Embassy"]);
+
+  const retryFailedBtn = box.querySelector('[data-status="failed"] button') as HTMLButtonElement;
+  retryFailedBtn.click();
+
+  await vi.waitFor(() => expect(box.querySelector('[data-status="stopped"]')).not.toBeNull());
+  expect(box.textContent).toContain("Stopped");
+  expect(box.textContent).toContain("step limit reached");
+
+  const retryStoppedBtn = box.querySelector('[data-status="stopped"] button') as HTMLButtonElement;
+  retryStoppedBtn.click();
+  await vi.waitFor(() => expect(startPayloads).toHaveLength(3));
+  expect(startPayloads[2]?.fromCheckpoint).toBe(2);
+
+  await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
+  const composerWhileQuestion = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  setTextarea(composerWhileQuestion, "Detailed two-page brief");
+  composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(1));
+  expect(sayCalled).toBe(false);
+  expect(approvePayloads[0]?.input).toBe(JSON.stringify({ answer: "Detailed two-page brief" }));
+
+  await vi.waitFor(() => expect(box.textContent).toContain("sandbox_exec"));
+  const composerWhileTool = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  expect(composerWhileTool.disabled).toBe(true);
+  expect(composerWhileTool.getAttribute("placeholder")).toBe("Approve or deny the pending action above…");
+
+  const approveToolBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Approve") as HTMLButtonElement;
+  approveToolBtn.click();
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(2));
+  expect(approvePayloads[1]?.allow).toBe(true);
+  expect(approvePayloads[1]?.input).toBeUndefined();
+  await vi.waitFor(() => expect(box.textContent).toContain("Completed cleanly."));
+
+  const settingsBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Settings") as HTMLButtonElement;
+  settingsBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
+  const pluginLabels = [...box.querySelectorAll(".dm-plugin-toggle span")].map((s) => s.textContent);
+  expect(pluginLabels).toContain("Notices");
+  expect(pluginLabels).toContain("Spaces");
+  expect(pluginLabels).not.toContain("Bulletin");
+  expect(pluginLabels.some((l) => l?.includes("("))).toBe(false);
+  expect(pluginLabels).not.toContain("Vault");
+  expect(pluginLabels).not.toContain("Identity");
+  expect(pluginLabels).not.toContain("Services");
+
+  const dialog = box.querySelector('[role="dialog"]') as HTMLElement;
+  dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
+
+  settingsBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).not.toBeNull());
+  (box.querySelector(".dm-backdrop-close") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
+
+  await app.dispose();
+  device.dispose();
+
+  const offlineDevice = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    now: NOW,
+    offline: true,
+  });
+  await offlineDevice.settle();
+  const offlineModel = offlineDevice.model<DemosModel>("demos");
+
+  const offlineRoot = new Context();
+  root = offlineRoot;
+  await offlineRoot.use(ViewService);
+  await offlineRoot.use(renderer);
+  await offlineRoot.use(locale);
+  const offlineFrame = await framed(offlineRoot);
+  await offlineRoot.use(client);
+  const offlineApp = offlineRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", offlineModel) }, "demos"));
+  await offlineApp;
+  await vi.waitFor(() => expect(hasMainEntry(offlineRoot, "demos")).toBe(true));
+
+  offlineFrame.open("demos");
+  await vi.waitFor(() => expect(offlineFrame.box.querySelector(".dm-alert-banner")).not.toBeNull());
+  expect(offlineFrame.box.textContent).toContain("AI Settings");
+  expect(offlineFrame.box.textContent).not.toContain("Offline");
+
+  await offlineApp.dispose();
+  offlineDevice.dispose();
 });

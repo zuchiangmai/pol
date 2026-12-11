@@ -8,7 +8,13 @@ import {
   type PAGE_SERVICES,
 } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
-import { type AdoptResult, adoptDeliverable, recordPluginActionReceipt } from "./adopt.ts";
+import {
+  type AdoptResult,
+  adoptDeliverable,
+  LOCAL_RECEIPTS_STORE_TYPE,
+  parseStoredLocalReceipt,
+  recordPluginActionReceipt,
+} from "./adopt.ts";
 import {
   type DispatchOptions,
   type DispatchResult,
@@ -37,14 +43,20 @@ import {
   type DemosPlanStatus,
   type DemosPlanStep,
   type DemosQuestion,
+  type DemosReceipt,
   type DemosScope,
   type DemosSnapshot,
   type DemosTaskDetail,
   type DemosTaskSummary,
+  extractErrorEventText,
   isAgentRole,
+  isAiQuotaText,
   isDeliverableKind,
   isDemosScope,
+  isMissingAiKeyText,
   previewDeliverable,
+  SYSTEM_PLUGIN_APPS,
+  stripStandingInstructionsPrefix,
 } from "./model.ts";
 import { CityBots, demosBotsUnit, demosReceiptsUnit } from "./units.ts";
 
@@ -52,10 +64,65 @@ export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "ran
 
 const TASKS_STORE_TYPE = "demos/tasks";
 const BOTS_STORE_TYPE = "demos/bots";
+const DELETED_TASKS_STORE_TYPE = "demos/deleted-tasks";
 const MAX_CACHED_TASKS_ITEMS = 50;
+const MAX_DELETED_TASKS_ITEMS = 200;
 const POLL_INTERVAL_MS = 400;
+const POLL_MAX_INTERVAL_MS = 3200;
+const MAX_WATCH_TRANSIENT_ERRORS = 6;
 const CACHED_READ_PAUSE_MS = 40;
 const CACHED_READ_PAUSE_STEPS = 3;
+
+function personalAiOptedIn(ctx: DemosCtx): boolean {
+  try {
+    const probe = ctx as DemosCtx & {
+      services?: { list?: () => readonly { name: string; chosen?: string; active?: string }[] };
+      get?: (
+        name: string,
+        required?: boolean,
+      ) => { list?: () => readonly { name: string; chosen?: string; active?: string }[] } | undefined;
+    };
+    const table = probe.services ?? (typeof probe.get === "function" ? probe.get("services", false) : undefined);
+    const row = table?.list?.().find((item) => item.name === "ai");
+    return row?.chosen === "personal-ai" && row.active === "personal-ai";
+  } catch {
+    return false;
+  }
+}
+
+function isAgentStateUnconfigured(res: unknown): boolean {
+  if (res === null || typeof res !== "object") return false;
+  const rec = res as { key?: unknown; configured?: unknown };
+  if (rec.configured === false) return true;
+  return rec.key === "missing" || rec.key === "invalid" || rec.key === "empty";
+}
+
+function lastPositiveSeq(events: readonly DemosEventItem[]): number {
+  let max = 0;
+  for (const ev of events) {
+    if (ev.seq > max) max = ev.seq;
+  }
+  return max;
+}
+
+function needsRemoteHydration(task: DemosTaskDetail, remoteDeliverableCount?: number, remoteCheckpointCount?: number): boolean {
+  if (task.state === "done") {
+    if (task.text === undefined && task.deliverables.length === 0) return true;
+    if (remoteDeliverableCount !== undefined && remoteDeliverableCount > task.deliverables.length) return true;
+    if (remoteCheckpointCount !== undefined && remoteCheckpointCount > task.checkpoints.length) return true;
+    return false;
+  }
+  if (task.state === "failed") {
+    return !task.error;
+  }
+  if (task.state === "stopped") {
+    return !task.events.some((ev) => ev.kind === "stopped");
+  }
+  if (task.state === "waiting_approval") {
+    return task.question === undefined && task.pending === undefined;
+  }
+  return false;
+}
 
 interface StoredPersonalBot {
   readonly id: string;
@@ -125,7 +192,7 @@ function cleanPluginsList(raw: unknown): readonly string[] {
   for (const item of raw) {
     if (typeof item !== "string") continue;
     const trimmed = item.trim();
-    if (!trimmed || trimmed === "demos" || seen.has(trimmed)) continue;
+    if (!trimmed || SYSTEM_PLUGIN_APPS.has(trimmed) || seen.has(trimmed)) continue;
     seen.add(trimmed);
     out.push(trimmed.slice(0, 64));
     if (out.length >= 32) break;
@@ -255,7 +322,7 @@ function mergeCityBots(records: readonly DemosCityBotRecord[], coordinators: Rea
 }
 
 function inferBotIdForTask(scope: DemosScope, role: AgentRoleId, explicitBot?: string): string {
-  if (explicitBot && explicitBot.trim()) return explicitBot.trim();
+  if (explicitBot?.trim()) return explicitBot.trim();
   if (scope === "city") {
     if (role === "editor") return "city-editor";
     if (role === "curator") return "city-curator";
@@ -383,7 +450,8 @@ function parseEventList(raw: unknown): DemosEventItem[] {
 
 function parseStoredTask(key: string, value: ValueMap, cityDid: string): DemosTaskDetail | undefined {
   const job = typeof value.job === "string" && value.job.trim() ? value.job.trim() : key;
-  const ask = typeof value.ask === "string" ? value.ask : "";
+  const rawAsk = typeof value.ask === "string" ? value.ask : "";
+  const ask = stripStandingInstructionsPrefix(rawAsk);
   if (!job || !ask) return undefined;
   const owner = typeof value.owner === "string" ? value.owner : "";
   const scope: DemosScope = isDemosScope(value.scope) ? value.scope : cityDid !== "" && owner === cityDid ? "city" : "self";
@@ -549,12 +617,16 @@ function synthesizeAiDeliverable(id: string, role: AgentRoleId, ask: string, tex
 interface LocalDemosState {
   readonly hydrated: boolean;
   readonly mode: DemosMode;
+  readonly agentUnconfigured: boolean;
+  readonly personalAiBus: boolean;
   readonly busy: boolean;
   readonly scope: DemosScope;
   readonly activeRole: AgentRoleId;
   readonly activeBotId?: string;
   readonly activeJobId?: string;
   readonly byJob: ReadonlyMap<string, DemosTaskDetail>;
+  readonly deletedJobs: ReadonlyMap<string, number>;
+  readonly localReceipts: ReadonlyMap<string, DemosReceipt>;
   readonly personalBots: ReadonlyMap<string, StoredPersonalBot>;
   readonly plugins: readonly AppCommandSummary[];
   readonly error?: string;
@@ -565,6 +637,7 @@ const FALLBACK_BOT: DemosBot = DEFAULT_PERSONAL_BOTS[0] as DemosBot;
 const EMPTY_SNAPSHOT: DemosSnapshot = {
   ready: false,
   mode: "none",
+  personalAi: false,
   busy: false,
   me: "",
   city: null,
@@ -595,24 +668,56 @@ function selectReadCommandForContext(commands: AppCommandSummary["commands"]): s
 }
 
 export function demosStudio(ctx: DemosCtx): DemosModel {
-  const modeOf = (): DemosMode => (ctx["svc.agent"] !== undefined ? "agent" : ctx["svc.ai"] !== undefined ? "ai" : "none");
+  const isPersonalAiActive = (busOptIn = false): boolean => busOptIn || personalAiOptedIn(ctx);
+  const modeOf = (agentUnconfigured = false, busOptIn = false): DemosMode => {
+    if (ctx["svc.agent"] !== undefined) {
+      if (agentUnconfigured && isPersonalAiActive(busOptIn) && ctx["svc.ai"] !== undefined) {
+        return "ai";
+      }
+      return "agent";
+    }
+    return ctx["svc.ai"] !== undefined ? "ai" : "none";
+  };
   const initialCityDid = ctx.city.now().did;
   const receiptSlice = ctx.projections.register(demosReceiptsUnit(initialCityDid));
   const cityBotSlice = ctx.projections.register(demosBotsUnit(initialCityDid));
 
   const localState = cell<LocalDemosState>({
     hydrated: false,
-    mode: modeOf(),
+    mode: modeOf(false, false),
+    agentUnconfigured: false,
+    personalAiBus: false,
     busy: false,
     scope: "self",
     activeRole: "editor",
     byJob: new Map(),
+    deletedJobs: new Map(),
+    localReceipts: new Map(),
     personalBots: new Map(),
     plugins: [],
   });
 
   let disposed = false;
-  let pollGen = 0;
+  const pollGenByJob = new Map<string, number>();
+  const activeWatchers = new Set<string>();
+
+  const bumpJobPollGen = (jobId: string): number => {
+    const next = (pollGenByJob.get(jobId) ?? 0) + 1;
+    pollGenByJob.set(jobId, next);
+    return next;
+  };
+
+  const cancelJobWatch = (jobId: string): void => {
+    bumpJobPollGen(jobId);
+    activeWatchers.delete(jobId);
+  };
+
+  const cancelAllWatches = (): void => {
+    for (const id of [...pollGenByJob.keys()]) {
+      bumpJobPollGen(id);
+    }
+    activeWatchers.clear();
+  };
 
   const updateLocal = (
     patch: Partial<LocalDemosState> & {
@@ -622,22 +727,82 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     },
   ): void => {
     const cur = localState.getSnapshot();
+    const nextAgentUnconfigured = patch.agentUnconfigured ?? cur.agentUnconfigured;
+    const nextPersonalAiBus = patch.personalAiBus ?? cur.personalAiBus;
     const nextError = patch.clearError ? undefined : patch.error !== undefined ? patch.error : cur.error;
     const nextActiveJob = patch.clearActiveJob ? undefined : patch.activeJobId !== undefined ? patch.activeJobId : cur.activeJobId;
     const nextActiveBot = patch.clearActiveBot ? undefined : patch.activeBotId !== undefined ? patch.activeBotId : cur.activeBotId;
     localState.set({
       hydrated: patch.hydrated ?? cur.hydrated,
-      mode: patch.mode ?? modeOf(),
+      mode: patch.mode ?? modeOf(nextAgentUnconfigured, nextPersonalAiBus),
+      agentUnconfigured: nextAgentUnconfigured,
+      personalAiBus: nextPersonalAiBus,
       busy: patch.busy ?? cur.busy,
       scope: patch.scope ?? cur.scope,
       activeRole: patch.activeRole ?? cur.activeRole,
       byJob: patch.byJob ?? cur.byJob,
+      deletedJobs: patch.deletedJobs ?? cur.deletedJobs,
+      localReceipts: patch.localReceipts ?? cur.localReceipts,
       personalBots: patch.personalBots ?? cur.personalBots,
       plugins: patch.plugins ?? cur.plugins,
       ...(nextActiveBot !== undefined ? { activeBotId: nextActiveBot } : {}),
       ...(nextActiveJob !== undefined ? { activeJobId: nextActiveJob } : {}),
       ...(nextError !== undefined ? { error: nextError } : {}),
     });
+  };
+
+  const probePersonalAiBus = async (): Promise<boolean> => {
+    if (personalAiOptedIn(ctx)) return true;
+    const bus = ctx.commandBus;
+    if (!bus) return localState.getSnapshot().personalAiBus;
+    try {
+      const res = await bus.invoke("services", "list", { service: "ai" });
+      if (!res.ok || res.data === null || typeof res.data !== "object") return false;
+      const rows = (res.data as { rows?: unknown }).rows;
+      if (!Array.isArray(rows)) return false;
+      const opted = rows.some((item) => {
+        if (item === null || typeof item !== "object") return false;
+        const r = item as { name?: unknown; chosen?: unknown; active?: unknown };
+        return r.name === "ai" && r.chosen === "personal-ai" && r.active === "personal-ai";
+      });
+      if (!disposed && opted !== localState.getSnapshot().personalAiBus) {
+        updateLocal({ personalAiBus: opted });
+      }
+      return opted;
+    } catch {
+      return false;
+    }
+  };
+
+  const probeAgentUnconfigured = async (): Promise<boolean> => {
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      if (localState.getSnapshot().agentUnconfigured) {
+        updateLocal({ agentUnconfigured: false });
+      }
+      return false;
+    }
+    const raced = await raceClockPause(
+      agent.call("state", {}).then(
+        (res) => ({ ok: true as const, res }),
+        () => ({ ok: false as const }),
+      ),
+      ctx.clock.pause,
+    );
+    if (!raced.ok || !raced.value.ok) {
+      return localState.getSnapshot().agentUnconfigured;
+    }
+    const unconfigured = isAgentStateUnconfigured(raced.value.res);
+    if (!disposed) {
+      updateLocal({ agentUnconfigured: unconfigured });
+    }
+    return unconfigured;
+  };
+
+  const recordLocalReceiptInState = (receipt: DemosReceipt): void => {
+    const next = new Map(localState.getSnapshot().localReceipts);
+    next.set(receipt.key, receipt);
+    updateLocal({ localReceipts: next });
   };
 
   const ensureDeliverablePluginsDescribed = async (deliverables: readonly DemosDeliverable[]): Promise<void> => {
@@ -651,7 +816,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const preview = previewDeliverable(deliv);
       if (preview.kind !== "plugin_actions") continue;
       for (const act of preview.actions) {
-        if (!have.has(act.app) && act.app !== "demos") missing.add(act.app);
+        if (!have.has(act.app) && !SYSTEM_PLUGIN_APPS.has(act.app)) missing.add(act.app);
       }
     }
     if (missing.size === 0) return;
@@ -670,7 +835,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const bus = ctx.commandBus;
     if (!bus) return localState.getSnapshot().plugins;
     const listed = await bus.listApps().catch(() => [] as readonly AppCommandSummary[]);
-    const filtered = listed.filter((entry) => entry.app !== "demos");
+    const filtered = listed.filter((entry) => !SYSTEM_PLUGIN_APPS.has(entry.app));
     if (!disposed) {
       updateLocal({ plugins: filtered });
     }
@@ -679,6 +844,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const upsertTask = async (task: DemosTaskDetail, persist = true): Promise<void> => {
     const cur = localState.getSnapshot();
+    if (cur.deletedJobs.has(task.job)) return;
     const nextMap = new Map(cur.byJob);
     nextMap.set(task.job, task);
     if (nextMap.size > MAX_CACHED_TASKS_ITEMS) {
@@ -696,17 +862,34 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const loadLocalState = async (): Promise<void> => {
-    const [taskRows, botRows] = await Promise.all([
+    const [taskRows, botRows, deletedRows, localReceiptRows] = await Promise.all([
       ctx.data.read(TASKS_STORE_TYPE).catch(() => []),
       ctx.data.read(BOTS_STORE_TYPE).catch(() => []),
+      ctx.data.read(DELETED_TASKS_STORE_TYPE).catch(() => []),
+      ctx.data.read(LOCAL_RECEIPTS_STORE_TYPE).catch(() => []),
     ]);
     if (disposed) return;
     const cityDid = ctx.city.source.getSnapshot().did;
     const cur = localState.getSnapshot();
+
+    const parsedDeleted: { readonly job: string; readonly deletedAt: number }[] = [];
+    for (const row of deletedRows) {
+      const job = typeof row.value.job === "string" && row.value.job.trim() ? row.value.job.trim() : row.key.trim();
+      if (!job) continue;
+      const deletedAt = Number(row.value.deletedAt ?? 0);
+      parsedDeleted.push({ job, deletedAt: Number.isFinite(deletedAt) ? deletedAt : 0 });
+    }
+    parsedDeleted.sort((a, b) => a.deletedAt - b.deletedAt || a.job.localeCompare(b.job));
+    const boundedDeleted = parsedDeleted.slice(-MAX_DELETED_TASKS_ITEMS);
+    const nextDeleted = new Map(cur.deletedJobs);
+    for (const item of boundedDeleted) {
+      nextDeleted.set(item.job, item.deletedAt);
+    }
+
     const nextTasks = new Map(cur.byJob);
     for (const row of taskRows) {
       const parsed = parseStoredTask(row.key, row.value, cityDid);
-      if (parsed && !nextTasks.has(parsed.job)) {
+      if (parsed && !nextDeleted.has(parsed.job) && !nextTasks.has(parsed.job)) {
         nextTasks.set(parsed.job, parsed);
       }
     }
@@ -717,7 +900,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         nextPersonalBots.set(parsed.id, parsed);
       }
     }
-    updateLocal({ hydrated: true, byJob: nextTasks, personalBots: nextPersonalBots });
+    const nextLocalReceipts = new Map(cur.localReceipts);
+    for (const row of localReceiptRows) {
+      const parsed = parseStoredLocalReceipt(row.key, row.value);
+      if (parsed && !nextLocalReceipts.has(parsed.key)) {
+        nextLocalReceipts.set(parsed.key, parsed);
+      }
+    }
+    updateLocal({
+      hydrated: true,
+      byJob: nextTasks,
+      deletedJobs: nextDeleted,
+      localReceipts: nextLocalReceipts,
+      personalBots: nextPersonalBots,
+    });
     for (const item of nextTasks.values()) {
       void ensureDeliverablePluginsDescribed(item.deliverables);
     }
@@ -772,9 +968,25 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const tasks = visibleDetails.map(toSummary);
       const active = local.activeJobId !== undefined ? visibleDetails.find((t) => t.job === local.activeJobId) : undefined;
 
+      const receiptMap = new Map<string, DemosReceipt>();
+      for (const pubRec of receipts) {
+        receiptMap.set(pubRec.key, pubRec);
+      }
+      for (const locRec of local.localReceipts.values()) {
+        if (locRec.by !== "" && me !== "" && locRec.by !== me) continue;
+        const prevRec = receiptMap.get(locRec.key);
+        if (!prevRec || locRec.at > prevRec.at) {
+          receiptMap.set(locRec.key, locRec);
+        }
+      }
+      const mergedReceipts = [...receiptMap.values()].sort(
+        (a, b) => b.at - a.at || (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+      );
+
       return {
         ready: true,
-        mode: local.mode,
+        mode: modeOf(local.agentUnconfigured, local.personalAiBus),
+        personalAi: isPersonalAiActive(local.personalAiBus),
         busy: local.busy,
         me,
         city: cityDid !== "" ? cityDid : null,
@@ -786,7 +998,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         bots,
         plugins: local.plugins,
         tasks,
-        receipts,
+        receipts: mergedReceipts,
         ...(active !== undefined ? { active } : {}),
         ...(local.error !== undefined ? { error: local.error } : {}),
       };
@@ -860,20 +1072,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!firstUser) return "";
       try {
         const parsed = JSON.parse(firstUser.data) as { text?: unknown; ask?: unknown };
-        if (typeof parsed.text === "string") return parsed.text;
-        if (typeof parsed.ask === "string") return parsed.ask;
+        if (typeof parsed.text === "string") return stripStandingInstructionsPrefix(parsed.text);
+        if (typeof parsed.ask === "string") return stripStandingInstructionsPrefix(parsed.ask);
         return "";
       } catch {
         return "";
       }
     })();
 
-    const plan = remote.plan !== undefined ? parsePlanList(remote.plan) : (existing?.plan ?? []);
+    const plan = remote.plan !== undefined ? parsePlanList(remote.plan) : appendEvents ? (existing?.plan ?? []) : [];
     const checkpoints = remote.checkpoints !== undefined ? parseCheckpointList(remote.checkpoints) : (existing?.checkpoints ?? []);
-    const deliverables = remote.deliverables !== undefined ? parseDeliverableList(remote.deliverables) : (existing?.deliverables ?? []);
+    const deliverables =
+      remote.deliverables !== undefined ? parseDeliverableList(remote.deliverables) : appendEvents ? (existing?.deliverables ?? []) : [];
     const question = remote.question !== undefined ? parseQuestion(remote.question) : undefined;
     const pending = remote.pending !== undefined ? parsePending(remote.pending) : undefined;
-    const mergedText = remote.text ?? existing?.text;
+    const mergedText = remote.text !== undefined ? remote.text : appendEvents ? existing?.text : undefined;
+    const resolvedError = remote.error ?? (remote.state === "failed" ? extractErrorEventText(events) : undefined);
 
     const detail: DemosTaskDetail = {
       job: jobId,
@@ -886,7 +1100,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       steps: Number(remote.steps),
       tokens: Number(remote.tokens),
       ...(mergedText !== undefined ? { text: mergedText } : {}),
-      ...(remote.error !== undefined ? { error: remote.error } : {}),
+      ...(resolvedError !== undefined ? { error: resolvedError } : {}),
       ...(remote.state === "waiting_approval" && pending !== undefined ? { pending } : {}),
       ...(remote.state === "waiting_approval" && question !== undefined ? { question } : {}),
       plan,
@@ -903,33 +1117,132 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const watch = async (jobId: string, startCursor: number): Promise<void> => {
-    const gen = ++pollGen;
+    if (localState.getSnapshot().deletedJobs.has(jobId)) return;
+    const gen = bumpJobPollGen(jobId);
+    activeWatchers.add(jobId);
     let cursor = startCursor;
-    while (!disposed && gen === pollGen) {
-      const agent = ctx["svc.agent"];
-      if (!agent) return;
-      try {
-        const snap = await agent.call("get", { job: jobId, after: cursor });
-        if (disposed || gen !== pollGen) return;
-        const detail = await applyRemoteSnapshot(jobId, snap, true);
-        const lastSeq = detail.events.at(-1)?.seq ?? cursor;
-        if (lastSeq > cursor) cursor = lastSeq;
-        if (detail.state !== "queued" && detail.state !== "running") return;
-      } catch (err) {
-        if (disposed || gen !== pollGen) return;
-        updateLocal({ error: errorMessage(err) });
-        return;
+    let consecutiveErrors = 0;
+    try {
+      while (!disposed && pollGenByJob.get(jobId) === gen) {
+        const agent = ctx["svc.agent"];
+        if (!agent || localState.getSnapshot().deletedJobs.has(jobId)) return;
+        let delayMs = POLL_INTERVAL_MS;
+        try {
+          const snap = await agent.call("get", { job: jobId, after: cursor });
+          if (disposed || pollGenByJob.get(jobId) !== gen) return;
+          consecutiveErrors = 0;
+          const detail = await applyRemoteSnapshot(jobId, snap, cursor > 0);
+          const lastSeq = lastPositiveSeq(detail.events) || cursor;
+          if (lastSeq > cursor) cursor = lastSeq;
+          if (detail.state !== "queued" && detail.state !== "running") return;
+        } catch (err) {
+          if (disposed || pollGenByJob.get(jobId) !== gen) return;
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= MAX_WATCH_TRANSIENT_ERRORS) {
+            updateLocal({ error: errorMessage(err) });
+            return;
+          }
+          delayMs = Math.min(POLL_MAX_INTERVAL_MS, POLL_INTERVAL_MS * 2 ** (consecutiveErrors - 1));
+        }
+        if (ctx.clock.pause) await ctx.clock.pause(delayMs);
+        else return;
       }
-      if (ctx.clock.pause) await ctx.clock.pause(POLL_INTERVAL_MS);
-      else return;
+    } finally {
+      if (pollGenByJob.get(jobId) === gen) {
+        activeWatchers.delete(jobId);
+      }
+    }
+  };
+
+  const openTask = async (jobId: string, activate: boolean): Promise<DemosTaskDetail | undefined> => {
+    if (localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
+    const agent = ctx["svc.agent"];
+    const cached = localState.getSnapshot().byJob.get(jobId);
+    if (!agent) {
+      if (cached && activate) {
+        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: cached.scope, activeRole: cached.role, clearError: true });
+      }
+      return cached;
+    }
+
+    if (cached) {
+      if (activate) {
+        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: cached.scope, activeRole: cached.role, clearError: true });
+      }
+      const raced = await raceClockPause(
+        agent.call("get", { job: jobId, after: 0 }).then(
+          (value) => ({ fetched: true as const, value }),
+          (err: unknown) => ({ fetched: false as const, err }),
+        ),
+        ctx.clock.pause,
+      );
+      if (!raced.ok || !raced.value.fetched || disposed) {
+        if ((cached.state === "queued" || cached.state === "running") && !activeWatchers.has(jobId)) {
+          void watch(jobId, lastPositiveSeq(cached.events));
+        }
+        return cached;
+      }
+      const detail = await applyRemoteSnapshot(jobId, raced.value.value, false);
+      if (activate) {
+        updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: detail.scope, activeRole: detail.role });
+      }
+      const lastSeq = lastPositiveSeq(detail.events);
+      if (detail.state === "queued" || detail.state === "running") {
+        void watch(jobId, lastSeq);
+      } else {
+        cancelJobWatch(jobId);
+      }
+      return detail;
+    }
+
+    if (activate) updateLocal({ busy: true, clearError: true });
+    try {
+      const snap = await agent.call("get", { job: jobId, after: 0 });
+      if (disposed) return undefined;
+      const detail = await applyRemoteSnapshot(jobId, snap, false);
+      if (activate) {
+        updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: detail.scope, activeRole: detail.role });
+      }
+      const lastSeq = lastPositiveSeq(detail.events);
+      if (detail.state === "queued" || detail.state === "running") {
+        void watch(jobId, lastSeq);
+      } else {
+        cancelJobWatch(jobId);
+      }
+      return detail;
+    } catch (err) {
+      if (!disposed && activate) updateLocal({ error: errorMessage(err) });
+      return undefined;
+    } finally {
+      if (!disposed && activate) updateLocal({ busy: false });
+    }
+  };
+
+  const open = (jobId: string): Promise<DemosTaskDetail | undefined> => openTask(jobId, true);
+
+  const resumeCachedRunningWatches = (): void => {
+    if (!ctx["svc.agent"] || disposed) return;
+    const cur = localState.getSnapshot();
+    for (const task of cur.byJob.values()) {
+      if (cur.deletedJobs.has(task.job)) continue;
+      if ((task.state === "queued" || task.state === "running") && !activeWatchers.has(task.job)) {
+        void watch(task.job, lastPositiveSeq(task.events));
+      }
     }
   };
 
   const refresh = async (): Promise<void> => {
-    updateLocal({ mode: modeOf() });
     void listPlugins();
+    void probePersonalAiBus();
     const agent = ctx["svc.agent"];
-    if (!agent) return;
+    if (!agent) {
+      updateLocal({ agentUnconfigured: false });
+      return;
+    }
+    await probeAgentUnconfigured();
+    if (disposed) return;
+    resumeCachedRunningWatches();
+
     const view = ctx.city.source.getSnapshot();
     const me = view.me ?? "";
     const cityDid = view.did;
@@ -943,16 +1256,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ];
       const results = await Promise.all(calls);
       if (disposed) return;
-      const curMap = new Map(localState.getSnapshot().byJob);
+      const curSnap = localState.getSnapshot();
+      const deletedSet = curSnap.deletedJobs;
+      const curMap = new Map(curSnap.byJob);
       const toPersist: DemosTaskDetail[] = [];
+      const toHydrate: string[] = [];
 
       for (const res of results) {
         for (const j of res.jobs) {
+          if (deletedSet.has(j.job)) continue;
           const existing = curMap.get(j.job);
           const owner = j.owner ?? existing?.owner ?? me;
           const scope: DemosScope = cityDid !== "" && owner === cityDid ? "city" : (existing?.scope ?? "self");
           const role: AgentRoleId = isAgentRole(j.role) ? j.role : (existing?.role ?? "editor");
           const bot = inferBotIdForTask(scope, role, j.bot ?? existing?.bot);
+          const cleanAsk = existing?.ask || stripStandingInstructionsPrefix(j.ask) || j.job;
           const merged: DemosTaskDetail = {
             job: j.job,
             bot,
@@ -960,7 +1278,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             scope,
             role,
             state: j.state,
-            ask: j.ask || existing?.ask || j.job,
+            ask: cleanAsk,
             steps: Number(j.steps),
             tokens: Number(j.tokens),
             ...(existing?.text !== undefined ? { text: existing.text } : {}),
@@ -976,11 +1294,27 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           };
           curMap.set(merged.job, merged);
           toPersist.push(merged);
+
+          if (merged.state === "queued" || merged.state === "running") {
+            if (!activeWatchers.has(merged.job)) {
+              void watch(merged.job, lastPositiveSeq(merged.events));
+            }
+          } else {
+            const remoteDelivCount = typeof j.deliverableCount === "number" ? Number(j.deliverableCount) : undefined;
+            const remoteCpCount = typeof j.checkpointCount === "number" ? Number(j.checkpointCount) : undefined;
+            if (needsRemoteHydration(merged, remoteDelivCount, remoteCpCount)) {
+              toHydrate.push(merged.job);
+            }
+          }
         }
       }
       updateLocal({ byJob: curMap, clearError: true });
       for (const item of toPersist.slice(0, 15)) {
         void ctx.data.write(TASKS_STORE_TYPE, item.job, serializeTask(item)).catch(() => {});
+      }
+      if (toHydrate.length > 0 && !disposed) {
+        const uniqueHydrate = [...new Set(toHydrate)].slice(0, 15);
+        await Promise.allSettled(uniqueHydrate.map((id) => openTask(id, false)));
       }
     } catch (err) {
       if (!disposed) updateLocal({ error: errorMessage(err) });
@@ -1089,52 +1423,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
-  const open = async (jobId: string): Promise<DemosTaskDetail | undefined> => {
-    pollGen++;
-    const agent = ctx["svc.agent"];
-    const cached = localState.getSnapshot().byJob.get(jobId);
-    if (!agent) {
-      if (cached) {
-        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: cached.scope, activeRole: cached.role, clearError: true });
-      }
-      return cached;
-    }
-
-    if (cached) {
-      updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: cached.scope, activeRole: cached.role, clearError: true });
-      const raced = await raceClockPause(agent.call("get", { job: jobId, after: 0 }), ctx.clock.pause);
-      if (!raced.ok) {
-        return cached;
-      }
-      if (disposed) return cached;
-      const detail = await applyRemoteSnapshot(jobId, raced.value, false);
-      updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: detail.scope, activeRole: detail.role });
-      const lastSeq = detail.events.at(-1)?.seq ?? 0;
-      if (detail.state === "queued" || detail.state === "running") {
-        void watch(jobId, lastSeq);
-      }
-      return detail;
-    }
-
-    updateLocal({ busy: true, clearError: true });
-    try {
-      const snap = await agent.call("get", { job: jobId, after: 0 });
-      if (disposed) return undefined;
-      const detail = await applyRemoteSnapshot(jobId, snap, false);
-      updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: detail.scope, activeRole: detail.role });
-      const lastSeq = detail.events.at(-1)?.seq ?? 0;
-      if (detail.state === "queued" || detail.state === "running") {
-        void watch(jobId, lastSeq);
-      }
-      return detail;
-    } catch (err) {
-      if (!disposed) updateLocal({ error: errorMessage(err) });
-      return undefined;
-    } finally {
-      if (!disposed) updateLocal({ busy: false });
-    }
-  };
-
   const collectGrantedPluginSchemasAndContext = async (
     grantedPlugins: readonly string[],
     includeLocalContext: boolean,
@@ -1154,7 +1442,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const updatedSummaries: AppCommandSummary[] = [];
 
     for (const pluginName of grantedPlugins) {
-      if (pluginName === "demos") continue;
+      if (SYSTEM_PLUGIN_APPS.has(pluginName)) continue;
       const desc = await bus.describeApp(pluginName).catch(() => undefined);
       if (!desc) continue;
       updatedSummaries.push(desc);
@@ -1245,13 +1533,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       options.includeLocalPluginContext === true,
     );
     const allAttachments: readonly DemosAttachment[] = [...(options.attachments ?? []), ...contextAttachments].slice(0, 20);
-    const effectiveAsk =
-      targetBot.custom === true && targetBot.prompt.trim() !== ""
-        ? `[Standing instructions: ${targetBot.prompt.trim()}]\n\n${options.ask}`
-        : options.ask;
+    const trimmedPrompt = targetBot.prompt.trim().replace(/\]\n\n/g, "] \n\n");
+    const effectiveAsk = trimmedPrompt !== "" ? `[Standing instructions: ${trimmedPrompt}]\n\n${options.ask}` : options.ask;
 
-    if (agent) {
+    const [agentUnconfigured, hasPersonalAi] = await Promise.all([
+      agent ? probeAgentUnconfigured() : Promise.resolve(false),
+      probePersonalAiBus(),
+    ]);
+    const preferPersonalAi = agent !== undefined && agentUnconfigured && hasPersonalAi && ctx["svc.ai"] !== undefined;
+
+    if (agent && !preferPersonalAi) {
       updateLocal({ busy: true, activeBotId: botId, scope, activeRole: role, clearError: true });
+      let fallThroughToPersonalAi = false;
       try {
         const clientId = options.idempotencyKey ?? `dm_${hexId(ctx.random.bytes(6))}`;
         const started = await agent.call("start", {
@@ -1331,13 +1624,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         };
       } catch (err) {
         const msg = errorMessage(err);
-        if (!disposed) updateLocal({ error: msg });
-        return {
-          ok: false,
-          error: { code: "external_failed", retryable: true, messageKey: msg },
-        };
+        if ((isMissingAiKeyText(msg) || isAiQuotaText(msg)) && isPersonalAiActive(hasPersonalAi) && ctx["svc.ai"] !== undefined) {
+          if (!disposed) updateLocal({ agentUnconfigured: true, mode: "ai", clearError: true });
+          fallThroughToPersonalAi = true;
+        } else {
+          if (!disposed) updateLocal({ error: msg });
+          return {
+            ok: false,
+            error: { code: "external_failed", retryable: true, messageKey: msg },
+          };
+        }
       } finally {
-        if (!disposed) updateLocal({ busy: false });
+        if (!disposed && !fallThroughToPersonalAi) updateLocal({ busy: false });
       }
     }
 
@@ -1474,13 +1772,60 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
     const allow = input.allow ?? true;
+    const trimmedChoice = input.choice.trim();
+    const isQuestion = target.question !== undefined || target.pending?.tool === "ask_owner";
+    if (isQuestion && allow && trimmedChoice === "") {
+      return {
+        ok: false,
+        error: {
+          code: "invalid",
+          field: "choice",
+          retryable: false,
+          messageKey: "Choose or enter an answer.",
+        },
+      };
+    }
+
+    let overrideInput: string | undefined;
+    if (isQuestion) {
+      if (trimmedChoice !== "") {
+        overrideInput = JSON.stringify({ answer: trimmedChoice });
+      }
+    } else if (allow && trimmedChoice.startsWith("{")) {
+      try {
+        const parsed: unknown = JSON.parse(trimmedChoice);
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              field: "choice",
+              retryable: false,
+              messageKey: "Tool argument override must be a valid JSON object.",
+            },
+          };
+        }
+        overrideInput = trimmedChoice;
+      } catch {
+        return {
+          ok: false,
+          error: {
+            code: "invalid",
+            field: "choice",
+            retryable: false,
+            messageKey: "Tool argument override must be a valid JSON object.",
+          },
+        };
+      }
+    }
+
     updateLocal({ busy: true, clearError: true });
     try {
       const res = await agent.call("approve", {
         job: target.job,
         callId,
         allow,
-        ...(input.choice !== "" ? { input: JSON.stringify({ answer: input.choice }) } : {}),
+        ...(overrideInput !== undefined ? { input: overrideInput } : {}),
       });
       if (!disposed) {
         const cleared: DemosTaskDetail = {
@@ -1503,7 +1848,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           updatedAt: ctx.clock.now(),
         };
         await upsertTask(cleared, true);
-        const lastSeq = target.events.at(-1)?.seq ?? 0;
+        const lastSeq = lastPositiveSeq(target.events);
         void watch(target.job, lastSeq);
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
@@ -1538,7 +1883,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     try {
       const res = await agent.call("say", { job: target.job, text: input.text });
       if (!disposed) {
-        const lastSeq = target.events.reduce((max, ev) => (ev.seq > max ? ev.seq : max), 0);
+        const lastSeq = lastPositiveSeq(target.events);
         const optimisticEvent: DemosEventItem = {
           seq: -ctx.clock.now(),
           kind: "steer",
@@ -1642,12 +1987,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const restoredSeq = Number(res.restoredSeq);
       if (!disposed) {
         updateLocal({ activeJobId: res.job });
-        if (res.state === "queued" || res.state === "running") {
-          const existing = localState.getSnapshot().byJob.get(res.job);
-          void watch(res.job, existing?.events.reduce((max, ev) => (ev.seq > max ? ev.seq : max), 0) ?? 0);
-        } else {
-          await open(res.job);
-        }
+        await openTask(res.job, false);
       }
       return { ok: true, data: { job: res.job, restoredSeq, state: res.state } };
     } catch (err) {
@@ -1660,6 +2000,54 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const runAction = async (input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>> => {
+    const targetApp = input.app.trim();
+    if (targetApp === "demos") {
+      return {
+        ok: false,
+        error: {
+          code: "forbidden",
+          field: "app",
+          retryable: false,
+          messageKey: "Demos cannot invoke its own commands via runAction.",
+        },
+      };
+    }
+
+    const snap = state.getSnapshot();
+    const explicitJobId = input.job?.trim();
+    const task = resolveTargetTask(explicitJobId);
+    if (explicitJobId !== undefined && explicitJobId !== "" && !task) {
+      return {
+        ok: false,
+        error: {
+          code: "not_found",
+          field: "job",
+          retryable: false,
+          messageKey: "No task matches that job identifier.",
+        },
+      };
+    }
+
+    const botId = task?.bot ?? snap.activeBot.id;
+    const targetBot =
+      snap.bots.find((b) => b.id === botId) ??
+      DEFAULT_PERSONAL_BOTS.find((b) => b.id === botId) ??
+      DEFAULT_CITY_BOTS.find((b) => b.id === botId) ??
+      snap.activeBot;
+
+    if (!targetBot.plugins.includes(targetApp)) {
+      return {
+        ok: false,
+        error: {
+          code: "forbidden",
+          field: "app",
+          retryable: false,
+          messageKey: `Plugin "${targetApp}" is not granted to ${targetBot.name}.`,
+          nextStep: "Grant this plugin in Demos Settings before running its commands.",
+        },
+      };
+    }
+
     const bus = ctx.commandBus;
     if (!bus) {
       return {
@@ -1703,28 +2091,28 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     const dryRun = input.dryRun === true;
-    const outcome = await bus.invoke(input.app, input.command, parsedArgs, {
+    const outcome = await bus.invoke(targetApp, input.command, parsedArgs, {
       confirmed: true,
       ...(dryRun ? { dryRun: true } : {}),
     });
     if (!outcome.ok) return outcome;
 
-    const snap = state.getSnapshot();
-    const task = resolveTargetTask(input.job);
-    const deliverableId = input.deliverableId?.trim() || input.actionId?.trim() || `${input.app}.${input.command}`;
+    const deliverableId = input.deliverableId?.trim() || input.actionId?.trim() || `${targetApp}.${input.command}`;
 
     let receiptKey: string | undefined;
     if (!dryRun) {
       receiptKey = await recordPluginActionReceipt({
-        store: ctx.store,
+        data: ctx.data,
         city: ctx.city.source.getSnapshot(),
+        now: ctx.clock.now(),
         job: task?.job ?? "direct",
-        bot: task?.bot ?? snap.activeBot.id,
-        role: task?.role ?? snap.activeRole,
-        scope: task?.scope ?? snap.scope,
+        bot: targetBot.id,
+        role: task?.role ?? targetBot.role,
+        scope: task?.scope ?? targetBot.scope,
         deliverableId,
-        title: `${input.app}.${input.command}`,
-        targetKeys: [`${input.app}.${input.command}`],
+        title: `${targetApp}.${input.command}`,
+        targetKeys: [`${targetApp}.${input.command}`],
+        onLocalReceipt: recordLocalReceiptInState,
       });
     }
 
@@ -1732,7 +2120,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ok: true,
       data: {
         executed: !dryRun,
-        app: input.app,
+        app: targetApp,
         command: input.command,
         ...(input.deliverableId ? { deliverableId: input.deliverableId } : {}),
         ...(input.actionId ? { actionId: input.actionId } : {}),
@@ -1750,7 +2138,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   }): Promise<ActionOutcome<AdoptResult>> => {
     let task = resolveTargetTask(input.job);
     if (!task && input.job !== undefined && ctx["svc.agent"] !== undefined) {
-      task = await open(input.job);
+      task = await openTask(input.job, false);
     }
     if (!task) {
       return {
@@ -1772,6 +2160,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       now: ctx.clock.now(),
       task,
       deliverable,
+      onLocalReceipt: recordLocalReceiptInState,
       ...(input.target !== undefined ? { target: input.target } : {}),
     });
   };
@@ -1793,7 +2182,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No active task to stop." },
       };
     }
-    pollGen++;
+    cancelJobWatch(target.job);
     try {
       const res = await agent.call("stop", { job: target.job });
       if (!disposed) {
@@ -1822,14 +2211,36 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (dryRun === true) {
       return { ok: true, data: { removed: false, job: jobId, dryRun: true } };
     }
+    cancelJobWatch(jobId);
+    const now = ctx.clock.now();
     const nextMap = new Map(cur.byJob);
     nextMap.delete(jobId);
-    if (cur.activeJobId === jobId) pollGen++;
+
+    const nextDeleted = new Map(cur.deletedJobs);
+    nextDeleted.set(jobId, now);
+    const evictedDeleted: string[] = [];
+    if (nextDeleted.size > MAX_DELETED_TASKS_ITEMS) {
+      const sortedDeleted = [...nextDeleted.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+      const excess = nextDeleted.size - MAX_DELETED_TASKS_ITEMS;
+      for (let i = 0; i < excess; i++) {
+        const entry = sortedDeleted[i];
+        if (entry) {
+          nextDeleted.delete(entry[0]);
+          evictedDeleted.push(entry[0]);
+        }
+      }
+    }
+
     updateLocal({
       byJob: nextMap,
+      deletedJobs: nextDeleted,
       ...(cur.activeJobId === jobId ? { clearActiveJob: true } : {}),
     });
-    await ctx.data.remove(TASKS_STORE_TYPE, jobId).catch(() => {});
+    await Promise.all([
+      ctx.data.remove(TASKS_STORE_TYPE, jobId).catch(() => {}),
+      ctx.data.write(DELETED_TASKS_STORE_TYPE, jobId, { job: jobId, deletedAt: now }).catch(() => {}),
+      ...evictedDeleted.map((evictedId) => ctx.data.remove(DELETED_TASKS_STORE_TYPE, evictedId).catch(() => {})),
+    ]);
     return { ok: true, data: { removed: true, job: jobId } };
   };
 
@@ -1887,16 +2298,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           },
         };
       }
-      pollGen++;
       if (!shouldClearActive) {
         const latestForBot = snap.tasks.find((t) => t.bot === nextBot?.id);
         if (latestForBot) nextActiveJobId = latestForBot.job;
         else shouldClearActive = true;
       }
-    }
-
-    if (shouldClearActive) {
-      pollGen++;
     }
 
     updateLocal({
@@ -1906,6 +2312,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
     });
+
+    if (nextActiveJobId !== undefined && ctx["svc.agent"] !== undefined) {
+      const latestDetail = localState.getSnapshot().byJob.get(nextActiveJobId);
+      if (latestDetail && (latestDetail.state === "queued" || latestDetail.state === "running")) {
+        if (!activeWatchers.has(latestDetail.job)) {
+          void watch(latestDetail.job, lastPositiveSeq(latestDetail.events));
+        }
+      } else if (
+        !latestDetail ||
+        needsRemoteHydration(latestDetail) ||
+        (latestDetail.events.length === 0 && latestDetail.deliverables.length === 0 && latestDetail.text === undefined)
+      ) {
+        await openTask(nextActiveJobId, false);
+      }
+    }
 
     if (input.refresh === true) {
       await refresh();
@@ -1924,8 +2345,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const stopServices = ctx.on?.("services/changed", (svcName) => {
     if (svcName === "agent" || svcName === "ai") {
-      updateLocal({ mode: modeOf() });
-      if (svcName === "agent" && ctx["svc.agent"]) void refresh();
+      updateLocal({ mode: modeOf(localState.getSnapshot().agentUnconfigured) });
+      if (ctx["svc.agent"]) void refresh();
     }
   });
 
@@ -1933,11 +2354,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void ensureReady().then(() => {
       if (disposed) return;
       void listPlugins();
-      if (ctx["svc.agent"]) void refresh();
+      if (ctx["svc.agent"]) {
+        resumeCachedRunningWatches();
+        void refresh();
+      }
     });
     return () => {
       disposed = true;
-      pollGen++;
+      cancelAllWatches();
       stopServices?.();
     };
   }, "demos.lifecycle");
