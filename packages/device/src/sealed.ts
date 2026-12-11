@@ -1,4 +1,15 @@
-import { type BlobRef, compareRecent, decode, encode, type Header, resolvePath, utf8, type Value, type ValueMap } from "@pol/zu";
+import {
+  type BlobRef,
+  compareRecent,
+  decode,
+  encode,
+  findBlobRefs,
+  type Header,
+  resolvePath,
+  utf8,
+  type Value,
+  type ValueMap,
+} from "@pol/zu";
 import type { Context } from "cordis";
 
 /** Record type for a person's self-sealed private records. */
@@ -13,6 +24,20 @@ export interface Slot {
 
 function isMap(v: Value | undefined): v is ValueMap {
   return v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array);
+}
+
+function mergeBlobRefs(embedded: readonly BlobRef[], explicit: readonly BlobRef[] | undefined): BlobRef[] {
+  const seen = new Set<string>();
+  const out: BlobRef[] = [];
+  for (const list of [embedded, explicit ?? []]) {
+    for (const b of list) {
+      const key = b.ref.toString();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(b);
+    }
+  }
+  return out;
 }
 
 function kvOfBody(body: ValueMap | undefined): number | undefined {
@@ -116,7 +141,8 @@ export function sealedSlot(ctx: Context, name: string): Slot {
       if (!at || !keys || !store) throw new Error("this device cannot seal for the person");
       const kv = keys.kv();
       const box = await keys.sealOwn(encode(value), at.bound);
-      const hasBlobs = blobs !== undefined && blobs.length > 0;
+      const mergedBlobs = mergeBlobRefs(findBlobRefs(value), blobs);
+      const hasBlobs = mergedBlobs.length > 0;
       const body: ValueMap =
         kv > 1 || hasBlobs
           ? {
@@ -125,7 +151,7 @@ export function sealedSlot(ctx: Context, name: string): Slot {
               box,
               ...(hasBlobs
                 ? {
-                    blobs: blobs.map((b) => ({
+                    blobs: mergedBlobs.map((b) => ({
                       $type: "blob",
                       ref: b.ref,
                       mime: b.mime,

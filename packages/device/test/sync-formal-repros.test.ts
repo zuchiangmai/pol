@@ -219,7 +219,33 @@ class AsyncWebLockManager {
   }
 }
 
-function makeCoordDb(inner: MemoryDb, coordEnv: unknown): MemoryDb {
+const coordWatchers = new WeakMap<
+  MemoryDb,
+  Set<{ readonly page?: FakePage | undefined; readonly fn: (cids: readonly string[]) => void }>
+>();
+
+function watchersOf(inner: MemoryDb) {
+  let set = coordWatchers.get(inner);
+  if (!set) {
+    set = new Set();
+    coordWatchers.set(inner, set);
+  }
+  return set;
+}
+
+function makeCoordDb(inner: MemoryDb, coordEnv: { readonly page?: FakePage | undefined; readonly [key: string]: unknown }): MemoryDb {
+  const watchers = watchersOf(inner);
+  let ownEntry: { readonly page?: FakePage | undefined; readonly fn: (cids: readonly string[]) => void } | undefined;
+  const notifyPeers = (cids: readonly string[]): void => {
+    if (cids.length === 0) return;
+    for (const peer of [...watchers]) {
+      if (peer === ownEntry || peer.page?.hidden === true) continue;
+      queueMicrotask(() => {
+        if (peer.page?.hidden === true) return;
+        peer.fn(cids);
+      });
+    }
+  };
   return new Proxy(inner, {
     has(target, prop) {
       if (
@@ -242,6 +268,34 @@ function makeCoordDb(inner: MemoryDb, coordEnv: unknown): MemoryDb {
     get(target, prop, receiver) {
       if (prop === "paged") return true;
       if (prop === "coordEnv") return coordEnv;
+      if (prop === "watch") {
+        return (fn: (cids: readonly string[]) => void) => {
+          const entry = { page: coordEnv.page, fn };
+          ownEntry = entry;
+          watchers.add(entry);
+          return () => {
+            watchers.delete(entry);
+          };
+        };
+      }
+      if (prop === "putAll") {
+        return async (batch: Parameters<MemoryDb["putAll"]>[0]) => {
+          await target.putAll(batch);
+          notifyPeers(batch.records.map((r) => r.cid));
+        };
+      }
+      if (prop === "putRecord") {
+        return async (rec: Parameters<MemoryDb["putRecord"]>[0]) => {
+          await target.putRecord(rec);
+          notifyPeers([rec.cid]);
+        };
+      }
+      if (prop === "deleteRecord") {
+        return async (cid: string) => {
+          await target.deleteRecord(cid);
+          notifyPeers([cid]);
+        };
+      }
       if (prop === "hasCids") {
         return async (cids: readonly string[]) => {
           const rows = await target.records(cids);
@@ -530,5 +584,67 @@ describe("SyncService formal counterexample regressions", () => {
       expect(tab2.sync.inspect().leader).toBe(true);
       expect(tab2.sync.inspect().openStreams).toBe(1);
     });
+  });
+
+  it("A5 (I5_FollowerOutboxHandoverAndStatus): follower queueAll wakes leader delivery and follower emits sync/status to 0 when leader settles", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pol-sync-a5-"));
+    const storage = new Storage(root);
+    stops.push(() => {
+      storage.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+    const opts = { storage, keys: staticKeys(KEYS), live: new LiveBus(), liveHeartbeatMs: 100, diffSets: new DiffSets(storage, 10_000) };
+    const handler = createHandler(opts);
+
+    const locks = new AsyncWebLockManager();
+    const bus = new FakeBroadcastBus();
+    const page1 = new FakePage();
+    const page2 = new FakePage();
+    const sharedInner = new MemoryDb();
+
+    const startTab = async (page: FakePage) => {
+      const db = makeCoordDb(sharedInner, { dbName: "shared-a5", locks, createChannel: (n: string) => bus.create(n), page });
+      const ctx = new Context();
+      stops.push(() => ctx.fiber.dispose());
+      ctx.on("link/fetch", (req) => handler(req));
+      ctx.on("store/is-key", async (by, pub) => (KEYS[by] ?? []).includes(pub));
+      ctx.on("store/db", () => db);
+      await ctx.use(KeyService, { sensitive: [] });
+      ctx.keys.load({ did: ALICE, signer: alice, self: selfKey(ALICE_SECRET) });
+      await ctx.use(LinkService, LINK_CFG);
+      await ctx.use(RecordClient, STORE_CFG);
+      await ctx.use(SyncService, SYNC_CFG);
+      return ctx;
+    };
+
+    const tab1 = await startTab(page1);
+    await tab1.store.want({ by: ALICE, type: "pol/note" });
+    await vi.waitFor(() => {
+      expect(tab1.sync.inspect().leader).toBe(true);
+      expect(tab1.sync.inspect().openStreams).toBe(1);
+    });
+
+    const tab2 = await startTab(page2);
+    await vi.waitFor(() => expect(tab2.sync.inspect().leader).toBe(false));
+
+    let followerShownPending = tab2.sync.status().pending;
+    tab2.on("sync/status", () => {
+      followerShownPending = tab2.sync.status().pending;
+    });
+
+    const batch = await Promise.all(Array.from({ length: 18 }, (_, i) => makeRec(`item-${i}`, T0 + i + 1, `Item ${i}`)));
+    await tab2.store.acceptAll(batch.map((r) => ({ header: r.header, body: r.body })));
+    await tab2.store.queueAll(batch.map((r) => r.id));
+
+    expect(followerShownPending).toBe(18);
+
+    await vi.waitFor(
+      () => {
+        expect(tab1.sync.status().pending).toBe(0);
+        expect(tab2.sync.status().pending).toBe(0);
+        expect(followerShownPending).toBe(0);
+      },
+      { timeout: 1_500 },
+    );
   });
 });
