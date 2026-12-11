@@ -10,6 +10,7 @@ export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
 export const AGENT_GATE_METHODS = ["GET", "POST"] as const;
 
 const MAX_GATE_BODY_BYTES = 4 * 1024 * 1024;
+const GATE_DRAFT_THROTTLE_MS = 80;
 
 const ALLOWED_GATE_RPC_TOOLS = new Set([
   "update_plan",
@@ -17,6 +18,8 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "get_record",
   "query_plugin",
   "list_services",
+  "web_search",
+  "web_fetch",
   "tool_search",
   "draw_illustration",
   "deliver_draft",
@@ -30,6 +33,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
 
 export interface GateRunSession {
   readonly jobId: string;
+  readonly runKey?: string;
   readonly city: string;
   readonly asker: string;
   readonly owner: string;
@@ -67,6 +71,11 @@ export interface AgentGateOptions {
   readonly meter: Meter;
   readonly taint: SessionTaintTracker;
   readonly callModel: (jobId: string, req: AgentChatRequest) => Promise<AgentChatAnswer>;
+  readonly setLiveDraft?: (jobId: string, text: string) => void;
+  readonly clearLiveDraft?: (jobId: string) => void;
+  readonly hub?: ToolRunContext["hub"];
+  readonly readWebPage?: ToolRunContext["readWebPage"];
+  readonly searchWeb?: ToolRunContext["searchWeb"];
   readonly keepBlob?: ToolRunContext["keepBlob"];
   readonly drawIllustration?: ToolRunContext["drawIllustration"];
   readonly is?: ToolRunContext["is"];
@@ -444,76 +453,246 @@ export class AgentGate {
           ? false
           : session.think;
 
-    const answer = await this.opts.callModel(session.jobId, {
-      messages,
-      slot: session.slot,
-      maxTokens,
-      think,
-      ...(rawTools && rawTools.length > 0 ? { tools: rawTools } : {}),
-      user: createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16),
-    });
+    const userHash = createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16);
+    const commitAnswer = (answer: AgentChatAnswer) => {
+      session.stepsUsed += 1;
+      session.model = answer.model;
+      const used = answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text);
+      session.tokensUsed += used;
+      this.opts.meter.add(session.owner, used);
 
-    session.stepsUsed += 1;
-    session.model = answer.model;
-    const used = answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text);
-    session.tokensUsed += used;
-    this.opts.meter.add(session.owner, used);
-
-    const toolCalls = normalizeAnswerToolCalls(answer.calls);
-    const now = this.now();
-    this.opts.store.appendEvent(
-      session.jobId,
-      "assistant",
-      {
-        step: session.stepsUsed,
-        text: answer.text,
+      const toolCalls = normalizeAnswerToolCalls(answer.calls);
+      const now = this.now();
+      this.opts.store.appendEvent(
+        session.jobId,
+        "assistant",
+        {
+          step: session.stepsUsed,
+          text: answer.text,
+          model: answer.model,
+          tokens: used,
+          calls: toolCalls.length,
+        },
+        now,
+      );
+      this.opts.store.updateJob(session.jobId, {
         model: answer.model,
-        tokens: used,
-        calls: toolCalls.length,
+        stepsUsed: session.stepsUsed,
+        tokensUsed: session.tokensUsed,
+        updatedAt: now,
+      });
+      this.opts.clearLiveDraft?.(session.jobId);
+      const finishReason: "stop" | "tool_calls" | "length" = toolCalls.length > 0 ? "tool_calls" : answer.cut ? "length" : "stop";
+      return { used, toolCalls, finishReason };
+    };
+
+    if (!stream) {
+      let answer: AgentChatAnswer;
+      try {
+        answer = await this.opts.callModel(session.jobId, {
+          messages,
+          slot: session.slot,
+          maxTokens,
+          think,
+          ...(rawTools && rawTools.length > 0 ? { tools: rawTools } : {}),
+          user: userHash,
+        });
+      } catch (err) {
+        this.opts.clearLiveDraft?.(session.jobId);
+        throw err;
+      }
+      const { used, toolCalls, finishReason } = commitAnswer(answer);
+      return jsonResponse(200, {
+        id: completionId,
+        object: "chat.completion",
+        created: nowEpochSec,
+        model: answer.model,
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant",
+              content: answer.text,
+              ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+            },
+            finish_reason: finishReason,
+          },
+        ],
+        usage: {
+          prompt_tokens: 0,
+          completion_tokens: used,
+          total_tokens: used,
+        },
+      });
+    }
+
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
       },
-      now,
-    );
-    this.opts.store.updateJob(session.jobId, {
-      model: answer.model,
-      stepsUsed: session.stepsUsed,
-      tokensUsed: session.tokensUsed,
-      updatedAt: now,
+    });
+    let chunkModel = session.model ?? (typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : "pol-routed");
+    let sentRoleFrame = false;
+    let accumulatedDraft = "";
+    let lastDraftFlushAt = 0;
+    let draftTimer: ReturnType<typeof setTimeout> | undefined;
+    let draftFinished = false;
+
+    const flushGateDraft = (): void => {
+      if (draftTimer !== undefined) {
+        clearTimeout(draftTimer);
+        draftTimer = undefined;
+      }
+      if (draftFinished || !accumulatedDraft || !this.opts.setLiveDraft) return;
+      lastDraftFlushAt = Date.now();
+      this.opts.setLiveDraft(session.jobId, accumulatedDraft);
+    };
+
+    const cleanupGateDraft = (): void => {
+      draftFinished = true;
+      if (draftTimer !== undefined) {
+        clearTimeout(draftTimer);
+        draftTimer = undefined;
+      }
+    };
+
+    const enqueueChunk = (delta: Record<string, unknown>, finishReason: string | null, usedTokens?: number): void => {
+      const payload: Record<string, unknown> = {
+        id: completionId,
+        object: "chat.completion.chunk",
+        created: nowEpochSec,
+        model: chunkModel,
+        choices: [
+          {
+            index: 0,
+            delta,
+            finish_reason: finishReason,
+          },
+        ],
+        ...(usedTokens !== undefined
+          ? {
+              usage: {
+                prompt_tokens: 0,
+                completion_tokens: usedTokens,
+                total_tokens: usedTokens,
+              },
+            }
+          : {}),
+      };
+      streamController?.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+    };
+
+    type FirstActivity = { readonly mode: "streaming" } | { readonly mode: "completed"; readonly answer: AgentChatAnswer };
+
+    let settledFirst = false;
+    let resolveFirst!: (val: FirstActivity) => void;
+    let rejectFirst!: (reason: unknown) => void;
+    const firstActivity = new Promise<FirstActivity>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
     });
 
-    const finishReason: "stop" | "tool_calls" | "length" = toolCalls.length > 0 ? "tool_calls" : answer.cut ? "length" : "stop";
+    const onDelta = (delta: string): void => {
+      if (!delta) return;
+      accumulatedDraft += delta;
+      if (this.opts.setLiveDraft) {
+        const nowMs = Date.now();
+        const elapsed = nowMs - lastDraftFlushAt;
+        if (lastDraftFlushAt === 0 || elapsed >= GATE_DRAFT_THROTTLE_MS) {
+          flushGateDraft();
+        } else if (draftTimer === undefined) {
+          draftTimer = setTimeout(flushGateDraft, GATE_DRAFT_THROTTLE_MS - elapsed);
+          draftTimer.unref?.();
+        }
+      }
+      if (!sentRoleFrame) {
+        sentRoleFrame = true;
+        enqueueChunk({ role: "assistant", content: delta }, null);
+      } else {
+        enqueueChunk({ content: delta }, null);
+      }
+      if (!settledFirst) {
+        settledFirst = true;
+        resolveFirst({ mode: "streaming" });
+      }
+    };
 
-    if (stream) {
+    void this.opts
+      .callModel(session.jobId, {
+        messages,
+        slot: session.slot,
+        maxTokens,
+        think,
+        ...(rawTools && rawTools.length > 0 ? { tools: rawTools } : {}),
+        user: userHash,
+        onDelta,
+      })
+      .then((answer) => {
+        cleanupGateDraft();
+        if (!settledFirst) {
+          settledFirst = true;
+          resolveFirst({ mode: "completed", answer });
+          return;
+        }
+        chunkModel = answer.model;
+        const { used, toolCalls, finishReason } = commitAnswer(answer);
+        if (toolCalls.length > 0) {
+          enqueueChunk(
+            {
+              tool_calls: toolCalls.map((tc, index) => ({
+                index,
+                id: tc.id,
+                type: "function",
+                function: {
+                  name: tc.function.name,
+                  arguments: tc.function.arguments,
+                },
+              })),
+            },
+            null,
+          );
+        }
+        enqueueChunk({}, finishReason, used);
+        streamController?.enqueue(encoder.encode("data: [DONE]\n\n"));
+        streamController?.close();
+      })
+      .catch((err: unknown) => {
+        cleanupGateDraft();
+        this.opts.clearLiveDraft?.(session.jobId);
+        if (!settledFirst) {
+          settledFirst = true;
+          rejectFirst(err);
+          return;
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        streamController?.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ error: { message, type: "server_error" } })}\n\ndata: [DONE]\n\n`),
+        );
+        streamController?.close();
+      });
+
+    const first = await firstActivity;
+    if (first.mode === "completed") {
+      const { used, toolCalls, finishReason } = commitAnswer(first.answer);
       return buildOpenAiSseResponse({
         id: completionId,
         created: nowEpochSec,
-        model: answer.model,
-        text: answer.text,
+        model: first.answer.model,
+        text: first.answer.text,
         toolCalls,
         finishReason,
         usedTokens: used,
       });
     }
 
-    return jsonResponse(200, {
-      id: completionId,
-      object: "chat.completion",
-      created: nowEpochSec,
-      model: answer.model,
-      choices: [
-        {
-          index: 0,
-          message: {
-            role: "assistant",
-            content: answer.text,
-            ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
-          },
-          finish_reason: finishReason,
-        },
-      ],
-      usage: {
-        prompt_tokens: 0,
-        completion_tokens: used,
-        total_tokens: used,
+    return new Response(sseStream, {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-store",
+        connection: "keep-alive",
       },
     });
   }
@@ -546,9 +725,14 @@ export class AgentGate {
       ...(session.bot !== undefined ? { bot: session.bot } : {}),
       store: this.opts.store,
       jobId: session.jobId,
+      ...(session.runKey !== undefined ? { runKey: session.runKey } : {}),
       signal: session.signal,
       includeSandbox: true,
       ...(session.plugins !== undefined ? { allowedPlugins: session.plugins } : {}),
+      ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}),
+      ...(this.opts.hub ? { hub: this.opts.hub } : {}),
+      ...(this.opts.readWebPage ? { readWebPage: this.opts.readWebPage } : {}),
+      ...(this.opts.searchWeb ? { searchWeb: this.opts.searchWeb } : {}),
       ...(isFn ? { is: isFn } : {}),
       getTaint: () => this.opts.taint.current(session.jobId),
       ...(session.onPlanUpdated ? { onPlanUpdated: session.onPlanUpdated } : {}),
@@ -656,7 +840,8 @@ export class AgentGate {
   }
 }
 
-export function buildPolPiBridgeSource(): string {
+export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): string {
+  const forceWeb = opts?.web === true;
   return [
     "const GATE_URL = (process.env.POL_GATE_URL || '').replace(/\\/+$/, '');",
     "const GATE_TOKEN = process.env.POL_GATE_TOKEN || '';",
@@ -741,6 +926,18 @@ export function buildPolPiBridgeSource(): string {
     "      prompt: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }",
     "    }",
     "  }));",
+    `  if (process.env.POL_WEB === '1'${forceWeb ? " || true" : ""}) {`,
+    "    pi.registerTool(makeTool('pol_web_search', 'Search Public Web', 'Search the public web and return ranked source citations.', {",
+    "      type: 'object', required: ['query'], properties: {",
+    "        query: { type: 'string' }, maxResults: { type: 'integer' }",
+    "      }",
+    "    }));",
+    "    pi.registerTool(makeTool('pol_web_fetch', 'Fetch Public Web Page', 'Fetch a public web page URL and extract readable text and citation metadata.', {",
+    "      type: 'object', required: ['url'], properties: {",
+    "        url: { type: 'string' }, maxChars: { type: 'integer' }",
+    "      }",
+    "    }));",
+    "  }",
     "  if (process.env.POL_BOT) {",
     "    pi.registerTool(makeTool('pol_memory_save', 'Save Bot Memory', 'Save or update a persistent bot memory entry.', {",
     "      type: 'object', required: ['topic', 'text'], properties: {",
@@ -991,6 +1188,8 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     }
   }
 
+  const webAllowed =
+    !opts.session.allowedTools || opts.session.allowedTools.has("web_search") || opts.session.allowedTools.has("web_fetch");
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const execRes = await opts.sandbox.exec({
@@ -1011,6 +1210,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
         POL_GATE_TOKEN: jobToken,
         POL_PROMPT: opts.prompt,
         ...(opts.session.bot ? { POL_BOT: opts.session.bot } : {}),
+        ...(webAllowed ? { POL_WEB: "1" } : {}),
       },
     });
 

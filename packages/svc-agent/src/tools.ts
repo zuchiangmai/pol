@@ -4,7 +4,19 @@ import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
-import { asArray, asObject, type Who } from "@pol/svc-kit";
+import {
+  asArray,
+  asObject,
+  type CityServiceHub,
+  type PublicWebPage,
+  type PublicWebSearchResponse,
+  type ReadPublicWebPageOptions,
+  readPublicWebPage,
+  type SearchPublicWebOptions,
+  SvcFailure,
+  searchPublicWeb,
+  type Who,
+} from "@pol/svc-kit";
 import { Cid, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
 import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
@@ -52,6 +64,13 @@ export interface HandoffToolResult {
   readonly toBot: string;
 }
 
+export type ReadWebPageFn = (url: string, opts?: ReadPublicWebPageOptions) => Promise<PublicWebPage>;
+
+export type SearchWebFn = (query: string, opts?: SearchPublicWebOptions) => Promise<PublicWebSearchResponse>;
+
+export const MAX_WEB_CALLS_PER_RUN = 12;
+const MAX_TRACKED_WEB_RUNS = 4_096;
+
 export interface ToolRunContext {
   readonly city: string;
   readonly asker: string;
@@ -59,9 +78,14 @@ export interface ToolRunContext {
   readonly bot?: string;
   readonly store?: AgentStore;
   readonly jobId: string;
+  readonly runKey?: string;
   readonly signal: AbortSignal;
   readonly includeSandbox?: boolean;
   readonly allowedPlugins?: readonly string[];
+  readonly allowedTools?: ReadonlySet<string>;
+  readonly hub?: CityServiceHub;
+  readonly readWebPage?: ReadWebPageFn;
+  readonly searchWeb?: SearchWebFn;
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly getTaint?: () => ReaderScope;
   readonly onPlanUpdated?: (steps: readonly PlanStepItem[]) => Promise<void> | void;
@@ -585,6 +609,9 @@ const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 export interface BuiltinToolOptions {
   readonly storage?: Storage;
   readonly store?: AgentStore;
+  readonly hub?: CityServiceHub;
+  readonly readWebPage?: ReadWebPageFn;
+  readonly searchWeb?: SearchWebFn;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly sandboxTimeoutMs: Live<number>;
   readonly sandboxMaxOutputBytes?: Live<number>;
@@ -624,7 +651,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const scratchpad = opts.scratchpad ?? new CodemodeScratchpad();
   const taint = opts.taint ?? new SessionTaintTracker();
   const storageRoot = opts.storage?.root;
+  const webCallsByRun = new Map<string, number>();
   let builtinTools: readonly AgentTool[] = [];
+
+  const consumeWebCallBudget = (ctx: ToolRunContext): void => {
+    const key = (ctx.runKey ?? ctx.jobId).trim() || "default";
+    const used = webCallsByRun.get(key) ?? 0;
+    if (used >= MAX_WEB_CALLS_PER_RUN) {
+      throw new Error(`outbound web call limit (${MAX_WEB_CALLS_PER_RUN}) reached for this run`);
+    }
+    webCallsByRun.delete(key);
+    while (webCallsByRun.size >= MAX_TRACKED_WEB_RUNS) {
+      const oldest = webCallsByRun.keys().next().value;
+      if (oldest === undefined) break;
+      webCallsByRun.delete(oldest);
+    }
+    webCallsByRun.set(key, used + 1);
+  };
 
   const readNow = (ctx: ToolRunContext): number =>
     ctx.now ? ctx.now() : opts.now ? opts.now() : opts.storage ? opts.storage.now() : Date.now();
@@ -906,10 +949,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const resolveActiveList = (ctx: ToolRunContext): readonly AgentTool[] => {
     const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
     const includeBot = Boolean(ctx.bot && ctx.bot.trim() !== "");
-    if (opts.getActiveTools) return opts.getActiveTools(includeSandbox, includeBot);
+    const filterAllowed = (list: readonly AgentTool[]): readonly AgentTool[] =>
+      ctx.allowedTools ? list.filter((t) => ctx.allowedTools?.has(t.name)) : list;
+    if (opts.getActiveTools) return filterAllowed(opts.getActiveTools(includeSandbox, includeBot));
     const reg = boundRegistries.get(searchRecords);
-    if (reg) return reg.list(includeSandbox, includeBot);
-    return builtinTools.filter((t) => (includeSandbox || !t.requiresSandbox) && (includeBot || !t.requiresBot));
+    if (reg) return filterAllowed(reg.list(includeSandbox, includeBot));
+    return filterAllowed(builtinTools.filter((t) => (includeSandbox || !t.requiresSandbox) && (includeBot || !t.requiresBot)));
   };
 
   const toolSearch: AgentTool = {
@@ -1956,11 +2001,97 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const webSearchTool: AgentTool = {
+    name: "web_search",
+    description: "Search the public web and return ranked source citations for grounding facts with inline [1] references.",
+    parameters: {
+      type: "object",
+      required: ["query"],
+      properties: {
+        query: { type: "string", description: "Public web search query." },
+        maxResults: { type: "integer", description: "Optional maximum results to return (1 to 8, default 5)." },
+      },
+    },
+    needsApproval: false,
+    destination: "public",
+    async execute(input, ctx) {
+      assertCanFlowTo(resolveScope(ctx), "public");
+      const query = typeof input.query === "string" ? input.query.trim() : "";
+      if (!query) throw new Error("web_search requires a non-empty query");
+      const maxResults =
+        typeof input.maxResults === "number" && Number.isFinite(input.maxResults) ? Math.trunc(input.maxResults) : undefined;
+      consumeWebCallBudget(ctx);
+      const searchFn = ctx.searchWeb ?? opts.searchWeb;
+      let response: PublicWebSearchResponse;
+      if (searchFn) {
+        response = await searchFn(query, maxResults !== undefined ? { maxResults } : undefined);
+      } else {
+        const activeHub = ctx.hub ?? opts.hub;
+        if (!activeHub) {
+          throw new SvcFailure("busy", "no web search provider key is configured for this city");
+        }
+        response = await searchPublicWeb(activeHub, query, maxResults !== undefined ? { maxResults } : undefined);
+      }
+      return {
+        provider: response.provider,
+        citations: response.results.map((r, i) => ({
+          index: i + 1,
+          title: r.title,
+          url: r.url,
+          site: r.site,
+          snippet: r.snippet,
+        })),
+      };
+    },
+  };
+
+  const webFetchTool: AgentTool = {
+    name: "web_fetch",
+    description: "Fetch a public http or https web page and extract readable text metadata and a structured citation.",
+    parameters: {
+      type: "object",
+      required: ["url"],
+      properties: {
+        url: { type: "string", description: "Public http or https URL to read." },
+        maxChars: { type: "integer", description: "Optional maximum extracted body characters (default 20000)." },
+      },
+    },
+    needsApproval: false,
+    destination: "public",
+    async execute(input, ctx) {
+      assertCanFlowTo(resolveScope(ctx), "public");
+      const url = typeof input.url === "string" ? input.url.trim() : "";
+      if (!url) throw new Error("web_fetch requires a non-empty url");
+      const maxChars =
+        typeof input.maxChars === "number" && Number.isFinite(input.maxChars) ? Math.max(1, Math.trunc(input.maxChars)) : undefined;
+      consumeWebCallBudget(ctx);
+      const readFn = ctx.readWebPage ?? opts.readWebPage;
+      const page = readFn
+        ? await readFn(url, maxChars !== undefined ? { maxChars } : undefined)
+        : await readPublicWebPage(url, maxChars !== undefined ? { maxChars } : undefined);
+      return {
+        url: page.url,
+        title: page.title,
+        site: page.site,
+        desc: page.desc,
+        text: page.text,
+        citation: {
+          title: page.title || page.site || page.url,
+          url: page.url,
+          site: page.site,
+          snippet: page.desc,
+        },
+      };
+    },
+  };
+
   builtinTools = [
     searchRecords,
     getRecord,
     queryPluginTool,
     listServices,
+    webSearchTool,
+    webFetchTool,
     toolSearch,
     updatePlan,
     askOwner,
