@@ -1718,3 +1718,145 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     globalThis.open = origOpen;
   }
 });
+
+test("waiting status hides raw in-flight tool trace pills and shows shimmering pulsing dots / Bot seal with friendly activity label and elapsed minutes", async () => {
+  await applyLanguages(["en"]);
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    residents: ["did:zu:ada"],
+    now: NOW,
+  });
+  seedCoordinatorRole(device);
+
+  let phase: "queued" | "tool" | "plan" | "done" = "queued";
+  device.serve("agent", async (call) => {
+    if (call === "state") return { key: "ok", provider: "DeepSeek" };
+    if (call === "list") return { jobs: [] };
+    if (call === "start") {
+      return { job: "dm_shimmer_1", bot: "pol", owner: "did:zu:city", role: "general", state: "queued" };
+    }
+    if (call === "get") {
+      if (phase === "queued") {
+        return {
+          job: "dm_shimmer_1",
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          state: "queued",
+          steps: 0,
+          tokens: 0,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          events: [{ seq: 1, kind: "user", at: Date.now() - 10_000, data: '{"text":"Research the Zu protocol"}' }],
+        };
+      }
+      if (phase === "tool") {
+        return {
+          job: "dm_shimmer_1",
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          state: "running",
+          steps: 1,
+          tokens: 40,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          events: [
+            { seq: 1, kind: "user", at: Date.now() - 20_000, data: '{"text":"Check connections"}' },
+            {
+              seq: 2,
+              kind: "tool_call",
+              at: Date.now() - 5_000,
+              data: JSON.stringify({ callId: "c1", tool: "query_plugin", input: { app: "events", command: "list" } }),
+            },
+          ],
+        };
+      }
+      if (phase === "plan") {
+        return {
+          job: "dm_shimmer_1",
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          state: "running",
+          steps: 2,
+          tokens: 80,
+          plan: [{ title: "Researching motion design", status: "in_progress" }],
+          checkpoints: [],
+          deliverables: [],
+          events: [{ seq: 1, kind: "user", at: Date.now() - 125_000, data: '{"text":"Research motion design"}' }],
+        };
+      }
+      return {
+        job: "dm_shimmer_1",
+        bot: "pol",
+        owner: "did:zu:city",
+        role: "general",
+        state: "done",
+        steps: 2,
+        tokens: 180,
+        text: "All clear.",
+        plan: [{ title: "Researching motion design", status: "done" }],
+        checkpoints: [],
+        deliverables: [],
+        events: [
+          { seq: 1, kind: "user", at: NOW - 20_000, data: '{"text":"Check connections"}' },
+          { seq: 2, kind: "assistant", at: NOW, data: '{"text":"All clear."}' },
+        ],
+      };
+    }
+    if (call === "bots-status") return { statuses: [] };
+    if (call === "bot-home") return { job: null };
+    if (call === "memory-list") return { items: [] };
+    if (call === "routine-list") return { items: [] };
+    return {};
+  });
+
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+  await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
+  (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
+
+  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")).not.toBeNull());
+  expect(box.querySelector(".dm-thinking-row")?.getAttribute("data-visual")).toBe("dots");
+  expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toContain("Thinking carefully");
+  expect(box.querySelector("details.dm-trace-details")).toBeNull();
+
+  phase = "tool";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")?.getAttribute("data-visual")).toBe("bot"));
+  expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Checking connections");
+  expect(box.querySelector("details.dm-trace-details")).toBeNull();
+
+  phase = "plan";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() =>
+    expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Researching motion design · 2 min"),
+  );
+
+  phase = "done";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")).toBeNull());
+  expect(box.textContent).toContain("All clear.");
+
+  await app.dispose();
+  device.dispose();
+});

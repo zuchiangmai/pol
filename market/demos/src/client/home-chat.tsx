@@ -22,7 +22,7 @@ import {
   isMissingAiKeyText,
   previewDeliverable,
 } from "../model.ts";
-import { type DemosHomeTurn, projectHomeTurns } from "../turns.ts";
+import { type DemosHomeTurn, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -39,6 +39,7 @@ import {
   formatBytes,
   formatRoutineSubtitle,
   formatTurnClock,
+  liveActivityLabel,
   outcomeErrorMessage,
   pluginTitleOf,
   starterPromptLabel,
@@ -543,6 +544,7 @@ export function HomeChatStage({
 }: HomeChatStageProps): ReactNode {
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [thinkingIntro, setThinkingIntro] = useState(false);
+  const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
   const prevBotIdRef = useRef(snap.activeBot.id);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -698,9 +700,28 @@ export function HomeChatStage({
   };
 
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
-  const doneSteps = activeForCurrentBot ? activeForCurrentBot.plan.filter((st) => st.status === "done").length : 0;
-  const activeStep = activeForCurrentBot?.plan.find((st) => st.status === "in_progress") ?? activeForCurrentBot?.plan.at(-1);
   const starterPrompts = starterPromptsForBot(snap.activeBot);
+  const liveActivity =
+    isRunning && activeForCurrentBot && !activeForCurrentBot.draftText
+      ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
+      : undefined;
+
+  let lastUserTurnIdx = -1;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i]?.kind === "user") {
+      lastUserTurnIdx = i;
+      break;
+    }
+  }
+
+  useEffect(() => {
+    if (!isRunning) return;
+    setActivityNowMs(Date.now());
+    const timer = setInterval(() => {
+      setActivityNowMs(Date.now());
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [isRunning]);
 
   return (
     <main className="dm-stage">
@@ -791,13 +812,13 @@ export function HomeChatStage({
             <div className="dm-stream-intro">
               <div className="dm-time-divider">{t("Today")}</div>
               {thinkingIntro ? (
-                <div className="dm-thinking-row" data-tone={activeTone} aria-live="polite">
+                <div className="dm-thinking-row" data-tone={activeTone} data-visual="dots" aria-live="polite">
                   <span className="dm-thinking-dots" aria-hidden="true">
                     <span className="dm-thinking-dot" />
                     <span className="dm-thinking-dot" />
                     <span className="dm-thinking-dot" />
                   </span>
-                  <span className="dm-thinking-label">{t("Thinking…")}</span>
+                  <span className="dm-shimmer-text">{t("Thinking carefully")}</span>
                 </div>
               ) : (
                 <section className="dm-prompt-card" aria-label={botDirectQuestionOf(snap.activeBot, t)}>
@@ -919,6 +940,7 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "tools") {
+                  if (isRunning && idx > lastUserTurnIdx) return null;
                   return (
                     <div key={turn.id} className="dm-trace-stack">
                       {turn.traces.map((tr) => (
@@ -1276,20 +1298,23 @@ export function HomeChatStage({
                 );
               })}
 
-              {isRunning && activeStep ? (
-                <div className="dm-provenance-line">
-                  <span>
-                    {doneSteps}/{activeForCurrentBot.plan.length} · {activeStep.title}
+              {liveActivity ? (
+                <div className="dm-thinking-row" data-tone={activeTone} data-visual={liveActivity.visual} aria-live="polite">
+                  {liveActivity.visual === "bot" ? (
+                    <span className="dm-thinking-seal" aria-hidden="true">
+                      <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
+                    </span>
+                  ) : (
+                    <span className="dm-thinking-dots" aria-hidden="true">
+                      <span className="dm-thinking-dot" />
+                      <span className="dm-thinking-dot" />
+                      <span className="dm-thinking-dot" />
+                    </span>
+                  )}
+                  <span className="dm-shimmer-text" dir="auto">
+                    {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
+                    {liveActivity.elapsedMinutes >= 1 ? ` · ${liveActivity.elapsedMinutes} ${t("min")}` : ""}
                   </span>
-                </div>
-              ) : isRunning && !activeForCurrentBot.draftText ? (
-                <div className="dm-thinking-row" data-tone={activeTone} aria-live="polite">
-                  <span className="dm-thinking-dots" aria-hidden="true">
-                    <span className="dm-thinking-dot" />
-                    <span className="dm-thinking-dot" />
-                    <span className="dm-thinking-dot" />
-                  </span>
-                  <span className="dm-thinking-label">{t("Thinking…")}</span>
                 </div>
               ) : null}
 

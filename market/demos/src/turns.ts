@@ -857,3 +857,74 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
   return turns;
 }
+
+const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
+  query_plugin: "Checking connections",
+  web_search: "Searching the web",
+  web_fetch: "Searching the web",
+  fetch_url: "Searching the web",
+  sandbox_exec: "Running on Bot computer",
+  exec: "Running on Bot computer",
+  bash: "Running on Bot computer",
+  run_command: "Running on Bot computer",
+  read_file: "Reading workspace files",
+  list_files: "Reading workspace files",
+  grep: "Reading workspace files",
+  search: "Reading workspace files",
+  inspect_deck: "Reading slide deck",
+  transcribe_audio: "Transcribing audio",
+  synthesize_deck_article: "Organizing article draft",
+  deliver_draft: "Preparing draft",
+  draw_illustration: "Creating illustration",
+  skill_save: "Saving skill",
+  routine_save: "Setting up routine",
+  memory_save: "Updating memory",
+  handoff_to_bot: "Handing off task",
+};
+
+interface LiveActivityStatus {
+  readonly visual: "dots" | "bot";
+  readonly labelKey?: string;
+  readonly labelText?: string;
+  readonly elapsedMinutes: number;
+}
+
+export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[], nowMs: number): LiveActivityStatus {
+  let lastUserIdx = -1;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i]?.kind === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  const turnStartAt = (lastUserIdx >= 0 ? turns[lastUserIdx]?.at : undefined) || detail.updatedAt || detail.createdAt;
+  const elapsedMinutes = turnStartAt > 0 && nowMs > turnStartAt ? Math.floor((nowMs - turnStartAt) / 60_000) : 0;
+
+  const recentTurns = lastUserIdx >= 0 ? turns.slice(lastUserIdx + 1) : turns;
+  const recentTraces = recentTurns.flatMap((item) => (item.kind === "tools" ? item.traces : []));
+  const pendingTrace = [...recentTraces].reverse().find((tr) => tr.pending);
+  const activeTrace = pendingTrace ?? recentTraces.at(-1);
+  if (activeTrace) {
+    const mapped = TOOL_ACTIVITY_LABELS[activeTrace.tool] ?? "Working on it";
+    return {
+      visual: "bot",
+      labelKey: mapped,
+      elapsedMinutes,
+    };
+  }
+
+  const activeStep = detail.plan.find((st) => st.status === "in_progress") ?? detail.plan.at(-1);
+  if (activeStep && activeStep.title.trim() !== "") {
+    return {
+      visual: "bot",
+      labelText: activeStep.title.trim(),
+      elapsedMinutes,
+    };
+  }
+
+  return {
+    visual: "dots",
+    labelKey: "Thinking carefully",
+    elapsedMinutes,
+  };
+}

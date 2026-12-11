@@ -741,24 +741,25 @@
 
 .dm-thinking-row {
   align-self: flex-start;
-  padding: 6px 4px;
+  padding: 6px 2px;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 
 .dm-thinking-dots {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 0 2px;
 }
 
 .dm-thinking-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--ui-radius-full);
   background: var(--dm-agent-bg);
-  animation: dm-dot-pulse 1.25s infinite ease-in-out;
+  animation: dm-dot-pulse 1.3s infinite ease-in-out;
 }
 
 .dm-thinking-dot:nth-child(2) {
@@ -769,9 +770,72 @@
   animation-delay: 0.32s;
 }
 
-.dm-thinking-label {
-  font-size: 14px;
+.dm-thinking-seal {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: dm-seal-breathe 1.9s infinite ease-in-out;
+}
+
+.dm-thinking-seal-svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.dm-shimmer-text {
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   color: var(--ui-muted);
+  background-image: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--ui-muted) 62%, transparent) 0%,
+    color-mix(in srgb, var(--ui-muted) 62%, transparent) 35%,
+    color-mix(in srgb, var(--ui-ink) 92%, transparent) 50%,
+    color-mix(in srgb, var(--ui-muted) 62%, transparent) 65%,
+    color-mix(in srgb, var(--ui-muted) 62%, transparent) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: dm-text-shimmer 1.85s linear infinite;
+}
+
+@keyframes dm-text-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes dm-seal-breathe {
+  0%,
+  100% {
+    opacity: 0.86;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-shimmer-text {
+    animation: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .dm-thinking-seal {
+    animation: none;
+  }
 }
 
 .dm-prompt-card {

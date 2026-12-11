@@ -210,6 +210,24 @@ export function roleLabel(role: AgentRoleId, t: DemosTranslator): string {
   return t("General Studio");
 }
 
+export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslator): string {
+  if (labelKey === "Checking connections") return t("Checking connections");
+  if (labelKey === "Searching the web") return t("Searching the web");
+  if (labelKey === "Running on Bot computer") return t("Running on Bot computer");
+  if (labelKey === "Reading workspace files") return t("Reading workspace files");
+  if (labelKey === "Reading slide deck") return t("Reading slide deck");
+  if (labelKey === "Transcribing audio") return t("Transcribing audio");
+  if (labelKey === "Organizing article draft") return t("Organizing article draft");
+  if (labelKey === "Preparing draft") return t("Preparing draft");
+  if (labelKey === "Creating illustration") return t("Creating illustration");
+  if (labelKey === "Saving skill") return t("Saving skill");
+  if (labelKey === "Setting up routine") return t("Setting up routine");
+  if (labelKey === "Updating memory") return t("Updating memory");
+  if (labelKey === "Handing off task") return t("Handing off task");
+  if (labelKey === "Working on it") return t("Working on it");
+  return t("Thinking carefully");
+}
+
 export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTranslator): string {
   if (kind === "post_article") return t("Post Draft");
   if (kind === "archive_batch") return t("Archive");
