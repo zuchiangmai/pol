@@ -10,6 +10,7 @@ import type {
   EchoContentItem,
   EchoCreatorHandle,
   EchoCreatorWatchView,
+  EchoJobView,
   EchoLiveViewpoint,
   EchoProfileKind,
   EchoSentiment,
@@ -1516,6 +1517,98 @@ function TopicGroupRows(props: {
   );
 }
 
+const STEP_WHY: Readonly<Record<string, string>> = {
+  "no key configured": "No access key",
+  "quota cap reached": "Limit reached",
+  stopped: "Stopped",
+};
+
+function channelStatusText(ch: EchoJobView["channels"][number], t: T): string {
+  if (ch.status === "queued") return t("Waiting");
+  if (ch.status === "running") return t("Searching");
+  if (ch.status === "done") return t("{n, plural, one {# result} other {# results}}", { n: ch.found });
+  const why = ch.why ? (STEP_WHY[ch.why] ? t(STEP_WHY[ch.why] as string) : ch.why) : "";
+  const head = ch.status === "skipped" ? t("Skipped") : t("Failed");
+  return why ? `${head} · ${why}` : head;
+}
+
+function SyncPanel(props: {
+  readonly job: EchoJobView | undefined;
+  readonly starting: boolean;
+  readonly title: string;
+  readonly canStop: boolean;
+  readonly onStop: () => void;
+  readonly onClose: () => void;
+  readonly t: T;
+}): ReactNode {
+  const { job, starting, title, canStop, onStop, onClose, t } = props;
+  const live = job !== undefined && (job.state === "running" || job.state === "judging");
+  const total = job?.channels.length ?? 0;
+  const settled = job ? job.channels.filter((c) => c.status === "done" || c.status === "skipped" || c.status === "failed").length : 0;
+  const pct = job === undefined ? 4 : job.state === "running" ? Math.max(6, Math.round((settled / Math.max(1, total)) * 85)) : 100;
+  const headline = !job
+    ? t("Starting…")
+    : job.state === "running"
+      ? t("Searching channels")
+      : job.state === "judging"
+        ? t("Sorting results")
+        : job.state === "done"
+          ? t("Done")
+          : job.state === "stopped"
+            ? t("Stopped")
+            : t("Failed");
+  const empty = job !== undefined && job.state === "done" && job.kept === 0 && job.unsure === 0;
+  if (!job && !starting) return null;
+  return (
+    <section className="ec-wb-card ec-wb-sync" aria-live="polite">
+      <div className="ec-wb-sync-top">
+        <strong>{title}</strong>
+        <span className={`ec-tag${job?.state === "failed" ? " warn" : ""}`}>{headline}</span>
+        <span className="ec-wb-sync-ops">
+          {live && canStop ? (
+            <button type="button" className="ec-btn small" onClick={onStop}>
+              {t("Stop")}
+            </button>
+          ) : null}
+          {!live && job ? (
+            <button type="button" className="ec-btn small" onClick={onClose}>
+              {t("Close")}
+            </button>
+          ) : null}
+        </span>
+      </div>
+      <div
+        className={`ec-wb-sync-bar${live || !job ? " live" : ""}`}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+      >
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      {job && job.channels.length > 0 ? (
+        <ul className="ec-wb-sync-steps">
+          {job.channels.map((ch) => (
+            <li key={ch.id} className={`st-${ch.status}`}>
+              <span>{platformName(ch.id, t)}</span>
+              <span className="ec-muted">{channelStatusText(ch, t)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {job ? (
+        <p className="ec-wb-sync-sum ec-muted">
+          {t("Found {found} · Kept {kept} · To review {unsure}", { found: job.found, kept: job.kept, unsure: job.unsure })}
+          {" · "}
+          {t("Requests {calls} of {max}", { calls: job.calls, max: job.max })}
+          {job.state === "failed" && job.error ? ` · ${job.error}` : ""}
+          {empty ? ` · ${t("Nothing new found.")}` : ""}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function EchoWorkbench(
   props: EchoProps & {
     readonly routeKind: "" | "accounts" | "posts";
@@ -1540,6 +1633,8 @@ export function EchoWorkbench(
   const [scopeOpen, setScopeOpen] = useState(false);
   const [accountMetric, setAccountMetric] = useState<"views" | "feedback">("views");
   const [syncBusy, setSyncBusy] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState(0);
+  const jobs = useEcho((s) => s.jobs);
   const [newPostUrl, setNewPostUrl] = useState("");
 
   const effectiveScope = scopeId !== "all" && profiles.some((p) => p.id === scopeId) ? scopeId : "all";
@@ -1605,12 +1700,39 @@ export function EchoWorkbench(
   const targetWatchIds = effectiveScope !== "all" ? [effectiveScope] : profiles.filter((p) => p.canManage).map((p) => p.id);
   const canSync = !closed && svcAvailable && targetWatchIds.length > 0;
 
+  const targetJobs = targetWatchIds.map((id) => jobs.get(id)).filter((j): j is EchoJobView => j !== undefined);
+  const latestJob = [...targetJobs].sort((a, b) => b.at - a.at)[0];
+  const jobLive = targetJobs.some((j) => j.state === "running" || j.state === "judging");
+  const syncActive = syncBusy || jobLive;
+  const shownJob = latestJob && latestJob.at > dismissedAt ? latestJob : undefined;
+  const syncPanel = (
+    <SyncPanel
+      job={shownJob}
+      starting={syncBusy && shownJob === undefined}
+      title={profiles.find((p) => p.id === shownJob?.event)?.title ?? activeProfile?.title ?? t("All")}
+      canStop={steward}
+      onStop={() => {
+        if (shownJob)
+          void props.stop(shownJob.event).catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), true));
+      }}
+      onClose={() => setDismissedAt(shownJob?.at ?? Date.now())}
+      t={t}
+    />
+  );
+
   const onSync = (): void => {
-    if (!canSync || syncBusy) return;
+    if (!canSync || syncActive) return;
     setSyncBusy(true);
-    const jobs = targetWatchIds.map((id) => Promise.resolve(steward ? listenWatch(id, maxCalls) : revisit(id)));
-    void Promise.all(jobs)
-      .then(() => setSyncBusy(false))
+    setDismissedAt(0);
+    const runs = targetWatchIds.map((id) => Promise.resolve(steward ? listenWatch(id, maxCalls) : revisit(id)));
+    void Promise.all(runs)
+      .then((results) => {
+        setSyncBusy(false);
+        if (!steward) {
+          const n = results.reduce<number>((sum, r) => sum + (typeof r === "number" ? r : 0), 0);
+          toast(t("{n, plural, one {# post refreshed} other {# posts refreshed}}", { n }), false);
+        }
+      })
       .catch((err: unknown) => {
         setSyncBusy(false);
         toast(err instanceof Error ? err.message : String(err), true);
@@ -1704,8 +1826,8 @@ export function EchoWorkbench(
             <h2 className="ec-wb-h1">{t("Accounts")}</h2>
             <div className="ec-wb-head-ops">
               {canSync ? (
-                <button type="button" className="ec-btn" disabled={syncBusy} onClick={onSync}>
-                  {syncBusy ? t("Syncing…") : t("Sync")}
+                <button type="button" className="ec-btn" disabled={syncActive} onClick={onSync}>
+                  {syncActive ? t("Syncing…") : t("Sync")}
                 </button>
               ) : null}
               {canCreate ? (
@@ -1716,6 +1838,7 @@ export function EchoWorkbench(
             </div>
           </div>
 
+          {syncPanel}
           {scopedAccounts.length === 0 ? (
             <div className="ec-wb-card ec-empty-box">
               <p>{t("No accounts yet.")}</p>
@@ -1824,12 +1947,13 @@ export function EchoWorkbench(
             <h2 className="ec-wb-h1">{t("Published Posts")}</h2>
             {canSync ? (
               <div className="ec-wb-head-ops">
-                <button type="button" className="ec-btn" disabled={syncBusy} onClick={onSync}>
-                  {syncBusy ? t("Syncing…") : t("Sync")}
+                <button type="button" className="ec-btn" disabled={syncActive} onClick={onSync}>
+                  {syncActive ? t("Syncing…") : t("Sync")}
                 </button>
               </div>
             ) : null}
           </div>
+          {syncPanel}
           <PostsStream posts={scopedContents} showPlatformCol echoProps={props} />
         </div>
       );
@@ -1869,8 +1993,8 @@ export function EchoWorkbench(
               ))}
             </div>
             {canSync ? (
-              <button type="button" className="ec-btn" disabled={syncBusy} onClick={onSync}>
-                {syncBusy ? t("Syncing…") : t("Sync")}
+              <button type="button" className="ec-btn" disabled={syncActive} onClick={onSync}>
+                {syncActive ? t("Syncing…") : t("Sync")}
               </button>
             ) : null}
             {steward && !closed ? (
@@ -1880,6 +2004,8 @@ export function EchoWorkbench(
             ) : null}
           </div>
         </div>
+
+        {syncPanel}
 
         <HeroTrendCard
           bins={bins}

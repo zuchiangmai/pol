@@ -3151,3 +3151,91 @@ a.ec-backlink-card:hover {
     min-width: 44px;
   }
 }
+
+.ec-wb-sync {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.ec-wb-sync-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ec-wb-sync-ops {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+}
+
+.ec-wb-sync-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ui-soft);
+  overflow: hidden;
+}
+
+.ec-wb-sync-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ui-accent);
+  transition: width 0.4s ease;
+}
+
+.ec-wb-sync-bar.live > i {
+  background: linear-gradient(90deg, var(--ui-accent), color-mix(in srgb, var(--ui-accent) 40%, var(--ui-soft)), var(--ui-accent));
+  background-size: 200% 100%;
+  animation: ec-wb-sync-run 1.4s linear infinite;
+}
+
+@keyframes ec-wb-sync-run {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ec-wb-sync-bar.live > i {
+    animation: none;
+  }
+}
+
+.ec-wb-sync-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 16px;
+}
+
+.ec-wb-sync-steps li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ec-wb-sync-steps li.st-running > span:first-child {
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+.ec-wb-sync-steps li.st-failed > span:last-child,
+.ec-wb-sync-steps li.st-skipped > span:last-child {
+  color: var(--ui-clay);
+}
+
+.ec-wb-sync-sum {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

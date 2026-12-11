@@ -188,6 +188,69 @@ test("3-tab workbench renders strictly 总览 / 账号 / 已发内容 with zero 
   expect(went).toContain("/echo/accounts/x%3Azuchiangmai");
 });
 
+test("sync shows each channel's progress, why one was skipped, and what the run found, and the button stays busy while it runs", async () => {
+  const base = makeCoordinatorEcho();
+  const job = (
+    state: "running" | "done",
+    channels: { id: string; status: "queued" | "running" | "done" | "skipped"; found: number; why?: string }[],
+  ) => ({
+    event: CREATOR_WATCH.id,
+    state,
+    at: 1_000,
+    calls: 4,
+    max: 30,
+    found: 3,
+    kept: 0,
+    unsure: 0,
+    excluded: 0,
+    channels,
+  });
+  const running: Echo = {
+    ...base,
+    jobs: new Map([
+      [
+        CREATOR_WATCH.id,
+        job("running", [
+          { id: "wx", status: "done", found: 2 },
+          { id: "x", status: "running", found: 0 },
+          { id: "xhs", status: "queued", found: 0 },
+        ]),
+      ],
+    ]),
+  };
+  const live = await draw("", running);
+  const panel = live.box.querySelector(".ec-wb-sync");
+  expect(panel?.textContent).toContain("正在检索渠道");
+  expect(panel?.textContent).toContain("2 条结果");
+  expect(panel?.textContent).toContain("检索中");
+  expect(panel?.textContent).toContain("等待中");
+  expect(panel?.textContent).toContain("请求 4 / 30");
+  const syncBtn = [...live.box.querySelectorAll<HTMLButtonElement>("button.ec-btn")].find((b) => b.textContent === "同步中…");
+  expect(syncBtn?.disabled).toBe(true);
+  expect(live.box.querySelector(".ec-wb-sync-bar.live")).not.toBeNull();
+
+  const finished: Echo = {
+    ...base,
+    jobs: new Map([
+      [
+        CREATOR_WATCH.id,
+        job("done", [
+          { id: "wx", status: "done", found: 0 },
+          { id: "x", status: "skipped", found: 0, why: "no key configured" },
+        ]),
+      ],
+    ]),
+  };
+  const done = await draw("", finished);
+  const doneText = done.box.querySelector(".ec-wb-sync")?.textContent ?? "";
+  expect(doneText).toContain("已完成");
+  expect(doneText).toContain("已跳过 · 未配置密钥");
+  expect(doneText).toContain("没有找到新内容");
+  expect(done.box.querySelector(".ec-wb-sync-bar.live")).toBeNull();
+  await press([...done.box.querySelectorAll<HTMLButtonElement>(".ec-wb-sync button")].find((b) => b.textContent === "关闭"));
+  expect(done.box.querySelector(".ec-wb-sync")).toBeNull();
+});
+
 test("first-open empty state imports discovered Post accounts in one tap and creates Organization or Person profiles", async () => {
   const base = makeCoordinatorEcho();
   const emptyState: Echo = {
