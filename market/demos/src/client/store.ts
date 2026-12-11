@@ -1,10 +1,11 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type { Dispatch, SetStateAction } from "react";
-import type { AgentRoleId, DemosAttachment, DemosBot, DemosScope } from "../model.ts";
+import { type AgentRoleId, DEFAULT_CITY_BOTS, type DemosAttachment, type DemosBot, type DemosScope } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
-export type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
+export type LibraryFilter = "all" | "pages" | "files";
+type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
 export interface BotEditorDraft {
   readonly mode: "create" | "edit";
@@ -51,6 +52,9 @@ export interface DemosUiState {
   memoryText: string;
   routineFormOpen: boolean;
   routineDraft: RoutineEditorDraft;
+  suggestionsHidden: boolean;
+  libraryQuery: string;
+  libraryFilter: LibraryFilter;
 }
 
 const DEFAULT_ROUTINE_DRAFT: RoutineEditorDraft = {
@@ -87,18 +91,22 @@ export function createInitialDemosUiState(): DemosUiState {
     memoryText: "",
     routineFormOpen: false,
     routineDraft: DEFAULT_ROUTINE_DRAFT,
+    suggestionsHidden: false,
+    libraryQuery: "",
+    libraryFilter: "all",
   };
 }
 
 function makeBotEditorCreate(): BotEditorDraft {
+  const basePlugins = DEFAULT_CITY_BOTS[0]?.plugins ?? ["events", "spaces", "bulletin", "archive", "post", "who"];
   return {
     mode: "create",
     name: "",
-    icon: "🏛️",
+    icon: "seal:aegean",
     scope: "city",
-    role: "clerk",
+    role: "general",
     prompt: "",
-    plugins: ["events", "spaces", "bulletin"],
+    plugins: [...basePlugins],
   };
 }
 
@@ -239,6 +247,15 @@ export const demosUiStore = () =>
         state.routineDraft = DEFAULT_ROUTINE_DRAFT;
         state.routineFormOpen = false;
       },
+      setSuggestionsHidden(state, hidden: boolean) {
+        state.suggestionsHidden = hidden;
+      },
+      setLibraryQuery(state, query: string) {
+        state.libraryQuery = query;
+      },
+      setLibraryFilter(state, filter: LibraryFilter) {
+        state.libraryFilter = filter;
+      },
     },
   });
 
@@ -272,6 +289,9 @@ export interface DemosUiActions {
   readonly setRoutineFormOpen: (open: boolean) => void;
   readonly patchRoutineDraft: (patch: Partial<RoutineEditorDraft>) => void;
   readonly resetRoutineDraft: () => void;
+  readonly setSuggestionsHidden: (hidden: boolean) => void;
+  readonly setLibraryQuery: (query: string) => void;
+  readonly setLibraryFilter: (filter: LibraryFilter) => void;
 }
 
 export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<DemosUiState>>): DemosUiActions {
@@ -429,6 +449,18 @@ export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<D
       mutate((s) => {
         s.routineDraft = DEFAULT_ROUTINE_DRAFT;
         s.routineFormOpen = false;
+      }),
+    setSuggestionsHidden: (hidden) =>
+      mutate((s) => {
+        s.suggestionsHidden = hidden;
+      }),
+    setLibraryQuery: (query) =>
+      mutate((s) => {
+        s.libraryQuery = query;
+      }),
+    setLibraryFilter: (filter) =>
+      mutate((s) => {
+        s.libraryFilter = filter;
       }),
   };
 }

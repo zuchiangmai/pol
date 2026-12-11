@@ -391,15 +391,28 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   const contentTile = box.querySelector('[data-bot-id="content"]') as HTMLButtonElement;
   expect(polTile.getAttribute("data-tone")).toBe("emerald");
   expect(polTile.getAttribute("aria-current")).toBe("true");
-  expect(polTile.textContent).toContain("P");
+  expect(polTile.querySelector('[data-shape="tholos"]')).not.toBeNull();
   expect(contentTile.getAttribute("data-tone")).toBe("terracotta");
-  expect(contentTile.textContent).toContain("C");
+  expect(contentTile.querySelector('[data-shape="stylus"]')).not.toBeNull();
+  expect(box.querySelector(".dm-welcome")).toBeNull();
   expect(box.textContent).not.toContain("Personal Agents");
+  expect(box.textContent).toContain("What city task should I handle first?");
   expect(box.textContent).toContain("Check today’s events, room conflicts, and pending notices");
+
+  const newBotBtn = box.querySelector('.dm-dock [aria-label="New Bot"]') as HTMLButtonElement;
+  newBotBtn.click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).not.toBeNull());
+  const createModal = box.querySelector('[role="dialog"][aria-label="New Bot"]') as HTMLElement;
+  expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12);
+  expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
+  expect(createModal.querySelector(".dm-plugin-grid")).toBeNull();
+  expect(createModal.querySelector("textarea")).toBeNull();
+  (createModal.querySelector('[aria-label="Close"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).toBeNull());
 
   contentTile.click();
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')?.getAttribute("aria-current")).toBe("true"));
-  expect(box.textContent).toContain("Attach Recording & PPT");
+  await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
 
   await model.commands.saveBot.run({
     id: "content",
@@ -442,7 +455,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
 
   (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
-  await vi.waitFor(() => expect(box.textContent).toContain("Needs Your Input"));
+  await vi.waitFor(() => expect(box.querySelector('[aria-label="Needs Your Input"]')).not.toBeNull());
   expect(capturedStartInput?.bot).toBe("content");
   expect(capturedStartInput?.owner).toBe("did:zu:city");
   expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
@@ -1163,28 +1176,29 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
     else (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   }
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Bot’s Computer");
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Private · Web Locked");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Recent Work");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("New Chat");
 
-  const newRoutineBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) =>
-    b.textContent?.includes("New Routine"),
+  const createRoutineSuggestion = [...box.querySelectorAll(".dm-drawer button")].find((b) =>
+    b.textContent?.includes("Create Routine"),
   ) as HTMLButtonElement;
-  newRoutineBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Routine name…"]')).not.toBeNull());
+  expect(createRoutineSuggestion).toBeDefined();
+  createRoutineSuggestion.click();
+  await vi.waitFor(() =>
+    expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe(
+      "Help me set up a routine. Ask me what it should do, when it should run, and suggest a few ideas.",
+    ),
+  );
 
-  const rtNameInput = box.querySelector('.dm-drawer input[placeholder="Routine name…"]') as HTMLInputElement;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(rtNameInput, "Morning Solar Check");
-  rtNameInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-  const rtTriggerSelect = box.querySelector('.dm-drawer select[aria-label="Trigger"]') as HTMLSelectElement;
-  rtTriggerSelect.value = "weekly_fri_09";
-  rtTriggerSelect.dispatchEvent(new Event("change", { bubbles: true }));
-
-  const rtPromptInput = box.querySelector(".dm-drawer textarea") as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(rtPromptInput, "Check solar grid metrics.");
-  rtPromptInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-  const saveRoutineBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Save Routine") as HTMLButtonElement;
-  saveRoutineBtn.click();
+  await model.commands.saveRoutine.run({
+    bot: "pol",
+    name: "Morning Solar Check",
+    prompt: "Check solar grid metrics.",
+    schedule: "weekly:5:09:00",
+    enabled: true,
+  });
   await vi.waitFor(() => expect(box.querySelector("[data-routine-id]")).not.toBeNull());
 
   const switchToggle = box.querySelector('.dm-drawer [role="switch"]') as HTMLButtonElement;
@@ -1194,33 +1208,28 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
     expect((box.querySelector('.dm-drawer [role="switch"]') as HTMLButtonElement).getAttribute("aria-checked")).toBe("false"),
   );
 
-  const runNowBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Run Now") as HTMLButtonElement;
-  runNowBtn.click();
-  await vi.waitFor(() => expect(routineRunCount).toBe(1));
-
-  const deleteRtBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Delete") as HTMLButtonElement;
-  deleteRtBtn.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-routine-id]")).toBeNull());
+  const runRes = await model.commands.runRoutine.run({ id: routines[0]?.id ?? "rt_1", bot: "pol" });
+  expect(runRes.ok).toBe(true);
+  expect(routineRunCount).toBe(1);
 
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
   libraryTabBtn.click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).toContain("No saved memories yet."));
+  await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Search"]')).not.toBeNull());
+  expect([...box.querySelectorAll(".dm-drawer .dm-lib-pill")].map((b) => b.textContent)).toEqual(["All", "Pages", "Files"]);
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Microgrid Synthesis");
 
-  const addMemBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent?.includes("Add Memory")) as HTMLButtonElement;
-  addMemBtn.click();
-  await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Topic"]')).not.toBeNull());
-
-  const memTopicInput = box.querySelector('.dm-drawer input[placeholder="Topic"]') as HTMLInputElement;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(memTopicInput, "Units");
-  memTopicInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-  const memTextInput = box.querySelector(".dm-drawer textarea") as HTMLTextAreaElement;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(memTextInput, "Always quote kW and kWh.");
-  memTextInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-  const saveMemBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Save Memory") as HTMLButtonElement;
-  saveMemBtn.click();
+  await model.commands.saveMemory.run({
+    bot: "pol",
+    topic: "Units",
+    text: "Always quote kW and kWh.",
+  });
   await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Always quote kW and kWh."));
+
+  const searchInput = box.querySelector('.dm-drawer input[placeholder="Search"]') as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(searchInput, "kWh");
+  searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Microgrid Synthesis"));
+  expect(box.querySelector("[data-memory-id]")?.textContent).toContain("Always quote kW and kWh.");
 
   const forgetBtn = [...box.querySelectorAll(".dm-drawer button")].find((b) => b.textContent === "Forget") as HTMLButtonElement;
   forgetBtn.click();

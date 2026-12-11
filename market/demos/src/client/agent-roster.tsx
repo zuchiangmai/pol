@@ -1,7 +1,8 @@
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef } from "react";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
-import { botMonogramOf, botSummaryOf, botTitleOf, type DemosTranslator, roleLabel } from "./shared.ts";
+import { BotAvatar } from "./bot-avatar.tsx";
+import { botSummaryOf, botTitleOf, type DemosTranslator, roleLabel } from "./shared.ts";
 
 interface AgentRosterProps {
   readonly me: string;
@@ -83,7 +84,7 @@ export function AgentRosterDock({
         onClick={() => onSelectBot(bot.id)}
       >
         <span className="dm-dock-avatar" data-tone={tone}>
-          <span aria-hidden="true">{botMonogramOf(bot)}</span>
+          <BotAvatar bot={bot} className="dm-dock-bot-svg" />
           {meta.unread > 0 ? (
             <span className="dm-dock-unread">{meta.unread > 9 ? "9+" : meta.unread}</span>
           ) : meta.presence !== "idle" ? (
@@ -116,7 +117,7 @@ export function AgentRosterDock({
         }}
       >
         <span className="dm-dock-avatar" data-tone={tone}>
-          <span aria-hidden="true">{botMonogramOf(bot)}</span>
+          <BotAvatar bot={bot} className="dm-dock-bot-svg" />
           <span className="dm-dock-dot" data-presence={meta.presence} />
         </span>
         <span className="dm-roster-info">
@@ -154,15 +155,9 @@ export function AgentRosterDock({
         </div>
 
         <div className="dm-dock-foot">
-          <button
-            type="button"
-            className="dm-dock-iconbtn"
-            aria-label={t("New Agent")}
-            title={t("New Agent")}
-            onClick={() => onCreateBot()}
-          >
+          <button type="button" className="dm-dock-iconbtn" aria-label={t("New Bot")} title={t("New Bot")} onClick={() => onCreateBot()}>
             <span aria-hidden="true">+</span>
-            <span className="dm-sr-only">{t("New Agent")}</span>
+            <span className="dm-sr-only">{t("New Bot")}</span>
           </button>
 
           <button
@@ -226,7 +221,7 @@ export function AgentRosterDock({
                   onCreateBot();
                 }}
               >
-                + {t("New Agent")}
+                + {t("New Bot")}
               </button>
             </div>
           </div>

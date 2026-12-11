@@ -18,7 +18,7 @@ export const Receipts = record("demos/receipt", ReceiptBodySchema);
 const CityBotBodySchema = s.object({
   id: s.string(64),
   name: s.string(120),
-  icon: s.string(16),
+  icon: s.string(48),
   role: s.oneOf("general", "editor", "curator", "clerk"),
   prompt: s.string(4000),
   plugins: s.array(s.string(64), 32),

@@ -197,8 +197,15 @@ export function buildIronProxyEnv(config: IronProxyConfig | undefined): Record<s
   return env;
 }
 
+const ENSURE_WORKSPACE_SH =
+  "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
+
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
+}
+
+function buildExeSshCommand(vmName: string, innerScript: string): string {
+  return `ssh ${vmName} ${shellQuote(innerScript)}`;
 }
 
 function clampOutput(text: string, limit: number): string {
@@ -214,7 +221,7 @@ function buildRemoteCommand(req: SandboxExecRequest, env: Readonly<Record<string
     .join("; ");
   const prefix = exports ? `${exports}; ` : "";
   const cwd = req.cwd ?? "/workspace";
-  const cdPart = `mkdir -p /workspace && cd ${shellQuote(cwd)} && `;
+  const cdPart = `${ENSURE_WORKSPACE_SH} && cd ${shellQuote(cwd)} && `;
   const ext = req.language === "js" ? "mjs" : req.language === "py" ? "py" : "sh";
   const bin = req.language === "js" ? "node" : req.language === "py" ? "python3" : "sh";
   if (!runId) {
@@ -632,7 +639,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       let vmName: string | undefined;
       try {
         vmName = await createVm(cfg, bootSignal.signal);
-        const initRes = await postExec(`ssh ${vmName} sh -lc 'mkdir -p /workspace'`, cfg.token, bootSignal.signal);
+        const initRes = await postExec(buildExeSshCommand(vmName, ENSURE_WORKSPACE_SH), cfg.token, bootSignal.signal);
         if (initRes.status >= 400 || initRes.exitCode !== 0) {
           const detail = (initRes.stderr || initRes.stdout).trim();
           throw new Error(`exe.dev workspace init failed (${initRes.status}/${initRes.exitCode}): ${detail}`);
@@ -676,7 +683,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   };
 
   const runSshChecked = async (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
-    const res = await postExec(`ssh ${entry.vmName} sh -lc ${shellQuote(inner)}`, token, signal);
+    const res = await postExec(buildExeSshCommand(entry.vmName, inner), token, signal);
     if (res.status >= 400 || res.exitCode !== 0) {
       const detail = (res.stderr || res.stdout).trim();
       throw new Error(`exe.dev ${label} failed (${res.status}/${res.exitCode}): ${detail}`);
@@ -720,7 +727,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         try {
           const runId = randomUUID().replace(/-/g, "").slice(0, 8);
           const inner = buildRemoteCommand(req, mergedEnv, runId);
-          const execCmd = `ssh ${entry.vmName} sh -lc ${shellQuote(inner)}`;
+          const execCmd = buildExeSshCommand(entry.vmName, inner);
           const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
           return {
             stdout: clampOutput(execRes.stdout, maxBytes),
@@ -752,7 +759,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       try {
         vmName = await createVm(cfg, runSignal.signal);
         const inner = buildRemoteCommand(req, mergedEnv);
-        const execCmd = `ssh ${vmName} sh -lc ${shellQuote(inner)}`;
+        const execCmd = buildExeSshCommand(vmName, inner);
         const execRes = await postExec(execCmd, cfg.token, runSignal.signal);
         return {
           stdout: clampOutput(execRes.stdout, maxBytes),
@@ -844,7 +851,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
             await runSshChecked(
               entry,
               cfg.token,
-              `mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && : > ${shellQuote(item.absPath)}`,
+              `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && : > ${shellQuote(item.absPath)}`,
               guard.signal,
               "stageFiles",
             );
@@ -854,7 +861,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
           await runSshChecked(
             entry,
             cfg.token,
-            `mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && printf %s ${shellQuote(first)} | base64 -d > ${shellQuote(item.absPath)}`,
+            `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && printf %s ${shellQuote(first)} | base64 -d > ${shellQuote(item.absPath)}`,
             guard.signal,
             "stageFiles",
           );
@@ -888,7 +895,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         const rawOut = await runSshChecked(
           entry,
           cfg.token,
-          "mkdir -p /workspace && (if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c; else tar --zstd -cf - -C /workspace .; fi) | base64 | tr -d '\\r\\n'",
+          `${ENSURE_WORKSPACE_SH} && (if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c; else tar --zstd -cf - -C /workspace .; fi) | base64 | tr -d '\\r\\n'`,
           guard.signal,
           "exportWorkspace",
         );
@@ -939,12 +946,12 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         await runSshChecked(
           entry,
           cfg.token,
-          "mkdir -p /workspace && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && (if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -xf - -C /workspace; else tar --zstd -xf /tmp/pol-ckpt.tar.zst -C /workspace; fi) && rm -f /tmp/pol-ckpt.tar.zst",
+          `${ENSURE_WORKSPACE_SH} && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && (if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -xf - -C /workspace; else tar --zstd -xf /tmp/pol-ckpt.tar.zst -C /workspace; fi) && rm -f /tmp/pol-ckpt.tar.zst`,
           guard.signal,
           "importWorkspace",
         );
       } catch (err) {
-        await postExec(`ssh ${entry.vmName} sh -lc 'rm -f /tmp/pol-ckpt.tar.zst'`, cfg.token, guard.signal).catch(() => undefined);
+        await postExec(buildExeSshCommand(entry.vmName, "rm -f /tmp/pol-ckpt.tar.zst"), cfg.token, guard.signal).catch(() => undefined);
         throw err;
       } finally {
         guard.cleanup();

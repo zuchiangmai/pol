@@ -536,6 +536,7 @@ export class AgentRunner {
   private readonly active = new Map<string, ActiveRun>();
   private readonly pendingBootstraps = new Map<string, PendingWorkspaceBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
+  private readonly initializedSandboxJobs = new Set<string>();
   private readonly inVmPiJobs = new Set<string>();
   private readonly liveDrafts = new Map<string, { readonly text: string; readonly updatedAt: number }>();
   private readonly disposeCallbacks: Array<() => void> = [];
@@ -1425,6 +1426,7 @@ export class AgentRunner {
     if (snap?.workspaceArchive && includeSandbox && sandbox?.importWorkspace) {
       await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
       this.liveSandboxSessions.add(job.id);
+      this.initializedSandboxJobs.add(job.id);
     }
 
     const baseMessages = snap ? [...snap.messages] : [...job.messages];
@@ -1767,6 +1769,7 @@ export class AgentRunner {
     this.clearLiveDraft(jobId);
     this.pendingBootstraps.delete(jobId);
     this.liveSandboxSessions.delete(jobId);
+    this.initializedSandboxJobs.delete(jobId);
     this.inVmPiJobs.delete(jobId);
     this.taint.deleteSession(jobId);
     const sandbox = this.getSandbox();
@@ -2107,6 +2110,7 @@ export class AgentRunner {
     this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, this.now());
     if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
+      this.initializedSandboxJobs.delete(jobId);
       await this.getSandbox()
         ?.closeSession?.(jobId)
         .catch(() => undefined);
@@ -2171,6 +2175,7 @@ export class AgentRunner {
   }
 
   private async flushMidRunBootstrapFiles(job: AgentJobRow, signal: AbortSignal): Promise<void> {
+    if (!this.liveSandboxSessions.has(job.id) && !this.inVmPiJobs.has(job.id)) return;
     const boot = this.pendingBootstraps.get(job.id);
     if (!boot || (boot.stagedFiles.length === 0 && !boot.branchArchive)) return;
     await this.prepareWorkspaceSession(job, signal);
@@ -2349,8 +2354,6 @@ export class AgentRunner {
     let model = job.model;
 
     try {
-      await this.prepareWorkspaceSession(job, run.controller.signal);
-
       const gateUrl = this.shouldUseInVmPi(job);
       const sandbox = this.getSandbox();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
@@ -2358,6 +2361,8 @@ export class AgentRunner {
         resume?.decision !== undefined &&
         messages.some((m) => Array.isArray(m.tool_calls) && m.tool_calls.some((tc) => asObject(tc)?.id === resume.decision?.callId));
       if (gateUrl && this.gate && sandbox && (!resume?.decision || this.inVmPiJobs.has(jobId) || !pendingInHostMessages)) {
+        await this.prepareWorkspaceSession(job, run.controller.signal);
+        this.initializedSandboxJobs.add(jobId);
         const hostStepCap = readLive(this.limits.maxSteps);
         const stepCap = job.maxSteps !== undefined ? Math.min(job.maxSteps, hostStepCap) : hostStepCap;
         const tokenCap = profileSpec
@@ -2858,6 +2863,12 @@ export class AgentRunner {
           call.name === "sandbox_exec" ||
           (call.name === "draw_illustration" && typeof parsedArgs.outputPath === "string" && parsedArgs.outputPath.trim() !== ""))
       ) {
+        if (!this.initializedSandboxJobs.has(job.id)) {
+          await this.prepareWorkspaceSession(job, run.controller.signal);
+          this.initializedSandboxJobs.add(job.id);
+        } else {
+          await this.flushMidRunBootstrapFiles(job, run.controller.signal);
+        }
         this.liveSandboxSessions.add(job.id);
       }
 

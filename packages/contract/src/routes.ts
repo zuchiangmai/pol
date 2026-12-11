@@ -251,7 +251,7 @@ export const V02_APPS: ReadonlyMap<string, string> = new Map([
 export const SHIPPED_APPS: ReadonlyMap<string, string> = new Map([
   ...V02_APPS,
   ["card", "名片"],
-  ["demos", "行政助手"],
+  ["demos", "助手"],
   ["health", "PhysiMind"],
   ["poap", "纪念章"],
   ["podcast", "播客"],

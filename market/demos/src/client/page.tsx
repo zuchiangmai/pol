@@ -26,22 +26,17 @@ export function DemosPage({
   t,
   configure,
   saveBot,
-  open,
   dispatch,
   answer,
   steer,
   restore,
   branchCheckpoint,
-  saveMemory,
   deleteMemory,
   saveRoutine,
-  deleteRoutine,
-  runRoutine,
   handoffBot,
   runAction,
   adopt,
   stop,
-  remove,
 }: DemosProps): ReactNode {
   const allShellApps = useApps((apps) => apps);
   const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Assistant");
@@ -58,8 +53,6 @@ export function DemosPage({
   const active = snap.active;
   const activeForCurrentBot = active && active.bot === snap.activeBot.id ? active : undefined;
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
-  const activeCheckpoints = activeForCurrentBot ? activeForCurrentBot.checkpoints : [];
-  const botTasks = snap.tasks.filter((tk) => tk.bot === snap.activeBot.id);
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
 
   const canvasDeliverable =
@@ -143,7 +136,6 @@ export function DemosPage({
             <HomeChatStage
               snap={snap}
               {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
-              shellAppTitles={shellAppTitles}
               ui={ui}
               uiActions={uiActions}
               configure={configure}
@@ -183,25 +175,16 @@ export function DemosPage({
                 <AgentBrainDrawer
                   activeBot={snap.activeBot}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
-                  botTasks={botTasks}
                   deliverables={activeDeliverables}
-                  checkpoints={activeCheckpoints}
                   memories={snap.memories}
                   routines={snap.routines}
-                  shellAppTitles={shellAppTitles}
                   webLocked={isWebLocked}
                   busy={snap.busy}
                   mode={snap.mode}
                   ui={ui}
                   uiActions={uiActions}
-                  openTask={open}
-                  removeTask={remove}
-                  configure={configure}
-                  saveMemory={saveMemory}
                   deleteMemory={deleteMemory}
                   saveRoutine={saveRoutine}
-                  deleteRoutine={deleteRoutine}
-                  runRoutine={runRoutine}
                   toast={toast}
                   t={t}
                 />

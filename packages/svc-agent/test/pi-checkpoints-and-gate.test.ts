@@ -168,7 +168,7 @@ function createLocalVmMock(baseDir: string, extraBinDir?: string) {
       return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("ssh ")) {
-      const m = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
       const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
       if (!dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const inner = unquote(m[2])

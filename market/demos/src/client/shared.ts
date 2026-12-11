@@ -96,17 +96,6 @@ export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
   return bot.name;
 }
 
-export function botMonogramOf(bot: DemosBot): string {
-  if (bot.id === "pol") return "P";
-  if (bot.id === "content") return "C";
-  const trimmed = bot.name.trim();
-  if (!trimmed) return "A";
-  const words = trimmed.split(/\s+/).filter(Boolean);
-  const last = words.at(-1) ?? trimmed;
-  const ch = [...last][0] ?? "A";
-  return ch.toUpperCase();
-}
-
 export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
   if (bot.custom && bot.prompt.trim() !== "") return bot.prompt;
   if (bot.id === "pol") {
@@ -118,6 +107,16 @@ export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
   return bot.prompt || roleLabel(bot.role, t);
 }
 
+export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
+  if (!bot.custom && bot.id === "pol") {
+    return t("What city task should I handle first?");
+  }
+  if ((!bot.custom && bot.id === "content") || bot.role === "editor") {
+    return t("How should we turn your recording and slides into an article?");
+  }
+  return t("What would you like me to handle first?");
+}
+
 export function starterPromptLabel(promptText: string, t: DemosTranslator): string {
   if (promptText === "Check today’s events, room conflicts, and pending notices") {
     return t("Check today’s events, room conflicts, and pending notices");
@@ -127,6 +126,9 @@ export function starterPromptLabel(promptText: string, t: DemosTranslator): stri
   }
   if (promptText === "Hand off latest Archive recording and deck to Content") {
     return t("Hand off latest Archive recording and deck to Content");
+  }
+  if (promptText === "Summarize recent residents, roles, and active city services") {
+    return t("Summarize recent residents, roles, and active city services");
   }
   if (promptText === "Synthesize recording and PPT into an illustrated article") {
     return t("Synthesize recording and PPT into an illustrated article");
@@ -206,16 +208,6 @@ export function roleLabel(role: AgentRoleId, t: DemosTranslator): string {
   if (role === "curator") return t("Archive Curator");
   if (role === "clerk") return t("Operations Clerk");
   return t("General Studio");
-}
-
-export function stateLabel(state: string, t: DemosTranslator): string {
-  if (state === "queued") return t("Queued");
-  if (state === "running") return t("Running");
-  if (state === "waiting_approval") return t("Needs Your Input");
-  if (state === "done") return t("Done");
-  if (state === "stopped") return t("Stopped");
-  if (state === "failed") return t("Failed");
-  return state;
 }
 
 export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTranslator): string {

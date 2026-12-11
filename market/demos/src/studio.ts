@@ -93,7 +93,7 @@ interface LocalDemosState {
 const FALLBACK_BOT: DemosBot = DEFAULT_CITY_BOTS[0] ?? {
   id: "pol",
   name: "Pol",
-  icon: "🏛️",
+  icon: "tholos:emerald",
   scope: "city",
   role: "general",
   prompt: "",
@@ -753,7 +753,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const generatedId = `city-${slugBotId(input.name, hexId(ctx.random.bytes(3)))}`;
     const id = (input.id?.trim() ? slugBotId(input.id, generatedId) : generatedId).slice(0, 64);
     const name = (input.name.trim() || existing?.name || id).slice(0, 120);
-    const icon = (input.icon?.trim() || existing?.icon || defaultIconForRole(role)).slice(0, 16);
+    const icon = (input.icon?.trim() || existing?.icon || defaultIconForRole(role)).slice(0, 48);
     const prompt = (input.prompt ?? existing?.prompt ?? "").slice(0, 4000);
     const plugins = input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []);
     const removed = input.remove === true;

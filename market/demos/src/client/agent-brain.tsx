@@ -1,23 +1,27 @@
 import type { AppCommandSummary } from "@pol/app-kit";
-import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef } from "react";
 import {
   agentToneOf,
+  blobUrlOf,
+  DEMOS_AGENT_TONES,
+  DEMOS_BOT_SHAPES,
   DEMOS_ROLES,
+  type DemosAgentTone,
   type DemosBot,
-  type DemosCheckpoint,
+  type DemosBotShape,
   type DemosDeliverable,
   type DemosMemoryItem,
   type DemosRoutineItem,
   type DemosTaskDetail,
-  type DemosTaskSummary,
+  encodeBotIconSpec,
+  parseBotIconSpec,
+  previewDeliverable,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
+import { BotAvatar } from "./bot-avatar.tsx";
 import {
-  botMonogramOf,
-  botSummaryOf,
   botTitleOf,
   type DemosFace,
   type DemosProps,
@@ -27,22 +31,16 @@ import {
   outcomeErrorMessage,
   pluginTitleOf,
   roleLabel,
-  stateLabel,
 } from "./shared.ts";
-import type { BotEditorDraft, DemosUiActions, DemosUiState, RoutineTriggerPreset } from "./store.ts";
+import type { BotEditorDraft, DemosUiActions, DemosUiState, LibraryFilter } from "./store.ts";
 
-const BOT_ICONS = ["📝", "📓", "🏛️", "✒️", "🗂️", "📅", "⚡"] as const;
+const SHAPE_ROWS: readonly (readonly DemosBotShape[])[] = [
+  DEMOS_BOT_SHAPES.slice(0, 4),
+  DEMOS_BOT_SHAPES.slice(4, 8),
+  DEMOS_BOT_SHAPES.slice(8, 12),
+];
+const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.slice(0, 6), DEMOS_AGENT_TONES.slice(6, 12)];
 const FALLBACK_PLUGIN_NAMES = ["archive", "bulletin", "curate", "events", "notes", "poap", "post", "role", "spaces", "who"] as const;
-
-function routineTriggerPayload(preset: RoutineTriggerPreset): {
-  readonly schedule?: string;
-  readonly eventType?: string;
-} {
-  if (preset === "daily_08") return { schedule: "daily:08:00" };
-  if (preset === "weekly_fri_09") return { schedule: "weekly:5:09:00" };
-  if (preset === "event_archive") return { eventType: "arc/item" };
-  return { eventType: "ev/event" };
-}
 
 export function BotEditorSheet({
   editor,
@@ -86,14 +84,30 @@ export function BotEditorSheet({
     onPatch({ plugins: next });
   };
 
-  const sheetTitle = editor.mode === "create" ? t("New Agent") : t("Agent Settings");
+  const parsedIcon = parseBotIconSpec({
+    id: editor.id ?? "new-bot",
+    role: editor.role,
+    icon: editor.icon,
+  });
+  const selectedShape = parsedIcon.shape;
+  const selectedTone = parsedIcon.tone;
+
+  const selectShape = (nextShape: DemosBotShape): void => {
+    onPatch({ icon: encodeBotIconSpec(nextShape, selectedTone) });
+  };
+
+  const selectTone = (nextTone: DemosAgentTone): void => {
+    onPatch({ icon: encodeBotIconSpec(selectedShape, nextTone) });
+  };
+
+  const sheetTitle = editor.mode === "create" ? t("New Bot") : t("Bot Settings");
 
   return (
     <div className="dm-modal-backdrop">
       <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
       <div
         ref={dialogRef}
-        className="dm-sheet"
+        className="dm-sheet dm-creator-sheet"
         role="dialog"
         aria-modal="true"
         aria-label={sheetTitle}
@@ -105,94 +119,141 @@ export function BotEditorSheet({
           }
         }}
       >
-        <div className="dm-sheet-head">
+        <div className="dm-creator-head">
           <h2 className="dm-action-title">{sheetTitle}</h2>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            {t("Close")}
-          </Button>
+          <button type="button" className="dm-creator-close" aria-label={t("Close")} onClick={onClose}>
+            ×
+          </button>
         </div>
 
-        <div className="dm-sheet-body">
-          <div className="dm-filter-pills">
-            {BOT_ICONS.map((ic) => (
-              <button
-                key={ic}
-                type="button"
-                className="dm-filter-pill"
-                aria-pressed={editor.icon === ic}
-                onClick={() => onPatch({ icon: ic })}
-              >
-                {ic}
-              </button>
+        <div className="dm-creator-body">
+          <div className="dm-creator-preview">
+            <BotAvatar shape={selectedShape} tone={selectedTone} className="dm-creator-preview-svg" />
+          </div>
+
+          <input
+            className="dm-creator-input"
+            type="text"
+            aria-label={t("Bot name")}
+            value={editor.name}
+            placeholder={t("Bot name")}
+            onChange={(e) => onPatch({ name: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && editor.name.trim() !== "" && !busy) {
+                e.preventDefault();
+                onSave(false);
+              }
+            }}
+          />
+
+          <fieldset className="dm-shape-picker" aria-label={t("Character")}>
+            {SHAPE_ROWS.map((row, rowIdx) => (
+              <div key={row[0] ?? rowIdx} className="dm-shape-row">
+                {row.map((shapeId) => (
+                  <button
+                    key={shapeId}
+                    type="button"
+                    className="dm-shape-btn"
+                    data-shape-choice={shapeId}
+                    aria-label={shapeId}
+                    aria-pressed={selectedShape === shapeId}
+                    onClick={() => selectShape(shapeId)}
+                  >
+                    <BotAvatar shape={shapeId} tone={selectedTone} className="dm-shape-choice-svg" />
+                  </button>
+                ))}
+              </div>
             ))}
-          </div>
+          </fieldset>
 
-          <label className="dm-schema-field">
-            <span>{t("Name")}</span>
-            <input
-              className="dm-input"
-              type="text"
-              value={editor.name}
-              placeholder={t("Agent name…")}
-              onChange={(e) => onPatch({ name: e.target.value })}
-            />
-          </label>
-
-          <nav className="dm-filter-pills" aria-label={t("Roles")}>
-            {DEMOS_ROLES.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className="dm-filter-pill"
-                aria-pressed={editor.role === r.id}
-                onClick={() => onPatch({ role: r.id })}
-              >
-                {roleLabel(r.id, t)}
-              </button>
+          <fieldset className="dm-color-picker" aria-label={t("Color")}>
+            {TONE_ROWS.map((row, rowIdx) => (
+              <div key={row[0] ?? rowIdx} className="dm-color-row">
+                {row.map((toneId) => (
+                  <button
+                    key={toneId}
+                    type="button"
+                    className="dm-color-dot"
+                    data-tone={toneId}
+                    data-tone-choice={toneId}
+                    aria-label={toneId}
+                    aria-pressed={selectedTone === toneId}
+                    onClick={() => selectTone(toneId)}
+                  >
+                    <span className="dm-color-swatch" />
+                  </button>
+                ))}
+              </div>
             ))}
-          </nav>
+          </fieldset>
 
-          <div className="dm-schema-field">
-            <label htmlFor="dm-bot-instructions">
-              <span>{t("Soul & Instructions")}</span>
-            </label>
-            <Textarea
-              id="dm-bot-instructions"
-              value={editor.prompt}
-              rows={3}
-              placeholder={t("Standing instructions for this Agent…")}
-              onChange={(e) => onPatch({ prompt: e.target.value })}
-            />
-          </div>
+          {editor.mode === "edit" ? (
+            <details className="dm-advanced-details">
+              <summary className="dm-advanced-summary">{t("Permissions & Instructions")}</summary>
+              <div className="dm-advanced-fields">
+                <nav className="dm-filter-pills" aria-label={t("Roles")}>
+                  {DEMOS_ROLES.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className="dm-filter-pill"
+                      aria-pressed={editor.role === r.id}
+                      onClick={() => onPatch({ role: r.id })}
+                    >
+                      {roleLabel(r.id, t)}
+                    </button>
+                  ))}
+                </nav>
 
-          <div className="dm-schema-field">
-            <span>{t("Connected Plugins")}</span>
-            <div className="dm-plugin-grid">
-              {pluginNames.map((entry) => (
-                <label key={entry.app} className="dm-plugin-toggle">
-                  <input type="checkbox" checked={editor.plugins.includes(entry.app)} onChange={() => togglePlugin(entry.app)} />
-                  <span>{entry.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
+                <div className="dm-schema-field">
+                  <label htmlFor="dm-bot-instructions">
+                    <span>{t("Standing Instructions")}</span>
+                  </label>
+                  <Textarea
+                    id="dm-bot-instructions"
+                    value={editor.prompt}
+                    rows={3}
+                    placeholder={t("Standing instructions…")}
+                    onChange={(e) => onPatch({ prompt: e.target.value })}
+                  />
+                </div>
+
+                <div className="dm-schema-field">
+                  <span>{t("Connected Plugins")}</span>
+                  <div className="dm-plugin-grid">
+                    {pluginNames.map((entry) => (
+                      <label key={entry.app} className="dm-plugin-toggle">
+                        <input type="checkbox" checked={editor.plugins.includes(entry.app)} onChange={() => togglePlugin(entry.app)} />
+                        <span>{entry.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </details>
+          ) : null}
         </div>
 
-        <div className="dm-sheet-foot">
+        <div className="dm-creator-foot">
           {editor.mode === "edit" && editor.custom ? (
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => onSave(true)}>
+            <button type="button" className="dm-creator-btn dm-creator-cancel" disabled={busy} onClick={() => onSave(true)}>
               {t("Remove")}
-            </Button>
+            </button>
           ) : (
             <span />
           )}
           <div className="dm-acts">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <button type="button" className="dm-creator-btn dm-creator-cancel" onClick={onClose}>
               {t("Cancel")}
-            </Button>
-            <Button type="button" variant="primary" disabled={busy || editor.name.trim() === ""} onClick={() => onSave(false)}>
-              {t("Save Agent")}
-            </Button>
+            </button>
+            <button
+              type="button"
+              className="dm-creator-btn dm-creator-submit"
+              disabled={busy || editor.name.trim() === ""}
+              onClick={() => onSave(false)}
+            >
+              {editor.mode === "create" ? t("Create") : t("Save")}
+            </button>
           </div>
         </div>
       </div>
@@ -200,28 +261,122 @@ export function BotEditorSheet({
   );
 }
 
+interface LibraryEntry {
+  readonly id: string;
+  readonly category: "pages" | "files";
+  readonly iconKind: "page" | "image" | "file" | "memory";
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly href?: string;
+  readonly deliverableId?: string;
+  readonly memoryId?: string;
+}
+
+function collectLibraryEntries(
+  deliverables: readonly DemosDeliverable[],
+  activeTask: DemosTaskDetail | undefined,
+  botMemories: readonly DemosMemoryItem[],
+  t: DemosTranslator,
+): readonly LibraryEntry[] {
+  const entries: LibraryEntry[] = [];
+  const seenCids = new Set<string>();
+  const seenFiles = new Set<string>();
+
+  for (const d of deliverables) {
+    entries.push({
+      id: `page-${d.id}`,
+      category: "pages",
+      iconKind: "page",
+      title: d.title,
+      subtitle: deliverableKindLabel(d.kind, t),
+      deliverableId: d.id,
+    });
+
+    const parsed = previewDeliverable(d);
+    if (parsed.kind === "post_article") {
+      let slideIdx = 0;
+      for (const block of parsed.blocks) {
+        if (block.kind === "image" && block.blob && !seenCids.has(block.blob.cid)) {
+          seenCids.add(block.blob.cid);
+          slideIdx += 1;
+          const ext = block.blob.mime.includes("svg") ? "svg" : block.blob.mime.includes("jpeg") ? "jpg" : "png";
+          entries.push({
+            id: `file-${d.id}-${block.blob.cid}`,
+            category: "files",
+            iconKind: "image",
+            title: block.caption || block.blob.alt || `slide-${slideIdx}.${ext}`,
+            href: blobUrlOf(block.blob.cid),
+            deliverableId: d.id,
+          });
+        }
+      }
+    }
+
+    for (const blob of d.blobs) {
+      if (seenCids.has(blob.cid)) continue;
+      seenCids.add(blob.cid);
+      const ext = blob.mime.includes("svg") ? "svg" : blob.mime.includes("jpeg") ? "jpg" : "png";
+      entries.push({
+        id: `blob-${d.id}-${blob.cid}`,
+        category: "files",
+        iconKind: "image",
+        title: blob.alt || `image.${ext}`,
+        href: blobUrlOf(blob.cid),
+        deliverableId: d.id,
+      });
+    }
+  }
+
+  if (activeTask) {
+    for (const ev of activeTask.events) {
+      if (ev.kind !== "user") continue;
+      try {
+        const parsed = JSON.parse(ev.data) as { readonly attachments?: unknown };
+        if (!Array.isArray(parsed.attachments)) continue;
+        for (const rawName of parsed.attachments) {
+          if (typeof rawName !== "string") continue;
+          const fileName = rawName.trim();
+          if (!fileName || seenFiles.has(fileName)) continue;
+          seenFiles.add(fileName);
+          const isImg = /\.(?:png|jpe?g|webp|svg|gif)$/i.test(fileName);
+          entries.push({
+            id: `att-${fileName}`,
+            category: "files",
+            iconKind: isImg ? "image" : "file",
+            title: fileName,
+          });
+        }
+      } catch {}
+    }
+  }
+
+  for (const mem of botMemories) {
+    entries.push({
+      id: `mem-${mem.id}`,
+      category: "pages",
+      iconKind: "memory",
+      title: mem.text,
+      subtitle: mem.topic,
+      memoryId: mem.id,
+    });
+  }
+
+  return entries;
+}
+
 interface AgentBrainDrawerProps {
   readonly activeBot: DemosBot;
   readonly activeTask?: DemosTaskDetail;
-  readonly botTasks: readonly DemosTaskSummary[];
   readonly deliverables: readonly DemosDeliverable[];
-  readonly checkpoints: readonly DemosCheckpoint[];
   readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
-  readonly shellAppTitles: ReadonlyMap<string, string>;
   readonly webLocked: boolean;
   readonly busy: boolean;
   readonly mode: string;
   readonly ui: DemosUiState;
   readonly uiActions: DemosUiActions;
-  readonly openTask: DemosFace["open"];
-  readonly removeTask: DemosFace["remove"];
-  readonly configure: DemosFace["configure"];
-  readonly saveMemory: DemosFace["saveMemory"];
   readonly deleteMemory: DemosFace["deleteMemory"];
   readonly saveRoutine: DemosFace["saveRoutine"];
-  readonly deleteRoutine: DemosFace["deleteRoutine"];
-  readonly runRoutine: DemosFace["runRoutine"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }
@@ -229,25 +384,16 @@ interface AgentBrainDrawerProps {
 export function AgentBrainDrawer({
   activeBot,
   activeTask,
-  botTasks,
   deliverables,
-  checkpoints,
   memories,
   routines,
-  shellAppTitles,
   webLocked,
   busy,
   mode,
   ui,
   uiActions,
-  openTask,
-  removeTask,
-  configure,
-  saveMemory,
   deleteMemory,
   saveRoutine,
-  deleteRoutine,
-  runRoutine,
   toast,
   t,
 }: AgentBrainDrawerProps): ReactNode {
@@ -255,46 +401,13 @@ export function AgentBrainDrawer({
   const tone = agentToneOf(activeBot);
   const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
-  const latestCheckpoint = checkpoints.at(-1);
-
-  const handleAddMemory = async (): Promise<void> => {
-    const text = ui.memoryText.trim();
-    if (!text) return;
-    const res = await saveMemory({
-      bot: activeBot.id,
-      topic: ui.memoryTopic.trim() || "General",
-      text,
-    });
-    if (res.ok) {
-      uiActions.resetMemoryDraft();
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t save memory. Try again.")), true);
-    }
-  };
+  const isRunning = activeTask?.state === "running" || activeTask?.state === "queued";
+  const isSleeping = mode === "agent" && !isRunning;
 
   const handleForgetMemory = async (id: string): Promise<void> => {
     const res = await deleteMemory({ id, bot: activeBot.id });
     if (!res.ok) {
       toast(outcomeErrorMessage(res, t("Couldn’t remove memory. Try again.")), true);
-    }
-  };
-
-  const handleSaveRoutine = async (): Promise<void> => {
-    const name = ui.routineDraft.name.trim();
-    const prompt = ui.routineDraft.prompt.trim();
-    if (!name || !prompt) return;
-    const trigger = routineTriggerPayload(ui.routineDraft.preset);
-    const res = await saveRoutine({
-      bot: activeBot.id,
-      name,
-      prompt,
-      enabled: true,
-      ...trigger,
-    });
-    if (res.ok) {
-      uiActions.resetRoutineDraft();
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t save routine. Try again.")), true);
     }
   };
 
@@ -313,19 +426,31 @@ export function AgentBrainDrawer({
     }
   };
 
-  const handleRunRoutine = async (routineId: string): Promise<void> => {
-    const res = await runRoutine({ id: routineId, bot: activeBot.id });
-    if (!res.ok) {
-      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
-    }
+  const prefillSuggestion = (promptText: string): void => {
+    uiActions.setDraft(promptText);
   };
 
-  const handleDeleteRoutine = async (routineId: string): Promise<void> => {
-    const res = await deleteRoutine({ id: routineId, bot: activeBot.id });
-    if (!res.ok) {
-      toast(outcomeErrorMessage(res, t("Couldn’t remove routine. Try again.")), true);
-    }
-  };
+  const computerStatusLabel = webLocked
+    ? t("Private · Web Locked")
+    : mode === "none"
+      ? t("Unavailable")
+      : isRunning
+        ? t("Active")
+        : t("Sleeping");
+
+  const allLibraryEntries = collectLibraryEntries(deliverables, activeTask, botMemories, t);
+  const normalizedQuery = ui.libraryQuery.trim().toLowerCase();
+  const filteredLibraryEntries = allLibraryEntries.filter((item) => {
+    if (ui.libraryFilter !== "all" && item.category !== ui.libraryFilter) return false;
+    if (!normalizedQuery) return true;
+    return item.title.toLowerCase().includes(normalizedQuery) || (item.subtitle?.toLowerCase().includes(normalizedQuery) ?? false);
+  });
+
+  const filterChoices: readonly { readonly id: LibraryFilter; readonly label: string }[] = [
+    { id: "all", label: t("All") },
+    { id: "pages", label: t("Pages") },
+    { id: "files", label: t("Files") },
+  ];
 
   return (
     <aside className="dm-drawer" aria-label={t("Agent Brain")}>
@@ -360,21 +485,11 @@ export function AgentBrainDrawer({
 
       <div className="dm-brain-hero">
         <span className="dm-hero-avatar" data-tone={tone}>
-          <span aria-hidden="true">{botMonogramOf(activeBot)}</span>
+          <BotAvatar bot={activeBot} className="dm-drawer-bot-svg" />
         </span>
         <div className="dm-acts">
           <strong className="dm-hero-name">{botTitle}</strong>
           {activeBot.pending ? <Unsent pending={true} /> : null}
-        </div>
-        <p className="dm-hero-soul" dir="auto">
-          {botSummaryOf(activeBot, t)}
-        </p>
-        <div className="dm-hero-plugins">
-          {activeBot.plugins.map((p) => (
-            <span key={p} className="dm-badge">
-              {pluginTitleOf(p, undefined, shellAppTitles.get(p), t)}
-            </span>
-          ))}
         </div>
 
         <nav className="dm-seg-bar" aria-label={t("Agent Brain")}>
@@ -400,301 +515,234 @@ export function AgentBrainDrawer({
       <div className="dm-drawer-scroll">
         {ui.drawerTab === "activity" ? (
           <>
-            <section className="dm-brain-section">
-              <div className="dm-brain-head">
-                <span>{t("Recent Work")}</span>
-                {activeTask ? (
-                  <button type="button" className="dm-mini-link" onClick={() => void configure({ clearActive: true })}>
-                    {t("New Chat")}
-                  </button>
-                ) : null}
-              </div>
-
-              {deliverables.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  className="dm-work-row"
-                  onClick={() => activeTask && uiActions.openCanvas({ job: activeTask.job, deliverableId: d.id })}
-                >
-                  <span className="dm-work-icon" aria-hidden="true">
-                    ⑂
-                  </span>
-                  <span className="dm-work-main">
-                    <span className="dm-work-title" dir="auto">
-                      {d.title}
-                    </span>
-                    <span className="dm-work-sub">{deliverableKindLabel(d.kind, t)}</span>
-                  </span>
-                  <span aria-hidden="true">›</span>
-                </button>
-              ))}
-
-              {botTasks.slice(0, 6).map((tk) => (
-                <div key={tk.job} className="dm-work-row-wrap">
-                  <button
-                    type="button"
-                    className="dm-work-row"
-                    aria-current={activeTask?.job === tk.job ? "true" : "false"}
-                    onClick={() => void openTask(tk.job)}
-                  >
-                    <span className="dm-work-icon" aria-hidden="true">
-                      ⑂
-                    </span>
-                    <span className="dm-work-main">
-                      <span className="dm-work-title" dir="auto">
-                        {tk.ask}
+            {deliverables.length > 0 && activeTask ? (
+              <section className="dm-brain-section">
+                <div className="dm-brain-head">
+                  <span>{t("Outputs")}</span>
+                </div>
+                <div className="dm-drawer-card">
+                  {deliverables.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className="dm-drawer-item"
+                      onClick={() => uiActions.openCanvas({ job: activeTask.job, deliverableId: d.id })}
+                    >
+                      <span className="dm-drawer-glyph" aria-hidden="true">
+                        ⑂
                       </span>
-                      <span className="dm-work-sub">{stateLabel(tk.state, t)}</span>
-                    </span>
-                    <span aria-hidden="true">›</span>
-                  </button>
-                  {ui.confirmRemoveJob === tk.job ? (
-                    <div className="dm-acts" role="alertdialog" aria-label={t("Remove this task?")}>
+                      <span className="dm-work-main">
+                        <span className="dm-work-title" dir="auto">
+                          {d.title}
+                        </span>
+                        <span className="dm-work-sub">{deliverableKindLabel(d.kind, t)}</span>
+                      </span>
+                      <span className="dm-drawer-chev" aria-hidden="true">
+                        ›
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {botRoutines.length > 0 ? (
+              <section className="dm-brain-section">
+                <div className="dm-brain-head">
+                  <span>{t("Routines")}</span>
+                </div>
+                <div className="dm-drawer-card">
+                  {botRoutines.map((rt) => (
+                    <div key={rt.id} className="dm-drawer-routine-row" data-routine-id={rt.id}>
+                      <span className="dm-drawer-glyph" aria-hidden="true">
+                        ◷
+                      </span>
+                      <div className="dm-work-main">
+                        <strong className="dm-work-title" dir="auto">
+                          {rt.name}
+                        </strong>
+                        <span className="dm-work-sub">{formatRoutineSubtitle(rt, t)}</span>
+                      </div>
                       <button
                         type="button"
-                        className="dm-mini-link"
-                        onClick={() => {
-                          uiActions.askRemove(null);
-                          void removeTask(tk.job);
-                        }}
+                        role="switch"
+                        className="dm-switch"
+                        aria-checked={rt.enabled}
+                        aria-label={rt.name}
+                        disabled={busy}
+                        onClick={() => void handleToggleRoutine(rt)}
                       >
-                        {t("Remove")}
-                      </button>
-                      <button type="button" className="dm-mini-link" onClick={() => uiActions.askRemove(null)}>
-                        {t("Cancel")}
+                        <span className="dm-switch-thumb" />
                       </button>
                     </div>
-                  ) : null}
+                  ))}
                 </div>
-              ))}
+              </section>
+            ) : null}
 
-              {deliverables.length === 0 && botTasks.length === 0 ? <p className="dm-empty">{t("No recent activity yet.")}</p> : null}
-            </section>
-
-            <section className="dm-brain-section">
-              <div className="dm-brain-head">
-                <span>
-                  {t("Routines")} ({botRoutines.length})
-                </span>
-                <button type="button" className="dm-mini-link" onClick={() => uiActions.setRoutineFormOpen(!ui.routineFormOpen)}>
-                  + {t("New Routine")}
-                </button>
-              </div>
-
-              {ui.routineFormOpen ? (
-                <div className="dm-inline-form">
-                  <input
-                    className="dm-input"
-                    type="text"
-                    value={ui.routineDraft.name}
-                    placeholder={t("Routine name…")}
-                    onChange={(e) => uiActions.patchRoutineDraft({ name: e.target.value })}
-                  />
-                  <select
-                    className="dm-select"
-                    aria-label={t("Trigger")}
-                    value={ui.routineDraft.preset}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === "daily_08" || val === "weekly_fri_09" || val === "event_archive" || val === "event_events") {
-                        uiActions.patchRoutineDraft({ preset: val });
+            {!ui.suggestionsHidden ? (
+              <section className="dm-brain-section">
+                <div className="dm-brain-head">
+                  <span>{t("Suggestions")}</span>
+                  <button type="button" className="dm-drawer-hide-btn" onClick={() => uiActions.setSuggestionsHidden(true)}>
+                    {t("Hide")}
+                  </button>
+                </div>
+                <div className="dm-drawer-card">
+                  {botRoutines.length === 0 ? (
+                    <button
+                      type="button"
+                      className="dm-drawer-item"
+                      onClick={() =>
+                        prefillSuggestion(
+                          t("Help me set up a routine. Ask me what it should do, when it should run, and suggest a few ideas."),
+                        )
                       }
-                    }}
-                  >
-                    <option value="daily_08">{t("Daily 08:00")}</option>
-                    <option value="weekly_fri_09">{t("Weekly Fri 09:00")}</option>
-                    <option value="event_archive">{t("On new Archive item")}</option>
-                    <option value="event_events">{t("On new Event")}</option>
-                  </select>
-                  <Textarea
-                    className="dm-textarea-compact"
-                    rows={2}
-                    value={ui.routineDraft.prompt}
-                    placeholder={t("What should this routine check or draft?")}
-                    onChange={(e) => uiActions.patchRoutineDraft({ prompt: e.target.value })}
-                  />
-                  <div className="dm-acts">
-                    <Button
-                      type="button"
-                      variant="primary"
-                      disabled={busy || !ui.routineDraft.name.trim() || !ui.routineDraft.prompt.trim()}
-                      onClick={() => void handleSaveRoutine()}
                     >
-                      {t("Save Routine")}
-                    </Button>
-                    <Button type="button" variant="ghost" onClick={() => uiActions.resetRoutineDraft()}>
-                      {t("Cancel")}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
+                      <span className="dm-drawer-glyph" aria-hidden="true">
+                        ◷
+                      </span>
+                      <span className="dm-work-title">{t("Create Routine")}</span>
+                    </button>
+                  ) : null}
 
-              {botRoutines.map((rt) => (
-                <div key={rt.id} className="dm-routine-card" data-routine-id={rt.id}>
-                  <div className="dm-routine-top">
-                    <div className="dm-work-main">
-                      <strong className="dm-work-title" dir="auto">
-                        {rt.name}
-                      </strong>
-                      <span className="dm-work-sub">{formatRoutineSubtitle(rt, t)}</span>
-                    </div>
+                  {activeBot.id === "content" || activeBot.role === "editor" ? (
                     <button
                       type="button"
-                      role="switch"
-                      className="dm-switch"
-                      aria-checked={rt.enabled}
-                      aria-label={rt.name}
-                      disabled={busy}
-                      onClick={() => void handleToggleRoutine(rt)}
+                      className="dm-drawer-item"
+                      onClick={() =>
+                        prefillSuggestion(
+                          t(
+                            "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
+                          ),
+                        )
+                      }
                     >
-                      <span className="dm-switch-thumb" />
+                      <span className="dm-drawer-glyph" aria-hidden="true">
+                        📄
+                      </span>
+                      <span className="dm-work-title">{t("Synthesize Recording & Slides")}</span>
                     </button>
-                  </div>
-                  <div className="dm-acts">
-                    <button
-                      type="button"
-                      className="dm-mini-link"
-                      disabled={busy || mode === "none"}
-                      onClick={() => void handleRunRoutine(rt.id)}
-                    >
-                      {t("Run Now")}
-                    </button>
-                    <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void handleDeleteRoutine(rt.id)}>
-                      {t("Delete")}
-                    </button>
-                  </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="dm-drawer-item"
+                    onClick={() =>
+                      prefillSuggestion(t("Check upcoming city events and ask me which session needs notices, room checks, or materials."))
+                    }
+                  >
+                    <span className="dm-drawer-glyph" aria-hidden="true">
+                      📅
+                    </span>
+                    <span className="dm-work-title">{t("Connect to Events")}</span>
+                  </button>
                 </div>
-              ))}
-            </section>
+              </section>
+            ) : null}
 
             <section className="dm-brain-section">
               <div className="dm-brain-head">
-                <span>{t("Workspace")}</span>
+                <span>{t("Computer")}</span>
               </div>
-              <div className="dm-workspace-row">
-                <span className="dm-work-main">
-                  <span className="dm-work-title">{t("Agent Workspace")}</span>
-                  <span className="dm-work-sub">
-                    {webLocked ? t("Private · Web Locked") : latestCheckpoint ? `#${latestCheckpoint.seq} · ${t("Ready")}` : t("Ready")}
-                  </span>
-                </span>
-                <button type="button" className="dm-mini-link" onClick={() => uiActions.openEditBot(activeBot, botTitle)}>
-                  {t("Edit Soul")}
-                </button>
+              <div className="dm-computer-card">
+                <div className="dm-work-main">
+                  <strong className="dm-work-title">{t("Bot’s Computer")}</strong>
+                  <span className="dm-work-sub">{computerStatusLabel}</span>
+                </div>
+                <div className="dm-computer-screen" data-sleeping={isSleeping ? "true" : "false"} aria-hidden="true">
+                  <BotAvatar bot={activeBot} className="dm-computer-bot-svg" />
+                  {isSleeping ? <span className="dm-computer-zzz">z z</span> : null}
+                </div>
               </div>
             </section>
           </>
         ) : (
-          <>
-            <section className="dm-brain-section">
-              <div className="dm-brain-head">
-                <span>
-                  {t("Memory")} ({botMemories.length})
-                </span>
-                <button type="button" className="dm-mini-link" onClick={() => uiActions.setMemoryAddOpen(!ui.memoryAddOpen)}>
-                  + {t("Add Memory")}
-                </button>
-              </div>
+          <section className="dm-lib-pane">
+            <div className="dm-lib-search">
+              <span className="dm-lib-search-icon" aria-hidden="true">
+                ⌕
+              </span>
+              <input
+                type="search"
+                className="dm-lib-search-input"
+                value={ui.libraryQuery}
+                placeholder={t("Search")}
+                aria-label={t("Search")}
+                onChange={(e) => uiActions.setLibraryQuery(e.target.value)}
+              />
+            </div>
 
-              {ui.memoryAddOpen ? (
-                <div className="dm-inline-form">
-                  <input
-                    className="dm-input"
-                    type="text"
-                    value={ui.memoryTopic}
-                    placeholder={t("Topic")}
-                    onChange={(e) => uiActions.patchMemoryDraft({ topic: e.target.value })}
-                  />
-                  <Textarea
-                    className="dm-textarea-compact"
-                    rows={2}
-                    value={ui.memoryText}
-                    placeholder={t("Preference or standing fact to remember…")}
-                    onChange={(e) => uiActions.patchMemoryDraft({ text: e.target.value })}
-                  />
-                  <div className="dm-acts">
-                    <Button type="button" variant="primary" disabled={busy || !ui.memoryText.trim()} onClick={() => void handleAddMemory()}>
-                      {t("Save Memory")}
-                    </Button>
-                    <Button type="button" variant="ghost" onClick={() => uiActions.resetMemoryDraft()}>
-                      {t("Cancel")}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-
-              {botMemories.map((mem) => (
-                <div key={mem.id} className="dm-mem-card" data-memory-id={mem.id}>
-                  <div className="dm-mem-head">
-                    <span className="dm-badge">{mem.topic}</span>
-                    <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void handleForgetMemory(mem.id)}>
-                      {t("Forget")}
-                    </button>
-                  </div>
-                  <div className="dm-mem-text" dir="auto">
-                    {mem.text}
-                  </div>
-                </div>
-              ))}
-
-              {botMemories.length === 0 && !ui.memoryAddOpen ? <p className="dm-empty">{t("No saved memories yet.")}</p> : null}
-            </section>
-
-            <section className="dm-brain-section">
-              <div className="dm-brain-head">
-                <span>{t("Outputs & Checkpoints")}</span>
-              </div>
-
-              {deliverables.map((d) => (
+            <div className="dm-lib-filters" role="tablist" aria-label={t("Library")}>
+              {filterChoices.map((choice) => (
                 <button
-                  key={d.id}
+                  key={choice.id}
                   type="button"
-                  className="dm-work-row"
-                  onClick={() => activeTask && uiActions.openCanvas({ job: activeTask.job, deliverableId: d.id })}
+                  className="dm-lib-pill"
+                  aria-pressed={ui.libraryFilter === choice.id}
+                  onClick={() => uiActions.setLibraryFilter(choice.id)}
                 >
-                  <span className="dm-work-icon" aria-hidden="true">
-                    📄
-                  </span>
-                  <span className="dm-work-main">
-                    <span className="dm-work-title" dir="auto">
-                      {d.title}
-                    </span>
-                    <span className="dm-work-sub">{deliverableKindLabel(d.kind, t)}</span>
-                  </span>
-                  <span aria-hidden="true">›</span>
+                  {choice.label}
                 </button>
               ))}
+            </div>
 
-              {checkpoints.map((cp) => (
-                <div key={cp.seq} className="dm-work-row">
-                  <span className="dm-work-icon" aria-hidden="true">
-                    ⏱
-                  </span>
-                  <span className="dm-work-main">
-                    <span className="dm-work-title" dir="auto">
-                      #{cp.seq} · {cp.label}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="dm-mini-link"
-                    disabled={busy || mode !== "agent"}
-                    onClick={() => {
-                      if (activeTask) {
-                        uiActions.setDrawerOpen(false);
-                        uiActions.openRestore({ job: activeTask.job, seq: cp.seq });
-                      }
-                    }}
-                  >
-                    {t("Restore")}
-                  </button>
+            {filteredLibraryEntries.length > 0 ? (
+              <div className="dm-brain-section">
+                <div className="dm-brain-head">
+                  <span>{t("Today")}</span>
                 </div>
-              ))}
+                <div className="dm-drawer-card">
+                  {filteredLibraryEntries.map((item) => {
+                    if (item.memoryId) {
+                      const memId = item.memoryId;
+                      return (
+                        <div key={item.id} className="dm-lib-entry" data-memory-id={memId}>
+                          <span className="dm-lib-icon-tile" aria-hidden="true">
+                            📌
+                          </span>
+                          <span className="dm-work-main">
+                            <span className="dm-work-title" dir="auto">
+                              {item.title}
+                            </span>
+                            {item.subtitle ? <span className="dm-work-sub">{item.subtitle}</span> : null}
+                          </span>
+                          <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void handleForgetMemory(memId)}>
+                            {t("Forget")}
+                          </button>
+                        </div>
+                      );
+                    }
 
-              {deliverables.length === 0 && checkpoints.length === 0 ? <p className="dm-empty">{t("No items in Library yet.")}</p> : null}
-            </section>
-          </>
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="dm-drawer-item"
+                        onClick={() => {
+                          if (item.deliverableId && activeTask) {
+                            uiActions.openCanvas({ job: activeTask.job, deliverableId: item.deliverableId });
+                          }
+                        }}
+                      >
+                        <span className="dm-lib-icon-tile" aria-hidden="true">
+                          {item.iconKind === "image" ? "🖼" : "📄"}
+                        </span>
+                        <span className="dm-work-main">
+                          <span className="dm-work-title" dir="auto">
+                            {item.title}
+                          </span>
+                          {item.subtitle ? <span className="dm-work-sub">{item.subtitle}</span> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="dm-empty">{t("No items in Library yet.")}</p>
+            )}
+          </section>
         )}
       </div>
     </aside>

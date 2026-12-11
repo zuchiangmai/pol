@@ -9,7 +9,63 @@ export type DemosScope = "city";
 export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice";
 type DemosReceiptTarget = AdoptTarget | "plugin_command";
 export type DemosPlanStatus = "pending" | "in_progress" | "done" | "skipped";
-type DemosAgentTone = "charcoal" | "emerald" | "aegean" | "terracotta";
+export type DemosAgentTone =
+  | "charcoal"
+  | "walnut"
+  | "terracotta"
+  | "amber"
+  | "gold"
+  | "crimson"
+  | "emerald"
+  | "forest"
+  | "teal"
+  | "aegean"
+  | "violet"
+  | "slate";
+
+export type DemosBotShape =
+  | "tholos"
+  | "stylus"
+  | "seal"
+  | "symbolon"
+  | "clepsydra"
+  | "salpinx"
+  | "lampas"
+  | "stele"
+  | "scrolls"
+  | "olive"
+  | "amphora"
+  | "astrolabe";
+
+export const DEMOS_AGENT_TONES: readonly DemosAgentTone[] = [
+  "charcoal",
+  "walnut",
+  "terracotta",
+  "amber",
+  "gold",
+  "crimson",
+  "emerald",
+  "forest",
+  "teal",
+  "aegean",
+  "violet",
+  "slate",
+] as const;
+
+export const DEMOS_BOT_SHAPES: readonly DemosBotShape[] = [
+  "tholos",
+  "stylus",
+  "seal",
+  "symbolon",
+  "clepsydra",
+  "salpinx",
+  "lampas",
+  "stele",
+  "scrolls",
+  "olive",
+  "amphora",
+  "astrolabe",
+] as const;
 
 export const SYSTEM_PLUGIN_APPS: ReadonlySet<string> = new Set([
   "agent",
@@ -82,26 +138,58 @@ export interface DemosRoutineItem {
   readonly updatedAt: number;
 }
 
-const AGENT_TONES: readonly DemosAgentTone[] = ["charcoal", "emerald", "aegean", "terracotta"];
+const TONE_SET: ReadonlySet<string> = new Set(DEMOS_AGENT_TONES);
+const SHAPE_SET: ReadonlySet<string> = new Set(DEMOS_BOT_SHAPES);
 
-export function agentToneOf(bot: Pick<DemosBot, "id" | "role">): DemosAgentTone {
-  if (bot.id === "pol") return "emerald";
-  if (bot.id === "content") return "terracotta";
-  if (bot.role === "editor") return "terracotta";
-  if (bot.role === "clerk") return "aegean";
-  if (bot.role === "curator") return "emerald";
+function isDemosAgentTone(value: string): value is DemosAgentTone {
+  return TONE_SET.has(value);
+}
+
+function isDemosBotShape(value: string): value is DemosBotShape {
+  return SHAPE_SET.has(value);
+}
+
+export function encodeBotIconSpec(shape: DemosBotShape, tone: DemosAgentTone): string {
+  return `${shape}:${tone}`;
+}
+
+export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "role" | "icon">): {
+  readonly shape: DemosBotShape;
+  readonly tone: DemosAgentTone;
+} {
+  const raw = bot.icon.trim();
+  const sep = raw.indexOf(":");
+  if (sep > 0) {
+    const rawShape = raw.slice(0, sep);
+    const rawTone = raw.slice(sep + 1);
+    if (isDemosBotShape(rawShape) && isDemosAgentTone(rawTone)) {
+      return { shape: rawShape, tone: rawTone };
+    }
+  }
+  if (bot.id === "pol") return { shape: "tholos", tone: "emerald" };
+  if (bot.id === "content") return { shape: "stylus", tone: "terracotta" };
+  if (bot.role === "editor") return { shape: "stylus", tone: "terracotta" };
+  if (bot.role === "clerk") return { shape: "clepsydra", tone: "aegean" };
+  if (bot.role === "curator") return { shape: "scrolls", tone: "teal" };
   let hash = 0;
   for (let i = 0; i < bot.id.length; i++) {
     hash = (hash * 31 + bot.id.charCodeAt(i)) >>> 0;
   }
-  return AGENT_TONES[hash % AGENT_TONES.length] ?? "charcoal";
+  return {
+    shape: DEMOS_BOT_SHAPES[hash % DEMOS_BOT_SHAPES.length] ?? "seal",
+    tone: DEMOS_AGENT_TONES[hash % DEMOS_AGENT_TONES.length] ?? "aegean",
+  };
+}
+
+export function agentToneOf(bot: Pick<DemosBot, "id" | "role"> & { readonly icon?: string }): DemosAgentTone {
+  return parseBotIconSpec({ id: bot.id, role: bot.role, icon: bot.icon ?? "" }).tone;
 }
 
 export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
   {
     id: "pol",
     name: "Pol",
-    icon: "🏛️",
+    icon: "tholos:emerald",
     scope: "city",
     role: "general",
     prompt:
@@ -112,7 +200,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
   {
     id: "content",
     name: "Content",
-    icon: "✒️",
+    icon: "stylus:terracotta",
     scope: "city",
     role: "editor",
     prompt:

@@ -294,7 +294,7 @@ const pendingSchema = s.object({
 const botSchema = s.object({
   id: s.doc(s.string(64), "Persistent Agent identifier"),
   name: s.doc(s.string(120), "Display name of the Agent"),
-  icon: s.doc(s.string(16), "Avatar glyph for the Agent"),
+  icon: s.doc(s.string(48), "Avatar glyph for the Agent"),
   scope: s.doc(s.oneOf("self", "city"), "Personal or City ownership scope"),
   role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template"),
   prompt: s.doc(s.string(4000), "Custom standing instructions for this Agent"),
@@ -480,7 +480,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         id: s.optional(s.doc(s.string(64), "Existing Agent identifier to update (generated automatically when omitted)")),
         name: s.doc(s.string(120), "Display name of the Agent"),
-        icon: s.optional(s.doc(s.string(16), "Avatar icon glyph")),
+        icon: s.optional(s.doc(s.string(48), "Avatar icon glyph")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Agent (city) scope")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),

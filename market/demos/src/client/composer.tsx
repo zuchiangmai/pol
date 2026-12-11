@@ -1,6 +1,6 @@
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useRef } from "react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { agentToneOf, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { DemosUiActions, DemosUiState } from "./store.ts";
@@ -133,6 +133,18 @@ export function HomeComposer({
     const nextHeight = Math.min(132, Math.max(36, el.scrollHeight || 36));
     el.style.height = `${nextHeight}px`;
   };
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (ui.draft === "") {
+      el.style.height = "36px";
+      return;
+    }
+    el.style.height = "auto";
+    const nextHeight = Math.min(132, Math.max(36, el.scrollHeight || 36));
+    el.style.height = `${nextHeight}px`;
+  }, [textareaRef, ui.draft]);
 
   const onFilesSelected = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const fileList = e.target.files;

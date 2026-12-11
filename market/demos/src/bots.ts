@@ -2,25 +2,33 @@ import { type AgentRoleId, DEFAULT_CITY_BOTS, type DemosBot, type DemosCityBotRe
 
 export const CONTENT_RECORDING_PPT_STARTER = "Synthesize recording and PPT into an illustrated article";
 
-const POL_STARTER_PROMPTS: readonly [string, string, string] = [
+const POL_STARTER_PROMPTS: readonly string[] = [
   "Check today’s events, room conflicts, and pending notices",
   "Prepare a weekly city operations briefing for Notices",
   "Hand off latest Archive recording and deck to Content",
+  "Summarize recent residents, roles, and active city services",
 ];
 
-const CONTENT_STARTER_PROMPTS: readonly [string, string, string] = [
+const CONTENT_STARTER_PROMPTS: readonly string[] = [
   CONTENT_RECORDING_PPT_STARTER,
   "Turn an Archive talk recording and deck into a publishable article",
   "Polish talk transcript into a clean publishable article",
 ];
 
-const STARTER_PROMPTS_BY_BOT: Readonly<Record<string, readonly [string, string, string]>> = {
+const CUSTOM_BOT_STARTER_PROMPTS: readonly string[] = [
+  "Check today’s events, room conflicts, and pending notices",
+  CONTENT_RECORDING_PPT_STARTER,
+  "Organize raw seminar links and notes into tagged Archive items",
+  "Prepare a weekly city operations briefing for Notices",
+];
+
+const STARTER_PROMPTS_BY_BOT: Readonly<Record<string, readonly string[]>> = {
   pol: POL_STARTER_PROMPTS,
   content: CONTENT_STARTER_PROMPTS,
 };
 
-const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly [string, string, string]>> = {
-  general: POL_STARTER_PROMPTS,
+const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly string[]>> = {
+  general: CUSTOM_BOT_STARTER_PROMPTS,
   editor: CONTENT_STARTER_PROMPTS,
   curator: [
     "Organize raw seminar links and notes into tagged Archive items",
@@ -34,8 +42,11 @@ const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly [string, st
   ],
 };
 
-export function starterPromptsForBot(bot: Pick<DemosBot, "id" | "role">): readonly [string, string, string] {
-  return STARTER_PROMPTS_BY_BOT[bot.id] ?? STARTER_PROMPTS_BY_ROLE[bot.role];
+export function starterPromptsForBot(bot: Pick<DemosBot, "id" | "role" | "custom">): readonly string[] {
+  if (!bot.custom && STARTER_PROMPTS_BY_BOT[bot.id]) {
+    return STARTER_PROMPTS_BY_BOT[bot.id] ?? POL_STARTER_PROMPTS;
+  }
+  return STARTER_PROMPTS_BY_ROLE[bot.role];
 }
 
 export function hexId(bytes: Uint8Array): string {
@@ -55,9 +66,10 @@ export function slugBotId(raw: string, fallback: string): string {
 }
 
 export function defaultIconForRole(role: AgentRoleId): string {
-  if (role === "editor") return "✒️";
-  if (role === "curator") return "🗂️";
-  return "🏛️";
+  if (role === "editor") return "stylus:terracotta";
+  if (role === "curator") return "scrolls:teal";
+  if (role === "clerk") return "clepsydra:aegean";
+  return "seal:aegean";
 }
 
 export function cleanPluginsList(raw: unknown): readonly string[] {

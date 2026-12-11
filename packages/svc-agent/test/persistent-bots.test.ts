@@ -111,7 +111,7 @@ function createLocalVmMock(baseDir: string, extraBinDir?: string) {
       return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("ssh ")) {
-      const m = /^ssh\s+([a-z0-9-]+)\s+sh\s+-lc\s+([\s\S]+)$/i.exec(body);
+      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
       const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
       if (!dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const inner = unquote(m[2])
@@ -1363,6 +1363,21 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
             ],
           };
         }
+        if (brokenSandboxMode === "stage_throw") {
+          return {
+            text: "Waking sandbox",
+            model: "mock-bugs",
+            tokens: 12,
+            cut: false,
+            calls: [
+              {
+                id: "c_wake_sbx",
+                type: "function",
+                function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "sh", code: "ls" }) },
+              },
+            ],
+          };
+        }
         return { text: "Recovered.", model: "mock-bugs", tokens: 15, cut: false };
       },
     },
@@ -1373,11 +1388,28 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   });
 
   try {
+    brokenSandboxMode = "ok";
+    const lazyChat = await provider.call(
+      "start",
+      {
+        bot: "ops",
+        sandbox: true,
+        ask: "Plain chat while VM stays sleeping",
+      },
+      { asker: ALICE, to: CITY },
+    );
+    await runner.drain();
+    const lazyView = await provider.call("get", { job: String(lazyChat.job) }, { asker: ALICE, to: CITY });
+    expect(lazyView.state).toBe("done");
+    expect(lazyView.text).toBe("Recovered.");
+
+    brokenSandboxMode = "stage_throw";
     const failedSbx = await provider.call(
       "start",
       {
         bot: "ops",
         sandbox: true,
+        continueBot: false,
         ask: "Trigger sandbox staging failure",
       },
       { asker: ALICE, to: CITY },
