@@ -216,6 +216,9 @@ test("pol plugin init validates ids, creates zero-comment scaffold, and guards n
   expect(readme).toContain("pol plugin build");
   expect(readme).toContain("pol plugin check");
   expect(readme).toContain("pol push publish");
+  expect(readme).toContain("pol tui");
+  expect(readme).toContain("pol demo-poll --schema");
+  expect(readme).toContain("pol mcp --apps demo-poll");
   expect(readme).toContain("confirm: true");
 
   const refuseRes = runPol(["plugin", "init", "demo-poll", "--json"], workDir);
