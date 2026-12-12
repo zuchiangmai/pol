@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Host city service plugin `agent`: asynchronous single-user cloud agent loop with SQLite event log, volatile hot config, approval pauses, and pluggable exe.dev + iron-proxy sandbox execution.",
+  "description": "Host city service plugin `agent`: asynchronous cloud agent that runs every job through pi inside an exe.dev cloud computer, with SQLite event log, volatile hot config, and approval pauses.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",

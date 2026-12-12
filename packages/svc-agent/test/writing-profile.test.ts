@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -29,11 +29,13 @@ afterEach(() => {
   }
 });
 
-test("writing capability profile enforces Embassy standing, routes to writing slot, widens attachment preview, and monotonically narrows tools and plugins", async () => {
+test("writing capability profile enforces Embassy standing, routes to writing slot, stages attachments in the cloud computer, and monotonically narrows tools and plugins", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 500_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -119,22 +121,16 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     },
   });
 
-  const fakeSandbox: SandboxBackend = {
-    name: "fake-sandbox",
-    exec: async () => ({ stdout: "", stderr: "", exitCode: 0, timedOut: false }),
-  };
-
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => fakeSandbox,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
       drawIllustration: async () => ({ bytes: new Uint8Array([1, 2, 3]), mime: "image/png" }),
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -148,7 +144,8 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
       model: "unused",
       chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }),
     },
-    getSandbox: () => fakeSandbox,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (asker, who) => {
       if (who === "anyone") return true;
       if (who === "resident") return asker === RESIDENT || asker === CURATOR || asker === COORD;
@@ -158,6 +155,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     },
     now: () => 20_000,
   });
+  vm.attach(gate);
 
   try {
     await expect(
@@ -176,9 +174,8 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
       "start",
       {
         profile: "writing",
-        uses: ["records", "blobs", "vision", "art", "sandbox"],
+        uses: ["records", "blobs", "vision", "art"],
         plugins: ["events", "who", "embassy"],
-        sandbox: true,
         ask: "Polish this 55-minute talk.",
         attachments: [{ name: "talk.md", mime: "text/markdown", text: longTranscript }],
       },
@@ -205,19 +202,17 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     expect(firstReq.body.max_tokens).toBe(16_384);
 
     const sentTools = (firstReq.body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
-    expect(sentTools).toContain("deliver_draft");
-    expect(sentTools).toContain("query_plugin");
-    expect(sentTools).not.toContain("draw_illustration");
-    expect(sentTools).not.toContain("sandbox_exec");
+    expect(sentTools).toContain("pol_deliver_draft");
+    expect(sentTools).toContain("pol_query_plugin");
+    expect(sentTools).not.toContain("pol_draw_illustration");
 
-    const sentMessages = firstReq.body.messages as Array<{ role: string; content: string }>;
-    const userPrompt = sentMessages.find((m) => m.role === "user")?.content ?? "";
-    expect(userPrompt).toContain("UNIQUE_TAIL_MARKER_53KB");
+    const [workspace] = [...vm.vmDirs.values()].map((d) => d.workspace);
+    expect(readFileSync(join(workspace ?? "", "inputs", "talk.md"), "utf8")).toContain("UNIQUE_TAIL_MARKER_53KB");
 
     const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: string; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");
     const embassyToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_embassy");
-    expect(artToolReply?.content).toContain("draw_illustration is disabled by this job's capability profile");
+    expect(artToolReply?.content).toContain("draw_illustration\" is disabled by this job's capability profile");
     expect(embassyToolReply?.content).toContain("plugin embassy is not granted");
   } finally {
     runner.dispose();
@@ -230,7 +225,9 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 500_000);
   const { meter } = quota.register(agentMeter(cfg));
   let seenModel = "";
@@ -270,13 +267,12 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: false,
       drawIllustration: async () => ({ bytes: new Uint8Array([1]), mime: "image/png" }),
     }),
   );
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -286,14 +282,16 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
     hub,
     meter,
     completer: { provider: "Mock", model: "unused", chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }) },
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (_asker, who) => who === "anyone" || who === "resident",
     now: () => 20_000,
   });
+  vm.attach(gate);
   try {
     const started = await provider.call(
       "start",
-      { profile: "assistant", uses: ["records", "art", "sandbox"], plugins: ["events", "embassy"], ask: "Answer briefly." },
+      { profile: "assistant", uses: ["records", "art"], plugins: ["events", "embassy"], ask: "Answer briefly." },
       { asker: RESIDENT, to: CITY },
     );
     const jobId = String(started.job);
@@ -304,8 +302,8 @@ test("assistant profile uses its pinned model and the Embassy capability ceiling
     }
     expect(snap.state).toBe("done");
     expect(seenModel).toBe("deepseek-reasoner");
-    expect(seenTools).not.toContain("draw_illustration");
-    expect(seenTools).toContain("search_records");
+    expect(seenTools).not.toContain("pol_draw_illustration");
+    expect(seenTools).toContain("pol_search_records");
   } finally {
     runner.dispose();
     store.close();
@@ -317,7 +315,9 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 500_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -367,7 +367,7 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
       assistant: {
         who: "resident",
         think: false,
-        capabilities: ["records", "sandbox"],
+        capabilities: ["records", "web"],
         plugins: ["events"],
       },
       operations: {
@@ -379,21 +379,15 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     },
   });
 
-  const fakeSandbox: SandboxBackend = {
-    name: "fake-sandbox",
-    exec: async () => ({ stdout: "", stderr: "", exitCode: 0, timedOut: false }),
-  };
-
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => fakeSandbox,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -403,7 +397,8 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     hub,
     meter,
     completer: { provider: "Mock", model: "unused", chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }) },
-    getSandbox: () => fakeSandbox,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (asker, who) => {
       if (who === "anyone") return true;
       if (who === "resident") return asker === RESIDENT || asker === COORD;
@@ -413,6 +408,7 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     },
     now: () => 30_000,
   });
+  vm.attach(gate);
 
   try {
     const generalStart = await provider.call(
@@ -423,7 +419,7 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     expect(generalStart.profile).toBe("assistant");
     await runner.drain();
     expect(seenModels[0]).toBe("anthropic/claude-sonnet-4.6");
-    expect(seenToolsByCall[0]).toContain("sandbox_exec");
+    expect(seenToolsByCall[0]).toContain("pol_web_search");
     expect(store.getJob(String(generalStart.job))?.plugins).toEqual(["events", "notes"]);
 
     await expect(
@@ -438,7 +434,7 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     expect(coordClerkStart.profile).toBe("operations");
     await runner.drain();
     expect(seenModels[1]).toBe("deepseek-reasoner");
-    expect(seenToolsByCall[1]).not.toContain("sandbox_exec");
+    expect(seenToolsByCall[1]).not.toContain("pol_web_search");
 
     const editorStart = await provider.call("start", { role: "editor", ask: "Draft essay." }, { asker: RESIDENT, to: CITY });
     expect(editorStart.profile).toBe("writing");

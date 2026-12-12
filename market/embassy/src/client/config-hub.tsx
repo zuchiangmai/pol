@@ -204,8 +204,6 @@ function subCapabilityLabel(t: T, cap: AiSubCapability): string {
       return t("Web");
     case "art":
       return t("Image Generation");
-    case "sandbox":
-      return t("Sandbox");
   }
 }
 

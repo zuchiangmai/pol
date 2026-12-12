@@ -14,10 +14,10 @@ export const AI_DEDICATED_SLOTS = ["fast", "vision", "writing", "assistant", "cu
 export type AiDedicatedSlot = (typeof AI_DEDICATED_SLOTS)[number];
 
 /** Atomic sub-capabilities that composable AI profiles may request and Embassy may narrow. */
-export type AiSubCapability = "records" | "blobs" | "vision" | "web" | "art" | "sandbox";
+export type AiSubCapability = "records" | "blobs" | "vision" | "web" | "art";
 
 /** Ordered catalog of atomic sub-capabilities governed by capability profiles. */
-export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "web", "art", "sandbox"];
+export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "web", "art"];
 
 /** Semantic city plugin domains readable via `query_plugin`. */
 export type AiQueryablePlugin = "events" | "spaces" | "archive" | "bulletin" | "who" | "embassy" | "post" | "role" | "live";
@@ -682,7 +682,6 @@ export interface AiCapabilityProfileSpec {
     readonly maxTokensPerJob: number;
     readonly maxChars: number;
     readonly maxSteps: number;
-    readonly inlineAttachmentBytes: number;
     readonly timeoutMs: number;
   };
 }
@@ -710,7 +709,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultWho: "resident",
     defaultUses: {
       capabilities: ["records", "blobs", "vision", "web"],
-      maxCapabilities: ["records", "blobs", "vision", "web", "art", "sandbox"],
+      maxCapabilities: ["records", "blobs", "vision", "web", "art"],
       plugins: ["events", "archive", "who", "post"],
       maxPlugins: ["events", "archive", "who", "post", "bulletin", "live"],
     },
@@ -719,7 +718,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       maxTokensPerJob: 320_000,
       maxChars: 400_000,
       maxSteps: 24,
-      inlineAttachmentBytes: 180_000,
       timeoutMs: 180_000,
     },
   },
@@ -730,8 +728,8 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultThink: false,
     defaultWho: "resident",
     defaultUses: {
-      capabilities: ["records", "blobs", "vision", "web", "art", "sandbox"],
-      maxCapabilities: ["records", "blobs", "vision", "web", "art", "sandbox"],
+      capabilities: ["records", "blobs", "vision", "web", "art"],
+      maxCapabilities: ["records", "blobs", "vision", "web", "art"],
       plugins: AI_QUERYABLE_PLUGINS,
       maxPlugins: AI_QUERYABLE_PLUGINS,
     },
@@ -740,7 +738,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       maxTokensPerJob: 240_000,
       maxChars: 160_000,
       maxSteps: 36,
-      inlineAttachmentBytes: 64_000,
       timeoutMs: 90_000,
     },
   },
@@ -752,7 +749,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultWho: "resident",
     defaultUses: {
       capabilities: ["records", "blobs", "vision", "web"],
-      maxCapabilities: ["records", "blobs", "vision", "web", "sandbox"],
+      maxCapabilities: ["records", "blobs", "vision", "web"],
       plugins: ["archive", "events", "who", "post"],
       maxPlugins: ["archive", "events", "who", "post", "bulletin"],
     },
@@ -761,7 +758,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       maxTokensPerJob: 240_000,
       maxChars: 200_000,
       maxSteps: 24,
-      inlineAttachmentBytes: 120_000,
       timeoutMs: 90_000,
     },
   },
@@ -773,7 +769,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultWho: "curator",
     defaultUses: {
       capabilities: ["records", "blobs"],
-      maxCapabilities: ["records", "blobs", "web", "sandbox"],
+      maxCapabilities: ["records", "blobs", "web"],
       plugins: ["events", "spaces", "bulletin", "who", "embassy", "role", "live"],
       maxPlugins: AI_QUERYABLE_PLUGINS,
     },
@@ -782,7 +778,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
       maxTokensPerJob: 200_000,
       maxChars: 160_000,
       maxSteps: 24,
-      inlineAttachmentBytes: 64_000,
       timeoutMs: 90_000,
     },
   },

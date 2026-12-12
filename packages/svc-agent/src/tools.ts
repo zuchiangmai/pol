@@ -19,7 +19,6 @@ import {
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
-import { CodemodeScratchpad, DEFAULT_CODEMODE_MAX_OUTPUT_BYTES, MAX_CODEMODE_TIMEOUT_MS, runCodemode } from "./codemode.ts";
 import {
   HostAttachmentStore,
   type HostModelCallInput,
@@ -30,7 +29,7 @@ import {
   transcribeHostAudio,
 } from "./deck-audio.ts";
 import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
-import type { SandboxBackend, SandboxLanguage } from "./sandbox.ts";
+import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import {
   assertCanFlowTo,
@@ -95,7 +94,6 @@ export interface ToolRunContext {
   readonly jobId: string;
   readonly runKey?: string;
   readonly signal: AbortSignal;
-  readonly includeSandbox?: boolean;
   readonly allowedPlugins?: readonly string[];
   readonly allowedTools?: ReadonlySet<string>;
   readonly hub?: CityServiceHub;
@@ -124,7 +122,6 @@ export interface AgentTool {
   readonly name: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
-  readonly requiresSandbox?: boolean;
   readonly requiresBot?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
   readonly destination?: ToolDestination;
@@ -203,26 +200,6 @@ export interface ServiceSummary {
   readonly name: string;
   readonly doc?: string;
   readonly calls: readonly ServiceCallSummary[];
-}
-
-export interface OpenAiToolSpec {
-  readonly type: "function";
-  readonly function: {
-    readonly name: string;
-    readonly description: string;
-    readonly parameters: Record<string, unknown>;
-  };
-}
-
-export function toOpenAiTool(tool: AgentTool): OpenAiToolSpec {
-  return {
-    type: "function",
-    function: {
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-    },
-  };
 }
 
 export function isPrivateRecordType(type: string | undefined): boolean {
@@ -492,88 +469,6 @@ const resolveForWrite = (rel) => {
   }
   return full;
 };
-const globToRegex = (glob) => {
-  let out = "^";
-  for (let i = 0; i < glob.length; i++) {
-    const ch = glob[i];
-    if (ch === "*") {
-      if (glob[i + 1] === "*") {
-        if (glob[i + 2] === "/") {
-          out += "(?:.+/)?";
-          i += 2;
-        } else {
-          out += ".*";
-          i += 1;
-        }
-      } else {
-        out += "[^/]*";
-      }
-    } else if (ch === "?") {
-      out += "[^/]";
-    } else if (ch === "{") {
-      const close = glob.indexOf("}", i + 1);
-      if (close !== -1) {
-        const alts = glob
-          .slice(i + 1, close)
-          .split(",")
-          .map((s) => s.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&"));
-        out += "(?:" + alts.join("|") + ")";
-        i = close;
-      } else {
-        out += "\\\\{";
-      }
-    } else if (".+^$()|[]\\\\".includes(ch)) {
-      out += "\\\\" + ch;
-    } else {
-      out += ch;
-    }
-  }
-  out += "$";
-  return new RegExp(out, "i");
-};
-const matchesGlob = (relPosix, glob) => {
-  const rx = globToRegex(glob);
-  if (glob.includes("/")) return rx.test(relPosix);
-  const base = path.posix.basename(relPosix);
-  return rx.test(base) || rx.test(relPosix);
-};
-const SKIP_DIRS = new Set([".git", "node_modules"]);
-const isInternalTempFile = (name) => name.startsWith(".pol-run-");
-const walkFiles = (startReal, out = []) => {
-  const st = fs.statSync(startReal);
-  if (st.isFile()) {
-    if (isInternalTempFile(path.basename(startReal))) return out;
-    const rel = path.relative(rootReal, startReal).split(path.sep).join("/");
-    out.push({ real: startReal, rel });
-    return out;
-  }
-  if (!st.isDirectory()) return out;
-  const entries = fs.readdirSync(startReal, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
-    if (SKIP_DIRS.has(entry.name) || isInternalTempFile(entry.name)) continue;
-    const childFull = path.join(startReal, entry.name);
-    let childReal;
-    try {
-      childReal = fs.realpathSync(childFull);
-      ensureInsideRoot(childReal);
-    } catch {
-      continue;
-    }
-    let childStat;
-    try {
-      childStat = fs.statSync(childReal);
-    } catch {
-      continue;
-    }
-    if (childStat.isDirectory()) {
-      walkFiles(childReal, out);
-    } else if (childStat.isFile()) {
-      const rel = path.relative(rootReal, childReal).split(path.sep).join("/");
-      out.push({ real: childReal, rel });
-    }
-  }
-  return out;
-};
 `;
 
 const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
@@ -636,10 +531,7 @@ export interface BuiltinToolOptions {
   readonly searchWeb?: SearchWebFn;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly sandboxTimeoutMs: Live<number>;
-  readonly sandboxMaxOutputBytes?: Live<number>;
-  readonly sandboxAutoApprove: Live<boolean>;
   readonly listServices?: (asker: string) => readonly ServiceSummary[];
-  readonly getActiveTools?: (includeSandbox: boolean, includeBot?: boolean) => readonly AgentTool[];
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly onPlanUpdated?: (jobId: string, steps: readonly PlanStepItem[]) => Promise<void> | void;
@@ -648,7 +540,6 @@ export interface BuiltinToolOptions {
   readonly is?: (asker: string | undefined, who: Who) => boolean;
   readonly citySigner?: CityRecordSigner;
   readonly now?: () => number;
-  readonly scratchpad?: CodemodeScratchpad;
   readonly taint?: SessionTaintTracker;
 }
 
@@ -671,7 +562,6 @@ function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
 }
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
-  const scratchpad = opts.scratchpad ?? new CodemodeScratchpad();
   const taint = opts.taint ?? new SessionTaintTracker();
   const storageRoot = opts.storage?.root;
   const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
@@ -812,8 +702,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     return bytes;
   };
 
-  const sandboxNeedsApproval = (): boolean => !readLive(opts.sandboxAutoApprove);
-
   const runWorkspaceJs = async (
     ctx: ToolRunContext,
     payload: Record<string, unknown>,
@@ -823,7 +711,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const backend = opts.getSandbox();
     if (!backend) throw new Error("sandbox backend is not configured");
     const timeoutMs = readLive(opts.sandboxTimeoutMs);
-    const maxBytes = maxOutputOverride ?? (opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : 64_000);
+    const maxBytes = maxOutputOverride ?? 64_000;
     const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
     const code = [
       'import fs from "node:fs";',
@@ -1070,14 +958,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   };
 
   const resolveActiveList = (ctx: ToolRunContext): readonly AgentTool[] => {
-    const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
     const includeBot = Boolean(ctx.bot && ctx.bot.trim() !== "");
     const filterAllowed = (list: readonly AgentTool[]): readonly AgentTool[] =>
       ctx.allowedTools ? list.filter((t) => ctx.allowedTools?.has(t.name)) : list;
-    if (opts.getActiveTools) return filterAllowed(opts.getActiveTools(includeSandbox, includeBot));
     const reg = boundRegistries.get(searchRecords);
-    if (reg) return filterAllowed(reg.list(includeSandbox, includeBot));
-    return filterAllowed(builtinTools.filter((t) => (includeSandbox || !t.requiresSandbox) && (includeBot || !t.requiresBot)));
+    if (reg) return filterAllowed(reg.list(includeBot));
+    return filterAllowed(builtinTools.filter((t) => includeBot || !t.requiresBot));
   };
 
   const toolSearch: AgentTool = {
@@ -1274,8 +1160,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const picture = await drawFn({ prompt, aspect: rawAspect, user });
       const mime = detectMediaMime(picture.bytes, resolvedOut?.relPath, picture.mime);
       const kept = await storeBlob(ctx, picture.bytes, mime);
-      const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
-      if (resolvedOut && includeSandbox && opts.getSandbox()) {
+      if (resolvedOut && opts.getSandbox()) {
         await stageBinaryToWorkspace(ctx, resolvedOut.relPath, picture.bytes);
         return { cid: kept.cid, mime, size: kept.size, path: resolvedOut.relPath };
       }
@@ -1351,8 +1236,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const blobs: DeliverableBlobItem[] = [];
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
-        const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
-        const hasLiveSandbox = Boolean(includeSandbox && opts.getSandbox());
+        const hasLiveSandbox = opts.getSandbox() !== undefined;
         for (const rawFile of rawFiles) {
           const fileObj = asObject(rawFile);
           if (!fileObj || typeof fileObj.path !== "string") {
@@ -1646,410 +1530,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         approved: true,
         draft: buildProposedDraft(input, ctx, resolveScope(ctx)),
       };
-    },
-  };
-
-  const codemode: AgentTool = {
-    name: "codemode",
-    description:
-      "Execute an isolated async JavaScript orchestration script calling non-approval tools via `tools.<name>(args)` (including parallel `Promise.all`), logging via `text(...)`, and persisting per-job JSON state with `store(key, value)` and `load(key)`.",
-    parameters: {
-      type: "object",
-      required: ["code"],
-      properties: {
-        code: {
-          type: "string",
-          description:
-            "Async JavaScript function body using `tools`, `text(val)`, `store(key, val)`, `load(key)`, and `return` for the final value.",
-        },
-        timeoutMs: {
-          type: "integer",
-          description: `Optional script timeout in milliseconds (100 to ${MAX_CODEMODE_TIMEOUT_MS}, default 10000).`,
-        },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const code = typeof input.code === "string" ? input.code : "";
-      if (!code.trim()) throw new Error("codemode requires non-empty code");
-      const rawTimeout = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) ? input.timeoutMs : undefined;
-      const maxOutputBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : DEFAULT_CODEMODE_MAX_OUTPUT_BYTES;
-      const activeTools = resolveActiveList(ctx);
-      const activeByName = new Map<string, AgentTool>();
-      for (const tool of activeTools) activeByName.set(tool.name, tool);
-      const reg = boundRegistries.get(searchRecords);
-
-      return runCodemode({
-        code,
-        ...(rawTimeout !== undefined ? { timeoutMs: rawTimeout } : {}),
-        maxOutputBytes,
-        ctx: { ...ctx, getTaint: () => resolveScope(ctx) },
-        scratchpad,
-        resolveTool: (name) => activeByName.get(name) ?? reg?.get(name) ?? builtinTools.find((t) => t.name === name),
-        isToolAllowed: (tool) => activeByName.has(tool.name),
-      });
-    },
-  };
-
-  const sandboxExec: AgentTool = {
-    name: "sandbox_exec",
-    description: "Run sh, js, or py code inside the job's persistent `/workspace` cloud sandbox.",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      required: ["language", "code"],
-      properties: {
-        language: { type: "string", enum: ["sh", "js", "py"], description: "Script runtime language." },
-        code: { type: "string", description: "Source code to run inside the sandbox." },
-        cwd: { type: "string", description: "Optional working directory inside `/workspace` (defaults to `/workspace`)." },
-        allowNet: { type: "boolean", description: "Optional network request flag (forced false when session is tainted)." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const backend = opts.getSandbox();
-      if (!backend) throw new Error("sandbox backend is not configured");
-      const rawLang = typeof input.language === "string" ? input.language.trim() : "sh";
-      const language: SandboxLanguage = rawLang === "js" || rawLang === "py" || rawLang === "sh" ? rawLang : "sh";
-      const code = typeof input.code === "string" ? input.code : "";
-      if (!code.trim()) throw new Error("sandbox_exec requires non-empty code");
-      const resolvedCwd = input.cwd !== undefined ? resolveWorkspacePath(input.cwd, true).absPath : "/workspace";
-      const timeoutMs = readLive(opts.sandboxTimeoutMs);
-      const maxOutputBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : undefined;
-      const tainted = resolveScope(ctx).kind === "readers";
-      const allowNet = tainted ? false : typeof input.allowNet === "boolean" ? input.allowNet : undefined;
-      const passEnv: Record<string, string> = {};
-      if (ctx.holder && ctx.cap) {
-        passEnv.POL_PASS_FILE = "/workspace/.pol/pass.json";
-        passEnv.POL_AGENT_DID = ctx.holder;
-        passEnv.POL_CAP_CID = ctx.cap;
-        passEnv.POL_CITY_DID = ctx.city;
-        if (ctx.citySite) passEnv.POL_CITY_URL = ctx.citySite;
-      }
-      return backend.exec({
-        code,
-        language,
-        timeoutMs,
-        ...(maxOutputBytes !== undefined ? { maxOutputBytes } : {}),
-        signal: ctx.signal,
-        sessionId: ctx.jobId,
-        cwd: resolvedCwd,
-        ...(Object.keys(passEnv).length > 0 ? { env: passEnv } : {}),
-        ...(allowNet !== undefined ? { allowNet } : {}),
-      });
-    },
-  };
-
-  const readFileTool: AgentTool = {
-    name: "read_file",
-    description: "Read a UTF-8 file from the job's `/workspace` sandbox with optional 1-based line offset and limit.",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      required: ["path"],
-      properties: {
-        path: { type: "string", description: "File path relative to `/workspace`." },
-        offset: { type: "integer", description: "Optional 1-based start line (default 1)." },
-        limit: { type: "integer", description: "Optional maximum number of lines to return (default 500)." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const { relPath, absPath } = resolveWorkspacePath(input.path, false);
-      const rawOffset = typeof input.offset === "number" && Number.isFinite(input.offset) ? Math.trunc(input.offset) : 1;
-      const offset = Math.max(1, rawOffset);
-      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 500;
-      const limit = Math.max(1, Math.min(5_000, rawLimit));
-      const maxBytes = opts.sandboxMaxOutputBytes ? readLive(opts.sandboxMaxOutputBytes) : 64_000;
-
-      return runWorkspaceJs(
-        ctx,
-        { relPath, absPath, offset, limit, maxBytes },
-        `
-        const real = resolveExisting(args.relPath);
-        const st = fs.statSync(real);
-        if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
-        const raw = fs.readFileSync(real, "utf8");
-        const allLines = raw.length === 0 ? [] : raw.split(/\\r?\\n/);
-        const totalLines = allLines.length;
-        const startIdx = Math.min(totalLines, args.offset - 1);
-        const slice = allLines.slice(startIdx, startIdx + args.limit);
-        let content = slice.join("\\n");
-        let truncated = startIdx + slice.length < totalLines;
-        if (Buffer.byteLength(content, "utf8") > args.maxBytes) {
-          content = Buffer.from(content, "utf8").subarray(0, args.maxBytes).toString("utf8");
-          truncated = true;
-        }
-        const startLine = totalLines === 0 ? 0 : startIdx + 1;
-        const endLine = totalLines === 0 || slice.length === 0 ? 0 : startIdx + slice.length;
-        process.stdout.write(JSON.stringify({ path: args.absPath, content, totalLines, startLine, endLine, truncated }));
-        `,
-      );
-    },
-  };
-
-  const writeFileTool: AgentTool = {
-    name: "write_file",
-    description: "Write UTF-8 text content to a file under `/workspace`, creating parent directories automatically.",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      required: ["path", "content"],
-      properties: {
-        path: { type: "string", description: "Target file path relative to `/workspace`." },
-        content: { type: "string", description: "UTF-8 file contents to write." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const { relPath, absPath } = resolveWorkspacePath(input.path, false);
-      if (typeof input.content !== "string") {
-        throw new Error("write_file requires string content");
-      }
-      return runWorkspaceJs(
-        ctx,
-        { relPath, absPath, content: input.content },
-        `
-        const full = resolveForWrite(args.relPath);
-        fs.mkdirSync(path.dirname(full), { recursive: true });
-        const parentReal = fs.realpathSync(path.dirname(full));
-        ensureInsideRoot(parentReal);
-        const target = path.join(parentReal, path.basename(full));
-        ensureInsideRoot(target);
-        fs.writeFileSync(target, args.content, "utf8");
-        const bytesWritten = Buffer.byteLength(args.content, "utf8");
-        const lines = args.content.length === 0 ? 0 : args.content.split(/\\r?\\n/).length;
-        process.stdout.write(JSON.stringify({ path: args.absPath, bytesWritten, lines }));
-        `,
-      );
-    },
-  };
-
-  const editFileTool: AgentTool = {
-    name: "edit_file",
-    description: "Replace an exact target string in a `/workspace` file (must match uniquely unless `replaceAll` is true).",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      required: ["path", "target", "replacement"],
-      properties: {
-        path: { type: "string", description: "File path relative to `/workspace`." },
-        target: { type: "string", description: "Exact string to find in the file." },
-        replacement: { type: "string", description: "Replacement string." },
-        replaceAll: { type: "boolean", description: "Replace every occurrence instead of requiring a single unique match." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const { relPath, absPath } = resolveWorkspacePath(input.path, false);
-      const target = typeof input.target === "string" ? input.target : "";
-      if (target.length === 0) throw new Error("edit_file requires a non-empty target string");
-      if (typeof input.replacement !== "string") throw new Error("edit_file requires a string replacement");
-      const replaceAll = input.replaceAll === true;
-
-      return runWorkspaceJs(
-        ctx,
-        { relPath, absPath, target, replacement: input.replacement, replaceAll },
-        `
-        const real = resolveExisting(args.relPath);
-        const st = fs.statSync(real);
-        if (!st.isFile()) throw new Error(args.absPath + " is not a regular file");
-        const original = fs.readFileSync(real, "utf8");
-        let count = 0;
-        let searchFrom = 0;
-        let firstIdx = -1;
-        while (true) {
-          const idx = original.indexOf(args.target, searchFrom);
-          if (idx === -1) break;
-          if (firstIdx === -1) firstIdx = idx;
-          count++;
-          searchFrom = idx + args.target.length;
-        }
-        if (count === 0) {
-          throw new Error("target string not found in " + args.absPath);
-        }
-        if (count > 1 && !args.replaceAll) {
-          throw new Error("target string matched " + count + " times in " + args.absPath + "; set replaceAll to true or add context");
-        }
-        const updated = args.replaceAll
-          ? original.split(args.target).join(args.replacement)
-          : original.replace(args.target, () => args.replacement);
-        fs.writeFileSync(real, updated, "utf8");
-        const firstChangedLine = original.slice(0, firstIdx).split(/\\r?\\n/).length;
-        const linesBefore = original.length === 0 ? 0 : original.split(/\\r?\\n/).length;
-        const linesAfter = updated.length === 0 ? 0 : updated.split(/\\r?\\n/).length;
-        process.stdout.write(
-          JSON.stringify({
-            path: args.absPath,
-            replacements: args.replaceAll ? count : 1,
-            firstChangedLine,
-            linesBefore,
-            linesAfter,
-            lineDelta: linesAfter - linesBefore,
-          }),
-        );
-        `,
-      );
-    },
-  };
-
-  const lsTool: AgentTool = {
-    name: "ls",
-    description: "List directory entries inside the job's `/workspace` sandbox.",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "Directory path relative to `/workspace` (defaults to `.`)." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const { relPath, absPath } = resolveWorkspacePath(input.path ?? ".", true);
-      return runWorkspaceJs(
-        ctx,
-        { relPath, absPath },
-        `
-        const real = resolveExisting(args.relPath);
-        const st = fs.statSync(real);
-        if (!st.isDirectory()) throw new Error(args.absPath + " is not a directory");
-        const entries = fs
-          .readdirSync(real, { withFileTypes: true })
-          .filter((d) => !isInternalTempFile(d.name))
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map((d) => ({
-            name: d.name,
-            kind: d.isDirectory() ? "directory" : d.isSymbolicLink() ? "symlink" : "file",
-          }));
-        process.stdout.write(JSON.stringify({ path: args.absPath, entries }));
-        `,
-      );
-    },
-  };
-
-  const findTool: AgentTool = {
-    name: "find",
-    description: "Search file paths under `/workspace` matching a glob or substring pattern (skips `.git` and `node_modules`).",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      required: ["pattern"],
-      properties: {
-        pattern: { type: "string", description: "Glob (such as `*.ts` or `src/**/*.json`) or case-insensitive path substring." },
-        path: { type: "string", description: "Optional base directory relative to `/workspace` (defaults to `.`)." },
-        limit: { type: "integer", description: "Maximum matching file paths to return (1 to 500, default 100)." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const pattern = typeof input.pattern === "string" ? input.pattern.trim() : "";
-      if (!pattern) throw new Error("find requires a non-empty pattern");
-      const { relPath, absPath } = resolveWorkspacePath(input.path ?? ".", true);
-      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 100;
-      const limit = Math.max(1, Math.min(500, rawLimit));
-
-      return runWorkspaceJs(
-        ctx,
-        { relPath, absPath, pattern, limit },
-        `
-        const startReal = resolveExisting(args.relPath);
-        const all = walkFiles(startReal);
-        const isGlob = /[*?{]/.test(args.pattern);
-        const needle = args.pattern.toLowerCase();
-        const matched = [];
-        for (const item of all) {
-          const ok = isGlob ? matchesGlob(item.rel, args.pattern) : item.rel.toLowerCase().includes(needle);
-          if (ok) matched.push(item.rel);
-        }
-        const truncated = matched.length > args.limit;
-        const files = matched.slice(0, args.limit);
-        process.stdout.write(JSON.stringify({ path: args.absPath, files, count: files.length, truncated }));
-        `,
-      );
-    },
-  };
-
-  const grepTool: AgentTool = {
-    name: "grep",
-    description: "Search file contents under `/workspace` by regular expression or literal string.",
-    requiresSandbox: true,
-    parameters: {
-      type: "object",
-      required: ["pattern"],
-      properties: {
-        pattern: { type: "string", description: "Regular expression or literal string to search for." },
-        path: { type: "string", description: "Optional file or directory relative to `/workspace` (defaults to `.`)." },
-        glob: { type: "string", description: "Optional filename glob filter (for example `*.ts`)." },
-        literal: { type: "boolean", description: "Treat `pattern` as a literal string rather than a regular expression." },
-        ignoreCase: { type: "boolean", description: "Match case-insensitively." },
-        context: { type: "integer", description: "Optional number of surrounding context lines (0 to 10, default 0)." },
-        limit: { type: "integer", description: "Maximum line matches to return (1 to 500, default 100)." },
-      },
-    },
-    needsApproval: sandboxNeedsApproval,
-    async execute(input, ctx) {
-      const pattern = typeof input.pattern === "string" ? input.pattern : "";
-      if (!pattern) throw new Error("grep requires a non-empty pattern");
-      const { relPath, absPath } = resolveWorkspacePath(input.path ?? ".", true);
-      const glob = typeof input.glob === "string" && input.glob.trim() !== "" ? input.glob.trim() : undefined;
-      const literal = input.literal === true;
-      const ignoreCase = input.ignoreCase === true;
-      const rawContext = typeof input.context === "number" && Number.isFinite(input.context) ? Math.trunc(input.context) : 0;
-      const context = Math.max(0, Math.min(10, rawContext));
-      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 100;
-      const limit = Math.max(1, Math.min(500, rawLimit));
-
-      if (!literal) {
-        try {
-          new RegExp(pattern, ignoreCase ? "i" : "");
-        } catch (err) {
-          throw new Error(`invalid grep regex: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }
-
-      return runWorkspaceJs(
-        ctx,
-        { relPath, absPath, pattern, glob, literal, ignoreCase, context, limit },
-        `
-        const startReal = resolveExisting(args.relPath);
-        const escaped = args.literal ? args.pattern.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&") : args.pattern;
-        const rx = new RegExp(escaped, args.ignoreCase ? "i" : "");
-        const files = walkFiles(startReal);
-        const matches = [];
-        let truncated = false;
-        for (const item of files) {
-          if (args.glob && !matchesGlob(item.rel, args.glob)) continue;
-          let buf;
-          try {
-            buf = fs.readFileSync(item.real);
-          } catch {
-            continue;
-          }
-          const sample = buf.subarray(0, Math.min(buf.length, 4096));
-          if (sample.includes(0)) continue;
-          const lines = buf.toString("utf8").split(/\\r?\\n/);
-          for (let i = 0; i < lines.length; i++) {
-            if (!rx.test(lines[i])) continue;
-            if (matches.length >= args.limit) {
-              truncated = true;
-              break;
-            }
-            const hit = {
-              file: item.rel,
-              line: i + 1,
-              text: lines[i].slice(0, 1000),
-            };
-            if (args.context > 0) {
-              hit.before = lines.slice(Math.max(0, i - args.context), i).map((l) => l.slice(0, 500));
-              hit.after = lines.slice(i + 1, Math.min(lines.length, i + 1 + args.context)).map((l) => l.slice(0, 500));
-            }
-            matches.push(hit);
-          }
-          if (truncated) break;
-        }
-        process.stdout.write(JSON.stringify({ matches, count: matches.length, truncated }));
-        `,
-      );
     },
   };
 
@@ -2439,8 +1919,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const activeAttachments = ctx.attachments ?? attachments;
     const direct = activeAttachments.readFile(ctx.jobId, rawPath);
     if (direct) return direct;
-    const includeSandbox = ctx.includeSandbox ?? opts.getSandbox() !== undefined;
-    if (includeSandbox && opts.getSandbox()) {
+    if (opts.getSandbox()) {
       const { relPath, absPath } = resolveWorkspacePath(rawPath, false);
       const readOut = asObject(
         await runWorkspaceJs(
@@ -2468,7 +1947,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "inspect_deck",
     description:
       "Parse a `.pptx` or `.pdf` presentation from staged attachments (`path`) or a host blob (`cid`), extract slide order, titles, bullets, speaker notes, and embedded images, and mint crisp 16:9 `slideCid` visual blobs on the host without requiring a sandbox VM.",
-    requiresSandbox: false,
     needsApproval: false,
     parameters: {
       type: "object",
@@ -2504,7 +1982,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "transcribe_audio",
     description:
       "Transcribe an audio recording (`.m4a`, `.mp3`, `.wav`, `.webm`, `.ogg`, `.aac`, `.flac`) or parse subtitles/transcripts (`.srt`, `.vtt`, `.txt`, `.md`, `.json`) from staged attachments (`path`) or a host blob (`cid`) into timestamped speech segments.",
-    requiresSandbox: false,
     needsApproval: false,
     parameters: {
       type: "object",
@@ -2556,7 +2033,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     name: "synthesize_deck_article",
     description:
       "Run the complete server-host Illustrated Deck + Audio synthesis pipeline: extract `.pptx`/`.pdf` slides and mint 16:9 `slideCid` visuals, transcribe the recording or subtitles, align speech timestamps to slide flips (`flips`), build `arcArticle` sections, and register a polished publishable `post_article` deliverable.",
-    requiresSandbox: false,
     needsApproval: false,
     destination: (input) => (input.deliver === false ? undefined : "public"),
     parameters: {
@@ -2782,19 +2258,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     publishCityArchiveTool,
     proposeActionsTool,
     proposeDraft,
-    codemode,
     memorySaveTool,
     memoryRemoveTool,
     skillSaveTool,
     routineSaveTool,
     handoffToBotTool,
-    sandboxExec,
-    readFileTool,
-    writeFileTool,
-    editFileTool,
-    lsTool,
-    findTool,
-    grepTool,
   ];
 
   for (const tool of builtinTools) {
@@ -2837,10 +2305,9 @@ export class ToolRegistry {
     return this.tools.get(name);
   }
 
-  list(includeSandbox: boolean, includeBot = false): AgentTool[] {
+  list(includeBot = false): AgentTool[] {
     const out: AgentTool[] = [];
     for (const tool of this.tools.values()) {
-      if (!includeSandbox && (tool.requiresSandbox === true || tool.name === "sandbox_exec")) continue;
       if (!includeBot && tool.requiresBot === true) continue;
       out.push(tool);
     }

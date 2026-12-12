@@ -192,10 +192,8 @@ export function buildRoleSystemPrompt(
     readonly bot?: string;
     readonly soul?: string;
     readonly memories?: readonly BotPromptMemoryItem[];
-    readonly workspaceBotFilesStaged?: boolean;
     readonly plugins?: readonly string[];
     readonly pluginSchemas?: string;
-    readonly pluginSchemasStaged?: boolean;
     readonly attachmentPaths?: readonly string[];
     readonly uses?: readonly string[];
   },
@@ -222,9 +220,7 @@ export function buildRoleSystemPrompt(
     parts.push(
       "Conversational Controls & Teach-by-Talking: never ask the user to edit a system prompt. Collapse multi-turn clarifications into a 1-tap `ask_owner` multiple-choice card (`2-5` options); crystallize repeatable workflows taught in chat into a `Skill` card via `skill_save`; schedule or toggle recurring automations via `routine_save` (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`); propose editable plugin executions via `propose_actions`; and publish long-form articles or reports to the split canvas via `deliver_draft`.",
     );
-    if (opts.workspaceBotFilesStaged) {
-      parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
-    }
+    parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
   }
   if (opts?.uses !== undefined) {
     parts.push(
@@ -249,9 +245,7 @@ export function buildRoleSystemPrompt(
   }
   if (opts?.pluginSchemas && opts.pluginSchemas.trim() !== "") {
     parts.push(summarizePluginSchemas(opts.pluginSchemas));
-    if (opts.pluginSchemasStaged) {
-      parts.push("Full granted plugin command schemas are also staged in workspace at `/workspace/.pol/plugins.json`.");
-    }
+    parts.push("Full granted plugin command schemas are also staged in workspace at `/workspace/.pol/plugins.json`.");
   }
   if (opts?.attachmentPaths && opts.attachmentPaths.length > 0) {
     parts.push(

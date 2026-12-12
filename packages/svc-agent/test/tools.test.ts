@@ -1,0 +1,446 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Services, Storage } from "@pol/host";
+import { asArray, asObject, KeyState, memoryQuota, provider, ward } from "@pol/svc-kit";
+import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, signRecord, type ValueMap } from "@pol/zu";
+import { expect, test } from "vitest";
+import { agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
+import { buildPolPiBridgeSource } from "../src/gate.ts";
+import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
+import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
+import { createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
+
+const CITY = "did:zu:cccccccccccccccccccccccc";
+const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+async function putRecord(
+  storage: Storage,
+  by: string,
+  to: string | undefined,
+  type: string,
+  key: string,
+  body: ValueMap,
+  at: number,
+): Promise<void> {
+  const signer = secretKeySigner(randomSecretKey());
+  const bytes = encode(body);
+  const bCid = bodyCid(body);
+  const header = await signRecord(
+    {
+      by,
+      ...(to !== undefined ? { to } : {}),
+      type,
+      key,
+      at,
+      prev: [],
+      body: bCid,
+    },
+    signer,
+  );
+  const cid = recordCid(header);
+  const headerBytes = encode(header);
+  storage.write(() => {
+    storage.catalog.add(cid, headerBytes, header, false);
+    storage.catalog.putBody(by, bCid, bytes);
+  }, at);
+}
+
+function makeFullHarness(
+  dir: string,
+  script: (req: AgentChatRequest) => Promise<AgentChatAnswer> | AgentChatAnswer,
+  opts?: {
+    readonly sandbox?: Partial<ExeDevSandboxOptions>;
+    readonly services?: Services;
+  },
+) {
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox(opts?.sandbox ?? {});
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const cfg = Config({});
+  const quota = memoryQuota(() => 10_000);
+  const { meter } = quota.register(agentMeter(cfg));
+  const keys = new KeyState("sk-test");
+  const completer: AgentCompleter = {
+    provider: "Mock",
+    model: "mock-model",
+    chat: async (req) => script(req),
+  };
+  const tools = new ToolRegistry(
+    createBuiltinTools({
+      storage,
+      getSandbox: () => sandbox,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+      listServices: (asker) => summarizeCityServices(opts?.services, CITY, asker),
+    }),
+  );
+  const {
+    provider: svcProvider,
+    runner,
+    gate,
+  } = agentProvider({
+    config: cfg,
+    city: CITY,
+    store,
+    tools,
+    keys,
+    completer,
+    meter,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
+    now: () => 10_000,
+  });
+  vm.attach(gate);
+  return {
+    storage,
+    store,
+    cfg,
+    tools,
+    vm,
+    provider: svcProvider,
+    runner,
+    cleanup: async () => {
+      runner.dispose();
+      await sandbox.dispose?.();
+      store.close();
+      storage.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+const HOST_TOOLS = [
+  "search_records",
+  "get_record",
+  "query_plugin",
+  "list_services",
+  "web_search",
+  "web_fetch",
+  "tool_search",
+  "update_plan",
+  "ask_owner",
+  "inspect_deck",
+  "transcribe_audio",
+  "synthesize_deck_article",
+  "draw_illustration",
+  "deliver_draft",
+  "publish_city_notice",
+  "publish_city_archive",
+  "propose_actions",
+  "propose_draft",
+];
+const BOT_TOOLS = ["memory_save", "memory_remove", "skill_save", "routine_save", "handoff_to_bot"];
+
+test("every builtin host tool is bridged into pi, and /workspace path boundaries hold", () => {
+  const cfg = Config({});
+  const registry = new ToolRegistry(
+    createBuiltinTools({
+      getSandbox: () => undefined,
+      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
+    }),
+  );
+
+  expect(registry.list(false).map((t) => t.name)).toEqual(HOST_TOOLS);
+  expect(registry.list(true).map((t) => t.name)).toEqual([...HOST_TOOLS, ...BOT_TOOLS]);
+  const bridge = buildPolPiBridgeSource({ web: true });
+  for (const name of [...HOST_TOOLS, ...BOT_TOOLS]) {
+    expect(bridge).toContain(`'pol_${name}'`);
+  }
+  expect(resolveWorkspacePath("src/app.ts", false)).toEqual({ relPath: "src/app.ts", absPath: "/workspace/src/app.ts" });
+  expect(resolveWorkspacePath("/workspace/notes/a.md", false)).toEqual({
+    relPath: "notes/a.md",
+    absPath: "/workspace/notes/a.md",
+  });
+  expect(() => resolveWorkspacePath("../etc/passwd")).toThrow(/escapes \/workspace/);
+  expect(() => resolveWorkspacePath("/etc/hosts")).toThrow(/escapes \/workspace/);
+  expect(() => resolveWorkspacePath("/workspace/../../etc/shadow")).toThrow(/escapes \/workspace/);
+  expect(() => resolveWorkspacePath("/workspace-other/file.txt")).toThrow(/escapes \/workspace/);
+  expect(() => resolveWorkspacePath(".", false)).toThrow(/file path inside \/workspace is required/);
+});
+
+test("multi-turn pi job keeps one cloud computer across write, edit, bash, read, and a say() follow-up, then removes it on stop()", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-session-vm-"));
+  let step = 0;
+  const observedToolMessages: string[] = [];
+
+  const h = makeFullHarness(dir, (req) => {
+    step++;
+    observedToolMessages.push(...req.messages.filter((m) => m.role === "tool").map((m) => m.content));
+    if (step === 1) {
+      return {
+        text: "Writing project files",
+        model: "mock-model",
+        tokens: 50,
+        cut: false,
+        calls: [
+          {
+            id: "c_write",
+            type: "function",
+            function: {
+              name: "write",
+              arguments: JSON.stringify({
+                path: "src/calc.mjs",
+                content: "export const label = \"draft $('quote') `tick`\";\nexport const base = 20;\nexport const bonus = 1;\n",
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (step === 2) {
+      return {
+        text: "Editing and running",
+        model: "mock-model",
+        tokens: 60,
+        cut: false,
+        calls: [
+          {
+            id: "c_edit",
+            type: "function",
+            function: {
+              name: "edit",
+              arguments: JSON.stringify({ path: "src/calc.mjs", oldText: "export const bonus = 1;", newText: "export const bonus = 22;" }),
+            },
+          },
+          {
+            id: "c_exec",
+            type: "function",
+            function: {
+              name: "bash",
+              arguments: JSON.stringify({
+                command:
+                  "node --input-type=module -e 'import { base, bonus, label } from \"./src/calc.mjs\"; console.log(JSON.stringify({ sum: base + bonus, label }));'",
+              }),
+            },
+          },
+        ],
+      };
+    }
+    if (step === 3) {
+      return { text: "First turn complete: sum is 42.", model: "mock-model", tokens: 40, cut: false };
+    }
+    if (step === 4) {
+      return {
+        text: "Checking persisted workspace in follow-up turn",
+        model: "mock-model",
+        tokens: 45,
+        cut: false,
+        calls: [
+          { id: "c_followup_read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "src/calc.mjs" }) } },
+        ],
+      };
+    }
+    return { text: "Follow-up verified persisted calc.mjs in the same VM.", model: "mock-model", tokens: 30, cut: false };
+  });
+
+  try {
+    const started = await h.provider.call("start", { ask: "Build calc module" }, { asker: ALICE, to: CITY });
+    const jobId = String(started.job);
+    await h.runner.drain();
+
+    const turn1 = await h.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
+    expect(turn1.state).toBe("done");
+    expect(turn1.text).toBe("First turn complete: sum is 42.");
+    expect(h.vm.createdVms.length).toBe(1);
+    expect(h.vm.removedVms.length).toBe(0);
+
+    await h.provider.call("say", { job: jobId, text: "Verify src/calc.mjs is still there" }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+
+    const turn2 = await h.provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
+    expect(turn2.state).toBe("done");
+    expect(turn2.text).toBe("Follow-up verified persisted calc.mjs in the same VM.");
+    expect(h.vm.createdVms.length).toBe(1);
+    expect(h.vm.removedVms.length).toBe(0);
+
+    const allToolText = observedToolMessages.join("\n");
+    expect(allToolText).toContain('"sum":42');
+    expect(allToolText).toContain("draft $('quote') `tick`");
+    expect(allToolText).toContain("export const bonus = 22;");
+
+    await h.provider.call("stop", { job: jobId }, { asker: ALICE, to: CITY });
+    expect(h.vm.createdVms.length).toBe(1);
+    expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]);
+  } finally {
+    await h.cleanup();
+  }
+}, 30_000);
+
+test("search_records cursor pagination, list_services permission filtering, and tool_search BM25 discovery", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-discovery-"));
+  const services = new Services();
+
+  const translateDesc = service({
+    $type: "svc",
+    v: 1,
+    name: "translate",
+    doc: "Translate text across city languages.",
+    calls: {
+      text: {
+        doc: "Translate a text passage into a target language.",
+        args: {
+          type: "map",
+          req: ["text", "targetLang"],
+          fields: {
+            text: { type: "string", doc: "Source passage." },
+            targetLang: { type: "string", doc: "BCP-47 target language tag." },
+          },
+        },
+        ret: {
+          type: "map",
+          req: ["translated"],
+          fields: {
+            translated: { type: "string" },
+          },
+        },
+      },
+      "admin-key": {
+        doc: "Rotate translation provider key.",
+        args: { type: "map", fields: {} },
+        ret: { type: "map", fields: {} },
+      },
+    },
+  });
+
+  services.load(
+    CITY,
+    provider(
+      translateDesc,
+      {
+        async text() {
+          return { translated: "hola" };
+        },
+        async "admin-key"() {
+          return {};
+        },
+      },
+      (asker) => asker === ALICE || asker === BOB,
+      {
+        "admin-key": ward((asker, role) => asker === BOB && role === "coordinator", ["coordinator"]),
+      },
+    ),
+  );
+
+  const h = makeFullHarness(
+    dir,
+    async () => ({
+      text: "done",
+      model: "mock-model",
+      tokens: 10,
+      cut: false,
+    }),
+    { services },
+  );
+
+  try {
+    services.load(CITY, h.provider);
+
+    for (let i = 1; i <= 25; i++) {
+      const key = `item-${String(i).padStart(2, "0")}`;
+      await putRecord(h.storage, BOB, CITY, "note/item", key, { seq: i, tag: "city-bulletin" }, 1_000 + i);
+    }
+    await putRecord(h.storage, ALICE, undefined, "me/private", "secret-1", { tag: "city-bulletin", note: "alice-only" }, 2_000);
+    await putRecord(h.storage, BOB, undefined, "me/private", "secret-2", { tag: "city-bulletin", note: "bob-only" }, 2_001);
+
+    const ctx = {
+      city: CITY,
+      asker: ALICE,
+      jobId: "ag_disc_1",
+      signal: new AbortController().signal,
+    };
+
+    const searchTool = h.tools.get("search_records");
+    if (!searchTool) throw new Error("missing search_records");
+
+    const collectedKeys: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    while (true) {
+      pages++;
+      const pageRaw = await searchTool.execute({ query: "city-bulletin", limit: 10, ...(cursor ? { cursor } : {}) }, ctx);
+      const page = asObject(pageRaw);
+      const records = asArray(page?.records) ?? [];
+      for (const rawRec of records) {
+        const rec = asObject(rawRec);
+        const by = typeof rec?.by === "string" ? rec.by : "";
+        const key = typeof rec?.key === "string" ? rec.key : "";
+        expect(!(by === BOB && key === "secret-2")).toBe(true);
+        collectedKeys.push(`${by}:${key}`);
+      }
+      const nextCursor = typeof page?.nextCursor === "string" ? page.nextCursor : undefined;
+      if (!nextCursor) break;
+      cursor = nextCursor;
+      expect(pages).toBeLessThan(10);
+    }
+
+    expect(pages).toBe(3);
+    expect(collectedKeys.length).toBe(26);
+    expect(new Set(collectedKeys).size).toBe(26);
+    expect(collectedKeys[0]).toBe(`${ALICE}:secret-1`);
+
+    const bobOnly = asObject(await searchTool.execute({ by: BOB, type: "me/private" }, ctx));
+    expect(bobOnly?.records).toEqual([]);
+
+    const listSvcTool = h.tools.get("list_services");
+    if (!listSvcTool) throw new Error("missing list_services");
+    const listedForAlice = asObject(await listSvcTool.execute({}, ctx));
+    const listedSvcs = (asArray(listedForAlice?.services) ?? []).map((s) => asObject(s));
+    expect(listedSvcs.map((s) => s?.name)).toEqual(["translate"]);
+    const firstCalls = (asArray(listedSvcs[0]?.calls) ?? []).map((c) => asObject(c)?.name);
+    expect(firstCalls).toEqual(["text"]);
+
+    const toolSearch = h.tools.get("tool_search");
+    if (!toolSearch) throw new Error("missing tool_search");
+
+    const translateHits = asArray(asObject(await toolSearch.execute({ query: "translate target language" }, ctx))?.matches) ?? [];
+    expect(asObject(translateHits[0])?.name).toBe("translate.text");
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test("finished pi job keeps its cloud computer alive briefly for follow-ups, then expires it after the idle TTL", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-idle-ttl-"));
+  let callIdx = 0;
+  const h = makeFullHarness(
+    dir,
+    () => {
+      callIdx++;
+      if (callIdx === 1) {
+        return {
+          text: "Creating file",
+          model: "mock-model",
+          tokens: 30,
+          cut: false,
+          calls: [
+            { id: "c_w", type: "function", function: { name: "write", arguments: JSON.stringify({ path: "hello.txt", content: "hi\n" }) } },
+          ],
+        };
+      }
+      return { text: "Done", model: "mock-model", tokens: 20, cut: false };
+    },
+    { sandbox: { sessionIdleTtlMs: 60 } },
+  );
+
+  try {
+    const started = await h.provider.call("start", { ask: "Write hello.txt" }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+
+    const finished = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
+    expect(finished.state).toBe("done");
+    expect(h.vm.createdVms.length).toBe(1);
+    expect(h.vm.removedVms.length).toBe(0);
+    const workspace = h.vm.vmDirs.get(h.vm.createdVms[0] ?? "")?.workspace ?? "";
+    expect(readFileSync(join(workspace, "hello.txt"), "utf8")).toBe("hi\n");
+
+    await new Promise((r) => setTimeout(r, 120));
+    expect(h.vm.removedVms).toEqual([h.vm.createdVms[0]]);
+  } finally {
+    await h.cleanup();
+  }
+});

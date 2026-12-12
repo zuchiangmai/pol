@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { runAgentCli } from "@pol/command/agent";
 import { Services, svcCall, svcList } from "@pol/host";
 import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
+import { createPiVm } from "@pol/svc-agent/testing";
 import { KeyState, memoryQuota } from "@pol/svc-kit";
 import { NonceStore, randomSecretKey, secretKeySigner, toHex } from "@pol/zu";
 import { expect, test } from "vitest";
@@ -20,19 +21,20 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
   const keyFile = join(dir, "alice.json");
   writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(secret) }));
 
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
   const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
   let step = 0;
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
     tools: new ToolRegistry(
       createBuiltinTools({
-        getSandbox: () => undefined,
+        getSandbox: () => sandbox,
         sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-        sandboxAutoApprove: cfg.sandboxAutoApprove,
       }),
     ),
     keys: new KeyState("sk-cli-test"),
@@ -63,10 +65,12 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => 20_000,
   });
+  vm.attach(gate);
 
   const services = new Services();
   services.load(CITY, provider);

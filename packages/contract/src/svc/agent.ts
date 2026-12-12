@@ -220,7 +220,7 @@ export const description = service({
   $type: "svc",
   v: 1,
   name: "agent",
-  doc: "Asynchronous cloud agent with persistent event log, approval pause, steering, checkpoints, and ephemeral sandbox execution.",
+  doc: "Asynchronous cloud agent that runs every job in a cloud computer, with persistent event log, approval pause, steering, and checkpoints.",
   calls: {
     start: {
       doc: "Queues a new cloud agent job under personal or city ownership and returns its job id immediately.",
@@ -241,7 +241,7 @@ export const description = service({
           uses: {
             type: "list",
             items: { type: "string" },
-            doc: "Optional caller-requested atomic sub-capabilities (records, blobs, vision, art, sandbox) narrowed against the capability profile.",
+            doc: "Optional caller-requested atomic sub-capabilities (records, blobs, vision, web, art) narrowed against the capability profile.",
           },
           ask: { type: "string", doc: "The user prompt to execute." },
           plugins: {
@@ -256,7 +256,6 @@ export const description = service({
           fromCheckpoint: { type: "integer", doc: "Optional checkpoint sequence number to restore before running." },
           slot: { type: "string", doc: "Optional AI router slot: main, fast, vision, or writing." },
           think: { type: "boolean", doc: "Enable model reasoning mode when supported." },
-          sandbox: { type: "boolean", doc: "Request access to the ephemeral cloud sandbox when enabled by the host." },
           maxSteps: { type: "integer", doc: "Optional step cap clamped by the host's volatile maxSteps limit." },
         },
       },

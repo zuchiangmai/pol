@@ -28,7 +28,16 @@ import type { AgentCompleter } from "../src/loop.ts";
 import { canAccessJob, parseAgentRole, resolveJobOwner } from "../src/roles.ts";
 import { exeDevSandbox } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+
+function toolContent(content: string): unknown {
+  try {
+    return JSON.parse(content);
+  } catch {
+    return content;
+  }
+}
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -112,93 +121,6 @@ async function putTestRemoval(
   return cid;
 }
 
-function createLocalVmMock(baseDir: string, extraBinDir?: string) {
-  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
-  const createdVms: string[] = [];
-  const removedVms: string[] = [];
-  const pausedVms: string[] = [];
-  const resumedVms: string[] = [];
-  const rawCommands: string[] = [];
-
-  const unquote = (raw: string): string => {
-    const t = raw.trim();
-    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
-  };
-
-  const allocateVm = (vmName: string): void => {
-    const workspace = join(baseDir, vmName, "workspace");
-    const tmp = join(baseDir, vmName, "tmp");
-    mkdirSync(workspace, { recursive: true });
-    mkdirSync(tmp, { recursive: true });
-    vmDirs.set(vmName, { workspace, tmp });
-    createdVms.push(vmName);
-  };
-
-  const fetcher: typeof fetch = async (_input, init) => {
-    const body = typeof init?.body === "string" ? init.body : "";
-    rawCommands.push(body);
-    if (body.startsWith("cp ")) {
-      const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);
-      if (!m?.[2]) return new Response("bad cp", { status: 400, headers: { "x-exe-exit": "1" } });
-      allocateVm(m[2]);
-      return new Response("cloned\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("new ")) {
-      const m = /--name\s+([a-z0-9-]+)/i.exec(body);
-      if (!m?.[1]) return new Response("bad new", { status: 400, headers: { "x-exe-exit": "1" } });
-      allocateVm(m[1]);
-      return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("tag ") || body.startsWith("egress ")) {
-      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("pause ")) {
-      pausedVms.push(body.slice(6).trim());
-      return new Response("paused\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("resume ")) {
-      resumedVms.push(body.slice(7).trim());
-      return new Response("resumed\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("rm ")) {
-      const vmName = body.slice(3).trim();
-      vmDirs.delete(vmName);
-      rmSync(join(baseDir, vmName), { recursive: true, force: true });
-      removedVms.push(vmName);
-      return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("ssh ")) {
-      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
-      const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
-      if (!dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
-      const inner = unquote(m[2])
-        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
-        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
-        .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
-
-      const pathParts = [...(extraBinDir ? [extraBinDir] : []), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"];
-      const proc = spawnSync("sh", ["-lc", inner], {
-        cwd: dirs.workspace,
-        env: {
-          PATH: pathParts.join(":"),
-          HOME: dirs.tmp,
-        },
-        encoding: "utf8",
-        timeout: 15_000,
-      });
-      const ndjson = [
-        ...(proc.stdout ? [JSON.stringify({ stdout: Buffer.from(proc.stdout, "utf8").toString("base64") })] : []),
-        ...(proc.stderr ? [JSON.stringify({ stderr: Buffer.from(proc.stderr, "utf8").toString("base64") })] : []),
-        JSON.stringify({ exit_code: proc.status ?? 1 }),
-      ].join("\n");
-      return new Response(ndjson, { status: 200, headers: { "content-type": "application/x-ndjson" } });
-    }
-    return new Response("unsupported", { status: 400, headers: { "x-exe-exit": "1" } });
-  };
-
-  return { fetcher, vmDirs, createdVms, removedVms, pausedVms, resumedVms, rawCommands };
-}
-
 test("LocalDiskCheckpointStore persists atomic .tar.zst archives + manifest.json, verifies SHA-256, and deletes job checkpoints", () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-ckpt-disk-"));
   try {
@@ -257,19 +179,20 @@ test("0158 ownerDid isomorphism isolates personal tasks, restricts city-owned ta
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({ tokensPerDay: 500, cityTokensPerDay: 5_000 });
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
   const quota = memoryQuota(() => Date.UTC(2026, 11, 10, 12));
   const { meter } = quota.register(agentMeter(cfg));
 
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -291,7 +214,8 @@ test("0158 ownerDid isomorphism isolates personal tasks, restricts city-owned ta
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker, who) => {
       if (who === "anyone") return true;
       if (who === "coordinator") return asker === COORD_1 || asker === COORD_2;
@@ -299,6 +223,7 @@ test("0158 ownerDid isomorphism isolates personal tasks, restricts city-owned ta
     },
     now: () => 50_000,
   });
+  vmMock.attach(gate);
 
   try {
     await expect(
@@ -349,14 +274,12 @@ test("0158 ownerDid isomorphism isolates personal tasks, restricts city-owned ta
 test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deliver_draft) promote workspace blobs, save checkpoints, pause/close VMs, and restore/branch cleanly", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-workflow-"));
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-wf-vms-"));
-  const vmMock = createLocalVmMock(vmRoot);
+  const vmMock = createPiVm(vmRoot);
 
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({});
-  updateVolatile(cfg.sandboxEnabled, createVolatile(true));
-  updateVolatile(cfg.sandboxAutoApprove, createVolatile(true));
   updateVolatile(cfg.sandboxEgress, createVolatile("all"));
 
   const sandbox = exeDevSandbox({
@@ -379,7 +302,6 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
       storage,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
       drawIllustration,
     }),
   );
@@ -419,7 +341,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
               id: "c_write_v1",
               type: "function",
               function: {
-                name: "write_file",
+                name: "write",
                 arguments: JSON.stringify({
                   path: "draft.md",
                   content: "# Version 1\nOriginal chapter text.\n",
@@ -441,8 +363,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
         };
       }
       if (turn === 2) {
-        const lastTool = [...req.messages].reverse().find((m) => m.role === "tool");
-        observedAnswerJson = lastTool?.content ?? "";
+        observedAnswerJson = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
         return {
           text: "Generating cover art, rendering SVG chart, and delivering article draft.",
           model: "mock-editor",
@@ -465,7 +386,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
               id: "c_svg",
               type: "function",
               function: {
-                name: "write_file",
+                name: "write",
                 arguments: JSON.stringify({
                   path: "figures/timeline.svg",
                   content:
@@ -477,7 +398,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
               id: "c_edit_v2",
               type: "function",
               function: {
-                name: "write_file",
+                name: "write",
                 arguments: JSON.stringify({
                   path: "draft.md",
                   content: "# Version 2\nExpanded dispatch chapter.\n",
@@ -532,7 +453,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
               id: "c_read_restored",
               type: "function",
               function: {
-                name: "read_file",
+                name: "read",
                 arguments: JSON.stringify({ path: "draft.md" }),
               },
             },
@@ -540,7 +461,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
               id: "c_read_input",
               type: "function",
               function: {
-                name: "read_file",
+                name: "read",
                 arguments: JSON.stringify({ path: "inputs/raw-notes.md" }),
               },
             },
@@ -571,7 +492,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
               id: "c_read_branch",
               type: "function",
               function: {
-                name: "read_file",
+                name: "read",
                 arguments: JSON.stringify({ path: "draft.md" }),
               },
             },
@@ -592,7 +513,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     },
   };
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -603,10 +524,12 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     completer,
     meter: memoryQuota(() => 10_000).register(agentMeter(cfg)).meter,
     getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     drawIllustration,
     is: (asker) => asker === ALICE,
     now: () => 25_000,
   });
+  vmMock.attach(gate);
 
   try {
     const started = await provider.call(
@@ -614,7 +537,6 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
       {
         role: "editor",
         ask: "Turn my raw notes into an illustrated article",
-        sandbox: true,
         attachments: [{ name: "../raw-notes.md", mime: "text/markdown", text: "Raw note: Lantern Commons 2026." }],
       },
       { asker: ALICE, to: CITY },
@@ -647,7 +569,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     );
     await runner.drain();
 
-    expect(JSON.parse(observedAnswerJson)).toEqual({ answered: true, answer: "Field dispatch" });
+    expect(observedAnswerJson).toBe("Owner answered your question: Field dispatch");
     expect(drawnPrompts).toEqual(["16:9:Chiang Mai lantern commons diagram"]);
 
     const done = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
@@ -705,7 +627,6 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
         ask: "Branch from checkpoint 2",
         fromJob: jobId,
         fromCheckpoint: 2,
-        sandbox: true,
       },
       { asker: ALICE, to: CITY },
     );
@@ -728,6 +649,8 @@ test("private CID attachment and private record reads block public deliver_draft
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
 
   const privBytes = new Uint8Array(Buffer.from("Alice private vault manuscript", "utf8"));
   const privCid = Cid.of(RAW, privBytes);
@@ -747,13 +670,12 @@ test("private CID attachment and private record reads block public deliver_draft
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -805,10 +727,12 @@ test("private CID attachment and private record reads block public deliver_draft
       },
     },
     meter: memoryQuota(() => 10_000).register(agentMeter(cfg)).meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker) => asker === ALICE || asker === BOB,
     now: () => 30_000,
   });
+  vmMock.attach(gate);
 
   try {
     await expect(
@@ -895,7 +819,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
   writeFileSync(piBinPath, fakePiScript, { mode: 0o755 });
   chmodSync(piBinPath, 0o755);
 
-  const vmMock = createLocalVmMock(vmRoot, fakeBin);
+  const vmMock = createPiVm(vmRoot, { piBinDir: fakeBin });
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
@@ -916,7 +840,6 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       storage,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: createVolatile(true),
     }),
   );
 
@@ -956,7 +879,6 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       ask: "Publish pi notice",
       slot: "main",
       think: true,
-      sandboxAllowed: true,
       messages: [{ role: "user", content: "Publish pi notice" }],
       now: 40_000,
     });
@@ -1060,12 +982,14 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_get_record",
       "pol_query_plugin",
       "pol_list_services",
+      "pol_tool_search",
       "pol_inspect_deck",
       "pol_transcribe_audio",
       "pol_synthesize_deck_article",
       "pol_draw_illustration",
       "pol_deliver_draft",
       "pol_propose_actions",
+      "pol_propose_draft",
       "pol_ask_owner",
     ]);
 
@@ -1170,6 +1094,8 @@ test("query_plugin folds semantic state across events (with ev/edit), spaces (bo
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({ maxSteps: 16 });
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
   const keys = new KeyState("sk-plugin-key");
   keys.worked();
   const quota = memoryQuota(() => 50_000);
@@ -1549,13 +1475,12 @@ test("query_plugin folds semantic state across events (with ev/edit), spaces (bo
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -1564,10 +1489,12 @@ test("query_plugin folds semantic state across events (with ev/edit), spaces (bo
     keys,
     completer,
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: isFn,
     now: () => 50_000,
   });
+  vmMock.attach(gate);
 
   try {
     const started1 = await provider.call(
@@ -1682,13 +1609,11 @@ test("query_plugin folds semantic state across events (with ev/edit), spaces (bo
 test("propose_actions emits plugin_actions deliverables with automatic checkpoints, stages /workspace/.pol/plugins.json, and tainted: true locks VM egress from boot", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-actions-"));
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-agent-actions-vm-"));
-  const vmMock = createLocalVmMock(vmRoot);
+  const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
   const cfg = Config({
-    sandboxEnabled: true,
-    sandboxAutoApprove: true,
     sandboxEgress: "all",
     maxSteps: 12,
   });
@@ -1745,7 +1670,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       if (sys) capturedSystemPrompt = sys;
       for (const m of req.messages) {
         if (m.role === "tool" && m.tool_call_id) {
-          toolResultsByCallId[m.tool_call_id] = JSON.parse(m.content);
+          toolResultsByCallId[m.tool_call_id] = toolContent(m.content);
         }
       }
       step += 1;
@@ -1760,7 +1685,7 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
               id: "read_schemas",
               type: "function",
               function: {
-                name: "read_file",
+                name: "read",
                 arguments: JSON.stringify({ path: ".pol/plugins.json" }),
               },
             },
@@ -1847,11 +1772,10 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
       storage,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -1863,9 +1787,11 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     completer,
     meter,
     getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (did, who) => who === "anyone" || did === ALICE || (who === "coordinator" && did === COORD_1),
     now: () => 60_000,
   });
+  vmMock.attach(gate);
 
   try {
     const started = (await provider.call(
@@ -1876,7 +1802,6 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
         plugins: ["spaces", "events"],
         pluginSchemas: pluginSchemasJson,
         tainted: true,
-        sandbox: true,
       },
       { asker: ALICE, to: CITY },
     )) as unknown as { job: string; state: string; bot?: string };
@@ -1896,16 +1821,14 @@ test("propose_actions emits plugin_actions deliverables with automatic checkpoin
     expect(capturedSystemPrompt).toContain("events.createEvent");
     expect(capturedSystemPrompt).toContain("/workspace/.pol/plugins.json");
 
-    const stagedRead = asObject(toolResultsByCallId.read_schemas);
-    expect(typeof stagedRead?.content).toBe("string");
-    expect(JSON.parse(String(stagedRead?.content))).toEqual(JSON.parse(pluginSchemasJson));
+    expect(toolResultsByCallId.read_schemas).toEqual(JSON.parse(pluginSchemasJson));
 
     expect(toolResultsByCallId.blocked_ungranted_action).toEqual({
       blocked: true,
       error: "plugin bulletin is not granted to this Demos bot",
     });
 
-    expect(asObject(toolResultsByCallId.blocked_public_taint)?.blocked).toBe(true);
+    expect(String(toolResultsByCallId.blocked_public_taint)).toContain("destination_widens_readers");
 
     const jobView = (await provider.call("get", { job: started.job }, { asker: ALICE, to: CITY })) as unknown as {
       job: string;
@@ -1949,6 +1872,8 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({ maxSteps: 12 });
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
   const keys = new KeyState("sk-reg-key");
   keys.worked();
   const quota = memoryQuota(() => 70_000);
@@ -1976,8 +1901,8 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     async chat(req) {
       for (const m of req.messages) {
         if (m.role === "tool" && m.tool_call_id) {
-          const parsed = asObject(JSON.parse(m.content));
-          if (parsed) toolResults[m.tool_call_id] = parsed;
+          const parsed = toolContent(m.content);
+          toolResults[m.tool_call_id] = asObject(parsed) ?? { error: String(parsed) };
         }
       }
       turn += 1;
@@ -2092,9 +2017,8 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
@@ -2107,10 +2031,12 @@ test("security regressions: deliver_draft rejects plugin_actions bypass and empt
     keys,
     completer,
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (did, who) => who === "anyone" || did === ALICE || (who === "coordinator" && did === COORD_1),
     now: () => 70_000,
   });
+  vmMock.attach(gate);
 
   try {
     expect(buildPolPiBridgeSource()).not.toContain("'post_article', 'archive_batch', 'bulletin_notice', 'report', 'plugin_actions'");

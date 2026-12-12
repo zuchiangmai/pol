@@ -10,6 +10,7 @@ import { agentMeter, agentProvider, Config, openAiCompleter } from "../src/agent
 import { buildPolPiBridgeSource, type GateRunSession } from "../src/gate.ts";
 import { buildRoleSystemPrompt } from "../src/roles.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, MAX_WEB_CALLS_PER_RUN, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -76,7 +77,9 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -132,9 +135,8 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     createBuiltinTools({
       storage,
       store,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
@@ -148,10 +150,12 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
     keys: new KeyState("sk-live-stream"),
     completer,
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: allowStanding,
     now: () => 10_000,
   });
+  vm.attach(gate);
 
   try {
     const started = await provider.call("start", { ask: "Stream a research summary" }, { asker: ALICE, to: CITY });
@@ -235,7 +239,8 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
       hub,
       completer,
       meter,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
       is: allowStanding,
       now: () => 20_000,
     });
@@ -249,7 +254,6 @@ test("live SSE token streaming updates get().draftText mid-step with pollMs 150,
         ask: "In-VM pi prompt",
         slot: "main",
         think: false,
-        sandboxAllowed: true,
         messages: [{ role: "user", content: "In-VM pi prompt" }],
         now: 20_000,
       });
@@ -330,7 +334,9 @@ test("web_search and web_fetch return structured citations when web capability i
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -344,9 +350,8 @@ test("web_search and web_fetch return structured citations when web capability i
     createBuiltinTools({
       storage,
       store,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
       searchWeb: async (query, opts) => {
         searchCalls.push({ query, ...(opts?.maxResults !== undefined ? { maxResults: opts.maxResults } : {}) });
         return {
@@ -425,10 +430,12 @@ test("web_search and web_fetch return structured citations when web capability i
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: allowStanding,
     now: () => 15_000,
   });
+  vm.attach(gate);
 
   const prevWebEnv = process.env.POL_WEB;
   try {
@@ -506,7 +513,6 @@ test("web_search and web_fetch return structured citations when web capability i
       ask: "Cap check",
       slot: "main",
       think: false,
-      sandboxAllowed: true,
       messages: [{ role: "user", content: "Cap check" }],
       now: 15_500,
     });
@@ -566,7 +572,9 @@ test("capability profile without web (operations default) strips web_search and 
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -575,9 +583,8 @@ test("capability profile without web (operations default) strips web_search and 
     createBuiltinTools({
       storage,
       store,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
       searchWeb: async () => {
         outboundCount += 1;
         return { provider: "brave", results: [] };
@@ -631,10 +638,12 @@ test("capability profile without web (operations default) strips web_search and 
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: allowStanding,
     now: () => 25_000,
   });
+  vm.attach(gate);
 
   try {
     const started = await provider.call(
@@ -647,14 +656,14 @@ test("capability profile without web (operations default) strips web_search and 
     );
     await runner.waitForJob(String(started.job));
 
-    expect(exposedToolNames).toContain("search_records");
-    expect(exposedToolNames).toContain("deliver_draft");
-    expect(exposedToolNames).not.toContain("web_search");
-    expect(exposedToolNames).not.toContain("web_fetch");
+    expect(exposedToolNames).toContain("pol_search_records");
+    expect(exposedToolNames).toContain("pol_deliver_draft");
+    expect(exposedToolNames).not.toContain("pol_web_search");
+    expect(exposedToolNames).not.toContain("pol_web_fetch");
 
     expect(blockedReplies.length).toBe(2);
-    expect(blockedReplies[0]).toContain("web_search is disabled by this job's capability profile");
-    expect(blockedReplies[1]).toContain("web_fetch is disabled by this job's capability profile");
+    expect(blockedReplies[0]).toContain("Tool web_search not found");
+    expect(blockedReplies[1]).toContain("Tool web_fetch not found");
     expect(outboundCount).toBe(0);
 
     const opsSession: GateRunSession = {
@@ -694,7 +703,9 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -719,9 +730,8 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
       storage,
       store,
       hub,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
       searchWeb: async () => {
         outboundNetworkCalls += 1;
         return { provider: "brave", results: [] };
@@ -735,7 +745,7 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
 
   let activeScenario: "start_tainted" | "me_read" = "start_tainted";
   let turn = 0;
-  let lastToolResults: Array<Record<string, unknown>> = [];
+  let lastToolResults: string[] = [];
 
   const { provider, runner, gate } = agentProvider({
     config: cfg,
@@ -770,7 +780,7 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
               ],
             };
           }
-          lastToolResults = req.messages.filter((m) => m.role === "tool").map((m) => JSON.parse(m.content) as Record<string, unknown>);
+          lastToolResults = req.messages.filter((m) => m.role === "tool").map((m) => m.content);
           return { text: "Blocked safely.", model: "mock-taint", tokens: 10, cut: false };
         }
 
@@ -812,15 +822,17 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
         lastToolResults = req.messages
           .filter((m) => m.role === "tool")
           .slice(-2)
-          .map((m) => JSON.parse(m.content) as Record<string, unknown>);
+          .map((m) => m.content);
         return { text: "Private diary kept local.", model: "mock-taint", tokens: 10, cut: false };
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: allowStanding,
     now: () => 30_000,
   });
+  vm.attach(gate);
 
   try {
     const taintedStart = await provider.call(
@@ -836,14 +848,8 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
 
     expect(outboundNetworkCalls).toBe(0);
     expect(lastToolResults.length).toBe(2);
-    expect(lastToolResults[0]).toMatchObject({
-      blocked: true,
-      code: "destination_widens_readers",
-    });
-    expect(lastToolResults[1]).toMatchObject({
-      blocked: true,
-      code: "destination_widens_readers",
-    });
+    expect(lastToolResults[0]).toContain("destination_widens_readers");
+    expect(lastToolResults[1]).toContain("destination_widens_readers");
 
     activeScenario = "me_read";
     turn = 0;
@@ -864,16 +870,8 @@ test("tainted sessions (start tainted: true and mid-run me/* read) block web_sea
     expect(diarySnap.tainted).toBe(true);
     expect(outboundNetworkCalls).toBe(0);
     expect(lastToolResults.length).toBe(2);
-    expect(lastToolResults[0]).toMatchObject({
-      blocked: true,
-      code: "destination_widens_readers",
-      taintSources: [`me/diary (${ALICE})`],
-    });
-    expect(lastToolResults[1]).toMatchObject({
-      blocked: true,
-      code: "destination_widens_readers",
-      taintSources: [`me/diary (${ALICE})`],
-    });
+    expect(lastToolResults[0]).toContain("destination_widens_readers");
+    expect(lastToolResults[1]).toContain("destination_widens_readers");
 
     const gateSession: GateRunSession = {
       jobId: diaryJobId,

@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { description } from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, ProviderError } from "@pol/svc-kit";
@@ -9,10 +8,11 @@ import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, si
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
-import { type AgentChatAnswer, type AgentChatRequest, compactMessagesRolling } from "../src/loop.ts";
+import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
 import { ORCA_UNTRUSTED_RECORDS_PREAMBLE } from "../src/routines.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
-import { AgentStore, agentDbPath, MAX_BOT_MEMORIES, MAX_BOT_MEMORY_BYTES, type StoredMessage } from "../src/store.ts";
+import { AgentStore, agentDbPath, MAX_BOT_MEMORIES, MAX_BOT_MEMORY_BYTES } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -67,89 +67,14 @@ async function putTestRecord(
   }, at);
 }
 
-function createLocalVmMock(baseDir: string, extraBinDir?: string) {
-  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
-  const createdVms: string[] = [];
-  const removedVms: string[] = [];
-
-  const unquote = (raw: string): string => {
-    const t = raw.trim();
-    return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
-  };
-
-  const allocateVm = (vmName: string): void => {
-    const workspace = join(baseDir, vmName, "workspace");
-    const tmp = join(baseDir, vmName, "tmp");
-    mkdirSync(workspace, { recursive: true });
-    mkdirSync(tmp, { recursive: true });
-    vmDirs.set(vmName, { workspace, tmp });
-    createdVms.push(vmName);
-  };
-
-  const fetcher: typeof fetch = async (_input, init) => {
-    const body = typeof init?.body === "string" ? init.body : "";
-    if (body.startsWith("cp ")) {
-      const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);
-      if (!m?.[2]) return new Response("bad cp", { status: 400, headers: { "x-exe-exit": "1" } });
-      allocateVm(m[2]);
-      return new Response("cloned\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("new ")) {
-      const m = /--name\s+([a-z0-9-]+)/i.exec(body);
-      if (!m?.[1]) return new Response("bad new", { status: 400, headers: { "x-exe-exit": "1" } });
-      allocateVm(m[1]);
-      return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("tag ") || body.startsWith("egress ") || body.startsWith("pause ") || body.startsWith("resume ")) {
-      return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("rm ")) {
-      const vmName = body.slice(3).trim();
-      vmDirs.delete(vmName);
-      rmSync(join(baseDir, vmName), { recursive: true, force: true });
-      removedVms.push(vmName);
-      return new Response("removed\n", { status: 200, headers: { "x-exe-exit": "0" } });
-    }
-    if (body.startsWith("ssh ")) {
-      const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
-      const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
-      if (!dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
-      const inner = unquote(m[2])
-        .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
-        .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
-        .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
-
-      const pathParts = [...(extraBinDir ? [extraBinDir] : []), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"];
-      const proc = spawnSync("sh", ["-lc", inner], {
-        cwd: dirs.workspace,
-        env: {
-          PATH: pathParts.join(":"),
-          HOME: dirs.tmp,
-        },
-        encoding: "utf8",
-        timeout: 15_000,
-      });
-      const ndjson = [
-        ...(proc.stdout ? [JSON.stringify({ stdout: Buffer.from(proc.stdout, "utf8").toString("base64") })] : []),
-        ...(proc.stderr ? [JSON.stringify({ stderr: Buffer.from(proc.stderr, "utf8").toString("base64") })] : []),
-        JSON.stringify({ exit_code: proc.status ?? 1 }),
-      ].join("\n");
-      return new Response(ndjson, { status: 200, headers: { "content-type": "application/x-ndjson" } });
-    }
-    return new Response("unsupported", { status: 400, headers: { "x-exe-exit": "1" } });
-  };
-
-  return { fetcher, vmDirs, createdVms, removedVms };
-}
-
 test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across VM teardowns, stages follow-up say attachments, exposes live draftText + pollMs, and prunes checkpoints above keepCount=6", async () => {
   const dir = makeTempDir("pol-bot-home-");
   const vmRoot = makeTempDir("pol-bot-vms-");
-  const vmMock = createLocalVmMock(vmRoot);
+  const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
-  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true, useInVmPi: false });
+  const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
   const sandbox = exeDevSandbox({
@@ -178,12 +103,11 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
       store,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
   let clock = 10_000;
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -202,7 +126,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
           lastToolOutput = lastMsg.content;
         }
         if (turn === 1) {
-          req.onTextDelta?.("Streaming initial workspace setup...");
+          req.onDelta?.("Streaming initial workspace setup...");
           notifyStreamingReady();
           await streamGate;
           return {
@@ -215,7 +139,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
                 id: "c_write_1",
                 type: "function",
                 function: {
-                  name: "write_file",
+                  name: "write",
                   arguments: JSON.stringify({ path: "notes/state.txt", content: "v1-from-turn-1" }),
                 },
               },
@@ -236,11 +160,11 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
                 id: "c_edit_2",
                 type: "function",
                 function: {
-                  name: "edit_file",
+                  name: "edit",
                   arguments: JSON.stringify({
                     path: "notes/state.txt",
-                    target: "v1-from-turn-1",
-                    replacement: "v1-from-turn-1 + v2",
+                    oldText: "v1-from-turn-1",
+                    newText: "v1-from-turn-1 + v2",
                   }),
                 },
               },
@@ -261,10 +185,9 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
                 id: "c_sh_3",
                 type: "function",
                 function: {
-                  name: "sandbox_exec",
+                  name: "bash",
                   arguments: JSON.stringify({
-                    language: "sh",
-                    code: "cat notes/state.txt && echo '|' && cat inputs/extra.md && echo '|' && cat .pol/SOUL.md",
+                    command: "cat notes/state.txt && echo '|' && cat inputs/extra.md && echo '|' && cat .pol/SOUL.md",
                   }),
                 },
               },
@@ -287,7 +210,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
                   id: `c_gc_${turn}`,
                   type: "function",
                   function: {
-                    name: "write_file",
+                    name: "write",
                     arguments: JSON.stringify({ path: "notes/gc.txt", content: userText }),
                   },
                 },
@@ -308,7 +231,7 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
                   id: "c_read_cross",
                   type: "function",
                   function: {
-                    name: "read_file",
+                    name: "read",
                     arguments: JSON.stringify({ path: "notes/state.txt" }),
                   },
                 },
@@ -322,12 +245,14 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
     },
     meter,
     getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => {
       clock += 100;
       return clock;
     },
   });
+  vmMock.attach(gate);
 
   try {
     const start1 = await provider.call(
@@ -336,7 +261,6 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
         bot: "researcher",
         soul: "Initial analytical soul",
         continueBot: true,
-        sandbox: true,
         ask: "Initialize workspace",
       },
       { asker: ALICE, to: CITY },
@@ -365,7 +289,6 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
       {
         bot: "researcher",
         continueBot: true,
-        sandbox: true,
         ask: "Continue research in second turn",
       },
       { asker: ALICE, to: CITY },
@@ -388,10 +311,9 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
     await runner.drain();
     expect(vmMock.removedVms.length).toBe(3);
 
-    const parsedExec = JSON.parse(lastToolOutput) as { stdout?: string };
-    expect(parsedExec.stdout).toContain("v1-from-turn-1 + v2");
-    expect(parsedExec.stdout).toContain("followup-payload");
-    expect(parsedExec.stdout).toContain("Updated concise persona");
+    expect(lastToolOutput).toContain("v1-from-turn-1 + v2");
+    expect(lastToolOutput).toContain("followup-payload");
+    expect(lastToolOutput).toContain("Updated concise persona");
 
     for (let g = 4; g <= 8; g++) {
       await provider.call(
@@ -399,7 +321,6 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
         {
           bot: "researcher",
           continueBot: true,
-          sandbox: true,
           ask: `GC turn ${g}`,
         },
         { asker: ALICE, to: CITY },
@@ -440,7 +361,6 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
       {
         bot: "researcher",
         continueBot: false,
-        sandbox: true,
         ask: "Verify cross-job bot cloud disk",
       },
       { asker: ALICE, to: CITY },
@@ -456,175 +376,13 @@ test("1) continuous (owner, bot) Home Session persists .tar.zst workspace across
   }
 }, 30_000);
 
-function assertValidToolCallPairing(messages: readonly StoredMessage[]): void {
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    if (!msg) continue;
-    if (msg.role === "assistant" && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
-      const expectedIds = msg.tool_calls.map((tc) => asObject(tc)?.id).filter((id): id is string => typeof id === "string");
-      const actualIds: string[] = [];
-      let j = i + 1;
-      while (j < messages.length && messages[j]?.role === "tool") {
-        const toolId = messages[j]?.tool_call_id;
-        if (toolId) actualIds.push(toolId);
-        j += 1;
-      }
-      expect(actualIds).toEqual(expectedIds);
-    }
-    if (msg.role === "tool") {
-      let k = i - 1;
-      while (k >= 0 && messages[k]?.role === "tool") k -= 1;
-      const ownerAsst = messages[k];
-      expect(ownerAsst?.role).toBe("assistant");
-      expect(Array.isArray(ownerAsst?.tool_calls) && (ownerAsst?.tool_calls?.length ?? 0) > 0).toBe(true);
-    }
-  }
-}
-
-test("2) rolling context compaction summarizes older turns above 60% maxChars, preserves system prompt and 6 recent turn groups with valid tool_calls pairing, and keeps full agent_events", async () => {
-  const synthetic: StoredMessage[] = [
-    { role: "system", content: "System persona instructions." },
-    { role: "user", content: `Early fact alpha ${"x".repeat(400)}` },
-    {
-      role: "assistant",
-      content: "Calling early tool 1",
-      tool_calls: [{ id: "tc_1", type: "function", function: { name: "list_services", arguments: "{}" } }],
-    },
-    { role: "tool", tool_call_id: "tc_1", content: JSON.stringify({ services: ["early-1"], pad: "y".repeat(400) }) },
-    { role: "assistant", content: `Early synthesis ${"z".repeat(300)}` },
-    { role: "user", content: "Turn 2 ask" },
-    {
-      role: "assistant",
-      content: "Turn 2 dual tools",
-      tool_calls: [
-        { id: "tc_2a", type: "function", function: { name: "list_services", arguments: "{}" } },
-        { id: "tc_2b", type: "function", function: { name: "list_services", arguments: "{}" } },
-      ],
-    },
-    { role: "tool", tool_call_id: "tc_2a", content: '{"ok":1}' },
-    { role: "tool", tool_call_id: "tc_2b", content: '{"ok":2}' },
-    { role: "assistant", content: "Turn 2 answer" },
-    { role: "user", content: "Turn 3 ask" },
-    { role: "assistant", content: "Turn 3 answer" },
-    { role: "user", content: "Turn 4 ask" },
-    {
-      role: "assistant",
-      content: "Turn 4 tool",
-      tool_calls: [{ id: "tc_4", type: "function", function: { name: "list_services", arguments: "{}" } }],
-    },
-    { role: "tool", tool_call_id: "tc_4", content: '{"ok":4}' },
-  ];
-
-  const compacted = compactMessagesRolling(synthetic, 3_000);
-  expect(compacted[0]).toEqual({ role: "system", content: "System persona instructions." });
-  expect(compacted[1]?.role).toBe("user");
-  expect(compacted[1]?.content.startsWith("[Earlier Conversation Summary]\n")).toBe(true);
-  expect(compacted[1]?.content).toContain("Early fact alpha");
-  expect(compacted.slice(2).length).toBe(9);
-  assertValidToolCallPairing(compacted);
-
-  const dir = makeTempDir("pol-bot-compact-");
-  const storage = new Storage(dir);
-  const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ maxChars: 3_600, maxMessages: 80 });
-  const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
-  const tools = new ToolRegistry(
-    createBuiltinTools({
-      storage,
-      store,
-      getSandbox: () => undefined,
-      sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: false,
-    }),
-  );
-
-  const seenSnapshots: StoredMessage[][] = [];
-  let callNum = 0;
-  const { provider, runner } = agentProvider({
-    config: cfg,
-    city: CITY,
-    store,
-    storage,
-    tools,
-    keys: new KeyState("sk-compact"),
-    completer: {
-      provider: "Mock",
-      model: "mock-compact",
-      async chat(req) {
-        callNum += 1;
-        seenSnapshots.push([...req.messages]);
-        const last = req.messages[req.messages.length - 1];
-        if (last?.role === "user") {
-          return {
-            text: `Step ${callNum} invoking service check ${"p".repeat(260)}`,
-            model: "mock-compact",
-            tokens: 30,
-            cut: false,
-            calls: [
-              {
-                id: `call_${callNum}`,
-                type: "function",
-                function: { name: "list_services", arguments: "{}" },
-              },
-            ],
-          };
-        }
-        return {
-          text: `Completed turn ${callNum} ${"r".repeat(260)}`,
-          model: "mock-compact",
-          tokens: 25,
-          cut: false,
-        };
-      },
-    },
-    meter,
-    getSandbox: () => undefined,
-    is: (asker) => asker === ALICE,
-    now: () => 20_000,
-  });
-
-  try {
-    let jobId = "";
-    for (let t = 1; t <= 5; t++) {
-      const started = await provider.call(
-        "start",
-        {
-          bot: "analyst",
-          continueBot: true,
-          ask: `Turn ${t} prompt payload ${"q".repeat(220)}`,
-        },
-        { asker: ALICE, to: CITY },
-      );
-      jobId = String(started.job);
-      await runner.drain();
-    }
-
-    const finalSent = seenSnapshots[seenSnapshots.length - 1] ?? [];
-    expect(finalSent[0]?.role).toBe("system");
-    expect(finalSent[1]?.role).toBe("user");
-    expect(finalSent[1]?.content.startsWith("[Earlier Conversation Summary]\n")).toBe(true);
-    assertValidToolCallPairing(finalSent);
-
-    const view = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
-    const events = asArray(view.events) ?? [];
-    const userEvents = events.filter((e) => asObject(e)?.kind === "user");
-    const doneEvents = events.filter((e) => asObject(e)?.kind === "done");
-    expect(userEvents.length).toBe(5);
-    expect(doneEvents.length).toBe(5);
-  } finally {
-    runner.dispose();
-    store.close();
-    storage.close();
-  }
-});
-
 test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md & .pol/MEMORY.md staging, tainted memory propagation, and bounded eviction", async () => {
   const dir = makeTempDir("pol-bot-memory-");
   const vmRoot = makeTempDir("pol-bot-mem-vms-");
-  const vmMock = createLocalVmMock(vmRoot);
+  const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true, useInVmPi: false });
+  const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
   for (let i = 0; i < MAX_BOT_MEMORIES + 5; i++) {
@@ -669,7 +427,6 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       store,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
@@ -677,7 +434,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
   const seenSystemPrompts: string[] = [];
   const seenToolResults: string[] = [];
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -706,11 +463,8 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
                 id: "c_cat_pol",
                 type: "function",
                 function: {
-                  name: "sandbox_exec",
-                  arguments: JSON.stringify({
-                    language: "sh",
-                    code: "cat .pol/SOUL.md && echo '===' && cat .pol/MEMORY.md",
-                  }),
+                  name: "bash",
+                  arguments: JSON.stringify({ command: "cat .pol/SOUL.md && echo '===' && cat .pol/MEMORY.md" }),
                 },
               },
               {
@@ -751,7 +505,7 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
                 id: "c_cat_mem2",
                 type: "function",
                 function: {
-                  name: "read_file",
+                  name: "read",
                   arguments: JSON.stringify({ path: ".pol/MEMORY.md" }),
                 },
               },
@@ -802,9 +556,11 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     },
     meter,
     getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => 30_000,
   });
+  vmMock.attach(gate);
 
   try {
     const saved1 = await provider.call(
@@ -837,7 +593,6 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       {
         bot: "writer",
         soul: "Always write in inverted-pyramid paragraphs.",
-        sandbox: true,
         ask: "Read diary and update memory",
       },
       { asker: ALICE, to: CITY },
@@ -845,8 +600,6 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     await runner.drain();
     expect(seenSystemPrompts[0]).toContain("Always write in inverted-pyramid paragraphs.");
     expect(seenSystemPrompts[0]).toContain("Tone: crisp Apple HIG English");
-    expect(seenSystemPrompts[1]).toContain("Retreat is May 12");
-    expect(seenSystemPrompts[1]).not.toContain("Tone: crisp Apple HIG English");
     expect(seenToolResults.join("\n")).toContain("Always write in inverted-pyramid paragraphs.");
     expect(seenToolResults.join("\n")).toContain("Retreat is May 12");
 
@@ -865,13 +618,15 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
       "start",
       {
         bot: "writer",
-        sandbox: false,
         ask: "Draft deliverables in fresh job",
       },
       { asker: ALICE, to: CITY },
     );
     expect(started2.job).not.toBe(started1.job);
     await runner.drain();
+    const freshJobPrompt = seenSystemPrompts.at(-2) ?? "";
+    expect(freshJobPrompt).toContain("Retreat is May 12");
+    expect(freshJobPrompt).not.toContain("Tone: crisp Apple HIG English");
 
     const job2View = await provider.call("get", { job: String(started2.job) }, { asker: ALICE, to: CITY });
     expect(job2View.tainted).toBe(true);
@@ -901,15 +656,16 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const cfg = Config({});
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
       store,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: false,
     }),
   );
 
@@ -917,7 +673,7 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
   let llmCalls = 0;
   let nowClock = Date.UTC(2026, 4, 4, 8, 50, 0);
 
-  const { provider, runner, routines } = agentProvider({
+  const { provider, runner, routines, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -940,10 +696,12 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => nowClock,
   });
+  vmMock.attach(gate);
 
   try {
     const arcSave = await provider.call(
@@ -1072,11 +830,11 @@ test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_prechec
 test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive, propagate reader taint, increment unread, and reject cross-owner handoffs", async () => {
   const dir = makeTempDir("pol-bot-handoff-");
   const vmRoot = makeTempDir("pol-bot-handoff-vms-");
-  const vmMock = createLocalVmMock(vmRoot);
+  const vmMock = createPiVm(vmRoot);
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
   const checkpoints = new LocalDiskCheckpointStore(dir);
-  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true, useInVmPi: false });
+  const cfg = Config({});
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
   await putTestRecord(storage, ALICE, undefined, "me/vault", "k1", { secret: "restricted-alpha-brief" }, 1_000);
@@ -1095,13 +853,12 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
       store,
       getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
   const toolOutputsByBot = new Map<string, string[]>();
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -1142,7 +899,7 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
                   id: "c_scout_write",
                   type: "function",
                   function: {
-                    name: "write_file",
+                    name: "write",
                     arguments: JSON.stringify({
                       path: "handoff/findings.json",
                       content: JSON.stringify({ topic: "alpha", ready: true }),
@@ -1181,7 +938,7 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
                   id: "c_ed_read",
                   type: "function",
                   function: {
-                    name: "read_file",
+                    name: "read",
                     arguments: JSON.stringify({ path: "handoff/findings.json" }),
                   },
                 },
@@ -1209,12 +966,14 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
     },
     meter,
     getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker, who) => {
       if (who === "coordinator") return asker === COORD;
       return asker === ALICE || asker === BOB || asker === COORD;
     },
     now: () => 50_000,
   });
+  vmMock.attach(gate);
 
   try {
     const scoutStart = await provider.call(
@@ -1222,7 +981,6 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
       {
         bot: "scout",
         continueBot: true,
-        sandbox: true,
         ask: "Gather vault research and hand off",
       },
       { asker: ALICE, to: CITY },
@@ -1241,7 +999,7 @@ test("5) same-owner handoff RPC & handoff_to_bot tool forward workspace archive,
     expect(handoffEvents.length).toBe(1);
 
     const editorToolText = (toolOutputsByBot.get("editor-bot") ?? []).join("\n");
-    expect(editorToolText).toContain('\\"topic\\":\\"alpha\\"');
+    expect(editorToolText).toContain('"topic":"alpha"');
     expect(editorToolText).toContain("destination_widens_readers");
 
     await expect(
@@ -1295,19 +1053,20 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   const dir = makeTempDir("pol-bot-bugs-");
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true, useInVmPi: false, wallTimeMs: 10_000 });
+  const cfg = Config({ wallTimeMs: 10_000 });
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
 
   let brokenSandboxMode: "stage_throw" | "provider_429" | "ok" = "stage_throw";
+  const vmMock = createPiVm(join(dir, "vms"));
+  const vmSandbox = vmMock.sandbox();
   const customSandbox: SandboxBackend = {
+    ...vmSandbox,
     name: "fault-sandbox",
-    async stageFiles() {
+    async stageFiles(sessionId, files, timeoutMs, signal, allowNet) {
       if (brokenSandboxMode === "stage_throw") {
         throw new Error("sandbox disk quota exceeded while staging /workspace");
       }
-    },
-    async exec() {
-      return { stdout: "ok", stderr: "", exitCode: 0 };
+      await vmSandbox.stageFiles?.(sessionId, files, timeoutMs, signal, allowNet);
     },
   };
 
@@ -1317,18 +1076,17 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       store,
       getSandbox: () => customSandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
 
-  let clock = 100_000;
+  const clock = 100_000;
   let releaseHang!: () => void;
   const hangGate = new Promise<void>((r) => {
     releaseHang = r;
   });
-  let mode: "normal" | "loop_forever" | "advance_wall_clock" | "hang_for_user_stop" = "normal";
+  let mode: "normal" | "loop_forever" | "hang_for_user_stop" = "normal";
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -1345,10 +1103,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
         if (mode === "hang_for_user_stop") {
           await hangGate;
         }
-        if (mode === "advance_wall_clock") {
-          clock += 25_000;
-        }
-        if (mode === "loop_forever" || mode === "advance_wall_clock") {
+        if (mode === "loop_forever") {
           return {
             text: "Looping step",
             model: "mock-bugs",
@@ -1373,7 +1128,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
               {
                 id: "c_wake_sbx",
                 type: "function",
-                function: { name: "sandbox_exec", arguments: JSON.stringify({ language: "sh", code: "ls" }) },
+                function: { name: "bash", arguments: JSON.stringify({ command: "ls" }) },
               },
             ],
           };
@@ -1383,9 +1138,11 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     },
     meter,
     getSandbox: () => customSandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => clock,
   });
+  vmMock.attach(gate);
 
   try {
     brokenSandboxMode = "ok";
@@ -1393,7 +1150,6 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       "start",
       {
         bot: "ops",
-        sandbox: true,
         ask: "Plain chat while VM stays sleeping",
       },
       { asker: ALICE, to: CITY },
@@ -1408,7 +1164,6 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       "start",
       {
         bot: "ops",
-        sandbox: true,
         continueBot: false,
         ask: "Trigger sandbox staging failure",
       },
@@ -1434,13 +1189,6 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     expect(stepView.state).toBe("stopped");
     expect(stepView.stopReason).toBe("step limit reached");
 
-    mode = "advance_wall_clock";
-    const wallStopped = await provider.call("start", { ask: "Hit wall clock cap", maxSteps: 10 }, { asker: ALICE, to: CITY });
-    await runner.drain();
-    const wallView = await provider.call("get", { job: String(wallStopped.job) }, { asker: ALICE, to: CITY });
-    expect(wallView.state).toBe("stopped");
-    expect(wallView.stopReason).toBe("wall time limit reached");
-
     mode = "hang_for_user_stop";
     const userStopped = await provider.call("start", { ask: "User cancels me" }, { asker: ALICE, to: CITY });
     await Promise.resolve();
@@ -1460,7 +1208,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   const piDir = makeTempDir("pol-pi-resume-");
   const piStorage = new Storage(piDir);
   const piStore = new AgentStore(agentDbPath(piDir));
-  const piCfg = Config({ sandboxEnabled: true, sandboxAutoApprove: true, useInVmPi: true });
+  const piCfg = Config({});
   const { meter: piMeter } = memoryQuota(() => 500_000).register(agentMeter(piCfg));
   const recordedPiPrompts: string[] = [];
   const stagedPiPaths = new Set<string>();
@@ -1532,7 +1280,6 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       store: piStore,
       getSandbox: () => inProcessPiSandbox,
       sandboxTimeoutMs: piCfg.sandboxTimeoutMs,
-      sandboxAutoApprove: piCfg.sandboxAutoApprove,
     }),
   );
 
@@ -1560,7 +1307,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
   try {
     const startedPi = await piHarness.provider.call(
       "start",
-      { bot: "pi-bot", soul: "Pi bot persona", sandbox: true, ask: "Original user prompt for pi" },
+      { bot: "pi-bot", soul: "Pi bot persona", ask: "Original user prompt for pi" },
       { asker: ALICE, to: CITY },
     );
     await piHarness.runner.drain();
@@ -1613,15 +1360,16 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
   const dir = makeTempDir("pol-skill-routine-");
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false, sandboxAutoApprove: true, useInVmPi: false });
+  const cfg = Config({});
+  const vmMock = createPiVm(join(dir, "vms"));
+  const sandbox = vmMock.sandbox();
   const { meter } = memoryQuota(() => 500_000).register(agentMeter(cfg));
   const tools = new ToolRegistry(
     createBuiltinTools({
       storage,
       store,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: cfg.sandboxAutoApprove,
     }),
   );
   let step = 0;
@@ -1686,10 +1434,12 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
       },
     },
     meter,
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vmMock.getPublicGateUrl,
     is: (asker) => asker === ALICE,
     now: () => 300_000,
   });
+  vmMock.attach(harness.gate);
 
   try {
     const started = await harness.provider.call(

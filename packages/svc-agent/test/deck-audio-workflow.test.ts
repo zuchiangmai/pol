@@ -12,6 +12,7 @@ import { HostAttachmentStore, inspectDeckFile, synthesizeDeckArticle, transcribe
 import { queryCityPlugin } from "../src/plugin-bridge.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { SessionTaintTracker } from "../src/taint.ts";
+import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
@@ -640,11 +641,13 @@ test("query_plugin(plugin: 'archive') includes tape/* and enriches decks with do
   }
 });
 
-test("full 2-turn conversational workflow (sandboxEnabled: false): binary .pptx + .m4a -> inspect_deck -> ask_owner -> synthesize_deck_article -> post_article deliverable with bafkrei slide blobs", async () => {
+test("full 2-turn conversational workflow in the cloud computer: binary .pptx + .m4a -> inspect_deck -> ask_owner -> synthesize_deck_article -> post_article deliverable with bafkrei slide blobs", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false, sandboxAutoApprove: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 500_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -747,10 +750,9 @@ test("full 2-turn conversational workflow (sandboxEnabled: false): binary .pptx 
     agentTurnStep += 1;
     if (agentTurnStep === 1) {
       const toolNames = (body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
-      expect(toolNames).toContain("inspect_deck");
-      expect(toolNames).toContain("transcribe_audio");
-      expect(toolNames).toContain("synthesize_deck_article");
-      expect(toolNames).not.toContain("sandbox_exec");
+      expect(toolNames).toContain("pol_inspect_deck");
+      expect(toolNames).toContain("pol_transcribe_audio");
+      expect(toolNames).toContain("pol_synthesize_deck_article");
 
       return new Response(
         JSON.stringify({
@@ -814,8 +816,7 @@ test("full 2-turn conversational workflow (sandboxEnabled: false): binary .pptx 
     }
 
     if (agentTurnStep === 3) {
-      const askMsg = messages.find((m) => m.role === "tool" && m.tool_call_id === "call_ask_1");
-      const ownerDirection = asObject(JSON.parse(askMsg?.content ?? "{}"))?.answer;
+      const ownerDirection = (messages.at(-1)?.content ?? "").replace("Owner answered your question: ", "");
       return new Response(
         JSON.stringify({
           model: "anthropic/claude-opus-4.6",
@@ -889,13 +890,12 @@ test("full 2-turn conversational workflow (sandboxEnabled: false): binary .pptx 
       storage,
       store,
       hub,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: false,
     }),
   );
 
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -909,10 +909,12 @@ test("full 2-turn conversational workflow (sandboxEnabled: false): binary .pptx 
       model: "unused",
       chat: async () => ({ text: "unused", model: "unused", tokens: 1, cut: false }),
     },
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: (_asker, who) => who === "anyone" || who === "resident" || who === "curator",
     now: () => 50_000,
   });
+  vm.attach(gate);
 
   try {
     const started = await provider.call(
@@ -1022,11 +1024,13 @@ test("full 2-turn conversational workflow (sandboxEnabled: false): binary .pptx 
   }
 });
 
-test("deterministic synthesizeDeckArticle fallback + sandbox-free deliver_draft promotion and bot handoff attachment forwarding", async () => {
+test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and bot handoff attachment forwarding", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
-  const cfg = Config({ sandboxEnabled: false });
+  const cfg = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
   const quota = memoryQuota(() => 500_000);
   const { meter } = quota.register(agentMeter(cfg));
 
@@ -1088,9 +1092,8 @@ test("deterministic synthesizeDeckArticle fallback + sandbox-free deliver_draft 
       storage,
       store,
       attachments,
-      getSandbox: () => undefined,
+      getSandbox: () => sandbox,
       sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      sandboxAutoApprove: false,
     }),
     undefined,
     attachments,
@@ -1098,7 +1101,7 @@ test("deterministic synthesizeDeckArticle fallback + sandbox-free deliver_draft 
 
   let intakeCalls = 0;
   let editorCalls = 0;
-  const { provider, runner } = agentProvider({
+  const { provider, runner, gate } = agentProvider({
     config: cfg,
     city: CITY,
     store,
@@ -1157,12 +1160,12 @@ test("deterministic synthesizeDeckArticle fallback + sandbox-free deliver_draft 
                   name: "deliver_draft",
                   arguments: JSON.stringify({
                     kind: "post_article",
-                    title: "Promoted Sandbox-Free Draft",
+                    title: "Promoted Draft",
                     summary: "Promoted staged PNG and inline slide CID",
                     files: [{ path: "/workspace/inputs/figure.png", alt: "Architecture PNG" }],
                     body: {
-                      title: "Promoted Sandbox-Free Draft",
-                      lead: "Sandbox-free promotion verification.",
+                      title: "Promoted Draft",
+                      lead: "Promotion verification.",
                       blocks: [
                         { kind: "heading", text: "01 Visuals" },
                         { kind: "image", mediaPath: "/workspace/inputs/figure.png", caption: "Promoted figure" },
@@ -1179,10 +1182,12 @@ test("deterministic synthesizeDeckArticle fallback + sandbox-free deliver_draft 
         return { text: "Delivered.", model: "mock-1", tokens: 20, cut: false };
       },
     },
-    getSandbox: () => undefined,
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
     is: () => true,
     now: () => 60_000,
   });
+  vm.attach(gate);
 
   try {
     const first = await provider.call(

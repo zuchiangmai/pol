@@ -55,9 +55,8 @@ test("all 12 svc-* Config schemas wrap operational knobs in Volatile while keepi
     isVolatile(agent.who),
     isVolatile(agent.maxSteps),
     isVolatile(agent.running),
-    isVolatile(agent.sandboxEnabled),
     isVolatile(agent.sandboxEgress),
-  ]).toEqual([true, true, true, true, true, true]);
+  ]).toEqual([true, true, true, true, true]);
 
   const art = svcArt.Config({});
   expect([isVolatile(art.base), isVolatile(art.keyEnv)]).toEqual([false, false]);
