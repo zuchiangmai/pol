@@ -302,6 +302,8 @@ export function servicesModel(ctx: Context): ServicesModel {
     ctx.env.grant(ctx.fiber.name, granted);
     if (input.activate === true) {
       ctx.services.choose("ai", PERSONAL_AI_ID);
+    } else if (input.activate === false && ctx.services.list().some((row) => row.name === "ai" && row.chosen === PERSONAL_AI_ID)) {
+      ctx.services.choose("ai", undefined);
     }
   };
   const clearPersonalAi = (): void => {

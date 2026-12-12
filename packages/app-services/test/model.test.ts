@@ -325,5 +325,14 @@ test("the device restores the active account on a delayed web unlock and after r
   await app.loader.update("app-services", { disabled: false });
   await vi.waitFor(() => expect(app.ctx.get("model.services")?.sources.services.getSnapshot().personalAi?.model).toBe("first-model"));
   expect(app.ctx.get("svc.ai")).toBeDefined();
+  await unwrapOutcome(
+    model().commands.configurePersonalAi.run({
+      label: "Local",
+      baseUrl: "https://example.invalid/v1",
+      model: "first-model",
+      activate: false,
+    }),
+  );
+  expect(table().rows.find((r) => r.name === "ai")?.chosen).toBeUndefined();
   expect(JSON.stringify(fetched.mock.calls)).not.toMatch(/first-model|example\.invalid/);
 });
