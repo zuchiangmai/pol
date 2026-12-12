@@ -68,7 +68,12 @@ export interface EchoAdapterEnv {
   readonly aiModel: string;
   readonly keyOf: (provider: EchoProviderId) => string | undefined;
   readonly checkHostPublic?: (hostname: string) => Promise<boolean>;
-  readonly chatJson?: (system: string, user: string, maxTokens: number) => Promise<string>;
+  readonly paidFetch?: (id: EchoProviderId) => typeof fetch;
+  readonly chatJson?: (system: string, user: string, maxTokens: number, purpose: "verification" | "summary") => Promise<string>;
+}
+
+function paid(env: EchoAdapterEnv, provider: EchoProviderId) {
+  return env.paidFetch?.(provider) ?? env.fetcher;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
@@ -205,7 +210,7 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
   if (target.pf === "farcaster" && neynarKey) {
     const res = await timedFetch(
       "Neynar",
-      fetcher,
+      paid(env, "neynar"),
       `https://api.neynar.com/v2/farcaster/cast?identifier=${encodeURIComponent(target.url)}&type=url`,
       { headers: { accept: "application/json", "x-api-key": neynarKey } },
       timeoutMs,
@@ -220,7 +225,7 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
     if (twKey) {
       const res = await timedFetch(
         "TwitterAPI",
-        fetcher,
+        paid(env, "twitterapi"),
         `https://api.twitterapi.io/twitter/tweets?tweet_ids=${encodeURIComponent(target.id)}`,
         { headers: { accept: "application/json", "X-API-Key": twKey } },
         timeoutMs,
@@ -234,7 +239,7 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
     if (sdKey) {
       const res = await timedFetch(
         "SocialData",
-        fetcher,
+        paid(env, "socialdata"),
         `https://api.socialdata.tools/twitter/tweets/${encodeURIComponent(target.id)}`,
         { headers: { accept: "application/json", authorization: `Bearer ${sdKey}` } },
         timeoutMs,
@@ -248,7 +253,7 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
   if (target.pf === "youtube" && target.id && ytKey) {
     const res = await timedFetch(
       "YouTube",
-      fetcher,
+      paid(env, "youtube"),
       `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(target.id)}&key=${encodeURIComponent(ytKey)}`,
       { headers: { accept: "application/json" } },
       timeoutMs,
@@ -261,12 +266,12 @@ async function inspectPlatformDetail(target: ParsedTarget, env: EchoAdapterEnv):
 
   const joaKey = keyOf("justoneapi");
   if (joaKey && ["xhs", "weibo", "wx", "bili", "douyin"].includes(target.pf)) {
-    const got = await inspectJustOneDetail(target, joaKey, fetcher, timeoutMs);
+    const got = await inspectJustOneDetail(target, joaKey, paid(env, "justoneapi"), timeoutMs);
     if (got) return got;
   }
   const thKey = keyOf("tikhub");
   if (thKey && ["xhs", "weibo", "wx", "douyin"].includes(target.pf)) {
-    const got = await inspectTikHubDetail(target, thKey, fetcher, timeoutMs);
+    const got = await inspectTikHubDetail(target, thKey, paid(env, "tikhub"), timeoutMs);
     if (got) return got;
   }
   return undefined;
@@ -332,13 +337,13 @@ export async function fetchAccountPosts(
   env: EchoAdapterEnv,
 ): Promise<NormalizedCandidate[]> {
   const joaKey = env.keyOf("justoneapi");
-  if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, env.fetcher, env.timeoutMs);
+  if (channel === "wx" && joaKey) return accountPostsJustOne("wx", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   if (channel === "x") {
     const twKey = env.keyOf("twitterapi");
     if (twKey) {
       const res = await timedFetch(
         "TwitterAPI",
-        env.fetcher,
+        paid(env, "twitterapi"),
         `https://api.twitterapi.io/twitter/user/last_tweets?${new URLSearchParams({ userName: handle.replace(/^@/, "") }).toString()}`,
         { headers: { accept: "application/json", "X-API-Key": twKey } },
         env.timeoutMs,
@@ -352,7 +357,7 @@ export async function fetchAccountPosts(
         .filter((x) => (x.at === undefined || (x.at >= win.fromMs && x.at <= win.toMs)) && (x.author ?? "").toLowerCase() === own)
         .map((x) => ({ ...x, role: "own" as const }));
     }
-    if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, env.fetcher, env.timeoutMs);
+    if (joaKey) return accountPostsJustOne("x", handle, win, joaKey, paid(env, "justoneapi"), env.timeoutMs);
   }
   return [];
 }
@@ -543,7 +548,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (!key) throw new SvcFailure("busy", "Neynar key is not configured");
       const res = await timedFetch(
         "Neynar",
-        fetcher,
+        paid(env, "neynar"),
         `https://api.neynar.com/v2/farcaster/cast/search?q=${encodeURIComponent(q)}&limit=25`,
         { headers: { accept: "application/json", "x-api-key": key } },
         timeoutMs,
@@ -561,7 +566,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (twKey) {
         const res = await timedFetch(
           "TwitterAPI",
-          fetcher,
+          paid(env, "twitterapi"),
           `https://api.twitterapi.io/twitter/tweet/advanced_search?query=${encodeURIComponent(fullQuery)}&queryType=Top`,
           { headers: { accept: "application/json", "X-API-Key": twKey } },
           timeoutMs,
@@ -575,7 +580,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (sdKey) {
         const res = await timedFetch(
           "SocialData",
-          fetcher,
+          paid(env, "socialdata"),
           `https://api.socialdata.tools/twitter/search?query=${encodeURIComponent(fullQuery)}&type=Top`,
           { headers: { accept: "application/json", authorization: `Bearer ${sdKey}` } },
           timeoutMs,
@@ -586,9 +591,9 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
           .filter((x): x is NormalizedCandidate => x !== undefined);
       }
       const thKey = keyOf("tikhub");
-      if (thKey) return searchTikHub("x", q, win, thKey, fetcher, timeoutMs);
+      if (thKey) return searchTikHub("x", q, win, thKey, paid(env, "tikhub"), timeoutMs);
       const joaKey = keyOf("justoneapi");
-      if (joaKey) return searchJustOne("x", q, win, joaKey, fetcher, timeoutMs);
+      if (joaKey) return searchJustOne("x", q, win, joaKey, paid(env, "justoneapi"), timeoutMs);
       throw new SvcFailure("busy", "X search key is not configured");
     }
 
@@ -606,7 +611,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       });
       const res = await timedFetch(
         "YouTube",
-        fetcher,
+        paid(env, "youtube"),
         `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
         { headers: { accept: "application/json" } },
         timeoutMs,
@@ -616,7 +621,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (ids.length === 0) return [];
       const statsRes = await timedFetch(
         "YouTube",
-        fetcher,
+        paid(env, "youtube"),
         `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(ids.join(","))}&key=${encodeURIComponent(key)}`,
         { headers: { accept: "application/json" } },
         timeoutMs,
@@ -638,9 +643,9 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
     case "douyin":
     case "zhihu": {
       const joaKey = keyOf("justoneapi");
-      if (joaKey) return searchJustOne(channel, q, win, joaKey, fetcher, timeoutMs);
+      if (joaKey) return searchJustOne(channel, q, win, joaKey, paid(env, "justoneapi"), timeoutMs);
       const thKey = keyOf("tikhub");
-      if (thKey && channel !== "zhihu") return searchTikHub(channel, q, win, thKey, fetcher, timeoutMs);
+      if (thKey && channel !== "zhihu") return searchTikHub(channel, q, win, thKey, paid(env, "tikhub"), timeoutMs);
       throw new SvcFailure("busy", `Chinese social key for ${channel} is not configured`);
     }
 
@@ -649,7 +654,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (!key) throw new SvcFailure("busy", "Zhipu API key is not configured");
       const res = await timedFetch(
         "Zhipu",
-        fetcher,
+        paid(env, "zhipu"),
         "https://open.bigmodel.cn/api/paas/v4/web_search",
         {
           method: "POST",
@@ -672,7 +677,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (!key) throw new SvcFailure("busy", "Bocha API key is not configured");
       const res = await timedFetch(
         "Bocha",
-        fetcher,
+        paid(env, "bocha"),
         "https://api.bochaai.com/v1/web-search",
         {
           method: "POST",
@@ -693,7 +698,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       const params = new URLSearchParams({ q, count: "20", freshness: `${isoDay(win.fromMs)}to${isoDay(win.toMs)}` });
       const res = await timedFetch(
         "Brave",
-        fetcher,
+        paid(env, "brave"),
         `https://api.search.brave.com/res/v1/web/search?${params.toString()}`,
         { headers: { accept: "application/json", "X-Subscription-Token": key } },
         timeoutMs,
@@ -707,7 +712,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (!key) throw new SvcFailure("busy", "Tavily API key is not configured");
       const res = await timedFetch(
         "Tavily",
-        fetcher,
+        paid(env, "tavily"),
         "https://api.tavily.com/search",
         {
           method: "POST",
@@ -731,7 +736,7 @@ export async function searchChannel(channel: EchoChannelId, win: SearchWindow, e
       if (!key) throw new SvcFailure("busy", "Exa API key is not configured");
       const res = await timedFetch(
         "Exa",
-        fetcher,
+        paid(env, "exa"),
         "https://api.exa.ai/search",
         {
           method: "POST",
@@ -892,7 +897,7 @@ export async function refineUncertainWithAi(
     const userPrompt = `Event details:\n${eventSummary}\n\nCandidates JSON:\n${JSON.stringify(payload)}`;
     let content = "";
     if (env.chatJson) {
-      content = await env.chatJson(JUDGE_SYSTEM, userPrompt, 1500);
+      content = await env.chatJson(JUDGE_SYSTEM, userPrompt, 1500, "verification");
     } else if (aiKey) {
       const res = await timedFetch(
         "AI",
@@ -986,7 +991,7 @@ export async function synthesizeEventDraft(
     const userPrompt = `Event details:\n${eventSummary}\n\nVerified posts:\n${JSON.stringify(payload)}`;
     let content = "";
     if (env.chatJson) {
-      content = await env.chatJson(DRAFT_SYSTEM, userPrompt, 1600);
+      content = await env.chatJson(DRAFT_SYSTEM, userPrompt, 1600, "summary");
     } else if (aiKey) {
       const res = await timedFetch(
         "AI",
