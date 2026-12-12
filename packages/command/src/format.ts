@@ -235,6 +235,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "",
     "Usage:",
     "  pol <app> <command> [options]",
+    "  pol tui [--city <did-or-url>] [--dir <path>] [--local]",
     "  pol <app> --help",
     "  pol <app> <command> --help",
     "  pol --list [--json]",

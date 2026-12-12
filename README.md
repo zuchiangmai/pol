@@ -69,4 +69,19 @@ npm run test:all  # every test, whatever passed before
 npm run verify    # biome, tsc, entrypoints, UI rules, dep graph, commits, market compartments, tests
 ```
 
+## Terminal
+
+Run `npm run -s pol -- tui --city https://zuchiangmai.com` in a terminal.
+With the CLI on your path, use `pol tui`. It uses the same city, data directory
+and account as other Pol commands. Use `--local` to work offline.
+
+Move with the arrow keys or `j` and `k`. Press Enter to open, Esc to go
+back, `/` to search, `?` for keys and `q` to quit. Use `v` for a wider
+reading view. Commands shows the available options without running them.
+
+To sign in, choose **Sign In** and paste the link into **Connect New Device**
+on a device where you’re signed in. Check the city and account before
+choosing **Allow**, then compare the numbers. This lets the terminal act as
+your identity. Press Esc to cancel a pending sign-in.
+
 See [AGENTS.md](AGENTS.md).

@@ -335,6 +335,11 @@ async function main(): Promise<number> {
         : rawArgv;
   const first = argv[0];
 
+  if (first === "tui" || ((first === "--help" || first === "-h") && argv[1] === "tui")) {
+    const { runTui } = await import("./tui/index.ts");
+    return runTui(first === "tui" ? argv.slice(1) : ["--help"]);
+  }
+
   if (!first) {
     process.stderr.write(`${formatMainHelp(APP_CATALOG)}\n`);
     return 2;
