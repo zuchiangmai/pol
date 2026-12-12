@@ -90,7 +90,9 @@
   "1expyr9bcub": "城邦賬户",
   "0ts4m0coiv5": "{n, plural, other {# 個賬户受影響}}",
   "1cffqshfv2f": "{n, plural, other {# 個賬户使用單獨設置的預算}}",
-  "1rguc45r264": "{n, plural, other {# 個賬户將暫停付費}}"
+  "1rguc45r264": "{n, plural, other {# 個賬户將暫停付費}}",
+  "2gmyifeq3q3": "城邦賬户將暫停付費，設置城邦預算後可恢復。",
+  "0f2os332m9d": "下方合計含個人和城邦賬户。"
  },
  "events": {
   "0gz3usjtieh": "這場活動來自舊版，發起人還沒有升級，暫時不能在這裏報名或管理。",

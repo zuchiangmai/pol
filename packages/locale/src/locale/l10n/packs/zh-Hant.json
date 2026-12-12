@@ -2153,7 +2153,6 @@
   "1tez3u5qeak": "清除預算",
   "2aqlte12nf7": "請輸入美元金額，最多保留六位小數。",
   "1ivhyo28wvj": "預算已保存。",
-  "0kqycdd0v1u": "請其他協調者提高這筆預算。",
   "1z2tkki792n": "無法保存預算。",
   "1jwbmh0ud0u": "無法預覽預算。",
   "0whlmbcpodb": "無法載入臨時贈額。",
@@ -2187,7 +2186,16 @@
   "1rl0hdug3hw": "刷新",
   "27lk7k5tjwn": "預算已變更，請重新核對最新金額。",
   "1a4kuqylqzg": "無法載入預算。",
-  "1h4idlie1u1": "AI 支出"
+  "1h4idlie1u1": "AI 支出",
+  "2g0lnjugwaw": "歷史用量",
+  "0c6amy0sidz": "ZuTalk",
+  "0jm6yoa3lps": "實時字幕",
+  "1jteugb6ib9": "圖片分析",
+  "0nvc8kz6wr1": "預計可用 · {amount}",
+  "2gmyifeq3q3": "城邦賬戶將暫停付費，設置城邦預算後可恢復。",
+  "1gixltqsw5i": "待核對金額暫佔預算，未計入已用。",
+  "0f87oem1ugw": "其中 {amount} 來自歷史用量。",
+  "0f2os332m9d": "下方合計含個人和城邦賬戶。"
  },
  "events": {
   "1r90cq4nb3q": "全部",
@@ -8749,15 +8757,18 @@
   "2affed18gfj": "當前使用 {source}",
   "2bcgw80q9em": "地點",
   "2bflsot9afn": "機器人",
+  "2c72dbqnjny": "請求次數 · {n}",
   "2cauccyw1mo": "已配置 {label} · {model}（僅保存在本機，可離線獨立工作）",
   "2cd598hvwnu": "字幕額度",
+  "2ch594d61ok": "歷史用量尚待確認，金額暫佔可用預算。",
   "2cojxkpd8l9": "對話",
   "2d3a9cqkuho": "OpenAI 兼容接口地址",
   "2d497qtjbwb": "任務累計支出（所有月份）",
   "2druuyldytj": "會場",
   "2ejg1edqxtf": "未使用機器人",
   "2faaveaf735": "跟隨默認",
-  "2fio90vxxs3": "推理用量 {n} 詞元"
+  "2fio90vxxs3": "推理用量 {n} 詞元",
+  "2g0lnjugwaw": "歷史用量"
  },
  "pol-shell": {
   "00elp9ngmvg": "添加「{name}」",

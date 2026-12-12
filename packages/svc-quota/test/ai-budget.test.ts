@@ -150,15 +150,72 @@ test("previews are read-only, edits are guarded by revision and month, role limi
   expect(logged).toEqual([]);
 });
 
-test("direct self raises, including aliases and clearing a pause, are refused and money cannot be silently rounded", async () => {
-  const { ai, set, call, change, aliases } = setup();
-  await set("resident", 800_000);
+test("earlier service usage keeps its origin, units and pending amount when a coordinator sets their budget", async () => {
+  const { ai, call, set } = setup();
+  ai.carryService("zutalk", now, [
+    { id: "previous-plan", payer: ada, purpose: "transcription", amount: 100_800, units: 3600, state: "pending" },
+    { id: "previous-live", payer: ada, purpose: "live", amount: 180_000, units: 3600, state: "settled" },
+  ]);
+  await set(ada, 30_000_000);
+  const bill = await call(ada, "ai-usage", { group: "detail" });
+  expect(bill).toMatchObject({
+    balance: { spent: 180_000, pending: 100_800, available: 29_719_200 },
+    entries: [
+      { reason: "migration", state: "settled", units: 3600, cost: 180_000 },
+      { reason: "migration", state: "pending", units: 3600, ceiling: 100_800 },
+    ],
+  });
+  expect(JSON.stringify(bill)).not.toContain("previous-plan");
+  expect(await call(ada, "ai-budgets", { key: ada, group: "rule" })).toMatchObject({
+    groups: [{ key: "legacy", pending: 100_800, spent: 180_000 }],
+  });
+});
+
+test("a coordinator can preview and save a first personal budget without changing prior charges or holds", async () => {
+  const { ai, call, change, reserve } = setup();
+  reserve("done", ada);
+  ai.settle("done", { cost: 130_000, source: "provider", receipt: "receipt" });
+  reserve("review", ada);
+  ai.pending("review");
+  const input = { ...change(ada, 30_000_000), reason: "Monthly plan" };
+  const proposal = await call(ada, "preview-ai-budget", input);
+  expect(proposal).toMatchObject({ saved: false, key: ada, effectiveAfter: 30_000_000, selfAfter: 30_000_000, cityAfter: 0 });
+  expect(ai.revision()).toBe(0);
+  expect(ai.balance(ada).limit).toBeUndefined();
+  expect(await call(ada, "set-ai-budget", input)).toMatchObject({ saved: true, revision: 1 });
+  expect(await call(ada, "ai-budgets", { key: ada })).toMatchObject({
+    balance: { source: "personal", spent: 130_000, pending: 200_000, available: 29_670_000 },
+    changes: [{ by: ada, amount: 30_000_000, reason: "Monthly plan" }],
+  });
+  expect(await call(ada, "set-ai-budget", input)).toMatchObject({ conflict: true, saved: false });
+  expect(ai.balance(bob).limit).toBeUndefined();
+  for (const name of ["preview-ai-budget", "set-ai-budget"]) {
+    await expect(call(eve, name, change(eve, 30_000_000))).rejects.toMatchObject({ word: "deny" });
+  }
+});
+
+test("a coordinator may change, pause, inherit or schedule their own allowance through the same account", async () => {
+  const { ai, set, aliases, advance } = setup();
+  await set("coordinator", 20_000_000);
+  await set("total", 25_000_000);
   await set(ada, 0);
   aliases.set(seat, ada);
-  for (const key of [ada, seat]) {
-    await expect(set(key, 1)).rejects.toMatchObject({ word: "deny" });
-    await expect(set(key)).rejects.toMatchObject({ word: "deny" });
-  }
+  await set(seat, 30_000_000);
+  expect(ai.balance(ada)).toMatchObject({ limit: 30_000_000, total: 25_000_000 });
+  expect(() => ai.check(ada, 26_000_000)).toThrow(/city-wide/);
+  await set(ada, 0);
+  await set(seat);
+  expect(ai.balance(ada).limit).toBe(20_000_000);
+  await set(ada, 40_000_000, true);
+  expect(ai.balance(ada).limit).toBe(20_000_000);
+  advance();
+  expect(ai.balance(ada).limit).toBe(40_000_000);
+});
+
+test("a budget edit validates money, currency and revision before changing an account", async () => {
+  const { ai, set, call, change } = setup();
+  await set("resident", 800_000);
+  await set(ada, 0);
   const draft = change(eve, 1);
   for (const input of [
     { amount: 1.1 },

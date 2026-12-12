@@ -55,8 +55,19 @@ function label(desk: Desk, key: string) {
       return t("AI Chat & Translation");
     case "agent":
       return t("Assistant");
+    case "legacy":
+      return t("Imported Usage");
+    case "zutalk":
+      return t("ZuTalk");
+    case "live":
+      return t("Live Captions");
+    case "transcription":
     case "stt":
       return t("Transcription");
+    case "writing":
+      return t("Writing");
+    case "vision":
+      return t("Image Analysis");
     case "art":
       return t("Image Generation");
     default:
@@ -112,9 +123,22 @@ function Figures({ desk, balance }: { readonly desk: Desk; readonly balance: AiB
   );
 }
 
-function Impact({ desk, preview, next }: { readonly desk: Desk; readonly preview: AiBudgetPreview; readonly next: boolean }) {
+function Impact({
+  desk,
+  preview: p,
+  next,
+  balance,
+}: {
+  readonly desk: Desk;
+  readonly preview: AiBudgetPreview;
+  readonly next: boolean;
+  readonly balance: AiBudgets["balance"];
+}) {
   const { t } = desk;
-  const p = preview;
+  const available =
+    !next && balance && p.effectiveAfter !== undefined
+      ? Math.max(0, Number(p.effectiveAfter) - Number(balance.spent) - Number(balance.held) - Number(balance.pending))
+      : undefined;
   return (
     <div className="em-ai-impact">
       <b>
@@ -126,15 +150,20 @@ function Impact({ desk, preview, next }: { readonly desk: Desk; readonly preview
           {t("Effective budget")} · {effective(t, p.effectiveBefore)} → {effective(t, p.effectiveAfter)} · {label(desk, p.sourceAfter)}
         </span>
       ) : null}
-      {p.selfBefore !== p.selfAfter ? (
+      {available !== undefined ? <span>{t("Estimated available balance · {amount}", { amount: usd(available) })}</span> : null}
+      {p.selfBefore !== p.selfAfter && p.key !== desk.me ? (
         <span>
           {t("Your budget")} · {effective(t, p.selfBefore)} → {effective(t, p.selfAfter)}
         </span>
       ) : null}
       {p.cityBefore !== p.cityAfter && desk.c.id !== p.key ? (
-        <span>
-          {t("City Account")} · {effective(t, p.cityBefore)} → {effective(t, p.cityAfter)}
-        </span>
+        Number(p.cityAfter) === 0 ? (
+          <span className="attn">{t("The city account will pause paid work until it has a budget.")}</span>
+        ) : (
+          <span>
+            {t("City Account")} · {effective(t, p.cityBefore)} → {effective(t, p.cityAfter)}
+          </span>
+        )
       ) : null}
       <span>{t("{n, plural, one {# account changes} other {# accounts change}}", { n: Number(p.changed) })}</span>
       {Number(p.overridden) > 0 ? (
@@ -169,9 +198,10 @@ interface EditorProps {
   readonly api: BudgetFace;
   readonly budget: AiBudgets;
   readonly refresh: (conflict: boolean) => void;
+  readonly update: (snapshot: AiBudgets) => void;
 }
 
-function Editor({ desk, api, budget, refresh }: EditorProps): ReactNode {
+function Editor({ desk, api, budget, refresh, update }: EditorProps): ReactNode {
   const { t } = desk;
   const [action, setAction] = useState<BudgetAction>("set");
   const [next, setNext] = useState(false);
@@ -213,16 +243,22 @@ function Editor({ desk, api, budget, refresh }: EditorProps): ReactNode {
         desk.props.toast(t("Budget saved."));
         refresh(false);
       } else {
+        if (!input.next && result.effectiveAfter !== undefined) {
+          const latest = await api.aiBudgets({ key: result.key, group: "rule" });
+          if (
+            latest.key !== result.key ||
+            Number(latest.revision) !== Number(result.revision) ||
+            Number(latest.month) !== Number(result.month)
+          ) {
+            refresh(true);
+            return;
+          }
+          update(latest);
+        }
         setReview({ input, preview: result });
       }
     } catch {
-      setTrouble(
-        budget.key === desk.me
-          ? t("Ask another coordinator to raise this budget.")
-          : review
-            ? t("Couldn’t save the budget.")
-            : t("Couldn’t preview the budget."),
-      );
+      setTrouble(review ? t("Couldn’t save the budget.") : t("Couldn’t preview the budget."));
     } finally {
       setBusy(false);
     }
@@ -242,7 +278,7 @@ function Editor({ desk, api, budget, refresh }: EditorProps): ReactNode {
   return (
     <div className="em-ai-form">
       {review ? (
-        <Impact desk={desk} preview={review.preview} next={next} />
+        <Impact desk={desk} preview={review.preview} next={next} balance={budget.balance} />
       ) : (
         <>
           <div className="em-chips">
@@ -336,7 +372,7 @@ function Editor({ desk, api, budget, refresh }: EditorProps): ReactNode {
   );
 }
 
-function Spending({ desk, budget, api }: Omit<EditorProps, "refresh">) {
+function Spending({ desk, budget, api }: Pick<EditorProps, "desk" | "budget" | "api">) {
   const { t } = desk;
   const [filter, setFilter] = useState<{ group: string; month: number; cursor?: string }>();
   const [report, setReport] = useState<AiBudgets>();
@@ -448,13 +484,22 @@ function Spending({ desk, budget, api }: Omit<EditorProps, "refresh">) {
   );
 }
 
-function Detail({ desk, api, budget, refresh }: EditorProps) {
+function Detail({ desk, api, budget, refresh, update }: EditorProps) {
   const { t } = desk;
   const balance = budget.key === "total" ? budget.total : budget.balance;
+  const imported = budget.groups.find((row) => row.key === "legacy")?.pending;
   return (
     <>
       <h3>{label(desk, budget.key)}</h3>
       {balance ? <Figures desk={desk} balance={balance} /> : null}
+      {Number(balance?.pending) > 0 ? (
+        <span>
+          {t("Pending amounts reduce the available budget and are excluded from spending.")}
+          {imported && Number(imported) > 0
+            ? " " + t("Imported usage accounts for {amount} of this amount.", { amount: usd(imported) })
+            : null}
+        </span>
+      ) : null}
       {balance?.cityFull ? (
         <span role="status" className="attn">
           {t("The citywide budget is used up. New spending is paused.")}
@@ -477,7 +522,7 @@ function Detail({ desk, api, budget, refresh }: EditorProps) {
       {AI_BUDGET_ROLES.some((role) => role === budget.key) ? (
         <span>{t("Individual budgets take priority. Otherwise, the highest role budget applies.")}</span>
       ) : null}
-      {!desk.closed ? <Editor desk={desk} api={api} budget={budget} refresh={refresh} /> : null}
+      {!desk.closed ? <Editor desk={desk} api={api} budget={budget} refresh={refresh} update={update} /> : null}
       <Spending desk={desk} budget={budget} api={api} />
       {budget.changes.length ? (
         <details>
@@ -512,7 +557,7 @@ export function AiBudgetPanel({ desk, q, api }: { readonly desk: Desk; readonly 
   useEffect(() => {
     if (desk.sheet) return;
     let live = true;
-    read({ key }).then(
+    read({ key, group: "rule" }).then(
       (budget) => {
         if (live) setResult({ request, budget });
       },
@@ -526,12 +571,25 @@ export function AiBudgetPanel({ desk, q, api }: { readonly desk: Desk; readonly 
   }, [key, read, request, desk.sheet]);
   const pick = (id: string) => setRequest({ key: id, conflict: false });
   const refresh = (conflict: boolean) => setRequest((current) => (current === request ? { key: request.key, conflict } : current));
+  const update = (budget: AiBudgets) => setResult((current) => (current?.request === request ? { request, budget } : current));
   const budget = result?.request === request ? result.budget : undefined;
   const needle = text.trim().toLowerCase();
+  const usage = (
+    <a className="em-b" href="/settings/hall/services">
+      {t("AI Usage")}
+    </a>
+  );
   const visitors = desk.props.useEmbassy((s) => s.visitors);
   const list = roles
     ? [...AI_BUDGET_ROLES]
-    : [...new Set([...c.members, ...q.people.map((row) => row.did), ...(visitors ?? []).map((v) => v.id)])];
+    : [
+        ...new Set([
+          ...(isDid(desk.me) ? [desk.me] : []),
+          ...c.members,
+          ...q.people.map((row) => row.did),
+          ...(visitors ?? []).map((v) => v.id),
+        ]),
+      ];
   const visible = list.filter(
     (id) => id !== c.id && (!needle || id.toLowerCase().includes(needle) || label(desk, id).toLowerCase().includes(needle)),
   );
@@ -549,7 +607,10 @@ export function AiBudgetPanel({ desk, q, api }: { readonly desk: Desk; readonly 
             <Ico name="right" size={16} />
           </button>
           <button type="button" className="em-ai-link" data-budget="total" aria-pressed={key === "total"} onClick={() => pick("total")}>
-            <b className="grow">{t("Citywide Limit")}</b>
+            <span className="grow">
+              <b>{t("Citywide Limit")}</b>
+              <span>{t("Totals include personal accounts and the city account.")}</span>
+            </span>
             <b>{setting(t, budget?.total.limit)}</b>
             <Ico name="right" size={16} />
           </button>
@@ -607,6 +668,7 @@ export function AiBudgetPanel({ desk, q, api }: { readonly desk: Desk; readonly 
                   <span className="grow">
                     <b>{roles ? label(desk, id) : names.of(id)}</b>
                   </span>
+                  {id === desk.me ? <i className="em-tag light">{t("You")}</i> : null}
                   <Ico name="right" size={16} />
                 </button>
               </li>
@@ -621,9 +683,7 @@ export function AiBudgetPanel({ desk, q, api }: { readonly desk: Desk; readonly 
             {!visible.length && !label(desk, c.id).toLowerCase().includes(needle) ? <li>{t("No matches.")}</li> : null}
           </ul>
         </div>
-        <a className="em-b" href="/settings/hall/services">
-          {t("AI Usage")}
-        </a>
+        {key !== desk.me ? usage : null}
       </div>
       <aside className="em-card em-detail em-ai-detail" aria-label={label(desk, key)}>
         <div className="em-dtop">
@@ -643,10 +703,11 @@ export function AiBudgetPanel({ desk, q, api }: { readonly desk: Desk; readonly 
         {result?.request !== request ? (
           <SectionSkeleton variant="rows" rows={4} label={t("AI Budgets")} />
         ) : budget ? (
-          <Detail key={`${budget.key}:${budget.revision}`} desk={desk} budget={budget} api={api} refresh={refresh} />
+          <Detail key={`${budget.key}:${budget.revision}`} desk={desk} budget={budget} api={api} refresh={refresh} update={update} />
         ) : (
           <p role="alert">{t("Couldn’t load the budget.")}</p>
         )}
+        {key === desk.me ? usage : null}
       </aside>
     </div>
   );

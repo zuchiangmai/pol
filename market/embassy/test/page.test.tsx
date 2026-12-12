@@ -157,6 +157,88 @@ test("AI budgets distinguish the city, role and account and require a fresh prev
   expect(attempts.at(-1)).not.toHaveProperty("amount");
 });
 
+test("personal budget preview explains pending usage, city impact and actual request errors", async () => {
+  const changes: string[] = [];
+  let unavailable = true;
+  let pending = 2_000_000;
+  const { box } = await draw({
+    sub: "quota/budgets",
+    me: data.ADA,
+    over: {
+      aiBudgets: async ({ key, group }) => ({
+        key,
+        month: 24000,
+        revision: 0,
+        now: data.NOW,
+        renews: data.NOW + 1000,
+        total: { spent: 4_000_000, pending: 1_000_000 + pending, held: 500_000 },
+        balance: { spent: 1_000_000, pending, held: 500_000, source: "service" },
+        groups: group === "rule" ? [{ key: "legacy", pending: 1_800_000, spent: 500_000, held: 0, attempts: 2, failed: 0 }] : [],
+        changes: [],
+      }),
+      previewAiBudget: async (input) => {
+        expect(input.key).toBe(data.ADA);
+        expect(input.amount).toBe(30_000_000);
+        changes.push("preview");
+        if (unavailable || input.amount === undefined) throw Error("Request failed");
+        return {
+          key: input.key,
+          month: input.month,
+          revision: 0,
+          starts: data.NOW,
+          after: input.amount,
+          selfAfter: input.amount,
+          sourceAfter: "personal",
+          effectiveAfter: input.amount,
+          cityAfter: 0,
+          changed: 2,
+          overridden: 0,
+          overrides: [],
+          paused: 1,
+          tasks: 0,
+          pausedTasks: [],
+          conflict: false,
+          saved: false,
+        };
+      },
+      setAiBudget: async (input) => {
+        expect(input.key).toBe(data.ADA);
+        changes.push("save");
+        throw Error("Request failed");
+      },
+    },
+  });
+  const action = (id: string) => click(box.querySelector(`[data-budget="${id}"]`));
+  const people = box.querySelectorAll('[data-budget="person"]');
+  expect(people[0]?.textContent).toContain(data.nameOf(data.ADA));
+  expect(people[0]?.textContent).toContain("本人");
+  expect([...people].filter((item) => item.textContent?.includes("本人"))).toHaveLength(1);
+  expect(box.querySelector('[data-budget="total"]')?.textContent).toContain("含个人和城邦账户");
+  await click(people[0] ?? null);
+  expect(box.querySelector('.em-ai-detail a[href="/settings/hall/services"]')?.textContent).toContain("AI 用量");
+  const value = box.querySelector<HTMLInputElement>(".em-ai-form .num");
+  if (!value) throw Error("Missing amount");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(value, "30");
+    value.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await action("preview");
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("无法预览预算。");
+  expect(box.querySelector(".em-ai-detail")?.textContent).toContain("1.80");
+  expect(box.querySelector(".em-ai-detail")?.textContent).toContain("未计入已用");
+  unavailable = false;
+  pending = 4_000_000;
+  await action("preview");
+  const impact = box.querySelector(".em-ai-impact")?.textContent;
+  expect(impact).toContain("24.50");
+  expect(box.querySelector(".em-ai-detail .em-ai-figures")?.textContent).toContain("4.00");
+  expect(impact).toContain("城邦账户将暂停付费");
+  expect(changes).toEqual(["preview", "preview"]);
+  await action("save");
+  expect(changes).toEqual(["preview", "preview", "save"]);
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe("无法保存预算。");
+});
+
 test("a legacy AI meter never shows the unlimited marker as dollars and temporary credits preserve microdollar precision", async () => {
   const base = data.QUOTA.meters[0];
   if (!base) throw new Error("Missing meter");
