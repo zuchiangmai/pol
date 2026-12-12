@@ -144,7 +144,7 @@ export const Config = fields<Config>({
   running: field.volatile(field.integer(1, 256, 8)),
   maxPerPerson: field.volatile(field.integer(1, 32, 4)),
   maxSteps: field.volatile(field.integer(1, 100, 36)),
-  maxTokensPerJob: field.volatile(field.integer(1_000, 2_000_000, 240_000)),
+  maxTokensPerJob: field.volatile(field.integer(0, 2_000_000, 0)),
   defaultStepTokens: field.volatile(field.integer(256, 64_000, 8_000)),
   maxChars: field.volatile(field.integer(2_000, 10_000_000, 160_000)),
   wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),

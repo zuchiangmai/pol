@@ -213,7 +213,6 @@ interface ActiveRun {
   readonly asker: string;
   readonly owner: string;
   readonly controller: AbortController;
-  readonly startedAt: number;
   readonly steers: string[];
   readonly backgroundHooks: Array<{
     readonly bot?: string;
@@ -655,6 +654,12 @@ export class AgentRunner {
       }
     }
 
+    const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
+    const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
+    const maxStepsLimit = readLive(this.limits.maxSteps);
+    const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
+    const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
+
     const botHead = bot ? this.store.getBotHead(this.city, owner, bot) : undefined;
     const memories = bot ? this.store.listMemories(this.city, owner, bot) : [];
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
@@ -793,7 +798,7 @@ export class AgentRunner {
         });
 
         const activeRun = this.active.get(homeJob.id);
-        if (activeRun && !activeRun.stopped) {
+        if (activeRun && !activeRun.stopped && (homeJob.state === "running" || homeJob.state === "queued")) {
           if (bgTrigger) {
             this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
             activeRun.backgroundHooks.push({
@@ -854,6 +859,10 @@ export class AgentRunner {
         }
         this.store.updateJob(homeJob.id, {
           state: "queued",
+          beginTurn: true,
+          ...(input.slot !== undefined ? { slot } : {}),
+          ...(input.think !== undefined ? { think } : {}),
+          ...(input.maxSteps !== undefined && maxSteps !== undefined ? { maxSteps } : {}),
           role: nextRole,
           holder: resolvedHolder ?? null,
           cap: resolvedCap ?? null,
@@ -943,12 +952,6 @@ export class AgentRunner {
       ...priorWithoutSystem,
       { role: "user", content: ask },
     ];
-
-    const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
-    const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
-    const maxStepsLimit = readLive(this.limits.maxSteps);
-    const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
-    const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
     const createdAt = this.now();
     const { job, created } = this.store.createJob({
@@ -1287,6 +1290,7 @@ export class AgentRunner {
       const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
       this.store.updateJob(job.id, {
         state: "queued",
+        beginTurn: true,
         text: null,
         stopReason: null,
         error: null,
@@ -1459,7 +1463,7 @@ export class AgentRunner {
     ];
 
     const active = this.active.get(job.id);
-    if (active && !active.stopped) {
+    if (active && !active.stopped && (job.state === "running" || job.state === "queued")) {
       if (preparedAtts.stagedFiles.length > 0) {
         const prev = this.pendingBootstraps.get(job.id);
         this.pendingBootstraps.set(job.id, {
@@ -1529,6 +1533,7 @@ export class AgentRunner {
     );
     this.store.updateJob(job.id, {
       state: "queued",
+      beginTurn: true,
       ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
       ...(opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {}),
       text: null,
@@ -1655,14 +1660,14 @@ export class AgentRunner {
       asker,
       owner,
       controller,
-      startedAt: this.now(),
       steers: [],
       backgroundHooks: resume?.backgroundHook ? [resume.backgroundHook] : [],
       stopped: false,
       promise: Promise.resolve(),
     };
+    const previous = this.active.get(jobId);
     this.active.set(jobId, run);
-    run.promise = Promise.resolve()
+    run.promise = (previous?.promise ?? Promise.resolve())
       .then(() => this.runLoop(jobId, run, resume))
       .finally(() => {
         if (this.active.get(jobId) === run) this.active.delete(jobId);
@@ -1871,6 +1876,7 @@ export class AgentRunner {
     messages: readonly StoredMessage[],
     stepsUsed: number,
     tokensUsed: number,
+    turnElapsedMs: number,
     model: string | undefined,
     signal: AbortSignal,
     question?: OwnerQuestion,
@@ -1885,6 +1891,7 @@ export class AgentRunner {
       ...(model !== undefined ? { model } : {}),
       stepsUsed,
       tokensUsed,
+      turnElapsedMs,
       pending: paused,
       question: question ?? null,
       messages,
@@ -2153,7 +2160,8 @@ export class AgentRunner {
     if (!job) return;
     if (run.stopped || this.disposed || job.state === "stopped") return;
 
-    this.store.updateJob(jobId, { state: "running", stopReason: null, updatedAt: this.now() });
+    const startedAt = this.now();
+    this.store.updateJob(jobId, { state: "running", stopReason: null, updatedAt: startedAt });
     const messages: StoredMessage[] = [...job.messages];
     if (job.taint.kind === "readers") {
       this.taint.hydrate(jobId, job.taint);
@@ -2180,10 +2188,11 @@ export class AgentRunner {
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       await this.prepareWorkspaceSession(job, run.controller.signal);
       const hostStepCap = readLive(this.limits.maxSteps);
-      const stepCap = job.maxSteps !== undefined ? Math.min(job.maxSteps, hostStepCap) : hostStepCap;
-      const tokenCap = profileSpec
-        ? Math.max(readLive(this.limits.maxTokensPerJob), profileSpec.budget.maxTokensPerJob)
-        : readLive(this.limits.maxTokensPerJob);
+      const stepCap = job.turnStartSteps + Math.min(job.maxSteps ?? hostStepCap, hostStepCap);
+      const turnTokenLimit = readLive(this.limits.maxTokensPerJob);
+      const tokenCap = turnTokenLimit > 0 ? job.turnStartTokens + turnTokenLimit : Number.MAX_SAFE_INTEGER;
+      const previousElapsedMs = job.turnElapsedMs;
+      const elapsedMs = () => previousElapsedMs + Math.max(0, this.now() - startedAt);
       const defaultStepTokens = profileSpec
         ? Math.max(readLive(this.limits.defaultStepTokens), profileSpec.budget.stepTokens)
         : readLive(this.limits.defaultStepTokens);
@@ -2287,6 +2296,11 @@ export class AgentRunner {
 
         const piAllowNet = this.taint.current(jobId).kind === "readers" || currentPiJob.taint.kind === "readers" ? false : undefined;
         this.liveSandboxSessions.add(jobId);
+        const remainingMs = readLive(this.limits.wallTimeMs) - elapsedMs();
+        if (remainingMs <= 0) {
+          this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, "wall time limit reached");
+          return;
+        }
         const piRes = await runPiInSandbox({
           gate: this.gate,
           gateUrl,
@@ -2295,7 +2309,7 @@ export class AgentRunner {
           session: gateSession,
           systemPrompt: systemMsg,
           prompt: nextPiPrompt,
-          timeoutMs: readLive(this.limits.wallTimeMs),
+          timeoutMs: remainingMs,
           ...(piAllowNet === false ? { allowNet: false } : {}),
           now: this.now,
         });
@@ -2316,6 +2330,7 @@ export class AgentRunner {
             messages,
             stepsUsed,
             tokensUsed,
+            elapsedMs(),
             model,
             run.controller.signal,
             piRes.parkedApproval.question,
@@ -2361,6 +2376,7 @@ export class AgentRunner {
         return;
       }
     } catch (err) {
+      if (this.active.get(jobId) !== run) return;
       if (run.stopped || this.disposed) {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
         return;
@@ -2440,7 +2456,7 @@ export class AgentRunner {
     reason: string,
   ): void {
     const existing = this.store.getJob(jobId);
-    if (existing?.state === "stopped") {
+    if (this.active.get(jobId) !== run || existing?.state === "stopped") {
       this.notifyBackgroundHooks(jobId, run, "stopped");
       return;
     }

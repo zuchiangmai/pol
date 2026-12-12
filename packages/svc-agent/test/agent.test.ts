@@ -50,6 +50,7 @@ async function putTestRecord(
 }
 
 interface HarnessOptions {
+  readonly now?: () => number;
   readonly piInstalled?: boolean;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
   readonly gateUrl?: () => string | undefined;
@@ -92,7 +93,7 @@ function makeHarness(
     getSandbox: () => sandbox,
     getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
     is: (asker, who) => who === "anyone" || asker === ALICE || asker === BOB,
-    now: () => 10_000,
+    now: opts.now ?? (() => 10_000),
   });
   vm.attach(gate);
   return {
@@ -279,6 +280,201 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
       word: "busy",
     });
   } finally {
+    h.cleanup();
+  }
+});
+
+test("a writing bot can finish a large task and reuse an exhausted home job without erasing its history", async () => {
+  let calls = 0;
+  const routes: string[] = [];
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-home-")), (req) => {
+    routes.push(`${req.slot}:${req.think}`);
+    calls++;
+    if (calls <= 4) {
+      return {
+        text: "Inspecting the workspace",
+        model: "mock-model",
+        tokens: 85_000,
+        cut: false,
+        calls: [{ id: `read_${calls}`, type: "function", function: { name: "read", arguments: '{"path":".pol/SYSTEM.md"}' } }],
+      };
+    }
+    return { text: `Draft ${calls}`, model: "mock-model", tokens: 100, cut: false };
+  });
+  const ctx = { asker: ALICE, to: CITY };
+  const bot = { bot: "content", continueBot: true, owner: CITY, profile: "writing", maxSteps: 5 };
+  try {
+    const started = await h.provider.call("start", { ...bot, ask: "Prepare a draft", tainted: true }, ctx);
+    const job = String(started.job);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 5, tokens: 340_100 });
+    h.store.updateJob(job, { state: "stopped", stopReason: "token limit reached", tokensUsed: 496_610, updatedAt: 10_000 });
+    const again = await h.provider.call("start", { ...bot, ask: "Revise the draft", slot: "main", think: true }, ctx);
+    expect(again.job).toBe(job);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+      state: "done",
+      owner: CITY,
+      profile: "writing",
+      tainted: true,
+      steps: 6,
+      tokens: 496_710,
+    });
+    await h.provider.call("say", { job, text: "Polish" }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 7, tokens: 496_810 });
+    expect(routes.slice(-2)).toEqual(["main:true", "main:true"]);
+    expect(
+      h.store
+        .getJob(job)
+        ?.messages.filter((m) => m.role === "user")
+        .map((m) => m.content),
+    ).toEqual(["Prepare a draft", "Revise the draft", "Polish"]);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("an explicit token limit applies to each turn, including writing, and survives an approval", async () => {
+  let calls = 0;
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-cap-")), () => {
+    calls++;
+    if (calls === 2) {
+      return {
+        text: "Ask for confirmation",
+        model: "mock-model",
+        tokens: 1_000,
+        cut: false,
+        calls: [{ id: "confirm", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } }],
+      };
+    }
+    return { text: "Finished", model: "mock-model", tokens: 400, cut: false };
+  });
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    updateVolatile(h.cfg.maxTokensPerJob, createVolatile(1_000));
+    const started = await h.provider.call("start", { ask: "Prepare", profile: "writing" }, ctx);
+    const job = String(started.job);
+    await h.runner.drain();
+    await h.provider.call("say", { job, text: "Check with me" }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", tokens: 1_400 });
+    await h.provider.call("approve", { job, callId: "confirm", allow: true }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+      state: "stopped",
+      tokens: 1_400,
+      stopReason: "token limit reached",
+    });
+    await h.provider.call("say", { job, text: "Try again" }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 1_800 });
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("steering shares the current step allowance while a checkpoint follow-up starts a fresh turn", async () => {
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-steer-cap-")), () => ({
+    text: "Finished",
+    model: "mock-model",
+    tokens: 200,
+    cut: false,
+  }));
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    const started = await h.provider.call("start", { ask: "Begin", maxSteps: 1 }, ctx);
+    const job = String(started.job);
+    await h.runner.drain();
+    await h.provider.call("say", { job, text: "Follow up" }, ctx);
+    await h.provider.call("say", { job, text: "Also check this" }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "stopped", stopReason: "step limit reached", steps: 2 });
+    await h.provider.call("restore", { job, seq: 1, ask: "Try another way" }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 600 });
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("an approval pause excludes owner wait time but does not reset the active time limit", async () => {
+  let now = 10_000;
+  let calls = 0;
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-deadline-")),
+    () => {
+      calls++;
+      now += 5_000;
+      return {
+        text: "Waiting",
+        model: "mock-model",
+        tokens: 100,
+        cut: false,
+        calls: [{ id: `confirm_${calls}`, type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Continue?"}' } }],
+      };
+    },
+    { now: () => now },
+  );
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    updateVolatile(h.cfg.wallTimeMs, createVolatile(10_000));
+    const started = await h.provider.call("start", { ask: "Begin" }, ctx);
+    const job = String(started.job);
+    await h.runner.drain();
+    now += 60_000;
+    await h.provider.call("approve", { job, callId: "confirm_1", allow: true }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 2 });
+    await h.provider.call("approve", { job, callId: "confirm_2", allow: true }, ctx);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "stopped", stopReason: "wall time limit reached", steps: 2 });
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("a follow-up during checkpoint export waits for the finished turn and reaches pi", async () => {
+  let markSaving!: () => void;
+  let finishSaving!: () => void;
+  const saving = new Promise<void>((resolve) => {
+    markSaving = resolve;
+  });
+  const waitForSave = new Promise<void>((resolve) => {
+    finishSaving = resolve;
+  });
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-queue-")),
+    () => ({ text: "Finished", model: "mock-model", tokens: 25, cut: false }),
+    {
+      sandbox: (vm) => {
+        const sandbox = vm.sandbox();
+        const save = sandbox.exportWorkspace;
+        if (!save) throw new Error("Expected workspace export support");
+        return {
+          ...sandbox,
+          async exportWorkspace(...args) {
+            markSaving();
+            await waitForSave;
+            return save(...args);
+          },
+        };
+      },
+    },
+  );
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    const started = await h.provider.call("start", { ask: "Begin", maxSteps: 1 }, ctx);
+    const job = String(started.job);
+    await saving;
+    const next = await h.provider.call("say", { job, text: "Follow up" }, ctx);
+    finishSaving();
+    await h.runner.drain();
+    expect(next.state).toBe("queued");
+    expect(h.vm.piRuns.map((r) => r.prompt)).toEqual(["Begin", "Follow up"]);
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 2, tokens: 50 });
+  } finally {
+    finishSaving();
     h.cleanup();
   }
 });
