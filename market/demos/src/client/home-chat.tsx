@@ -280,8 +280,15 @@ function InlinePluginActionsCard({
   readonly t: DemosTranslator;
 }): ReactNode {
   const pluginMap = new Map(plugins.map((p) => [p.app, p]));
-  const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
-  const latestReceipt = matchingReceipts[0];
+  const matchingReceipts = receipts.filter((r) => r.target === "plugin_command" && r.job === job && r.deliverableId === deliverable.id);
+  const [signedHere, setSignedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const signed = (act: DemosPluginActionItem) =>
+    signedHere.has(act.id) ||
+    matchingReceipts.some(
+      (receipt) =>
+        receipt.targetKeys[0] === `${act.app}.${act.command}` &&
+        (receipt.targetKeys[1] === act.id || (receipt.targetKeys.length === 1 && preview.actions.length === 1)),
+    );
 
   const [selectedIds, setSelectedIds] = useState<Readonly<Record<string, boolean>>>(() =>
     Object.fromEntries(preview.actions.map((act) => [act.id, true])),
@@ -292,7 +299,6 @@ function InlinePluginActionsCard({
     ),
   );
   const [editedArgsByAction, setEditedArgsByAction] = useState<Readonly<Record<string, Readonly<Record<string, unknown>>>>>({});
-  const [localDone, setLocalDone] = useState(false);
 
   const effectiveArgsFor = (act: DemosPluginActionItem): Record<string, unknown> => {
     const chosenId = selectedChoiceByAction[act.id];
@@ -317,7 +323,7 @@ function InlinePluginActionsCard({
     }));
   };
 
-  const checkedActions = preview.actions.filter((act) => selectedIds[act.id] !== false);
+  const checkedActions = preview.actions.filter((act) => !signed(act) && selectedIds[act.id] !== false);
 
   const handleSignAndRun = async (): Promise<void> => {
     if (checkedActions.length === 0) return;
@@ -335,11 +341,11 @@ function InlinePluginActionsCard({
         toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
         return;
       }
+      setSignedHere((previous) => new Set([...previous, act.id]));
     }
-    setLocalDone(true);
   };
 
-  const isSignedOff = localDone || latestReceipt !== undefined;
+  const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
   const combinedChip = preview.actions.map((a) => `${a.app}.${a.command}`).join(" + ");
 
   return (
@@ -359,7 +365,7 @@ function InlinePluginActionsCard({
             <span className="dm-badge" data-tone="ok">
               {t("Signed Off")}
             </span>
-            {latestReceipt ? <Unsent pending={latestReceipt.pending} /> : null}
+            <Unsent pending={matchingReceipts.some((receipt) => receipt.pending)} />
           </span>
         ) : null}
       </div>
@@ -371,6 +377,7 @@ function InlinePluginActionsCard({
       ) : null}
 
       {preview.actions.map((act) => {
+        const done = signed(act);
         const cmdDesc = pluginMap.get(act.app)?.commands[act.command];
         const schemaFields = cmdDesc?.args.fields ?? {};
         const currentArgs = effectiveArgsFor(act);
@@ -384,17 +391,23 @@ function InlinePluginActionsCard({
               <label className="dm-check-label">
                 <input
                   type="checkbox"
-                  checked={selectedIds[act.id] !== false}
+                  disabled={done || busy}
+                  checked={done || selectedIds[act.id] !== false}
                   onChange={(e) => setSelectedIds((prev) => ({ ...prev, [act.id]: e.target.checked }))}
                 />
                 <span dir="auto">{act.label}</span>
               </label>
+              {done && !isSignedOff ? (
+                <span className="dm-badge" data-tone="ok">
+                  {t("Signed Off")}
+                </span>
+              ) : null}
               <span className="dm-code-chip">
                 {act.app}.{act.command}
               </span>
             </div>
 
-            {act.choices && act.choices.length > 0 ? (
+            {!done && act.choices && act.choices.length > 0 ? (
               <div className="dm-lib-list">
                 {act.choices.map((choice) => {
                   const isOn = (selectedChoiceByAction[act.id] ?? act.choices?.[0]?.id) === choice.id;
@@ -418,7 +431,7 @@ function InlinePluginActionsCard({
               </div>
             ) : null}
 
-            {fieldNames.length > 0 ? (
+            {fieldNames.length > 0 && (!done || signedHere.has(act.id)) ? (
               <div className="dm-schema-fields">
                 {fieldNames.map((fieldName) => {
                   const fieldDesc = schemaFields[fieldName];
@@ -429,6 +442,15 @@ function InlinePluginActionsCard({
                   const isComplex = fieldDesc?.type === "list" || fieldDesc?.type === "map" || (typeof val === "object" && val !== null);
                   const wide = !isBool && !isNum && enumChoices.length === 0;
 
+                  const displayValue = isComplex ? JSON.stringify(val) : val === undefined || val === null ? "" : String(val);
+                  if (done) {
+                    return (
+                      <div key={fieldName} className="dm-committed-kv">
+                        <span className="dm-committed-k">{fieldName}</span>
+                        <span className="dm-committed-v">{displayValue || "—"}</span>
+                      </div>
+                    );
+                  }
                   if (isBool) {
                     return (
                       <label key={fieldName} className="dm-check-label">
@@ -461,15 +483,6 @@ function InlinePluginActionsCard({
                     );
                   }
 
-                  const displayValue = isComplex ? JSON.stringify(val) : val === undefined || val === null ? "" : String(val);
-                  if (isSignedOff) {
-                    return (
-                      <div key={fieldName} className="dm-committed-kv">
-                        <span className="dm-committed-k">{fieldName}</span>
-                        <span className="dm-committed-v">{displayValue || "—"}</span>
-                      </div>
-                    );
-                  }
                   return (
                     <label key={fieldName} className="dm-schema-field" data-wide={wide ? "true" : undefined}>
                       <span>{fieldName}</span>
@@ -589,6 +602,9 @@ export function HomeChatStage({
   const showSetupBanner =
     snap.mode === "none" || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
 
+  const pendingTool = activeForCurrentBot?.pending?.tool;
+  const destination =
+    pendingTool === "publish_city_notice" ? t("Notices") : pendingTool === "publish_city_archive" ? t("Archive") : undefined;
   const turns: readonly DemosHomeTurn[] = projectHomeTurns(activeForCurrentBot);
   const checkpoints = turns
     .flatMap((item) => (item.kind === "checkpoint" ? [item.checkpoint] : []))
@@ -1387,9 +1403,14 @@ export function HomeChatStage({
                 <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
                   <div className="dm-action-head">
                     <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
-                    <span className="dm-code-chip">{activeForCurrentBot.pending.tool}</span>
+                    <span className="dm-code-chip">{destination ?? pendingTool}</span>
                   </div>
-                  <details className="dm-trace-details">
+                  {destination ? (
+                    <div className="dm-work-title" dir="auto">
+                      {snap.city}
+                    </div>
+                  ) : null}
+                  <details className="dm-trace-details" open={destination !== undefined}>
                     <summary className="dm-trace-pill">{t("Parameters")}</summary>
                     <div className="dm-trace-panel">
                       <pre className="dm-code">{activeForCurrentBot.pending.input}</pre>

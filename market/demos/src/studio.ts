@@ -1421,7 +1421,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!auth.ok) return auth.outcome;
     return executeGrantedPluginAction({
       ctx,
-      snap: state.getSnapshot(),
+      snapshot: () => state.getSnapshot(),
       input,
       resolveTargetTask,
       onLocalReceipt: recordLocalReceiptInState,
@@ -1459,6 +1459,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       now: ctx.clock.now(),
       task,
       deliverable,
+      stillAllowed: () => {
+        const current = requireCoordinator();
+        const latest = resolveTargetTask(task.job);
+        return (
+          current.ok &&
+          current.me === auth.me &&
+          current.cityDid === auth.cityDid &&
+          current.closed === auth.closed &&
+          latest?.state === task.state &&
+          latest.tainted === task.tainted &&
+          latest?.deliverables.find((item) => item.id === deliverable.id)?.body === deliverable.body
+        );
+      },
       onLocalReceipt: recordLocalReceiptInState,
       ...(input.target !== undefined ? { target: input.target } : {}),
     });

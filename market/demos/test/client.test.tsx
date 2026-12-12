@@ -543,6 +543,140 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   device.dispose();
 });
 
+test("publication review shows the destination and complete content and a partial sign-off keeps other actions available", async () => {
+  await applyLanguages(["en"]);
+  const approvals: Array<Readonly<Record<string, unknown>>> = [];
+  const bookings: string[] = [];
+  const job = "publication";
+  const notice = { title: "Town hall", text: "Doors open at noon." };
+  const base = { job, bot: "pol", owner: "did:zu:city", role: "general" };
+  const actions = ["North room", "East room"].map((room) => ({
+    id: room,
+    app: "spaces",
+    command: "book",
+    label: room,
+    args: { room },
+  }));
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: base.owner,
+    roles: ["coordinator"],
+    now: NOW,
+    commandBus: {
+      async listApps() {
+        return [
+          {
+            app: "spaces",
+            title: "Spaces",
+            summary: "Rooms",
+            commands: {
+              book: {
+                doc: "Book a room.",
+                effect: "write",
+                confirm: true,
+                args: { type: "map", req: ["room"], fields: { room: { type: "string" } } },
+              },
+            },
+          },
+        ];
+      },
+      async describeApp(app: string) {
+        return (await this.listApps()).find((entry) => entry.app === app);
+      },
+      async invoke(_app: string, _name: string, args: Readonly<Record<string, unknown>> = {}) {
+        bookings.push(String(args.room));
+        return { ok: true, data: { booked: true } };
+      },
+    },
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") return { ...base, state: "queued" };
+        if (call === "approve") {
+          approvals.push(input);
+          return { job, state: "queued" };
+        }
+        if (call === "get") {
+          const common = {
+            ...base,
+            steps: 1,
+            tokens: 20,
+            events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Publish this notice."}' }],
+          };
+          if (!approvals.length)
+            return {
+              ...common,
+              state: "waiting_approval",
+              pending: { callId: "notice-call", tool: "publish_city_notice", input: JSON.stringify(notice) },
+            };
+          return {
+            ...common,
+            state: "done",
+            text: "Published.",
+            deliverables: [
+              {
+                kind: "plugin_actions",
+                id: "rooms",
+                title: "Room bookings",
+                summary: "Rooms",
+                body: JSON.stringify({ actions }),
+                createdAt: NOW,
+              },
+            ],
+          };
+        }
+        return {};
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const host = new Context();
+  root = host;
+  await host.use(ViewService);
+  await host.use(renderer);
+  await host.use(locale);
+  const frame = await framed(host);
+  await host.use(client);
+  await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  frame.open("demos");
+  const { box } = frame;
+  const permission = () => box.querySelector('[data-control="permission"]');
+  const committed = () => box.querySelector('[data-control="actions"]')?.getAttribute("data-committed");
+  const click = (label: string) => {
+    const button = [...box.querySelectorAll("button")].find((el) => el.textContent === label);
+    if (!button || button.disabled) throw new Error(`Missing action ${label}`);
+    button.click();
+  };
+  await model.commands.dispatch.run({ ask: "Publish this notice." });
+  await vi.waitFor(() => expect(permission()).not.toBeNull());
+  expect(permission()?.textContent).toContain("Notices");
+  expect(permission()?.textContent).toContain(base.owner);
+  expect(permission()?.querySelector("details")?.open).toBe(true);
+  expect(permission()?.textContent).toContain(notice.text);
+  click("Approve");
+  await vi.waitFor(() => expect(committed()).toBe("false"));
+  expect(approvals).toHaveLength(1);
+  expect(approvals[0]).toMatchObject({ callId: "notice-call", allow: true });
+  expect(approvals[0]?.input).toBeUndefined();
+  const room = (id: string) => box.querySelector<HTMLInputElement>(`[data-action-id="${id}"] input[type="checkbox"]`);
+  room("East room")?.click();
+  await vi.waitFor(() => expect(room("East room")?.checked).toBe(false));
+  click("Sign & Run");
+  await vi.waitFor(() => expect(bookings).toEqual(["North room"]));
+  expect(committed()).toBe("false");
+  expect(room("North room")?.disabled).toBe(true);
+  room("East room")?.click();
+  await vi.waitFor(() => expect(room("East room")?.checked).toBe(true));
+  click("Sign & Run");
+  await vi.waitFor(() => expect(committed()).toBe("true"));
+  expect(bookings).toEqual(["North room", "East room"]);
+  expect(model.sources.state.getSnapshot().receipts.filter((item) => item.target === "plugin_command")).toHaveLength(2);
+  device.dispose();
+});
+
 test("cloud setup errors point to Embassy, while cloud computer failures keep the retry action", async () => {
   await applyLanguages(["en"]);
   let problem = "The assistant needs a cloud computer: this city has no exe.dev key.";

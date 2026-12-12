@@ -17,10 +17,12 @@ import {
 import type { RunLease } from "./inbox.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
+import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+import { CITY_PUBLISH_TOOLS } from "./verification.ts";
 
 export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
 export const AGENT_GATE_METHODS = ["GET", "POST"] as const;
@@ -54,6 +56,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
 ]);
 
 export interface GateRunSession {
+  readonly routine?: boolean;
   readonly jobId: string;
   readonly runKey?: string;
   readonly lease?: RunLease;
@@ -573,6 +576,7 @@ export class AgentGate {
           tokens: used,
           usage,
           calls: toolCalls.length,
+          ...(session.lease && toolCalls.length === 0 ? { awaitingVerification: true } : {}),
         },
         now,
       );
@@ -789,6 +793,7 @@ export class AgentGate {
   private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {
     const body = await readJsonBody(req);
     this.opts.store.inbox.assertCurrent();
+    if (session.parkedApproval) return jsonResponse(409, { ok: false, error: "A decision is pending." });
     const rawTool = typeof body.tool === "string" ? body.tool.trim() : "";
     const canonical = rawTool.startsWith("pol_") ? rawTool.slice(4) : rawTool;
     if (!canonical || !ALLOWED_GATE_RPC_TOOLS.has(canonical)) {
@@ -802,13 +807,15 @@ export class AgentGate {
       return jsonResponse(404, { ok: false, error: `tool "${canonical}" is not registered` });
     }
     const args = asObject(body.args) ?? {};
-    const callId =
-      typeof body.callId === "string" && body.callId.trim() !== ""
+    const callId = CITY_PUBLISH_TOOLS.has(canonical)
+      ? randomUUID()
+      : typeof body.callId === "string" && body.callId.trim() !== ""
         ? body.callId.trim()
         : `call_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
 
     const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
+      publication: { kind: session.routine ? "routine" : "foreground", callId },
       city: session.city,
       ...(session.citySite !== undefined ? { citySite: session.citySite } : {}),
       asker: session.asker,
@@ -931,6 +938,12 @@ export class AgentGate {
     this.opts.store.appendEvent(session.jobId, "tool_call", { callId, tool: canonical, input: args }, this.now());
     try {
       const result = await toolDef.execute(args, toolCtx);
+      if (result instanceof PublicationApproval) {
+        const pending = { callId: result.callId, tool: canonical, input: JSON.stringify(args) };
+        session.parkedApproval = { pending };
+        this.opts.store.appendEvent(session.jobId, "approval_req", pending, this.now());
+        return jsonResponse(200, { ok: true, parked: true, status: "waiting_approval", callId: result.callId });
+      }
       this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result }, this.now());
       return jsonResponse(200, { ok: true, result });
     } catch (err) {

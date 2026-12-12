@@ -1,0 +1,201 @@
+import { start } from "@pol/app-kit/testing";
+import { expect, test } from "vitest";
+import { adoptDeliverable } from "../src/adopt.ts";
+import * as demos from "../src/index.ts";
+import type { DemosDeliverable, DemosTaskDetail } from "../src/model.ts";
+import { projectHomeTurns } from "../src/turns.ts";
+
+const city = "did:zu:city";
+const me = "did:zu:coordinator";
+const now = 105_000;
+const notice: DemosDeliverable = {
+  id: "notice",
+  kind: "bulletin_notice",
+  title: "Meeting",
+  summary: "Reminder",
+  createdAt: now,
+  blobs: [],
+  body: JSON.stringify({ title: "Meeting", text: "Doors open at noon." }),
+};
+const task: DemosTaskDetail = {
+  job: "job",
+  bot: "pol",
+  owner: city,
+  scope: "city",
+  role: "clerk",
+  state: "done",
+  ask: "Draft a notice.",
+  steps: 1,
+  tokens: 10,
+  plan: [],
+  checkpoints: [],
+  deliverables: [notice],
+  events: [],
+  createdAt: now,
+  updatedAt: now,
+};
+
+async function device() {
+  const dev = start(demos, { city, me, now, roles: ["coordinator"], offline: true });
+  dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
+  await dev.settle();
+  const input = { store: dev.ctx.store, data: dev.ctx.data, city: dev.ctx.city.now(), now, task, deliverable: notice };
+  return { dev, input };
+}
+
+test("repeating an adoption reuses the verified destination and refuses changed content under the same ID", async () => {
+  const { dev, input } = await device();
+  try {
+    const first = await adoptDeliverable(input);
+    expect(first.ok).toBe(true);
+    const again = await adoptDeliverable({ ...input, now: now + 10 });
+    expect(again).toEqual(first);
+    expect(dev.records("notice/post")).toHaveLength(1);
+    const changed = { ...notice, body: JSON.stringify({ text: "Different content." }) };
+    const updated = { ...task, deliverables: [changed] };
+    expect(await adoptDeliverable({ ...input, task: updated, deliverable: changed })).toMatchObject({
+      ok: false,
+      error: { code: "conflict" },
+    });
+    expect(dev.records("notice/post")).toHaveLength(1);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("concurrent submissions share the same intent even before either caller has a receipt", async () => {
+  const { dev, input } = await device();
+  try {
+    const [first, second] = await Promise.all([adoptDeliverable(input), adoptDeliverable(input)]);
+    expect(first.ok).toBe(true);
+    expect(second).toEqual(first);
+    expect(dev.records("notice/post")).toHaveLength(1);
+    expect(dev.records("demos/receipt")).toHaveLength(1);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("the original signed destination is checked before issuing a new operation for an older receipt", async () => {
+  const { dev, input } = await device();
+  try {
+    const key = "old-notice";
+    await input.store.write({ type: "notice/post", key, to: city, body: { title: "Meeting", text: "Doors open at noon." } });
+    await input.store.write({
+      type: "demos/receipt",
+      key: "job~notice~bulletin_notice",
+      to: city,
+      body: {
+        job: task.job,
+        deliverableId: notice.id,
+        bot: task.bot,
+        role: task.role,
+        scope: task.scope,
+        kind: notice.kind,
+        target: "bulletin_notice",
+        title: notice.title,
+        targetKeys: [key],
+      },
+    });
+    expect(await adoptDeliverable(input)).toMatchObject({ ok: true, data: { keys: [key] } });
+    expect(dev.records("notice/post")).toHaveLength(1);
+    expect(dev.records("demos/receipt")).toHaveLength(1);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("a stopped task or an incomplete notice cannot create a public record", async () => {
+  const { dev, input } = await device();
+  try {
+    expect(await adoptDeliverable({ ...input, task: { ...task, state: "stopped" } })).toMatchObject({ ok: false });
+    for (const text of ["", "x".repeat(4001)]) {
+      const changed = { ...notice, body: JSON.stringify({ text }) };
+      expect(await adoptDeliverable({ ...input, task: { ...task, deliverables: [changed] }, deliverable: changed })).toMatchObject({
+        ok: false,
+      });
+    }
+    expect(dev.records("notice/post")).toHaveLength(0);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("a lost response after the signed destination write is reconciled before writing the receipt", async () => {
+  const { dev, input } = await device();
+  let writes = 0;
+  const store: typeof input.store = {
+    ...input.store,
+    async write(record) {
+      const header = await input.store.write(record);
+      if (record.type === "notice/post" && ++writes === 1) throw new Error("Lost response");
+      return header;
+    },
+  };
+  try {
+    expect(await adoptDeliverable({ ...input, store })).toMatchObject({ ok: false, error: { code: "outcome_unknown" } });
+    expect(dev.records("notice/post")).toHaveLength(1);
+    expect(dev.records("demos/receipt")).toHaveLength(0);
+    expect(await adoptDeliverable({ ...input, store, now: now + 1 })).toMatchObject({ ok: true });
+    expect(writes).toBe(1);
+    expect(dev.records("demos/receipt")).toHaveLength(1);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("loss of signing authority before the first write returns a conflict and sends nothing", async () => {
+  const { dev, input } = await device();
+  try {
+    const refused = await adoptDeliverable({ ...input, stillAllowed: () => false });
+    expect(refused).toMatchObject({ ok: false, error: { code: "conflict" } });
+    expect(dev.records("notice/post")).toHaveLength(0);
+    expect(await adoptDeliverable(input)).toMatchObject({ ok: true });
+    expect(dev.records("notice/post")).toHaveLength(1);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("an unknown destination and a private draft cannot be published on retry", async () => {
+  const { dev, input } = await device();
+  let writes = 0;
+  const store: typeof input.store = {
+    ...input.store,
+    async write() {
+      writes++;
+      throw new Error("Lost response");
+    },
+  };
+  try {
+    expect(await adoptDeliverable({ ...input, task: { ...task, tainted: true } })).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    for (let step = 0; step < 2; step++) {
+      expect(await adoptDeliverable({ ...input, store, now: now + step })).toMatchObject({ ok: false, error: { code: "outcome_unknown" } });
+    }
+    expect(writes).toBe(1);
+    expect(dev.records("demos/receipt")).toHaveLength(0);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("only a verified completion closes the turn, and pending publication does not get a success checkmark", () => {
+  const events = [
+    { seq: 1, kind: "assistant", at: now, data: JSON.stringify({ text: "Published.", awaitingVerification: true }) },
+    {
+      seq: 2,
+      kind: "tool_result",
+      at: now,
+      data: JSON.stringify({ tool: "publish_city_notice", result: { published: false, pending: true } }),
+    },
+  ];
+  const turns = projectHomeTurns({ ...task, events, state: "stopped", stopReason: "Check the destination." });
+  expect(turns.some((turn) => turn.kind === "assistant")).toBe(false);
+  expect(turns.find((turn) => turn.kind === "tools")).toMatchObject({ traces: [{ ok: false }] });
+  const confirmed = { seq: 3, kind: "done", at: now, data: JSON.stringify({ text: "Published.", verified: true }) };
+  const delivered = projectHomeTurns({ ...task, events: [...events, confirmed] });
+  expect(delivered.filter((turn) => turn.kind === "assistant")).toMatchObject([{ text: "Published." }]);
+});
