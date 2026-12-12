@@ -112,7 +112,7 @@ interface CityMonthStats {
 }
 
 interface StoredLedger {
-  cutover?: { city: string; at: number };
+  cutover?: { version: 1; city: string; at: number };
   payments: Payment[];
   grantSpent: Record<string, StoredGrantSpend>;
   residentMonthMicros: Record<string, { month: number; micros: number }>;
@@ -412,14 +412,14 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
   const payments = readPayments(root.payments);
   if (!payments) return;
   const cutover = asObject(root.cutover);
-  if (root.cutover !== undefined && (typeof cutover?.city !== "string" || typeof cutover.at !== "number")) return;
+  if (root.cutover !== undefined && (cutover?.version !== 1 || typeof cutover.city !== "string" || typeof cutover.at !== "number")) return;
   return {
     grantSpent,
     residentMonthMicros,
     cityMonths,
     sessions,
     payments,
-    ...(cutover ? { cutover: { city: String(cutover.city), at: Number(cutover.at) } } : {}),
+    ...(cutover ? { cutover: { version: 1, city: String(cutover.city), at: Number(cutover.at) } } : {}),
   };
 }
 
@@ -583,6 +583,16 @@ export class LedgerBook {
   }
 
   private budget: AiBudget | undefined;
+  private version = 0;
+
+  revision() {
+    return this.version;
+  }
+
+  private save(state: StoredLedger) {
+    this.version++;
+    this.file.save(state);
+  }
 
   connect(city: string, budget: AiBudget | undefined, now: number): void {
     const state = this.file.load();
@@ -592,11 +602,11 @@ export class LedgerBook {
     if (budget && !state.cutover) {
       const month = utcMonth(now);
       carryMonth(budget, now, month, state.cityMonths[String(month)] ?? emptyMonthStats(), Object.values(state.sessions), this.warn);
-
-      state.cutover = { city, at: now };
-      this.file.save(state);
+      state.cutover = { version: 1, city, at: now };
+      this.save(state);
     }
     this.budget = budget;
+    if (state.cutover && !budget) this.warn?.("The shared ZuTalk ledger is unavailable. Paid requests are paused.");
     this.flush(state);
   }
 
@@ -613,11 +623,11 @@ export class LedgerBook {
     }
     if (remaining.length === state.payments.length) return;
     state.payments = remaining;
-    this.file.save(state);
+    this.save(state);
   }
 
   private saveLive(state: StoredLedger): void {
-    this.file.save(state);
+    this.save(state);
     this.flush(state);
   }
 
@@ -630,10 +640,20 @@ export class LedgerBook {
     return this.budget !== undefined || this.file.load().cutover === undefined;
   }
 
-  available(asker: string, now: number): number {
+  available(asker: string, now: number, renewing = false): number {
     if (!this.budget) return this.ready() ? Infinity : 0;
     const balance = this.budget.balance(asker, now);
-    const city = balance.total === undefined ? Infinity : Math.max(0, balance.total - this.budget.totals(undefined, balance.month).used);
+    const cityUsed = balance.total === undefined ? 0 : this.budget.totals(undefined, balance.month).used;
+    if (
+      renewing &&
+      (balance.limit === 0 ||
+        balance.total === 0 ||
+        (balance.limit !== undefined && balance.used > balance.limit) ||
+        (balance.total !== undefined && cityUsed > balance.total))
+    ) {
+      throw new SvcFailure("full", "The AI budget for live captions is paused.");
+    }
+    const city = balance.total === undefined ? Infinity : Math.max(0, balance.total - cityUsed);
     return Math.min(balance.available ?? Infinity, city);
   }
 
@@ -805,7 +825,7 @@ export class LedgerBook {
       u.asyncMicros += cost;
     }
 
-    this.file.save(state);
+    this.save(state);
     return {
       month,
       audioSeconds: secs,
@@ -815,8 +835,19 @@ export class LedgerBook {
     };
   }
 
-  refundAsync(asker: string, receipt: AsyncChargeReceipt): void {
-    this.refund(asker, receipt, receipt.audioSeconds);
+  refundAsync(asker: string, receipt: AsyncChargeReceipt, usedSeconds = 0): void {
+    const seconds = receipt.audioSeconds - clampInt(usedSeconds, 0, receipt.audioSeconds);
+    if (seconds <= 0) return;
+    const totalMicros = seconds * (receipt.totalMicros / receipt.audioSeconds);
+    let left = totalMicros;
+    const grantSlices: GrantSlice[] = [];
+    for (const g of [...receipt.grantSlices].reverse()) {
+      if (left <= 0) break;
+      const micros = Math.min(left, g.micros);
+      grantSlices.push({ ...g, micros });
+      left -= micros;
+    }
+    this.refund(asker, { month: receipt.month, residentMicros: left, totalMicros, grantSlices }, seconds);
   }
 
   refundAi(asker: string, receipt: AiChargeReceipt): void {
@@ -851,7 +882,7 @@ export class LedgerBook {
         }
       }
     }
-    this.file.save(state);
+    this.save(state);
   }
 
   chargeAi(q: BalanceQuery, micros: number): AiChargeReceipt {
@@ -875,7 +906,7 @@ export class LedgerBook {
       u.aiCalls += 1;
       u.aiMicros += actual;
     }
-    this.file.save(state);
+    this.save(state);
     return {
       month,
       totalMicros: actual,
@@ -1077,7 +1108,7 @@ export class LedgerBook {
         },
       ],
     };
-    this.file.save(state);
+    this.save(state);
     const sessionCapS = Math.min(SONIOX_MAX_SESSION_S, Math.floor(reservedSeconds / lanes));
     return {
       ok: true,
@@ -1102,7 +1133,7 @@ export class LedgerBook {
     }
 
     const { residentFree, grantFree, grantOrder } = this.pools(state, input);
-    const shared = this.available(input.asker, input.nowMs);
+    const shared = this.available(input.asker, input.nowMs, true);
     const availResident = session.month === utcMonth(input.nowMs) || session.windows.length ? residentFree : 0;
     const coveredS = Math.max(0, Math.floor((session.coveredUntil - input.nowMs) / 1_000));
     const freeSeconds = Math.floor(Math.min(availResident + grantFree, shared) / this.microsPerSecond);
@@ -1176,7 +1207,7 @@ export class LedgerBook {
       prevLastKeyAt,
       prevCoveredUntil,
     });
-    this.file.save(state);
+    this.save(state);
     const addedGrantTotal = addedGrantSlices.reduce((sum, g) => sum + g.micros, 0);
     return {
       ok: true,

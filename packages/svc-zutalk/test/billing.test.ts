@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { asObject, KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import { asObject, CityServiceHub, defaultCityRoutes, KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { Config, moneySource, zutalkLedger, zutalkProvider } from "../src/index.ts";
 
@@ -38,9 +39,9 @@ function fixture() {
   });
   const limit = (amount: number, key = payer) => ai.configure({ key, amount, by: city, revision: ai.revision() });
   const warnings: string[] = [];
-  const start = (fetcher: typeof fetch, options: Record<string, unknown> = {}, shared = true) => {
+  const start = (fetcher: typeof fetch, options: Record<string, unknown> = {}, shared = true, hub?: CityServiceHub) => {
     const config = Config({ sonioxBase: "https://speech.test", aiBase: "https://chat.test", ...options });
-    const ledger = zutalkLedger(storage, city, config, now);
+    const ledger = zutalkLedger(storage, city, config, now, (message) => warnings.push(message));
     const svc = zutalkProvider({
       city,
       config,
@@ -49,10 +50,11 @@ function fixture() {
       now,
       fetcher,
       ...(shared ? { budget: ai } : {}),
+      ...(hub ? { hub } : {}),
       aiKeys: new KeyState("test-ai", now),
       sttKeys: new KeyState("test-stt", now),
       is: (who, role) => who === payer && role === "resident",
-      maySignGrant: () => false,
+      maySignGrant: (by) => by === city,
       warn: (message) => warnings.push(message),
     });
     return {
@@ -67,6 +69,9 @@ function fixture() {
   };
   return {
     ai,
+    storage,
+    root,
+    quota,
     limit,
     now,
     start,
@@ -112,6 +117,17 @@ test("titles share the caller's budget, keep service units and count each provid
   expect(money.used(payer, f.now())).toBe(250);
   expect(money.spentMicros?.(payer, f.now())).toBe(0);
   expect(money.spentMicros?.(undefined, f.now())).toBe(0);
+  f.quota.register({
+    service: "zutalk",
+    id: "money",
+    unit: "usd-micros",
+    label: "ZuTalk",
+    window: "month",
+    perPerson: 3_600_000,
+    source: money,
+  });
+  expect(f.quota.overview().monthMicros).toBe(135);
+  expect(f.quota.people().find((row) => row.did === payer)?.monthMicros).toBe(135);
 });
 
 test("other services, a city ceiling and the operator pause all stop new AI work before sending", async () => {
@@ -125,10 +141,10 @@ test("other services, a city ceiling and the operator pause all stop new AI work
   };
   const { svc } = f.start(fetcher);
   const title = () => svc.call("titles", { excerpt: "text" }, ctx);
-  await expect(title()).rejects.toMatchObject({ word: "full" });
+  await expect(title()).rejects.toMatchObject({ word: "quota", message: /AI/ });
   f.ai.settle("other", { cost: 0, source: "waived" });
   f.limit(0, "total");
-  await expect(title()).rejects.toMatchObject({ word: "full" });
+  await expect(title()).rejects.toMatchObject({ word: "quota", message: /AI/ });
   f.limit(45_000, "total");
   const paused = f.start(fetcher, { pauseBilling: true }).svc;
   expect(await paused.call("quota", {}, ctx)).toMatchObject({ aiReady: false, sttReady: false });
@@ -171,7 +187,7 @@ test("live keys are capped by shared funds before minting, including parallel re
     return mint();
   });
   const one = svc.call("live", { lanes: 2, count: 2 }, ctx);
-  await expect(svc.call("live", { lanes: 1 }, ctx)).rejects.toMatchObject({ word: "full" });
+  await expect(svc.call("live", { lanes: 1 }, ctx)).rejects.toMatchObject({ word: "quota", message: /AI/ });
   const live = await one;
   expect(windows).toEqual([150, 150]);
   expect(holds).toEqual([15_000, 15_000]);
@@ -259,7 +275,7 @@ test("same-month legacy receipts and active claims carry once across activation,
   const active = f.start(mint);
   expect(f.ai.balance(payer)).toMatchObject({ spent: 250, held: 90_000, available: 0 });
   expect(active.money.spentMicros?.(payer, f.now())).toBe(0);
-  await expect(active.svc.call("live", {}, ctx)).rejects.toMatchObject({ word: "full" });
+  await expect(active.svc.call("live", {}, ctx)).rejects.toMatchObject({ word: "quota", message: /AI/ });
   const restart = f.start(mint, { microsPerSecond: 90 });
   await restart.svc.call("settle", { session, usedSeconds: 10 }, ctx);
   expect(f.ai.balance(payer)).toMatchObject({ spent: 750, held: 0, pending: 0 });
@@ -269,4 +285,363 @@ test("same-month legacy receipts and active claims carry once across activation,
   await expect(missing.svc.call("live", {}, ctx)).rejects.toMatchObject({ word: "busy" });
   f.start(mint);
   expect(f.ai.balance(payer).spent).toBe(750);
+});
+
+function wave(seconds: number) {
+  const size = Math.round(seconds * 32_000);
+  const data = Buffer.alloc(44 + size);
+  data.write("RIFF");
+  data.writeUInt32LE(36 + size, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(16_000, 24);
+  data.writeUInt32LE(32_000, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(size, 40);
+  return data;
+}
+
+function speech(observe: () => void, result: "ok" | "refused" | "lost" | "malformed" | "timed-out" = "ok"): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(String(input));
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (url.pathname === "/v1/files") {
+      observe();
+      if (init?.body instanceof ReadableStream) await new Response(init.body).arrayBuffer();
+      if (result === "refused") return Response.json({}, { status: 503 });
+      return Response.json({ id: "file" });
+    }
+    if (url.pathname === "/v1/transcriptions") {
+      if (result === "timed-out") throw new Error("no confirmation");
+      return Response.json({ id: "request" });
+    }
+    if (url.pathname === "/v1/transcriptions/request") {
+      if (result === "lost") return Response.json({}, { status: 404 });
+      return Response.json({
+        id: "request",
+        status: "completed",
+        audio_duration_ms: 1_000,
+        ...(result === "ok" ? { usage: { cost_usd: 0.000012 } } : {}),
+      });
+    }
+    return Response.json(result === "malformed" ? {} : { tokens: [{ text: "hello", start_ms: 0, end_ms: 900 }] });
+  };
+}
+
+test("recording upload reserves the full duration first and prefers the provider's receipt over the local quote", async () => {
+  const f = fixture();
+  f.limit(56);
+  const held: number[] = [];
+  const { svc, money } = f.start(speech(() => held.push(f.ai.balance(payer).held)));
+  const opened = await svc.call("upload", { chunk: wave(1.01), done: false }, ctx);
+  expect(f.ai.balance(payer).used).toBe(0);
+  const job = String(opened.job);
+  await svc.call("upload", { job, chunk: new Uint8Array(), done: true }, ctx);
+  await svc.idle();
+  expect(held).toEqual([56]);
+  expect((await svc.call("job", { job }, ctx)).done).toBe(true);
+  expect(f.ai.history(payer).items).toMatchObject([{ task: job, purpose: "transcription", units: 1, cost: 12, source: "provider" }]);
+  expect(f.ai.balance(payer)).toMatchObject({ held: 0, spent: 12, pending: 0 });
+  expect(money.used(payer, f.now())).toBe(28);
+  expect(money.spentMicros?.(payer, f.now())).toBe(0);
+  await expect(svc.call("upload", { job, chunk: new Uint8Array(), done: true }, ctx)).rejects.toMatchObject({ word: "gone" });
+});
+
+test("an unaffordable recording never leaves the host and restores the service allowance", async () => {
+  const f = fixture();
+  f.limit(55);
+  let attempts = 0;
+  const { svc, money } = f.start(
+    speech(() => {
+      attempts++;
+    }),
+  );
+  await expect(svc.call("upload", { chunk: wave(2), done: true }, ctx)).rejects.toMatchObject({ word: "quota", message: /AI/ });
+  expect(attempts).toBe(0);
+  expect(f.ai.balance(payer).used).toBe(0);
+  expect(money.used(payer, f.now())).toBe(0);
+  expect((await svc.call("quota", {}, ctx)).sonioxUsed).toBe(0);
+});
+
+test.each([
+  { result: "refused", state: "void", spent: 0, pending: 0, local: 0 },
+  { result: "timed-out", state: "pending", spent: 0, pending: 56, local: 56 },
+  { result: "lost", state: "pending", spent: 0, pending: 56, local: 56 },
+  { result: "malformed", state: "settled", spent: 28, pending: 0, local: 28 },
+] as const)("recording $result retains only delivered or uncertain work", async ({ result, state, spent, pending, local }) => {
+  const f = fixture();
+  f.limit(200);
+  const { svc, money } = f.start(speech(() => {}, result));
+  const submitted = await svc.call("upload", { chunk: wave(2), done: true }, ctx);
+  await svc.idle();
+  expect(await svc.call("job", { job: String(submitted.job) }, ctx)).toHaveProperty("failed");
+  expect(f.ai.balance(payer)).toMatchObject({ spent, pending, held: 0 });
+  expect(f.ai.history(payer).items).toMatchObject([{ state, purpose: "transcription" }]);
+  expect(money.used(payer, f.now())).toBe(local);
+});
+
+test("full-month accounting rolls the next live window into its own UTC month and keeps both rates", async () => {
+  const f = fixture();
+  f.limit(200_000);
+  f.tick(day / 2 - 600_000);
+  const month = f.ai.balance(payer).month;
+  const first = f.start(mint);
+  const session = String((await first.svc.call("live", {}, ctx)).session);
+  f.tick(600_000);
+  const next = f.start(mint, { microsPerSecond: 60 });
+  await next.svc.call("live", { session }, ctx);
+  expect(f.ai.totals(payer, month).held).toBe(90_000);
+  expect(f.ai.balance(payer).held).toBe(36_000);
+  expect(next.money.used(payer, f.now())).toBe(36_000);
+  await next.svc.call("settle", { session, usedSeconds: 1_825 }, ctx);
+  expect(f.ai.totals(payer, month).spent).toBe(90_000);
+  expect(f.ai.balance(payer).spent).toBe(1_500);
+  expect(next.money.used(payer, f.now())).toBe(1_500);
+});
+
+test("a frozen payer cannot reconnect with a new key and can always close the original session", async () => {
+  const f = fixture();
+  f.limit(100_000);
+  let requests = 0;
+  const { svc } = f.start(async () => {
+    requests++;
+    return mint();
+  });
+  const session = String((await svc.call("live", {}, ctx)).session);
+  f.limit(0);
+  await expect(svc.call("live", { session }, ctx)).rejects.toMatchObject({ word: "quota", message: /AI/ });
+  expect(requests).toBe(1);
+  await svc.call("settle", { session, usedSeconds: 8 }, ctx);
+  expect(f.ai.balance(payer)).toMatchObject({ held: 0, spent: 400, available: 0 });
+});
+
+test("a recorded settlement survives a ledger outage, without enabling legacy spending", async () => {
+  const f = fixture();
+  f.limit(100_000);
+  const original = f.start(mint);
+  const session = String((await original.svc.call("live", {}, ctx)).session);
+  const missing = f.start(mint, {}, false);
+  await missing.svc.call("settle", { session, usedSeconds: 7 }, ctx);
+  expect(f.ai.balance(payer).held).toBe(90_000);
+  await expect(missing.svc.call("upload", { chunk: wave(1), done: true }, ctx)).rejects.toMatchObject({ word: "busy" });
+  for (let i = 0; i < 2; i++) {
+    const active = f.start(mint);
+    expect(await active.svc.call("settle", { session, usedSeconds: 800 }, ctx)).toMatchObject({ alreadyClosed: true });
+    expect(f.ai.balance(payer)).toMatchObject({ held: 0, spent: 350 });
+  }
+});
+
+test("legacy audio without a final receipt stays pending, while older spending remains local", async () => {
+  const f = fixture();
+  const old = f.start(
+    speech(() => {}),
+    {},
+    false,
+  );
+  await old.svc.call("upload", { chunk: wave(3), done: true }, ctx);
+  await old.svc.idle();
+  const lastMonth = f.now();
+  f.tick(day);
+  await old.svc.call("upload", { chunk: wave(2), done: true }, ctx);
+  await old.svc.idle();
+  f.limit(80);
+  const active = f.start(mint);
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 0, pending: 56, available: 24 });
+  expect(f.ai.history(payer).items).toMatchObject([{ reason: "migration", state: "pending", units: 2 }]);
+  expect(f.warnings.join(" ")).toContain("review");
+  expect(active.money.spentMicros?.(payer, lastMonth)).toBe(84);
+  expect(f.ai.totals(payer, f.ai.balance(payer).month - 1).used).toBe(0);
+  await expect(active.svc.call("live", {}, ctx)).rejects.toMatchObject({ word: "quota", message: /AI/ });
+});
+
+test("replaying a verified source is idempotent and a conflicting transfer is all-or-nothing", () => {
+  const f = fixture();
+  const row = { id: "source", payer, amount: 43, units: 1, purpose: "ai", state: "settled" } as const;
+  f.ai.carryService("zutalk", f.now(), [row]);
+  f.ai.carryService("zutalk", f.now(), [row]);
+  expect(() =>
+    f.ai.carryService("zutalk", f.now(), [
+      { ...row, id: "other" },
+      { ...row, amount: 44 },
+    ]),
+  ).toThrow(/Conflicting/);
+  expect(() => f.ai.carryService("zutalk", f.now() - 35 * day, [{ ...row, id: "stale" }])).toThrow(/month/);
+  expect(f.ai.balance(payer).spent).toBe(43);
+  expect(f.ai.totals().spent).toBe(43);
+});
+
+test("the city router keeps native charges for a failed primary and its successful fallback", async () => {
+  const f = fixture();
+  f.limit(1_000_000);
+  const holds: number[] = [];
+  const hub = new CityServiceHub({
+    root: f.root,
+    city,
+    env: { DEEPSEEK_API_KEY: "test", OPENROUTER_API_KEY: "test" },
+    fetcher: async (input) => {
+      if (!String(input).includes("chat/completions")) return Response.json({});
+      holds.push(f.ai.balance(payer).held);
+      if (holds.length === 1)
+        return Response.json(
+          {
+            id: "primary",
+            error: { message: "failed" },
+            usage: { cost_usd: 0.000023, prompt_tokens: 12, completion_tokens: 1 },
+          },
+          { status: 503 },
+        );
+      return Response.json({
+        id: "alternate",
+        usage: { cost: 0.00005, prompt_tokens: 12, completion_tokens: 3 },
+        choices: [{ message: { content: '{"titles":["Recap"]}' } }],
+      });
+    },
+  });
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: {
+      main: { provider: "deepseek", model: "deepseek-flash" },
+      fallbacks: [{ provider: "openrouter", model: "anthropic/claude-sonnet-4.6", zdr: true }],
+    },
+  });
+  const { svc } = f.start(mint, {}, true, hub);
+  await svc.call("titles", { excerpt: "text" }, ctx);
+  expect(holds).toHaveLength(2);
+  expect(holds.every((n) => n > 0)).toBe(true);
+  expect(f.ai.history(payer).items).toMatchObject([
+    { reason: "fallback", cost: 50 },
+    { reason: "initial", cost: 23, failed: true },
+  ]);
+  expect(f.ai.balance(payer).spent).toBe(73);
+});
+
+test("a signed speech grant authorizes a guest but cannot unfreeze the shared account", async () => {
+  const f = fixture();
+  const guest = "did:zu:guestaaaaaaaaaaaaaaaaaaa";
+  const by = city;
+  const body = { to: guest, cents: 1, until: f.now() + day };
+  const header = await signRecord(
+    { by, to: city, type: "talk/grant", key: "credit", at: f.now() - 10, prev: [], body: bodyCid(body) },
+    secretKeySigner(randomSecretKey()),
+  );
+  const store = f.storage.person(by);
+  store.putBody(bodyCid(body), encode(body));
+  store.put(recordCid(header), encode(header), header);
+  const { svc } = f.start(mint);
+  const who = { ...ctx, asker: guest };
+  f.limit(0, guest);
+  expect(svc.allows?.(guest)).toBe(true);
+  await expect(svc.call("live", {}, who)).rejects.toMatchObject({ word: "quota", message: /AI/ });
+  f.limit(500, guest);
+  const live = await svc.call("live", {}, who);
+  expect(live.sessionCapS).toBe(10);
+  await svc.call("settle", { session: String(live.session), usedSeconds: 3 }, who);
+  expect(await svc.call("quota", {}, who)).toMatchObject({ grantUsed: 150, grantLeft: 9850, left: 350, monthlyUsed: 0 });
+  expect(f.ai.balance(guest).spent).toBe(150);
+  expect(f.ai.balance(city).spent).toBe(0);
+  f.tick(day);
+  await expect(svc.call("live", {}, who)).rejects.toMatchObject({ word: "deny" });
+});
+
+test("a pre-cutover JSON session can extend on a different rate and settle once after restart", async () => {
+  const f = fixture();
+  const month = f.ai.balance(payer).month;
+  const dir = join(f.root, "zutalk");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${encodeURIComponent(city)}-ledger.json`);
+  const session = "legacy";
+  writeFileSync(
+    file,
+    JSON.stringify({
+      sessions: {
+        [session]: {
+          asker: payer,
+          month,
+          day: Math.floor(f.now() / day),
+          lanes: 1,
+          warm: true,
+          reservedSeconds: 900,
+          residentMicros: 45_000,
+          grantSlices: [],
+          settledSeconds: null,
+          autoSettled: false,
+          settledReceipt: null,
+          createdAt: f.now(),
+          lastKeyAt: f.now(),
+          keysIssued: 1,
+        },
+      },
+    }),
+  );
+  f.limit(1_000_000);
+  const live = f.start(mint, { microsPerSecond: 60 });
+  expect(f.ai.balance(payer).held).toBe(45_000);
+  await live.svc.call("live", { session }, ctx);
+  expect(f.ai.balance(payer).held).toBe(99_000);
+  const restarted = f.start(mint);
+  await restarted.svc.call("settle", { session, usedSeconds: 950 }, ctx);
+  expect(f.ai.history(payer).items).toMatchObject([
+    { reason: "extension", units: 50, cost: 3_000 },
+    { reason: "migration", units: 900, cost: 45_000 },
+  ]);
+  expect(f.ai.balance(payer).spent).toBe(48_000);
+  expect(restarted.money.used(payer, f.now())).toBe(48_000);
+  expect(restarted.money.spentMicros?.(payer, f.now())).toBe(0);
+});
+
+test("the local price for generated titles cannot bypass a missing provider quote", async () => {
+  const f = fixture();
+  f.limit(100_000);
+  let sent = false;
+  const { svc, money } = f.start(
+    async () => {
+      sent = true;
+      return mint();
+    },
+    { aiModel: "unpriced", titleMicros: 0 },
+  );
+  await expect(svc.call("titles", { excerpt: "test" }, ctx)).rejects.toMatchObject({ word: "busy" });
+  expect(sent).toBe(false);
+  expect(money.used(payer, f.now())).toBe(0);
+  expect(f.ai.balance(payer).used).toBe(0);
+});
+
+function deferred<T>() {
+  let resolve = (_value: T) => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test("a live claim cannot be closed or renewed while the current renewal is still being issued", async () => {
+  const f = fixture();
+  f.limit(200_000);
+  const gate = deferred<Response>();
+  const inFlight = deferred<void>();
+  let renewing = false;
+  const { svc } = f.start(async () => {
+    if (!renewing) return mint();
+    inFlight.resolve();
+    return gate.promise;
+  });
+  const session = String((await svc.call("live", {}, ctx)).session);
+  f.tick(1_000);
+  renewing = true;
+  const extension = svc.call("live", { session }, ctx);
+  await inFlight.promise;
+  try {
+    await expect(svc.call("live", { session }, ctx)).rejects.toMatchObject({ word: "busy" });
+    await expect(svc.call("settle", { session, usedSeconds: 1 }, ctx)).rejects.toMatchObject({ word: "busy" });
+    expect(f.ai.balance(payer).held).toBe(90_050);
+  } finally {
+    gate.resolve(await mint());
+    await extension;
+  }
+  await svc.call("settle", { session, usedSeconds: 1 }, ctx);
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 50, held: 0 });
 });

@@ -13,8 +13,10 @@ import {
   type KeyState,
   ProviderError,
   providerJson,
+  type ReportTranscription,
   type RoutedChatRequest,
   timedFetch,
+  transcriptionJson,
 } from "@pol/svc-kit";
 import type { ValueMap } from "@pol/zu";
 
@@ -106,20 +108,21 @@ export async function mintSonioxKeys(opts: {
   readonly base: string;
   readonly key: string;
   readonly sessionId: string;
+  readonly claimToken: string;
   readonly sessionCapS: number;
   readonly count: number;
   readonly timeoutMs: number;
   readonly fetcher: typeof fetch;
 }): Promise<string[]> {
   const url = `${trimBase(opts.base)}/v1/auth/temporary-api-key`;
-  const body = JSON.stringify({
-    usage_type: "transcribe_websocket",
-    single_use: true,
-    expires_in_seconds: 300,
-    max_session_duration_seconds: opts.sessionCapS,
-    client_reference_id: `pol-zutalk:${opts.sessionId}`,
-  });
-  const tasks = Array.from({ length: opts.count }, async () => {
+  const tasks = Array.from({ length: opts.count }, async (_, lane) => {
+    const body = JSON.stringify({
+      usage_type: "transcribe_websocket",
+      single_use: true,
+      expires_in_seconds: 300,
+      max_session_duration_seconds: opts.sessionCapS,
+      client_reference_id: `pol-zutalk:${opts.sessionId}:${opts.claimToken}:${lane}`,
+    });
     const res = await timedFetch(
       "Soniox",
       opts.fetcher,
@@ -275,6 +278,8 @@ export async function transcribeSonioxFile(opts: {
   readonly fetcher: typeof fetch;
   readonly sleep: (ms: number) => Promise<void>;
   readonly webhook?: SonioxWebhookTarget;
+  readonly report?: ReportTranscription;
+  readonly onSubmit?: () => void;
 }): Promise<ZutalkToken[]> {
   const provider = "Soniox";
   const url = (path: string) => `${trimBase(opts.base)}${path}`;
@@ -302,9 +307,10 @@ export async function transcribeSonioxFile(opts: {
 
   try {
     const reqBody = buildSonioxTranscriptionBody(fileId, opts.jobName, opts.context, opts.webhook);
+    const read = (res: Response) => transcriptionJson(provider, res, opts.report);
+    opts.onSubmit?.();
     const created = asObject(
-      await providerJson(
-        provider,
+      await read(
         await timedFetch(
           provider,
           opts.fetcher,
@@ -326,10 +332,7 @@ export async function transcribeSonioxFile(opts: {
     let polls = 0;
     for (;;) {
       const statusObj = asObject(
-        await providerJson(
-          provider,
-          await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}`), { headers: auth }, 30_000),
-        ),
+        await read(await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}`), { headers: auth }, 30_000)),
       );
       if (statusObj?.status === "completed") break;
       if (statusObj?.status === "error") {
@@ -351,10 +354,7 @@ export async function transcribeSonioxFile(opts: {
     }
 
     const transcript = asObject(
-      await providerJson(
-        provider,
-        await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}/transcript`), { headers: auth }, 120_000),
-      ),
+      await read(await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}/transcript`), { headers: auth }, 120_000)),
     );
     const rawTokens = asArray(transcript?.tokens);
     if (!rawTokens) throw new ProviderError(provider, 502, "missing tokens");
