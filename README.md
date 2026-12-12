@@ -77,11 +77,61 @@ and account as other Pol commands. Use `--local` to work offline.
 
 Move with the arrow keys or `j` and `k`. Press Enter to open, Esc to go
 back, `/` to search, `?` for keys and `q` to quit. Use `v` for a wider
-reading view. Commands shows the available options without running them.
+reading view. Press `r` to refresh the current list.
 
 To sign in, choose **Sign In** and paste the link into **Connect New Device**
 on a device where you’re signed in. Check the city and account before
 choosing **Allow**, then compare the numbers. This lets the terminal act as
 your identity. Press Esc to cancel a pending sign-in.
+
+**Accounts** lists this device’s identities. Select one to switch, or choose
+**Add Account** when connected to a city URL. Switching clears the previous
+account’s views and drafts. **Sign Out** keeps the account on this device.
+
+**Settings** edits the defaults shared by the accounts in this `--dir`.
+Enter edits City or Host and toggles Local Mode or Daemon. Backspace resets
+a default. City selects a city, while Host supplies the endpoint for service
+and host-agent commands. Command flags take precedence over environment
+variables, then saved defaults. Use `--no-local` to override offline mode.
+Start a new MCP session to pick up changed city or local defaults.
+
+**Settings → Services** opens provider commands. Sign in to save choices,
+personal AI settings and keys for that account. They stay encrypted on this
+device. Changing the endpoint origin requires a new key or an empty key to
+remove the old one.
+
+### Run a Workshop plugin
+
+1. Open **Workshop**, select an app and review **Install**. Press `i` to
+   switch between available and installed apps. Installed apps have actions
+   for enabling, disabling, updating and removing them.
+2. Open an enabled third-party command plugin from its **+** menu shortcut
+   or find it under **Commands**. Press Enter on a command to read its help.
+3. Press Enter again to open options or run a read with no arguments. Enter
+   edits a field or cycles through choices. Backspace omits a field. Use
+   JSON for lists and maps. Press `x` to run or review. Writes require `y`
+   after review. Commands marked **CLI** handle credentials separately.
+
+### Make a plugin available in the terminal
+
+```sh
+pol plugin init demo-poll
+cd demo-poll
+pol plugin build
+pol plugin check
+```
+
+Export `commands(ctx)` with `defineCommands` in `src/index.ts`, as in the
+scaffold. Declare `doc`, `effect`, `args`, `ret` and a `run` handler for each
+command. Use `confirm` for actions that require approval. Publish the build
+through the city’s normal Workshop process and install it on the device.
+The TUI builds its menu and forms from the same command descriptions as
+`pol demo-poll --schema` and MCP. No terminal code is needed. A plugin with
+only a web page needs commands before it can run in the terminal.
+
+Try `pol demo-poll status --json` in the same data directory or start
+`pol mcp --apps demo-poll` and request `tools/list`. Refresh the MCP client’s
+tool list after installing or disabling plugins. An explicit `--apps` filter
+continues to limit which apps are visible.
 
 See [AGENTS.md](AGENTS.md).
