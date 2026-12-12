@@ -11,6 +11,8 @@ export interface StoredVenueReel {
   readonly byDid: string;
   readonly reelKey: string;
   readonly recordCid: string;
+  readonly billingCity?: string;
+  readonly payer?: string;
   readonly spaceRef: string;
   readonly spaceName: string;
   readonly startMs: number;
@@ -98,6 +100,8 @@ function mapReelRow(row: Record<string, unknown>): StoredVenueReel {
     byDid: String(row.by_did ?? ""),
     reelKey: String(row.reel_key ?? ""),
     recordCid: String(row.record_cid ?? ""),
+    ...(typeof row.billing_city === "string" ? { billingCity: row.billing_city } : {}),
+    ...(typeof row.payer_did === "string" ? { payer: row.payer_did } : {}),
     spaceRef: String(row.space_ref ?? ""),
     spaceName: String(row.space_name ?? ""),
     startMs: Number(row.start_ms ?? 0),
@@ -178,6 +182,8 @@ export class VenueStore {
         by_did TEXT NOT NULL,
         reel_key TEXT NOT NULL,
         record_cid TEXT NOT NULL,
+        billing_city TEXT,
+        payer_did TEXT,
         space_ref TEXT NOT NULL,
         space_name TEXT NOT NULL,
         start_ms INTEGER NOT NULL,
@@ -238,6 +244,8 @@ export class VenueStore {
   private ensureVenueReelColumns(): void {
     const cols = this.db.prepare("PRAGMA table_info(venue_reels)").all() as Record<string, unknown>[];
     const existing = new Set(cols.map((c) => String(c.name ?? "")));
+    if (!existing.has("billing_city")) this.db.exec("ALTER TABLE venue_reels ADD COLUMN billing_city TEXT");
+    if (!existing.has("payer_did")) this.db.exec("ALTER TABLE venue_reels ADD COLUMN payer_did TEXT");
     for (const col of ["spoken_json", "shown_json", "terms_json"] as const) {
       if (!existing.has(col)) {
         this.db.exec(`ALTER TABLE venue_reels ADD COLUMN ${col} TEXT NOT NULL DEFAULT '[]'`);
@@ -261,6 +269,8 @@ export class VenueStore {
     readonly byDid: string;
     readonly reelKey: string;
     readonly recordCid: string;
+    readonly billingCity?: string;
+    readonly payer?: string;
     readonly spaceRef: string;
     readonly spaceName: string;
     readonly startMs: number;
@@ -297,8 +307,8 @@ export class VenueStore {
         `INSERT INTO venue_reels (
           reel_ref, by_did, reel_key, record_cid, space_ref, space_name,
           start_ms, end_ms, state, parts_json, spoken_json, shown_json, terms_json,
-          blobs_ready, stt_state, last_error, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          blobs_ready, stt_state, last_error, updated_at_ms, billing_city, payer_did
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(reel_ref) DO UPDATE SET
           record_cid = excluded.record_cid,
           space_ref = excluded.space_ref,
@@ -332,6 +342,8 @@ export class VenueStore {
         nextStt,
         existing?.lastError ?? null,
         input.updatedAtMs,
+        input.billingCity ?? null,
+        input.payer ?? null,
       );
     const saved = this.getReel(input.reelRef);
     if (!saved) throw new Error(`Failed to persist venue reel ${input.reelRef}.`);

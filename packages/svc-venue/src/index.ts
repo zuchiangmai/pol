@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import type {} from "@pol/host/blobs";
 import type {} from "@pol/host/cities";
+import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
 import { CityServiceHub, cityKeys, isWho, readKey, type Who, whoField } from "@pol/svc-kit";
 import { hasRole } from "@pol/zu";
@@ -23,7 +24,7 @@ export * from "./reconcile.ts";
 export * from "./store.ts";
 
 export const name = "venue";
-export const inject = ["records", "blobs", "cities"];
+export const inject = ["records", "blobs", "cities", "quota"];
 
 export interface VenueConfig {
   readonly enabled: Volatile<boolean>;
@@ -32,6 +33,7 @@ export interface VenueConfig {
   readonly sonioxBase: string;
   readonly sonioxKeyEnv: string;
   readonly sonioxModel: Volatile<string>;
+  readonly microsPerSecond: Volatile<number>;
   readonly holdBreakMs: Volatile<number>;
   readonly photoDebounceMs: Volatile<number>;
   readonly waitMs: Volatile<number>;
@@ -46,6 +48,7 @@ export const Config = fields<VenueConfig>({
   sonioxBase: field.string("https://api.soniox.com"),
   sonioxKeyEnv: field.string("SONIOX_API_KEY"),
   sonioxModel: field.volatile(field.string("stt-async-v5")),
+  microsPerSecond: field.volatile(field.integer(0, 1_000_000, 0)),
   holdBreakMs: field.volatile(field.integer(100, 4 * 3_600_000, DEFAULT_HOLD_BREAK_MS)),
   photoDebounceMs: field.volatile(field.integer(10, 3_600_000, DEFAULT_PHOTO_DEBOUNCE_MS)),
   waitMs: field.volatile(field.integer(1_000, 86_400_000, 1_800_000)),
@@ -81,6 +84,7 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     createSonioxVenueTranscriber({
       base: config.sonioxBase,
       model: config.sonioxModel,
+      microsPerSecond: config.microsPerSecond,
       getKey: resolveSonioxKey,
       waitMs: config.waitMs,
       pollMs: config.pollMs,
@@ -100,6 +104,7 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     },
     sqlitePath: join(root, "venue.sqlite"),
     getCityDid: cityDidNow,
+    getLedger: () => ctx.quota.city.ai,
     isAuthorizedReelSigner: (cityDid, byDid) => {
       if (byDid === cityDid) return true;
       const requiredWho = readLive(config.who);

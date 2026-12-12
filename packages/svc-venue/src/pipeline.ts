@@ -20,8 +20,21 @@ import {
 } from "@pol/app-kit/kinds";
 import { type Live, readLive } from "@pol/boot/config";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
-import { asArray, asObject, type CityServiceHub, ProviderError, providerJson, timedFetch, type Who } from "@pol/svc-kit";
+import {
+  type AiBilling,
+  type AiBudget,
+  asArray,
+  asObject,
+  type CityServiceHub,
+  ProviderError,
+  providerJson,
+  runTranscription,
+  timedFetch,
+  transcriptionJson,
+  type Who,
+} from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
+import { venueAttempt, venueWork } from "./billing.ts";
 import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   type CandidateEvent,
@@ -51,6 +64,7 @@ export interface VenueSpeechToken {
 }
 
 export interface VenueTranscribeOptions {
+  readonly billing?: AiBilling;
   readonly terms?: readonly string[];
 }
 
@@ -151,6 +165,7 @@ export function createSonioxVenueTranscriber(opts: {
   readonly getKey: () => string | undefined;
   readonly waitMs: Live<number>;
   readonly pollMs: Live<number>;
+  readonly microsPerSecond?: Live<number>;
   readonly fetcher?: typeof fetch;
   readonly sleep?: (ms: number) => Promise<void>;
 }): VenueTranscriber {
@@ -163,119 +178,133 @@ export function createSonioxVenueTranscriber(opts: {
     async transcribe(audioBytes, mime, langs, transcribeOpts) {
       const key = opts.getKey();
       if (!key) throw new Error("No Soniox API key is configured for venue transcription.");
-      const auth = { authorization: `Bearer ${key}` };
-      const form = multipartOggBytes(audioBytes, mime || "audio/ogg");
-      const cleanTerms = (transcribeOpts?.terms ?? [])
-        .map((t) => t.trim())
-        .filter((t) => t !== "")
-        .slice(0, 200);
+      if (!transcribeOpts?.billing) throw new Error("Venue transcription requires a billing account.");
+      const model = readLive(opts.model);
+      return runTranscription({
+        billing: transcribeOpts.billing,
+        target: { provider: "soniox", model },
+        audio: audioBytes,
+        microsPerSecond: opts.microsPerSecond === undefined ? undefined : readLive(opts.microsPerSecond),
+        durationMs: (tokens) => tokens.reduce((last, token) => Math.max(last, token.endMs), 0),
+        async execute(report) {
+          const auth = { authorization: `Bearer ${key}` };
+          const form = multipartOggBytes(audioBytes, mime || "audio/ogg");
+          const cleanTerms = (transcribeOpts?.terms ?? [])
+            .map((t) => t.trim())
+            .filter((t) => t !== "")
+            .slice(0, 200);
 
-      const uploaded = asObject(
-        await providerJson(
-          provider,
-          await timedFetch(
-            provider,
-            fetcher,
-            urlOf("/v1/files"),
-            {
-              method: "POST",
-              headers: {
-                ...auth,
-                "content-type": form.contentType,
-                "content-length": String(form.body.byteLength),
-              },
-              body: form.body.slice(),
-            },
-            300_000,
-          ),
-        ),
-      );
-      const fileId = typeof uploaded?.id === "string" ? uploaded.id : "";
-      if (!fileId) throw new ProviderError(provider, 502, "missing Soniox file id");
-
-      let jobId = "";
-      try {
-        const created = asObject(
-          await providerJson(
-            provider,
-            await timedFetch(
-              provider,
-              fetcher,
-              urlOf("/v1/transcriptions"),
-              {
-                method: "POST",
-                headers: { ...auth, "content-type": "application/json" },
-                body: JSON.stringify({
-                  model: readLive(opts.model),
-                  file_id: fileId,
-                  language_hints: langs,
-                  enable_language_identification: true,
-                  enable_speaker_diarization: true,
-                  ...(cleanTerms.length > 0 ? { context: { terms: cleanTerms } } : {}),
-                }),
-              },
-              30_000,
-            ),
-          ),
-        );
-        jobId = typeof created?.id === "string" ? created.id : "";
-        if (!jobId) throw new ProviderError(provider, 502, "missing Soniox transcription job id");
-
-        const deadline = Date.now() + readLive(opts.waitMs);
-        const pollMs = Math.max(10, readLive(opts.pollMs));
-        for (;;) {
-          const status = asObject(
+          const uploaded = asObject(
             await providerJson(
               provider,
-              await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { headers: auth }, 30_000),
+              await timedFetch(
+                provider,
+                fetcher,
+                urlOf("/v1/files"),
+                {
+                  method: "POST",
+                  headers: {
+                    ...auth,
+                    "content-type": form.contentType,
+                    "content-length": String(form.body.byteLength),
+                  },
+                  body: form.body.slice(),
+                },
+                300_000,
+              ),
             ),
           );
-          if (status?.status === "completed") break;
-          if (status?.status === "error") {
-            throw new ProviderError(
-              provider,
-              502,
-              typeof status.error_message === "string" ? status.error_message : "Soniox transcription error",
+          const fileId = typeof uploaded?.id === "string" ? uploaded.id : "";
+          if (!fileId) throw new ProviderError(provider, 502, "missing Soniox file id");
+
+          let jobId = "";
+          try {
+            const created = asObject(
+              await transcriptionJson(
+                provider,
+                await timedFetch(
+                  provider,
+                  fetcher,
+                  urlOf("/v1/transcriptions"),
+                  {
+                    method: "POST",
+                    headers: { ...auth, "content-type": "application/json" },
+                    body: JSON.stringify({
+                      model,
+                      file_id: fileId,
+                      language_hints: langs,
+                      enable_language_identification: true,
+                      enable_speaker_diarization: true,
+                      ...(cleanTerms.length > 0 ? { context: { terms: cleanTerms } } : {}),
+                    }),
+                  },
+                  30_000,
+                ),
+                report,
+              ),
+            );
+            jobId = typeof created?.id === "string" ? created.id : "";
+            if (!jobId) throw new ProviderError(provider, 502, "missing Soniox transcription job id");
+
+            const deadline = Date.now() + readLive(opts.waitMs);
+            const pollMs = Math.max(10, readLive(opts.pollMs));
+            for (;;) {
+              const status = asObject(
+                await transcriptionJson(
+                  provider,
+                  await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { headers: auth }, 30_000),
+                  (answer) => report(answer, jobId),
+                ),
+              );
+              if (status?.status === "completed") break;
+              if (status?.status === "error" || status?.status === "failed") {
+                throw new ProviderError(
+                  provider,
+                  502,
+                  typeof status.error_message === "string" ? status.error_message : "Soniox transcription error",
+                );
+              }
+              if (Date.now() >= deadline) throw new ProviderError(provider, 504, "Soniox transcription timed out");
+              await sleep(pollMs);
+            }
+
+            const transcript = asObject(
+              await transcriptionJson(
+                provider,
+                await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}/transcript`), { headers: auth }, 120_000),
+                (answer) => report(answer, jobId),
+              ),
+            );
+            const rawTokens = asArray(transcript?.tokens) ?? [];
+            const tokens: VenueSpeechToken[] = [];
+            for (const raw of rawTokens) {
+              const o = asObject(raw);
+              if (!o || typeof o.text !== "string" || o.text === "") continue;
+              const startMs = Math.max(0, Math.round(Number(o.start_ms ?? o.start ?? 0)));
+              const endMs = Math.max(startMs + 20, Math.round(Number(o.end_ms ?? o.end ?? startMs + 20)));
+              const speaker = o.speaker !== undefined && o.speaker !== null ? String(o.speaker) : undefined;
+              const language = typeof o.language === "string" && o.language !== "" ? o.language : undefined;
+              tokens.push({
+                text: o.text,
+                startMs,
+                endMs,
+                ...(speaker ? { speaker } : {}),
+                ...(language ? { language } : {}),
+              });
+            }
+            return tokens;
+          } finally {
+            if (jobId) {
+              await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { method: "DELETE", headers: auth }, 10_000).catch(
+                () => undefined,
+              );
+            }
+            await timedFetch(provider, fetcher, urlOf(`/v1/files/${fileId}`), { method: "DELETE", headers: auth }, 10_000).catch(
+              () => undefined,
             );
           }
-          if (Date.now() >= deadline) throw new ProviderError(provider, 504, "Soniox transcription timed out");
-          await sleep(pollMs);
-        }
-
-        const transcript = asObject(
-          await providerJson(
-            provider,
-            await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}/transcript`), { headers: auth }, 120_000),
-          ),
-        );
-        const rawTokens = asArray(transcript?.tokens) ?? [];
-        const tokens: VenueSpeechToken[] = [];
-        for (const raw of rawTokens) {
-          const o = asObject(raw);
-          if (!o || typeof o.text !== "string" || o.text === "") continue;
-          const startMs = Math.max(0, Math.round(Number(o.start_ms ?? o.start ?? 0)));
-          const endMs = Math.max(startMs + 20, Math.round(Number(o.end_ms ?? o.end ?? startMs + 20)));
-          const speaker = o.speaker !== undefined && o.speaker !== null ? String(o.speaker) : undefined;
-          const language = typeof o.language === "string" && o.language !== "" ? o.language : undefined;
-          tokens.push({
-            text: o.text,
-            startMs,
-            endMs,
-            ...(speaker ? { speaker } : {}),
-            ...(language ? { language } : {}),
-          });
-        }
-        return tokens;
-      } finally {
-        if (jobId) {
-          await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { method: "DELETE", headers: auth }, 10_000).catch(
-            () => undefined,
-          );
-        }
-        await timedFetch(provider, fetcher, urlOf(`/v1/files/${fileId}`), { method: "DELETE", headers: auth }, 10_000).catch(
-          () => undefined,
-        );
-      }
+        },
+      });
     },
   };
 }
@@ -807,6 +836,8 @@ function stripPartSuffix(title: string): string {
   return title.replace(/\s*\(Part\s+\d+\)\s*$/i, "").trim();
 }
 
+export type VenueTrigger = { readonly kind: "automatic" } | { readonly kind: "manual"; readonly asker: string };
+
 export interface VenueEngineOptions {
   readonly storage: Storage;
   readonly made: MadeBlobs;
@@ -814,6 +845,7 @@ export interface VenueEngineOptions {
   readonly store?: VenueStore;
   readonly sqlitePath: string;
   readonly getCityDid: () => string | undefined;
+  readonly getLedger: () => AiBudget | undefined;
   readonly isAuthorizedReelSigner: (cityDid: string, byDid: string) => boolean;
   readonly getOfficeDids: (cityDid: string) => ReadonlySet<string>;
   readonly putCityRecord: (type: string, key: string, body: ValueMap) => Promise<Stat>;
@@ -877,14 +909,14 @@ export class VenueEngine {
     return undefined;
   }
 
-  onRecordKept(header: Header): void {
+  onRecordKept(header: Header, trigger: VenueTrigger = { kind: "automatic" }): void {
     if (this.disposed || !readLive(this.opts.enabled)) return;
     const cityDid = this.opts.getCityDid();
     if (!cityDid || header.to !== cityDid) return;
 
     if (header.type === Reels.type) {
       this.enqueue(async () => {
-        await this.ingestReelPath(cityDid, header.by, header.key);
+        await this.ingestReelPath(cityDid, header.by, header.key, trigger.kind === "manual" ? trigger.asker : cityDid);
         await this.drainReadyReels(cityDid);
       });
       return;
@@ -986,7 +1018,7 @@ export class VenueEngine {
     }
   }
 
-  private async ingestReelPath(cityDid: string, byDid: string, reelKey: string): Promise<void> {
+  private async ingestReelPath(cityDid: string, byDid: string, reelKey: string, payer: string): Promise<void> {
     const store = this.storage.existing(byDid);
     if (!store) return;
     const top = resolvePath(store.atPath(Reels.type, reelKey), this.storage.lookup).refersTo;
@@ -1003,6 +1035,8 @@ export class VenueEngine {
       byDid,
       reelKey,
       recordCid: top.cid.toString(),
+      billingCity: cityDid,
+      payer,
       spaceRef: decoded.space,
       spaceName,
       startMs: decoded.start,
@@ -1040,12 +1074,11 @@ export class VenueEngine {
         const spoken = fresh.spoken.map((s) => s.trim()).filter((s) => s !== "");
         const sttLangs = spoken.length > 0 ? spoken : readLive(this.opts.langs);
         const terms = fresh.terms.map((t) => t.trim()).filter((t) => t !== "");
-        const tokens = await this.opts.transcriber.transcribe(
-          continuousOgg,
-          "audio/ogg",
-          sttLangs,
-          terms.length > 0 ? { terms } : undefined,
-        );
+        const work = venueWork(this.store, this.opts.getLedger(), cityDid, [fresh.reelRef]);
+        const tokens = await this.opts.transcriber.transcribe(continuousOgg, "audio/ogg", sttLangs, {
+          billing: venueAttempt(work, "transcribe", "audio"),
+          ...(terms.length ? { terms } : {}),
+        });
         const newUtterances = utterancesFromTokens(fresh.startMs, tokens);
         const reelText = newUtterances.map((u) => u.text).join(" ");
 
