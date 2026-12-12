@@ -1178,6 +1178,8 @@ export interface DemosSnapshot {
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
   readonly botOrder: readonly string[];
+  readonly libraryTasks: readonly DemosTaskDetail[];
+  readonly starredItems: readonly string[];
   readonly tasks: readonly DemosTaskSummary[];
   readonly receipts: readonly DemosReceipt[];
   readonly active?: DemosTaskDetail;

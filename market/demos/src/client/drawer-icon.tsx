@@ -1,0 +1,36 @@
+import type { ReactNode } from "react";
+
+const paths = {
+  settings:
+    "M10 3h4l.6 2.2 2 .9 2-.9 2.2 3.6-1.6 1.8v2.8l1.6 1.8-2.2 3.6-2-.9-2 .9L14 21h-4l-.6-2.2-2-.9-2 .9-2.2-3.6 1.6-1.8v-2.8L3.2 8.8l2.2-3.6 2 .9 2-.9ZM15.2 12a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0Z",
+  close: "m6 6 12 12M6 18 18 6",
+  search: "M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM15.5 15.5 21 21",
+  filter: "M3 6h18M6 12h12M10 18h4",
+  star: "m12 3 2.9 5.9 6.5 1-4.7 4.6 1.1 6.4-5.8-3-5.8 3 1.1-6.4-4.7-4.6 6.5-1Z",
+  download: "M12 3v12m-5-5 5 5 5-5M4 15v4q0 1 1 1h14q1 0 1-1v-4",
+  page: "M6 3h8l5 5v12q0 1-1 1H6q-1 0-1-1V4q0-1 1-1Zm7 0v6h6M9 13h6m-6 4h5",
+  file: "M6 3h8l5 5v12q0 1-1 1H6q-1 0-1-1V4q0-1 1-1Zm7 0v6h6",
+  memory: "M6 21V5q0-2 2-2h8q2 0 2 2v16l-6-4Z",
+  skill: "m11 4 2.2 6 5.8 2-5.8 2L11 20l-2-6-6-2 6-2Zm7-2v5m-2.5-2.5h5",
+  attachment: "M8.5 12.5 16 5a3.5 3.5 0 0 1 5 5l-9.4 9.4a5.5 5.5 0 1 1-7.8-7.8l8.7-8.7m-4 9.6a1.5 1.5 0 1 0 2.1 2.1L17 8",
+  routine: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l3 2",
+  calendar: "M4 6q0-1 1-1h14q1 0 1 1v13q0 1-1 1H5q-1 0-1-1ZM8 3v4m8-4v4M4 10h16m-12 4h2m4 0h2",
+};
+
+export function DrawerIcon({ icon, filled = false }: { readonly icon: keyof typeof paths; readonly filled?: boolean }): ReactNode {
+  return (
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      strokeWidth="1.7"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill={filled ? "currentColor" : "none"}
+      aria-hidden="true"
+    >
+      <path d={paths[icon]} />
+    </svg>
+  );
+}

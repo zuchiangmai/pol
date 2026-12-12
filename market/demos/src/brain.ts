@@ -82,7 +82,7 @@ export function createBrainOperations(deps: {
     }
   };
 
-  const syncBotBrain = async (botId: string, markRead = false): Promise<string | undefined> => {
+  const syncBotBrain = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
     const agent = ctx["svc.agent"];
     if (!agent || isDisposed()) return undefined;
     const resolved = resolveBotAndOwner(botId);
@@ -93,7 +93,7 @@ export function createBrainOperations(deps: {
         agent.call("memory-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
         agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
       ]);
-      if (isDisposed()) return undefined;
+      if (isDisposed() || !current()) return undefined;
       let homeJobId: string | undefined;
 
       if (isPlainRecord(homeRes)) {

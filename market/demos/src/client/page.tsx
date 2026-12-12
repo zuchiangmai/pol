@@ -76,10 +76,19 @@ export function DemosPage({
     }
   }, [snap.ready, snap.canManageCity, snap.activeBot.id, snap.bots, configure, uiActions]);
 
-  const canvasDeliverable =
-    ui.drawerOpen && ui.drawerTab === "canvas" && activeForCurrentBot
-      ? (activeDeliverables.find((d) => d.id === ui.canvasDeliverableId) ?? activeDeliverables.at(-1))
+  const returnTab = useRef<"activity" | "library">("activity");
+  useEffect(() => {
+    if (!ui.drawerOpen) returnTab.current = "activity";
+    else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
+  }, [ui.drawerOpen, ui.drawerTab]);
+
+  const canvasTask =
+    ui.drawerOpen && ui.drawerTab === "canvas"
+      ? ui.canvasJobId && ui.canvasJobId !== activeForCurrentBot?.job
+        ? snap.libraryTasks.find((task) => task.job === ui.canvasJobId)
+        : activeForCurrentBot
       : undefined;
+  const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
 
   const backTarget = { label: t("Home"), go: () => go("/") };
   const plain = <PageBar title={title} picture={null} back={backTarget} />;
@@ -210,12 +219,12 @@ export function DemosPage({
             ) : null}
 
             {ui.drawerOpen && snap.bots.length > 0 ? (
-              canvasDeliverable && activeForCurrentBot ? (
+              canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
                   useFile={useFile}
-                  job={activeForCurrentBot.job}
+                  job={canvasTask.job}
                   deliverable={canvasDeliverable}
-                  deliverables={activeDeliverables}
+                  deliverables={canvasTask.deliverables}
                   receipts={snap.receipts}
                   canManageCity={snap.canManageCity}
                   cityClosed={snap.cityClosed}
@@ -223,13 +232,18 @@ export function DemosPage({
                   adopt={adopt}
                   go={go}
                   toast={toast}
-                  onSelectDeliverable={(id) => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: id })}
-                  onBackToProfile={() => uiActions.setDrawerTab("activity")}
+                  onSelectDeliverable={(id) => uiActions.openCanvas({ job: canvasTask.job, deliverableId: id })}
+                  onBackToProfile={() => uiActions.setDrawerTab(returnTab.current)}
                   onClose={() => uiActions.setDrawerOpen(false)}
                   t={t}
                 />
               ) : (
                 <AgentBrainDrawer
+                  key={JSON.stringify([snap.city, snap.me, snap.activeBot.id])}
+                  useFile={useFile}
+                  configure={configure}
+                  libraryTasks={snap.libraryTasks}
+                  starredItems={snap.starredItems}
                   activeBot={snap.activeBot}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}

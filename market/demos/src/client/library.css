@@ -1,0 +1,244 @@
+.dm-drawer .dm-brain-hero {
+  padding-block: 0 8px;
+}
+
+.dm-drawer .dm-work-main,
+.dm-drawer .dm-acts {
+  min-width: 0;
+}
+
+.dm-drawer .dm-hero-name,
+.dm-drawer .dm-work-title,
+.dm-drawer .dm-work-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dm-drawer .dm-work-title {
+  font-size: 15px;
+}
+
+.dm-drawer .dm-work-sub,
+.dm-drawer .dm-mini-link,
+.dm-drawer .dm-brain-head {
+  font-size: 13px;
+}
+
+.dm-drawer .dm-seg-btn {
+  font-size: 14px;
+  min-height: 38px;
+}
+
+.dm-drawer .dm-lib-pane {
+  gap: 0;
+  min-height: min-content;
+}
+
+.dm-file-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 6px;
+  color: var(--ui-muted);
+}
+
+.dm-file-bar .dm-lib-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  border-radius: var(--ui-radius-md);
+}
+
+.dm-file-bar .dm-lib-search:focus-within {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+
+.dm-file-bar .dm-lib-search-input {
+  width: 100%;
+  font-size: 15px;
+}
+
+.dm-file-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: var(--ui-radius-full);
+  color: var(--ui-muted);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+}
+
+.dm-file-tool:hover,
+.dm-file-tool[aria-expanded="true"],
+.dm-file-tool[data-filtered="true"] {
+  background: var(--ui-hover);
+  color: var(--ui-ink);
+}
+
+.dm-file-star[aria-pressed="true"] {
+  color: var(--ui-accent);
+}
+
+.dm-file-sort {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.dm-file-options:not([hidden]) {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: min(100%, 266px);
+  padding: 10px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-raised);
+  color: var(--ui-ink);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ui-ink) 10%, transparent);
+  font-size: 14px;
+}
+
+.dm-file-options label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 42px;
+}
+
+.dm-file-options select {
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: end;
+  background: transparent;
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+}
+
+.dm-file-options option {
+  background: var(--ui-raised);
+}
+
+.dm-file-options .dm-lib-filters {
+  padding: 8px 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  border-top: 1px solid var(--ui-line);
+}
+
+.dm-file-options .dm-lib-pill {
+  flex: 1 1 auto;
+  min-height: 35px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+
+.dm-library-period {
+  margin: 12px 0 6px 4px;
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dm-library-entry,
+.dm-file-open,
+.dm-file-memory {
+  display: flex;
+  align-items: center;
+  border-radius: var(--ui-radius-md);
+  min-width: 0;
+}
+
+.dm-library-entry {
+  color: var(--ui-ink);
+  flex-shrink: 0;
+}
+
+.dm-library-entry:hover,
+.dm-library-entry:focus-within {
+  background: var(--ui-hover);
+}
+
+.dm-file-open,
+.dm-file-memory,
+.dm-library-source {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dm-file-open,
+.dm-file-memory {
+  border: 0;
+  padding: 10px 6px;
+  gap: 10px;
+  min-height: 56px;
+  text-align: start;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+}
+
+.dm-file-open {
+  cursor: pointer;
+}
+
+.dm-library-source .dm-file-open {
+  width: 100%;
+}
+
+.dm-library-source blockquote {
+  margin: 0 4px 10px 8px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--ui-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.dm-file-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--dm-bubble-bg);
+  color: var(--ui-muted);
+  object-fit: cover;
+}
+
+.dm-file-memory .dm-mini-link {
+  padding-inline-start: 0;
+}
+
+@media (hover: hover) and (min-width: 761px) {
+  .dm-library-entry:not(:hover, :focus-within) .dm-file-star[aria-pressed="false"] {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dm-file-tool,
+  .dm-drawer .dm-icon-pill,
+  .dm-drawer .dm-seg-btn,
+  .dm-drawer .dm-mini-link,
+  .dm-file-options .dm-lib-pill {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

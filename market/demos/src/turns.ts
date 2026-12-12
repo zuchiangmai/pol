@@ -331,7 +331,7 @@ function collectCitationsFromResult(
   }
 }
 
-function parseUserEventPayload(raw: string): {
+export function parseUserEventPayload(raw: string): {
   readonly text: string;
   readonly attachments: readonly string[];
   readonly localContext: boolean;

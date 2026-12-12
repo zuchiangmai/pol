@@ -111,6 +111,7 @@ export interface ConfigureInput {
   readonly hiddenBots?: readonly string[];
   readonly unreadBots?: readonly string[];
   readonly botOrder?: readonly string[];
+  readonly libraryStar?: { readonly bot: string; readonly id: string; readonly starred: boolean };
   readonly clearActive?: boolean;
   readonly refresh?: boolean;
 }
@@ -1539,6 +1540,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
         botOrder: s.optional(s.doc(s.array(s.string(64), 64), "Ordered Bot identifiers in the left sidebar")),
+        libraryStar: s.optional(
+          s.object({
+            bot: s.doc(s.string(80), "Current Bot identifier"),
+            id: s.doc(s.string(1024), "Local Library item identifier"),
+            starred: s.doc(s.boolean(), "Star this Library item on this device"),
+          }),
+        ),
         clearActive: s.optional(s.doc(s.boolean(), "Start a fresh session on the active Agent")),
         refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks, routines, memories, and device plugin schemas")),
       }),
@@ -1550,7 +1558,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         forbidden: "Only coordinators can use Assistant.",
-        not_found: "No Agent matches that identifier.",
+        not_found: "No Agent or Library item matches that identifier.",
+        invalid: "You’ve reached the star limit.",
+        external_failed: "Couldn’t save the star.",
       },
       async run(args) {
         await ops.ensureReady();
