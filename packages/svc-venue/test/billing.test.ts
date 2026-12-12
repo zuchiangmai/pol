@@ -101,6 +101,18 @@ test("a paid failure settles provider usage and an accepted job without a receip
   expect(ai.totals()).toEqual({ used: 83, spent: 23, pending: 60, held: 0 });
 });
 
+test("an accepted job's duration is not a receipt while it is queued or processing", async () => {
+  const { ai, run, jobs } = speech(100, 30);
+  jobs.push(
+    Response.json({ id: "job", status: "queued", audio_duration_ms: 1200 }),
+    Response.json({ status: "processing", audio_duration_ms: 1200 }),
+    Response.json({ status: "failed", audio_duration_ms: 1200 }),
+  );
+  await expect(run()).rejects.toThrow();
+  expect(ai.history(payer).items).toMatchObject([{ state: "pending", ceiling: 60 }]);
+  expect(ai.totals()).toEqual({ used: 60, spent: 0, pending: 60, held: 0 });
+});
+
 test("an unpriced service still records actual receipts and flags unknown charges without a cap", async () => {
   const { ai, run, jobs } = speech(undefined, 0);
   jobs.push(

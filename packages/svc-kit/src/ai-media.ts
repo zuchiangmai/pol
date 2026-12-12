@@ -303,8 +303,9 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
     const data = asObject(answer);
     const raw = asObject(data?.usage);
     const ms = positive(data?.audio_duration_ms);
-    const failed = data?.status === "failed" || data?.status === "error";
-    nativeSeconds = positive(raw?.seconds) ?? (failed ? undefined : ms ? ms / 1000 : positive(data?.duration)) ?? nativeSeconds;
+    const completed = provider === "soniox" ? data?.status === "completed" : data?.status !== "failed" && data?.status !== "error";
+    const duration = ms ? ms / 1000 : positive(data?.duration);
+    nativeSeconds = positive(raw?.seconds) ?? (completed ? duration : undefined) ?? nativeSeconds;
     usage = { ...usage, ...usageOf(answer, id) };
     if (provider === "soniox" && data?.id && !data.error) accepted = true;
   };
