@@ -46,6 +46,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "transcribe_audio",
   "synthesize_deck_article",
   "draw_illustration",
+  "declare_goal",
   "deliver_draft",
   "publish_city_notice",
   "publish_city_archive",
@@ -914,6 +915,7 @@ export class AgentGate {
     const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
       billing: this.billing(session.jobId, "tool"),
+      ...(session.lease ? { lease: session.lease } : {}),
       publication: { kind: session.routine ? "routine" : "foreground", callId },
       city: session.city,
       ...(session.citySite !== undefined ? { citySite: session.citySite } : {}),

@@ -128,6 +128,7 @@ const HOST_TOOLS = [
   "transcribe_audio",
   "synthesize_deck_article",
   "draw_illustration",
+  "declare_goal",
   "deliver_draft",
   "publish_city_notice",
   "publish_city_archive",

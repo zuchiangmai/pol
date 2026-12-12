@@ -1004,6 +1004,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_transcribe_audio",
       "pol_synthesize_deck_article",
       "pol_draw_illustration",
+      "pol_declare_goal",
       "pol_deliver_draft",
       "pol_propose_actions",
       "pol_propose_draft",

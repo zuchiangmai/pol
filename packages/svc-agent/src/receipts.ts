@@ -4,7 +4,7 @@ import { bodyCid, type ValueMap } from "@pol/zu";
 import type { CityRecordSigner } from "./city-pass.ts";
 import { inputDigest, type RunLease } from "./inbox.ts";
 import type { AgentStore } from "./store.ts";
-import { type Goal, type PublicationType, type Published, requestedGoal, type Verdict } from "./verification.ts";
+import { declaredGoal, draftKind, type Goal, type PublicationType, type Published, requestedGoal, type Verdict } from "./verification.ts";
 
 const SCHEMA = `
 create table if not exists agent_writes (
@@ -74,6 +74,17 @@ interface Declined {
 const unknownResult: Declined = { published: false, pending: true, error: "Check the previous publication before continuing." };
 const denied = (error: string): Declined => ({ published: false, denied: true, error });
 
+function goalFields(goal: Goal) {
+  return [
+    goal.kind,
+    "count" in goal ? goal.count : 1,
+    goal.kind === "draft" ? (goal.expected ?? null) : null,
+    Number(goal.kind === "draft" && goal.illustrated),
+    Number(goal.kind === "draft" && goal.sourced),
+    goal.kind === "publish" ? (goal.target ?? null) : null,
+  ];
+}
+
 function matchingRecord(storage: Storage, city: string, type: string, key: string, expected: string): string | undefined {
   const held = storage.existing(city)?.current(type, key);
   return held?.header.to === city && held.header.body?.toString() === expected ? held.cid.toString() : undefined;
@@ -96,8 +107,7 @@ export class AgentReceipts {
       goal = {
         kind: "draft",
         count: Number(row.count),
-        expected:
-          row.expected === "post_article" || row.expected === "bulletin_notice" || row.expected === "report" ? row.expected : undefined,
+        expected: draftKind(row.expected),
         illustrated: row.illustrated === 1,
         sourced: row.sourced === 1,
       };
@@ -109,36 +119,49 @@ export class AgentReceipts {
     return { goal, after: Number(row?.after_seq ?? 0), version: Number(row?.version ?? 0) };
   }
 
-  requestsPictures({ taskId }: RunLease): boolean {
-    const { goal } = this.latest(taskId);
-    return goal.kind === "draft" && goal.illustrated;
-  }
-
-  consume({ jobId, taskId }: RunLease): void {
-    const previous = this.latest(taskId);
+  private instructions({ jobId, taskId }: RunLease, previous?: { version: number; goal: Goal }) {
     const inputs = this.db
       .prepare(`select seq, prompt from agent_inputs
       where job_id = ? and task_id = ? and seq > ? and state in ('delivering','consumed') and kind != 'approval' order by seq`)
-      .all(jobId, taskId, previous.version);
+      .all(jobId, taskId, previous?.version ?? 0);
     const last = inputs.at(-1);
     if (!last) return;
-    let goal = previous.goal;
+    let goal: Goal = previous?.goal ?? { kind: "answer" };
     for (const input of inputs) goal = requestedGoal(String(input.prompt), goal);
+    return { goal, version: Number(last.seq) };
+  }
+
+  requestsPictures(lease: RunLease): boolean {
+    const goal = this.instructions(lease)?.goal;
+    return goal?.kind === "draft" && goal.illustrated;
+  }
+
+  consume(lease: RunLease): void {
+    const { jobId, taskId } = lease;
+    const check = this.instructions(lease, this.latest(taskId));
+    if (!check) return;
     this.db
       .prepare(`insert into agent_checks (task_id, version, job_id, after_seq, kind, count, expected, illustrated, sourced, target)
       values (?, ?, ?, (select coalesce(max(seq), 0) from agent_events where job_id = ?), ?, ?, ?, ?, ?, ?)`)
-      .run(
-        taskId,
-        Number(last.seq),
-        jobId,
-        jobId,
-        goal.kind,
-        "count" in goal ? goal.count : 1,
-        goal.kind === "draft" ? (goal.expected ?? null) : null,
-        Number(goal.kind === "draft" && goal.illustrated),
-        Number(goal.kind === "draft" && goal.sourced),
-        goal.kind === "publish" ? (goal.target ?? null) : null,
-      );
+      .run(taskId, check.version, jobId, jobId, ...goalFields(check.goal));
+  }
+
+  declare(lease: RunLease, input: Record<string, unknown>) {
+    return this.store.transaction(() => {
+      const { jobId, taskId } = lease;
+      this.store.inbox.assertCurrent(lease);
+      if (this.store.inbox.hasPending(lease) || this.store.inbox.saving(jobId)) {
+        throw new Error("The task has changed. Review the latest instructions.");
+      }
+      const { version, goal: current } = this.latest(taskId);
+      const goal = declaredGoal(input, current);
+      const updated = this.db
+        .prepare(`update agent_checks set kind = ?, count = ?, expected = ?, illustrated = ?, sourced = ?, target = ?
+        where version = ? and task_id = ? and job_id = ? and result is null`)
+        .run(...goalFields(goal), version, taskId, jobId);
+      if (!updated.changes) throw new Error("This task is no longer accepting a delivery goal.");
+      return { version, goal };
+    });
   }
 
   private prepare(input: Publication): { id: string; key: string; body: string } | Declined | Published | PublicationApproval {

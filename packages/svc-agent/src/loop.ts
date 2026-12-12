@@ -2242,6 +2242,7 @@ export class AgentRunner {
     return {
       city: this.city,
       billing: this.gate.billing(job.id, "tool"),
+      ...(run.lease ? { lease: run.lease } : {}),
       ...(citySite ? { citySite } : {}),
       asker: run.asker,
       owner: job.owner,

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
-import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
+import type { AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
   type AiBilling,
@@ -33,6 +33,7 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -50,7 +51,7 @@ import {
   type ReaderScope,
   SessionTaintTracker,
 } from "./taint.ts";
-import type { PublicationType } from "./verification.ts";
+import { DRAFT_KINDS, draftKind, type PublicationType } from "./verification.ts";
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -83,6 +84,7 @@ const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
   readonly billing?: AiBilling | undefined;
+  readonly lease?: RunLease;
   readonly publication?: PublicationAuthority;
   readonly city: string;
   readonly citySite?: string;
@@ -476,12 +478,6 @@ const resolveForWrite = (rel) => {
 
 const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
 const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "skipped"]);
-const DELIVER_DRAFT_KINDS = new Set<Exclude<AgentDeliverableKind, "plugin_actions">>([
-  "post_article",
-  "archive_batch",
-  "bulletin_notice",
-  "report",
-]);
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
 
@@ -1181,6 +1177,29 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const declareGoal: AgentTool = {
+    name: "declare_goal",
+    description:
+      "Record the user's requested delivery before working. For drafts give count, expected format, illustrated and sourced. For a shortlist give count. For publication give only the requested target. This never approves a write.",
+    parameters: {
+      type: "object",
+      required: ["kind"],
+      additionalProperties: false,
+      properties: {
+        kind: { type: "string", enum: ["draft", "shortlist", "publish"] },
+        count: { type: "integer", minimum: 1, description: "Number of distinct outputs requested." },
+        expected: { type: "string", enum: DRAFT_KINDS },
+        illustrated: { type: "boolean", description: "Every draft needs a readable image." },
+        sourced: { type: "boolean", description: "Every draft needs a verifiable archive reference." },
+        target: { type: "string", enum: ["notice/post", "arc/item"] },
+      },
+    },
+    async execute(input, ctx) {
+      if (!ctx.store || ctx.lease?.jobId !== ctx.jobId) throw new Error("A delivery goal requires an active task.");
+      return ctx.store.receipts.declare(ctx.lease, input);
+    },
+  };
+
   const deliverDraft: AgentTool = {
     name: "deliver_draft",
     description:
@@ -1191,7 +1210,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         kind: {
           type: "string",
-          enum: ["post_article", "archive_batch", "bulletin_notice", "report"],
+          enum: DRAFT_KINDS,
           description: "Structured deliverable kind.",
         },
         title: { type: "string", description: "Human-readable deliverable title." },
@@ -1222,10 +1241,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (rawKind === "plugin_actions") {
         throw new Error("plugin_actions deliverables must be created via propose_actions");
       }
-      if (!DELIVER_DRAFT_KINDS.has(rawKind as Exclude<AgentDeliverableKind, "plugin_actions">)) {
-        throw new Error(`deliver_draft kind must be one of ${[...DELIVER_DRAFT_KINDS].join(", ")}`);
-      }
-      const kind = rawKind as Exclude<AgentDeliverableKind, "plugin_actions">;
+      const kind = draftKind(rawKind);
+      if (!kind) throw new Error(`deliver_draft kind must be one of ${DRAFT_KINDS.join(", ")}`);
       const title = typeof input.title === "string" ? input.title.trim() : "";
       if (!title) throw new Error("deliver_draft requires a non-empty title");
       const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
@@ -2271,6 +2288,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     transcribeAudioTool,
     synthesizeDeckArticleTool,
     drawIllustrationTool,
+    declareGoal,
     deliverDraft,
     publishCityNoticeTool,
     publishCityArchiveTool,

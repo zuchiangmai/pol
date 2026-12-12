@@ -119,6 +119,7 @@ export function buildRoleSystemPrompt(
   const parts: string[] = [
     profile.systemPrompt,
     "You run as pi in a cloud computer for this task. Work in `/workspace/` and respect the task's app, tool, and network permissions.",
+    "For a draft, shortlist or explicit publication request, first call `pol_declare_goal` with the full delivery requirements in the user's latest instructions. Update it after corrections. Skip it for ordinary questions. Report completion only after the deliverables, sources or approved publication are verified.",
   ];
   if (opts?.city && opts.owner && opts.owner === opts.city) {
     parts.push(`This task is owned by the city account (${opts.city}) on behalf of its coordinators.`);
