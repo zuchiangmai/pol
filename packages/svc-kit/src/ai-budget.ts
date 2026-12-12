@@ -20,7 +20,17 @@ export interface AiRuleChange {
   readonly month?: number;
 }
 
+interface RequestBytes {
+  readonly requestBytes: number;
+  readonly messageBytes: number;
+  readonly resultBytes: number;
+  readonly definitionBytes: number;
+  readonly imageBytes: number;
+}
+
 export interface AiAttempt {
+  readonly bot?: string;
+  readonly bytes?: RequestBytes;
   readonly id: string;
   readonly payer: string;
   readonly service: string;
@@ -78,6 +88,16 @@ function summary(row: Row) {
     task: String(row.task),
     step: String(row.step),
     group: String(row.bundle),
+    ...(row.bot ? { bot: String(row.bot) } : {}),
+    ...(typeof row.request_bytes === "number"
+      ? {
+          requestBytes: row.request_bytes,
+          messageBytes: Number(row.message_bytes),
+          resultBytes: Number(row.result_bytes),
+          definitionBytes: Number(row.definition_bytes),
+          imageBytes: Number(row.image_bytes),
+        }
+      : {}),
     state: String(row.state),
     source: String(row.source),
     ...(row.cost !== null ? { cost: Number(row.cost) + Number(row.delta) } : {}),
@@ -141,6 +161,10 @@ export class AiBudget {
      input integer not null default 0, output integer not null default 0, hit integer not null default 0, creation integer not null default 0,
      reasoning integer not null default 0, units integer not null default 0, estimated integer not null default 0, failed integer not null default 0,
      unique(provider,receipt)
+   ) strict;
+   create table if not exists ai_inputs(
+     call_id text primary key references ai_calls(id),bot text not null,
+     request_bytes integer,message_bytes integer,result_bytes integer,definition_bytes integer,image_bytes integer
    ) strict;
    create table if not exists ai_observed(id text primary key references ai_calls(id), receipt text, estimate integer) strict;
    create index if not exists ai_month_rule on ai_calls(month,rule);
@@ -351,6 +375,22 @@ export class AiBudget {
           this.revision(),
           amount,
         );
+      if (call.bot || call.bytes) {
+        const sizes = call.bytes;
+        this.db
+          .prepare(
+            "insert into ai_inputs(call_id,bot,request_bytes,message_bytes,result_bytes,definition_bytes,image_bytes) values(?,?,?,?,?,?,?)",
+          )
+          .run(
+            call.id,
+            call.bot ?? "",
+            sizes?.requestBytes ?? null,
+            sizes?.messageBytes ?? null,
+            sizes?.resultBytes ?? null,
+            sizes?.definitionBytes ?? null,
+            sizes?.imageBytes ?? null,
+          );
+      }
       this.add(b.month, b.payer, 0, amount, 0);
       return call.id;
     });
@@ -548,7 +588,7 @@ export class AiBudget {
     const where = opts.task === undefined ? "month=?" : opts.month === undefined ? "task=?" : "task=? and month=?";
     const rows = this.db
       .prepare(
-        `select *, (select estimate from ai_observed where id=ai_calls.id) as estimate from ai_calls where payer in(select value from json_each(?)) and ${where} and seq<? order by seq desc limit ?`,
+        `select *, (select estimate from ai_observed where id=ai_calls.id) as estimate from ai_calls left join ai_inputs on call_id=ai_calls.id where payer in(select value from json_each(?)) and ${where} and seq<? order by seq desc limit ?`,
       )
       .all(
         JSON.stringify(this.ids(person)),

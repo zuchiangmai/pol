@@ -302,3 +302,36 @@ test("a first personal rule warns about the city pause, and a full shared budget
   expect(bill).not.toHaveProperty("total");
   expect(JSON.stringify(bill)).not.toContain("200000");
 });
+
+test("bot summaries include non-bot spending once without exposing another payer or any prompt", async () => {
+  const { ai, call, set, reserve } = setup();
+  await set("resident", 2_000_000);
+  reserve("before");
+  ai.settle("before", { cost: 100, source: "configured" });
+  for (const payer of [eve, ada]) {
+    const id = payer === eve ? "self" : "other";
+    ai.reserve({
+      id,
+      payer,
+      service: "agent",
+      purpose: "writing",
+      bot: payer === eve ? "content" : "private-bot",
+      task: "article",
+      provider: "internal",
+      ceiling: 500,
+      bytes: { requestBytes: 850, messageBytes: 231, resultBytes: 18, definitionBytes: 92, imageBytes: 5 },
+    });
+    ai.settle(id, { cost: 345, source: "provider" });
+  }
+  const first = await call(eve, "ai-usage", { group: "bot", limit: 1 });
+  expect(first.groups).toMatchObject([{ key: "", spent: 100 }]);
+  expect((await call(eve, "ai-usage", { group: "bot", cursor: String(first.nextCursor) })).groups).toMatchObject([
+    { key: "content", spent: 345 },
+  ]);
+  const detail = await call(eve, "ai-usage", { group: "detail", task: "article" });
+  expect(detail.entries).toMatchObject([
+    { bot: "content", requestBytes: 850, messageBytes: 231, resultBytes: 18, definitionBytes: 92, imageBytes: 5 },
+  ]);
+  expect(JSON.stringify(detail)).not.toMatch(/private-bot|internal/);
+  expect(ai.totals(eve).spent).toBe(445);
+});

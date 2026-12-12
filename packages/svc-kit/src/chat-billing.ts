@@ -6,12 +6,27 @@ import { catalogCost, type ModelUsage, meterChat } from "./model-usage.ts";
 import type { RoutedChatAnswer, RoutedChatRequest } from "./router.ts";
 import { asObject, ProviderError, providerJson } from "./svc-kit.ts";
 
+function requestSizes(req: RoutedChatRequest, body: Record<string, unknown>, requestBytes: number) {
+  let messageBytes = 0;
+  let resultBytes = 0;
+  let imageBytes = 0;
+  for (const message of req.messages) {
+    if (message.role === "tool") resultBytes += Buffer.byteLength(message.content);
+    else messageBytes += Buffer.byteLength(message.content);
+    if (message.tool_calls) messageBytes += Buffer.byteLength(JSON.stringify(message.tool_calls));
+    for (const image of message.images ?? []) imageBytes += Buffer.byteLength(image);
+  }
+  const definitionBytes = body.tools ? Buffer.byteLength(JSON.stringify(body.tools)) : 0;
+  return { requestBytes, messageBytes, resultBytes, definitionBytes, imageBytes };
+}
+
 function budgetForChat(target: ModelTarget, req: RoutedChatRequest, body: Record<string, unknown>, at: Date) {
   const first = modelMetadata(target, at);
   const overhead = 256 + 16 * req.messages.length;
-  const input = Math.min(first.contextWindow ?? Infinity, Buffer.byteLength(JSON.stringify(body)) + overhead);
   const max = first.maxTokens ?? Infinity;
   const output = Math.min(max, typeof body.max_tokens === "number" ? body.max_tokens : 8192);
+  const requestBytes = Buffer.byteLength(JSON.stringify({ ...body, max_tokens: output }));
+  const input = Math.min(first.contextWindow ?? Infinity, requestBytes + overhead);
   const tariff = modelMetadata(target, at, input).cost;
   const configured = req.billing?.microsPerMillionTokens;
   const rate =
@@ -20,6 +35,7 @@ function budgetForChat(target: ModelTarget, req: RoutedChatRequest, body: Record
       ? { input: configured / 1e6, output: configured / 1e6, cacheRead: configured / 1e6, cacheWrite: configured / 1e6 }
       : undefined);
   const quote: AiQuote = {
+    ...(req.billing ? { bytes: requestSizes(req, body, requestBytes) } : {}),
     provider: target.provider,
     model: target.model,
     ...(rate

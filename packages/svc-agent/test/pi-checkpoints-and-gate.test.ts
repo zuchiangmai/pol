@@ -584,7 +584,7 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     expect(observedAnswerJson).toBe("Owner answered your question: Field dispatch");
     expect(drawnPrompts).toEqual(["16:9:Chiang Mai lantern commons diagram"]);
     const receipts = ledger.history(ALICE).items;
-    expect(receipts.filter((row) => row.purpose === "image")).toMatchObject([{ cost: 32_000, units: 1 }]);
+    expect(receipts.filter((row) => row.purpose === "image")).toMatchObject([{ cost: 32_000, units: 1, step: "2" }]);
     expect(new Set(receipts.map((row) => row.task)).size).toBe(1);
     expect(ledger.totals(CITY).used).toBe(0);
 

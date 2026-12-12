@@ -14,7 +14,7 @@ import { isDid, sha256, toHex, utf8 } from "@pol/zu";
 import type { QuotaProviderOptions } from "./index.ts";
 
 const roles = new Set<string>(AI_BUDGET_KEYS);
-const personalGroups = new Set(["service", "purpose", "day", "task", "step", "group", "detail"]);
+const personalGroups = new Set(["service", "purpose", "day", "task", "step", "group", "detail", "bot"]);
 const cityGroups = new Set(["service", "purpose", "day", "rule", "payer"]);
 
 function integer(value: unknown, max = Number.MAX_SAFE_INTEGER) {
@@ -130,6 +130,16 @@ export function usage(quota: Quota, who: string | undefined, input: AiUsageQuery
     } = row;
     return {
       id: toHex(sha256(utf8(row.id))),
+      ...(row.bot ? { bot: row.bot } : {}),
+      ...(row.requestBytes === undefined
+        ? {}
+        : {
+            requestBytes: row.requestBytes,
+            messageBytes: row.messageBytes,
+            resultBytes: row.resultBytes,
+            definitionBytes: row.definitionBytes,
+            imageBytes: row.imageBytes,
+          }),
       ...(task ? { taskRef: reference(payer, task) } : {}),
       at,
       service,
@@ -140,7 +150,7 @@ export function usage(quota: Quota, who: string | undefined, input: AiUsageQuery
       ceiling,
       estimated,
       failed,
-      ...(reason === "fallback" || reason === "retry" ? { reason } : {}),
+      ...(reason === "fallback" || reason === "retry" || reason === "compatibility" ? { reason } : {}),
       input,
       output,
       read,

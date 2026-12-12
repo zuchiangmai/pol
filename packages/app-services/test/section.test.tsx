@@ -132,6 +132,12 @@ test("a personal AI bill separates pending money and opens only the selected tas
                       service: "agent",
                       task: "article-1",
                       taskRef: "abc123def456",
+                      bot: "content",
+                      requestBytes: 850,
+                      messageBytes: 231,
+                      resultBytes: 18,
+                      imageBytes: 5,
+                      definitionBytes: 92,
                       step: "draft",
                       purpose: "write",
                       state: "settled",
@@ -163,6 +169,10 @@ test("a personal AI bill separates pending money and opens only the selected tas
   expect(queries.at(-1)).toMatchObject({ group: "detail", task: "article-1", month: 24_001 });
   expect(pane?.textContent).toContain("0.000031");
   expect(pane?.textContent).toContain("abc123def456");
+  expect(pane?.textContent).toContain("content");
+  expect(pane?.textContent).toContain("850");
+  expect(pane?.textContent).toContain("18");
+  expect(pick.querySelector('option[value="bot"]')).not.toBeNull();
 });
 
 test("its row in the side list says how many services have no source, and follows the table", () => {

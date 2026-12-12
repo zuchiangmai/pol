@@ -351,6 +351,9 @@ test("Pi summaries and vision are charged separately to the same original task",
   });
   const rows = ai.history(asker).items;
   expect(rows.map((row) => row.purpose)).toEqual(["vision", "compression", "chat"]);
+  expect(rows.map((row) => row.bot)).toEqual(["content", "content", "content"]);
+  expect(rows[0]?.imageBytes).toBe(Buffer.byteLength("data:image/png;base64,eA=="));
+  expect(rows[1]?.imageBytes).toBe(0);
   expect(new Set(rows.map((row) => row.task)).size).toBe(1);
   expect(ai.totals(asker).spent).toBe(12);
   expect(ai.totals(other).used).toBe(0);
