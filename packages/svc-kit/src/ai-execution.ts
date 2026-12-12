@@ -1,0 +1,76 @@
+import { randomUUID } from "node:crypto";
+import type { AiAttempt, AiBudget, AiReceipt } from "./ai-budget.ts";
+import { SvcFailure } from "./provider.ts";
+import { ProviderError } from "./svc-kit.ts";
+
+export interface AiBilling extends Pick<AiAttempt, "payer" | "service" | "purpose" | "task" | "step" | "group" | "reason"> {
+  readonly ledger: AiBudget;
+  readonly microsPerMillionTokens?: number;
+}
+
+export type AiQuote = Pick<AiAttempt, "provider" | "model" | "price" | "ceiling">;
+
+export class AiPreflightError extends SvcFailure {}
+
+export class ChargedFailure extends ProviderError {
+  readonly usage: AiReceipt;
+  constructor(error: ProviderError, usage: AiReceipt) {
+    super(error.provider, error.status, error.said);
+    this.usage = { ...usage, failed: true };
+  }
+}
+
+export function billingAttempt(billing: AiBilling, reason?: string): AiBilling {
+  return { ...billing, group: billing.group ?? randomUUID(), ...(reason ? { reason } : {}) };
+}
+
+function refused(err: unknown): AiReceipt | undefined {
+  if (err instanceof ChargedFailure) return err.usage;
+  if (err instanceof ProviderError && [400, 401, 402, 403, 404, 405, 413, 415, 422, 429].includes(err.status))
+    return { cost: 0, source: "waived", failed: true };
+  return undefined;
+}
+
+export async function runBillable<T>(
+  billing: AiBilling | undefined,
+  quote: AiQuote,
+  execute: () => Promise<T>,
+  receipt: (value: T) => AiReceipt | undefined,
+): Promise<T> {
+  if (!billing) return execute();
+  const { ledger, microsPerMillionTokens: _, ...call } = billing;
+  const id = randomUUID();
+  try {
+    ledger.reserve({ ...call, ...quote, id });
+  } catch (e) {
+    if (e instanceof SvcFailure && (e.word === "full" || e.word === "busy")) throw new AiPreflightError(e.word, e.message);
+    throw new SvcFailure("busy", "AI spending could not be reserved. Try again later.");
+  }
+  function apply(payment?: AiReceipt) {
+    try {
+      if (payment) ledger.settle(id, payment);
+      else ledger.pending(id);
+    } catch {
+      try {
+        ledger.pending(id);
+      } catch {}
+      throw new SvcFailure("busy", "This AI request is waiting for a billing check.");
+    }
+  }
+  let result: T;
+  try {
+    result = await execute();
+  } catch (e) {
+    apply(refused(e));
+    throw e;
+  }
+  let payment: AiReceipt | undefined;
+  try {
+    payment = receipt(result);
+  } catch (e) {
+    apply();
+    throw e;
+  }
+  apply(payment);
+  return result;
+}
