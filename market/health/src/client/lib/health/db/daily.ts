@@ -1,4 +1,5 @@
 import type { Db } from "./engine.ts";
+import { rebuildSleepScopes } from "./sleep-night.ts";
 
 export interface Scope {
   metricId: number;
@@ -40,6 +41,7 @@ export function rebuildDaily(db: Db, scopes: readonly Scope[], opts: { now?: num
       else if (agg === "interval") rebuildIntervals(db, s);
       else if (agg === "level") rebuildLevel(db, s, opts.now ?? Date.now());
     }
+    rebuildSleepScopes(db, [...merged.values()]);
   });
 }
 

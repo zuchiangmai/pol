@@ -39,12 +39,12 @@ describe("patch 002: library subscriptions", () => {
     old.exec("DROP TABLE lib_sub");
     old.exec("PRAGMA user_version = 3");
     upgradeForMerge(old, T);
-    expect(old.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version).toBe(4);
+    expect(old.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version).toBe(5);
     const def = (db: NodeDb) => db.all<{ sql: string }>("SELECT sql FROM sqlite_schema WHERE name = 'lib_sub'")[0]?.sql;
     expect(def(old)).toBe(def(device()));
     const path = file("v3");
     const plain = freshDb(path);
-    plain.exec("DROP TABLE lib_sub");
+    for (const t of ["lib_sub", "setting", "sleep_night"]) plain.exec(`DROP TABLE ${t}`);
     plain.close();
     const here = device();
     setSub(here, "public.en", "all", at(T - 10));

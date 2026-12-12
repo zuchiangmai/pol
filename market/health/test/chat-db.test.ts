@@ -61,7 +61,7 @@ describe("patch 001: conversations and model keys", () => {
     for (const t of ["chat_message", "chat_erased", "api_key"]) old.exec(`DROP TABLE ${t}`);
     old.exec("PRAGMA user_version = 2");
     upgradeForMerge(old, T);
-    expect(old.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version).toBe(4);
+    expect(old.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version).toBe(5);
     const fresh = device();
     const defs = (db: NodeDb) =>
       db
@@ -80,7 +80,7 @@ describe("patch 001: conversations and model keys", () => {
     for (const t of ["chat_message", "chat_erased", "api_key"]) old.exec(`DROP TABLE ${t}`);
     const path = file("old");
     const plain = freshDb(path);
-    for (const t of ["chat_message", "chat_erased", "api_key", "lib_sub"]) plain.exec(`DROP TABLE ${t}`);
+    for (const t of ["chat_message", "chat_erased", "api_key", "lib_sub", "setting", "sleep_night"]) plain.exec(`DROP TABLE ${t}`);
     plain.close();
     const here = device();
     ask(here, uuidv7(), text("q"));

@@ -7,6 +7,7 @@ import {
   ArrowUpFromLine,
   BedDouble,
   BookOpen,
+  ChartColumn,
   ChevronDown,
   ChevronRight,
   CircleCheck,
@@ -22,6 +23,7 @@ import {
   ShieldCheck,
   Square,
   SquarePen,
+  X,
 } from "lucide-react";
 import {
   type ChangeEvent,
@@ -962,6 +964,10 @@ function SessionList({ deps, db, go }: { deps: Deps; db: boolean; go: (sid: stri
 }
 
 const textOf = (m: Msg): string => find(m.blocks, "text")?.text ?? "";
+const askedText = (m: Msg): string => {
+  const data = find(m.blocks, "data");
+  return data ? `${textOf(m)}\n\n${data.text}` : textOf(m);
+};
 
 const quiet = (m: Msg): boolean => m.blocks.length > 0 && m.blocks.every((b) => b.type === "report_done" || b.type === "records_done");
 
@@ -1200,11 +1206,22 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const send = async () => {
     const q = draft.trim();
     if (!q || run?.live || opening) return;
-    const at = await begin({ uid: uuidv7(), role: "user", blocks: [{ type: "text", text: q }] });
+    const data = attached;
+    const at = await begin({
+      uid: uuidv7(),
+      role: "user",
+      blocks: data
+        ? [
+            { type: "text", text: q },
+            { type: "data", ...data },
+          ]
+        : [{ type: "text", text: q }],
+    });
     if (!at) return;
     setDraft("");
+    setAttached(null);
     setLibAsk(true);
-    await ask(at.session, at.before, q);
+    await ask(at.session, at.before, data ? `${q}\n\n${data.text}` : q);
   };
   const placed = useRef<{ empty: boolean; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -1219,11 +1236,13 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const last = msgs.at(-1);
   const nextOf = !live && arrived && last?.uid === arrived.uid ? arrived.uid : null;
   const suggested = nextOf && last ? (find(last.blocks, "next")?.text ?? null) : null;
+  const [attached, setAttached] = useState<{ label: string; text: string } | null>(null);
   const filled = useRef<string | null>(null);
   const filledIn = useRef(sid);
   useEffect(() => {
     if (filledIn.current === sid) return;
     filledIn.current = sid;
+    setAttached(null);
     const auto = filled.current;
     filled.current = null;
     if (auto) setDraft((d) => (d === auto ? "" : d));
@@ -1238,7 +1257,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const question = msgs.findLast((m) => m.role === "user");
   const retry =
     sid && !run?.live && last?.role === "assistant" && find(last.blocks, "error") && question && !find(question.blocks, "file")
-      ? () => void ask(sid, msgs.slice(0, msgs.indexOf(question)), textOf(question))
+      ? () => void ask(sid, msgs.slice(0, msgs.indexOf(question)), askedText(question))
       : undefined;
 
   const attach = async (file: File) => {
@@ -1339,6 +1358,13 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     setDraft(s);
     box.current?.focus();
   };
+  useEffect(() => {
+    if (route !== "new") return;
+    const got = deps.draft.take();
+    if (!got) return;
+    setAttached(got.data ?? null);
+    fill(got.text);
+  });
 
   const decided = new Map<string, Of<"report_done">>();
   const byFile = new Map<string, Of<"report_done">>();
@@ -1622,6 +1648,12 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               ) : (
                 <p>{textOf(m)}</p>
               )}
+              {find(m.blocks, "data") ? (
+                <p className="h-att">
+                  <ChartColumn aria-hidden="true" />
+                  <span>{find(m.blocks, "data")?.label}</span>
+                </p>
+              ) : null}
             </div>
           ) : (
             <AssistantMsg
@@ -1679,6 +1711,15 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
               <span>{t("Another conversation is still being answered; ask a new question when it's done")}</span>
               <button type="button" onClick={() => deps.shell.go(`health/chat/${elsewhere}`)}>
                 {t("Go there")}
+              </button>
+            </p>
+          ) : null}
+          {attached ? (
+            <p className="h-att h-compose-att">
+              <ChartColumn aria-hidden="true" />
+              <span>{attached.label}</span>
+              <button type="button" aria-label={t("Remove the attached data")} onClick={() => setAttached(null)}>
+                <X aria-hidden="true" />
               </button>
             </p>
           ) : null}

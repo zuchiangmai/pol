@@ -1,5 +1,6 @@
 import type { Db } from "./engine.ts";
 import { metaObj, plainSchema } from "./merge.ts";
+import { hasSetting } from "./setting.ts";
 import { utf8Cmp } from "./sync.ts";
 
 export interface Cursor {
@@ -50,6 +51,7 @@ export function exportSubset(db: Db, uids: readonly string[], corrections: boole
         db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
       }
       if (corrections) db.exec("INSERT INTO plain.correction SELECT * FROM main.correction");
+      if (hasSetting(db)) db.exec("INSERT INTO plain.setting SELECT * FROM main.setting");
       if (chat)
         for (const t of ["chat_message", "chat_erased", "api_key", "lib_sub"])
           db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);

@@ -4,6 +4,7 @@ import type { Db } from "./engine.ts";
 import { HLC_SHIFT } from "./hlc.ts";
 import { hasLibSub } from "./lib-sub.ts";
 import { MAX_SKEW_MS, metaObj, setAtOf } from "./merge.ts";
+import { hasSetting } from "./setting.ts";
 
 const utf8 = new TextEncoder();
 const SHA = /^[0-9a-f]{64}$/;
@@ -160,6 +161,16 @@ const emptyInventory = (): Inventory => ({
 
 const ZERO_FP = `0:${"0".repeat(64)}`;
 
+function settingRows(db: Db): string[] {
+  if (!hasSetting(db)) return [];
+  return db
+    .all<{ key: string; at: string; t: string; v: unknown }>(
+      `SELECT key, CAST(at AS TEXT) AS at, typeof(value) AS t,
+              CASE typeof(value) WHEN 'integer' THEN CAST(value AS TEXT) ELSE value END AS v FROM setting`,
+    )
+    .map((r) => `s setting ${text(r.key)} ${r.at} ${typed(r.t, r.v)}`);
+}
+
 export function inventory(db: Db, has: (sha: string) => boolean, settings: readonly string[] = []): Inventory {
   const fps = fingerprints(db);
   const inv = emptyInventory();
@@ -195,7 +206,7 @@ export function inventory(db: Db, has: (sha: string) => boolean, settings: reado
       const by = typeof m.set_by === "string" ? m.set_by : "";
       return `s source ${text(r.connector)} ${text(r.external_id)} ${setAtOf(m)} ${text(by)} ${r.priority} ${text(r.name)}`;
     })
-    .concat(settings);
+    .concat(settings, settingRows(db));
   inv.aliases = db
     .all<{ alias: string; unit: string; code: string }>(
       "SELECT a.alias, a.unit, m.code FROM metric_alias a JOIN metric m ON m.id = a.metric_id",
@@ -400,7 +411,9 @@ export function parseInventory(bytes: Uint8Array): Inventory {
               ? p.int() && p.text() && p.text() && p.text() && p.text()
               : k === "whoop/stopped"
                 ? p.int() && p.text() && p.int()
-                : false;
+                : k === "setting"
+                  ? p.text() && p.int() && p.typed()
+                  : false;
         break;
       }
       case 4:
@@ -509,11 +522,12 @@ export function nextAt(db: Db, now: number): bigint {
     `SELECT CAST(max(m) AS TEXT) AS m FROM (SELECT max(at) AS m FROM correction
        UNION ALL SELECT max(at) FROM api_key WHERE at <= CAST(? AS INTEGER)
        UNION ALL SELECT max(at) FROM lib_sub WHERE at <= CAST(? AS INTEGER)
+       UNION ALL SELECT max(at) FROM setting WHERE at <= CAST(? AS INTEGER)
        UNION ALL SELECT max(s) FROM (
          SELECT CAST(v AS INTEGER) AS s FROM (
            SELECT CASE WHEN json_valid(meta) AND json_type(meta, '$.set_at') = 'text' THEN json_extract(meta, '$.set_at') END AS v FROM source)
           WHERE v GLOB '[1-9]*' AND v NOT GLOB '*[^0-9]*' AND length(v) <= 19) WHERE s <= CAST(? AS INTEGER))`,
-    [limit.toString(), limit.toString(), limit.toString()],
+    [limit.toString(), limit.toString(), limit.toString(), limit.toString()],
   )[0];
   const last = row?.m ? BigInt(row.m) : 0n;
   const wall = BigInt(Math.max(0, Math.floor(now))) << HLC_SHIFT;

@@ -2,7 +2,18 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { ChartColumn, DatabaseBackup, FileSpreadsheet, History, Info, QrCode, Scale, ShieldCheck, SmartphoneNfc } from "lucide-react";
+import {
+  BookOpen,
+  ChartColumn,
+  DatabaseBackup,
+  FileSpreadsheet,
+  History,
+  Info,
+  QrCode,
+  Scale,
+  ShieldCheck,
+  SmartphoneNfc,
+} from "lucide-react";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AiRow } from "./ai/ai-row.tsx";
 import { countOn } from "./count.ts";
@@ -526,6 +537,9 @@ export function More({
       <ul className="h-rows" aria-labelledby="h-more-about">
         <li>
           <RowButton icon={<ShieldCheck />} label={t("Privacy")} onClick={() => deps.shell.go("health/privacy")} />
+        </li>
+        <li>
+          <RowButton icon={<BookOpen />} label={t("References")} onClick={() => deps.shell.go("health/references")} />
         </li>
         <li>
           <RowButton icon={<Scale />} label={t("Open Source Licenses")} onClick={() => deps.shell.go("health/licenses")} />
