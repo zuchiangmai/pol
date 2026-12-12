@@ -34,6 +34,7 @@ import {
   draftHasArticleContent,
   threadSegmentsToArticle,
 } from "../article.ts";
+import { availableDrafts, recapEdition } from "../bridge-pairs.ts";
 import {
   cityAccounts,
   cityWaiting,
@@ -156,6 +157,7 @@ export interface PostFace {
   readonly unscheduleDraft: (draftId: string) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
+  readonly syncRecaps?: (job?: string) => Promise<string | undefined>;
   readonly startPlatformAuth: (platform: SocialPlatform, owner?: AccountOwner) => Promise<{ readonly kind: string; readonly url?: string }>;
   readonly connectPlatform: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
   readonly disconnectPlatform: (
@@ -416,6 +418,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     takeDownNote,
     clearSignIn,
     refreshConnections,
+    syncRecaps,
     startPlatformAuth,
     connectPlatform,
     disconnectPlatform,
@@ -505,6 +508,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handledSubRef = useRef("");
   const handledDraftParamRef = useRef("");
   const lastProofSyncedDraftRef = useRef("");
+  const [recapTarget, setRecapTarget] = useState("");
 
   const flashCopied = (key: string): void => {
     setCopiedKey(key);
@@ -543,6 +547,31 @@ export function PostPage(props: PostPageProps): ReactNode {
   const isArticle = activeDraft?.format === "article";
   const autoCredit = Boolean(snap.materialPrefs?.autoCredit);
   const hasZuPost = useZuPostExtension();
+  const recap = useMemo(
+    () => (activeDraft?.id.startsWith("recap-") ? recapEdition(activeDraft, availableDrafts(snap.drafts)) : undefined),
+    [activeDraft, snap.drafts],
+  );
+  const editionName = (edition: "story" | "manuscript") => (edition === "story" ? t("Illustrated Story") : t("Edited Transcript"));
+
+  useEffect(() => {
+    if (!syncRecaps) return;
+    let live = true;
+    const requested = props.sub?.startsWith("recap/") ? props.sub.slice("recap/".length).trim() : undefined;
+    const pull = () => {
+      if (document.visibilityState !== "hidden")
+        void syncRecaps(requested)
+          .then((draft) => {
+            if (live && draft && snap.drafts.length > 0) setRecapTarget(draft);
+          })
+          .catch(() => {});
+    };
+    pull();
+    const timer = window.setInterval(pull, 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [syncRecaps, props.sub, snap.drafts.length]);
 
   useEffect(() => {
     if (!activeDraft || lastProofSyncedDraftRef.current === activeDraft.id) return;
@@ -556,14 +585,15 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const wanted = new URLSearchParams(window.location.search).get("draft")?.trim() ?? "";
+    const wanted = new URLSearchParams(window.location.search).get("draft")?.trim() || recapTarget;
     if (!wanted || handledDraftParamRef.current === wanted) return;
     if (snap.drafts.some((d) => d.id === wanted)) {
       handledDraftParamRef.current = wanted;
+      if (wanted === recapTarget) uiActions.setScope("all");
       uiActions.setSelectedId(wanted);
       uiActions.setModule("write");
     }
-  }, [snap.drafts, uiActions]);
+  }, [snap.drafts, uiActions, recapTarget]);
 
   const backFrom = backTo("/");
   const goBack = (): void => (backFrom === "/" || !props.up ? go(backFrom) : props.up(backFrom));
@@ -2208,6 +2238,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                     )
                   ) : (
                     (threadPinnedOnly ? unscheduledDrafts.filter((d) => d.pinned) : unscheduledDrafts).map((d) => {
+                      const edition = recapEdition(d).edition;
                       const summary =
                         d.format === "article"
                           ? d.title || d.lead || t("Untitled Article")
@@ -2220,7 +2251,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                             onClick={() => uiActions.setSelectedId(d.id)}
                           >
                             <div className="ps-row-meta">
-                              <span className="ps-kind-tag">{d.format === "article" ? t("Article") : t("Thread")}</span>
+                              <span className="ps-kind-tag">
+                                {edition ? editionName(edition) : d.format === "article" ? t("Article") : t("Thread")}
+                              </span>
                               {d.pinned ? <span>★</span> : null}
                               {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
                             </div>
@@ -2315,11 +2348,23 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ) : null}
 
                   <div className="ps-draft-meta-bar">
+                    {recap?.pairedDraftId ? (
+                      <span className="ps-linked-pill">
+                        {editionName(recap.edition ?? "story")}
+                        <button
+                          type="button"
+                          className="ps-link-inline"
+                          onClick={() => {
+                            if (recap.pairedDraftId) uiActions.setSelectedId(recap.pairedDraftId);
+                          }}
+                        >
+                          {editionName(recap.edition === "story" ? "manuscript" : "story")}
+                        </button>
+                      </span>
+                    ) : null}
                     {activeDraft.event ? (
                       <span className="ps-linked-pill">
-                        <span>
-                          {t("Event")}: {eventChannels.find((e) => e.id === activeDraft.event)?.title ?? activeDraft.event}
-                        </span>
+                        <span>{eventChannels.find((e) => e.id === activeDraft.event)?.title || t("Event")}</span>
                         <button
                           type="button"
                           className="ps-link-inline"
@@ -2414,6 +2459,9 @@ export function PostPage(props: PostPageProps): ReactNode {
                         onSwitchToThread={() => switchFormat("short")}
                         onToggleSidebar={() => setArticleSidebarOpen((v) => !v)}
                         onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
+                        {...(hasZuPost && !articleDistributeOpen
+                          ? { onOpenInZuPost: () => openDraftInZuPost(activeDraft, snap.drafts) }
+                          : {})}
                         {...(pushXArticleDraft ? { onPushToXDrafts: () => void handlePushToXDrafts() } : {})}
                         onOpenSourceInSidebar={(item) => setLoupeItem(item)}
                         onChangeDraft={commitDraft}

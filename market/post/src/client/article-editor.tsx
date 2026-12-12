@@ -3,6 +3,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import {
   type Editor,
   EditorContent,
+  Extension,
   type JSONContent,
   mergeAttributes,
   Node,
@@ -334,6 +335,26 @@ const ArticleFigureExtension = Node.create({
   },
 });
 
+const RecordingAnchor = Extension.create({
+  name: "recordingAnchor",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph", "heading", "blockquote"],
+        attributes: {
+          timeLabel: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: () => null,
+            renderHTML: (attrs) => (attrs.timeLabel ? { "data-recording-time": String(attrs.timeLabel) } : {}),
+          },
+          slide: { default: null, rendered: false, keepOnSplit: false, parseHTML: () => null },
+        },
+      },
+    ];
+  },
+});
+
 const CitedBlockquote =
   StarterKit.options?.blockquote !== false
     ? Node.create({
@@ -364,7 +385,7 @@ function blocksSignature(blocks: readonly ArticleBlock[] | undefined): string {
   return blocks
     .map(
       (b) =>
-        `${b.id}:${b.kind}:${b.level ?? ""}:${b.width ?? ""}:${b.media?.cid ?? ""}:${(b.gallery ?? []).map((g) => g.cid).join(",")}:${b.caption ?? ""}:${b.cite ?? ""}:${b.html ?? b.text ?? ""}`,
+        `${b.id}:${b.kind}:${b.level ?? ""}:${b.timeLabel ?? ""}:${b.slide ?? ""}:${b.width ?? ""}:${b.media?.cid ?? ""}:${(b.gallery ?? []).map((g) => g.cid).join(",")}:${b.caption ?? ""}:${b.cite ?? ""}:${b.html ?? b.text ?? ""}`,
     )
     .join("||");
 }
@@ -397,6 +418,7 @@ interface SubstackArticleEditorProps {
   readonly onSwitchToThread: () => void;
   readonly onToggleSidebar: () => void;
   readonly onToggleDistribute: () => void;
+  readonly onOpenInZuPost?: () => void;
   readonly onPushToXDrafts?: () => void;
   readonly onOpenSourceInSidebar: (item: MaterialItem) => void;
   readonly onChangeDraft: (next: PostDraft, undoLabel?: string) => void;
@@ -438,6 +460,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
     onToggleSidebar,
     onToggleDistribute,
     onPushToXDrafts,
+    onOpenInZuPost,
     onOpenSourceInSidebar,
     onChangeDraft,
     onPolishArticle,
@@ -582,6 +605,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       }),
       ...(CitedBlockquote ? [CitedBlockquote] : []),
       ArticleFigureExtension,
+      RecordingAnchor,
       Placeholder.configure({
         placeholder: t("Start writing, or press / to insert from Archive…"),
       }),
@@ -1104,7 +1128,12 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
             <Plus size={15} aria-hidden="true" />
           </button>
           {reading.units > 0 ? <span className="ps-ed-meter ps-hide-mob">{t("{n} min read", { n: reading.minutes })}</span> : null}
-          {onPushToXDrafts ? (
+          {onOpenInZuPost ? (
+            <button type="button" className="ps-ed-tool accent ps-hide-mob" disabled={!hasArticleContent} onClick={onOpenInZuPost}>
+              <Send size={13} aria-hidden="true" />
+              <span>{t("Open in ZuPost")}</span>
+            </button>
+          ) : onPushToXDrafts ? (
             <button
               type="button"
               className={`ps-ed-tool ps-hide-mob${copiedKey === "x-api-draft" ? " on" : ""}`}

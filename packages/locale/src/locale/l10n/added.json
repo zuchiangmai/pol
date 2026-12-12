@@ -11784,6 +11784,12 @@
   ],
   "post": [
     {
+      "s": "Edited Transcript"
+    },
+    {
+      "s": "Illustrated Story"
+    },
+    {
       "s": "This receipt belongs to a different viewer, city, or event."
     },
     {
@@ -18371,6 +18377,45 @@
     }
   ],
   "demos": [
+    {
+      "s": "Connect to the city to manage event recaps."
+    },
+    {
+      "s": "{minutes} min after"
+    },
+    {
+      "s": "Uses your assistant allowance."
+    },
+    {
+      "s": "Story and manuscript in Post"
+    },
+    {
+      "s": "Preparing drafts…"
+    },
+    {
+      "s": "Open Post"
+    },
+    {
+      "s": "No new recordings with slides yet."
+    },
+    {
+      "s": "Event Recaps"
+    },
+    {
+      "s": "Drafts incomplete"
+    },
+    {
+      "s": "Couldn’t check events."
+    },
+    {
+      "s": "Check Now"
+    },
+    {
+      "s": "At Event End"
+    },
+    {
+      "s": "After Event"
+    },
     {
       "s": "Task queued"
     },

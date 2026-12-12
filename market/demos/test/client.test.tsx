@@ -1519,6 +1519,16 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   const runRes = await model.commands.runRoutine.run({ id: routines[0]?.id ?? "rt_1", bot: "pol" });
   expect(runRes.ok).toBe(true);
   expect(routineRunCount).toBe(1);
+  const recaps = box.querySelector<HTMLButtonElement>('[data-event-recap] [role="switch"]');
+  expect(recaps?.getAttribute("aria-checked")).toBe("false");
+  recaps?.click();
+  await vi.waitFor(() =>
+    expect(routines.find((r) => r.schedule === "after-event:30")).toMatchObject({ owner: "did:zu:city", bot: "pol", enabled: true }),
+  );
+  await vi.waitFor(() => expect(box.querySelector('[data-event-recap] [role="switch"]')?.getAttribute("aria-checked")).toBe("true"));
+  const runRecap = box.querySelector<HTMLButtonElement>("[data-run-recap]");
+  runRecap?.click();
+  await vi.waitFor(() => expect(routineRunCount).toBe(2));
 
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
   libraryTabBtn.click();

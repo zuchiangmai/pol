@@ -68,6 +68,7 @@ interface PostCommandOps {
   unscheduleDraft(draftId: string): Promise<void>;
   takeDownNote(key: string): Promise<void>;
   refreshConnections(): Promise<void>;
+  syncRecaps(job?: string): Promise<{ draftId?: string }>;
   startPlatformAuth(
     platform: SocialPlatform,
     owner?: AccountOwner,
@@ -897,6 +898,17 @@ export function postCommands(ops: PostCommandOps) {
           () => ({ code: "invalid", field: "times" }),
         );
       },
+    }),
+    syncRecaps: cmd({
+      doc: "Check for completed city event recaps in the background and return the requested local draft if available. Existing edits and removed editions stay untouched.",
+      effect: "write",
+      args: s.object({ job: s.optional(s.doc(s.text(160), "Completed event recap job to open")) }),
+      ret: s.object({ draftId: s.optional(s.text(128)) }),
+      run: (args) =>
+        guard("Check city host connectivity and retry post.syncRecaps.", async () => ({
+          ok: true,
+          data: await ops.syncRecaps(args.job),
+        })),
     }),
     refreshConnections: cmd({
       doc: "Refresh social platform connection states and reconcile scheduled queues and receipts.",

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { RECAP_BOT, recapDelay, recapSource } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import {
   AI_SUB_CAPABILITIES,
@@ -1128,6 +1129,22 @@ export class AgentStore {
     });
   }
 
+  recapHistory(city: string): { id: string; job: string; state: string }[] {
+    return this.db
+      .prepare(
+        "select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state from agent_jobs j join agent_events e on e.job_id = j.id where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null order by j.created_at desc",
+      )
+      .all(city, city)
+      .map((row) => ({ id: String(row.id), job: String(row.job), state: String(row.state) }));
+  }
+
+  recap(jobId: string) {
+    const row = this.db
+      .prepare("select payload_json from agent_events where job_id = ? and kind = 'routine' order by seq asc limit 1")
+      .get(jobId);
+    return typeof row?.payload_json === "string" ? recapSource(row.payload_json) : undefined;
+  }
+
   eventsAfter(jobId: string, after: number): AgentEventRow[] {
     const rows = this.eventsAfterStmt.all(jobId, after) as Record<string, unknown>[];
     return rows.map((row) => ({
@@ -1600,6 +1617,15 @@ export class AgentStore {
         }
       }
 
+      if (recapDelay(input.schedule) !== undefined) {
+        if (input.owner !== input.city || cleanBot !== RECAP_BOT || input.triggerKind !== "schedule")
+          throw new SvcFailure("deny", "Only the city’s Pol assistant can prepare event recaps.");
+        if (
+          this.listRoutines(input.city, input.owner, cleanBot).some((r) => r.id !== existing?.id && recapDelay(r.schedule) !== undefined)
+        ) {
+          throw new SvcFailure("bad", "Edit the existing event recap routine.");
+        }
+      }
       if (!existing) {
         const cap = input.owner === input.city ? MAX_CITY_ROUTINES : MAX_RESIDENT_ROUTINES;
         const currentCount = this.countRoutines(input.city, input.owner);

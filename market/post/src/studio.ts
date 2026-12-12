@@ -49,6 +49,7 @@ import {
   normalizePolishedArticleDeliverable,
   threadSegmentsToArticle,
 } from "./article.ts";
+import { recapEdition } from "./bridge-pairs.ts";
 import { receiptContext, serializeReceiptWrites } from "./bridge-receipts.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
@@ -98,6 +99,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
+import { recapInbox } from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -507,7 +509,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (alive) {
         const added: DraftTarget = { platform, owner: "me", account: newlyConnected.id };
         for (const d of localCell.getSnapshot().drafts) {
-          if (d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
+          if (!recapEdition(d).edition && d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
             await putDraft({ ...d, targets: [...d.targets, added] });
           }
         }
@@ -613,6 +615,16 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const loaded = loadLocal().catch((error: unknown) => {
     if (alive) throw error;
+  });
+  const syncRecaps = recapInbox(ctx, {
+    active: () => alive,
+    ready: loaded,
+    seed: (at) => defaultDraft(at, []),
+    drafts: () => localCell.getSnapshot().drafts,
+    accept: (fresh) => {
+      const drafts = localCell.getSnapshot().drafts;
+      updateLocal({ drafts: sortDrafts([...drafts, ...fresh.filter((d) => !drafts.some((prev) => prev.id === d.id))]) });
+    },
   });
   let reading: Promise<void> = Promise.resolve();
 
@@ -860,6 +872,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (SOCIAL_PLATFORMS.every((p) => socialBridge(ctx, p) === undefined) && ctx.city.now().me) {
       void ctx.city.refresh({ force: true }).catch(() => {});
     }
+    void syncRecaps().catch(() => {});
     await readPlatforms(SOCIAL_PLATFORMS);
     await readBackOnce();
   };
@@ -868,6 +881,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const stopHearing = ctx.on?.("services/changed", (name) => {
     if (name === "ai" || name === "agent") {
+      if (name === "agent") void syncRecaps().catch(() => {});
       updateLocal({ aiAvailable: ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined });
       return;
     }
@@ -1816,6 +1830,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     refreshConnections,
+    syncRecaps,
 
     async startPlatformAuth(platform, owner, returnTo) {
       if (owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
@@ -2354,7 +2369,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         .filter((line: string) => line.trim().length > 0)
         .join("\n\n");
 
-      const manuscript = [draftLines.join("\n"), "## Draft Blocks\n" + blockTextSections, ...transcriptChunks]
+      const manuscript = [draftLines.join("\n"), `## Draft Blocks\n${blockTextSections}`, ...transcriptChunks]
         .filter(Boolean)
         .join("\n\n")
         .slice(0, 175_000);
@@ -2463,7 +2478,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         const aiPrompt = [
           EDITORIAL_ARTICLE_PROMPT_RUBRIC,
           'Return strictly one valid JSON object matching `{ "title": string, "lead": string, "hookTweet": string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
-          "Manuscript & Candidate Assets:\n" + manuscript.slice(0, 96_000),
+          `Manuscript & Candidate Assets:\n${manuscript.slice(0, 96_000)}`,
         ].join("\n\n");
         const res = await ai.call("chat", {
           json: true,

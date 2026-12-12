@@ -79,6 +79,7 @@ function modelOf(events: PostEvents) {
     unscheduleDraft: nope,
     takeDownNote: nope,
     refreshConnections: async () => {},
+    syncRecaps: async () => ({}),
     startPlatformAuth: nope,
     connectPlatform: nope,
     disconnectPlatform: nope,
