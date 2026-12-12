@@ -94,7 +94,23 @@ function summary(row: Row) {
   };
 }
 
+type UnitService = "image" | "transcription" | "search";
+type UnitPrice = (provider: string) => number | undefined;
+
 export class AiBudget {
+  private readonly prices = new Map<UnitService, UnitPrice>();
+
+  bindPrice(kind: UnitService, read: UnitPrice) {
+    this.prices.set(kind, read);
+    return () => {
+      if (this.prices.get(kind) === read) this.prices.delete(kind);
+    };
+  }
+
+  unitPrice(kind: UnitService, provider: string) {
+    return this.prices.get(kind)?.(provider);
+  }
+
   private readonly db: DatabaseSync;
   private readonly accounts: AiAccounts;
   private readonly now: () => number;

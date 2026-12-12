@@ -3,9 +3,11 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { checkUrl, isPublicAddress } from "./address.ts";
+import { type AiBilling, billingAttempt, runPricedRequest } from "./ai-execution.ts";
+import { retryMedia } from "./ai-media.ts";
 import { SvcFailure } from "./provider.ts";
 import type { CityServiceHub } from "./router.ts";
-import { asArray, asFailure, asObject, providerJson, timedFetch } from "./svc-kit.ts";
+import { asArray, asFailure, asObject, ProviderError, providerJson, timedFetch } from "./svc-kit.ts";
 
 const DEFAULT_WEB_UA = "Mozilla/5.0 (compatible; pol link preview)";
 const MAX_REDIRECT_HOPS = 5;
@@ -101,6 +103,7 @@ export interface PublicWebSearchResponse {
 
 /** Options controlling `searchPublicWeb`. */
 export interface SearchPublicWebOptions {
+  readonly billing?: AiBilling | undefined;
   readonly maxResults?: number;
   readonly timeoutMs?: number;
   readonly fetcher?: typeof fetch;
@@ -547,6 +550,31 @@ async function querySearchProvider(
   }
 }
 
+export function searchFetcher(
+  fetcher: typeof fetch,
+  provider: string,
+  billing: AiBilling | undefined,
+  price = billing?.ledger.unitPrice("search", provider),
+  onDispatch?: () => void,
+): typeof fetch {
+  return async (input, init) =>
+    runPricedRequest(
+      billing,
+      provider,
+      price,
+      async () => {
+        onDispatch?.();
+        const res = await fetcher(input, init);
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          throw new ProviderError(provider, res.status);
+        }
+        return res;
+      },
+      (res) => res.headers.get("x-request-id"),
+    );
+}
+
 /**
  * Searches the public web across `CityServiceHub`'s configured web search providers
  * in priority order (`brave` -> `tavily` -> `exa` -> `bocha`) with automatic failover.
@@ -569,15 +597,18 @@ export async function searchPublicWeb(hub: CityServiceHub, query: string, opts?:
   const timeoutMs = opts?.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_SEARCH_TIMEOUT_MS;
   const fetcher = opts?.fetcher ?? hub.fetcher ?? fetch;
 
+  const billing = opts?.billing && billingAttempt(opts.billing);
   let lastErr: unknown;
   for (const candidate of candidates) {
     try {
-      const rawHits = await querySearchProvider(candidate.id, candidate.key, q, maxResults, timeoutMs, fetcher);
+      const send = billing ? searchFetcher(fetcher, candidate.id, lastErr ? billingAttempt(billing, "fallback") : billing) : fetcher;
+      const rawHits = await querySearchProvider(candidate.id, candidate.key, q, maxResults, timeoutMs, send);
       return {
         provider: candidate.id,
         results: normalizeSearchHits(rawHits, maxResults),
       };
     } catch (err) {
+      if (billing && !retryMedia(err)) throw asFailure(err);
       lastErr = err;
     }
   }

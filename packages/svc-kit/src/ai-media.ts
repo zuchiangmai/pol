@@ -164,7 +164,9 @@ interface CityImageOptions extends ImageOptions {
 function imageQuote(target: ModelTarget, opts: CityImageOptions) {
   const resolution = opts.driver?.resolution ?? opts.resolution ?? "1K";
   const base = opts.driver ? opts.driver.base : (opts.base ?? OPENROUTER);
-  const configured = opts.microsPerImage === undefined ? undefined : positive(readLive(opts.microsPerImage));
+  const configured = positive(
+    opts.microsPerImage === undefined ? opts.billing?.ledger.unitPrice("image", target.provider) : readLive(opts.microsPerImage),
+  );
   const gemini =
     target.provider === "openrouter" &&
     target.model === "google/gemini-2.5-flash-image" &&
@@ -284,7 +286,7 @@ interface TranscriptionOptions<T> {
 export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promise<T> {
   if (!opts.billing) return opts.execute(() => {});
   const provider = opts.target.provider.toLowerCase();
-  const rate = positive(opts.microsPerSecond);
+  const rate = positive(opts.microsPerSecond ?? opts.billing.ledger.unitPrice("transcription", provider));
   const measured = opts.audio && (await audioDuration(opts.audio));
   const minimum = provider === "groq" ? GROQ_MIN_SECONDS : 1;
   const round = (seconds: number) => Math.max(minimum, Math.ceil(seconds));

@@ -354,6 +354,8 @@ export function apply(ctx: Context, config: Config): void {
     city,
   });
   const meter = ctx.quota.meter(artMeter(config));
+  const ledger = ctx.quota.city.ai;
+  if (ledger) ctx.effect(() => ledger.bindPrice("image", () => readLive(config.microsPerImage)), "image unit price");
   const drawn = ctx.records.madeBlobs("art");
   ctx.effect(() => {
     const sweep = () => {
@@ -377,7 +379,7 @@ export function apply(ctx: Context, config: Config): void {
       city,
       keys,
       hub,
-      ledger: ctx.quota.city.ai,
+      ledger,
       keep: async (picture) => drawn.put(picture.bytes, Date.now()),
       meter,
       is: (asker, who) => isWho(ctx, city, asker, who),

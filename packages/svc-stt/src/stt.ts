@@ -605,6 +605,8 @@ export function apply(ctx: Context, config: Config): void {
   const city = operatedCity(ctx, name);
   const root = ctx.records.storage.root;
   const meter = ctx.quota.meter(sttMeter(config));
+  const ledger = ctx.quota.city.ai;
+  if (ledger) ctx.effect(() => ledger.bindPrice("transcription", () => readLive(config.microsPerSecond)), "audio unit price");
   const { keys, store, probe } = watchKey(ctx, name, {
     keyEnv: config.keyEnv,
     probeMs: config.probeMs,
@@ -620,7 +622,7 @@ export function apply(ctx: Context, config: Config): void {
       config,
       keys,
       hub,
-      ledger: ctx.quota.city.ai,
+      ledger,
       async open(cid) {
         const held = await ctx.records.openBlob(cid);
         return held && fileAudio(held);
