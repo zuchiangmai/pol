@@ -1,4 +1,6 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { AI_BUDGET_KEYS, AI_BUDGET_MAX_MICROS } from "@pol/contract/svc/quota";
+import { AiReports } from "./ai-reports.ts";
 import { SvcFailure } from "./provider.ts";
 import type { MeterSpec, QuotaGrant } from "./quota.ts";
 
@@ -14,6 +16,8 @@ export interface AiRuleChange {
   readonly revision: number;
   readonly amount?: number | undefined;
   readonly next?: boolean;
+  readonly reason?: string;
+  readonly month?: number;
 }
 
 export interface AiAttempt {
@@ -48,9 +52,10 @@ export interface AiReceipt {
 
 type Row = Record<string, SQLOutputValue>;
 const PUBLIC_USAGE = "public-service";
-const MAX_MICROS = 1_000_000_000_000;
+
 const money = (value: number) => {
-  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_MICROS) throw new SvcFailure("bad", "Invalid amount in microdollars.");
+  if (!Number.isSafeInteger(value) || value < 0 || value > AI_BUDGET_MAX_MICROS)
+    throw new SvcFailure("bad", "Invalid amount in microdollars.");
   return value;
 };
 const monthOf = (now: number) => {
@@ -108,6 +113,9 @@ export class AiBudget {
      seq integer primary key, name text not null, amount integer, actor text not null, at integer not null, starts integer not null
    ) strict;
    create index if not exists ai_by_name on ai_rules(name, starts desc, seq desc);
+   create table if not exists ai_rule_reviews(
+     seq integer primary key references ai_rules(seq), previous integer, prior integer references ai_rules(seq), reason text not null
+   ) strict;
    create table if not exists ai_calls(
      seq integer primary key, id text not null unique, payer text not null, month integer not null, at integer not null,
      service text not null, purpose text not null, task text not null, step text not null, bundle text not null, reason text not null,
@@ -119,6 +127,7 @@ export class AiBudget {
      unique(provider,receipt)
    ) strict;
    create table if not exists ai_observed(id text primary key references ai_calls(id), receipt text, estimate integer) strict;
+   create index if not exists ai_month_rule on ai_calls(month,rule);
    create index if not exists ai_task on ai_calls(payer,task,seq desc);
    create index if not exists ai_page on ai_calls(payer,month,seq desc);
    create index if not exists ai_unresolved on ai_calls(state,at) where state in ('held','pending');
@@ -139,7 +148,15 @@ export class AiBudget {
     }
   }
 
-  private canonical(did: string) {
+  reports() {
+    return new AiReports(this.db, {
+      aliases: this.accounts.aliases(),
+      canonical: (did) => this.canonical(did),
+      ids: (did) => this.ids(did),
+    });
+  }
+
+  canonical(did: string) {
     return this.accounts.aliases().get(did) ?? did;
   }
   private ids(person: string) {
@@ -154,13 +171,24 @@ export class AiBudget {
   revision() {
     return Number(this.db.prepare("select coalesce(max(seq),0) as rev from ai_rules").get()?.rev);
   }
-  private policy(keys: string[], at: number) {
-    const row = this.db
+  private record(keys: string[], at: number) {
+    return this.db
       .prepare(
         "select name,amount,starts,seq from ai_rules where name in (select value from json_each(?)) and starts<=? order by starts desc, seq desc limit 1",
       )
       .get(JSON.stringify(keys), at);
+  }
+
+  private policy(keys: string[], at: number, change?: Pick<AiRuleChange, "key" | "amount">) {
+    if (change && keys.includes(change.key)) {
+      return change.amount === undefined ? undefined : { source: change.key, amount: change.amount };
+    }
+    const row = this.record(keys, at);
     return !row || row.amount === null ? undefined : { source: String(row.name), amount: Number(row.amount) };
+  }
+
+  setting(key: string, at = this.now()) {
+    return this.policy(this.ids(key), at)?.amount;
   }
 
   rules(at = this.now()) {
@@ -175,28 +203,40 @@ export class AiBudget {
   configure(change: AiRuleChange) {
     return this.transaction(() => {
       if (this.revision() !== change.revision) throw new SvcFailure("busy", "The budget changed. Review the current amounts.");
-      if (!change.key.startsWith("did:") && !["coordinator", "inviter", "resident", "curator", "default", "total"].includes(change.key))
+      if (!change.key.startsWith("did:") && !AI_BUDGET_KEYS.some((key) => key === change.key))
         throw new SvcFailure("bad", "Choose an account or role.");
       const key = this.canonical(change.key);
       const now = this.now();
+      if (change.month !== undefined && monthOf(now) !== change.month)
+        throw new SvcFailure("busy", "The month changed. Review the amounts.");
       const date = new Date(now);
       const starts = change.next ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) : now;
       const amount = change.amount === undefined ? null : money(change.amount);
-      this.db.prepare("insert into ai_rules(name,amount,actor,at,starts) values(?,?,?,?,?)").run(key, amount, change.by, now, starts);
-      return this.revision();
+      const prior = this.record(this.ids(key), starts);
+      const { lastInsertRowid } = this.db
+        .prepare("insert into ai_rules(name,amount,actor,at,starts) values(?,?,?,?,?)")
+        .run(key, amount, change.by, now, starts);
+      this.db
+        .prepare("insert into ai_rule_reviews(seq,previous,prior,reason) values(?,?,?,?)")
+        .run(lastInsertRowid, prior?.amount ?? null, prior?.seq ?? null, change.reason ?? "");
+      return Number(lastInsertRowid);
     });
   }
 
-  private base(person: string, now: number) {
+  private base(person: string, now: number, change?: Pick<AiRuleChange, "key" | "amount">) {
     const payer = this.canonical(person);
-    const direct = this.policy(this.ids(payer), now);
+    const direct = this.policy(this.ids(payer), now, change);
     if (direct) return direct;
-    const fallback = this.policy(["default"], now);
-    if (payer === this.city) return fallback || this.policy(["total"], now) ? { source: payer, amount: 0 } : undefined;
+    if (payer === this.city) {
+      const configured =
+        change?.amount !== undefined || this.rules(now).some(({ key }) => this.policy(this.ids(key), now, change) !== undefined);
+      return configured ? { source: "unassigned", amount: 0 } : undefined;
+    }
+    const fallback = this.policy(["default"], now, change);
     const roles = Array.from(this.accounts.roles(payer)).sort();
     let chosen: { source: string; amount: number } | undefined;
     for (const role of roles) {
-      const rule = this.policy([role], now);
+      const rule = this.policy([role], now, change);
       if (rule && (!chosen || rule.amount > chosen.amount)) chosen = rule;
     }
     return chosen ?? fallback;
@@ -214,17 +254,20 @@ export class AiBudget {
     );
   }
 
-  balance(person: string, now = this.now()) {
+  balance(person: string, now = this.now(), change?: Pick<AiRuleChange, "key" | "amount">) {
     const payer = this.canonical(person);
-    const policy = this.base(payer, now);
+    const policy = this.base(payer, now, change);
     const month = monthOf(now);
     const totals = this.totals(payer, month);
     const extra = this.credits(now).reduce(
-      (sum, g) => (g.service === "ai" && g.meter === "spend" && this.canonical(g.to) === payer && g.until > now ? sum + g.amount : sum),
+      (sum, g) =>
+        g.service === "ai" && g.meter === "spend" && this.canonical(g.to) === payer && this.canonical(g.by) !== payer && g.until > now
+          ? sum + g.amount
+          : sum,
       0,
     );
     const limit = policy ? (policy.amount === 0 ? 0 : policy.amount + extra) : undefined;
-    const total = this.policy(["total"], now)?.amount;
+    const total = this.policy(["total"], now, change)?.amount;
     return {
       payer,
       month,
@@ -419,14 +462,15 @@ export class AiBudget {
 
   history(person: string, opts: { limit?: number; before?: number | undefined; month?: number; task?: string } = {}) {
     const limit = Math.max(1, Math.min(100, Math.trunc(opts.limit ?? 25)));
-    const where = opts.task ? "task=?" : "month=?";
+    const where = opts.task === undefined ? "month=?" : opts.month === undefined ? "task=?" : "task=? and month=?";
     const rows = this.db
       .prepare(
         `select *, (select estimate from ai_observed where id=ai_calls.id) as estimate from ai_calls where payer in(select value from json_each(?)) and ${where} and seq<? order by seq desc limit ?`,
       )
       .all(
         JSON.stringify(this.ids(person)),
-        opts.task || opts.month || monthOf(this.now()),
+        opts.task ?? opts.month ?? monthOf(this.now()),
+        ...(opts.task !== undefined && opts.month !== undefined ? [opts.month] : []),
         opts.before ?? Number.MAX_SAFE_INTEGER,
         limit + 1,
       );

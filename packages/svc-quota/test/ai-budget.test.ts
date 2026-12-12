@@ -1,0 +1,298 @@
+import { memoryLimits, Quota, type QuotaGrant, QuotaLedger, utcMonthOf } from "@pol/svc-kit";
+import { retOf, type ValueMap, valueProblem } from "@pol/zu";
+import { expect, onTestFinished, test } from "vitest";
+import { description, quotaProvider } from "../src/index.ts";
+
+const city = "did:zu:cccccccccccccccccccccccc";
+const ada = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const bob = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+const eve = "did:zu:eeeeeeeeeeeeeeeeeeeeeeee";
+const seat = "did:seat:pending";
+const now = Date.UTC(2026, 0, 31, 23);
+const month = utcMonthOf(now);
+function setup() {
+  let at = now;
+  const grants: QuotaGrant[] = [];
+  const roles = new Map([
+    [ada, ["coordinator", "resident"]],
+    [bob, ["coordinator", "resident", "curator"]],
+    [eve, ["curator", "resident"]],
+  ]);
+  const aliases = new Map<string, string>();
+  const members = new Set(roles.keys());
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    grants: () => grants,
+    residents: () => members,
+    now: () => at,
+    ai: { city, roles: (who) => roles.get(who) ?? [], aliases: () => aliases },
+  });
+  onTestFinished(() => quota.ledger.close());
+  if (!quota.ai) throw new Error("No AI ledger");
+  const ai = quota.ai;
+  const logged: ValueMap[] = [];
+  const service = quotaProvider({
+    quota,
+    members: () => members,
+    is: (did, who) => !!did && !!roles.get(did)?.includes(who),
+    logged: (body) => logged.push(body),
+  });
+  const call = async (did: string, name: string, input: ValueMap = {}) => {
+    const output = await service.call(name, input, { asker: did, to: city });
+    expect(valueProblem(retOf(description, name), output)).toBeUndefined();
+    return output;
+  };
+  const change = (key: string, amount?: number, next = false) => ({
+    key,
+    month,
+    revision: ai.revision(),
+    next,
+    currency: "USD",
+    clear: amount === undefined,
+    ...(amount !== undefined ? { amount } : {}),
+  });
+  const set = (key: string, amount?: number, next = false) => call(ada, "set-ai-budget", change(key, amount, next));
+  const reserve = (id: string, payer = eve, task = "task1", purpose = "write") => {
+    ai.reserve({
+      id,
+      payer,
+      task,
+      purpose,
+      service: "agent",
+      step: "draft",
+      model: "internal-model",
+      provider: "internal-vendor",
+      ceiling: 200_000,
+    });
+  };
+  return {
+    service,
+    quota,
+    ai,
+    call,
+    set,
+    change,
+    logged,
+    reserve,
+    grants,
+    aliases,
+    advance() {
+      at += 3_600_000;
+    },
+  };
+}
+
+test("residents discover only their own bill and cannot address another account or access coordinator calls", async () => {
+  const { service, call, ai, reserve, set } = setup();
+  expect(service.allows?.(eve)).toBe(true);
+  expect(service.allows?.(undefined)).toBe(false);
+  expect(service.allows?.("did:zu:visitor")).toBe(false);
+  for (const name of ["overview", "people", "person", "reset", "set-limit", "ai-budgets", "preview-ai-budget", "set-ai-budget"]) {
+    await expect(call(eve, name)).rejects.toMatchObject({ word: "deny" });
+  }
+  await expect(service.call("ai-usage", {}, { to: city })).rejects.toMatchObject({ word: "deny" });
+  await set("resident", 800_000);
+  reserve("mine");
+  reserve("theirs", ada, "other-task");
+  ai.settle("mine", { cost: 120_000, source: "provider", receipt: "private-receipt" });
+  expect(await call(eve, "ai-usage")).toMatchObject({
+    month,
+    renews: now + 3_600_000,
+    balance: { spent: 120_000, held: 0, pending: 0, available: 680_000, source: "resident" },
+    groups: [{ key: "agent", spent: 120_000, attempts: 1 }],
+  });
+  for (const field of ["did", "payer", "person", "key", "target"]) {
+    await expect(call(eve, "ai-usage", { [field]: ada })).rejects.toMatchObject({ word: "bad" });
+  }
+  const bill = await call(eve, "ai-usage", { group: "detail" });
+  expect(bill.entries).toMatchObject([{ task: "task1", cost: 120_000, step: "draft" }]);
+  expect(JSON.stringify(bill)).not.toMatch(/internal-|other-task|private-receipt|theirs/);
+  await expect(call(ada, "ai-budgets", { key: eve, group: "task" })).rejects.toMatchObject({ word: "bad" });
+});
+
+test("previews are read-only, edits are guarded by revision and month, role limits neither stack nor rewrite history", async () => {
+  const { ai, call, change, reserve, set, logged, advance } = setup();
+  await set("default", 100_000);
+  await set("curator", 2_000_000);
+  await set("coordinator", 3_000_000);
+  await set(eve, 0);
+  await set(city, 300_000);
+  await set("total", 4_000_000);
+  reserve("held", bob);
+  const draft = change("coordinator", 80_000);
+  const preview = await call(ada, "preview-ai-budget", draft);
+  expect(preview).toMatchObject({ saved: false, changed: 2, before: 3_000_000, after: 80_000, selfBefore: 3_000_000, selfAfter: 80_000 });
+  expect(ai.balance(bob).limit).toBe(3_000_000);
+  expect(await call(ada, "set-ai-budget", { ...draft, reason: "Monthly review" })).toMatchObject({ saved: true });
+  expect(await call(bob, "set-ai-budget", draft)).toMatchObject({ saved: false, conflict: true, revision: ai.revision(), before: 80_000 });
+  expect(await call(ada, "ai-budgets", { key: bob })).toMatchObject({
+    balance: { limit: 2_000_000, source: "curator", held: 200_000, available: 1_800_000 },
+    total: { limit: 4_000_000, held: 200_000 },
+  });
+  expect(await call(ada, "ai-budgets", { key: "coordinator", group: "service" })).toMatchObject({
+    groups: [{ key: "agent", held: 200_000 }],
+  });
+  expect(await call(ada, "preview-ai-budget", change("curator", 60_000))).toMatchObject({
+    overridden: 1,
+    overrides: [eve],
+    paused: 1,
+    tasks: 1,
+  });
+  expect(await call(ada, "ai-budgets", { key: city })).toMatchObject({ balance: { limit: 300_000, held: 0 } });
+  await set(eve);
+  await set(eve, 90_000, true);
+  expect(await call(ada, "ai-budgets", { key: eve })).toMatchObject({ nextAmount: 90_000, balance: { limit: 2_000_000 } });
+  const stale = change(eve, 0);
+  advance();
+  expect(await call(ada, "set-ai-budget", stale)).toMatchObject({ saved: false, conflict: true });
+  expect((await call(eve, "ai-usage")).balance).toMatchObject({ limit: 90_000 });
+  expect(logged).toEqual([]);
+});
+
+test("direct self raises, including aliases and clearing a pause, are refused and money cannot be silently rounded", async () => {
+  const { ai, set, call, change, aliases } = setup();
+  await set("resident", 800_000);
+  await set(ada, 0);
+  aliases.set(seat, ada);
+  for (const key of [ada, seat]) {
+    await expect(set(key, 1)).rejects.toMatchObject({ word: "deny" });
+    await expect(set(key)).rejects.toMatchObject({ word: "deny" });
+  }
+  const draft = change(eve, 1);
+  for (const input of [
+    { amount: 1.1 },
+    { amount: -1 },
+    { amount: 2_000_000_000_000 },
+    { amount: 1n << 64n },
+    { currency: "EUR" },
+    { clear: true },
+    { key: "curat0r" },
+    { key: "did:/" },
+    { next: 1 },
+    { revision: -1 },
+    { reason: "x".repeat(257) },
+  ])
+    await expect(call(ada, "set-ai-budget", { ...draft, ...input })).rejects.toMatchObject({ word: "bad" });
+  expect(ai.balance(ada).limit).toBe(0);
+  expect(ai.revision()).toBe(2);
+});
+
+test("the city defaults to paused when any rule takes effect, and returns to service limits once every rule is cleared", async () => {
+  const { ai, call, change, set, advance } = setup();
+  expect(ai.balance(city).limit).toBeUndefined();
+  expect(await call(ada, "preview-ai-budget", change("coordinator", 700_000))).toMatchObject({ cityAfter: 0 });
+  expect(ai.balance(city).limit).toBeUndefined();
+  await set("coordinator", 700_000);
+  expect(ai.balance(city).limit).toBe(0);
+  expect(ai.balance(eve).limit).toBeUndefined();
+  await set(city, 200_000);
+  expect(ai.balance(city).limit).toBe(200_000);
+  await set("coordinator");
+  await set(city);
+  expect(ai.balance(city).limit).toBeUndefined();
+  await set(eve, 0, true);
+  expect(ai.balance(city).limit).toBeUndefined();
+  advance();
+  expect(ai.balance(city).limit).toBe(0);
+  expect(ai.balance(ada).limit).toBeUndefined();
+});
+
+test("group totals include failed and adjusted charges, holds and pending once, and drill-down is cursor paged within a month", async () => {
+  const { ai, call, reserve, set, advance } = setup();
+  await set("resident", 5_000_000);
+  reserve("a");
+  reserve("b", eve, "task1", "repair");
+  reserve("c", eve, "task2");
+  reserve("d", eve, "task3");
+  ai.settle("a", { cost: 120_000, source: "catalog", failed: true });
+  ai.adjust({ by: ada, id: "a", reference: "return", delta: -10_000 });
+  ai.pending("b");
+  ai.settle("c", { cost: 1, source: "provider" });
+  const first = await call(eve, "ai-usage", { group: "task", limit: 1 });
+  expect(first.groups).toMatchObject([{ key: "task1", attempts: 2, spent: 110_000, pending: 200_000, failed: 110_000 }]);
+  expect(first.nextCursor).toBe("task1");
+  expect((await call(eve, "ai-usage", { group: "task", cursor: "task1" })).groups).toMatchObject([
+    { key: "task2", spent: 1 },
+    { key: "task3", held: 200_000 },
+  ]);
+  const filter = { task: "task1", group: "detail", limit: 1, month };
+  const detail = await call(eve, "ai-usage", filter);
+  expect(detail.entries).toMatchObject([{ purpose: "repair", state: "pending", ceiling: 200_000 }]);
+  advance();
+  reserve("newer");
+  expect((await call(eve, "ai-usage", { ...filter, cursor: String(detail.nextCursor) })).entries).toMatchObject([{ cost: 110_000 }]);
+  expect((await call(eve, "ai-usage", { group: "purpose", month })).groups).toMatchObject([
+    { key: "repair", pending: 200_000 },
+    { key: "write", spent: 110_001, held: 200_000 },
+  ]);
+  expect((await call(eve, "ai-usage", { task: "task1", group: "detail" })).entries).toHaveLength(1);
+});
+
+test("paused work is identified by the same short references on the personal bill and preview, without exposing task or request IDs", async () => {
+  const { call, change, reserve, set } = setup();
+  await set("resident", 10_000_000);
+  for (let n = 0; n < 26; n++) reserve(`private-call-${n}`, eve, `private-task-${n}`);
+  const preview = await call(ada, "preview-ai-budget", change(eve, 0));
+  expect(preview.tasks).toBe(26);
+  expect(preview.pausedTasks).toHaveLength(25);
+  expect(JSON.stringify(preview)).not.toContain("private-");
+  const detail = await call(eve, "ai-usage", { group: "detail", limit: 30 });
+  const refs = new Set((detail.entries as ValueMap[]).map((entry) => entry.taskRef));
+  expect(refs).toHaveLength(26);
+  for (const task of preview.pausedTasks as ValueMap[]) {
+    expect(task.payer).toBe(eve);
+    expect(refs.has(task.ref)).toBe(true);
+  }
+  const groups = await call(eve, "ai-usage", { group: "group", limit: 25 });
+  expect(JSON.stringify(groups)).not.toContain("private-");
+  expect(groups.groups).toHaveLength(25);
+  expect((await call(eve, "ai-usage", { group: "group", cursor: String(groups.nextCursor) })).groups).toHaveLength(1);
+});
+
+test("claiming a seat keeps reported charges, active work and credits together and cannot grant oneself extra spending", async () => {
+  const { ai, call, change, aliases, reserve, set, grants } = setup();
+  await set(seat, 1_300_000);
+  reserve("before-claim", seat);
+  aliases.set(seat, eve);
+  reserve("after-claim", eve);
+  grants.push({
+    id: "credit",
+    type: "pol/grant",
+    to: seat,
+    by: eve,
+    key: "credit",
+    at: now,
+    service: "ai",
+    meter: "spend",
+    amount: 1_000_000,
+    until: now + 1_000,
+  });
+  expect(ai.balance(eve)).toMatchObject({ limit: 1_300_000, extra: 0, held: 400_000 });
+  expect(await call(ada, "ai-budgets", { key: "total", group: "payer" })).toMatchObject({
+    groups: [{ key: eve, held: 400_000, attempts: 2 }],
+  });
+  expect(await call(ada, "preview-ai-budget", change(seat, 0))).toMatchObject({ key: eve, tasks: 1, pausedTasks: [{ payer: eve }] });
+  await call(ada, "set-ai-budget", { ...change(eve, 0), reason: "Child account retired" });
+  expect((await call(ada, "ai-budgets", { key: eve })).changes).toMatchObject([
+    { previous: 1_300_000, prior: 1, amount: 0, reason: "Child account retired", by: ada },
+    { amount: 1_300_000 },
+  ]);
+});
+
+test("a first personal rule warns about the city pause, and a full shared budget does not reveal city totals to a resident", async () => {
+  const { call, change, reserve, set } = setup();
+  reserve("city", city);
+  expect(await call(ada, "preview-ai-budget", change(eve, 500_000))).toMatchObject({
+    changed: 2,
+    paused: 1,
+    tasks: 1,
+    pausedTasks: [{ payer: city }],
+  });
+  await set(eve, 500_000);
+  await set("total", 200_000);
+  const bill = await call(eve, "ai-usage");
+  expect(bill.balance).toMatchObject({ cityFull: true, spent: 0, available: 500_000 });
+  expect(bill).not.toHaveProperty("total");
+  expect(JSON.stringify(bill)).not.toContain("200000");
+});

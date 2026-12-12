@@ -1,4 +1,4 @@
-import { type FieldShape, service } from "@pol/zu";
+import { type Args, type FieldShape, type Ret, retOf, service } from "@pol/zu";
 
 /** The record type of a coordinator's grant: `{ to, service, meter, amount, until }`, signed by a coordinator, to the city. */
 export const QUOTA_GRANT_TYPE = "pol/grant";
@@ -119,13 +119,197 @@ const PEOPLE = {
   },
 } as const satisfies FieldShape;
 
-/** The coordinators' view of every quota of the city's services, and the changes they make to them. */
+export const AI_BUDGET_ROLES = ["coordinator", "inviter", "curator", "resident"] as const;
+export const AI_BUDGET_KEYS = [...AI_BUDGET_ROLES, "default", "total"] as const;
+export const AI_BUDGET_MAX_MICROS = 1_000_000_000_000;
+
+const INTEGER = { type: "integer" } as const;
+const TEXT = { type: "string" } as const;
+const BOOL = { type: "boolean" } as const;
+const MICROS = { type: "integer", doc: "An exact number of millionths of a US dollar." } as const;
+const MONTH = { type: "integer", doc: "UTC year times 12 plus the zero-based month number." } as const;
+const KEY = {
+  type: "string",
+  doc: "An account DID (including the city), coordinator, curator, inviter, resident, default, or total.",
+} as const;
+const SPEND = { spent: MICROS, held: MICROS, pending: MICROS };
+const BALANCE = {
+  type: "map",
+  req: ["spent", "held", "pending"],
+  fields: {
+    ...SPEND,
+    source: { type: "string", doc: "Personal, role, default or service limits." },
+    base: MICROS,
+    extra: MICROS,
+    limit: MICROS,
+    available: MICROS,
+    cityFull: { type: "boolean", doc: "The shared budget currently blocks new spending. Available refers to the account alone." },
+  },
+} as const satisfies FieldShape;
+
+const PAGE = {
+  month: MONTH,
+  group: TEXT,
+  cursor: { type: "string", doc: "Use nextCursor from the preceding page with the same filters." },
+  limit: { type: "integer", doc: "From 1 through 100, defaults to 25." },
+} as const;
+const REPORT = {
+  now: INTEGER,
+  month: MONTH,
+  renews: { type: "integer", doc: "The next UTC reset in milliseconds. Balances always refer to the current month." },
+  balance: BALANCE,
+  groups: {
+    type: "list",
+    items: {
+      type: "map",
+      req: ["key", "attempts", "spent", "held", "pending", "failed"],
+      fields: {
+        key: TEXT,
+        attempts: INTEGER,
+        ...SPEND,
+        failed: { type: "integer", doc: "The part of spent charged for unsuccessful attempts, in microdollars." },
+      },
+    },
+  },
+  nextCursor: TEXT,
+} as const;
+const USAGE = {
+  type: "map",
+  req: ["now", "month", "renews", "balance", "groups", "entries", "monthSpent"],
+  fields: {
+    ...REPORT,
+    monthSpent: MICROS,
+    entries: {
+      type: "list",
+      items: {
+        type: "map",
+        req: ["id", "at", "service", "purpose", "task", "step", "state", "ceiling", "estimated", "failed"],
+        fields: {
+          id: TEXT,
+          at: INTEGER,
+          service: TEXT,
+          purpose: TEXT,
+          task: TEXT,
+          taskRef: TEXT,
+          step: TEXT,
+          state: TEXT,
+          ceiling: MICROS,
+          cost: MICROS,
+          estimatedCost: MICROS,
+          estimated: BOOL,
+          failed: BOOL,
+          reason: TEXT,
+          input: INTEGER,
+          output: INTEGER,
+          read: INTEGER,
+          write: INTEGER,
+          reasoning: INTEGER,
+          units: INTEGER,
+        },
+      },
+    },
+  },
+} as const satisfies FieldShape;
+const BUDGETS = {
+  type: "map",
+  req: ["now", "month", "renews", "key", "revision", "total", "groups", "changes"],
+  fields: {
+    ...REPORT,
+    key: KEY,
+    revision: INTEGER,
+    amount: MICROS,
+    nextAmount: MICROS,
+    total: BALANCE,
+    changes: {
+      type: "list",
+      items: {
+        type: "map",
+        req: ["revision", "by", "at", "starts"],
+        fields: {
+          revision: INTEGER,
+          by: TEXT,
+          at: INTEGER,
+          starts: INTEGER,
+          amount: MICROS,
+          previous: MICROS,
+          prior: INTEGER,
+          reason: TEXT,
+        },
+      },
+    },
+  },
+} as const satisfies FieldShape;
+const CHANGE = {
+  type: "map",
+  req: ["key", "revision", "month", "currency", "clear", "next"],
+  fields: {
+    key: KEY,
+    revision: INTEGER,
+    month: MONTH,
+    currency: { type: "string", doc: "USD." },
+    amount: MICROS,
+    clear: { type: "boolean", doc: "Omit amount only when clearing the setting. Zero pauses new spending." },
+    next: { type: "boolean", doc: "Start at the next UTC month instead of now." },
+    reason: TEXT,
+  },
+} as const satisfies FieldShape;
+const PREVIEW = {
+  type: "map",
+  req: ["key", "revision", "month", "starts", "changed", "overridden", "overrides", "paused", "tasks", "conflict", "saved"],
+  fields: {
+    key: KEY,
+    revision: INTEGER,
+    month: MONTH,
+    starts: INTEGER,
+    before: MICROS,
+    after: MICROS,
+    selfBefore: MICROS,
+    selfAfter: MICROS,
+    cityBefore: MICROS,
+    cityAfter: MICROS,
+    effectiveBefore: MICROS,
+    effectiveAfter: MICROS,
+    sourceAfter: TEXT,
+    changed: INTEGER,
+    overridden: INTEGER,
+    overrides: { type: "list", items: TEXT, doc: "First 25 accounts with an individual setting." },
+    paused: INTEGER,
+    tasks: { type: "integer", doc: "Tasks with active reservations whose next request would have no budget." },
+    pausedTasks: {
+      type: "list",
+      doc: "At most 25 affected accounts and short references, without task content.",
+      items: { type: "map", req: ["payer", "ref"], fields: { payer: TEXT, ref: TEXT } },
+    },
+    conflict: BOOL,
+    saved: BOOL,
+  },
+} as const satisfies FieldShape;
 export const description = service({
   $type: "svc",
   v: 1,
   name: "quota",
-  doc: "Every person's quota of every city service: what each meter allows, what was used and spent, and grants. For coordinators.",
+  doc: "Personal AI spending for residents. City service limits, accounts and grants for coordinators.",
   calls: {
+    "ai-usage": {
+      doc: "Read only the authenticated account’s AI spending by service, purpose, day, task, step, group or detail.",
+      args: { type: "map", fields: { ...PAGE, task: TEXT } },
+      ret: USAGE,
+    },
+    "ai-budgets": {
+      doc: "Read a budget, its history and optional service, purpose, day, payer or historical rule totals. Coordinators only.",
+      args: { type: "map", req: ["key"], fields: { ...PAGE, key: KEY } },
+      ret: BUDGETS,
+    },
+    "preview-ai-budget": {
+      doc: "Preview changes to account limits and active work. Coordinators only.",
+      args: CHANGE,
+      ret: PREVIEW,
+    },
+    "set-ai-budget": {
+      doc: "Change a monthly budget using the reviewed month and revision. Coordinators only.",
+      args: CHANGE,
+      ret: PREVIEW,
+    },
     overview: { doc: "Every meter with its limits, the city's use, people at their limit, and spending this month.", ret: OVERVIEW },
     people: { doc: "Everyone with a count this month, and every resident.", ret: PEOPLE },
     person: {
@@ -149,3 +333,12 @@ export const description = service({
     },
   },
 });
+
+export type AiUsageQuery = Args<typeof description, "ai-usage">;
+export type AiUsage = Ret<typeof description, "ai-usage">;
+export type AiBudgetQuery = Args<typeof description, "ai-budgets">;
+export type AiBudgets = Ret<typeof description, "ai-budgets">;
+export type AiBudgetEdit = Args<typeof description, "set-ai-budget">;
+export type AiBudgetPreview = Ret<typeof description, "preview-ai-budget">;
+export const aiResult = (call: "ai-usage" | "ai-budgets" | "preview-ai-budget" | "set-ai-budget") =>
+  ({ ...retOf(description, call), type: "map" }) as const;
