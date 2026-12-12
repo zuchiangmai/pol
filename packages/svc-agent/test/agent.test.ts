@@ -5,7 +5,7 @@ import { Storage } from "@pol/host";
 import { CityServiceHub, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { createVolatile, updateVolatile } from "cordis";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
@@ -50,6 +50,7 @@ async function putTestRecord(
 }
 
 interface HarnessOptions {
+  readonly hub?: CityServiceHub;
   readonly now?: () => number;
   readonly piInstalled?: boolean;
   readonly sandbox?: (vm: PiVm) => SandboxBackend | undefined;
@@ -89,6 +90,7 @@ function makeHarness(
     tools,
     keys,
     completer,
+    ...(opts.hub ? { hub: opts.hub } : {}),
     meter,
     getSandbox: () => sandbox,
     getPublicGateUrl: opts.gateUrl ?? vm.getPublicGateUrl,
@@ -475,6 +477,35 @@ test("a follow-up during checkpoint export waits for the finished turn and reach
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 2, tokens: 50 });
   } finally {
     finishSaving();
+    h.cleanup();
+  }
+});
+
+test("the agent preserves provider usage and cache details returned by the city hub", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-agent-usage-"));
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: { DEEPSEEK_API_KEY: "mock" } });
+  const usage = { inputTokens: 165, outputTokens: 35, cacheReadTokens: 80, cacheWriteTokens: 0, estimated: false };
+  const answer = { provider: "mock", model: "mock-model", text: "Finished", tokens: 200, cut: false, usage };
+  const chat = vi.spyOn(hub, "chat").mockResolvedValue(answer);
+  const h = makeHarness(
+    dir,
+    () => {
+      throw new Error("Expected a routed call");
+    },
+    { hub },
+  );
+  try {
+    const result = await h.runner.callModelForJob("test", {
+      messages: [{ role: "user", content: "Check" }],
+      slot: "main",
+      maxTokens: 500,
+      think: false,
+      user: "test",
+    });
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ tokens: 200, usage });
+  } finally {
+    chat.mockRestore();
     h.cleanup();
   }
 });

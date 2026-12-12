@@ -191,6 +191,7 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
         ...(answer.calls && answer.calls.length > 0 ? { calls: answer.calls } : {}),
         model: answer.model,
         tokens: answer.tokens,
+        ...(answer.usage ? { usage: answer.usage } : {}),
         cut: answer.cut,
       };
     },

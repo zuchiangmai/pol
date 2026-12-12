@@ -21,6 +21,7 @@ import {
   isAiCapabilityProfileId,
   type KeyState,
   type Meter,
+  type ModelUsage,
   narrowAiCapabilityUses,
   ProviderError,
   parseAiSlot,
@@ -78,6 +79,7 @@ export interface AgentChatAnswer {
   readonly calls?: readonly unknown[];
   readonly model: string;
   readonly tokens: number;
+  readonly usage?: ModelUsage;
   readonly cut: boolean;
 }
 
@@ -2541,6 +2543,7 @@ export class AgentRunner {
           ...(answer.calls ? { calls: asArray(answer.calls) ?? [] } : {}),
           model: answer.model,
           tokens: answer.tokens,
+          ...(answer.usage ? { usage: answer.usage } : {}),
           cut: answer.cut,
         };
       }
