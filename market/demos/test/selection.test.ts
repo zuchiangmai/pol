@@ -212,3 +212,28 @@ test("a pending home task on another device takes precedence over a completed lo
   expect(state().active?.question?.callId).toBe("style");
   device.dispose();
 });
+
+test("a second device can reopen a finished home session with a question on the same job", async () => {
+  let resumed = false;
+  const { device, state, commands } = await session(async (method, args) => {
+    if (method === "bot-home" && args.bot === "content")
+      return { job: "permanent", bot: "content", owner: CITY, updatedAt: 800, state: resumed ? "waiting_approval" : "done" };
+    if (method === "get" && args.job === "permanent")
+      return resumed
+        ? {
+            ...finished("permanent", "content"),
+            state: "waiting_approval",
+            question: { callId: "second", prompt: "Choose", options: ["Brief", "Full"] },
+          }
+        : finished("permanent", "content");
+    return {};
+  });
+  await commands.configure.run({ bot: "content" });
+  await vi.waitFor(() => expect(state().active?.state).toBe("done"));
+  await commands.configure.run({ bot: "pol" });
+  resumed = true;
+  await commands.configure.run({ bot: "content" });
+  await vi.waitFor(() => expect(state().active?.question?.callId).toBe("second"));
+  expect(state().active?.state).toBe("waiting_approval");
+  device.dispose();
+});

@@ -1831,7 +1831,20 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const syncSelection = async (): Promise<void> => {
         const remoteHomeJob = await syncBotBrain(botId, true, current);
-        if (!current() || input.clearActive || !remoteHomeJob || nextActiveJobId === remoteHomeJob) return;
+        if (!current() || input.clearActive || !remoteHomeJob) return;
+        if (nextActiveJobId === remoteHomeJob) {
+          const local = localState.getSnapshot();
+          const status = local.botStatuses.get(botId);
+          const task = local.byJob.get(remoteHomeJob);
+          if (
+            status?.job === remoteHomeJob &&
+            task &&
+            (status.state === "waiting_approval" || (status.state && status.state !== task.state) || status.updatedAt > task.updatedAt)
+          ) {
+            await openTask(remoteHomeJob, false, current);
+          }
+          return;
+        }
         if (nextActiveJobId && state.getSnapshot().botStatuses[botId]?.job !== remoteHomeJob) return;
         const home = await openTask(remoteHomeJob, false, current);
         if (current() && home?.bot === botId && home.owner === auth.cityDid) {
