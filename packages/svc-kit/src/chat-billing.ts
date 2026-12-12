@@ -118,3 +118,31 @@ export function chatAttempt(options: {
       billing ? chatReceipt(billing, answer.usage, receipt, answer.cut || (!answer.text.trim() && !answer.calls?.length)) : undefined,
   );
 }
+
+export function runChatAdapter<T extends { tokens: number; cut: boolean; usage?: ModelUsage }>(
+  adapter: { readonly provider: string; readonly model: string; readonly metersAttempts?: boolean },
+  req: RoutedChatRequest,
+  execute: (billing?: AiBilling) => Promise<T>,
+): Promise<T> {
+  const { billing } = req;
+  if (!billing || adapter.metersAttempts) return execute(billing);
+  const target = { provider: adapter.provider.toLowerCase(), model: adapter.model };
+  const { quote } = budgetForChat(target, req, { messages: req.messages, tools: req.tools, max_tokens: req.maxTokens }, new Date());
+  return runBillable(
+    billing,
+    quote,
+    () => execute(),
+    (answer) => {
+      if (answer.usage) return chatReceipt(billing, answer.usage, undefined, answer.cut);
+      const unit = billing.microsPerMillionTokens;
+      if (!unit || unit <= 0 || !Number.isSafeInteger(answer.tokens) || answer.tokens <= 0) return;
+      return {
+        source: "configured",
+        cost: Math.round((unit * answer.tokens) / 1e6),
+        units: answer.tokens,
+        estimated: true,
+        failed: answer.cut,
+      };
+    },
+  );
+}
