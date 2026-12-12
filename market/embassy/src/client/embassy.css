@@ -429,7 +429,6 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-admit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
 .em-admit .em-quiet { margin: 0; }
 
-.em-route-lead { margin: 0 0 12px; }
 .em-route-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 @container emmain (min-width: 600px) { .em-route-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container emmain (min-width: 920px) { .em-route-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -447,6 +446,13 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-cat-desc { margin: 0 0 6px; font-size: 13px; }
 .em-cap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .em-cap-head b { white-space: normal; overflow: visible; text-overflow: clip; }
+
+.em-rows > [data-svc="agent"] { align-items: flex-start; }
+.em-agent-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.em-agent-facts > :nth-child(odd):not(.em-tag) { color: var(--muted); }
+.em-agent-facts .em-tag { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+.em-agent-facts .em-inline-link { display: inline-flex; align-items: center; min-height: 44px; }
+.em-agent-facts button { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 
 .em-providers > li { align-items: flex-start; gap: 12px; }
 .em-prov-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }

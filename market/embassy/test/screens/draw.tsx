@@ -20,6 +20,7 @@ export interface Shape {
   readonly keys?: Embassy["keys"];
   readonly apps?: Embassy["apps"];
   readonly services?: Embassy["services"];
+  readonly config?: Embassy["config"];
   readonly switches?: Embassy["switches"];
   readonly socialAccounts?: Embassy["socialAccounts"];
   readonly socialGrants?: Embassy["socialGrants"];
@@ -59,6 +60,7 @@ export async function draw({
   apps,
   services,
   switches,
+  config,
   socialAccounts,
   socialGrants,
   socialEntities,
@@ -174,6 +176,7 @@ export async function draw({
     useEmbassy: hookOf(
       cell({
         ...data.embassy(me, c, keys, settled, services, apps, switches, socialAccounts, socialGrants, socialEntities, socialRead),
+        ...(config ? { config } : {}),
         ...(visitors !== undefined ? { visitors } : {}),
       }),
     ),

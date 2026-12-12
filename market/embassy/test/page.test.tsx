@@ -3,10 +3,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cell, seatDid } from "@pol/app-kit";
+import { defaultCityRoutes } from "@pol/svc-kit/catalog";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { EmbassyConfigState, EmbassyProvider } from "../src/model.ts";
 import * as data from "./screens/data.ts";
 import { button, click, draw, settle, sheet, unmount } from "./screens/draw.tsx";
 
@@ -434,6 +436,96 @@ test("入城 and 逐个审核 render an applicant's self-introduction note and h
   expect(review.box.querySelector(".em-rmain a.em-more")).toBeNull();
 });
 
+function assistantConfig(cloud: EmbassyProvider["status"], model: EmbassyProvider["status"] = "ok"): EmbassyConfigState {
+  const provider = (id: string, label: string, status: EmbassyProvider["status"]): EmbassyProvider => ({
+    id,
+    label,
+    status,
+    category: "ai",
+    summary: "",
+    custom: false,
+    from: "city",
+    at: 0,
+    fields: [],
+    powers: ["agent"],
+  });
+  const main = { provider: "openrouter", model: "main" };
+  return {
+    routes: defaultCityRoutes(),
+    providers: [provider("exe", "exe.xyz", cloud), provider("deepseek", "DeepSeek", model), provider("openrouter", "OpenRouter", "ok")],
+    resolved: {
+      aiMain: [main],
+      aiAssistant: model === "missing" ? [] : [{ provider: "deepseek", model: "Flash" }, main],
+      aiFast: [],
+      aiVision: [],
+      aiWriting: [],
+      aiCuration: [],
+      aiOperations: [],
+      art: [],
+      stt: [],
+    },
+  };
+}
+
+async function assistantRow(config?: EmbassyConfigState, on = true) {
+  const { box } = await draw({ sub: `${CITY}/capabilities`, switches: [{ id: "agent", on }], config });
+  const row = box.querySelector<HTMLElement>('[data-svc="agent"]');
+  if (!row) throw new Error("Missing assistant row");
+  return row;
+}
+
+test("assistant dependencies show the assistant route, its fallback and the required cloud computer", async () => {
+  const row = await assistantRow(assistantConfig("ok"));
+  expect(row.textContent).toContain("每个助手任务都在独立的云电脑上运行。");
+  expect(row.textContent).toContain("密钥已验证");
+  expect(row.textContent).toContain("对话模型DeepSeek · Flash");
+  expect(row.textContent).toContain("备用模型OpenRouter · main");
+  expect(row.textContent).toContain("云电脑exe.xyz");
+  expect(row.textContent).toContain("工作区自动保存");
+  expect(row.querySelectorAll('[role="switch"]')).toHaveLength(1);
+  expect(row.textContent).not.toMatch(/可选|沙箱|已接入/);
+});
+
+test("a model alone cannot make a cloud computer available and the setup action opens its key sheet", async () => {
+  const row = await assistantRow(assistantConfig("missing"));
+  expect(row.textContent).not.toContain("密钥已验证");
+  expect(row.querySelector("button.em-inline-link")?.textContent).toBe("配置云电脑");
+  await click(row.querySelector("button.em-inline-link"));
+  expect((await sheet()).textContent).toContain("exe.xyz");
+});
+
+test("an empty assistant route needs a model even when a main route and cloud computer exist", async () => {
+  const row = await assistantRow(assistantConfig("ok", "missing"));
+  expect(row.textContent).not.toContain("密钥已验证");
+  expect(row.querySelector("a")?.textContent).toBe("配置模型");
+  expect(row.querySelector("a")?.getAttribute("href")).toMatch(/\/providers$/);
+});
+
+test.each([
+  ["unknown", "尚未验证"],
+  ["invalid", "密钥无效"],
+  ["unreachable", "无法连接"],
+  ["empty", "余额不足"],
+] as const)("a cloud computer with status %s does not count as verified", async (status, message) => {
+  const row = await assistantRow(assistantConfig(status));
+  expect(row.textContent).not.toContain("密钥已验证");
+  expect(row.textContent).toContain(message);
+});
+
+test("assistant dependencies distinguish a disabled assistant, unverified data and a failed model probe", async () => {
+  const off = await assistantRow(assistantConfig("missing"), false);
+  expect(off.textContent).toContain("未启用");
+  expect(off.textContent).not.toContain("配置云电脑");
+  await unmount();
+  const unknown = await assistantRow();
+  expect(unknown.textContent).toContain("尚未验证");
+  expect(unknown.textContent).not.toMatch(/配置云电脑|配置模型|密钥已验证/);
+  await unmount();
+  const failed = await assistantRow(assistantConfig("ok", "unreachable"));
+  expect(failed.textContent).toContain("无法连接");
+  expect(failed.textContent).not.toContain("密钥已验证");
+});
+
 test("主机服务: a service the operator offers has a switch, one it keeps has its state and says the operator decides it", async () => {
   const { box } = await draw({ sub: `${CITY}/capabilities` });
   expect(texts(box, ".em-svcs li b")).toEqual([
@@ -520,6 +612,7 @@ test("主机服务: a host that offers no switches shows every service's state, 
   expect(fixed.box.querySelector('.em-svcs [role="switch"]')).toBeNull();
   expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(12);
   expect(fixed.box.querySelector('[data-svc="ai"] .em-tag')?.textContent).toBe("已启用");
+  expect(fixed.box.querySelector('[data-svc="agent"] .em-tag')?.textContent).toBe("尚未验证");
   expect(fixed.box.querySelector('[data-svc="social"] .em-tag')?.textContent).toBe("未启用");
   await unmount();
 
@@ -572,7 +665,14 @@ test("in a closed city a coordinator sees every section as it stands and nothing
     await unmount();
   }
 
-  const foundations = await draw({ ...closed, sub: `${CITY}/capabilities` });
+  const foundations = await draw({
+    ...closed,
+    sub: `${CITY}/capabilities`,
+    switches: [{ id: "agent", on: true }],
+    config: assistantConfig("missing", "missing"),
+  });
+  expect(foundations.box.querySelector('[data-svc="agent"] .em-inline-link')).toBeNull();
+  expect(foundations.box.querySelector('[data-svc="agent"]')?.textContent).toContain("未配置");
   expect(foundations.box.querySelector("[data-switch]")).toBeNull();
   expect(foundations.box.querySelector("[data-edit-routes]")).toBeNull();
   await unmount();

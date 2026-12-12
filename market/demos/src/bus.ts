@@ -2,6 +2,7 @@ import type { ActionOutcome, AppCommandSummary, AppContext, PAGE_SERVICES } from
 import { recordPluginActionReceipt } from "./adopt.ts";
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import {
+  cloudSetupIssue,
   DEFAULT_CITY_BOTS,
   type DemosAttachment,
   type DemosDeliverable,
@@ -34,6 +35,10 @@ export function isAgentStateUnconfigured(res: unknown): boolean {
 }
 
 export function errorMessage(err: unknown): string {
+  if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
+    const reason = err.detail.replace(/^agent\/\w+ answered 503: /, "");
+    if (cloudSetupIssue(reason)) return reason;
+  }
   return err instanceof Error ? err.message : String(err);
 }
 

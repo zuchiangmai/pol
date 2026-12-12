@@ -329,6 +329,18 @@ export function defaultTargetFor(kind: AgentDeliverableKind): AdoptTarget {
   return "archive_item";
 }
 
+export function cloudSetupIssue(text: string | undefined): "key" | "url" | undefined {
+  switch (text) {
+    case "The assistant needs a cloud computer: this city has no exe.dev key.":
+      return "key";
+    case "The assistant needs a cloud computer: this city has no public site URL.":
+    case "The assistant needs a cloud computer: this city's site URL is not a public https address.":
+      return "url";
+    default:
+      return undefined;
+  }
+}
+
 export function isAiQuotaText(text: string | undefined): boolean {
   if (!text) return false;
   return /allowance for this period is used up|usage limit/i.test(text);

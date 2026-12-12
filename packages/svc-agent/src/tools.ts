@@ -1906,7 +1906,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const inspectDeckTool: AgentTool = {
     name: "inspect_deck",
     description:
-      "Parse a `.pptx` or `.pdf` presentation from staged attachments (`path`) or a host blob (`cid`), extract slide order, titles, bullets, speaker notes, and embedded images, and mint crisp 16:9 `slideCid` visual blobs on the host without requiring a sandbox VM.",
+      "Parse a `.pptx` or `.pdf` presentation from staged attachments (`path`) or a host blob (`cid`), extract slide order, titles, bullets, speaker notes, and embedded images, and mint crisp 16:9 `slideCid` visual blobs on the host.",
     needsApproval: false,
     parameters: {
       type: "object",

@@ -352,6 +352,64 @@ function RouteSlot({
   );
 }
 
+function AssistantDetails({ desk }: { readonly desk: Desk }): ReactNode {
+  const { t, props, closed, base, open } = desk;
+  const config = props.useEmbassy((s) => s.config);
+  if (!config) return <span className="m em-key-facts">{t("Unverified")}</span>;
+
+  const { providers, resolved } = config;
+  const [primary, ...backups] = resolved.aiAssistant;
+  const model = providers.find((p) => p.id === primary?.provider);
+  const cloud = providers.find((p) => p.id === "exe");
+  const ready = primary && model?.status === "ok" && cloud?.status === "ok";
+  const details = (provider: EmbassyProvider | undefined, name: string): string => {
+    switch (provider?.status) {
+      case "ok":
+        return name;
+      case "invalid":
+        return [name, t("Key rejected")].join(SEP);
+      case "empty":
+        return [name, t("Insufficient balance")].join(SEP);
+      case "unreachable":
+        return [name, t("Couldn’t connect")].join(SEP);
+      default:
+        return [name, t("Unverified")].join(SEP);
+    }
+  };
+  const setup = (provider?: EmbassyProvider): ReactNode => {
+    if (closed) return t("Not configured");
+    if (provider) {
+      return (
+        <button type="button" className="em-inline-link" onClick={() => open({ kind: "providerKey", provider })}>
+          {t("Configure Cloud Computer")}
+        </button>
+      );
+    }
+    return (
+      <a className="em-inline-link" href={`${base}/providers`}>
+        {t("Configure Model")}
+      </a>
+    );
+  };
+  return (
+    <span className="em-agent-facts">
+      <span>{t("Chat Model")}</span>
+      <span>{primary && model?.status !== "missing" ? details(model, formatTarget(providers, primary)) : setup()}</span>
+      {backups.length ? (
+        <>
+          <span>{t("Fallback Model")}</span>
+          <span>{backups.map((b) => formatTarget(providers, b)).join(" → ")}</span>
+        </>
+      ) : null}
+      <span>{t("Cloud Computer")}</span>
+      <span>{cloud?.status === "missing" ? setup(cloud) : details(cloud, providerLabel(providers, "exe"))}</span>
+      <span>{t("Workspace")}</span>
+      <span>{t("Saved automatically")}</span>
+      {ready ? <span className="em-tag on">{t("Keys verified")}</span> : null}
+    </span>
+  );
+}
+
 export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
   const { t, base, props, run, open, closed } = desk;
   const config = useConfigState(props);
@@ -426,11 +484,6 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
             </a>
           }
         >
-          <p className="em-quiet em-route-lead">
-            {t(
-              "Works with any single configured provider key. Fast batch and vision slots auto-chain from the main model and fail over automatically on rate limits or errors.",
-            )}
-          </p>
           <div className="em-route-grid" data-routes-summary="">
             <RouteSlot
               t={t}
@@ -549,24 +602,32 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
                             ) : null}
                           </span>
                           {cap.summary ? <span className="m">{t(cap.summary)}</span> : null}
-                          <span className="m em-key-facts">
-                            {cap.providers.length > 0 ? (
-                              readyProviders.length > 0 ? (
-                                t("Powered by: {list}", { list: readyProviders.map((p) => p.label).join("、") })
-                              ) : cap.keyless ? (
-                                t("Open sources work without a key; add providers to unlock more channels")
+                          {cap.id === "agent" ? (
+                            on ? (
+                              <AssistantDetails desk={desk} />
+                            ) : own && !closed ? (
+                              <span className="m em-key-facts">{t("Off")}</span>
+                            ) : null
+                          ) : (
+                            <span className="m em-key-facts">
+                              {cap.providers.length > 0 ? (
+                                readyProviders.length > 0 ? (
+                                  t("Powered by: {list}", { list: readyProviders.map((p) => p.label).join("、") })
+                                ) : cap.keyless ? (
+                                  t("Open sources work without a key; add providers to unlock more channels")
+                                ) : (
+                                  <>
+                                    {t("No provider key configured · ")}
+                                    <a className="em-inline-link" href={`${base}/providers`}>
+                                      {t("Configure")}
+                                    </a>
+                                  </>
+                                )
                               ) : (
-                                <>
-                                  {t("No provider key configured · ")}
-                                  <a className="em-inline-link" href={`${base}/providers`}>
-                                    {t("Configure")}
-                                  </a>
-                                </>
-                              )
-                            ) : (
-                              t("Built into host · No external key needed")
-                            )}
-                          </span>
+                                t("Built into host · No external key needed")
+                              )}
+                            </span>
+                          )}
                           {own ? null : (
                             <span className="m em-key-facts" data-fixed="">
                               {t("Set by the server’s operator", {
@@ -586,7 +647,9 @@ export function CapabilitiesPage({ desk }: { readonly desk: Desk }): ReactNode {
                             }
                           />
                         ) : (
-                          <span className={`em-tag${on ? " on" : ""}`}>{on ? t("On") : t("Off")}</span>
+                          <span className={`em-tag${on ? " on" : ""}`}>
+                            {on ? t("On") : !own && cap.id === "agent" ? t("Unverified") : t("Off")}
+                          </span>
                         )}
                       </li>
                     );

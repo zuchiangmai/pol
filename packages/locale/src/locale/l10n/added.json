@@ -2099,10 +2099,6 @@
       "en": "Demos"
     },
     {
-      "s": "四类角色档位路由、多步记录检索、工作区存档点续做与可选 exe.xyz 隔离云沙箱",
-      "en": "Role-routed multi-step tasks, record search, workspace checkpoints, and optional exe.xyz cloud sandboxes"
-    },
-    {
       "s": "行政助手与发布长文成稿的多步任务将停止",
       "en": "Multi-step tasks in Demos and Post article synthesis will stop"
     },
@@ -2221,9 +2217,6 @@
     },
     {
       "s": "Manage Providers"
-    },
-    {
-      "s": "Works with any single configured provider key. Fast batch and vision slots auto-chain from the main model and fail over automatically on rate limits or errors."
     },
     {
       "s": "Main Model"
@@ -3621,6 +3614,48 @@
     {
       "s": "{profile} data access",
       "en": "{profile} data access"
+    },
+    {
+      "s": "Each assistant task runs on its own cloud computer."
+    },
+    {
+      "s": "Runs assistant tasks on isolated cloud computers."
+    },
+    {
+      "s": "Unverified"
+    },
+    {
+      "s": "Key rejected"
+    },
+    {
+      "s": "Insufficient balance"
+    },
+    {
+      "s": "Couldn’t connect"
+    },
+    {
+      "s": "Configure Cloud Computer"
+    },
+    {
+      "s": "Configure Model"
+    },
+    {
+      "s": "Chat Model"
+    },
+    {
+      "s": "Fallback Model"
+    },
+    {
+      "s": "Cloud Computer"
+    },
+    {
+      "s": "Workspace"
+    },
+    {
+      "s": "Saved automatically"
+    },
+    {
+      "s": "Keys verified"
     }
   ],
   "health": [
@@ -17949,6 +17984,21 @@
       "s": "城邦运营自动化工作流助手：日常巡检、活动场地协调与录音课件图文成稿",
       "ctx": "manifest.about",
       "en": "City operations automation assistant for daily workflows, event coordination, and illustrated talk articles"
+    },
+    {
+      "s": "Add an exe.dev key in Embassy to start the cloud computer."
+    },
+    {
+      "s": "Set a public HTTPS address for this city."
+    },
+    {
+      "s": "Couldn’t start the cloud computer. Try again."
+    },
+    {
+      "s": "The cloud computer needs pi. Contact a coordinator."
+    },
+    {
+      "s": "Check the model and cloud computer in Embassy."
     }
   ]
 }
