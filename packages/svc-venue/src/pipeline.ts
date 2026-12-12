@@ -168,7 +168,7 @@ export function createSonioxVenueTranscriber(opts: {
   readonly getKey: () => string | undefined;
   readonly waitMs: Live<number>;
   readonly pollMs: Live<number>;
-  readonly microsPerSecond?: Live<number>;
+  readonly microsPerSecond?: Live<number | undefined>;
   readonly fetcher?: typeof fetch;
   readonly sleep?: (ms: number) => Promise<void>;
 }): VenueTranscriber {
@@ -887,6 +887,15 @@ export class VenueEngine {
     this.planner = opts.planner ?? createDefaultVenuePlanner(opts.hub);
     this.composer = opts.composer ?? createDefaultVenueComposer(opts.hub);
     this.now = opts.now ?? (() => Math.trunc(this.storage.now()));
+    this.enqueue(async () => {
+      const cityDid = this.opts.getCityDid();
+      if (!cityDid || !readLive(this.opts.enabled)) return;
+      for (const hold of this.store.listWindowsByStatus("holding_break")) {
+        if (!this.workFor(cityDid, hold.reelRefs)) continue;
+        this.scheduleHoldBreakTimer(cityDid, hold.spaceRef, (hold.holdUntilMs ?? 0) - this.now());
+      }
+      await this.resumeReadyReels(cityDid);
+    });
   }
 
   dispose(): void {
@@ -947,21 +956,19 @@ export class VenueEngine {
     if (this.disposed || !readLive(this.opts.enabled)) return;
     const cityDid = this.opts.getCityDid();
     if (!cityDid) return;
-    const cidStr = cid.toString();
-    this.enqueue(async () => {
-      const waiting = this.store.listReelsWaitingOnBlobs();
-      let unlocked = false;
-      for (const reel of waiting) {
-        if (!reel.parts.some((p) => p.file === cidStr)) continue;
-        if (this.areAllPartsOnDisk(reel.parts)) {
-          this.store.markReelBlobsReady(reel.reelRef, true, this.now());
-          unlocked = true;
-        }
-      }
-      if (unlocked) {
-        await this.drainReadyReels(cityDid);
-      }
-    });
+    this.enqueue(() => this.resumeReadyReels(cityDid, cid.toString()));
+  }
+
+  private async resumeReadyReels(cityDid: string, cid?: string): Promise<void> {
+    let unlocked = false;
+    for (const reel of this.store.listReelsWaitingOnBlobs()) {
+      if (reel.billingCity !== cityDid || !reel.payer || reel.sttState !== "pending") continue;
+      if (cid && !reel.parts.some((p) => p.file === cid)) continue;
+      if (!this.areAllPartsOnDisk(reel.parts)) continue;
+      this.store.markReelBlobsReady(reel.reelRef, true, this.now());
+      unlocked = true;
+    }
+    if (!cid || unlocked) await this.drainReadyReels(cityDid);
   }
 
   async flushTimers(): Promise<void> {
@@ -1070,6 +1077,7 @@ export class VenueEngine {
       if (this.disposed) return;
       const fresh = this.store.getReel(reel.reelRef);
       if (fresh?.state !== "sealed" || !fresh.blobsReady || fresh.sttState !== "pending") continue;
+      if (fresh.billingCity !== cityDid || !fresh.payer) continue;
 
       this.store.markReelSttState(fresh.reelRef, "running", this.now());
       try {

@@ -476,7 +476,76 @@ async function billedReel() {
   };
 }
 
+function routedVenue(h: TestHarness) {
+  let calls = 0;
+  const hub = new CityServiceHub({
+    root: h.dataDir,
+    city: h.cityDid,
+    env: { DEEPSEEK_API_KEY: "test" },
+    async fetcher(input) {
+      if (!String(input).includes("chat/completions")) return Response.json({});
+      return Response.json({
+        id: `request-${++calls}`,
+        choices: [{ message: { content: "{}" } }],
+        usage: { prompt_tokens: 8, completion_tokens: 4, cost_usd: 0.000012 },
+      });
+    },
+  });
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "deepseek", model: "deepseek-flash" }, fallbacks: [] } });
+  const overrides = { planner: createDefaultVenuePlanner(hub), composer: createDefaultVenueComposer(hub) };
+  return { overrides, chatCalls: () => calls };
+}
+
 describe("venue workflow billing", () => {
+  test("an omitted transcription price follows the city, while explicit zero remains unknown", () => {
+    expect(VenueConfig({}).microsPerSecond.get()).toBeUndefined();
+    expect(VenueConfig({ microsPerSecond: 0 }).microsPerSecond.get()).toBe(0);
+    expect(VenueConfig({ microsPerSecond: 36 }).microsPerSecond.get()).toBe(36);
+  });
+
+  test("a manual reel completed offline and a restarted break timer keep the original account", async () => {
+    const { h, ai, startEngine, deliver, success, upload, uploads } = await billedReel();
+    const header = await deliver();
+    const first = startEngine();
+    first.onRecordKept(header, { kind: "manual", asker: h.resident.did });
+    await first.settled();
+    first.dispose();
+    await upload();
+    success([{ text: "Let's take a short break.", start_ms: 0, end_ms: 1000 }]);
+    const second = startEngine();
+    await second.settled();
+    expect(second.store.listAllWindows()[0]?.status).toBe("holding_break");
+    second.dispose();
+    const { overrides, chatCalls } = routedVenue(h);
+    const third = startEngine(overrides);
+    await third.flushTimers();
+    expect(third.store.listAllWindows()[0]?.status).toBe("unlinked_draft");
+    expect(uploads()).toBe(1);
+    expect(chatCalls()).toBe(4);
+    expect(
+      ai
+        .history(h.resident.did)
+        .items.map((item) => item.purpose)
+        .sort(),
+    ).toEqual(["align_events", "summary", "transcribe", "translate", "translate"]);
+    expect(ai.history(h.cityDid).items).toEqual([]);
+  });
+
+  test("restart never resubmits a recording that was in flight during shutdown", async () => {
+    const { ai, ref, startEngine, deliver, upload, uploads } = await billedReel();
+    const first = startEngine();
+    const header = await deliver();
+    await first.settled();
+    first.store.markReelSttState(ref, "running", Date.now());
+    first.dispose();
+    await upload();
+    const second = startEngine();
+    second.onRecordKept(header);
+    await second.settled();
+    expect(uploads()).toBe(0);
+    expect(ai.totals().used).toBe(0);
+  });
+
   test("the records subscription charges the city once after a delayed upload and a restart", async () => {
     const { h, ai, ref, startEngine, deliver, success, upload, uploads } = await billedReel();
     ai.configure({ by: h.cityDid, key: h.cityDid, amount: 60, revision: 0 });
@@ -528,22 +597,7 @@ describe("venue workflow billing", () => {
   test("manual processing keeps its payer through the draft and later calendar and photo work uses the city", async () => {
     const { h, ai, start, space, startEngine, deliver, success, upload } = await billedReel();
     const header = await deliver();
-    let calls = 0;
-    const hub = new CityServiceHub({
-      root: h.dataDir,
-      city: h.cityDid,
-      env: { DEEPSEEK_API_KEY: "test" },
-      async fetcher(input) {
-        if (!String(input).includes("chat/completions")) return Response.json({});
-        return Response.json({
-          id: `request-${++calls}`,
-          choices: [{ message: { content: "{}" } }],
-          usage: { prompt_tokens: 8, completion_tokens: 4, cost_usd: 0.000012 },
-        });
-      },
-    });
-    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "deepseek", model: "deepseek-flash" }, fallbacks: [] } });
-    const overrides = { planner: createDefaultVenuePlanner(hub), composer: createDefaultVenueComposer(hub) };
+    const { overrides, chatCalls } = routedVenue(h);
     const first = startEngine(overrides);
     first.onRecordKept(header, { kind: "manual", asker: h.resident.did });
     await first.settled();
@@ -605,7 +659,7 @@ describe("venue workflow billing", () => {
     expect(ai.history(h.resident.did).items).toEqual(personal);
     expect(ai.history(h.coordinator.did).items).toEqual([]);
     expect(ai.history(h.curator.did).items).toEqual([]);
-    expect(calls).toBe(9);
+    expect(chatCalls()).toBe(9);
     expect(ai.totals()).toEqual({ spent: 128, pending: 0, held: 0, used: 128 });
   });
 

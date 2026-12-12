@@ -33,7 +33,7 @@ export interface VenueConfig {
   readonly sonioxBase: string;
   readonly sonioxKeyEnv: string;
   readonly sonioxModel: Volatile<string>;
-  readonly microsPerSecond: Volatile<number>;
+  readonly microsPerSecond: Volatile<number | undefined>;
   readonly microsPerMillionTokens: Volatile<number>;
   readonly holdBreakMs: Volatile<number>;
   readonly photoDebounceMs: Volatile<number>;
@@ -49,7 +49,7 @@ export const Config = fields<VenueConfig>({
   sonioxBase: field.string("https://api.soniox.com"),
   sonioxKeyEnv: field.string("SONIOX_API_KEY"),
   sonioxModel: field.volatile(field.string("stt-async-v5")),
-  microsPerSecond: field.volatile(field.integer(0, 1_000_000, 0)),
+  microsPerSecond: field.volatile(field.optional(field.integer(0, 1_000_000))),
   microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 0)),
   holdBreakMs: field.volatile(field.integer(100, 4 * 3_600_000, DEFAULT_HOLD_BREAK_MS)),
   photoDebounceMs: field.volatile(field.integer(10, 3_600_000, DEFAULT_PHOTO_DEBOUNCE_MS)),
