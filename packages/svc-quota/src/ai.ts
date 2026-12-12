@@ -161,7 +161,14 @@ export function usage(quota: Quota, who: string | undefined, input: AiUsageQuery
       ...("estimatedCost" in row && typeof row.estimatedCost === "number" ? { estimatedCost: row.estimatedCost } : {}),
     };
   });
-  return { ...common, groups: [], entries, ...(next === undefined ? {} : { nextCursor: String(next) }) };
+  const taskTotal = input.task ? ai.reports().taskTotal(payer, input.task) : undefined;
+  return {
+    ...common,
+    groups: [],
+    entries,
+    ...(taskTotal ? { taskTotal } : {}),
+    ...(next === undefined ? {} : { nextCursor: String(next) }),
+  };
 }
 
 export function budgets(quota: Quota, input: AiBudgetQuery): AiBudgets {

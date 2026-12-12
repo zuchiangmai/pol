@@ -179,6 +179,12 @@ const USAGE = {
   fields: {
     ...REPORT,
     monthSpent: MICROS,
+    taskTotal: {
+      type: "map",
+      doc: "All months for this task and signed-in payer. Entries remain scoped to the requested UTC month.",
+      req: ["spent", "held", "pending", "attempts", "unresolved"],
+      fields: { ...SPEND, attempts: INTEGER, unresolved: INTEGER },
+    },
     entries: {
       type: "list",
       items: {

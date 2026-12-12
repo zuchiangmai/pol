@@ -1,6 +1,11 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { SvcFailure } from "./provider.ts";
 
+const spend = `count(*) attempts,
+        sum(coalesce(cost,0)+delta) spent,
+        sum(case when state='held' then ceiling else 0 end) held,
+        sum(case when state='pending' then ceiling else 0 end) pending`;
+
 const fields = new Map([
   ["service", "service"],
   ["bot", "coalesce((select bot from ai_inputs where call_id=ai_calls.id),'')"],
@@ -43,6 +48,22 @@ export class AiReports {
       from: "ai_calls left join (select key as alias,value as claimed from json_each(?)) claims on claims.alias=payer",
       payer: "coalesce(claims.claimed,payer)",
       params: [JSON.stringify(Object.fromEntries(aliases))],
+    };
+  }
+
+  taskTotal(who: string, task: string) {
+    const row = this.db
+      .prepare(`select ${spend},
+    count(*) filter(where state in ('pending','held')) unresolved
+    from ai_calls where payer in (select value from json_each(?)) and task=? having count(*)>0`)
+      .get(JSON.stringify(this.accounts.ids(who)), task);
+    if (!row) return;
+    return {
+      attempts: Number(row.attempts),
+      spent: Number(row.spent),
+      held: Number(row.held),
+      pending: Number(row.pending),
+      unresolved: Number(row.unresolved),
     };
   }
 
@@ -113,10 +134,7 @@ export class AiReports {
     const ordered = bundle ? "having min(seq)>? order by min(seq)" : "order by category";
     const rows = this.db
       .prepare(
-        `select ${field} category, min(seq) first, count(*) attempts,
-        sum(coalesce(cost,0)+delta) spent,
-        sum(case when state='held' then ceiling else 0 end) held,
-        sum(case when state='pending' then ceiling else 0 end) pending,
+        `select ${field} category, min(seq) first, ${spend},
         sum(case when failed=1 then coalesce(cost,0)+delta else 0 end) failed
        from ${source.from} where ${where.join(" and ")} group by category ${ordered} limit ?`,
       )

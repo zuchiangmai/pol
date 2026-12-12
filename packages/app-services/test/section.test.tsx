@@ -93,6 +93,15 @@ test("a personal AI bill separates pending money and opens only the selected tas
     useMe: hookOf({ did: "did:zu:resident" }),
     useCity: hookOf({ did: "did:zu:city", name: "Zuzalu", loaded: true, resident: true, roles: [] }),
   });
+  const waiting = {
+    at: Date.UTC(2000, 1, 29, 23, 59),
+    service: "agent",
+    task: "article-1",
+    step: "1",
+    purpose: "write",
+    failed: false,
+    estimated: false,
+  };
   const queries: object[] = [];
   await act(async () => {
     root.render(
@@ -112,6 +121,7 @@ test("a personal AI bill separates pending money and opens only the selected tas
             renews: 2,
             month: 24_001,
             monthSpent: 160_000,
+            ...(input.task ? { taskTotal: { spent: 212_345, held: 0, pending: 0, unresolved: 1, attempts: 4 } } : {}),
             balance: { spent: 160_000, limit: 1_000_000, available: 440_000, held: 200_000, pending: 200_000, cityFull: true },
             groups: [
               {
@@ -128,7 +138,7 @@ test("a personal AI bill separates pending money and opens only the selected tas
                 ? [
                     {
                       id: "one",
-                      at: 1,
+                      at: Date.UTC(2000, 1, 29, 23, 59),
                       service: "agent",
                       task: "article-1",
                       taskRef: "abc123def456",
@@ -146,6 +156,8 @@ test("a personal AI bill separates pending money and opens only the selected tas
                       failed: false,
                       estimated: false,
                     },
+                    { ...waiting, id: "free", state: "void", ceiling: 500, cost: 0, failed: true },
+                    { ...waiting, id: "missing", state: "pending", ceiling: 0 },
                   ]
                 : [],
           };
@@ -169,10 +181,27 @@ test("a personal AI bill separates pending money and opens only the selected tas
   expect(queries.at(-1)).toMatchObject({ group: "detail", task: "article-1", month: 24_001 });
   expect(pane?.textContent).toContain("0.000031");
   expect(pane?.textContent).toContain("abc123def456");
+  const t = domain("pol-services");
+  const summaries = pane?.querySelectorAll(".sv-ai-items > li > details > summary");
+  expect(summaries?.[1]?.textContent).toContain(t("No Charge"));
+  expect(summaries?.[2]?.textContent).toContain(t("Amount unknown"));
+  expect(summaries?.[2]?.textContent).not.toContain("$0.00");
   expect(pane?.textContent).toContain("content");
   expect(pane?.textContent).toContain("850");
   expect(pane?.textContent).toContain("18");
   expect(pick.querySelector('option[value="bot"]')).not.toBeNull();
+  expect(pane?.textContent).toContain("0.212345");
+  expect(pane?.querySelector(".sv-ai-month")?.textContent).toContain("UTC");
+  expect(pane?.querySelector(".sv-ai-items summary")?.textContent).toContain("29");
+  const refresh = pane?.querySelector<HTMLButtonElement>(".sv-ai-head button");
+  if (!refresh) throw new Error("No refresh");
+  await act(async () => refresh.click());
+  expect(queries.at(-1)).toEqual({ group: "detail", task: "article-1", month: 24_001 });
+  const previous = pane?.querySelector<HTMLButtonElement>(".sv-ai-month button");
+  if (!previous) throw new Error("No previous month");
+  await act(async () => previous.click());
+  expect(queries.at(-1)).toEqual({ group: "detail", task: "article-1", month: 24_000 });
+  expect(pane?.textContent).toContain("0.212345");
 });
 
 test("its row in the side list says how many services have no source, and follows the table", () => {

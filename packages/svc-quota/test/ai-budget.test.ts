@@ -335,3 +335,33 @@ test("bot summaries include non-bot spending once without exposing another payer
   expect(JSON.stringify(detail)).not.toMatch(/private-bot|internal/);
   expect(ai.totals(eve).spent).toBe(445);
 });
+
+test("task totals span UTC months for just the requester including claimed seats, corrections and unpriced pending work", async () => {
+  const { ai, call, reserve, advance, aliases } = setup();
+  reserve("owned", seat);
+  ai.settle("owned", { cost: 120_000, source: "provider" });
+  ai.adjust({ id: "owned", reference: "return", by: ada, delta: -50_000 });
+  reserve("another-person", bob);
+  ai.settle("another-person", { cost: 5_000, source: "catalog" });
+  aliases.set(seat, eve);
+  advance();
+  reserve("image");
+  ai.settle("image", { cost: 65_000, source: "provider" });
+  reserve("retry");
+  reserve("another-task", eve, "task2");
+  ai.reserve({ id: "review", service: "agent", payer: eve, provider: "custom", purpose: "compression", task: "task1" });
+  ai.pending("review");
+  const filter = { group: "detail", task: "task1", limit: 1 };
+  const page = await call(eve, "ai-usage", filter);
+  const total = { spent: 135_000, held: 200_000, pending: 0, unresolved: 2, attempts: 4 };
+  expect(page.taskTotal).toEqual(total);
+  expect(page.entries).toHaveLength(1);
+  expect((await call(eve, "ai-usage", { ...filter, cursor: String(page.nextCursor) })).taskTotal).toEqual(total);
+  const earlier = await call(eve, "ai-usage", { ...filter, month });
+  expect(earlier.taskTotal).toEqual(total);
+  expect(earlier.entries).toMatchObject([{ cost: 70_000 }]);
+  expect((await call(bob, "ai-usage", filter)).taskTotal).toEqual({ spent: 5_000, held: 0, pending: 0, unresolved: 0, attempts: 1 });
+  expect((await call(ada, "ai-usage", filter)).taskTotal).toBeUndefined();
+  expect((await call(eve, "ai-usage", { group: "detail" })).taskTotal).toBeUndefined();
+  expect((await call(eve, "ai-usage", { group: "detail", task: "" })).taskTotal).toBeUndefined();
+});
