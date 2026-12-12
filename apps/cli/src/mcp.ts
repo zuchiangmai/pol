@@ -1,6 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 import { boot, type Layer, type ModuleTable } from "@pol/boot";
 import { extractGlobalFlags } from "@pol/command/args";
+import { resolveCliDefaults } from "@pol/command/config-store";
 import { extractMcpFlags, MCP_USAGE, type McpIo, normalizeAppsOption } from "@pol/command/mcp";
 import { formatPassError, parsePass, type ScopedPass } from "@pol/command/pass";
 import type { Context } from "cordis";
@@ -26,8 +27,10 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<numb
   const compact = options.compact === true;
 
   let normalizedApps: readonly string[] | undefined;
+  let defaults: ReturnType<typeof resolveCliDefaults>;
   try {
     normalizedApps = normalizeAppsOption(options.apps);
+    defaults = resolveCliDefaults(options);
   } catch (err) {
     stderr.write(`pol mcp: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
@@ -70,9 +73,9 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<numb
 
   const bootSpec = await buildDeviceRuntimeBoot({
     profile: "mcp",
-    ...(options.dir !== undefined ? { dir: options.dir } : {}),
-    ...(options.city !== undefined ? { city: options.city } : {}),
-    local: options.local === true,
+    dir: defaults.dir,
+    ...(defaults.city !== undefined ? { city: defaults.city } : {}),
+    local: defaults.local,
     confirmPolicy: "deny",
     extraModules,
   });
@@ -128,7 +131,7 @@ export async function runMcpCli(
   return runMcpServer({
     ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
     ...(flags.city !== undefined ? { city: flags.city } : {}),
-    local: flags.local,
+    ...(flags.localSet ? { local: flags.local } : {}),
     ...(pass !== undefined ? { pass } : {}),
     ...(mcpFlags.apps !== undefined ? { apps: mcpFlags.apps } : {}),
     ...(mcpFlags.compact ? { compact: true } : {}),
