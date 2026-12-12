@@ -219,7 +219,8 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
     const secondReqMessages = seenRequests[1]!.body.messages as Array<{ role: string; content: string; tool_call_id?: string }>;
     const artToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_art");
     const embassyToolReply = secondReqMessages.find((m) => m.role === "tool" && m.tool_call_id === "try_embassy");
-    expect(artToolReply?.content).toContain("draw_illustration\" is disabled by this job's capability profile");
+    expect(vm.piRuns[0]?.tools).not.toContain("pol_draw_illustration");
+    expect(artToolReply?.content).toContain("Tool draw_illustration not found");
     expect(embassyToolReply?.content).toContain("plugin embassy is not granted");
   } finally {
     runner.dispose();
