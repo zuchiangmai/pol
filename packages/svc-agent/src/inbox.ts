@@ -201,6 +201,7 @@ export class AgentInbox {
       const selected = primary && primary.kind !== "approval" ? rows.filter((row) => Number(row.seq) <= Number(primary.seq)) : rows;
       const send = this.db.prepare("update agent_inputs set state = 'delivering', generation = ?, dispatched_at = ? where seq = ?");
       for (const row of selected) send.run(generation, at, Number(row.seq));
+      this.store.receipts.consume(lease);
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
       const prompt = primary ? String(primary.prompt) : "";
       if (primary?.kind !== "approval") return { prompt, steers };

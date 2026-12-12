@@ -28,6 +28,7 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import {
@@ -42,6 +43,7 @@ import {
   type ReaderScope,
   SessionTaintTracker,
 } from "./taint.ts";
+import type { PublicationType } from "./verification.ts";
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -81,6 +83,7 @@ export const MAX_WEB_CALLS_PER_RUN = 12;
 const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
+  readonly publication?: PublicationAuthority;
   readonly city: string;
   readonly citySite?: string;
   readonly asker: string;
@@ -492,7 +495,10 @@ function parseBodyObject(raw: unknown): Record<string, unknown> | undefined {
   return asObject(raw);
 }
 
-export function deliverDraftDestination(input: Record<string, unknown>, ctx: ToolRunContext): "public" | ReadonlySet<string> {
+export function deliverDraftDestination(
+  input: Record<string, unknown>,
+  ctx: Pick<ToolRunContext, "city" | "owner" | "asker">,
+): "public" | ReadonlySet<string> {
   const kind = typeof input.kind === "string" ? input.kind.trim() : "";
   const ownerDid = (ctx.owner ?? ctx.asker).trim();
   const bodyObj = parseBodyObject(input.body);
@@ -2082,6 +2088,24 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const publish = async (ctx: ToolRunContext, type: PublicationType, built: ReturnType<typeof buildNoticePublishRecord>, key?: string) => {
+    if (!ctx.store || !ctx.publication || !opts.storage || !opts.citySigner) {
+      return { published: false, denied: true, error: "A verified publication request is required." };
+    }
+    const result = await ctx.store.receipts.publish({
+      jobId: ctx.jobId,
+      city: ctx.city,
+      authority: ctx.publication,
+      storage: opts.storage,
+      signer: opts.citySigner,
+      type,
+      built,
+      requestedKey: key,
+      coordinator: (actor) => (ctx.is ?? opts.is)?.(actor, "coordinator") === true,
+    });
+    return "published" in result && result.published ? { ...result, via: { agent: ctx.holder, cap: ctx.cap } } : result;
+  };
+
   const publishCityNoticeTool: AgentTool = {
     name: "publish_city_notice",
     description:
@@ -2109,6 +2133,9 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const title = typeof input.title === "string" ? input.title : undefined;
       const pinned = input.pinned === true;
       const key = typeof input.key === "string" ? input.key : undefined;
+      if (text.trim().length > 4000 || (title?.trim().length ?? 0) > 80) {
+        return { published: false, error: "This notice is too long. Review it before publishing." };
+      }
       const built = buildNoticePublishRecord(
         {
           text,
@@ -2120,17 +2147,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         },
         { agent: ctx.holder, cap: ctx.cap },
       );
-      const written = await opts.citySigner.putRecord("notice/post", built.key, built.body);
-      if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
-        return { published: false, error: `city host returned ${written.stat}` };
-      }
-      return {
-        published: true,
-        type: "notice/post",
-        key: built.key,
-        cid: written.cid.toString(),
-        via: { agent: ctx.holder, cap: ctx.cap },
-      };
+      return publish(ctx, "notice/post", built, key);
     },
   };
 
@@ -2170,6 +2187,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const rawTags = asArray(input.tags);
       const tags = rawTags?.filter((item): item is string => typeof item === "string");
       const key = typeof input.key === "string" ? input.key : undefined;
+      if (
+        title.trim().length > 120 ||
+        (text?.trim().length ?? 0) > 20_000 ||
+        (url?.trim().length ?? 0) > 2000 ||
+        (about?.trim().length ?? 0) > 1000 ||
+        (desc?.trim().length ?? 0) > 400 ||
+        (tags?.length ?? 0) > 20 ||
+        tags?.some((tag) => tag.trim().length > 40)
+      ) {
+        return { published: false, error: "This item is too long. Review it before publishing." };
+      }
       const built = buildArchivePublishRecord(
         {
           title,
@@ -2185,17 +2213,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         },
         { agent: ctx.holder, cap: ctx.cap },
       );
-      const written = await opts.citySigner.putRecord("arc/item", built.key, built.body);
-      if ((written.stat !== "ok" && written.stat !== "have") || !written.cid) {
-        return { published: false, error: `city host returned ${written.stat}` };
-      }
-      return {
-        published: true,
-        type: "arc/item",
-        key: built.key,
-        cid: written.cid.toString(),
-        via: { agent: ctx.holder, cap: ctx.cap },
-      };
+      return publish(ctx, "arc/item", built, key);
     },
   };
 

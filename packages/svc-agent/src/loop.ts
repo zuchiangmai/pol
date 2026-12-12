@@ -52,6 +52,7 @@ import type {
   StoredMessage,
 } from "./store.ts";
 import {
+  canFlowTo,
   classifyRecordScope,
   intersectReaderScopes,
   observeRecord,
@@ -60,7 +61,17 @@ import {
   type SessionTaintTracker,
   TaintFlowError,
 } from "./taint.ts";
-import { type AgentTool, checkToolDestinationFlow, isPrivateRecordType, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+import {
+  type AgentTool,
+  checkToolDestinationFlow,
+  deliverDraftDestination,
+  detectMediaMime,
+  isPrivateRecordType,
+  type ToolRegistry,
+  type ToolRunContext,
+} from "./tools.ts";
+
+import { CITY_PUBLISH_TOOLS, verifyDelivery } from "./verification.ts";
 
 export interface AgentChatRequest {
   readonly purpose?: string;
@@ -225,6 +236,7 @@ interface PendingWorkspaceBootstrap {
 }
 
 interface ActiveRun {
+  readonly routine: boolean;
   readonly turnRoutes: Map<AiSlot, ModelTarget>;
   readonly runKey: string;
   readonly asker: string;
@@ -260,8 +272,6 @@ const RECORD_TOOLS = new Set(["search_records", "get_record", "propose_draft", "
 const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 
 const DECK_AUDIO_BLOB_TOOLS = new Set(["inspect_deck", "transcribe_audio", "synthesize_deck_article"]);
-
-const CITY_PUBLISH_TOOLS = new Set(["publish_city_notice", "publish_city_archive"]);
 
 function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot" | "holder" | "cap">): boolean {
   if (tool.requiresBot === true && (!job.bot || job.bot.trim() === "")) {
@@ -446,6 +456,7 @@ export class AgentRunner {
   private recover(): void {
     if (this.disposed || !readLive(this.limits.enabled)) return;
     this.store.recoverRunning(this.city, this.now());
+    if (this.storage) this.store.receipts.reconcile(this.city, this.storage, this.now());
     for (const jobId of this.store.inbox.queued(this.city, readLive(this.limits.running))) {
       if (this.active.has(jobId)) continue;
       const job = this.store.getJobInCity(this.city, jobId);
@@ -942,6 +953,7 @@ export class AgentRunner {
           now,
         );
         this.schedule(homeJob.id, asker, owner, {
+          routine: bgTrigger?.kind === "routine" && bgTrigger.eventPayload.manual !== true,
           ...(bgTrigger
             ? {
                 backgroundHook: {
@@ -1068,6 +1080,7 @@ export class AgentRunner {
         });
       }
       this.schedule(job.id, asker, owner, {
+        routine: bgTrigger?.kind === "routine" && bgTrigger.eventPayload.manual !== true,
         ...(bgTrigger
           ? {
               backgroundHook: {
@@ -1353,10 +1366,12 @@ export class AgentRunner {
       return { job: job.id, state: "queued", restoredSeq: seq };
     }
 
+    const completed = Boolean(snap?.text?.trim());
+    const state = completed ? "done" : "stopped";
     this.store.updateJob(job.id, {
-      state: "done",
-      text: snap?.text ?? job.text ?? null,
-      stopReason: null,
+      state,
+      text: snap?.text ?? null,
+      stopReason: completed ? null : "This checkpoint has no verified delivery. Continue the task to finish it.",
       error: null,
       pending: null,
       question: null,
@@ -1366,7 +1381,7 @@ export class AgentRunner {
       updatedAt: now,
     });
     this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
-    return { job: job.id, state: "done", restoredSeq: seq };
+    return { job: job.id, state, restoredSeq: seq };
   }
 
   approve(asker: string, input: ApproveJobInput): { readonly job: string; readonly state: AgentJobState } {
@@ -1426,6 +1441,12 @@ export class AgentRunner {
         parseToolArgs(input.input);
       } catch (err) {
         throw new SvcFailure("bad", err instanceof Error ? err.message : "invalid override input JSON");
+      }
+      if (
+        CITY_PUBLISH_TOOLS.has(job.pending.tool) &&
+        inputDigest(parseToolArgs(input.input)) !== inputDigest(parseToolArgs(job.pending.input))
+      ) {
+        throw new SvcFailure("bad", "The content has changed. Review the updated publication before approving.");
       }
       patchedInput = input.input;
     }
@@ -1703,6 +1724,7 @@ export class AgentRunner {
     asker: string,
     owner: string,
     resume?: {
+      readonly routine?: boolean;
       readonly backgroundHook?: {
         readonly bot?: string;
         readonly incrementUnreadOnDone?: boolean;
@@ -1712,6 +1734,7 @@ export class AgentRunner {
   ): void {
     const controller = new AbortController();
     const run: ActiveRun = {
+      routine: resume?.routine === true,
       turnRoutes: new Map(),
       runKey: `${jobId}:${randomUUID()}`,
       asker,
@@ -2003,11 +2026,38 @@ export class AgentRunner {
   ): Promise<boolean> {
     this.clearLiveDraft(jobId);
     const saving = this.store.inbox.beginSave(run.lease);
-    await this.saveJobCheckpoint(jobId, "Turn complete", messages, text, signal);
+    const current = this.requireAccessible(run.asker, jobId);
+    const verdict = verifyDelivery({
+      ...this.store.receipts.evidence(run.lease),
+      text,
+      deliverables: current.deliverables,
+      readable: (file, item) => {
+        try {
+          const { bytes, taint } = this.resolveCidAttachment(run.asker, run.owner, file.cid);
+          const cid = Cid.parse(file.cid);
+          return (
+            canFlowTo(taint, deliverDraftDestination({ kind: item.kind, body: item.body }, current)).ok &&
+            bytes.length > 0 &&
+            bytes.length === file.size &&
+            Cid.of(cid.codec, bytes).equals(cid) &&
+            (!file.mime.startsWith("image/") || detectMediaMime(bytes) === file.mime)
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    const complete = saving && verdict.ok;
+    await this.saveJobCheckpoint(jobId, complete ? "Turn complete" : "Progress saved", messages, complete ? text : undefined, signal);
     const now = this.now();
     const outcome = this.store.transaction(() => {
       this.store.inbox.acknowledge(run.lease, now);
       const pending = this.store.inbox.hasPending(run.lease);
+      if (saving) this.store.receipts.record(run.lease, verdict);
+      if (!verdict.ok && !pending) {
+        this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, verdict.reason);
+        return "stopped";
+      }
       this.store.updateJob(jobId, {
         ...(model !== undefined ? { model } : {}),
         stepsUsed,
@@ -2022,10 +2072,11 @@ export class AgentRunner {
         this.store.inbox.queueNextTurn(run.lease, now);
         return "queued";
       }
-      this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, now);
+      this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed, verified: true }, now);
       return "done";
     });
     if (outcome === "continue") return false;
+    if (outcome === "stopped") return true;
     if (outcome === "queued") this.schedule(jobId, run.asker, run.owner);
     if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
@@ -2111,13 +2162,16 @@ export class AgentRunner {
       return `Owner rejected tool "${decision.tool}" (callId ${decision.callId}). Do not retry the rejected action; adjust or conclude cleanly.`;
     }
     const tool = this.tools.get(decision.tool);
-    if (!tool) {
+    if (!tool || !isToolAllowedForJob(tool, job)) {
       const errRes = { error: `unknown tool: ${decision.tool}` };
       this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result: errRes }, this.now());
       return `Approved tool "${decision.tool}" could not be found. Proceed appropriately.`;
     }
     const parsedArgs = parseToolArgs(decision.input);
-    const toolCtx = this.buildToolContext(job, run, messages);
+    const toolCtx: ToolRunContext = {
+      ...this.buildToolContext(job, run, messages),
+      publication: { kind: "approved", callId: decision.callId },
+    };
     const flow = checkToolDestinationFlow(tool, parsedArgs, toolCtx, this.taint.current(job.id));
     if (!flow.ok) {
       const blocked = {
@@ -2300,6 +2354,13 @@ export class AgentRunner {
         if (approval && approval.decision.tool !== "ask_owner") {
           prompt = await this.executeApprovedPiTool(job, run, messages, approval.decision, approval.allow);
         }
+        if (approval && CITY_PUBLISH_TOOLS.has(approval.decision.tool) && steers.length === 0) {
+          const text = this.store.receipts.evidence(run.lease).published.length ? "Published." : "Publication was not confirmed.";
+          messages.push({ role: "assistant", content: text });
+          if (await this.completeJobDone(jobId, run, text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
+          job = this.store.getJob(jobId) ?? currentPiJob;
+          continue;
+        }
         if (approval) messages.push({ role: "user", content: prompt });
         for (const content of steers) messages.push({ role: "user", content });
         const nextPiPrompt = [prompt, ...steers].filter(Boolean).join("\n\n");
@@ -2321,6 +2382,7 @@ export class AgentRunner {
         const citySite = this.getCitySite?.()?.trim();
 
         const gateSession: GateRunSession = {
+          routine: run.routine && !approval && steers.length === 0,
           jobId,
           lease: run.lease,
           runKey: run.runKey,

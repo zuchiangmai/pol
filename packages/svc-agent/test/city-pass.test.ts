@@ -36,7 +36,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     }
   });
 
-  async function makeHarness() {
+  async function makeHarness(fault?: "before" | "after") {
     const dir = mkdtempSync(join(tmpdir(), "pol-city-pass-"));
     dirs.push(dir);
     let nowMs = 1_797_000_000_000;
@@ -88,8 +88,20 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       return stat === "ok" ? { stat, cid } : { stat };
     };
 
+    let delayed: (() => Promise<unknown>) | undefined;
+    let writes = 0;
     const citySigner: CityRecordSigner = {
-      putRecord: (type, key, body) => writeCityRecord(type, key, body),
+      async putRecord(type, key, body) {
+        if (type !== "notice/post") return writeCityRecord(type, key, body);
+        writes++;
+        if (fault === "before") {
+          delayed = () => writeCityRecord(type, key, body);
+          throw new Error("Connection lost");
+        }
+        const result = await writeCityRecord(type, key, body);
+        if (fault === "after") throw new Error("Response interrupted");
+        return result;
+      },
       remove: (type, key) => writeCityRecord(type, key, null),
     };
 
@@ -187,11 +199,193 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       seenToolNames,
       toolResults,
       scriptedReplies,
+      writeCityRecord,
+      writeCount: () => writes,
+      finishDelayedWrite: () => delayed?.(),
+      reopen: () => new AgentStore(join(dir, "agent.sqlite")),
       advanceMs: (ms: number) => {
         nowMs += ms;
       },
     };
   }
+
+  async function publication(
+    ask: string,
+    fault?: "before" | "after",
+    notice: { text: string; key?: string } = { text: "Doors open at noon." },
+  ) {
+    const h = await makeHarness(fault);
+    const ctx = { asker: h.COORD, to: h.CITY };
+    await h.provider.call("pass-grant", { bot: "pol", can: ["agent/publish-notice"], ttlSeconds: 3600 }, ctx);
+    const post = () => ({
+      text: "",
+      calls: [
+        {
+          id: "same-call",
+          type: "function",
+          function: { name: "publish_city_notice", arguments: JSON.stringify(notice) },
+        },
+      ],
+    });
+    h.scriptedReplies.push(post, () => ({ text: "Published." }));
+    const { job } = await h.provider.call("start", { bot: "pol", owner: h.CITY, ask }, ctx);
+    if (typeof job !== "string") throw new Error("The city did not accept the task.");
+    await h.runner.drain();
+    const pending = h.store.getJob(job)?.pending;
+    const approve = (input?: string) =>
+      h.runner.approve(h.COORD, {
+        job,
+        callId: pending?.callId ?? "",
+        allow: true,
+        ...(input !== undefined ? { input } : {}),
+      });
+    const notices = () => h.storage.existing(h.CITY)?.select({ type: "notice/post", to: h.CITY }) ?? [];
+    const close = async (alreadyClosed = false) => {
+      h.runner.dispose();
+      await h.sandbox.dispose?.();
+      if (!alreadyClosed) h.store.close();
+      h.storage.close();
+    };
+    return { ...h, ctx, job, pending, post, notices, approve, close };
+  }
+
+  test("plain city dispatch retains its pass and only signs the reviewed notice", async () => {
+    const h = await publication("plain_city_dispatch");
+    try {
+      expect(h.seenToolNames.plain_city_dispatch).toContain("pol_publish_city_notice");
+      expect(h.pending?.tool).toBe("publish_city_notice");
+      expect(h.writeCount()).toBe(0);
+      await h.provider.call("approve", { job: h.job, callId: h.pending?.callId ?? "", allow: true }, h.ctx);
+      await h.runner.drain();
+      const view = await h.provider.call("get", { job: h.job }, h.ctx);
+      expect(view.state).toBe("done");
+      expect(view.holder).toBeTruthy();
+      expect(view.cap).toBeTruthy();
+      expect(h.writeCount()).toBe(1);
+      expect(h.notices()).toHaveLength(1);
+      expect(h.scriptedReplies).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a city pass never turns a draft-only request into a publication", async () => {
+    const h = await publication("Draft a notice for my review. Do not publish.");
+    try {
+      expect(h.notices()).toHaveLength(0);
+      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a foreground approval is tied to the proposed operation and the latest user input", async () => {
+    const h = await publication("Publish this notice.");
+    try {
+      expect(h.notices()).toHaveLength(0);
+      expect(h.pending?.tool).toBe("publish_city_notice");
+      const request = h.store.eventsAfter(h.job, 0).find((event) => event.kind === "tool_call");
+      expect(request?.data).toContain(h.pending?.callId);
+      expect(() => h.approve('{"text":"Something else"}')).toThrow(/changed|match/i);
+      h.runner.say(h.COORD, h.job, "Change noon to evening.");
+      h.approve();
+      await h.runner.drain();
+      expect(h.notices()).toHaveLength(0);
+      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("approval does not replace a notice edited while waiting for the decision", async () => {
+    const h = await publication("Publish this notice.", undefined, { key: "notice", text: "Noon" });
+    try {
+      expect(h.pending?.tool).toBe("publish_city_notice");
+      const edit = await h.writeCityRecord("notice/post", "notice", { text: "Evening" });
+      h.approve();
+      await h.runner.drain();
+      expect(h.writeCount()).toBe(0);
+      expect(h.notices()[0]?.cid.toString()).toBe(edit.cid?.toString());
+      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a notice too long for its destination cannot be silently shortened and submitted for approval", async () => {
+    const h = await publication("Publish this notice.", undefined, { text: "x".repeat(4001) });
+    try {
+      expect(h.pending).toBeUndefined();
+      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+      expect(h.writeCount()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a live pass is checked again when the owner approves", async () => {
+    const h = await publication("Publish this notice.");
+    try {
+      expect(h.pending?.tool).toBe("publish_city_notice");
+      await h.provider.call("pass-revoke", { bot: "pol" }, h.ctx);
+      h.approve();
+      await h.runner.drain();
+      expect(h.notices()).toHaveLength(0);
+      expect(h.store.getJob(h.job)?.state).toBe("stopped");
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a new process reconciles the exact signed record once after a delayed target write", async () => {
+    const h = await publication("Publish this notice.", "before");
+    h.approve();
+    await h.runner.drain();
+    h.runner.dispose();
+    h.store.close();
+    const reopened = h.reopen();
+    try {
+      const now = 1_797_000_000_001;
+      reopened.receipts.reconcile(h.CITY, h.storage, now);
+      expect(h.notices()).toHaveLength(0);
+      await h.finishDelayedWrite();
+      reopened.receipts.reconcile(h.CITY, h.storage, now + 1);
+      reopened.receipts.reconcile(h.CITY, h.storage, now + 2);
+      const cid = h.notices()[0]?.cid.toString();
+      if (!cid) throw new Error("Missing signed record");
+      const confirmed = reopened.eventsAfter(h.job, 0).filter((event) => event.kind === "tool_result" && event.data.includes(cid));
+      expect(confirmed).toHaveLength(1);
+      expect(reopened.getJob(h.job)?.state).toBe("done");
+      expect(reopened.eventsAfter(h.job, 0).filter((event) => event.kind === "done")).toHaveLength(1);
+      expect(h.writeCount()).toBe(1);
+      expect(h.notices()).toHaveLength(1);
+      expect(h.scriptedReplies).toHaveLength(1);
+    } finally {
+      reopened.close();
+      await h.close(true);
+    }
+  });
+
+  test.each(["before", "after"] as const)("loss %s the target write never causes another write", async (fault) => {
+    const h = await publication("Publish this notice.", fault);
+    try {
+      expect(h.notices()).toHaveLength(0);
+      h.approve();
+      expect(() => h.approve()).toThrow();
+      await h.runner.drain();
+      expect(h.writeCount()).toBe(1);
+      expect(h.notices()).toHaveLength(fault === "after" ? 1 : 0);
+      expect(h.store.getJob(h.job)?.state).toBe(fault === "after" ? "done" : "stopped");
+      if (fault === "after") {
+        const cid = h.notices()[0]?.cid.toString();
+        const results = h.store.eventsAfter(h.job, 0).filter((e) => e.kind === "tool_result");
+        expect(results.map((e) => e.data).join("")).toContain(cid);
+      }
+      expect(h.scriptedReplies).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  });
 
   test("city isWho grants resident standing for city-signed passes while keeping coordinator wards blocked", async () => {
     const h = await makeHarness();
@@ -270,6 +464,14 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
               },
             },
             {
+              id: "c_notice_again",
+              type: "function",
+              function: {
+                name: "publish_city_notice",
+                arguments: JSON.stringify({ title: "Town Hall", text: "Starts at 7 PM." }),
+              },
+            },
+            {
               id: "c_arc",
               type: "function",
               function: {
@@ -282,10 +484,10 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
         () => ({ text: "Published notice and archive item." }),
       );
 
-      const started = await h.provider.call(
-        "start",
+      const started = h.runner.start(
+        h.COORD,
         { bot: "pol", owner: h.CITY, ask: "plain_city_dispatch" },
-        { asker: h.COORD, to: h.CITY },
+        { kind: "routine", eventPayload: { routineId: "scheduled-bulletin", triggerKind: "schedule" } },
       );
       await h.runner.drain();
 
@@ -316,6 +518,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
       const cityStore = h.storage.existing(h.CITY);
       const notices = cityStore?.select({ type: "notice/post", to: h.CITY }) ?? [];
       expect(notices).toHaveLength(1);
+      expect(h.writeCount()).toBe(1);
       const noticeBodyRef = notices[0]?.header.body;
       const noticeBodyBytes = noticeBodyRef ? cityStore?.getBody(noticeBodyRef) : undefined;
       if (!noticeBodyBytes) throw new Error("expected notice body");

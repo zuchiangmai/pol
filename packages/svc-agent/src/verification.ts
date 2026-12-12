@@ -1,0 +1,288 @@
+import { asArray, asObject } from "@pol/svc-kit";
+import { inputDigest } from "./inbox.ts";
+import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
+
+export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
+
+export type PublicationType = "notice/post" | "arc/item";
+
+export type Goal =
+  | { readonly kind: "answer" }
+  | { readonly kind: "shortlist"; readonly count: number }
+  | {
+      readonly kind: "draft";
+      readonly count: number;
+      readonly expected: "post_article" | "bulletin_notice" | "report" | undefined;
+      readonly illustrated: boolean;
+      readonly sourced: boolean;
+    }
+  | { readonly kind: "publish"; readonly target?: PublicationType };
+
+export interface Published {
+  readonly published: true;
+  readonly type: PublicationType;
+  readonly key: string;
+  readonly cid: string;
+}
+
+export type Verdict =
+  | { readonly ok: true; readonly references: readonly string[] }
+  | { readonly ok: false; readonly reason: string; readonly pending?: true };
+
+const counts = new Map([
+  ["one", 1],
+  ["two", 2],
+  ["three", 3],
+  ["four", 4],
+  ["five", 5],
+  ["six", 6],
+  ["seven", 7],
+  ["eight", 8],
+  ["nine", 9],
+  ["ten", 10],
+  ["一", 1],
+  ["二", 2],
+  ["两", 2],
+  ["三", 3],
+  ["四", 4],
+  ["五", 5],
+  ["六", 6],
+  ["七", 7],
+  ["八", 8],
+  ["九", 9],
+  ["十", 10],
+]);
+
+function requestedCount(text: string): number {
+  const match =
+    /(?:\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:illustrated\s+)?(?:articles?|drafts?|talks?|events?|candidates?|sessions?)\b|(\d+|[一二两三四五六七八九十])\s*[篇场份个条])/u.exec(
+      text,
+    );
+  const raw = match?.[1] ?? match?.[2] ?? "";
+  return counts.get(raw) ?? Math.max(1, Number(raw) || 1);
+}
+
+export function requestedGoal(input: string, previous: Goal = { kind: "answer" }): Goal {
+  const text = input.trim().toLowerCase();
+  if (/^(?:how|what|why|where|when|can i|should i|explain)\b|^(?:怎么|如何|为什么|什么是|我可以|我能否)/.test(text)) return previous;
+  const count = requestedCount(text);
+  const review = /\b(?:do not|don['’]t|without|never) publish|for (?:my )?review\b|暂不发布|不要发布|别发布|先给我审/.test(text);
+  const notice = /\b(?:notices?|bulletins?|announcements?)\b|公告|通知/.test(text);
+  if (!review && /^(?:(?:can|could|would) you\s+)?(?:please\s+)?publish\b|(?:^|[，。,\s])(?:请|帮我|直接|现在|请帮我)?发布/.test(text)) {
+    if (notice) return { kind: "publish", target: "notice/post" };
+    if (/\barchive\b|档案/.test(text)) return { kind: "publish", target: "arc/item" };
+    return { kind: "publish" };
+  }
+  if (
+    /\b(?:list|shortlist|find)\b.*\b(?:talks|candidates|events|sessions)\b|\b(?:candidate list|shortlist only)\b/.test(text) ||
+    /(?:列出|列举|挑出|找出|筛选).*(?:场|候选|活动|演讲)|(?:只要|只给|提供).*(?:候选|列表|清单)/.test(text)
+  ) {
+    return { kind: "shortlist", count };
+  }
+  const illustrated = /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text);
+  const article = /\b(?:articles?|essays?)\b|文章|图文稿/.test(text);
+  const report = /\breports?\b|报告/.test(text);
+  const sourced = /\b(?:with sources|cite|citations|from the archive)\b|附出处|附来源|注明来源|档案馆/.test(text);
+  if (
+    (/\b(?:write|prepare|create|draft|revise|turn|produce|synthesize|polish)\b/.test(text) &&
+      (article || notice || report || illustrated)) ||
+    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|整理|生成|改成|做).*(?:篇|文章|图文|草稿|稿件|报告|公告)|只要草稿|先给我审/.test(
+      text,
+    ) ||
+    (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))
+  ) {
+    const expected = article ? "post_article" : notice ? "bulletin_notice" : report ? "report" : undefined;
+    return { kind: "draft", count, expected, illustrated, sourced };
+  }
+  if (previous.kind === "draft")
+    return { ...previous, illustrated: illustrated || previous.illustrated, sourced: sourced || previous.sourced };
+  return previous;
+}
+
+function objectFromJson(raw: string): Record<string, unknown> | undefined {
+  try {
+    return asObject(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function present(text: unknown): text is string {
+  return typeof text === "string" && text.trim().length > 0;
+}
+
+function hasProse(body: Record<string, unknown>): boolean {
+  if (present(body.text)) return true;
+  return present(body.html) && body.html.replace(/<[^>]+>/g, "").trim() !== "";
+}
+
+function inspectDraft(item: DeliverableItem, readable: (file: DeliverableBlobItem, item: DeliverableItem) => boolean) {
+  const body = objectFromJson(item.body);
+  if (!body) return { error: "The draft could not be opened." };
+  const files = item.blobs ?? [];
+  if (files.some((file) => !readable(file, item))) return { error: "A draft file is missing or unreadable." };
+  let valid = false;
+  const prose: string[] = [];
+  switch (item.kind) {
+    case "post_article": {
+      const blocks = asArray(body.blocks);
+      if (!blocks) valid = hasProse(body);
+      for (const raw of blocks ?? []) {
+        const block = asObject(raw);
+        if (!block) return { error: "A draft section is unreadable." };
+        if ((block.kind === "paragraph" || block.kind === "quote") && hasProse(block)) {
+          valid = true;
+          prose.push(
+            String(block.text ?? block.html)
+              .trim()
+              .replace(/\s+/g, " "),
+          );
+        }
+        if (block.kind !== "image" && block.kind !== "figure") continue;
+        const cid = block.cid ?? asObject(block.media)?.cid;
+        const rawPath = block.mediaPath ?? block.path;
+        const path = present(rawPath) ? rawPath.replace(/^\/workspace\//, "") : undefined;
+        if (!files.some((file) => file.mime.startsWith("image/") && (cid ? file.cid === cid : path === file.path))) {
+          return { error: "The draft refers to a missing image." };
+        }
+      }
+      break;
+    }
+    case "bulletin_notice":
+      valid = present(body.text);
+      break;
+    case "report":
+      valid = present(body.markdown) || present(body.text);
+      break;
+    case "archive_batch": {
+      const items = asArray(body.items) ?? [];
+      valid =
+        items.length > 0 &&
+        items.every((raw) => {
+          const row = asObject(raw);
+          return row && present(row.title) && (present(row.url) || present(row.text));
+        });
+      break;
+    }
+    case "plugin_actions":
+      valid = !!asArray(body.actions)?.length;
+      break;
+  }
+  if (!valid) return { error: "The draft has no readable content." };
+  const content = prose.length > 0 ? prose : (body.text ?? body.markdown ?? body.html ?? body);
+  return { digest: inputDigest({ kind: item.kind, content }), illustrated: files.some((file) => file.mime.startsWith("image/")) };
+}
+
+function sourceEvidence(result: Record<string, unknown>, sources: Map<string, string[]>) {
+  const data = asObject(result.data) ?? result;
+  if (result.ok === false) return false;
+  const rows = asArray(data.records) ?? asArray(data.items) ?? (data.found === true || present(data.ref) ? [data] : undefined);
+  if (!rows) return false;
+  for (const raw of rows) {
+    const row = asObject(raw);
+    if (!row || row.pending === true || row.state === "hide" || row.state === "drop") continue;
+    const ref = present(row.ref)
+      ? row.ref
+      : present(row.by) && present(row.type) && present(row.key)
+        ? [row.by, row.type, row.key].join("/")
+        : "";
+    if (!ref) continue;
+    const body = asObject(row.body);
+    sources.set(ref, [ref, row.cid, row.title, body?.title, body?.url].filter(present));
+  }
+  return (
+    data.nextCursor == null &&
+    data.hasMore !== true &&
+    data.syncing !== true &&
+    data.truncated !== true &&
+    asObject(result.sync)?.settled !== false
+  );
+}
+
+function matchingSources(sources: Map<string, string[]>, text: string) {
+  const unique = new Map<string, string | undefined>();
+  for (const [ref, labels] of sources) {
+    for (const label of new Set(labels)) unique.set(label, unique.has(label) ? undefined : ref);
+  }
+  return [...sources].filter(([ref, labels]) => labels.some((label) => unique.get(label) === ref && text.includes(label)));
+}
+
+export function verifyDelivery(input: {
+  readonly goal: Goal;
+  readonly text: string;
+  readonly events: readonly AgentEventRow[];
+  readonly deliverables: readonly DeliverableItem[];
+  readonly readable: (file: DeliverableBlobItem, item: DeliverableItem) => boolean;
+  readonly published: readonly Published[];
+  readonly pending: boolean;
+}): Verdict {
+  const { goal, text, events, deliverables, readable, published } = input;
+  if (input.pending) return { ok: false, pending: true, reason: "Check the previous publication before continuing." };
+  if (!present(text)) return { ok: false, reason: "No final answer was delivered." };
+  const ids = new Set<string>();
+  const sources = new Map<string, string[]>();
+  const archiveCalls = new Map<string, string>();
+  let searched = false;
+  let attemptedPublication = false;
+  for (const event of events) {
+    if (event.kind !== "deliverable" && event.kind !== "tool_result" && event.kind !== "tool_call") continue;
+    const data = objectFromJson(event.data);
+    if (!data) continue;
+    if (event.kind === "deliverable" && present(data.id)) ids.add(data.id);
+    if (event.kind === "tool_call" && data.tool === "bash" && present(data.callId)) {
+      const command = asObject(data.input)?.command;
+      const read = present(command) ? /^\s*pol\s+archive\s+(index|list|search|readRange)\b[^;|&$\x60<>\n]*$/.exec(command)?.[1] : undefined;
+      if (read) archiveCalls.set(data.callId, read);
+    }
+    if (event.kind !== "tool_result") continue;
+    if (present(data.tool) && CITY_PUBLISH_TOOLS.has(data.tool)) attemptedPublication = true;
+    if (goal.kind !== "shortlist" && !(goal.kind === "draft" && goal.sourced)) continue;
+    const result = asObject(data.result);
+    if (!result || result.error || result.blocked) continue;
+    if (data.tool === "get_record") sourceEvidence(result, sources);
+    if (data.tool === "search_records") searched = sourceEvidence(result, sources);
+    if (data.tool === "bash" && present(data.callId) && present(result.output)) {
+      const command = archiveCalls.get(data.callId);
+      if (!command) continue;
+      const output = objectFromJson(result.output);
+      if (output?.ok !== true) continue;
+      const complete = sourceEvidence(output, sources);
+      if (command !== "readRange") searched = complete;
+    }
+  }
+  if (goal.kind === "publish" || (goal.kind === "answer" && attemptedPublication)) {
+    const confirmed = published.filter((item) => goal.kind !== "publish" || !goal.target || item.type === goal.target);
+    if (!confirmed.length) return { ok: false, reason: "Publication was not confirmed. Check the destination before trying again." };
+    return { ok: true, references: confirmed.map((item) => item.cid) };
+  }
+  const distinct = new Map<string, string>();
+  for (const item of deliverables) {
+    if (!ids.has(item.id)) continue;
+    const draft = inspectDraft(item, readable);
+    if (draft.error !== undefined) return { ok: false, reason: draft.error };
+    if (goal.kind === "draft") {
+      if (goal.expected && item.kind !== goal.expected) continue;
+      if (item.kind === "plugin_actions") continue;
+      if (goal.illustrated && !draft.illustrated) return { ok: false, reason: "An illustrated draft is missing its image." };
+      if (goal.sourced && matchingSources(sources, item.body).length === 0) {
+        return { ok: false, reason: "A draft is missing its source reference." };
+      }
+    }
+    distinct.set(draft.digest, item.id);
+  }
+  if (goal.kind === "draft" && distinct.size < goal.count) {
+    return { ok: false, reason: "The requested drafts have not all been delivered." };
+  }
+  if (goal.kind === "shortlist") {
+    const matches = matchingSources(sources, text);
+    const explained =
+      sources.size === 0
+        ? /\b(?:no matching|no results|none found|didn['’]t find any)\b|没有|未找到|未发现|无符合/i.test(text)
+        : /\b(?:only|fewer|less than)\b|不足|只有|仅有|仅找到/i.test(text);
+    if (matches.length < goal.count && !(searched && matches.length === sources.size && explained)) {
+      return { ok: false, reason: "The requested list is missing verifiable sources." };
+    }
+    return { ok: true, references: matches.map(([ref]) => ref) };
+  }
+  return { ok: true, references: [...distinct.values()] };
+}

@@ -15,6 +15,7 @@ import {
 import type { CheckpointRecord } from "./checkpoints.ts";
 import { AgentInbox, inputDigest } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
+import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
 
@@ -839,6 +840,7 @@ export class AgentStore {
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
   readonly inbox: AgentInbox;
+  readonly receipts: AgentReceipts;
   private readonly saveCkptStateStmt: StatementSync;
   private readonly getCkptStateStmt: StatementSync;
 
@@ -889,6 +891,7 @@ export class AgentStore {
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
     this.inbox = new AgentInbox(this.db, this);
+    this.receipts = new AgentReceipts(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
       "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
     );
