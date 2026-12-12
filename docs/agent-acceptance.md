@@ -8,6 +8,8 @@ A requester can open **AI Usage** in service settings, open a task and inspect r
 
 ## Reproduce the acceptance case
 
+See [Run a workflow in Demos](agent-workflows.md) for the steps a requester takes in a live task.
+
 Run the following from the repository root.
 
 ```sh
