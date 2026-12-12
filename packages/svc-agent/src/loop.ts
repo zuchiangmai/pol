@@ -822,11 +822,7 @@ export class AgentRunner {
       const homeJob = home;
       if (homeJob) {
         const now = this.now();
-        const skipped =
-          !bgTrigger && homeJob.asker === asker && homeJob.state === "waiting_approval" && homeJob.pending?.tool === "ask_owner"
-            ? homeJob.pending
-            : undefined;
-        const steering = !skipped && isActiveTask(homeJob);
+        const steering = isActiveTask(homeJob);
         if (!steering) this.assertCapacity(asker, homeJob.id);
         const live =
           !bgTrigger && !input.tainted && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
@@ -937,14 +933,6 @@ export class AgentRunner {
             ...(bgTrigger?.branchArchive ? { branchArchive: bgTrigger.branchArchive } : {}),
             stagedFiles,
           });
-        }
-        if (skipped) {
-          this.store.appendEvent(
-            homeJob.id,
-            "approval_res",
-            { callId: skipped.callId, tool: skipped.tool, allow: false, skipped: true },
-            now,
-          );
         }
         this.store.updateJob(homeJob.id, {
           state: "queued",
@@ -1431,6 +1419,25 @@ export class AgentRunner {
     }
     if (job.pending.callId !== input.callId) {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
+    }
+
+    let skip = false;
+    if (!input.allow && input.input && job.pending.tool === "ask_owner") {
+      try {
+        skip = parseToolArgs(input.input).skip === true;
+      } catch {
+        skip = false;
+      }
+    }
+    if (skip) {
+      if (job.asker !== asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
+      this.store.appendEvent(
+        job.id,
+        "approval_res",
+        { callId: input.callId, tool: job.pending.tool, allow: false, skipped: true },
+        this.now(),
+      );
+      return this.cancel(asker, job.id);
     }
 
     let patchedInput = job.pending.input;

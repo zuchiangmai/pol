@@ -187,6 +187,7 @@ export interface DemosCommandOps {
     readonly job?: string;
     readonly callId?: string;
     readonly allow?: boolean;
+    readonly skip?: boolean;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
   steer(input: {
     readonly text: string;
@@ -1217,6 +1218,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),
         allow: s.optional(s.doc(s.boolean(), "Whether to approve and continue (true by default)")),
+        skip: s.optional(
+          s.doc(s.boolean(), "Skip this specific owner question without resuming it. Requires job, callId and allow=false."),
+        ),
       }),
       ret: s.object({
         job: s.string(),
@@ -1238,6 +1242,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const choice = args.choice?.trim() ?? "";
         return ops.answer({
           choice,
+          ...(args.skip ? { skip: true } : {}),
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.callId !== undefined ? { callId: args.callId } : {}),
           allow,

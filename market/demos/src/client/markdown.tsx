@@ -81,14 +81,16 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       continue;
     }
 
-    const fenceMatch = /^```([\w+-]*)\s*$/.exec(trimmed);
+    const fenceMatch = /^(`{3,}|~{3,})\s*([^\s`]*)[^\n]*$/.exec(trimmed);
     if (fenceMatch) {
-      const lang = fenceMatch[1] ?? "";
+      const fence = fenceMatch[1] ?? "";
+      const lang = (fenceMatch[2] ?? "").slice(0, 40);
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length) {
         const cur = lines[i] ?? "";
-        if (/^```\s*$/.test(cur.trim())) {
+        const close = cur.trim();
+        if (close.startsWith(fence) && /^(`+|~+)$/.test(close)) {
           i += 1;
           break;
         }
@@ -180,7 +182,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       const nt = next.trim();
       if (
         nt === "" ||
-        /^```/.test(nt) ||
+        /^(`{3,}|~{3,})/.test(nt) ||
         /^#{1,6}\s+/.test(nt) ||
         /^>\s?/.test(nt) ||
         /^[-*+]\s+/.test(nt) ||

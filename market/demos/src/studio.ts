@@ -1171,6 +1171,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly job?: string;
     readonly callId?: string;
     readonly allow?: boolean;
+    readonly skip?: boolean;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>> => {
     const auth = requireCoordinator();
     if (!auth.ok) return auth.outcome;
@@ -1202,7 +1203,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const allow = input.allow ?? true;
     const trimmedChoice = input.choice.trim();
-    const isQuestion = target.question !== undefined || target.pending?.tool === "ask_owner";
+    const isQuestion = target.pending ? target.pending.tool === "ask_owner" : target.question !== undefined;
+    if (input.skip && (!isQuestion || !input.job || !input.callId || allow || trimmedChoice)) {
+      return {
+        ok: false,
+        error: { code: "invalid", field: "callId", retryable: false, messageKey: "No parked question or approval request was found." },
+      };
+    }
     if (isQuestion && allow && trimmedChoice === "") {
       return {
         ok: false,
@@ -1216,7 +1223,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     let overrideInput: string | undefined;
-    if (isQuestion) {
+    if (input.skip) overrideInput = JSON.stringify({ skip: true });
+    else if (isQuestion) {
       if (trimmedChoice !== "") {
         overrideInput = JSON.stringify({ answer: trimmedChoice });
       }
@@ -1278,8 +1286,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           updatedAt: ctx.clock.now(),
         };
         await upsertTask(cleared, true);
-        const lastSeq = lastPositiveSeq(target.events);
-        void watch(target.job, lastSeq);
+        if (!input.skip) void watch(target.job, lastPositiveSeq(target.events));
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
@@ -1509,6 +1516,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const { syncBotsStatus, syncBotBrain, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine, handoffBot } =
     createBrainOperations({
       ctx,
+      selectionRevision: () => selectionRevision,
       isDisposed: () => disposed,
       getLocal: () => localState.getSnapshot(),
       updateLocal,

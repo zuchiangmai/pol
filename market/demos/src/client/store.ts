@@ -32,10 +32,19 @@ interface BotDraft {
   readonly attachments: readonly DemosAttachment[];
   readonly includeLocalContext: boolean;
   readonly fileError: string;
+  readonly readingFiles: boolean;
   readonly revision: number;
 }
 
-const EMPTY_DRAFT: BotDraft = { draft: "", replyQuote: "", attachments: [], includeLocalContext: false, fileError: "", revision: 0 };
+const EMPTY_DRAFT: BotDraft = {
+  draft: "",
+  replyQuote: "",
+  attachments: [],
+  includeLocalContext: false,
+  fileError: "",
+  readingFiles: false,
+  revision: 0,
+};
 
 export interface DemosUiState {
   draftBotId: string;
@@ -73,7 +82,7 @@ const DEFAULT_ROUTINE_DRAFT: RoutineEditorDraft = {
   preset: "daily_08",
 };
 
-export function createInitialDemosUiState(): DemosUiState {
+function createInitialDemosUiState(): DemosUiState {
   return {
     draftBotId: "",
     draftsByBot: {},
@@ -151,6 +160,13 @@ export const demosUiStore = () =>
     actions: {
       setDraft(state, bot: string, draft: string) {
         patchDraft(state, bot, { draft });
+      },
+      setReadingFiles(state, bot: string, readingFiles: boolean) {
+        patchDraft(state, bot, { readingFiles });
+      },
+      finishHandoff(state, bot: string, sent: BotDraft, note: string) {
+        if (!note.trim() && sent.draft && draftFor(state, bot).revision === sent.revision) patchDraft(state, bot, { draft: "" });
+        if (state.draftBotId === bot && state.handoffNote === note) state.handoffOpen = false;
       },
       setReplyQuote(state, bot: string, replyQuote: string) {
         patchDraft(state, bot, { replyQuote });

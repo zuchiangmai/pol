@@ -67,7 +67,11 @@ function resolveBotPresence(
     status?.state === "running" || status?.state === "queued" || botTasks.some((tk) => tk.state === "running" || tk.state === "queued");
   const unread = status?.unread ?? 0;
   const presence: PresenceTone = needsApproval ? "attention" : isRunning || unread > 0 ? "active" : "idle";
-  const summary = status?.lastSummary ?? botTasks[0]?.ask;
+  const summary = (status?.lastSummary ?? botTasks[0]?.ask)
+    ?.replace(/^(?:\s*#+\s*|\s*[-*]\s+\[[ xX]\]\s*)/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
   return {
     presence,
     unread,
@@ -451,6 +455,9 @@ export function AgentRosterDock({
   const previewSnippet = previewBot ? previewMeta?.summary || botSummaryOf(previewBot, t) : "";
 
   const menuBot = contextMenu ? bots.find((b) => b.id === contextMenu.botId) : undefined;
+  const menuConversationId = menuBot
+    ? (menuBot.id === activeBot.id && activeJobId) || botStatuses[menuBot.id]?.job || tasks.find((tk) => tk.bot === menuBot.id)?.job
+    : undefined;
   const menuBotPinned = menuBot ? pinnedSet.has(menuBot.id) : false;
   const menuBotUnread = menuBot ? unreadSet.has(menuBot.id) || (botStatuses[menuBot.id]?.unread ?? 0) > 0 : false;
   const replaceCandidates = useMemo(() => {
@@ -485,11 +492,8 @@ export function AgentRosterDock({
 
   const handleCopyConversationId = async (): Promise<void> => {
     if (!menuBot) return;
-    const convId =
-      (menuBot.id === activeBot.id && activeJobId) ||
-      botStatuses[menuBot.id]?.job ||
-      tasks.find((tk) => tk.bot === menuBot.id)?.job ||
-      menuBot.id;
+    if (!menuConversationId) return;
+    const convId = menuConversationId;
     setContextMenu(null);
     const copied = await copyToClipboardSafe(convId);
     toast(copied ? t("Copied conversation ID.") : convId);
@@ -556,7 +560,18 @@ export function AgentRosterDock({
           ) : null}
 
           <button type="button" className="dm-dock-iconbtn" aria-label={t("New Bot")} title={t("New Bot")} onClick={() => onCreateBot()}>
-            <span aria-hidden="true">+</span>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.65"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M10 3v14M3 10h14" />
+            </svg>
             <span className="dm-sr-only">{t("New Bot")}</span>
           </button>
 
@@ -569,7 +584,12 @@ export function AgentRosterDock({
             title={t("Connect Apps")}
             onClick={() => onSetConnectorsOpen(!connectorsOpen)}
           >
-            <span aria-hidden="true">⊞</span>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
+              <rect x="2" y="2" width="6" height="6" rx="1.5" />
+              <rect x="12" y="2" width="6" height="6" rx="1.5" />
+              <rect x="2" y="12" width="6" height="6" rx="1.5" />
+              <rect x="12" y="12" width="6" height="6" rx="1.5" />
+            </svg>
           </button>
 
           <span className="dm-resident-badge" aria-hidden="true" title={me || t("City Agents")}>
@@ -670,6 +690,7 @@ export function AgentRosterDock({
                   className="dm-dock-menu-item"
                   role="menuitem"
                   data-menu-action="copy-id"
+                  disabled={!menuConversationId}
                   onClick={() => void handleCopyConversationId()}
                 >
                   <CopyIdMenuIcon />

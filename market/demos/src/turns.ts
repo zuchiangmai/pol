@@ -435,7 +435,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       completedQuestions.add(callId);
       flushOpenTraces(ev.seq, ev.at);
       turns.push({
-        id: "question-" + ev.seq,
+        id: `question-${ev.seq}`,
         kind: "ask_card",
         seq: ev.seq,
         at: ev.at,

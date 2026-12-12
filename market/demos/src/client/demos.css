@@ -645,6 +645,10 @@
 }
 
 .dm-share-wrap {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
   position: relative;
 }
 
@@ -1989,42 +1993,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.dm-computer-screen {
-  width: 64px;
-  height: 40px;
-  border-radius: 10px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--ui-ink) 6%, var(--ui-bg)),
-    color-mix(in srgb, var(--ui-ink) 14%, var(--ui-bg))
-  );
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.dm-computer-screen[data-sleeping="true"] .dm-computer-bot-svg {
-  filter: grayscale(1);
-  opacity: 0.52;
-}
-
-.dm-computer-bot-svg {
-  width: 24px;
-  height: 24px;
-}
-
-.dm-computer-zzz {
-  position: absolute;
-  top: 3px;
-  right: 6px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  color: var(--ui-muted);
 }
 
 .dm-lib-pane {

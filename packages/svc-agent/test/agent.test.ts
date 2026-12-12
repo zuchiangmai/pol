@@ -427,6 +427,11 @@ test("a new message replaces a parked question without supplying an answer or re
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", question: { callId: "format" } });
     await h.provider.call("say", { job, text: "Supplement the next answer with examples" }, ctx);
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", question: { callId: "format" } });
+    const skip = { job, callId: "format", allow: false, input: JSON.stringify({ skip: true }) };
+    await expect(h.provider.call("approve", { ...skip, callId: "stale" }, ctx)).rejects.toThrow(/does not match/);
+    expect(await h.provider.call("approve", skip, ctx)).toMatchObject({ job, state: "stopped" });
+    await h.runner.drain();
+    expect(calls).toBe(1);
     const nextRequest = { ...conversation, id: "new-topic", ask: "Tell me about room booking instead" };
     expect(await h.provider.call("start", nextRequest, ctx)).toMatchObject({ job });
     expect(await h.provider.call("start", nextRequest, ctx)).toMatchObject({ job });

@@ -107,6 +107,16 @@ test("spreadsheet exports keep commas, quotes and numeric data without activatin
   );
 });
 
+test("tilde and long code fences copy only the code, even when the code contains a shorter fence", async () => {
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const host = render(<Markdown text={"Intro\n~~~~ js\nconst n = 2;\n~~~\n~~~~\nAfter"} />);
+  await vi.waitFor(() => expect(host.querySelector("pre code")?.textContent).toBe("const n = 2;\n~~~"));
+  expect(host.querySelector(".dm-md-codelang")?.textContent).toBe("js");
+  get('[aria-label="Copy Code"]').click();
+  await vi.waitFor(() => expect(write).toHaveBeenCalledWith("const n = 2;\n~~~"));
+  expect(host.textContent).toContain("After");
+});
+
 test("a denied clipboard write never claims the code was copied", async () => {
   vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
   render(<Markdown text={"```ts\nconst n = 2;\n```"} />);

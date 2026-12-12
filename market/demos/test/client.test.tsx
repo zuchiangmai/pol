@@ -1023,7 +1023,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
   expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
   const composerWhileQuestion = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
-  expect(composerWhileQuestion.placeholder).toBe("Answer or talk about something else");
+  expect(composerWhileQuestion.placeholder).toBe("Answer or skip…");
   const toggle = box.querySelector<HTMLButtonElement>(".dm-skip-question");
   toggle?.click();
   await vi.waitFor(() => expect(composerWhileQuestion.placeholder).toContain("Message Pol"));
@@ -1483,6 +1483,8 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   }
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Bot’s Computer");
+  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Task Status");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Sleeping");
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Private · Web Locked");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Recent Work");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("New Chat");

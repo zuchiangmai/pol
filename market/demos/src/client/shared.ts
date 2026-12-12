@@ -47,6 +47,7 @@ export interface DemosFace {
     readonly job?: string;
     readonly callId?: string;
     readonly allow?: boolean;
+    readonly skip?: boolean;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
   steer(input: {
     readonly text: string;

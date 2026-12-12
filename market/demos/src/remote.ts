@@ -144,7 +144,11 @@ export function mergeRemoteTaskSnapshot(params: {
     ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
     ...(resolvedError !== undefined ? { error: resolvedError } : {}),
     ...(remote.state === "waiting_approval" && pending !== undefined ? { pending } : {}),
-    ...(remote.state === "waiting_approval" && question !== undefined ? { question } : {}),
+    ...(remote.state === "waiting_approval" &&
+    question !== undefined &&
+    (!pending || (pending.tool === "ask_owner" && pending.callId === question.callId))
+      ? { question }
+      : {}),
     plan,
     checkpoints,
     deliverables,

@@ -557,7 +557,7 @@ export function HomeChatStage({
 }: HomeChatStageProps): ReactNode {
   const feed = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const share = useRef<HTMLDivElement>(null);
+  const share = useRef<HTMLFieldSetElement>(null);
   const [away, setAway] = useState(false);
   const following = useRef(true);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
@@ -584,24 +584,6 @@ export function HomeChatStage({
     observer.observe(el);
     return () => observer.disconnect();
   }, [activeForCurrentBot?.job]);
-
-  useEffect(() => {
-    if (!ui.shareMenuOpen) return;
-    const outside = (ev: PointerEvent) => {
-      if (ev.target instanceof Node && !share.current?.contains(ev.target)) uiActions.setShareMenuOpen(false);
-    };
-    const dismissShare = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      uiActions.setShareMenuOpen(false);
-      share.current?.querySelector("button")?.focus();
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", dismissShare);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", dismissShare);
-    };
-  }, [ui.shareMenuOpen, uiActions]);
 
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
@@ -682,6 +664,13 @@ export function HomeChatStage({
   };
 
   const onStarterPrompt = async (promptText: string): Promise<void> => {
+    if (ui.readingFiles) return;
+    if (ui.draft.trim() || ui.replyQuote) {
+      const draft = [ui.draft.trimEnd(), starterPromptLabel(promptText, t)].filter(Boolean).join("\n");
+      uiActions.setDraft(snap.activeBot.id, draft);
+      composerInputRef.current?.focus();
+      return;
+    }
     if (promptText === CONTENT_RECORDING_PPT_STARTER && ui.attachments.length === 0) {
       uiActions.setDraft(
         snap.activeBot.id,
@@ -818,13 +807,29 @@ export function HomeChatStage({
 
         <div className="dm-float-right">
           {!ui.drawerOpen && activeForCurrentBot ? (
-            <div className="dm-share-wrap" ref={share}>
+            <fieldset
+              aria-label={t("Share")}
+              className="dm-share-wrap"
+              ref={share}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) uiActions.setShareMenuOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && ui.shareMenuOpen) {
+                  uiActions.setShareMenuOpen(false);
+                  share.current?.querySelector("button")?.focus();
+                }
+              }}
+            >
               <button
                 type="button"
                 className="dm-share-pill"
                 aria-label={t("Share")}
                 aria-expanded={ui.shareMenuOpen}
-                onClick={() => uiActions.setShareMenuOpen(!ui.shareMenuOpen)}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  uiActions.setShareMenuOpen(!ui.shareMenuOpen);
+                }}
               >
                 <svg
                   width="17"
@@ -862,7 +867,7 @@ export function HomeChatStage({
                   ) : null}
                 </div>
               ) : null}
-            </div>
+            </fieldset>
           ) : null}
         </div>
       </div>
@@ -920,6 +925,7 @@ export function HomeChatStage({
                       key={promptText}
                       type="button"
                       className="dm-option-row dm-starter-chip"
+                      disabled={ui.readingFiles}
                       onClick={() => void onStarterPrompt(promptText)}
                     >
                       <span className="dm-option-key" aria-hidden="true">
@@ -966,13 +972,25 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "handoff") {
-                  const peerName = turn.direction === "outgoing" ? botNameById(turn.toBot) : botNameById(turn.fromBot);
+                  const peerId = turn.direction === "outgoing" ? turn.toBot : turn.fromBot;
+                  const peerName = botNameById(peerId);
                   const provLabel =
                     turn.direction === "outgoing" ? `${t("Handed off to")} · ${peerName}` : `${t("Handoff from")} · ${peerName}`;
                   return (
                     <div key={turn.id} className="dm-provenance-block">
                       <div className="dm-provenance-line">
-                        <span>{provLabel}</span>
+                        {otherBots.some((b) => b.id === peerId) ? (
+                          <button
+                            type="button"
+                            className="dm-mini-link"
+                            aria-label={t("Open {name}", { name: peerName })}
+                            onClick={() => void configure({ bot: peerId })}
+                          >
+                            {provLabel}
+                          </button>
+                        ) : (
+                          <span>{provLabel}</span>
+                        )}
                         {clockLabel ? <span>· {clockLabel}</span> : null}
                       </div>
                       {turn.summary || turn.ask ? (

@@ -824,7 +824,7 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
   return out;
 }
 
-export function blobUrlOf(cid: string): string {
+function blobUrlOf(cid: string): string {
   return `/.well-known/rasl/${encodeURIComponent(cid)}`;
 }
 

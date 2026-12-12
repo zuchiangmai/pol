@@ -65,3 +65,22 @@ test("late file reads, quotes and send receipts stay with their original bot", (
   actions.markSent("content", current);
   expect(view("content")).toMatchObject({ draft: "", attachments: [], replyQuote: "", fileError: "" });
 });
+
+test("a question from an earlier request cannot replace an active tool review", () => {
+  const snapshot = mergeRemoteTaskSnapshot({
+    jobId: "chat",
+    cityDid: "did:zu:city",
+    now: 100,
+    appendEvents: false,
+    remote: {
+      state: "waiting_approval",
+      steps: 1,
+      tokens: 10,
+      question: { callId: "old", prompt: "Choose", options: ["A", "B"] },
+      pending: { callId: "review", tool: "publish_city_notice", input: "{}" },
+      events: [],
+    },
+  });
+  expect(snapshot.question).toBeUndefined();
+  expect(snapshot.pending?.callId).toBe("review");
+});

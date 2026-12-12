@@ -47,6 +47,7 @@ export function createBrainOperations(deps: {
   readonly ctx: DemosCtx;
   readonly isDisposed: () => boolean;
   readonly getLocal: () => BrainStateSlice;
+  readonly selectionRevision: () => number;
   readonly updateLocal: (patch: BrainPatch) => void;
   readonly resolveBotAndOwner: (
     requestedBotId?: string,
@@ -401,6 +402,7 @@ export function createBrainOperations(deps: {
     }
 
     const cur = getLocal();
+    const revision = deps.selectionRevision();
     const srcJobId =
       input.fromJob?.trim() ||
       (cur.activeJobId && cur.byJob.get(cur.activeJobId)?.bot === srcResolved.bot.id ? cur.activeJobId : undefined);
@@ -420,12 +422,13 @@ export function createBrainOperations(deps: {
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
         if (!isDisposed()) {
-          updateLocal({
-            activeBotId: dstResolved.bot.id,
-            scope: "city",
-            activeRole: dstResolved.bot.role,
-            activeJobId: res.job,
-          });
+          if (deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
+            updateLocal({
+              activeBotId: dstResolved.bot.id,
+              scope: "city",
+              activeRole: dstResolved.bot.role,
+              activeJobId: res.job,
+            });
           await openTask(res.job, false);
           void syncBotsStatus();
         }

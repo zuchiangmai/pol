@@ -525,8 +525,6 @@ export function AgentBrainDrawer({
   const tone = agentToneOf(activeBot);
   const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
-  const isRunning = activeTask?.state === "running" || activeTask?.state === "queued";
-  const isSleeping = mode === "agent" && !isRunning;
 
   const handleForgetMemory = async (id: string): Promise<void> => {
     const res = await deleteMemory({ id, bot: activeBot.id });
@@ -554,13 +552,25 @@ export function AgentBrainDrawer({
     uiActions.setDraft(activeBot.id, promptText);
   };
 
-  const computerStatusLabel = webLocked
-    ? t("Private · Web Locked")
-    : mode === "none"
-      ? t("Unavailable")
-      : isRunning
-        ? t("Active")
-        : t("Sleeping");
+  const taskStatus = () => {
+    if (mode === "none") return t("Unavailable");
+    switch (activeTask?.state) {
+      case "queued":
+        return t("Task queued");
+      case "running":
+        return t("Task in progress");
+      case "waiting_approval":
+        return activeTask.question || activeTask.pending?.tool === "ask_owner" ? t("Waiting for your answer") : t("Waiting for approval");
+      case "done":
+        return t("Task completed");
+      case "failed":
+        return t("Task failed");
+      case "stopped":
+        return t("Task stopped");
+      default:
+        return t("No task selected");
+    }
+  };
 
   return (
     <aside className="dm-drawer" aria-label={t("Agent Brain")}>
@@ -739,16 +749,13 @@ export function AgentBrainDrawer({
 
             <section className="dm-brain-section">
               <div className="dm-brain-head">
-                <span>{t("Computer")}</span>
+                <span>{t("Task Status")}</span>
               </div>
               <div className="dm-computer-card">
                 <div className="dm-work-main">
                   <strong className="dm-work-title">{t("Bot’s Computer")}</strong>
-                  <span className="dm-work-sub">{computerStatusLabel}</span>
-                </div>
-                <div className="dm-computer-screen" data-sleeping={isSleeping ? "true" : "false"} aria-hidden="true">
-                  <BotAvatar bot={activeBot} className="dm-computer-bot-svg" />
-                  {isSleeping ? <span className="dm-computer-zzz">z z</span> : null}
+                  <span className="dm-work-sub">{taskStatus()}</span>
+                  {webLocked ? <span className="dm-work-sub">{t("Private · Web Locked")}</span> : null}
                 </div>
               </div>
             </section>

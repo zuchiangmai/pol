@@ -89,3 +89,46 @@ test("a delayed remote task cannot replace a newly sent message", async () => {
   expect(state().tasks.some((task) => task.job === "earlier")).toBe(false);
   device.dispose();
 });
+
+test("a delayed handoff keeps the task but respects a later switch", async () => {
+  const delayed = deferred();
+  const { device, state, commands } = await session(async (method, args) => {
+    if (method === "handoff") return delayed.value;
+    if (method === "get") return finished(String(args.job), "content");
+    return {};
+  });
+  const pending = commands.handoffBot.run({ fromBot: "pol", toBot: "content", ask: "Prepare a draft", summary: "Source details" });
+  await vi.waitFor(() => expect(device.calls.some((call) => call.call === "handoff")).toBe(true));
+  await commands.configure.run({ bot: "content" });
+  await commands.configure.run({ bot: "pol" });
+  delayed.send({ job: "delegated", state: "done", toBot: "content" });
+  expect((await pending).ok).toBe(true);
+  expect(state().activeBot.id).toBe("pol");
+  expect(state().tasks.some((task) => task.job === "delegated")).toBe(true);
+  device.dispose();
+});
+
+test("switching topics rejects a stale question, then sends only an explicit skip of the current question", async () => {
+  const { device, state, commands } = await session(async (method, args) => {
+    if (method === "bot-home" && args.bot === "content") return { job: "qa" };
+    if (method === "get")
+      return {
+        ...finished("qa", "content"),
+        state: "waiting_approval",
+        question: { callId: "format", prompt: "Choose", options: ["A", "B"] },
+      };
+    if (method === "approve") return { job: "qa", state: "stopped" };
+    return {};
+  });
+  await commands.configure.run({ bot: "content" });
+  await vi.waitFor(() => expect(state().active?.question?.callId).toBe("format"));
+  const skip = { job: "qa", callId: "format", allow: false, skip: true };
+  expect((await commands.answer.run({ ...skip, callId: "earlier" })).ok).toBe(false);
+  expect((await commands.answer.run({ ...skip, allow: true })).ok).toBe(false);
+  expect((await commands.answer.run(skip)).ok).toBe(true);
+  expect(device.calls.filter((call) => call.call === "approve").map((call) => call.input)).toEqual([
+    { job: "qa", callId: "format", allow: false, input: JSON.stringify({ skip: true }) },
+  ]);
+  expect(state().active?.question).toBeUndefined();
+  device.dispose();
+});
