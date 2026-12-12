@@ -815,6 +815,7 @@ export class AgentGate {
 
     const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
+      billing: this.billing(session.jobId, "tool"),
       publication: { kind: session.routine ? "routine" : "foreground", callId },
       city: session.city,
       ...(session.citySite !== undefined ? { citySite: session.citySite } : {}),

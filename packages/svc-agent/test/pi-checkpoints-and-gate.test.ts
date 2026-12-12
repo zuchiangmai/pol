@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { description } from "@pol/contract/svc/agent";
 import { blobSize, Storage } from "@pol/host";
-import { asArray, asObject, cityKeys, KeyState, memoryQuota } from "@pol/svc-kit";
+import { asArray, asObject, cityKeys, KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -20,7 +20,7 @@ import {
   valueProblem,
 } from "@pol/zu";
 import { createVolatile, updateVolatile } from "cordis";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, agentProvider, Config, resolveExeSandboxToken } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { AgentGate, buildPolPiBridgeSource, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
@@ -291,6 +291,17 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     fetcher: vmMock.fetcher,
   });
 
+  const budget = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    now: () => 25_000,
+    ai: { city: CITY, roles: () => [], aliases: () => new Map() },
+  });
+  onTestFinished(() => budget.ledger.close());
+  const ledger = budget.ai;
+  if (!ledger) throw new Error("missing account");
+  ledger.configure({ key: ALICE, amount: 1_000_000, by: COORD_1, revision: 0 });
+  ledger.bindPrice("image", () => 32_000);
   const drawnPrompts: string[] = [];
   const drawIllustration = async (req: { readonly prompt: string; readonly aspect: string }) => {
     drawnPrompts.push(`${req.aspect}:${req.prompt}`);
@@ -522,7 +533,8 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
     tools,
     keys: new KeyState("sk-wf"),
     completer,
-    meter: memoryQuota(() => 10_000).register(agentMeter(cfg)).meter,
+    ledger,
+    meter: budget.register(agentMeter(cfg)).meter,
     getSandbox: () => sandbox,
     getPublicGateUrl: vmMock.getPublicGateUrl,
     drawIllustration,
@@ -571,6 +583,10 @@ test("workflow tools (update_plan, ask_owner -> approve, draw_illustration, deli
 
     expect(observedAnswerJson).toBe("Owner answered your question: Field dispatch");
     expect(drawnPrompts).toEqual(["16:9:Chiang Mai lantern commons diagram"]);
+    const receipts = ledger.history(ALICE).items;
+    expect(receipts.filter((row) => row.purpose === "image")).toMatchObject([{ cost: 32_000, units: 1 }]);
+    expect(new Set(receipts.map((row) => row.task)).size).toBe(1);
+    expect(ledger.totals(CITY).used).toBe(0);
 
     const done = await provider.call("get", { job: jobId, after: 0 }, { asker: ALICE, to: CITY });
     expect(valueProblem(retOf(description, "get"), done)).toBeUndefined();

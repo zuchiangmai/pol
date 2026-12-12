@@ -23,15 +23,11 @@ import {
   operatedCity,
   type Prober,
   type Provider,
-  ProviderError,
   parseDeepSeekBalance,
   probeMsField,
   provider,
-  providerJson,
-  resolveArtChain,
   runChatAdapter,
   SvcFailure,
-  timedFetch,
   type Who,
   ward,
   watchKey,
@@ -61,7 +57,6 @@ import { type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
 import {
   createBuiltinTools,
-  detectMediaMime,
   type IllustrationPicture,
   type IllustrationRequest,
   type KeptBlobRef,
@@ -1086,77 +1081,6 @@ function createHostSandbox(
   });
 }
 
-function createCityIllustrator(hub: CityServiceHub, timeoutMs: Live<number>): (req: IllustrationRequest) => Promise<IllustrationPicture> {
-  return async (req: IllustrationRequest): Promise<IllustrationPicture> => {
-    const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0];
-    const ms = readLive(timeoutMs);
-    if (target?.provider === "openai") {
-      const openaiKey = hub.keyOf("openai");
-      if (openaiKey) {
-        const res = await timedFetch(
-          "OpenAI",
-          fetch,
-          "https://api.openai.com/v1/images/generations",
-          {
-            method: "POST",
-            headers: { "content-type": "application/json", authorization: `Bearer ${openaiKey}` },
-            body: JSON.stringify({
-              model: target.model || "gpt-image-1",
-              prompt: req.prompt,
-              n: 1,
-              response_format: "b64_json",
-              user: req.user,
-            }),
-          },
-          ms,
-        );
-        const first = asObject(asArray(asObject(await providerJson("OpenAI", res))?.data)?.[0]);
-        const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
-        if (!b64) throw new ProviderError("OpenAI", 502, "the answer has no picture");
-        const bytes = new Uint8Array(Buffer.from(b64, "base64"));
-        const mime = detectMediaMime(bytes);
-        if (!mime.startsWith("image/")) throw new ProviderError("OpenAI", 502, "the answer is not a valid image");
-        return { bytes, mime };
-      }
-    }
-
-    const openrouterKey = hub.keyOf("openrouter") ?? process.env.OPENROUTER_API_KEY?.trim();
-    if (openrouterKey) {
-      const model = target?.provider === "openrouter" && target.model ? target.model : "google/gemini-2.5-flash-image";
-      const res = await timedFetch(
-        "OpenRouter",
-        fetch,
-        "https://openrouter.ai/api/v1/images",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${openrouterKey}` },
-          body: JSON.stringify({
-            model,
-            prompt: req.prompt,
-            n: 1,
-            aspect_ratio: req.aspect,
-            resolution: "1K",
-            response_format: "b64_json",
-            user: req.user,
-          }),
-        },
-        ms,
-      );
-      const first = asObject(asArray(asObject(await providerJson("OpenRouter", res))?.data)?.[0]);
-      const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
-      if (!b64) throw new ProviderError("OpenRouter", 502, "the answer has no picture");
-      const bytes = new Uint8Array(Buffer.from(b64, "base64"));
-      const mime = detectMediaMime(bytes);
-      if (!mime.startsWith("image/")) throw new ProviderError("OpenRouter", 502, "the answer is not a valid image");
-      return { bytes, mime };
-    }
-
-    throw new Error(
-      "no image generation provider key (OpenRouter or OpenAI) is configured for this city; render an SVG or matplotlib figure in /workspace instead",
-    );
-  };
-}
-
 function writeLocalAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
   const cid = Cid.of(RAW, bytes);
   const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
@@ -1241,7 +1165,6 @@ export function apply(ctx: Context, config: Config): void {
     const cid = agentBlobs.put(bytes, storage.now());
     return { cid: cid.toString(), size: bytes.byteLength };
   };
-  const drawIllustration = createCityIllustrator(hub, config.timeoutMs);
 
   const citySigner: CityRecordSigner = {
     putRecord: (type, key, body) => ctx.cities.putRecord(type, key, body),
@@ -1258,7 +1181,7 @@ export function apply(ctx: Context, config: Config): void {
       sandboxTimeoutMs: config.sandboxTimeoutMs,
       listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
       keepBlob,
-      drawIllustration,
+      imageTimeoutMs: config.timeoutMs,
       is: (asker, who) => isWho(ctx, city, asker, who),
       citySigner,
       now: storage.now,
@@ -1299,7 +1222,6 @@ export function apply(ctx: Context, config: Config): void {
     getCitySite: () => ctx.cities.site()?.trim(),
     citySigner,
     keepBlob,
-    drawIllustration,
     attachments,
     taint,
     onJobClosed: (jobId) => taint.deleteSession(jobId),

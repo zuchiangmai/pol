@@ -21,8 +21,8 @@ import {
   provider,
   type RoutedChatRequest,
   readKey,
-  runBillable,
   SvcFailure,
+  searchFetcher,
   type Who,
   ward,
   whoField,
@@ -316,29 +316,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
     const ledger = opts.ledger;
     const billing = (purpose: string): AiBilling | undefined =>
       ledger ? { ledger, payer: ledger.servicePayer(asker ?? ""), service: name, purpose, task } : undefined;
-    const paidFetch =
-      (id: EchoProviderId): typeof fetch =>
-      async (input, init) => {
-        const price = readLive(config.searchMicros)[id];
-        return runBillable(
-          billing("search"),
-          { provider: id, ceiling: price, price: price === undefined ? "unknown" : `micros/request=${price}` },
-          async () => {
-            onDispatch?.();
-            const res = await fetcher(input, init);
-            if (!res.ok) {
-              await res.body?.cancel().catch(() => {});
-              throw new ProviderError(id, res.status);
-            }
-            return res;
-          },
-          (response) => {
-            if (price === undefined) return;
-            const receipt = response.headers.get("x-request-id");
-            return { source: "configured", cost: price, units: 1, estimated: true, ...(receipt ? { receipt } : {}) };
-          },
-        );
-      };
+    const paidFetch = (id: EchoProviderId) => searchFetcher(fetcher, id, billing("search"), readLive(config.searchMicros)[id], onDispatch);
     const chatJson: EchoAdapterEnv["chatJson"] =
       ledger || opts.hub || keyOf("ai")
         ? async (system, user, maxTokens, purpose) => {
@@ -841,13 +819,19 @@ export function apply(ctx: Context, config: Config): void {
   const stateStore = fileEchoStateStore(root, city, { perEvent: config.perEvent, perMonth: config.perMonth }, (m) => logger.warn(m));
   const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs, warn: (m) => logger.warn(m) });
   hub.bindContext(ctx);
+  const ledger = ctx.quota.city.ai;
+  if (ledger)
+    ctx.effect(
+      () => ledger.bindPrice("search", (id) => (isProvider(id) ? readLive(config.searchMicros)[id] : undefined)),
+      "discovery unit prices",
+    );
   const svc = echoProvider({
     city,
     config,
     keyStore,
     stateStore,
     hub,
-    ledger: ctx.quota.city.ai,
+    ledger,
     onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),
     signCityMention: async (key, body) => {

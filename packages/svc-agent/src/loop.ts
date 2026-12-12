@@ -2213,6 +2213,7 @@ export class AgentRunner {
     const citySite = this.getCitySite?.()?.trim();
     return {
       city: this.city,
+      billing: this.gate.billing(job.id, "tool"),
       ...(citySite ? { citySite } : {}),
       asker: run.asker,
       owner: job.owner,

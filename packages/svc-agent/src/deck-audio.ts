@@ -26,15 +26,21 @@ import {
   type TranscriptSeg,
 } from "@pol/app-kit";
 import {
+  type AiBilling,
   type AiSlot,
   asArray,
   asObject,
+  billingAttempt,
   type CityServiceHub,
   ProviderError,
   providerJson,
+  type ReportTranscription,
   resolveSttChain,
+  retryMedia,
+  runTranscription,
   SvcFailure,
   timedFetch,
+  transcriptionJson,
 } from "@pol/svc-kit";
 import type { DeliverableBlobItem, DeliverableItem, StoredMessage } from "./store.ts";
 
@@ -111,6 +117,7 @@ export interface TranscribeHostAudioOptions {
   readonly lang?: string;
   readonly attachments?: HostAttachmentStore;
   readonly readBlob?: (cid: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined;
+  readonly billing?: AiBilling | undefined;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly hub?: CityServiceHub;
   readonly signal?: AbortSignal;
@@ -173,6 +180,7 @@ export interface SynthesizeDeckArticleOptions {
   readonly attachments?: HostAttachmentStore;
   readonly readBlob?: (cid: string) => Promise<Uint8Array | undefined> | Uint8Array | undefined;
   readonly keepBlob: (bytes: Uint8Array, mime: string) => Promise<KeptMediaBlob> | KeptMediaBlob;
+  readonly billing?: AiBilling | undefined;
   readonly transcribeAudio?: TranscribeAudioFn;
   readonly hub?: CityServiceHub;
   readonly callModel?: (req: HostModelCallInput) => Promise<HostModelCallOutput>;
@@ -1860,6 +1868,7 @@ function buildMultipartBytes(
 }
 
 async function transcribeViaWhisperEndpoint(opts: {
+  readonly report: ReportTranscription;
   readonly providerLabel: string;
   readonly baseUrl: string;
   readonly model: string;
@@ -1893,7 +1902,7 @@ async function transcribeViaWhisperEndpoint(opts: {
     },
     180_000,
   );
-  const answer = asObject(await providerJson(opts.providerLabel, res));
+  const answer = asObject(await transcriptionJson(opts.providerLabel, res, opts.report));
   const rawSegments = asArray(answer?.segments);
   if (rawSegments && rawSegments.length > 0) {
     const out: HostTranscriptSegment[] = [];
@@ -1922,6 +1931,7 @@ async function transcribeViaWhisperEndpoint(opts: {
 }
 
 async function transcribeViaSonioxEndpoint(opts: {
+  readonly report: ReportTranscription;
   readonly baseUrl: string;
   readonly model: string;
   readonly apiKey: string;
@@ -1965,7 +1975,7 @@ async function transcribeViaSonioxEndpoint(opts: {
   try {
     const hints = opts.lang && opts.lang.trim() !== "" ? [opts.lang.trim()] : ["en", "zh"];
     const created = asObject(
-      await providerJson(
+      await transcriptionJson(
         providerLabel,
         await timedFetch(
           providerLabel,
@@ -1983,6 +1993,7 @@ async function transcribeViaSonioxEndpoint(opts: {
           },
           30_000,
         ),
+        opts.report,
       ),
     );
     jobId = typeof created?.id === "string" ? created.id.trim() : "";
@@ -1997,6 +2008,7 @@ async function transcribeViaSonioxEndpoint(opts: {
           await timedFetch(providerLabel, opts.fetcher, url(`/v1/transcriptions/${jobId}`), { headers: auth }, 30_000),
         ),
       );
+      if (job?.status === "completed" || job?.status === "error") opts.report(job, jobId);
       if (job?.status === "completed") break;
       if (job?.status === "error") {
         throw new ProviderError(providerLabel, 502, String(job.error_message ?? "the transcription failed"));
@@ -2160,13 +2172,23 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
   const ext = audioExtensionForMime(mime, pathHint);
   const fileName = pathHint ? posix.basename(pathHint) : `recording.${ext}`;
 
-  if (opts.transcribeAudio) {
-    const out = await opts.transcribeAudio({
-      bytes,
-      mime,
-      fileName,
-      ...(opts.lang ? { lang: opts.lang } : {}),
-      ...(opts.signal ? { signal: opts.signal } : {}),
+  const billing = opts.billing && billingAttempt(opts.billing);
+  const custom = opts.transcribeAudio;
+  if (custom) {
+    const out = await runTranscription({
+      audio: bytes,
+      billing,
+      target: { provider: "custom", model: "transcribe" },
+      durationMs: (answer: TranscribeAudioOutput) =>
+        answer.durationMs ?? answer.segments.reduce((latest, s) => Math.max(latest, s.endMs), 0),
+      execute: () =>
+        custom({
+          bytes,
+          mime,
+          fileName,
+          ...(opts.lang ? { lang: opts.lang } : {}),
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        }),
     });
     const rawSegs = out.segments.length > 0 ? out.segments : out.text ? parsePlainTextTranscriptSegments(out.text) : [];
     const segments = normalizeSegments(rawSegs);
@@ -2193,51 +2215,32 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
     const key = hub.keyOf(target.provider);
     if (!key) continue;
     try {
-      let rawSegs: HostTranscriptSegment[];
-      let source: "soniox" | "groq" | "openai";
-      if (target.provider === "openai") {
-        source = "openai";
-        rawSegs = await transcribeViaWhisperEndpoint({
-          providerLabel: "OpenAI",
-          baseUrl: "https://api.openai.com/v1",
-          model: target.model || "gpt-4o-mini-transcribe",
-          apiKey: key,
-          bytes,
-          mime,
-          fileName,
-          ...(opts.lang ? { lang: opts.lang } : {}),
-          fetcher: hub.fetcher,
-        });
-      } else if (target.provider === "groq") {
-        source = "groq";
-        rawSegs = await transcribeViaWhisperEndpoint({
-          providerLabel: "Groq",
-          baseUrl: "https://api.groq.com/openai/v1",
-          model: target.model || "whisper-large-v3-turbo",
-          apiKey: key,
-          bytes,
-          mime,
-          fileName,
-          ...(opts.lang ? { lang: opts.lang } : {}),
-          fetcher: hub.fetcher,
-        });
-      } else if (target.provider === "soniox") {
-        source = "soniox";
-        rawSegs = await transcribeViaSonioxEndpoint({
-          baseUrl: "https://api.soniox.com",
-          model: target.model || "stt-async-v5",
-          apiKey: key,
-          bytes,
-          mime,
-          fileName,
-          ...(opts.lang ? { lang: opts.lang } : {}),
-          fetcher: hub.fetcher,
-          ...(opts.signal ? { signal: opts.signal } : {}),
-          sleep,
-        });
-      } else {
-        continue;
-      }
+      const source = target.provider;
+      if (source !== "openai" && source !== "groq" && source !== "soniox") continue;
+      const rawSegs = await runTranscription({
+        audio: bytes,
+        billing: billing && lastError ? billingAttempt(billing, "fallback") : billing,
+        target,
+        durationMs: (items: HostTranscriptSegment[]) => items.reduce((latest, s) => Math.max(latest, s.endMs), 0),
+        execute: (report) => {
+          const shared = { report, apiKey: key, bytes, mime, fileName, ...(opts.lang ? { lang: opts.lang } : {}), fetcher: hub.fetcher };
+          if (source === "soniox")
+            return transcribeViaSonioxEndpoint({
+              ...shared,
+              baseUrl: "https://api.soniox.com",
+              model: target.model || "stt-async-v5",
+              ...(opts.signal ? { signal: opts.signal } : {}),
+              sleep,
+            });
+          const openai = source === "openai";
+          return transcribeViaWhisperEndpoint({
+            ...shared,
+            providerLabel: openai ? "OpenAI" : "Groq",
+            baseUrl: openai ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1",
+            model: target.model || (openai ? "gpt-4o-mini-transcribe" : "whisper-large-v3-turbo"),
+          });
+        },
+      });
       const segments = normalizeSegments(rawSegs);
       const durationMs = segments.reduce((max, s) => Math.max(max, s.endMs), 0);
       return {
@@ -2249,6 +2252,7 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
         transcript: toTranscriptFile(segments),
       };
     } catch (err) {
+      if (billing && !retryMedia(err)) throw err;
       lastError = err;
     }
   }
@@ -2541,6 +2545,7 @@ export async function synthesizeDeckArticle(opts: SynthesizeDeckArticleOptions):
 
   const transcribed: TranscribeHostAudioResult = hasAudioInput
     ? await transcribeHostAudio({
+        billing: opts.billing,
         jobId: opts.jobId,
         ...(audioOrTranscriptPath ? { path: audioOrTranscriptPath } : {}),
         ...(opts.audioCid ? { cid: opts.audioCid } : {}),

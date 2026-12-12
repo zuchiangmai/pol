@@ -5,13 +5,18 @@ import { type Live, readLive } from "@pol/boot/config";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
+  type AiBilling,
   asArray,
   asObject,
   type CityServiceHub,
+  drawCityImage,
+  type GeneratedImage,
+  type ImageRequest,
   type PublicWebPage,
   type PublicWebSearchResponse,
   type ReadPublicWebPageOptions,
   readPublicWebPage,
+  runPricedRequest,
   type SearchPublicWebOptions,
   SvcFailure,
   searchPublicWeb,
@@ -50,16 +55,8 @@ export interface KeptBlobRef {
   readonly size: number;
 }
 
-export interface IllustrationRequest {
-  readonly prompt: string;
-  readonly aspect: string;
-  readonly user: string;
-}
-
-export interface IllustrationPicture {
-  readonly bytes: Uint8Array;
-  readonly mime: string;
-}
+export type IllustrationRequest = ImageRequest;
+export type IllustrationPicture = GeneratedImage;
 
 export interface HandoffToolRequest {
   readonly toBot: string;
@@ -83,6 +80,7 @@ export const MAX_WEB_CALLS_PER_RUN = 12;
 const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
+  readonly billing?: AiBilling | undefined;
   readonly publication?: PublicationAuthority;
   readonly city: string;
   readonly citySite?: string;
@@ -526,6 +524,7 @@ const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 const boundAttachmentStores = new WeakMap<AgentTool, HostAttachmentStore>();
 
 export interface BuiltinToolOptions {
+  readonly imageTimeoutMs?: Live<number>;
   readonly storage?: Storage;
   readonly store?: AgentStore;
   readonly hub?: CityServiceHub;
@@ -567,6 +566,7 @@ function putStorageAgentBlob(root: string, bytes: Uint8Array, at: number): Cid {
 }
 
 export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool[] {
+  const charge = (ctx: ToolRunContext, purpose: string): AiBilling | undefined => ctx.billing && { ...ctx.billing, purpose };
   const taint = opts.taint ?? new SessionTaintTracker();
   const storageRoot = opts.storage?.root;
   const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
@@ -1153,16 +1153,21 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const resolvedOut =
         typeof input.outputPath === "string" && input.outputPath.trim() !== "" ? resolveWorkspacePath(input.outputPath, false) : undefined;
       const drawFn = ctx.drawIllustration ?? opts.drawIllustration;
-      if (!drawFn) {
+      const hub = ctx.hub ?? opts.hub;
+      if (!drawFn && !hub) {
         throw new Error(
           "no image generation provider key is configured for this city; render an SVG or matplotlib figure in /workspace instead",
         );
       }
       const user = createHash("sha256")
-        .update(`${ctx.city}${ctx.owner ?? ctx.asker}`)
+        .update(`${ctx.city}${ctx.billing?.payer ?? ctx.asker}`)
         .digest("hex")
         .slice(0, 16);
-      const picture = await drawFn({ prompt, aspect: rawAspect, user });
+      const billing = charge(ctx, "image");
+      const request = { prompt, aspect: rawAspect, user };
+      const picture = drawFn
+        ? await runPricedRequest(billing, "custom", billing?.ledger.unitPrice("image", "custom") || undefined, () => drawFn(request))
+        : await drawCityImage({ hub, request, billing, timeoutMs: readLive(opts.imageTimeoutMs ?? opts.sandboxTimeoutMs) });
       const mime = detectMediaMime(picture.bytes, resolvedOut?.relPath, picture.mime);
       const kept = await storeBlob(ctx, picture.bytes, mime);
       if (resolvedOut && opts.getSandbox()) {
@@ -1819,14 +1824,17 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       consumeWebCallBudget(ctx);
       const searchFn = ctx.searchWeb ?? opts.searchWeb;
       let response: PublicWebSearchResponse;
+      const billing = charge(ctx, "search");
       if (searchFn) {
-        response = await searchFn(query, maxResults !== undefined ? { maxResults } : undefined);
+        response = await runPricedRequest(billing, "custom", billing?.ledger.unitPrice("search", "custom"), () =>
+          searchFn(query, maxResults !== undefined ? { maxResults } : undefined),
+        );
       } else {
         const activeHub = ctx.hub ?? opts.hub;
         if (!activeHub) {
           throw new SvcFailure("busy", "no web search provider key is configured for this city");
         }
-        response = await searchPublicWeb(activeHub, query, maxResults !== undefined ? { maxResults } : undefined);
+        response = await searchPublicWeb(activeHub, query, { billing, ...(maxResults !== undefined ? { maxResults } : {}) });
       }
       return {
         provider: response.provider,
@@ -1972,6 +1980,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         activeAttachments.stageFiles(ctx.jobId, [{ path: relPath, bytes: fallbackBytes }]);
       }
       const res = await transcribeHostAudio({
+        billing: charge(ctx, "transcription"),
         jobId: ctx.jobId,
         ...(pathArg ? { path: pathArg } : {}),
         ...(cidArg ? { cid: cidArg } : {}),
@@ -2056,6 +2065,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const activeHub = ctx.hub ?? opts.hub;
 
       return synthesizeDeckArticle({
+        billing: charge(ctx, "transcription"),
         jobId: ctx.jobId,
         ...(deckPath ? { deckPath } : {}),
         ...(deckCid ? { deckCid } : {}),

@@ -76,3 +76,23 @@ export async function runBillable<T>(
   apply(payment);
   return result;
 }
+
+export function runPricedRequest<T>(
+  billing: AiBilling | undefined,
+  provider: string,
+  price: number | undefined,
+  execute: () => Promise<T>,
+  identify?: (answer: T) => string | null,
+): Promise<T> {
+  return runBillable(
+    billing,
+    { provider, ceiling: price, price: price === undefined ? "unknown" : `micros/request=${price}` },
+    execute,
+    (answer) => {
+      if (price === undefined) return;
+      const id = identify?.(answer);
+      const receipt = id && /^[a-zA-Z0-9_.:-]{1,256}$/.test(id) ? id : undefined;
+      return { source: "configured", cost: price, units: 1, estimated: true, ...(receipt ? { receipt } : {}) };
+    },
+  );
+}
