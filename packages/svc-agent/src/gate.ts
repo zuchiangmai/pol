@@ -24,7 +24,7 @@ import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { searchIndex } from "./tool-results.ts";
-import { buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+import { buildProposedDraft, checkToolDestinationFlow, createBuiltinTools, ToolRegistry, type ToolRunContext } from "./tools.ts";
 import { CITY_PUBLISH_TOOLS } from "./verification.ts";
 
 export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
@@ -49,8 +49,8 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "publish_city_notice",
   "publish_city_archive",
   "propose_actions",
-  "ask_owner",
   "propose_draft",
+  "ask_owner",
   "memory_save",
   "memory_remove",
   "skill_save",
@@ -372,6 +372,10 @@ export class AgentGate {
 
   modelForSlot(slot: AiSlot): ModelTarget {
     return this.opts.modelForSlot?.(slot) ?? this.opts.hub?.aiChain(slot)[0] ?? { provider: "pol", model: "pol-routed" };
+  }
+
+  bridgeSource(session: GateRunSession): string {
+    return buildPolPiBridgeSource({ tools: this.opts.tools, ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}) });
   }
 
   checkBudget(asker: string): void {
@@ -983,8 +987,26 @@ export class AgentGate {
   }
 }
 
-export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): string {
-  const forceWeb = opts?.web === true;
+export function buildPolPiBridgeSource(opts?: {
+  readonly tools?: ToolRegistry;
+  readonly allowedTools?: ReadonlySet<string>;
+  readonly web?: boolean;
+}): string {
+  const tools = opts?.tools ?? new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const registrations: string[] = [];
+  for (const name of ALLOWED_GATE_RPC_TOOLS) {
+    const tool = tools.get(name);
+    if (!tool || (opts?.allowedTools && !opts.allowedTools.has(name))) continue;
+    const conditions: string[] = [];
+    if (tool.requiresBot) conditions.push("process.env.POL_BOT");
+    if (CITY_PUBLISH_TOOLS.has(name)) conditions.push("process.env.POL_CAP_CID");
+    if ((name === "web_search" || name === "web_fetch") && !opts?.web) conditions.push("process.env.POL_WEB === '1'");
+    const guard = conditions.length ? `if (${conditions.join(" && ")}) ` : "";
+    const label = name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    registrations.push(
+      `  ${guard}pi.registerTool(makeTool('pol_${name}', ${JSON.stringify(label)}, ${JSON.stringify(tool.description)}, ${JSON.stringify(tool.parameters)}));`,
+    );
+  }
   return [
     "const GATE_URL = (process.env.POL_GATE_URL || '').replace(/\\/+$/, '');",
     "const GATE_TOKEN = process.env.POL_GATE_TOKEN || '';",
@@ -1019,121 +1041,7 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "export default function polBridge(pi) {",
     "  if (typeof pi?.registerTool !== 'function') return;",
     PI_TOOL_PREVIEW,
-    "  pi.registerTool(makeTool('pol_update_plan', 'Update Plan', 'Update the live task step checklist.', {",
-    "    type: 'object', required: ['steps'], properties: {",
-    "      steps: { type: 'array', items: { type: 'object', required: ['title', 'status'], properties: {",
-    "        title: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'skipped'] }",
-    "      } } }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_search_records', 'Search City Records', 'Search public city and caller records. Archive matches and large pages return metadata. Read only selected records.', {",
-    "    type: 'object', properties: {",
-    "      type: { type: 'string' }, by: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_get_record', 'Get City Record', 'Read a single city record by author DID, type, and key.', {",
-    "    type: 'object', required: ['by', 'type', 'key'], properties: {",
-    "      by: { type: 'string' }, type: { type: 'string' }, key: { type: 'string' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
-    "    type: 'object', properties: { service: { type: 'string' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_tool_search', 'Search Tools and Services', 'Search active agent tools and host city services by keyword query.', {",
-    "    type: 'object', required: ['query'], properties: { query: { type: 'string' }, limit: { type: 'integer' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_inspect_deck', 'Inspect Presentation Deck', 'Extract slides, notes, and 16:9 visual slideCid blobs from a .pptx or .pdf deck.', {",
-    "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, title: { type: 'string' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_transcribe_audio', 'Transcribe Audio or Subtitles', 'Transcribe audio or parse subtitles into timestamped speech segments.', {",
-    "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, transcriptText: { type: 'string' }, lang: { type: 'string' }, mime: { type: 'string' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_synthesize_deck_article', 'Synthesize Deck Article', 'Align presentation slides with recorded speech and deliver an illustrated post_article.', {",
-    "    type: 'object', properties: {",
-    "      deckPath: { type: 'string' }, deckCid: { type: 'string' }, audioPath: { type: 'string' }, audioCid: { type: 'string' },",
-    "      transcriptPath: { type: 'string' }, transcriptText: { type: 'string' }, title: { type: 'string' },",
-    "      direction: { type: 'string' }, instructions: { type: 'string' }, lang: { type: 'string' }, deliver: { type: 'boolean' }, maxSlideImages: { type: 'integer' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_draw_illustration', 'Draw Illustration', 'Generate an illustration via city art provider and optionally stage into /workspace.', {",
-    "    type: 'object', required: ['prompt'], properties: {",
-    "      prompt: { type: 'string' }, aspect: { type: 'string' }, outputPath: { type: 'string' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_deliver_draft', 'Deliver Draft', 'Submit a structured deliverable and promote referenced /workspace files to host blobs.', {",
-    "    type: 'object', required: ['kind', 'title', 'summary', 'body'], properties: {",
-    "      kind: { type: 'string', enum: ['post_article', 'archive_batch', 'bulletin_notice', 'report'] },",
-    "      title: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' },",
-    "      files: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, mime: { type: 'string' }, alt: { type: 'string' } } } }",
-    "    }",
-    "  }));",
-    "  if (process.env.POL_CAP_CID) {",
-    "    pi.registerTool(makeTool('pol_publish_city_notice', 'Publish City Notice', 'Publish a city-signed notice/post when authorized by this session cap/grant pass.', {",
-    "      type: 'object', required: ['text'], properties: {",
-    "        title: { type: 'string' }, text: { type: 'string' }, pinned: { type: 'boolean' }, key: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_publish_city_archive', 'Publish City Archive Item', 'Publish a city-signed arc/item when authorized by this session cap/grant pass.', {",
-    "      type: 'object', required: ['title'], properties: {",
-    "        title: { type: 'string' }, kind: { type: 'string', enum: ['note', 'link', 'quote'] }, text: { type: 'string' }, url: { type: 'string' }, about: { type: 'string' }, desc: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, key: { type: 'string' }",
-    "      }",
-    "    }));",
-    "  }",
-    "  pi.registerTool(makeTool('pol_propose_actions', 'Propose Plugin Actions', 'Propose structured device plugin command actions for local owner confirmation.', {",
-    "    type: 'object', required: ['title', 'summary', 'actions'], properties: {",
-    "      title: { type: 'string' }, summary: { type: 'string' },",
-    "      actions: { type: 'array', items: { type: 'object', required: ['app', 'command', 'args'], properties: {",
-    "        id: { type: 'string' }, app: { type: 'string' }, command: { type: 'string' }, label: { type: 'string' }, args: { type: 'object' }",
-    "      } } }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_propose_draft', 'Propose Draft Record', 'Propose a structured draft record for owner review and approval before writing or publishing.', {",
-    "    type: 'object', required: ['type', 'key', 'summary', 'body'], properties: {",
-    "      type: { type: 'string' }, key: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_ask_owner', 'Ask Owner', 'Pause the task and ask the owner a multiple-choice question.', {",
-    "    type: 'object', required: ['prompt', 'options'], properties: {",
-    "      prompt: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }",
-    "    }",
-    "  }));",
-    `  if (process.env.POL_WEB === '1'${forceWeb ? " || true" : ""}) {`,
-    "    pi.registerTool(makeTool('pol_web_search', 'Search Public Web', 'Search the public web and return ranked source citations.', {",
-    "      type: 'object', required: ['query'], properties: {",
-    "        query: { type: 'string' }, maxResults: { type: 'integer' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_web_fetch', 'Fetch Public Web Page', 'Fetch a public web page URL and extract readable text and citation metadata.', {",
-    "      type: 'object', required: ['url'], properties: {",
-    "        url: { type: 'string' }, maxChars: { type: 'integer' }",
-    "      }",
-    "    }));",
-    "  }",
-    "  if (process.env.POL_BOT) {",
-    "    pi.registerTool(makeTool('pol_memory_save', 'Save Bot Memory', 'Save or update a persistent bot memory entry.', {",
-    "      type: 'object', required: ['topic', 'text'], properties: {",
-    "        topic: { type: 'string' }, text: { type: 'string' }, id: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_memory_remove', 'Remove Bot Memory', 'Remove a persistent bot memory entry by id.', {",
-    "      type: 'object', required: ['id'], properties: { id: { type: 'string' } }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_skill_save', 'Save Reusable Skill', 'Save a workflow taught in conversation as a reusable Skill card.', {",
-    "      type: 'object', required: ['name', 'summary', 'steps'], properties: {",
-    "        name: { type: 'string' }, summary: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } }, id: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_routine_save', 'Save Automated Routine', 'Create or toggle a scheduled or event-driven Routine switch card.', {",
-    "      type: 'object', required: ['name', 'prompt'], properties: {",
-    "        name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, eventType: { type: 'string' }, timezone: { type: 'string' }, enabled: { type: 'boolean' }, id: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_handoff_to_bot', 'Handoff to Bot', 'Hand off task context and optional workspace to another bot of the same owner.', {",
-    "      type: 'object', required: ['toBot', 'summary', 'ask'], properties: {",
-    "        toBot: { type: 'string' }, toRole: { type: 'string' }, summary: { type: 'string' }, ask: { type: 'string' }, includeWorkspace: { type: 'boolean' }",
-    "      }",
-    "    }));",
-    "  }",
+    ...registrations,
     "}",
   ].join("\n");
 }
@@ -1281,7 +1189,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
       path: ".pol/pol-bridge.mjs",
-      bytes: new Uint8Array(Buffer.from(buildPolPiBridgeSource(), "utf8")),
+      bytes: new Uint8Array(Buffer.from(opts.gate.bridgeSource(opts.session), "utf8")),
     },
     {
       path: ".pol/SYSTEM.md",
