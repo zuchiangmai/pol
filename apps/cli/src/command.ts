@@ -6,6 +6,7 @@ import {
   DEFAULT_CLI_IO,
   parseResumePreflight,
   prepareCliCommand,
+  resolveAllSchemas,
   runSchemaWithCatalog,
 } from "@pol/command/cli-runner";
 import { stringifyJson } from "@pol/command/json-codec";
@@ -46,6 +47,10 @@ const STATIC_SCHEMA_RESOLVER: CliSchemaResolver = {
     }
   },
 };
+
+export function loadCommandSchemas(options?: { dir: string; city?: string }) {
+  return options ? resolveAllSchemas(STATIC_SCHEMA_RESOLVER, options) : STATIC_SCHEMA_RESOLVER.loadAllAppSchemas();
+}
 
 export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_CLI_IO): Promise<number> {
   return runSchemaWithCatalog(argv, STATIC_SCHEMA_RESOLVER, io);

@@ -510,7 +510,7 @@ function buildConfirmPrompt(spec: CommandSpec, args: Record<string, unknown>): P
   return undefined;
 }
 
-async function resolveAllSchemas(
+export async function resolveAllSchemas(
   resolver: CliSchemaResolver,
   flags: { readonly dir?: string; readonly city?: string },
 ): Promise<readonly AppSchemaEntry[]> {
