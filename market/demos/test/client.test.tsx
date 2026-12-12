@@ -467,9 +467,20 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.querySelector(".dm-files")?.textContent).toContain("PPTX");
   expect(box.querySelector(".dm-files")?.textContent).toContain("slides.pptx");
 
+  polTile.click();
+  await vi.waitFor(() => expect(polTile.getAttribute("aria-current")).toBe("true"));
+  expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(0);
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe("");
+  contentTile.click();
+  await vi.waitFor(() => expect(contentTile.getAttribute("aria-current")).toBe("true"));
+  await vi.waitFor(() => expect(box.querySelectorAll(".dm-file-chip")).toHaveLength(2));
+  expect(box.querySelectorAll(".dm-agent-capsule")).toHaveLength(1);
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Synthesize this talk");
+
   (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
   await vi.waitFor(() => expect(box.querySelector('[aria-label="Needs Your Input"]')).not.toBeNull());
+  expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
   expect(capturedStartInput?.bot).toBe("content");
   expect(capturedStartInput?.owner).toBe("did:zu:city");
   expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
@@ -948,7 +959,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
 
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
-  await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
+  await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Attach Files"));
+  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(4);
   expect(box.textContent).toContain("Include Local Plugin Data");
   expectNoModelControls(box);
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
@@ -964,6 +976,10 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
 
   const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
   setTextarea(composer, "Check operations");
+  composer.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(startPayloads).toHaveLength(0);
+  composer.dispatchEvent(new Event("compositionend", { bubbles: true }));
   composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
   expect(startPayloads).toHaveLength(0);
 
@@ -1005,7 +1021,16 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(startPayloads[2]?.fromCheckpoint).toBeUndefined();
 
   await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
+  expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
   const composerWhileQuestion = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  expect(composerWhileQuestion.placeholder).toBe("Answer or talk about something else");
+  const toggle = box.querySelector<HTMLButtonElement>(".dm-skip-question");
+  toggle?.click();
+  await vi.waitFor(() => expect(composerWhileQuestion.placeholder).toContain("Message Pol"));
+  expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(0);
+  expect(approvePayloads).toHaveLength(0);
+  toggle?.click();
+  await vi.waitFor(() => expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(2));
   setTextarea(composerWhileQuestion, "Detailed two-page brief");
   composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(approvePayloads).toHaveLength(1));

@@ -1221,6 +1221,74 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
 });
 
 describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload recovery, non-question tool approvals, and checkpoint restore", () => {
+  test("delayed starts stay in their own bot and cannot switch the user back", async () => {
+    let started = () => {};
+    let release = () => {};
+    const didStart = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+      services: {
+        agent: async (call) => {
+          if (call === "state") return { key: "ok" };
+          if (call === "list") return { jobs: [] };
+          if (call === "start") {
+            started();
+            await resume;
+          }
+          if (call === "get" || call === "start")
+            return {
+              job: "delayed-content",
+              owner: "did:zu:city",
+              bot: "content",
+              role: "editor",
+              state: "done",
+              ask: "Prepare an article",
+              text: "Ready",
+              steps: 1,
+              tokens: 12,
+              events: [],
+              createdAt: NOW,
+              updatedAt: NOW,
+            };
+          return {};
+        },
+      },
+    });
+    try {
+      seedCoordinatorRole(device);
+      await device.settle();
+      const model = device.model<DemosModel>("demos");
+      await model.commands.configure.run({ bot: "content" });
+      const pending = model.commands.dispatch.run({ bot: "content", ask: "Prepare an article" });
+      await didStart;
+      await model.commands.configure.run({ bot: "pol" });
+      release();
+      expect((await pending).ok).toBe(true);
+      const snap = model.sources.state.getSnapshot();
+      expect(snap.activeBot.id).toBe("pol");
+      expect(snap.active).toBeUndefined();
+      expect(snap.tasks.some((task) => task.job === "delayed-content")).toBe(true);
+      await model.commands.configure.run({ bot: "content" });
+      expect(model.sources.state.getSnapshot().active?.job).toBe("delayed-content");
+      expect(await model.commands.dispatch.run({ bot: "removed", ask: "Do not start" })).toMatchObject({
+        ok: false,
+        error: { code: "not_found" },
+      });
+    } finally {
+      release();
+      device.dispose();
+    }
+  });
+
   test("sets mode to none when svc.agent reports unconfigured key without falling back to personal AI", async () => {
     const device = start(demosApp, {
       me: "did:zu:ada",

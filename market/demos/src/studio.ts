@@ -904,6 +904,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const requestedId = options.bot.trim();
       selectedBot = snap.bots.find((b) => b.id === requestedId);
     }
+    if (snap.bots.length === 0 || (options.bot?.trim() && !selectedBot)) {
+      return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
+    }
 
     const role: AgentRoleId = options.role ?? selectedBot?.role ?? snap.activeRole;
     const targetBot: DemosBot =
@@ -953,7 +956,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const usesList = shouldSpecifyUses ? (effectiveWeb ? [...WITH_WEB_USES] : [...NON_WEB_USES]) : undefined;
     const continueBotFlag = options.continueBot ?? true;
 
-    updateLocal({ busy: true, activeBotId: botId, scope: "city", activeRole: role, clearError: true });
+    const selected = state.getSnapshot().activeBot.id === snap.activeBot.id;
+    if (!state.getSnapshot().bots.some((bot) => bot.id === botId)) {
+      return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
+    }
+    updateLocal({ busy: true, ...(selected ? { activeBotId: botId, scope: "city", activeRole: role, clearError: true } : {}) });
     try {
       const request = {
         bot: botId,
@@ -1041,7 +1048,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         updatedAt: now,
       };
       await upsertTask(detail, true);
-      updateLocal({ agentUnconfigured: false, activeJobId: started.job, activeBotId: resolvedBot });
+      updateLocal({
+        agentUnconfigured: false,
+        ...(state.getSnapshot().activeBot.id === botId ? { activeJobId: started.job, activeBotId: resolvedBot } : {}),
+      });
       void watch(started.job, startCursor);
       return {
         ok: true,
@@ -1060,7 +1070,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed) {
         updateLocal({
           ...(isMissingAiKeyText(msg) ? { agentUnconfigured: true } : {}),
-          error: msg,
+          ...(state.getSnapshot().activeBot.id === botId ? { error: msg } : {}),
         });
       }
       return {
@@ -1101,8 +1111,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No parked question or approval request was found." },
       };
     }
-    const callId = input.callId ?? target.question?.callId ?? target.pending?.callId;
-    if (!callId) {
+    const callId = target.pending?.callId ?? target.question?.callId;
+    if (
+      !callId ||
+      target.state !== "waiting_approval" ||
+      (input.callId !== undefined && input.callId !== callId) ||
+      !state.getSnapshot().bots.some((b) => b.id === target.bot)
+    ) {
       return {
         ok: false,
         error: { code: "not_found", retryable: false, messageKey: "No parked question or approval request was found." },
@@ -1227,7 +1242,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       await listPlugins();
     }
     const latestSnap = state.getSnapshot();
-    const targetBot = latestSnap.bots.find((b) => b.id === target.bot) ?? latestSnap.activeBot;
+    const targetBot = latestSnap.bots.find((b) => b.id === target.bot);
+    if (!targetBot)
+      return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
     const effectivePlugins = resolveBotConnectedPlugins(targetBot, latestSnap.plugins, latestSnap.disabledPlugins);
     const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
       effectivePlugins,
@@ -1269,9 +1286,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             localContext: input.includeLocalPluginContext === true,
           }),
         };
+        const { pending, question, ...previous } = target;
         await upsertTask(
           {
-            ...target,
+            ...previous,
+            ...(res.state === "waiting_approval" && pending ? { pending } : {}),
+            ...(res.state === "waiting_approval" && question ? { question } : {}),
             state: res.state,
             events: [...target.events, optimisticEvent],
             updatedAt: now,

@@ -1,6 +1,5 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { Dispatch, SetStateAction } from "react";
 import type { AgentRoleId, DemosAttachment, DemosBot, DemosScope } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
@@ -27,19 +26,25 @@ interface RoutineEditorDraft {
   readonly preset: RoutineTriggerPreset;
 }
 
+interface BotDraft {
+  readonly draft: string;
+  readonly replyQuote: string;
+  readonly attachments: readonly DemosAttachment[];
+  readonly includeLocalContext: boolean;
+  readonly fileError: string;
+  readonly revision: number;
+}
+
+const EMPTY_DRAFT: BotDraft = { draft: "", replyQuote: "", attachments: [], includeLocalContext: false, fileError: "", revision: 0 };
+
 export interface DemosUiState {
-  draft: string;
   draftBotId: string;
-  draftsByBot: Readonly<Record<string, string>>;
-  customAnswer: string;
-  attachments: readonly DemosAttachment[];
-  includeLocalContext: boolean;
+  draftsByBot: Readonly<Record<string, BotDraft>>;
   plusOpen: boolean;
   handoffOpen: boolean;
   handoffTargetBot: string;
   handoffNote: string;
   handoffIncludeWorkspace: boolean;
-  fileError: string;
   drawerOpen: boolean;
   drawerTab: DrawerTab;
   allAgentsOpen: boolean;
@@ -70,18 +75,13 @@ const DEFAULT_ROUTINE_DRAFT: RoutineEditorDraft = {
 
 export function createInitialDemosUiState(): DemosUiState {
   return {
-    draft: "",
     draftBotId: "",
     draftsByBot: {},
-    customAnswer: "",
-    attachments: [],
-    includeLocalContext: false,
     plusOpen: false,
     handoffOpen: false,
     handoffTargetBot: "",
     handoffNote: "",
     handoffIncludeWorkspace: true,
-    fileError: "",
     drawerOpen: false,
     drawerTab: "activity",
     allAgentsOpen: false,
@@ -134,45 +134,85 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string, localizedSummar
   };
 }
 
+export type ChatUiState = DemosUiState & BotDraft;
+
+export function draftFor(state: DemosUiState, bot: string): BotDraft {
+  return Object.hasOwn(state.draftsByBot, bot) ? (state.draftsByBot[bot] ?? EMPTY_DRAFT) : EMPTY_DRAFT;
+}
+
+function patchDraft(state: DemosUiState, bot: string, patch: Partial<BotDraft>): void {
+  const draft = draftFor(state, bot);
+  state.draftsByBot = { ...state.draftsByBot, [bot]: { ...draft, ...patch, revision: draft.revision + 1 } };
+}
+
 export const demosUiStore = () =>
   defineStore({
     init: createInitialDemosUiState,
     actions: {
-      setDraft(state, draft: string) {
-        state.draft = draft;
-        if (state.draftBotId !== "") {
-          state.draftsByBot = { ...state.draftsByBot, [state.draftBotId]: draft };
-        }
+      setDraft(state, bot: string, draft: string) {
+        patchDraft(state, bot, { draft });
+      },
+      setReplyQuote(state, bot: string, replyQuote: string) {
+        patchDraft(state, bot, { replyQuote });
+      },
+      markSent(state, bot: string, sent: BotDraft) {
+        const current = draftFor(state, bot);
+        const patch =
+          current.revision === sent.revision
+            ? EMPTY_DRAFT
+            : {
+                draft: current.draft === sent.draft ? "" : current.draft,
+                replyQuote: current.replyQuote === sent.replyQuote ? "" : current.replyQuote,
+                attachments: current.attachments.filter(
+                  (item) =>
+                    !sent.attachments.some(
+                      (original) =>
+                        original.name === item.name &&
+                        original.text === item.text &&
+                        original.base64 === item.base64 &&
+                        original.cid === item.cid,
+                    ),
+                ),
+                includeLocalContext: current.includeLocalContext && !sent.includeLocalContext,
+              };
+        patchDraft(state, bot, patch);
+        if (state.draftBotId === bot) state.plusOpen = false;
       },
       syncDraftBot(state, botId: string) {
         if (!botId || state.draftBotId === botId) return;
-        const nextMap: Record<string, string> = { ...state.draftsByBot };
-        if (state.draftBotId !== "") {
-          nextMap[state.draftBotId] = state.draft;
-        }
-        state.draftsByBot = nextMap;
         state.draftBotId = botId;
-        state.draft = nextMap[botId] ?? "";
-      },
-      setCustomAnswer(state, text: string) {
-        state.customAnswer = text;
-      },
-      addAttachments(state, items: readonly DemosAttachment[]) {
-        const byName = new Map(state.attachments.map((a) => [a.name, a]));
-        for (const item of items) byName.set(item.name, item);
-        state.attachments = [...byName.values()].slice(0, 20);
-        state.fileError = "";
         state.plusOpen = false;
+        state.shareMenuOpen = false;
+        state.handoffOpen = false;
+        state.handoffNote = "";
+        state.handoffTargetBot = "";
+        state.handoffIncludeWorkspace = true;
+        state.restoreSeq = null;
+        state.restoreJob = null;
+        state.restoreAsk = "";
+        state.confirmRemoveJob = null;
+        state.memoryAddOpen = false;
+        state.memoryText = "";
+        state.routineFormOpen = false;
+        state.routineDraft = DEFAULT_ROUTINE_DRAFT;
+        state.canvasJobId = null;
+        state.canvasDeliverableId = null;
+        state.drawerOpen = false;
+        state.drawerTab = "activity";
+        state.libraryQuery = "";
+        state.libraryFilter = "all";
       },
-      removeAttachment(state, name: string) {
-        state.attachments = state.attachments.filter((a) => a.name !== name);
+      addAttachments(state, bot: string, items: readonly DemosAttachment[]) {
+        const byName = new Map(draftFor(state, bot).attachments.map((a) => [a.name, a]));
+        for (const item of items) byName.set(item.name, item);
+        patchDraft(state, bot, { attachments: [...byName.values()].slice(0, 20), fileError: "" });
+        if (state.draftBotId === bot) state.plusOpen = false;
       },
-      clearAttachments(state) {
-        state.attachments = [];
-        state.fileError = "";
+      removeAttachment(state, bot: string, name: string) {
+        patchDraft(state, bot, { attachments: draftFor(state, bot).attachments.filter((a) => a.name !== name) });
       },
-      setIncludeLocalContext(state, include: boolean) {
-        state.includeLocalContext = include;
+      setIncludeLocalContext(state, bot: string, include: boolean) {
+        patchDraft(state, bot, { includeLocalContext: include });
       },
       setPlusOpen(state, open: boolean) {
         state.plusOpen = open;
@@ -192,8 +232,8 @@ export const demosUiStore = () =>
         if (patch.note !== undefined) state.handoffNote = patch.note;
         if (patch.includeWorkspace !== undefined) state.handoffIncludeWorkspace = patch.includeWorkspace;
       },
-      setFileError(state, message: string) {
-        state.fileError = message;
+      setFileError(state, bot: string, message: string) {
+        patchDraft(state, bot, { fileError: message });
       },
       setDrawerOpen(state, open: boolean, tab?: DrawerTab) {
         state.drawerOpen = open;
@@ -293,241 +333,9 @@ export const demosUiStore = () =>
     },
   });
 
-export interface DemosUiActions {
-  readonly setDraft: (draft: string) => void;
-  readonly syncDraftBot: (botId: string) => void;
-  readonly setCustomAnswer: (text: string) => void;
-  readonly addAttachments: (items: readonly DemosAttachment[]) => void;
-  readonly removeAttachment: (name: string) => void;
-  readonly clearAttachments: () => void;
-  readonly setIncludeLocalContext: (include: boolean) => void;
-  readonly setPlusOpen: (open: boolean) => void;
-  readonly openHandoff: (targetBotId: string) => void;
-  readonly closeHandoff: () => void;
-  readonly patchHandoff: (patch: { readonly targetBot?: string; readonly note?: string; readonly includeWorkspace?: boolean }) => void;
-  readonly setFileError: (message: string) => void;
-  readonly setDrawerOpen: (open: boolean, tab?: DrawerTab) => void;
-  readonly setDrawerTab: (tab: DrawerTab) => void;
-  readonly setAllAgentsOpen: (open: boolean) => void;
-  readonly setConnectorsOpen: (open: boolean) => void;
-  readonly setShareMenuOpen: (open: boolean) => void;
-  readonly openRestore: (target: { readonly job: string; readonly seq: number } | null) => void;
-  readonly setRestoreAsk: (ask: string) => void;
-  readonly askRemove: (job: string | null) => void;
-  readonly openCanvas: (target: { readonly job: string; readonly deliverableId: string } | null) => void;
-  readonly openCreateBot: (replaceSourceBotId?: string) => void;
-  readonly openEditBot: (bot: DemosBot, localizedName: string, localizedSummary?: string) => void;
-  readonly patchBotEditor: (patch: Partial<BotEditorDraft>) => void;
-  readonly closeBotEditor: () => void;
-  readonly setMemoryAddOpen: (open: boolean) => void;
-  readonly patchMemoryDraft: (patch: { readonly topic?: string; readonly text?: string }) => void;
-  readonly resetMemoryDraft: () => void;
-  readonly setRoutineFormOpen: (open: boolean) => void;
-  readonly patchRoutineDraft: (patch: Partial<RoutineEditorDraft>) => void;
-  readonly resetRoutineDraft: () => void;
-  readonly setSuggestionsHidden: (hidden: boolean) => void;
-  readonly setLibraryQuery: (query: string) => void;
-  readonly setLibraryFilter: (filter: LibraryFilter) => void;
-}
-
-export function createFallbackDemosUiActions(setState: Dispatch<SetStateAction<DemosUiState>>): DemosUiActions {
-  const mutate = (fn: (draft: DemosUiState) => void): void => {
-    setState((prev) => {
-      const next: DemosUiState = { ...prev, routineDraft: { ...prev.routineDraft } };
-      fn(next);
-      return next;
-    });
-  };
-  return {
-    setDraft: (draft) =>
-      mutate((s) => {
-        s.draft = draft;
-        if (s.draftBotId !== "") {
-          s.draftsByBot = { ...s.draftsByBot, [s.draftBotId]: draft };
-        }
-      }),
-    syncDraftBot: (botId) =>
-      mutate((s) => {
-        if (!botId || s.draftBotId === botId) return;
-        const nextMap: Record<string, string> = { ...s.draftsByBot };
-        if (s.draftBotId !== "") {
-          nextMap[s.draftBotId] = s.draft;
-        }
-        s.draftsByBot = nextMap;
-        s.draftBotId = botId;
-        s.draft = nextMap[botId] ?? "";
-      }),
-    setCustomAnswer: (text) =>
-      mutate((s) => {
-        s.customAnswer = text;
-      }),
-    addAttachments: (items) =>
-      mutate((s) => {
-        const byName = new Map(s.attachments.map((a) => [a.name, a]));
-        for (const item of items) byName.set(item.name, item);
-        s.attachments = [...byName.values()].slice(0, 20);
-        s.fileError = "";
-        s.plusOpen = false;
-      }),
-    removeAttachment: (name) =>
-      mutate((s) => {
-        s.attachments = s.attachments.filter((a) => a.name !== name);
-      }),
-    clearAttachments: () =>
-      mutate((s) => {
-        s.attachments = [];
-        s.fileError = "";
-      }),
-    setIncludeLocalContext: (include) =>
-      mutate((s) => {
-        s.includeLocalContext = include;
-      }),
-    setPlusOpen: (open) =>
-      mutate((s) => {
-        s.plusOpen = open;
-        if (open) s.shareMenuOpen = false;
-      }),
-    openHandoff: (targetBotId) =>
-      mutate((s) => {
-        s.handoffOpen = true;
-        s.handoffTargetBot = targetBotId;
-        s.plusOpen = false;
-      }),
-    closeHandoff: () =>
-      mutate((s) => {
-        s.handoffOpen = false;
-        s.handoffNote = "";
-      }),
-    patchHandoff: (patch) =>
-      mutate((s) => {
-        if (patch.targetBot !== undefined) s.handoffTargetBot = patch.targetBot;
-        if (patch.note !== undefined) s.handoffNote = patch.note;
-        if (patch.includeWorkspace !== undefined) s.handoffIncludeWorkspace = patch.includeWorkspace;
-      }),
-    setFileError: (message) =>
-      mutate((s) => {
-        s.fileError = message;
-      }),
-    setDrawerOpen: (open, tab) =>
-      mutate((s) => {
-        s.drawerOpen = open;
-        if (tab !== undefined) s.drawerTab = tab;
-        if (open) {
-          s.allAgentsOpen = false;
-          s.shareMenuOpen = false;
-        }
-      }),
-    setDrawerTab: (tab) =>
-      mutate((s) => {
-        s.drawerTab = tab;
-        s.drawerOpen = true;
-      }),
-    setAllAgentsOpen: (open) =>
-      mutate((s) => {
-        s.allAgentsOpen = open;
-        if (open) s.connectorsOpen = false;
-      }),
-    setConnectorsOpen: (open) =>
-      mutate((s) => {
-        s.connectorsOpen = open;
-        if (open) {
-          s.allAgentsOpen = false;
-          s.botEditor = null;
-          s.shareMenuOpen = false;
-        }
-      }),
-    setShareMenuOpen: (open) =>
-      mutate((s) => {
-        s.shareMenuOpen = open;
-      }),
-    openRestore: (target) =>
-      mutate((s) => {
-        s.restoreJob = target ? target.job : null;
-        s.restoreSeq = target ? target.seq : null;
-        s.restoreAsk = "";
-      }),
-    setRestoreAsk: (ask) =>
-      mutate((s) => {
-        s.restoreAsk = ask;
-      }),
-    askRemove: (job) =>
-      mutate((s) => {
-        s.confirmRemoveJob = job;
-      }),
-    openCanvas: (target) =>
-      mutate((s) => {
-        s.canvasJobId = target ? target.job : null;
-        s.canvasDeliverableId = target ? target.deliverableId : null;
-        if (target) {
-          s.drawerOpen = true;
-          s.drawerTab = "canvas";
-          s.shareMenuOpen = false;
-        } else if (s.drawerTab === "canvas") {
-          s.drawerTab = "activity";
-        }
-      }),
-    openCreateBot: (replaceSourceBotId) =>
-      mutate((s) => {
-        s.botEditor = makeBotEditorCreate(replaceSourceBotId);
-        s.allAgentsOpen = false;
-        s.connectorsOpen = false;
-      }),
-    openEditBot: (bot, localizedName, localizedSummary) =>
-      mutate((s) => {
-        s.botEditor = makeBotEditorEdit(bot, localizedName, localizedSummary);
-        s.connectorsOpen = false;
-      }),
-    patchBotEditor: (patch) =>
-      mutate((s) => {
-        if (s.botEditor) s.botEditor = { ...s.botEditor, ...patch };
-      }),
-    closeBotEditor: () =>
-      mutate((s) => {
-        s.botEditor = null;
-      }),
-    setMemoryAddOpen: (open) =>
-      mutate((s) => {
-        s.memoryAddOpen = open;
-      }),
-    patchMemoryDraft: (patch) =>
-      mutate((s) => {
-        if (patch.topic !== undefined) s.memoryTopic = patch.topic;
-        if (patch.text !== undefined) s.memoryText = patch.text;
-      }),
-    resetMemoryDraft: () =>
-      mutate((s) => {
-        s.memoryText = "";
-        s.memoryAddOpen = false;
-      }),
-    setRoutineFormOpen: (open) =>
-      mutate((s) => {
-        s.routineFormOpen = open;
-      }),
-    patchRoutineDraft: (patch) =>
-      mutate((s) => {
-        s.routineDraft = { ...s.routineDraft, ...patch };
-      }),
-    resetRoutineDraft: () =>
-      mutate((s) => {
-        s.routineDraft = DEFAULT_ROUTINE_DRAFT;
-        s.routineFormOpen = false;
-      }),
-    setSuggestionsHidden: (hidden) =>
-      mutate((s) => {
-        s.suggestionsHidden = hidden;
-      }),
-    setLibraryQuery: (query) =>
-      mutate((s) => {
-        s.libraryQuery = query;
-      }),
-    setLibraryFilter: (filter) =>
-      mutate((s) => {
-        s.libraryFilter = filter;
-      }),
-  };
-}
+export type DemosUiActions = ReturnType<ReturnType<typeof demosUiStore>["create"]>["actions"];
 
 export interface DemosStoreProps {
-  readonly useStore?: SourceHook<DemosUiState>;
-  readonly actions?: DemosUiActions;
+  readonly useStore: SourceHook<DemosUiState>;
+  readonly actions: DemosUiActions;
 }

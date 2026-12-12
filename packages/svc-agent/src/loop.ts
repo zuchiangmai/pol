@@ -822,7 +822,11 @@ export class AgentRunner {
       const homeJob = home;
       if (homeJob) {
         const now = this.now();
-        const steering = isActiveTask(homeJob);
+        const skipped =
+          !bgTrigger && homeJob.asker === asker && homeJob.state === "waiting_approval" && homeJob.pending?.tool === "ask_owner"
+            ? homeJob.pending
+            : undefined;
+        const steering = !skipped && isActiveTask(homeJob);
         if (!steering) this.assertCapacity(asker, homeJob.id);
         const live =
           !bgTrigger && !input.tainted && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
@@ -933,6 +937,14 @@ export class AgentRunner {
             ...(bgTrigger?.branchArchive ? { branchArchive: bgTrigger.branchArchive } : {}),
             stagedFiles,
           });
+        }
+        if (skipped) {
+          this.store.appendEvent(
+            homeJob.id,
+            "approval_res",
+            { callId: skipped.callId, tool: skipped.tool, allow: false, skipped: true },
+            now,
+          );
         }
         this.store.updateJob(homeJob.id, {
           state: "queued",

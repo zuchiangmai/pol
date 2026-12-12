@@ -650,7 +650,7 @@ export function AgentBrainDrawer({
   };
 
   const prefillSuggestion = (promptText: string): void => {
-    uiActions.setDraft(promptText);
+    uiActions.setDraft(activeBot.id, promptText);
   };
 
   const computerStatusLabel = webLocked
@@ -935,7 +935,9 @@ export function AgentBrainDrawer({
                               <button
                                 type="button"
                                 className="dm-mini-link"
-                                onClick={() => uiActions.setDraft(t("Use skill “{name}”: ", { name: item.skillName ?? item.title }))}
+                                onClick={() =>
+                                  uiActions.setDraft(activeBot.id, t("Use skill “{name}”: ", { name: item.skillName ?? item.title }))
+                                }
                               >
                                 {t("Use Skill")}
                               </button>

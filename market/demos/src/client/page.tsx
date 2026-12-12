@@ -1,15 +1,14 @@
-import type { SourceHook } from "@pol/ui";
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { HomeChatStage } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
-import { createFallbackDemosUiActions, createInitialDemosUiState, type DemosUiState } from "./store.ts";
+import { draftFor } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
 
@@ -48,12 +47,9 @@ export function DemosPage({
   const shellAppTitles = new Map(allShellApps.map((a) => [a.name, a.title]));
   const snap = useDemos((s) => s);
 
-  const [fallbackState, setFallbackState] = useState<DemosUiState>(createInitialDemosUiState);
-  const fallbackActions = useMemo(() => createFallbackDemosUiActions(setFallbackState), []);
-  const fallbackHook: SourceHook<DemosUiState> = (select) => select(fallbackState);
-  const readStore = useStore ?? fallbackHook;
-  const ui = readStore((s) => s);
-  const uiActions = actions ?? fallbackActions;
+  const state = useStore((s) => s);
+  const ui = { ...state, ...draftFor(state, snap.activeBot.id) };
+  const uiActions = actions;
 
   const active = snap.active;
   const activeForCurrentBot = active && active.bot === snap.activeBot.id ? active : undefined;
@@ -163,7 +159,7 @@ export function DemosPage({
               unreadBots={snap.unreadBots}
               botOrder={snap.botOrder}
               currentDraft={ui.draft}
-              draftsByBot={ui.draftsByBot}
+              draftsByBot={Object.fromEntries(Object.entries(ui.draftsByBot).map(([id, draft]) => [id, draft.draft]))}
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
               allAgentsOpen={ui.allAgentsOpen}
@@ -182,6 +178,7 @@ export function DemosPage({
             />
 
             <HomeChatStage
+              key={snap.activeBot.id}
               useFile={useFile}
               snap={snap}
               {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
