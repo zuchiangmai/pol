@@ -31,6 +31,7 @@ function mount(
   root: string,
   chat: (prompt: string) => Partial<AgentChatAnswer> | Promise<Partial<AgentChatAnswer>> = () => ({}),
   isCoordinator = () => true,
+  isResident = () => true,
 ) {
   const storage = new Storage(root);
   const store = new AgentStore(agentDbPath(root));
@@ -56,10 +57,10 @@ function mount(
       async chat(req) {
         const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
         prompts.push(prompt);
-        return { model: "inbox-v1", tokens: 10, cut: false, text: "Done " + prompt, ...(await chat(prompt)) };
+        return { model: "inbox-v1", tokens: 10, cut: false, text: `Done ${prompt}`, ...(await chat(prompt)) };
       },
     },
-    is: (_did, who) => who !== "coordinator" || isCoordinator(),
+    is: (_did, who) => (who === "coordinator" ? isCoordinator() : isResident()),
   });
   vm.attach(gate);
   let closed = false;
@@ -87,6 +88,7 @@ test("A, A, B, B on one bot executes only A and B, including after remount", asy
   expect(ids.size).toBe(1);
   h.close();
   const again = mount(root);
+  again.meter.add(asker, again.meter.limit(asker));
   const replay = again.runner.start(asker, { ...home, id: "B", ask: "B" });
   await again.runner.drain();
   expect(again.prompts).toEqual([]);
@@ -115,15 +117,18 @@ test("city bot continuations retain their authenticated payer and isolate caller
   const request = { ...home, id: "once", ask: "A", owner: city };
   const a = h.runner.start(asker, request);
   await h.runner.drain();
-  const b = h.runner.start(other, request);
+  const b = h.runner.start(other, { ...request, ask: "other workspace" });
   await h.runner.drain();
   expect(a.job).not.toBe(b.job);
+  const status = await h.provider.call("bots-status", { owner: city }, { asker, to: city });
+  expect(status.bots).toMatchObject([{ bot: home.bot, job: a.job, lastSummary: "Done A" }]);
   const next = h.runner.start(asker, { ...request, id: "second" });
   await h.runner.drain();
   expect(next.job).toBe(a.job);
   expect(h.store.getJob(next.job)).toMatchObject({ payer: asker, owner: city });
   expect(h.store.getJob(b.job)).toMatchObject({ payer: other, owner: city });
-  expect(h.prompts).toEqual(["A", "A", "A"]);
+  expect(h.prompts).toEqual(["A", "other workspace", "A"]);
+  expect([h.meter.used(asker), h.meter.used(other), h.meter.used(city)]).toEqual([20, 10, 0]);
 });
 
 test("steering before and during approval survives restart and old say calls keep equal messages", async () => {
@@ -149,6 +154,55 @@ test("steering before and during approval survives restart and old say calls kee
   expect(output).toContain("blue");
   expect(output.match(/before|during|extra/g)).toEqual(["before", "during", "during", "extra"]);
   expect(() => again.runner.approve(asker, { job, callId: "q", allow: true })).toThrow();
+});
+
+test("two independent runners can replay and steer a single in-flight turn without a second dispatch", async () => {
+  const root = workspace();
+  const first = mount(root);
+  const second = mount(root);
+  const a = { ...home, id: "A", ask: "A" };
+  const b = { ...home, id: "B", ask: "B" };
+  const { job } = first.runner.start(asker, a);
+  expect(second.runner.start(asker, a).job).toBe(job);
+  expect(second.runner.start(asker, b).job).toBe(job);
+  expect(first.runner.start(asker, b).job).toBe(job);
+  await Promise.all([first.runner.drain(), second.runner.drain()]);
+  expect(first.prompts).toEqual(["A", "B"]);
+  expect(second.prompts).toEqual([]);
+  expect(second.store.getJob(job)?.state).toBe("done");
+});
+
+test("an approval survives a second restart and preserves the original payer", async () => {
+  const root = workspace();
+  const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
+  const first = mount(root, () => ({ calls: [question] }));
+  const { job } = first.runner.start(asker, { ...home, ask: "Choose", owner: city });
+  await first.runner.drain();
+  first.close();
+  const second = mount(root);
+  second.runner.approve(other, { job, callId: "q", allow: true, input: "green" });
+  second.close();
+  const last = mount(root);
+  await last.runner.drain();
+  expect(last.prompts).toEqual(["Owner answered your question: green"]);
+  expect([last.meter.used(asker), last.meter.used(other), last.meter.used(city)]).toEqual([10, 0, 0]);
+  expect(last.store.eventsAfter(job, 0).filter((e) => e.kind === "approval_res")).toHaveLength(1);
+});
+
+test("queued recovery rechecks the original requester's current access before contacting Pi", async () => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ...home, ask: "Do not dispatch after revocation" });
+  first.close();
+  const again = mount(
+    root,
+    undefined,
+    () => false,
+    () => false,
+  );
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(again.store.getJob(job)?.state).toBe("failed");
 });
 
 test("accepted but unclaimed requests resume after a restart", async () => {
@@ -187,9 +241,10 @@ test("a second SQLite connection respects live leases and fences late events aft
     () => second.close(),
   );
   const { job } = first.createJob({ city, asker, ask: "A", slot: "main", think: false, messages: [], now: 100 });
-  const lease = first.inbox.claim(job.id, 101);
+  const lease = first.inbox.claim(job.id, 101, () => 102);
   expect(lease).toBeDefined();
   if (!lease) return;
+  expect(first.inbox.isCurrent(lease)).toBe(true);
   expect(second.recoverRunning(city, 102)).toEqual([]);
   expect(second.inbox.claim(job.id, 103)).toBeUndefined();
   const afterExpiry = 1_000_000;
@@ -200,6 +255,25 @@ test("a second SQLite connection respects live leases and fences late events aft
   expect(() => first.inbox.withRun(lease, () => first.appendEvent(job.id, "done", {}, afterExpiry))).toThrow(/expired/);
   expect(second.getJob(job.id)?.state).toBe("running");
   expect(second.eventsAfter(job.id, 0).some((event) => event.kind === "done")).toBe(false);
+});
+
+test("reviewing an interrupted dispatch keeps later steering for an explicit continuation", async () => {
+  const root = workspace();
+  const first = mount(root);
+  const { job } = first.runner.start(asker, { ...home, ask: "Original outbound" });
+  const lease = first.store.inbox.claim(job, 101);
+  if (!lease) throw new Error("No lease");
+  first.store.inbox.dispatch(lease, 102);
+  first.runner.say(asker, job, "Include the extra note");
+  first.close();
+  const again = mount(root);
+  expect(again.store.getJob(job)?.state).toBe("stopped");
+  expect(again.prompts).toEqual([]);
+  again.runner.say(asker, job, "I checked the previous operation");
+  await again.runner.drain();
+  expect(again.prompts).toHaveLength(1);
+  expect(again.prompts[0]).toContain("Include the extra note");
+  expect(again.prompts[0]).not.toContain("Original outbound");
 });
 
 test("uncertain outbound work is held for review after lease expiry, never automatically sent twice", () => {

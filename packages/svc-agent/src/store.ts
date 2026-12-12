@@ -1208,11 +1208,16 @@ export class AgentStore {
     if (!row) return undefined;
     if (ownerDid === city && asker !== undefined) {
       const session = this.db
-        .prepare("select * from agent_bot_sessions where city = ? and asker = ? and bot_id = ?")
+        .prepare(`select s.*, j.soul_text, j.taint_json, substr(j.text, 1, 280) as last_summary, j.updated_at
+          from agent_bot_sessions s join agent_jobs j on j.id = s.home_job_id and s.asker = j.asker
+          where s.city = ? and s.asker = ? and s.bot_id = ?`)
         .get(city, asker, cleanBot);
       if (session) return rowToBotHead({ ...row, ...session });
       const home = typeof row.home_job_id === "string" ? this.getJob(row.home_job_id) : undefined;
       if (home?.asker !== asker) return undefined;
+      row.last_summary = home.text?.slice(0, 280);
+      row.soul_text = home.soul;
+      row.taint_json = home.taint.kind === "readers" ? serializeReaderScope(home.taint) : null;
       if (row.latest_ckpt_job_id !== row.home_job_id) {
         return rowToBotHead({ ...row, latest_ckpt_job_id: null, latest_ckpt_seq: null, latest_ckpt_bytes: null });
       }

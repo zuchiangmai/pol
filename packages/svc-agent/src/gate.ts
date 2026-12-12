@@ -1280,6 +1280,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     opts.allowNet !== false && (opts.session.allowedTools?.has("search_records") ?? true) && opts.session.plugins?.length !== 0
       ? opts.session.citySite?.trim()
       : undefined;
+  opts.store.inbox.assertCurrent(opts.session.lease);
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const execRes = await opts.sandbox.exec({

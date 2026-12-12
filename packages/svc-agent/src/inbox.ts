@@ -15,7 +15,7 @@ export interface RunLease {
   readonly now: () => number;
 }
 
-export interface StartReceipt {
+interface StartReceipt {
   readonly clientId?: string;
   readonly digest?: string;
 }
@@ -27,7 +27,7 @@ interface Incoming extends StartReceipt {
   readonly at: number;
 }
 
-export interface Dispatch {
+interface Dispatch {
   readonly prompt: string;
   readonly steers: readonly string[];
   readonly approval?: { readonly decision: PendingApproval; readonly allow: boolean };
@@ -65,6 +65,7 @@ const SCHEMA = `
     payer text not null,
     started_at integer not null,
     expires_at integer not null,
+    saving integer not null default 0,
     finished_at integer,
     result text
   ) strict;
@@ -100,6 +101,11 @@ export class AgentInbox {
     if (!job) throw new SvcFailure("none", "No such agent job.");
     const fresh = kind === "start" || kind === "say";
     const taskId = !fresh && typeof job.task_id === "string" ? job.task_id : randomUUID();
+    if (fresh && typeof job.task_id === "string") {
+      this.db
+        .prepare(`update agent_inputs set task_id = ? where job_id = ? and task_id = ? and kind = 'steer' and state = 'queued'`)
+        .run(taskId, jobId, job.task_id);
+    }
     if (fresh || !job.task_id) {
       this.db
         .prepare("update agent_jobs set task_id = ?, payer_did = coalesce(?, payer_did, asker) where id = ?")
@@ -160,6 +166,11 @@ export class AgentInbox {
     );
   }
 
+  relinquish(lease: RunLease): void {
+    if (!this.db.isOpen) return;
+    this.db.prepare("update agent_runs set expires_at = ? where generation = ? and finished_at is null").run(lease.now(), lease.generation);
+  }
+
   renew(lease: RunLease): boolean {
     if (!this.db.isOpen) return false;
     const at = lease.now();
@@ -187,7 +198,7 @@ export class AgentInbox {
         .all(jobId, taskId);
       if (rows.length === 0) return undefined;
       const primary = rows.find((row) => row.kind !== "steer");
-      const selected = primary && primary.kind !== "approval" ? [primary] : rows;
+      const selected = primary && primary.kind !== "approval" ? rows.filter((row) => Number(row.seq) <= Number(primary.seq)) : rows;
       const send = this.db.prepare("update agent_inputs set state = 'delivering', generation = ?, dispatched_at = ? where seq = ?");
       for (const row of selected) send.run(generation, at, Number(row.seq));
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
@@ -212,12 +223,35 @@ export class AgentInbox {
       .get(lease.jobId, lease.taskId);
   }
 
-  finish(jobId: string, result: string, at: number): void {
+  beginSave(lease: RunLease): boolean {
+    return this.store.transaction(() => {
+      this.assertCurrent(lease);
+      if (this.hasPending(lease)) return false;
+      this.db.prepare("update agent_runs set saving = 1 where generation = ?").run(lease.generation);
+      return true;
+    });
+  }
+
+  saving(jobId: string): boolean {
+    return !!this.db.prepare("select 1 from agent_runs where job_id = ? and finished_at is null and saving = 1").get(jobId);
+  }
+
+  queueNextTurn(lease: RunLease, at: number): void {
+    const next = randomUUID();
+    this.db
+      .prepare("update agent_inputs set task_id = ? where job_id = ? and task_id = ? and state = 'queued'")
+      .run(next, lease.jobId, lease.taskId);
+    this.db.prepare("update agent_jobs set task_id = ? where id = ?").run(next, lease.jobId);
+    this.store.updateJob(lease.jobId, { state: "queued", beginTurn: true, text: null, updatedAt: at });
+  }
+
+  finish(jobId: string, result: "cancelled" | "interrupted" | "done" | "waiting_approval" | "expired", at: number): void {
     this.db.prepare("update agent_runs set finished_at = ?, result = ? where job_id = ? and finished_at is null").run(at, result, jobId);
     if (result === "cancelled" || result === "interrupted") {
       this.db
-        .prepare("update agent_inputs set state = ?, settled_at = ? where job_id = ? and state in ('queued','delivering')")
-        .run(result, at, jobId);
+        .prepare(`update agent_inputs set state = ?, settled_at = ? where job_id = ?
+          and (state = 'delivering' or (state = 'queued' and (kind != 'steer' or ? = 'cancelled')))`)
+        .run(result, at, jobId, result);
     }
   }
 

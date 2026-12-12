@@ -93,6 +93,7 @@ export interface AgentCompleter {
 export type LlmCompleter = AgentCompleter;
 
 export interface LoopLimits {
+  readonly who?: Live<Who>;
   readonly enabled: Live<boolean>;
   readonly defaultSlot: Live<string>;
   readonly running: Live<number>;
@@ -468,10 +469,7 @@ export class AgentRunner {
   }
 
   async waitForJob(jobId: string): Promise<void> {
-    const run = this.active.get(jobId);
-    if (run) {
-      await run.promise;
-    }
+    while (this.active.has(jobId)) await this.active.get(jobId)?.promise;
   }
 
   isReady(): boolean {
@@ -722,6 +720,7 @@ export class AgentRunner {
 
     if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
       const srcJob = this.requireAccessible(asker, input.fromJob.trim());
+      if (srcJob.owner === this.city && srcJob.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
       branchedFromJobId = srcJob.id;
       const targetSeq =
         input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : srcJob.checkpoints[srcJob.checkpoints.length - 1]?.seq;
@@ -872,7 +871,7 @@ export class AgentRunner {
           this.store.appendEvent(homeJob.id, "steer", { text: ask, bot }, now);
           return {
             job: homeJob.id,
-            state: homeJob.state,
+            state: this.store.inbox.saving(homeJob.id) ? "queued" : homeJob.state,
             bot,
             owner: homeJob.owner,
             role: nextRole,
@@ -1148,6 +1147,7 @@ export class AgentRunner {
       if (!candidate || !canAccessJob(this.city, asker, candidate.owner, this.isCoordinator)) {
         throw new SvcFailure("none", `no agent job ${explicitJobId}`);
       }
+      if (candidate.owner === this.city && candidate.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
       if (candidate.owner !== owner) {
         throw new SvcFailure("deny", "cannot hand off across different owners");
       }
@@ -1274,6 +1274,7 @@ export class AgentRunner {
   ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly restoredSeq: number }> {
     this.assertEnabled();
     const job = this.requireAccessible(asker, input.job);
+    if (job.owner === this.city && job.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
     const active = this.active.get(job.id);
     if ((active && !active.stopped) || isActiveTask(job)) {
       throw new SvcFailure("busy", "stop the running job before restoring a checkpoint");
@@ -1531,7 +1532,7 @@ export class AgentRunner {
         },
         now,
       );
-      return { job: job.id, state: job.state };
+      return { job: job.id, state: this.store.inbox.saving(job.id) ? "queued" : job.state };
     }
 
     const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot, job.asker) : undefined;
@@ -1599,6 +1600,7 @@ export class AgentRunner {
     this.gate.revokeJob(job.id);
     this.releaseJobSession(job.id);
     if (job.state === "done" || job.state === "stopped" || job.state === "failed") {
+      if (job.state !== "done") this.store.inbox.finish(job.id, "cancelled", this.now());
       return { job: job.id, state: job.state };
     }
     const now = this.now();
@@ -1615,7 +1617,7 @@ export class AgentRunner {
   }
 
   async drain(): Promise<void> {
-    await Promise.allSettled([...this.active.values()].map((run) => run.promise));
+    while (this.active.size) await Promise.allSettled([...this.active.values()].map((run) => run.promise));
   }
 
   onDispose(cb: () => void): void {
@@ -1634,6 +1636,7 @@ export class AgentRunner {
     }
     for (const [jobId, run] of this.active) {
       run.stopped = true;
+      if (run.lease) this.store.inbox.relinquish(run.lease);
       run.controller.abort(new Error("host shutting down"));
       this.gate.revokeJob(jobId);
     }
@@ -1986,9 +1989,10 @@ export class AgentRunner {
     signal: AbortSignal,
   ): Promise<boolean> {
     this.clearLiveDraft(jobId);
+    const saving = this.store.inbox.beginSave(run.lease);
     await this.saveJobCheckpoint(jobId, "Turn complete", messages, text, signal);
     const now = this.now();
-    const done = this.store.transaction(() => {
+    const outcome = this.store.transaction(() => {
       this.store.inbox.acknowledge(run.lease, now);
       const pending = this.store.inbox.hasPending(run.lease);
       this.store.updateJob(jobId, {
@@ -1999,12 +2003,17 @@ export class AgentRunner {
         updatedAt: now,
         ...(!pending ? { state: "done", text, stopReason: null, pending: null, question: null } : {}),
       });
-      if (pending) return false;
-      this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, now);
+      if (pending && !saving) return "continue";
       this.store.inbox.finish(jobId, "done", now);
-      return true;
+      if (pending) {
+        this.store.inbox.queueNextTurn(run.lease, now);
+        return "queued";
+      }
+      this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, now);
+      return "done";
     });
-    if (!done) return false;
+    if (outcome === "continue") return false;
+    if (outcome === "queued") this.schedule(jobId, run.asker, run.owner);
     if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
       await this.getSandbox()
@@ -2244,6 +2253,9 @@ export class AgentRunner {
 
     try {
       this.requireAccessible(job.payer, jobId);
+      if (job.payer !== this.city && this.limits.who && this.isFn && !this.isFn(job.payer, readLive(this.limits.who))) {
+        throw new SvcFailure("deny", "The original requester no longer has access to the assistant.");
+      }
       const { sandbox, gateUrl } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       await this.prepareWorkspaceSession(job, run.controller.signal);

@@ -355,6 +355,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     ...(opts.closeSandboxOnDone !== undefined ? { closeSandboxOnDone: opts.closeSandboxOnDone } : {}),
     tools: opts.tools,
     limits: {
+      who: opts.config.who,
       enabled: opts.config.enabled,
       defaultSlot: opts.config.defaultSlot,
       running: opts.config.running,
@@ -496,7 +497,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const draftText = runner.getLiveDraft(job.id);
         const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
         const isTainted = runner.getSessionTaint(job.id).kind === "readers" || job.taint.kind === "readers";
-        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot) : undefined;
+        const botHead = job.bot !== undefined ? opts.store.getBotHead(opts.city, job.owner, job.bot, job.asker) : undefined;
         return {
           job: job.id,
           ...(job.bot !== undefined ? { bot: job.bot } : {}),
@@ -657,19 +658,22 @@ export function agentProvider(opts: AgentProviderOptions): {
         const bot = input.bot.trim();
         if (!bot) throw new SvcFailure("bad", "give a non-empty bot identifier");
         const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
-        let head = opts.store.getBotHead(opts.city, owner, bot);
+        let head = opts.store.getBotHead(opts.city, owner, bot, asker);
         if (input.markRead === true && head && head.unread > 0) {
-          head = opts.store.upsertBotHead({
+          opts.store.upsertBotHead({
             city: opts.city,
             owner,
             bot,
             markRead: true,
             updatedAt: readNow(),
           });
+          head = opts.store.getBotHead(opts.city, owner, bot, asker);
         }
         const homeJob = head?.homeJobId
           ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-          : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+          : owner === opts.city
+            ? undefined
+            : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
         const memoryCount = opts.store.countMemories(opts.city, owner, bot);
         const routineCount = opts.store.countRoutines(opts.city, owner, bot);
         const updatedAt = head?.updatedAt ?? homeJob?.updatedAt;
@@ -690,10 +694,12 @@ export function agentProvider(opts: AgentProviderOptions): {
         const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
         const botIds = opts.store.listKnownBotsForOwner(opts.city, owner);
         const bots = botIds.map((bot) => {
-          const head = opts.store.getBotHead(opts.city, owner, bot);
+          const head = opts.store.getBotHead(opts.city, owner, bot, asker);
           const homeJob = head?.homeJobId
             ? opts.store.getOwnedJob(opts.city, owner, head.homeJobId)
-            : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
+            : owner === opts.city
+              ? undefined
+              : opts.store.listJobsForOwner(opts.city, owner, 1, bot)[0];
           const memoryCount = opts.store.countMemories(opts.city, owner, bot);
           const routineCount = opts.store.countRoutines(opts.city, owner, bot);
           const lastSummary = head?.lastSummary ?? (homeJob?.text?.trim() ? homeJob.text.trim().slice(0, 280) : undefined);
@@ -1165,7 +1171,6 @@ export function apply(ctx: Context, config: Config): void {
   const root = storage.root;
   const store = new AgentStore(agentDbPath(root));
   const checkpoints = new LocalDiskCheckpointStore(root);
-  store.recoverRunning(city, storage.now());
   const log = ctx.logger(name);
 
   const {
