@@ -9,6 +9,7 @@ import {
   AI_CAPABILITY_PROFILES,
   AI_QUERYABLE_PLUGINS,
   type AiAccessStanding,
+  type AiBilling,
   type AiCapabilityProfileId,
   type AiQueryablePlugin,
   type AiSlot,
@@ -25,7 +26,9 @@ import {
   narrowAiCapabilityUses,
   ProviderError,
   parseAiSlot,
+  type RoutedChatMessage,
   resolveAiCapabilityProfile,
+  runChatAdapter,
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
@@ -60,7 +63,8 @@ import {
 import { type AgentTool, checkToolDestinationFlow, isPrivateRecordType, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 
 export interface AgentChatRequest {
-  readonly messages: readonly StoredMessage[];
+  readonly purpose?: string;
+  readonly messages: readonly RoutedChatMessage[];
   readonly slot: AiSlot;
   readonly maxTokens: number;
   readonly think: boolean;
@@ -72,6 +76,7 @@ export interface AgentChatRequest {
 }
 
 export interface AgentChatOptions {
+  readonly billing?: AiBilling;
   readonly onDelta?: (delta: string) => void;
 }
 
@@ -85,12 +90,20 @@ export interface AgentChatAnswer {
 }
 
 export interface AgentCompleter {
+  readonly metersAttempts?: boolean;
   readonly provider: string;
   readonly model: string;
   chat(req: AgentChatRequest, key: string, opts?: AgentChatOptions): Promise<AgentChatAnswer>;
 }
 
 export type LlmCompleter = AgentCompleter;
+
+function agentChatPurpose(req: AgentChatRequest): string {
+  const system = req.messages.find((m) => m.role === "system")?.content;
+  if (!req.tools?.length && system?.startsWith("You are a context summarization assistant.")) return "compression";
+  if (req.messages.some((m) => m.images?.length)) return "vision";
+  return req.slot === "writing" ? "writing" : "chat";
+}
 
 export interface LoopLimits {
   readonly who?: Live<Who>;
@@ -2208,9 +2221,10 @@ export class AgentRunner {
           {
             messages: subReq.messages,
             slot: subReq.slot,
+            purpose: subReq.slot === "writing" ? "writing" : "tool",
             maxTokens: subReq.maxTokens,
             think: subReq.think,
-            user: createHash("sha256").update(`${this.city}${job.owner}`).digest("hex").slice(0, 16),
+            user: createHash("sha256").update(`${this.city}${job.payer}`).digest("hex").slice(0, 16),
             onTextDelta: () => undefined,
           },
           job.id,
@@ -2555,6 +2569,8 @@ export class AgentRunner {
     const profileTimeoutMs = job?.profile ? AI_CAPABILITY_PROFILES[job.profile].budget.timeoutMs : undefined;
     const timeoutMs = req.timeoutMs ?? profileTimeoutMs;
     const targetJobId = explicitJobId ?? job?.id;
+    const purpose = req.purpose ?? agentChatPurpose(req);
+    const billing = this.gate.billing(targetJobId, purpose);
 
     let accumulatedText = "";
     let lastFlushAt = 0;
@@ -2594,6 +2610,7 @@ export class AgentRunner {
         const turnRoutes = targetJobId ? this.active.get(targetJobId)?.turnRoutes : undefined;
         const answer = await this.hub.chat({
           ...(turnRoutes ? { turnRoutes } : {}),
+          ...(billing ? { billing } : {}),
           messages: req.messages,
           slot: req.slot,
           maxTokens: req.maxTokens,
@@ -2613,7 +2630,9 @@ export class AgentRunner {
         };
       }
       const key = this.keys.need(this.completer.provider);
-      const answer = await this.completer.chat({ ...req, onDelta }, key, { onDelta });
+      const answer = await runChatAdapter(this.completer, { ...req, ...(billing ? { billing } : {}) }, (bill) =>
+        this.completer.chat({ ...req, onDelta }, key, { onDelta, ...(bill ? { billing: bill } : {}) }),
+      );
       this.keys.worked();
       return answer;
     } catch (err) {

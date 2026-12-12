@@ -399,6 +399,7 @@ export class ManuscriptWriterScheduler {
           claim,
           ensureActive,
           callModel: this.callModel,
+          task: source,
           recipe,
           header,
           slideOutline,

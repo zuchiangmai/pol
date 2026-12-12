@@ -76,6 +76,7 @@ export interface AgentJobRow {
   readonly asker: string;
   readonly owner: string;
   readonly payer: string;
+  readonly taskId?: string;
   readonly holder?: string;
   readonly cap?: string;
   readonly role: AgentRoleId;
@@ -683,6 +684,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     asker,
     owner,
     payer: typeof row.payer_did === "string" ? row.payer_did : asker,
+    ...(typeof row.task_id === "string" ? { taskId: row.task_id } : {}),
     ...(holder !== undefined ? { holder } : {}),
     ...(cap !== undefined ? { cap } : {}),
     role: parseRoleOrGeneral(row.role_id),
