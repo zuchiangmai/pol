@@ -50,7 +50,7 @@ import {
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { AgentGate } from "./gate.ts";
-import { type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
+import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
@@ -400,6 +400,7 @@ export function agentProvider(opts: AgentProviderOptions): {
 
   const manuscripts = new ManuscriptWriterScheduler({
     city: opts.city,
+    store: opts.store,
     ...(opts.storage ? { storage: opts.storage } : {}),
     ...(opts.citySigner ? { citySigner: opts.citySigner } : {}),
     ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
@@ -408,29 +409,15 @@ export function agentProvider(opts: AgentProviderOptions): {
       const routed = opts.hub !== undefined && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0);
       return routed || opts.keys.key !== undefined;
     },
-    callModel: async (messages, maxTokens) => {
-      if (opts.hub !== undefined && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0)) {
-        const answer = await opts.hub.chat({
-          messages,
-          slot: "writing",
-          ...(maxTokens !== undefined ? { maxTokens } : {}),
-        });
-        if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens);
-        return { text: answer.text, tokens: answer.tokens };
-      }
-      const key = opts.keys.need(opts.completer.provider);
-      const answer = await opts.completer.chat(
-        {
-          messages,
-          slot: "writing",
-          think: false,
-          user: opts.city,
-          maxTokens: maxTokens ?? 8192,
-        },
-        key,
-      );
+    callModel: async (messages, maxTokens, _purpose) => {
+      opts.meter.check(opts.city);
+      const request: AgentChatRequest = { messages, slot: "writing", maxTokens, think: false, user: opts.city };
+      const answer =
+        opts.hub && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0)
+          ? await opts.hub.chat(request)
+          : await opts.completer.chat(request, opts.keys.need(opts.completer.provider));
       if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens);
-      return { text: answer.text, tokens: answer.tokens };
+      return answer;
     },
     is: opts.is,
     now: readNow,

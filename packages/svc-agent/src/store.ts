@@ -13,6 +13,7 @@ import {
   SvcFailure,
 } from "@pol/svc-kit";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { ManuscriptStore } from "./manuscript-store.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
 
@@ -802,6 +803,7 @@ export function agentDbPath(root: string): string {
 }
 
 export class AgentStore {
+  readonly manuscripts: ManuscriptStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
   private readonly getByOwnerStmt: StatementSync;
@@ -825,6 +827,7 @@ export class AgentStore {
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
+    this.manuscripts = new ManuscriptStore(this.db);
     const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
     const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
     for (const col of MIGRATION_COLUMNS) {

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cleanManuscript, fromUtf8, isManuscript, transcriptBytes, utf8 } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, type Stat, staticKeys } from "@pol/host";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -21,20 +22,14 @@ import {
   toHex,
   type ValueMap,
 } from "@pol/zu";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { CityRecordSigner } from "../src/city-pass.ts";
 import { type ManuscriptModelMessage, ManuscriptWriterScheduler } from "../src/manuscript-writer.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { ToolRegistry } from "../src/tools.ts";
 
 describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", () => {
-  const dirs: string[] = [];
-
-  afterEach(() => {
-    while (dirs.length > 0) {
-      const dir = dirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   function writeRawBlob(root: string, bytes: Uint8Array): { readonly cid: string; readonly size: number } {
     const cid = Cid.of(RAW, bytes);
     const target = join(root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
@@ -45,11 +40,18 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     return { cid: cid.toString(), size: bytes.byteLength };
   }
 
-  test("repairs structural bounds, verifies against transcript, translates bilingually, signs arc/article as city, and skips private or completed decks", async () => {
+  async function signedCity() {
     const dir = mkdtempSync(join(tmpdir(), "pol-manuscript-writer-"));
-    dirs.push(dir);
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     let nowMs = 1_797_050_000_000;
     const storage = new HostStorage(dir, { now: () => nowMs });
+    const dbPath = agentDbPath(dir);
+    const openStore = () => {
+      const store = new AgentStore(dbPath);
+      onTestFinished(() => store.close());
+      return store;
+    };
+    onTestFinished(() => storage.close());
 
     const citySignerKey = secretKeySigner(randomSecretKey());
     const residentSignerKey = secretKeySigner(randomSecretKey());
@@ -120,6 +122,24 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       ok: true,
     });
 
+    return {
+      dir,
+      CITY,
+      RESIDENT,
+      storage,
+      openStore,
+      citySigner,
+      now: () => nowMs,
+      advance: (ms: number) => {
+        nowMs += ms;
+      },
+      put: (type: string, key: string, body: ValueMap) => putSigned(RESIDENT, residentSignerKey, type, key, body),
+    };
+  }
+
+  test("repairs structural bounds, verifies against transcript, translates bilingually, signs arc/article as city, and skips private or completed decks", async () => {
+    const { dir, CITY, RESIDENT, storage, openStore, citySigner, now, put } = await signedCity();
+    const nowMs = now();
     const txBytes = transcriptBytes({
       segs: [
         { t: 5_000, d: 4_000, sp: "0", text: "Testing one two, can everyone in the back hear the microphone?" },
@@ -131,7 +151,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const slide1Blob = writeRawBlob(dir, utf8("slide-1-jpeg"));
     const slide2Blob = writeRawBlob(dir, utf8("slide-2-jpeg"));
 
-    await putSigned(RESIDENT, residentSignerKey, "tape/take", "take-1", {
+    await put("tape/take", "take-1", {
       event: "",
       title: "Calm Nervous System",
       start: nowMs,
@@ -144,7 +164,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       },
     });
 
-    await putSigned(RESIDENT, residentSignerKey, "arc/deck", "deck-public", {
+    await put("arc/deck", "deck-public", {
       title: "Calm Nervous System",
       pages: 2,
       files: [
@@ -154,7 +174,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       take: `${RESIDENT}~take-1`,
     });
 
-    await putSigned(RESIDENT, residentSignerKey, "arc/flip", `${RESIDENT}~deck-public`, {
+    await put("arc/flip", `${RESIDENT}~deck-public`, {
       flips: [
         { t: 60_000, page: 1 },
         { t: 180_000, page: 2 },
@@ -163,7 +183,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       src: "auto",
     });
 
-    await putSigned(RESIDENT, residentSignerKey, "arc/deck", "deck-private", {
+    await put("arc/deck", "deck-private", {
       title: "Private Notes Deck",
       pages: 2,
       files: [{ cid: slide1Blob.cid, type: "image/jpeg", size: slide1Blob.size, name: "s1.jpg" }],
@@ -175,7 +195,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       dir,
       utf8(JSON.stringify({ lang: "", sections: [{ slide: 1, t: 60_000, paragraphs: [{ t: 60_000, text: "Old verbatim dump." }] }] })),
     );
-    await putSigned(RESIDENT, residentSignerKey, "arc/article", "legacy-orig", {
+    await put("arc/article", "legacy-orig", {
       deck: `${RESIDENT}~deck-public`,
       lang: "",
       file: legacyBlob.cid,
@@ -185,12 +205,13 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const calls: ManuscriptModelMessage[][] = [];
     const writer = new ManuscriptWriterScheduler({
       city: CITY,
+      store: openStore(),
       storage,
       citySigner,
       keepBlob: (bytes) => writeRawBlob(dir, bytes),
       hasModelBackend: () => true,
       is: (asker, who) => who === "anyone" || asker === RESIDENT,
-      now: () => nowMs,
+      now,
       callModel: async (messages) => {
         calls.push([...messages]);
         const sys = messages[0]?.content ?? "";
@@ -198,6 +219,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
 
         if (lastUser.includes("Fix every validation issue below")) {
           return {
+            cut: false,
             tokens: 120,
             text: [
               "# Calm the Nervous System Before Stacking Habits",
@@ -221,6 +243,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
 
         if (sys.includes("Translate the approved manuscript Markdown")) {
           return {
+            cut: false,
             tokens: 140,
             text: [
               "# 先稳住神经系统，好习惯才起作用",
@@ -244,6 +267,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
 
         if (sys.includes("fact-checking copy editor")) {
           return {
+            cut: false,
             tokens: 110,
             text: [
               "# Calm the Nervous System Before Stacking Habits",
@@ -266,6 +290,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         }
 
         return {
+          cut: false,
           tokens: 100,
           text: [
             "# Out of Bounds First Draft",
@@ -324,83 +349,13 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(calls).toHaveLength(4);
 
     writer.dispose();
-    storage.close();
   });
 
-  test("authors long talks across multiple transcript chunks with full slide figures and deduplicates repeated slides", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "pol-manuscript-chunked-"));
-    dirs.push(dir);
-    let nowMs = 1_797_060_000_000;
-    const storage = new HostStorage(dir, { now: () => nowMs });
-
-    const citySignerKey = secretKeySigner(randomSecretKey());
-    const residentSignerKey = secretKeySigner(randomSecretKey());
-    const { did: CITY } = await createGenesis({
-      rotation: rotationKey("p256", randomRotationSecret("p256")),
-      zuKeys: [citySignerKey.pub],
-    });
-    const { did: RESIDENT } = await createGenesis({
-      rotation: rotationKey("p256", randomRotationSecret("p256")),
-      zuKeys: [residentSignerKey.pub],
-    });
-    const resolver = staticKeys({
-      [CITY]: [citySignerKey.pub],
-      [RESIDENT]: [residentSignerKey.pub],
-    });
-
-    const putSigned = async (
-      by: string,
-      signer: ReturnType<typeof secretKeySigner>,
-      type: string,
-      key: string,
-      body: ValueMap,
-    ): Promise<{ readonly stat: Stat; readonly cid?: Cid }> => {
-      const held = storage.existing(by)?.atPath(type, key) ?? [];
-      const { current } = resolvePath(held, storage.lookup);
-      const prev = sortPrev(current.map((r) => r.cid));
-      const last = held.reduce((m, r) => Math.max(m, Number(r.header.at)), Number.NEGATIVE_INFINITY);
-      const bCid = bodyCid(body);
-      nowMs += 10;
-      const signed = await signRecord(
-        {
-          by,
-          to: CITY,
-          type,
-          key,
-          at: nextAt(
-            nowMs,
-            current.map((r) => r.header.at),
-            Number.isFinite(last) ? last : undefined,
-          ),
-          ...(prev.length > 0 ? { prev } : {}),
-          body: bCid,
-        },
-        signer,
-      );
-      const cid = recordCid(signed);
-      const res = await deliver(
-        { storage, keys: resolver },
-        {
-          recs: [signed],
-          blocks: { [bCid.toString()]: body },
-        },
-      );
-      const stat = res[cid.toString()] ?? "bad";
-      return stat === "ok" ? { stat, cid } : { stat };
-    };
-
-    const citySigner: CityRecordSigner = {
-      putRecord: (type, key, body) => putSigned(CITY, citySignerKey, type, key, body),
-      remove: async () => ({ stat: "bad" }),
-    };
-
-    await putSigned(CITY, citySignerKey, "city/role", "res-1", {
-      who: RESIDENT,
-      kind: "resident",
-      ok: true,
-    });
-
-    const txBytes = transcriptBytes({
+  async function lectureFixture() {
+    const city = await signedCity();
+    const { dir, CITY, RESIDENT, storage, citySigner, now, put } = city;
+    const nowMs = now();
+    const initialTranscript = {
       segs: [
         {
           t: 30_000,
@@ -416,26 +371,30 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         },
         { t: 360_000, d: 10_000, sp: "0", text: "In the third part we pair morning anchors with evening gratitude before sleep." },
       ],
-    });
-    const txBlob = writeRawBlob(dir, txBytes);
+    };
+
     const s1 = writeRawBlob(dir, utf8("s1"));
     const s2 = writeRawBlob(dir, utf8("s2"));
     const s3 = writeRawBlob(dir, utf8("s3"));
 
-    await putSigned(RESIDENT, residentSignerKey, "tape/take", "take-long", {
-      event: "",
-      title: "Long Lecture",
-      start: nowMs,
-      end: nowMs + 600_000,
-      parts: [],
-      text: {
-        file: txBlob.cid,
-        size: txBlob.size,
-        blob: { $type: "blob", ref: Cid.parse(txBlob.cid), mime: "application/json", size: txBlob.size },
-      },
-    });
+    const setTranscript = async (segs: typeof initialTranscript.segs) => {
+      const txBlob = writeRawBlob(dir, transcriptBytes({ segs }));
+      return put("tape/take", "take-long", {
+        event: "",
+        title: "Long Lecture",
+        start: nowMs,
+        end: nowMs + 600_000,
+        parts: [],
+        text: {
+          file: txBlob.cid,
+          size: txBlob.size,
+          blob: { $type: "blob", ref: Cid.parse(txBlob.cid), mime: "application/json", size: txBlob.size },
+        },
+      });
+    };
+    await setTranscript(initialTranscript.segs);
 
-    await putSigned(RESIDENT, residentSignerKey, "arc/deck", "deck-long", {
+    await put("arc/deck", "deck-long", {
       title: "Long Lecture",
       pages: 3,
       files: [
@@ -446,7 +405,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       take: `${RESIDENT}~take-long`,
     });
 
-    await putSigned(RESIDENT, residentSignerKey, "arc/flip", `${RESIDENT}~deck-long`, {
+    await put("arc/flip", `${RESIDENT}~deck-long`, {
       flips: [
         { t: 30_000, page: 1 },
         { t: 180_000, page: 2 },
@@ -456,89 +415,120 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       src: "hand",
     });
 
-    const writer = new ManuscriptWriterScheduler({
+    const reply = async (messages: readonly { content: string }[]) => {
+      const sys = messages[0]?.content ?? "";
+      const user = messages.at(-1)?.content ?? "";
+      if (sys.includes("Translate the approved manuscript Markdown")) {
+        return {
+          cut: false,
+          tokens: 200,
+          text: [
+            "# 神经系统调节完整讲稿",
+            "",
+            "这是一份保留讲者完整逻辑与全部关键幻灯片的整理稿。",
+            "",
+            "## 第一部分：压力如何转化为炎症 @00:30 #1",
+            "",
+            "[00:30] 我先带大家看慢性压力如何持续推高皮质醇与低度炎症。",
+            "",
+            "![慢性压力与炎症机制](slide:1)",
+            "",
+            "## 第二部分：心脏节律呼吸练习 @03:00 #2",
+            "",
+            "[03:00] 接下来我们一起练习以心脏为中心的慢呼吸。",
+            "",
+            "![心脏相干节律对比](slide:2)",
+            "",
+            "## 第三部分：晨间锚点与睡前收尾 @06:00 #3",
+            "",
+            "[06:00] 最后把晨间练习与睡前感恩结合到日常节奏里。",
+            "",
+            "![每日三项练习卡片](slide:3)",
+          ].join("\n"),
+        };
+      }
+      if (user.includes("part 1 of")) {
+        return {
+          cut: false,
+          tokens: 150,
+          text: [
+            "# Full Nervous System Regulation Lecture",
+            "",
+            "A complete first-person edited lecture preserving every argument and slide.",
+            "",
+            "## Part One: How Stress Becomes Inflammation @00:30 #1",
+            "",
+            "[00:30] I want to start by walking through how chronic stress keeps cortisol and low-grade inflammation elevated.",
+            "",
+            "![Chronic stress and inflammation pathway](slide:1)",
+          ].join("\n"),
+        };
+      }
+      if (user.includes("part 2 of")) {
+        return {
+          cut: false,
+          tokens: 150,
+          text: [
+            "## Part Two: Heart-Focused Breathing Practice @03:00 #2",
+            "",
+            "[03:00] Next let us practice heart-focused rhythmic breathing and observe vagal recovery.",
+            "",
+            "![Duplicate slide one should be filtered](slide:1)",
+            "",
+            "![Stressed versus coherent heart rhythm](slide:2)",
+          ].join("\n"),
+        };
+      }
+      return {
+        cut: false,
+        tokens: 150,
+        text: [
+          "## Part Three: Morning Anchor and Evening Close @06:00 #3",
+          "",
+          "[06:00] Finally we pair morning anchors with evening gratitude before sleep.",
+          "",
+          "![Three simple daily practices](slide:3)",
+        ].join("\n"),
+      };
+    };
+    const options = {
       city: CITY,
       storage,
       citySigner,
-      keepBlob: (bytes) => writeRawBlob(dir, bytes),
+      keepBlob: (bytes: Uint8Array) => writeRawBlob(dir, bytes),
       hasModelBackend: () => true,
-      is: (asker, who) => who === "anyone" || asker === RESIDENT,
-      now: () => nowMs,
+      is: (asker: string | undefined, who: string) => who === "anyone" || asker === RESIDENT,
+      now,
       chunkChars: 110,
-      callModel: async (messages) => {
-        const sys = messages[0]?.content ?? "";
-        const user = messages.at(-1)?.content ?? "";
-        if (sys.includes("Translate the approved manuscript Markdown")) {
-          return {
-            tokens: 200,
-            text: [
-              "# 神经系统调节完整讲稿",
-              "",
-              "这是一份保留讲者完整逻辑与全部关键幻灯片的整理稿。",
-              "",
-              "## 第一部分：压力如何转化为炎症 @00:30 #1",
-              "",
-              "[00:30] 我先带大家看慢性压力如何持续推高皮质醇与低度炎症。",
-              "",
-              "![慢性压力与炎症机制](slide:1)",
-              "",
-              "## 第二部分：心脏节律呼吸练习 @03:00 #2",
-              "",
-              "[03:00] 接下来我们一起练习以心脏为中心的慢呼吸。",
-              "",
-              "![心脏相干节律对比](slide:2)",
-              "",
-              "## 第三部分：晨间锚点与睡前收尾 @06:00 #3",
-              "",
-              "[06:00] 最后把晨间练习与睡前感恩结合到日常节奏里。",
-              "",
-              "![每日三项练习卡片](slide:3)",
-            ].join("\n"),
-          };
-        }
-        if (user.includes("part 1 of")) {
-          return {
-            tokens: 150,
-            text: [
-              "# Full Nervous System Regulation Lecture",
-              "",
-              "A complete first-person edited lecture preserving every argument and slide.",
-              "",
-              "## Part One: How Stress Becomes Inflammation @00:30 #1",
-              "",
-              "[00:30] I want to start by walking through how chronic stress keeps cortisol and low-grade inflammation elevated.",
-              "",
-              "![Chronic stress and inflammation pathway](slide:1)",
-            ].join("\n"),
-          };
-        }
-        if (user.includes("part 2 of")) {
-          return {
-            tokens: 150,
-            text: [
-              "## Part Two: Heart-Focused Breathing Practice @03:00 #2",
-              "",
-              "[03:00] Next let us practice heart-focused rhythmic breathing and observe vagal recovery.",
-              "",
-              "![Duplicate slide one should be filtered](slide:1)",
-              "",
-              "![Stressed versus coherent heart rhythm](slide:2)",
-            ].join("\n"),
-          };
-        }
-        return {
-          tokens: 150,
-          text: [
-            "## Part Three: Morning Anchor and Evening Close @06:00 #3",
-            "",
-            "[06:00] Finally we pair morning anchors with evening gratitude before sleep.",
-            "",
-            "![Three simple daily practices](slide:3)",
-          ].join("\n"),
-        };
-      },
-    });
+      callModel: reply,
+    };
+    const start = (overrides: Partial<ConstructorParameters<typeof ManuscriptWriterScheduler>[0]> = {}) => {
+      const store = city.openStore();
+      const writer = new ManuscriptWriterScheduler({ ...options, store, ...overrides });
+      const dispose = () => {
+        writer.dispose();
+        store.close();
+      };
+      onTestFinished(dispose);
+      return { writer, dispose };
+    };
+    const articles = () => storage.existing(CITY)?.select({ type: "arc/article", to: CITY }) ?? [];
+    return {
+      ...city,
+      reply,
+      start,
+      options,
+      articles,
+      setTranscript,
+      segs: initialTranscript.segs,
+      deck: `${RESIDENT}~deck-long`,
+      slide: Cid.parse(s2.cid),
+    };
+  }
 
+  test("authors long talks across multiple transcript chunks with full slide figures and deduplicates repeated slides", async () => {
+    const { start, storage, CITY, dir } = await lectureFixture();
+    const { writer } = start();
     const count = await writer.runOnce();
     expect(count).toBe(1);
 
@@ -559,6 +549,349 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(figures).toEqual([1, 2, 3]);
 
     writer.dispose();
-    storage.close();
   });
+
+  function stageOf(messages: readonly { content: string }[]): string {
+    return /part (\d+) of/.exec(messages[0]?.content ?? "")?.[1] ?? "translation";
+  }
+
+  test.each([0, 2])("recovers from %i failures on part three without replaying accepted sections", async (failures) => {
+    const fixture = await lectureFixture();
+    const calls: string[] = [];
+    let remaining = failures;
+    const callModel = async (messages: readonly ManuscriptModelMessage[]) => {
+      const stage = stageOf(messages);
+      calls.push(stage);
+      if (stage === "3" && remaining-- > 0) throw new Error("service unavailable");
+      return fixture.reply(messages);
+    };
+    let active = fixture.start({ callModel });
+    if (failures) {
+      expect(await active.writer.runOnce()).toBe(0);
+      expect(await active.writer.runOnce()).toBe(0);
+      expect(fixture.articles()).toHaveLength(0);
+      active.dispose();
+      active = fixture.start({ callModel });
+      fixture.advance(600_001);
+    }
+    expect(await active.writer.runOnce()).toBe(1);
+    active.dispose();
+    expect(await fixture.start({ callModel }).writer.runOnce()).toBe(0);
+    expect(calls).toEqual(failures ? ["1", "2", "3", "3", "3", "translation"] : ["1", "2", "3", "translation"]);
+    expect(fixture.articles()).toHaveLength(2);
+  });
+
+  test("preserves retry cooldown on restart and invalidates changed source while retaining unaffected parts", async () => {
+    const fixture = await lectureFixture();
+    const calls: string[] = [];
+    const callModel = async (messages: readonly ManuscriptModelMessage[]) => {
+      calls.push(stageOf(messages));
+      if (stageOf(messages) === "3" && !messages[1]?.content.includes("corrected")) throw new Error("offline");
+      return fixture.reply(messages);
+    };
+    const first = fixture.start({ callModel });
+    await first.writer.runOnce();
+    await first.writer.runOnce();
+    first.dispose();
+    const next = fixture.start({ callModel });
+    const before = calls.length;
+    expect(await next.writer.runOnce()).toBe(0);
+    expect(calls).toHaveLength(before);
+    await fixture.setTranscript(fixture.segs.map((seg, i) => (i === 2 ? { ...seg, text: "The corrected last paragraph." } : seg)));
+    expect(await next.writer.runOnce()).toBe(1);
+    expect(calls).toEqual(["1", "2", "3", "3", "3", "translation"]);
+  });
+
+  test.each(["1", "translation"])("never signs a parseable but truncated reply at %s", async (stage) => {
+    const fixture = await lectureFixture();
+    const { writer } = fixture.start({
+      callModel: async (messages) => ({
+        ...(await fixture.reply(messages)),
+        cut: stageOf(messages) === stage,
+      }),
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(fixture.articles()).toHaveLength(0);
+  });
+
+  test("rejects missing translated figures and retries only the translation on restart", async () => {
+    const fixture = await lectureFixture();
+    const calls: string[] = [];
+    let translated = false;
+    const callModel = async (messages: readonly ManuscriptModelMessage[]) => {
+      const stage = stageOf(messages);
+      calls.push(stage);
+      const answer = await fixture.reply(messages);
+      return stage !== "translation" || translated ? answer : { ...answer, text: answer.text.replace(/!\[.*?\]\(slide:2\)/, "") };
+    };
+    const first = fixture.start({ callModel });
+    expect(await first.writer.runOnce()).toBe(0);
+    expect(fixture.articles()).toHaveLength(0);
+    first.dispose();
+    translated = true;
+    expect(await fixture.start({ callModel }).writer.runOnce()).toBe(1);
+    expect(calls.slice(0, 3)).toEqual(["1", "2", "3"]);
+    expect(calls.slice(3).every((stage) => stage === "translation")).toBe(true);
+  });
+
+  test("checks slide blobs before sending any request", async () => {
+    const fixture = await lectureFixture();
+    const slidePath = join(fixture.dir, "blobs", toHex(fixture.slide.digest.subarray(0, 1)), fixture.slide.toString());
+    renameSync(slidePath, `${slidePath}.unavailable`);
+    let requests = 0;
+    const { writer } = fixture.start({
+      callModel: async (messages) => {
+        requests++;
+        return fixture.reply(messages);
+      },
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(requests).toBe(0);
+    renameSync(`${slidePath}.unavailable`, slidePath);
+    expect(await writer.runOnce()).toBe(1);
+    expect(requests).toBe(4);
+  });
+
+  test.each(["dispose", "disable", "hide"])("ignores late model callbacks after %s", async (change) => {
+    const fixture = await lectureFixture();
+    let requests = 0;
+    let enabled = true;
+    const active = fixture.start({
+      hasModelBackend: () => enabled,
+      callModel: async (messages) => {
+        requests++;
+        if (change === "dispose") active.dispose();
+        if (change === "disable") enabled = false;
+        if (change === "hide") await fixture.put("arc/mark", fixture.deck, { to: "hide" });
+        return fixture.reply(messages);
+      },
+    });
+    expect(await active.writer.runOnce()).toBe(0);
+    expect(requests).toBe(1);
+    expect(fixture.articles()).toHaveLength(0);
+  });
+
+  test("uses one claim across concurrent schedulers and recovers an applied write after a lost response", async () => {
+    const fixture = await lectureFixture();
+    let requests = 0;
+    let writes = 0;
+    const callModel = async (messages: readonly ManuscriptModelMessage[]) => {
+      requests++;
+      return fixture.reply(messages);
+    };
+    const citySigner: CityRecordSigner = {
+      ...fixture.citySigner,
+      putRecord: async (type, key, body) => {
+        const receipt = await fixture.citySigner.putRecord(type, key, body);
+        if (++writes === 1) throw new Error("response lost");
+        return receipt;
+      },
+    };
+    const { writer } = fixture.start({ callModel, citySigner });
+    const second = fixture.start({ callModel, citySigner });
+    await Promise.all([writer.runOnce(), second.writer.runOnce()]);
+    expect(requests).toBe(4);
+    expect(fixture.articles()).toHaveLength(1);
+    second.dispose();
+    expect(await fixture.start({ callModel, citySigner }).writer.runOnce()).toBe(1);
+    expect(requests).toBe(4);
+    expect(writes).toBe(2);
+    expect(fixture.articles()).toHaveLength(2);
+  });
+
+  test("carries every character through a very long line, including its final partial chunk", async () => {
+    const fixture = await lectureFixture();
+    const input = `${"A".repeat(11_985)}🤝${"B".repeat(348_015)}LAST-WORD`;
+    await fixture.setTranscript([{ t: 30_000, d: 10_000, sp: "0", text: input }]);
+    const parts: string[] = [];
+    const { writer } = fixture.start({
+      chunkChars: 12_000,
+      callModel: async (messages) => {
+        const prompt = messages[1]?.content ?? "";
+        const chunk = /Timestamped transcript.*:\n<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1];
+        if (chunk === undefined) {
+          const md = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? "";
+          return {
+            cut: false,
+            tokens: 10,
+            text: md
+              .replace("Full talk", "完整讲稿")
+              .replace("An introduction.", "前言。")
+              .replaceAll("Chapter", "章节")
+              .replaceAll("Paragraph", "段落"),
+          };
+        }
+        parts.push(chunk);
+        const first = parts.length === 1 ? "# Full talk\n\nAn introduction.\n\n" : "";
+        return {
+          cut: false,
+          tokens: 10,
+          text: `${first}## Chapter ${parts.length} @00:30 #1\n\n[00:30] Paragraph ${parts.length}.`,
+        };
+      },
+    });
+    expect(await writer.runOnce()).toBe(1);
+    expect(parts.length).toBeGreaterThan(30);
+    expect(parts.every((part) => part.length <= 12_000 && Buffer.from(part).toString() === part)).toBe(true);
+    expect(parts.join("").endsWith(input)).toBe(true);
+    expect(fixture.articles()).toHaveLength(2);
+  });
+
+  test("persists successful translation batches and retries only the missing batch", async () => {
+    const fixture = await lectureFixture();
+    const purposes: string[] = [];
+    let fail = true;
+    const options = {
+      chunkChars: 12_000,
+      callModel: async (messages: readonly ManuscriptModelMessage[], _max: number, purpose: string) => {
+        purposes.push(purpose);
+        const translated = purpose === "translation";
+        const second = translated && !messages[1]?.content.includes("# Article");
+        if (second && fail) throw new Error("offline");
+        const header = second ? "" : translated ? "# 文章\n\n前言。\n\n" : "# Article\n\nLead.\n\n";
+        const sections = Array.from({ length: 5 }, (_, i) =>
+          translated ? `## 第${i}节 @0${i}:00 #1\n\n[0${i}:00] 内容。` : `## Part ${i} @0${i}:00 #1\n\n[0${i}:00] Body.`,
+        );
+        const selected = !translated ? sections : second ? sections.slice(4) : sections.slice(0, 4);
+        return { cut: false, tokens: 100, text: header + selected.join("\n\n") };
+      },
+    };
+    const first = fixture.start(options);
+    expect(await first.writer.runOnce()).toBe(0);
+    first.dispose();
+    expect(fixture.articles()).toHaveLength(0);
+    fail = false;
+    expect(await fixture.start(options).writer.runOnce()).toBe(1);
+    expect(purposes).toEqual(["writing", "verification", "translation", "translation", "translation"]);
+    expect(fixture.articles()).toHaveLength(2);
+  });
+
+  test("coalesces simultaneous triggers even when a request fails", async () => {
+    const fixture = await lectureFixture();
+    let requests = 0;
+    const { writer } = fixture.start({
+      callModel: async () => {
+        requests++;
+        throw new Error("offline");
+      },
+    });
+    await Promise.all([writer.runOnce(), writer.runOnce(), writer.runOnce()]);
+    expect(requests).toBe(1);
+    expect(fixture.articles()).toHaveLength(0);
+  });
+
+  test("ignores a superseded worker after its lease expires", async () => {
+    const fixture = await lectureFixture();
+    const replacement = fixture.start();
+    let lateRequests = 0;
+    let completed = 0;
+    const { writer } = fixture.start({
+      callModel: async (messages) => {
+        lateRequests++;
+        fixture.advance(600_001);
+        completed = await replacement.writer.runOnce();
+        return fixture.reply(messages);
+      },
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(completed).toBe(1);
+    expect(lateRequests).toBe(1);
+    expect(fixture.articles()).toHaveLength(2);
+  });
+
+  test.each(["busy", "unknown"])("reconciles %s publication without paying for the same text again", async (failure) => {
+    const fixture = await lectureFixture();
+    let requests = 0;
+    let writes = 0;
+    const options = {
+      callModel: async (messages: readonly ManuscriptModelMessage[]) => {
+        requests++;
+        return fixture.reply(messages);
+      },
+      citySigner: {
+        ...fixture.citySigner,
+        putRecord: async (type: string, key: string, body: ValueMap) => {
+          if (++writes === 1) {
+            if (failure === "busy") return { stat: "busy" };
+            throw new Error("No receipt");
+          }
+          return fixture.citySigner.putRecord(type, key, body);
+        },
+      },
+    };
+    const first = fixture.start(options);
+    expect(await first.writer.runOnce()).toBe(0);
+    first.dispose();
+    const retried = await fixture.start(options).writer.runOnce();
+    expect(retried).toBe(failure === "busy" ? 1 : 0);
+    expect(writes).toBe(failure === "busy" ? 3 : 1);
+    expect(requests).toBe(4);
+    expect(fixture.articles()).toHaveLength(failure === "busy" ? 2 : 0);
+  });
+
+  test.each(["length", "tool", "parser limit", "chapter order"])("rejects incomplete output on %s", async (failure) => {
+    const fixture = await lectureFixture();
+    const { writer } = fixture.start({
+      callModel: async (messages) => {
+        const answer = await fixture.reply(messages);
+        if (failure === "length") return { ...answer, stopReason: "length" };
+        if (failure === "tool") return { ...answer, calls: [{}] };
+        if (failure === "parser limit") return { ...answer, text: answer.text.replace("I want to start", "A".repeat(4200)) };
+        return { ...answer, text: answer.text.replaceAll("03:00", "00:01") };
+      },
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(fixture.articles()).toHaveLength(0);
+    expect(await fixture.start().writer.runOnce()).toBe(1);
+  });
+
+  test.each(["city account", "city total", "after first section", "truncated"])(
+    "agent provider gates and accounts for automated work with %s",
+    async (scenario) => {
+      const fixture = await lectureFixture();
+      await fixture.setTranscript(fixture.segs.map((seg) => ({ ...seg, text: seg.text.repeat(90) })));
+      const cfg = Config({ tokensPerDay: 1_000_000, cityTokensPerDay: scenario === "city account" ? 2_000_000 : 1_000_000 });
+      const quota = memoryQuota(fixture.now);
+      onTestFinished(() => quota.ledger.close());
+      const { meter } = quota.register(agentMeter(cfg));
+      if (scenario === "city account") meter.add(fixture.CITY, 1_000_000);
+      if (scenario === "city total") meter.add(fixture.RESIDENT, 1_000_000);
+      if (scenario === "after first section") meter.add(fixture.RESIDENT, 1_000_000 - 150);
+      const calls: string[] = [];
+      const callers: string[] = [];
+      const { runner, manuscripts } = agentProvider({
+        ...fixture.options,
+        config: cfg,
+        store: fixture.openStore(),
+        tools: new ToolRegistry(),
+        keys: new KeyState("scripted"),
+        getSandbox: () => undefined,
+        getPublicGateUrl: () => undefined,
+        meter,
+        completer: {
+          model: "fixture",
+          provider: "fixture",
+          chat: async (req) => {
+            calls.push(stageOf(req.messages));
+            callers.push(req.user);
+            return { ...(await fixture.reply(req.messages)), model: "fixture", cut: scenario === "truncated" && calls.length === 1 };
+          },
+        },
+      });
+      onTestFinished(() => runner.dispose());
+      expect(await manuscripts.runOnce()).toBe(0);
+      expect(fixture.articles()).toHaveLength(0);
+      expect(calls).toEqual(scenario === "after first section" || scenario === "truncated" ? ["1"] : []);
+      if (scenario !== "truncated") {
+        expect(await manuscripts.runOnce()).toBe(0);
+        quota.reset(fixture.RESIDENT);
+        quota.reset(fixture.CITY);
+      }
+      expect(await manuscripts.runOnce()).toBe(1);
+      expect(calls).toEqual(scenario === "truncated" ? ["1", "1", "2", "3", "translation"] : ["1", "2", "3", "translation"]);
+      expect(callers.every((did) => did === fixture.CITY)).toBe(true);
+      expect(meter.used(fixture.CITY)).toBe(scenario === "after first section" ? 500 : scenario === "truncated" ? 800 : 650);
+      expect(fixture.articles()).toHaveLength(2);
+    },
+  );
 });
