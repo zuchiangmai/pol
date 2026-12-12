@@ -10,6 +10,7 @@ import {
   callOpenAiCompatible,
   canonicalProviderId,
   defaultCityRoutes,
+  modelMetadata,
   narrowAiCapabilityUses,
   PROVIDER_CATALOG,
   resolveAiCapabilityProfile,
@@ -475,6 +476,7 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     expect(result.model).toBe("deepseek-chat");
     expect(result.cut).toBe(true);
     expect(result.tokens).toBeGreaterThanOrEqual(1);
+    expect(result.usage?.estimated).toBe(true);
     expect(result.calls).toEqual([
       {
         id: "call_web_1",
@@ -491,30 +493,43 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
 
   test("OpenAI-compatible streaming captures final chunk usage.total_tokens and falls back to JSON when proxy answers application/json", async () => {
     const sseDeltas: string[] = [];
+    let streamOptions: unknown;
     const sseRes = await callOpenAiCompatible({
       providerLabel: "OpenAI",
       baseUrl: "https://api.openai.com/v1",
       model: "gpt-5.4-mini",
       key: "oa-key",
       timeoutMs: 10_000,
-      fetcher: async () =>
-        sseResponse([
-          'data: {"model":"gpt-5.4-mini","choices":[{"delta":{"content":"Part A "}}]}\r\n\r\n',
+      fetcher: async (_input, init) => {
+        streamOptions = JSON.parse(String(init?.body)).stream_options;
+        return sseResponse([
+          'data: {"model":"gpt-5.4-mini-2026-03-17","choices":[{"delta":{"content":"Part A "}}]}\r\n\r\n',
           'data: {"choices":[{"delta":{"content":"Part B"},"finish_reason":"stop"}]}\r\n\r\n',
           'data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":12,"total_tokens":42}}\r\n\r\n',
           "data: [DONE]\r\n\r\n",
-        ]),
+        ]);
+      },
       req: {
         messages: [{ role: "user", content: "Hello" }],
         onDelta: (d) => sseDeltas.push(d),
       },
     });
+    expect(streamOptions).toEqual({ include_usage: true });
     expect(sseDeltas).toEqual(["Part A ", "Part B"]);
     expect(sseRes).toEqual({
       text: "Part A Part B",
       provider: "OpenAI",
-      model: "gpt-5.4-mini",
+      model: "gpt-5.4-mini-2026-03-17",
       tokens: 42,
+      usage: {
+        inputTokens: 30,
+        outputTokens: 12,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        estimated: false,
+        costMicros: 77,
+        costSource: "catalog",
+      },
       cut: false,
     });
 
@@ -542,6 +557,8 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     expect(jsonDeltas).toEqual(["Non-stream proxy response"]);
     expect(jsonFallback.text).toBe("Non-stream proxy response");
     expect(jsonFallback.tokens).toBe(19);
+    expect(jsonFallback.usage?.estimated).toBe(true);
+    expect(jsonFallback.usage?.costMicros).toBeUndefined();
   });
 
   test("Anthropic SSE streams text_delta live, assembles input_json_delta tool_use blocks, and falls back cleanly on application/json", async () => {
@@ -563,7 +580,7 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
         );
       }
       return sseResponse([
-        'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-opus-4-6","usage":{"input_tokens":110,"output_tokens":1}}}\n\n',
+        'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-opus-4-6","usage":{"input_tokens":110,"output_tokens":1,"cache_read_input_tokens":20,"cache_creation_input_tokens":4}}}\n\n',
         'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
         'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking "}}\n\n',
         'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sources."}}\n\n',
@@ -622,7 +639,16 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
       ],
       provider: "Anthropic",
       model: "claude-opus-4-6",
-      tokens: 174,
+      tokens: 198,
+      usage: {
+        inputTokens: 134,
+        outputTokens: 64,
+        cacheReadTokens: 20,
+        cacheWriteTokens: 4,
+        estimated: false,
+        costMicros: 2185,
+        costSource: "catalog",
+      },
       cut: true,
     });
 
@@ -635,6 +661,7 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     expect(jsonDeltas).toEqual(["Anthropic JSON fallback"]);
     expect(fallbackAns.text).toBe("Anthropic JSON fallback");
     expect(fallbackAns.tokens).toBe(20);
+    expect(fallbackAns.usage).toMatchObject({ inputTokens: 15, outputTokens: 5, costMicros: 120, costSource: "catalog" });
     expect(fallbackAns.cut).toBe(false);
   });
 
@@ -666,5 +693,71 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     );
     expect(optedInOps.capabilities).toEqual(["records", "web"]);
     expect(narrowAiCapabilityUses(optedInOps, ["WEB"]).capabilities).toEqual(["web"]);
+  });
+});
+
+describe("Routed model usage", () => {
+  test("routes by provider as well as model, without guessing a custom endpoint's limits or prices", () => {
+    const main = defaultCityRoutes().ai.main;
+    expect(modelMetadata(main)).toMatchObject({ contextWindow: 1_000_000, maxTokens: 393_216, reasoning: true, input: ["text", "image"] });
+    expect(modelMetadata({ provider: "custom:proxy", model: main.model })).toEqual({});
+    expect(modelMetadata({ provider: "deepseek", model: "unknown" })).toEqual({});
+    expect(modelMetadata({ provider: "openai", model: "gpt-4.1-mini" })).toMatchObject({ reasoning: false, maxTokens: 32_768 });
+  });
+
+  test("DeepSeek cache hits are included in input, with off-peak and peak USD estimates", async () => {
+    const call = async (created: number) =>
+      callOpenAiCompatible({
+        providerLabel: "DeepSeek",
+        model: "deepseek-flash",
+        baseUrl: "https://api.deepseek.com",
+        key: "",
+        timeoutMs: 1000,
+        req: { messages: [{ role: "user", content: "ping" }] },
+        fetcher: async () =>
+          Response.json({
+            created,
+            choices: [{ message: { content: "pong" } }],
+            usage: { prompt_tokens: 2000, prompt_cache_hit_tokens: 1000, prompt_cache_miss_tokens: 1000, completion_tokens: 100 },
+          }),
+      });
+    const weekend = await call(Date.UTC(2026, 11, 12, 2) / 1000);
+    expect(weekend.tokens).toBe(2100);
+    expect(weekend.usage).toEqual({
+      inputTokens: 2000,
+      outputTokens: 100,
+      cacheReadTokens: 1000,
+      cacheWriteTokens: 0,
+      estimated: false,
+      costMicros: 213,
+      costSource: "catalog",
+    });
+    expect((await call(Date.UTC(2026, 11, 11, 2) / 1000)).usage?.costMicros).toBe(426);
+  });
+
+  test.each([0, 0.0034])("OpenRouter cost %d beats catalog estimates and cached prompt details survive SSE", async (cost) => {
+    const usage = { prompt_tokens: 100, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 31, cache_write_tokens: 9 }, cost };
+    const result = await callOpenAiCompatible({
+      providerLabel: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-5.4",
+      key: "",
+      timeoutMs: 1000,
+      req: { messages: [{ role: "user", content: "ping" }], onDelta: () => {} },
+      fetcher: async () =>
+        new Response(`data: ${JSON.stringify({ usage, choices: [] })}\n\ndata: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    expect(result.tokens).toBe(107);
+    expect(result.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 7,
+      cacheReadTokens: 31,
+      cacheWriteTokens: 9,
+      estimated: false,
+      costSource: "provider",
+      costMicros: Math.round(cost * 1_000_000),
+    });
   });
 });

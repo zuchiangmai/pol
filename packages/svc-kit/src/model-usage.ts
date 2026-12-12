@@ -1,0 +1,74 @@
+import type { ModelTarget } from "./catalog.ts";
+import { modelMetadata } from "./model-metadata.ts";
+import type { RoutedChatRequest } from "./router.ts";
+import { asObject } from "./svc-kit.ts";
+
+/** Input includes cache reads and writes. Estimated describes token counts. Only provider costs are reported charges. */
+export interface ModelUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly estimated: boolean;
+  readonly costMicros?: number;
+  readonly costSource?: "provider" | "catalog";
+}
+
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function costOf(
+  target: ModelTarget,
+  raw: Record<string, unknown>,
+  usage: ModelUsage,
+  at: Date,
+): Pick<ModelUsage, "costMicros" | "costSource"> {
+  const reported = target.provider === "openrouter" ? raw.cost : raw.cost_usd;
+  if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0 && reported <= Number.MAX_SAFE_INTEGER / 1e6) {
+    return { costMicros: Math.round(reported * 1e6), costSource: "provider" };
+  }
+  const rates = modelMetadata(target, at, usage.inputTokens).cost;
+  if (!rates) return {};
+  const uncached = usage.inputTokens - usage.cacheReadTokens - usage.cacheWriteTokens;
+  const cost =
+    uncached * rates.input +
+    usage.outputTokens * rates.output +
+    usage.cacheReadTokens * rates.cacheRead +
+    usage.cacheWriteTokens * rates.cacheWrite;
+  return { costMicros: Math.round(cost), costSource: "catalog" };
+}
+
+export function meterChat(
+  target: ModelTarget,
+  req: RoutedChatRequest,
+  text: string,
+  calls: readonly unknown[] | undefined,
+  raw: Record<string, unknown> = {},
+  created?: unknown,
+): { tokens: number; usage: ModelUsage } {
+  const details = asObject(raw.prompt_tokens_details);
+  const read = count(raw.cache_read_input_tokens) ?? count(raw.prompt_cache_hit_tokens) ?? count(details?.cached_tokens) ?? 0;
+  const write = count(raw.cache_creation_input_tokens) ?? count(details?.cache_write_tokens) ?? 0;
+  const miss = count(raw.prompt_cache_miss_tokens);
+  const total = count(raw.total_tokens);
+  const nativeInput = count(raw.input_tokens);
+  const input =
+    nativeInput !== undefined ? nativeInput + read + write : (count(raw.prompt_tokens) ?? (miss !== undefined ? miss + read : undefined));
+  const output = count(raw.completion_tokens) ?? count(raw.output_tokens);
+  const estimated = (input === undefined || output === undefined) && (total === undefined || (input === undefined && output === undefined));
+  const outputEstimate = () => Math.ceil((text.length + (calls?.length ? JSON.stringify(calls).length : 0)) / 4);
+  const outputTokens =
+    output ??
+    (total === undefined ? outputEstimate() : input === undefined ? Math.min(total, outputEstimate()) : Math.max(0, total - input));
+  const inputTokens =
+    input ??
+    (total === undefined
+      ? Math.max(1, Math.ceil(JSON.stringify([req.messages, req.tools]).length / 4))
+      : Math.max(0, total - outputTokens));
+  const cacheReadTokens = Math.min(inputTokens, read);
+  const cacheWriteTokens = Math.min(inputTokens - cacheReadTokens, write);
+  const usage = { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, estimated };
+  const at = typeof created === "number" && created > 0 ? new Date(created * 1000) : new Date();
+  return { tokens: inputTokens + outputTokens, usage: { ...usage, ...costOf(target, raw, usage, at) } };
+}
