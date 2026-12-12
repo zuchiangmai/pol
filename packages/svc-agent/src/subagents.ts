@@ -1,12 +1,31 @@
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { createRegistry, defineExtension, defineTask, Harness, type TaskId } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, defineTask, Harness, type TaskId, type TaskOutcome } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 export type SubagentBatch = { mode: "parallel" | "chain"; tasks: string[] };
+export type SubagentRequest = SubagentBatch | { mode: "recover" };
 type Result = { status: "completed"; result: string } | { status: "failed" | "aborted" };
 type Checkpoint = { phase: "start" } | { phase: "collect"; children: TaskId<string>[] };
 const kind = "pol.subagents";
+const childKind = "pol.subagent";
+
+function reviewResult(outcome?: TaskOutcome<unknown>): Result {
+  if (!outcome || outcome.status === "aborted") return { status: "aborted" };
+  if (outcome.status !== "completed" || typeof outcome.result !== "string") return { status: "failed" };
+  return { status: "completed", result: outcome.result };
+}
+
+export async function recoverSubagents(path: string, signal: AbortSignal): Promise<Result[]> {
+  const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
+  const storage = await openNodeSqliteStorage(path);
+  try {
+    const rows = await storage.scanTasks({ kind: childKind }, 3, undefined, context);
+    return rows.items.map(({ state }) => reviewResult(state.status === "terminal" ? state.outcome : undefined));
+  } finally {
+    await storage.close(BACKGROUND_CONTEXT);
+  }
+}
 
 export async function runSubagents(
   path: string,
@@ -16,7 +35,7 @@ export async function runSubagents(
 ): Promise<Result[]> {
   signal.throwIfAborted();
   const child = defineTask<string, { phase: "run" }, string>({
-    name: "pol.subagent",
+    name: childKind,
     version: 1,
     initial: () => ({ phase: "run" }),
     phases: {
@@ -67,12 +86,7 @@ export async function runSubagents(
             const id = await tx.createTask(child, brief, { ownership: { kind: "task", taskId: task.id }, abandonOnRestart: true });
             return { status: "waiting", checkpoint: { phase: "collect", children: [...children, id] }, on: [id], policy: "allSettled" };
           }
-          const result = outcomes.map(
-            (o): Result =>
-              o.status === "completed"
-                ? { status: "completed", result: o.result }
-                : { status: o.status === "aborted" ? "aborted" : "failed" },
-          );
+          const result = outcomes.map(reviewResult);
           return { status: "terminal", outcome: { status: "completed", result } };
         }, ctx);
       },

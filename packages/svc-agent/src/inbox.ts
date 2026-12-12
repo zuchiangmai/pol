@@ -74,6 +74,7 @@ const SCHEMA = `
     started_at integer not null,
     expires_at integer not null,
     saving integer not null default 0,
+    workflow_key text,
     finished_at integer,
     result text
   ) strict;
@@ -92,6 +93,9 @@ export class AgentInbox {
     db.exec(SCHEMA);
     if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'delivery'").get()) {
       db.exec("alter table agent_inputs add column delivery text");
+    }
+    if (!db.prepare("select 1 from pragma_table_info('agent_runs') where name = 'workflow_key'").get()) {
+      db.exec("alter table agent_runs add column workflow_key text");
     }
   }
 

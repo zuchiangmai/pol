@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { runSubagents } from "../src/subagents.ts";
+import { recoverSubagents, runSubagents } from "../src/subagents.ts";
 
 function database() {
   const dir = mkdtempSync(join(tmpdir(), "pol-subagents-"));
@@ -31,6 +31,7 @@ test("Pi runs independent briefs in parallel and reopens the same graph without 
   ];
   expect(await run()).toEqual(expected);
   expect(await run()).toEqual(expected);
+  expect(await recoverSubagents(db, new AbortController().signal)).toEqual(expected);
   expect(started.sort()).toEqual(["first", "second"]);
 });
 

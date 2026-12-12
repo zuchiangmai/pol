@@ -39,7 +39,7 @@ import { AgentInterruption } from "./interruption.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
-import type { SubagentBatch } from "./subagents.ts";
+import type { SubagentRequest } from "./subagents.ts";
 import {
   assertCanFlowTo,
   canFlowTo,
@@ -110,7 +110,7 @@ export interface ToolRunContext {
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
   readonly onMemoryChanged?: () => Promise<void> | void;
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
-  readonly onSubagents?: (batch: SubagentBatch) => Promise<unknown>;
+  readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
@@ -1572,17 +1572,19 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const subagents: AgentTool = {
     name: "subagents",
     description:
-      "Delegate up to three independent analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Each Pi child has no tools or session history and uses this task's budget. Check the results yourself. They are not deliveries or approval.",
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. After an interruption, use recover without tasks to inspect the last batch before retrying. Verify results before delivery.",
     parameters: {
       type: "object",
-      required: ["mode", "tasks"],
+      required: ["mode"],
       additionalProperties: false,
       properties: {
-        mode: { type: "string", enum: ["parallel", "chain"] },
+        mode: { type: "string", enum: ["parallel", "chain", "recover"] },
         tasks: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 6000 } },
       },
     },
     async execute({ mode, tasks }, ctx) {
+      if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
+      if (mode === "recover" && tasks === undefined) return ctx.onSubagents({ mode });
       if (
         (mode !== "parallel" && mode !== "chain") ||
         !Array.isArray(tasks) ||
@@ -1592,7 +1594,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       ) {
         throw new Error("Expected parallel or chain and one to three short text briefs.");
       }
-      if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
       return ctx.onSubagents({ mode, tasks: tasks.map((t) => t.trim()) });
     },
   };

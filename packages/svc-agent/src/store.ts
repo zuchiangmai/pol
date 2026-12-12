@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
@@ -14,7 +14,7 @@ import {
 } from "@pol/svc-kit";
 import { type BotSkill, readBotSkill } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
-import { AgentInbox, inputDigest } from "./inbox.ts";
+import { AgentInbox, inputDigest, type RunLease } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
 import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
@@ -835,13 +835,35 @@ export function agentDbPath(root: string): string {
 export class AgentStore {
   private readonly workflows: string | undefined;
 
-  workflowPath(job: string, task: string, batch: unknown): string {
+  workflowPath(job: string, task: string, batch: unknown, lease?: RunLease): string {
     if (!this.workflows) return ":memory:";
     mkdirSync(this.workflows, { recursive: true, mode: 0o700 });
-    const key = createHash("sha256")
-      .update(JSON.stringify([job, task, batch]))
-      .digest("hex");
+    const key = inputDigest({ job, task, batch });
+    if (lease) {
+      this.inbox.assertCurrent(lease);
+      this.db
+        .prepare("update agent_runs set workflow_key = ? where generation = ? and job_id = ? and task_id = ? and finished_at is null")
+        .run(key, lease.generation, job, task);
+    }
     return join(this.workflows, `${key}.sqlite`);
+  }
+
+  previousWorkflow(lease: RunLease, asker: string): string | undefined {
+    this.inbox.assertCurrent(lease);
+    if (!this.workflows) return;
+    const prior = this.db
+      .prepare(`select workflow_key,payer,result from agent_runs
+      where job_id = ? and generation < ? order by generation desc limit 1`)
+      .get(lease.jobId, lease.generation);
+    if (
+      prior?.payer !== asker ||
+      prior.result !== "interrupted" ||
+      typeof prior.workflow_key !== "string" ||
+      !/^[0-9a-f]{64}$/.test(prior.workflow_key)
+    )
+      return;
+    const path = join(this.workflows, `${prior.workflow_key}.sqlite`);
+    return existsSync(path) ? path : undefined;
   }
 
   readonly manuscripts: ManuscriptStore;

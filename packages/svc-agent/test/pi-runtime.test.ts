@@ -97,7 +97,7 @@ test("Pi child requests can only complete their brief once and use the parent's 
     gate.handle(
       new Request(gateUrl + route, {
         method: "POST",
-        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify(value),
       }),
     );
@@ -296,6 +296,79 @@ test("Only a matched archive MCP call supplies shortlist evidence, without loggi
     });
   expect(verify(events).ok).toBe(true);
   expect(verify(events.filter((e) => e.kind !== "tool_call")).ok).toBe(false);
+});
+
+test("An explicit continuation reads the interrupted chain across a host restart without launching a child", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-workflow-restart-"));
+  const path = agentDbPath(dir);
+  let store = new AgentStore(path);
+  onTestFinished(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { job } = store.createJob({ city, asker, owner: city, ask: "Review this", slot: "writing", think: false, messages: [], now: 100 });
+  const first = store.inbox.claim(job.id, 101, () => 102);
+  if (!first) throw new Error("No initial lease");
+  store.inbox.dispatch(first, 102);
+  const batch = { mode: "chain" as const, tasks: ["Draft", "Review", "Summarize"] };
+  const controller = new AbortController();
+  const db = store.workflowPath(job.id, first.taskId, batch, first);
+  const { runSubagents } = await import("../src/subagents.ts");
+  await expect(
+    runSubagents(db, batch, controller.signal, async (brief) => {
+      if (brief === "Draft") return "First review";
+      controller.abort();
+      return "No receipt";
+    }),
+  ).rejects.toThrow();
+  store.close();
+  store = new AgentStore(path);
+  expect(store.recoverRunning(city, 1_000_000)).toEqual([job.id]);
+  store.inbox.enqueue({ jobId: job.id, asker, prompt: "Recover the reviews", at: 1_000_001 }, "say");
+  store.updateJob(job.id, { state: "queued", updatedAt: 1_000_001 });
+  const lease = store.inbox.claim(job.id, 1_000_002, () => 1_000_003);
+  if (!lease) throw new Error("No continuation lease");
+  expect(lease.taskId).not.toBe(first.taskId);
+  const { session, gate } = fixture(
+    async () => {
+      throw new Error("Unexpected model call");
+    },
+    { store },
+  );
+  let launches = 0;
+  const opts = {
+    gate,
+    gateUrl,
+    store,
+    session: { ...session, jobId: job.id, lease },
+    systemPrompt: "",
+    prompt: "Continue",
+    timeoutMs: 5000,
+    sandbox: {
+      name: "fixture",
+      async exec() {
+        launches++;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 5000 }));
+  const tool = tools.get("subagents");
+  if (!tool) throw new Error("No subagents tool");
+  const result = await tool.execute(
+    { mode: "recover" },
+    {
+      city,
+      asker,
+      jobId: job.id,
+      signal: session.signal,
+      onSubagents: (request) => gate.delegate(opts, request, session.signal),
+    },
+  );
+  expect(result).toEqual([{ status: "completed", result: "First review" }, { status: "aborted" }]);
+  expect(launches).toBe(0);
+  expect(store.previousWorkflow(lease, "someone-else")).toBeUndefined();
+  expect(() => store.previousWorkflow(first, asker)).toThrow(/expired/);
 });
 
 test("a successful process must still return a final assistant message", async () => {

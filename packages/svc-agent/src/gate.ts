@@ -25,7 +25,7 @@ import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
-import type { SubagentBatch } from "./subagents.ts";
+import type { SubagentRequest } from "./subagents.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { searchIndex } from "./tool-results.ts";
 import { buildProposedDraft, checkToolDestinationFlow, createBuiltinTools, ToolRegistry, type ToolRunContext } from "./tools.ts";
@@ -865,10 +865,19 @@ export class AgentGate {
     });
   }
 
-  async delegate(opts: RunPiInSandboxOptions, batch: SubagentBatch, signal: AbortSignal) {
+  async delegate(opts: RunPiInSandboxOptions, batch: SubagentRequest, signal: AbortSignal) {
     const { session, store } = opts;
-    const { runSubagents } = await import("./subagents.ts");
-    const path = store.workflowPath(session.jobId, session.lease?.taskId ?? session.runKey ?? session.jobId, batch);
+    const { recoverSubagents, runSubagents } = await import("./subagents.ts");
+    signal.throwIfAborted();
+    if (batch.mode === "recover") {
+      const path =
+        !session.routine && session.lease?.jobId === session.jobId ? store.previousWorkflow(session.lease, session.asker) : undefined;
+      if (!path) throw new Error("No interrupted reviews are available for this request.");
+      const results = await recoverSubagents(path, signal);
+      store.inbox.assertCurrent(session.lease);
+      return results;
+    }
+    const path = store.workflowPath(session.jobId, session.lease?.taskId ?? session.runKey ?? session.jobId, batch, session.lease);
     const budget = Math.floor((session.tokenCap - session.tokensUsed) / (batch.tasks.length + 1));
     return runSubagents(path, batch, signal, async (brief, active) => {
       store.inbox.assertCurrent(session.lease);

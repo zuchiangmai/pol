@@ -20,7 +20,9 @@ Ask the Bot for independent reviews in parallel or a sequence of revisions. Each
 
 Each child runs a separate Pi process in the same cloud computer. Give each child the required context. Children receive no chat history, tools or publishing authority. Each call counts against the original task's steps and budget.
 
-For the same batch in the same task, Pol can recover stored results from Pi Durable. An interrupted child may already have cost money. Inspect the result before starting a fresh task. Pol marks unfinished child calls as aborted on restart.
+Pol reuses completed results for the same batch in the same task. An interrupted child may already have cost money.
+
+After an interruption, ask the same Bot to recover the last reviews in your next message. Pi can call `pol_subagents` with mode `recover` and no briefs. Recovery reads the stored results for your previous interrupted run without starting another child. Unfinished calls appear as aborted. Review the results before requesting another attempt.
 
 ## Check sources and delivery
 
