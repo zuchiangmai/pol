@@ -20,7 +20,7 @@ import DidService from "@pol/host/did";
 import HttpService from "@pol/host/http";
 import QuotaService from "@pol/host/quota";
 import RecordsService from "@pol/host/records";
-import { CityServiceHub, defaultCityRoutes } from "@pol/svc-kit";
+import { CityServiceHub, defaultCityRoutes, SvcFailure } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -142,6 +142,7 @@ async function makeIdentity(directoryRoutes: Map<string, () => Response>): Promi
 }
 
 async function createVenueHarness(opts?: {
+  readonly composer?: StartVenueDaemonOptions["composer"];
   readonly maxBlobTotalBytes?: number;
   readonly recorderBlobTotalBytes?: number;
   readonly holdBreakMs?: number;
@@ -297,6 +298,7 @@ async function createVenueHarness(opts?: {
   });
 
   const engine = startVenueDaemon(root, venueConfig, {
+    ...(opts?.composer ? { composer: opts.composer } : {}),
     transcriber: {
       async transcribe(audioBytes) {
         parseOggOpusStream(audioBytes, true);
@@ -495,6 +497,130 @@ function routedVenue(h: TestHarness) {
   const overrides = { planner: createDefaultVenuePlanner(hub), composer: createDefaultVenueComposer(hub) };
   return { overrides, chatCalls: () => calls };
 }
+
+const longTalk = Array.from({ length: 601 }, (_, i) => ({
+  t: i * 6_000,
+  d: 5_000,
+  sp: i === 600 ? "2" : "1",
+  text:
+    i === 600
+      ? "What did the final ballot decide about the shared garden?"
+      : `Point ${i} on the evidence for the garden proposal and the conditions for a successful vote by residents.`,
+}));
+
+describe("whole-session venue manuscripts", () => {
+  test("alignment and both writing tasks see the final question, preserve the payer, and reuse paid work", async () => {
+    const h = await createVenueHarness();
+    const ledger = h.root.quota.city.ai;
+    if (!ledger) throw new Error("Missing AI ledger");
+    const work = { ledger, payer: h.cityDid, accounts: new Set([h.cityDid]), task: "talk", store: h.engine.store };
+    const hub = new CityServiceHub({ root: h.dataDir, city: h.cityDid, env: { DEEPSEEK_API_KEY: "test" } });
+    const chat = vi.spyOn(hub, "chat").mockImplementation(async (req) => {
+      const answer =
+        req.billing?.purpose === "align_slides"
+          ? {
+              flips: [
+                { t: 0, page: 1 },
+                { t: 3_000_000, page: 2 },
+              ],
+            }
+          : req.billing?.purpose === "deck_article"
+            ? { sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "The proposal in pictures." }] }] }
+            : { lead: "The vote", text: "# A full account\n\n[00:00] The garden proposal." };
+      return { text: JSON.stringify(answer), cut: false, model: "model", provider: "test", tokens: 1 };
+    });
+    const composer = createDefaultVenueComposer(hub);
+    const photos = [0, 3_000_000].map((at) => ({
+      itemRef: `photo-${at}`,
+      by: h.coordinator.did,
+      at,
+      title: "Garden",
+      about: "",
+      cid: "photo",
+      mime: "image/jpeg",
+      size: 1024,
+      width: 1600,
+      height: 900,
+    }));
+    const flips = await composer.alignSlides(photos, longTalk, 3_610_000, 0, work);
+    const article = await composer.composeDeckArticle(photos, flips, longTalk, { work });
+    const input = { title: "Garden", spaceName: "Hall", segs: longTalk, work };
+    const note = await composer.composeLongNote(input);
+    const calls = chat.mock.calls.map(([req]) => req);
+    for (const purpose of ["align_slides", "deck_article", "summary"]) {
+      const requests = calls.filter((req) => req.billing?.purpose === purpose);
+      expect(requests.length).toBeGreaterThan(0);
+      expect(requests.length).toBeLessThanOrEqual(4);
+      expect(
+        requests.every((req) => req.billing?.payer === h.cityDid && req.slot === (purpose === "align_slides" ? "fast" : "writing")),
+      ).toBe(true);
+      const prompts = requests.map((req) => req.messages.find((msg) => msg.role === "user")?.content ?? "");
+      expect(prompts.every((prompt) => prompt.length <= 36_000)).toBe(true);
+      const evidence = prompts.join("\n");
+      expect(evidence.includes("Point 0 on")).toBe(true);
+      expect(evidence.includes("the final ballot decide")).toBe(true);
+      if (purpose !== "align_slides") expect(evidence.includes("Speaker 2")).toBe(true);
+    }
+    expect(article[0]?.paragraphs[0]?.text).toBe("The proposal in pictures.");
+    expect(article.at(-1)?.slide).toBe(2);
+    expect(article.at(-1)?.paragraphs.at(-1)?.text).toContain("the final ballot decide");
+    expect(note.lead).toBe("The vote");
+    expect(note.text).toContain("A full account");
+    expect(note.text).not.toContain("proposal in pictures");
+    expect(await composer.composeLongNote(input)).toEqual(note);
+    expect(chat).toHaveBeenCalledTimes(calls.length);
+  });
+
+  test("a budget refusal stops further calls and retains edited prose alongside later source excerpts", async () => {
+    const h = await createVenueHarness();
+    const ledger = h.root.quota.city.ai;
+    if (!ledger) throw new Error("Missing AI ledger");
+    const work = { ledger, payer: h.cityDid, accounts: new Set([h.cityDid]), task: "limited", store: h.engine.store };
+    const hub = new CityServiceHub({ root: h.dataDir, city: h.cityDid, env: { DEEPSEEK_API_KEY: "test" } });
+    const chat = vi
+      .spyOn(hub, "chat")
+      .mockResolvedValueOnce({
+        text: JSON.stringify({ lead: "Garden vote", text: "# The edited opening" }),
+        cut: false,
+        model: "model",
+        provider: "test",
+        tokens: 1,
+      })
+      .mockRejectedValue(new SvcFailure("full", "No more budget", { kind: "budget", scope: "city", status: "exhausted" }));
+    const note = await createDefaultVenueComposer(hub).composeLongNote({ title: "Garden", spaceName: "Hall", segs: longTalk, work });
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(note.lead).toBe("Garden vote");
+    expect(note.text.startsWith("# The edited opening")).toBe(true);
+    expect(note.text.includes("Transcript excerpts")).toBe(true);
+    expect(note.text.includes("[1:00:00] Speaker 2")).toBe(true);
+    expect(note.text.length).toBeLessThanOrEqual(19_500);
+  });
+
+  test("the offline note fits the record with the opening, middle and attributed closing question intact", async () => {
+    const note = await createDefaultVenueComposer().composeLongNote({ title: "Garden", spaceName: "Hall", segs: longTalk });
+    expect(note.text.length).toBeLessThanOrEqual(19_500);
+    expect(note.text.includes("Point 0 on")).toBe(true);
+    expect(note.text.includes("Point 300 on")).toBe(true);
+    expect(note.text.includes('[1:00:00] Speaker 2: "What did the final ballot decide')).toBe(true);
+  });
+
+  test("unsupported quoted words or clock references fall back to attributed source text", async () => {
+    const h = await createVenueHarness();
+    const ledger = h.root.quota.city.ai;
+    if (!ledger) throw new Error("Missing AI ledger");
+    const work = { ledger, payer: h.cityDid, accounts: new Set([h.cityDid]), task: "citations", store: h.engine.store };
+    const hub = new CityServiceHub({ root: h.dataDir, city: h.cityDid, env: { DEEPSEEK_API_KEY: "test" } });
+    const composer = createDefaultVenueComposer(hub);
+    const chat = vi.spyOn(hub, "chat");
+    for (const [i, text] of ['[00:00] Speaker 1: "A false quote."', "[22:15] A false time."].entries()) {
+      chat.mockResolvedValueOnce({ text: JSON.stringify({ text }), cut: false, model: "model", provider: "test", tokens: 1 });
+      const note = await composer.composeLongNote({ title: `Garden ${i}`, spaceName: "Hall", segs: longTalk.slice(0, 2), work });
+      expect(note.text).not.toContain("A false");
+      expect(note.text).toContain("Point 0 on");
+    }
+    expect(chat).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("venue workflow billing", () => {
   test("an omitted transcription price follows the city, while explicit zero remains unknown", () => {
@@ -1209,7 +1335,8 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
   });
 
   test("5. publishes unlinked_draft for unscheduled talk, auto-claims on retroactive ev/event (Loop A), and builds arc/deck on late photos (Loop C)", async () => {
-    const h = await createVenueHarness({ photoDebounceMs: 30 });
+    const composer = createDefaultVenueComposer();
+    const h = await createVenueHarness({ photoDebounceMs: 30, composer });
     const spaceRef = `${h.coordinator.did}~garden-tent`;
     const tTalk = Date.UTC(2026, 10, 18, 16, 0, 0);
     const p0 = makeOggPartBytes(55, 51, 0);
@@ -1401,6 +1528,41 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
       expect(Array.isArray(parsedArt.sections)).toBe(true);
       expect(parsedArt.sections?.length).toBeGreaterThanOrEqual(1);
     }
+
+    let editStatus = "";
+    const compose = vi.spyOn(composer, "composeDeckArticle").mockImplementationOnce(async () => {
+      editStatus = await h.deliverSigned(h.coordinator, "arc/edit", deckRef, { title: "Reviewed illustrated article", body: "Final copy" });
+      return [];
+    });
+    const bytes = new Uint8Array(600).fill(0x8c);
+    const { cid } = await h.uploadRawBlob(bytes);
+    expect(
+      await h.deliverSigned(
+        h.resident,
+        "arc/file",
+        "photo-late",
+        {
+          kind: "image",
+          title: "Final discussion",
+          event: evRef,
+          w: 1200,
+          h: 800,
+          file: {
+            cid: cid.toString(),
+            type: "image/jpeg",
+            size: bytes.length,
+            blob: { $type: "blob", ref: cid, mime: "image/jpeg", size: bytes.length },
+          },
+        },
+        baseStamp + 5_000,
+      ),
+    ).toBe("ok");
+    await h.engine.flushTimers();
+    expect(compose).toHaveBeenCalledTimes(1);
+    expect(editStatus).toBe("ok");
+    expect(h.readActiveCityRecord(DeckMaterials.type, expectedDeckKey)).toEqual(deckRec);
+    expect(h.readActiveCityRecord(DeckArticles.type, firstArtKey)).toEqual(artRec);
+    expect(h.engine.store.getWindow(win0?.windowId ?? "")?.photoCids).toEqual(withPhotosWin?.photoCids);
   });
 
   test("6. suppresses duplicate backup-mic reel (> 50% overlap and > 0.80 trigram similarity) in the same space", async () => {

@@ -885,6 +885,88 @@ test("full 2-turn conversational workflow in the cloud computer: binary .pptx + 
   }
 });
 
+test("whole-session slide writing keeps the final speaker and recovers missing chapters without inventing timestamps", async () => {
+  const attachments = new HostAttachmentStore(makeTempDir());
+  attachments.stageFiles("long", [{ path: "inputs/deck.pptx", bytes: buildSamplePptx() }]);
+  const segs = Array.from({ length: 601 }, (_, i) => ({
+    t: i * 6_000,
+    d: 5_000,
+    sp: i === 600 ? "2" : "1",
+    text:
+      i === 600
+        ? "What did the final ballot decide about the shared garden?"
+        : `Point ${i} on the evidence for the garden proposal and the conditions for a successful vote by residents.`,
+  }));
+  const prompts: string[] = [];
+  let saved: Uint8Array | undefined;
+  const result = await synthesizeDeckArticle({
+    jobId: "long",
+    deckPath: "inputs/deck.pptx",
+    transcriptText: JSON.stringify({ segs }),
+    attachments,
+    keepBlob(bytes, mime) {
+      if (mime === "application/json") saved = bytes;
+      return { cid: Cid.of(RAW, bytes).toString(), size: bytes.byteLength };
+    },
+    async callModel(req) {
+      prompts.push(req.messages.map((m) => m.content).join("\n"));
+      const chapters = [
+        {
+          slide: 1,
+          t: 0,
+          heading: "Opening",
+          paragraphs: ["Original edited opening.", "A second paragraph."],
+          quote: "The vote was unanimous.",
+        },
+      ];
+      return { text: JSON.stringify({ chapters }), model: "model", tokens: 1 };
+    },
+  });
+  expect(result.transcript.segmentCount).toBe(segs.length);
+  expect(prompts.length).toBeLessThanOrEqual(4);
+  expect(prompts.every((prompt) => prompt.length < 38_000)).toBe(true);
+  const evidence = prompts.join("\n");
+  expect(evidence.includes("Point 0 on")).toBe(true);
+  expect(evidence.includes("the final ballot decide")).toBe(true);
+  expect(evidence.includes("Speaker 2")).toBe(true);
+  expect(evidence.includes("3600000ms")).toBe(true);
+  expect(result.arcArticle.sections[0]?.paragraphs[0]).toBe("Original edited opening.");
+  expect(result.arcArticle.sections[0]?.quote).toBeUndefined();
+  expect(result.arcArticle.sections.at(-1)?.paragraphs.at(-1)).toContain("the final ballot decide");
+  const article = saved && readDeckArticle(saved);
+  expect(article?.sections[0]?.paragraphs[1]?.t).toBe(0);
+  expect(article?.sections.at(-1)?.paragraphs.at(-1)?.text).toContain("the final ballot decide");
+});
+
+test("an oversized subtitle survives a mid-session budget stop, including the middle and the closing in Archive", async () => {
+  const attachments = new HostAttachmentStore(makeTempDir());
+  attachments.stageFiles("large", [{ path: "inputs/deck.pptx", bytes: buildSamplePptx() }]);
+  const text = `${"Opening content ".repeat(2_000)}A midpoint correction. ${"More content ".repeat(2_500)}A closing answer.`;
+  const prompts: string[] = [];
+  let saved: Uint8Array | undefined;
+  const result = await synthesizeDeckArticle({
+    jobId: "large",
+    deckPath: "inputs/deck.pptx",
+    transcriptText: JSON.stringify({ segs: [{ t: 900, d: 3_600_000, sp: "9", text }] }),
+    attachments,
+    keepBlob(bytes, mime) {
+      if (mime === "application/json") saved = bytes;
+      return { cid: Cid.of(RAW, bytes).toString(), size: bytes.byteLength };
+    },
+    async callModel(req) {
+      prompts.push(req.messages.map((m) => m.content).join("\n"));
+      if (prompts.length > 1) throw new Error("Daily allowance exhausted");
+      return { text: "{}", model: "model", tokens: 1 };
+    },
+  });
+  expect(prompts.length).toBe(2);
+  expect(prompts[1]?.includes("A midpoint correction")).toBe(true);
+  expect(result.transcript.segmentCount).toBe(1);
+  const paragraphs = saved && readDeckArticle(saved)?.sections.flatMap((s) => s.paragraphs);
+  expect(paragraphs?.every((p) => p.t === 900)).toBe(true);
+  expect(paragraphs?.at(-1)?.text.endsWith("A closing answer.")).toBe(true);
+});
+
 test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and bot handoff attachment forwarding", async () => {
   const dir = makeTempDir();
   const storage = new Storage(dir);
