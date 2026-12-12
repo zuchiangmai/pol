@@ -6,7 +6,10 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  compileManuscript,
   defineCommands,
+  type Manuscript,
+  manuscriptProblems,
   type NextStepResolver,
   recordCodeMap,
   resolveRecordSlug,
@@ -14,7 +17,7 @@ import {
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
-import type { ArcArticle, ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
+import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 
 interface ArchiveDeckAudioPartInput {
@@ -62,7 +65,7 @@ interface ArchiveCommandOps {
   comment(id: string, text: string): Promise<void>;
   mark(id: string, to: ArcMarkTo): Promise<void>;
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
-  saveArticle(blockId: string, lang: string, article: ArcArticle): Promise<void>;
+  saveArticle(blockId: string, lang: string, article: Manuscript): Promise<void>;
   translateTake(takeId: string, lang: string, stop?: AbortSignal): Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake(takeId: string): Promise<void>;
   importTranscript(takeId: string, captions: string): Promise<number>;
@@ -1332,21 +1335,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         ),
     }),
     saveArticle: cmd({
-      doc: "Save an edited slide-synced transcript article for a deck block.",
+      doc: "Save the edited transcript of a slide deck, written in Markdown.",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "Deck block ID or short code"),
         lang: s.doc(s.string(35), "Language code (empty string for original language)"),
-        sections: s.doc(
-          s.array(
-            s.object({
-              slide: s.int(),
-              t: s.int(),
-              paragraphs: s.array(s.object({ t: s.int(), text: s.string(20_000) }), 500),
-            }),
-            500,
-          ),
-          "Structured article sections",
+        markdown: s.doc(
+          s.text(400_000),
+          "`# Title`, an introduction, then chapters such as `## Chapter title @12:30 #4` (time and slide). Start a paragraph with `[12:40]` to set its time; use `- `, `1. `, `### `, `> ` and `![caption](slide:4)` for points, steps, subheadings, quotes and slides.",
         ),
       }),
       ret: s.object({
@@ -1357,28 +1353,27 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         forbidden: "You don’t have permission.",
         not_found: "Item not found",
-        invalid: "Article sections are invalid.",
+        invalid: "The article is not ready to be stored.",
       },
-      run: ({ id, lang, sections }) =>
+      run: ({ id, lang, markdown }) =>
         withBlock(
           id,
           "Run archive.list --kind deck to inspect deck block IDs.",
-          "Verify deck permissions and article sections, then retry archive.saveArticle.",
-          async (b) => {
-            await ops.saveArticle(b.id, lang, { sections });
-            return {
-              ok: true,
-              data: { id: b.id, lang, sections: sections.length },
-            };
+          "Verify deck permissions, then retry archive.saveArticle.",
+          async (b, snap) => {
+            const article = compileManuscript(markdown);
+            const durMs = Math.max(b.dur, snap.tapes.get(b.take)?.dur ?? 0);
+            const problems = manuscriptProblems(article, { pages: b.pages ?? 0, durMs });
+            if (!article || problems.length > 0) {
+              return fail(new Error(problems.join(" ")), "Correct the Markdown and retry archive.saveArticle.", {
+                code: "invalid",
+                retryable: false,
+                field: "markdown",
+              });
+            }
+            await ops.saveArticle(b.id, lang, article);
+            return { ok: true, data: { id: b.id, lang, sections: article.sections.length } };
           },
-          (err) =>
-            err instanceof Error && err.message === "Couldn’t generate. Try again."
-              ? fail(err, "Pass non-empty article sections with valid slide numbers and retry archive.saveArticle.", {
-                  code: "invalid",
-                  retryable: false,
-                  field: "sections",
-                })
-              : undefined,
         ),
     }),
     recordings: cmd({
@@ -1694,7 +1689,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     design: cmd({
-      doc: "Invoke the archive AI design helper (tidy, article, align, or summary payload).",
+      doc: "Invoke the archive AI design helper (tidy, align, or summary payload).",
       effect: "write",
       args: s.object({
         payload: s.doc(s.object({}), "Structured design assistant request payload"),

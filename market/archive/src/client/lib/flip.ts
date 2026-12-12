@@ -1,5 +1,5 @@
 import { stillTranslates, translationLang } from "@pol/app-kit";
-import type { ArcArticle, ArcArticlePara, ArcArticleSec, ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
+import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
 export const TR_LANGS: readonly string[] = [
@@ -122,7 +122,7 @@ export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], 
   return out;
 }
 
-export function firstLang(kept: ReadonlyMap<string, unknown>, chosen: string | undefined, mine: string): string {
+export function firstLang(kept: { readonly has: (key: string) => boolean }, chosen: string | undefined, mine: string): string {
   if (chosen === "") return "";
   if (chosen !== undefined && kept.has(translationLang(chosen))) return translationLang(chosen);
   const own = translationLang(mine);
@@ -274,102 +274,6 @@ export function evenFlips(pages: number, totalMs: number): ArcFlipSet | undefine
   const flips: ArcFlip[] = [];
   for (let i = 0; i < n; i++) flips.push({ t: i * step, page: i + 1 });
   return { flips, end: Math.max(end, (flips.at(-1)?.t ?? 0) + 1000), src: "auto" };
-}
-
-function sectionParas(
-  tp: ArcTape | undefined,
-  sec: DeckSection,
-  lines: readonly TrLine[],
-  trLang: string,
-  seps: readonly string[],
-): ArcArticlePara[] {
-  const out: ArcArticlePara[] = [];
-  for (const p of tp ? paragraphs(tp.segs, sec.idx) : []) {
-    let text = "";
-    let prev = "";
-    for (let pos = 0; pos < p.list.length; pos++) {
-      const segIdx = p.list[pos] ?? -1;
-      const line = lines[segIdx];
-      if (!line) continue;
-      const piece = trLang && line.state !== "none" ? line.tr : line.text;
-      const sep = pos === 0 ? "" : trLang ? gapOf(prev, piece) : (seps[segIdx] ?? " ");
-      text += `${sep}${piece}`;
-      prev = piece;
-    }
-    const clean = text.trim();
-    if (clean) out.push({ t: p.t, text: clean });
-  }
-  return out;
-}
-
-export function plainArticle(
-  tp: ArcTape | undefined,
-  secs: readonly DeckSection[],
-  lines: readonly TrLine[],
-  trLang: string,
-  seps: readonly string[],
-): ArcArticle {
-  const sections: ArcArticleSec[] = [];
-  for (const sec of secs) {
-    const paras = sectionParas(tp, sec, lines, trLang, seps);
-    if (paras.length > 0) sections.push({ slide: sec.n, t: paras[0]?.t ?? sec.t0, paragraphs: paras });
-  }
-  return { sections };
-}
-
-interface ArticleRequest {
-  readonly mode: "article";
-  readonly lang: string;
-  readonly sections: readonly { readonly page: number; readonly t0: number; readonly text: string }[];
-}
-
-export function articleRequests(secs: readonly DeckSection[], lines: readonly TrLine[], trLang: string, max = 3000): ArticleRequest[] {
-  const out: ArticleRequest[] = [];
-  let cur: { page: number; t0: number; text: string }[] = [];
-  let size = 0;
-  const flush = (): void => {
-    if (cur.length > 0) out.push({ mode: "article", lang: trLang, sections: cur });
-    cur = [];
-    size = 0;
-  };
-  for (const sec of secs) {
-    let piece: string[] = [];
-    let pieceT = sec.t0;
-    for (const i of sec.idx) {
-      const line = lines[i];
-      if (!line) continue;
-      const row = `[${line.t}] ${trLang && line.state !== "none" ? line.tr : line.text}`;
-      if (size + row.length > max && (piece.length > 0 || cur.length > 0)) {
-        if (piece.length > 0) cur.push({ page: sec.n, t0: pieceT, text: piece.join("\n") });
-        flush();
-        piece = [];
-      }
-      if (piece.length === 0) pieceT = line.t;
-      piece.push(row);
-      size += row.length + 1;
-    }
-    if (piece.length > 0) cur.push({ page: sec.n, t0: pieceT, text: piece.join("\n") });
-  }
-  flush();
-  return out;
-}
-
-export function joinArticle(
-  tp: ArcTape | undefined,
-  secs: readonly DeckSection[],
-  lines: readonly TrLine[],
-  trLang: string,
-  seps: readonly string[],
-  answers: readonly ArcArticle[],
-): ArcArticle {
-  const edited = answers.flatMap((a) => a.sections.flatMap((s) => s.paragraphs)).sort((a, b) => a.t - b.t);
-  const sections: ArcArticleSec[] = [];
-  for (const sec of secs) {
-    const mine = edited.filter((p) => p.t >= sec.t0 && p.t < sec.t1);
-    const paras = mine.length > 0 ? mine : sectionParas(tp, sec, lines, trLang, seps);
-    if (paras.length > 0) sections.push({ slide: sec.n, t: paras[0]?.t ?? sec.t0, paragraphs: paras });
-  }
-  return { sections };
 }
 
 export function buildAlignPayload(

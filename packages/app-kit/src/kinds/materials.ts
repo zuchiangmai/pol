@@ -91,12 +91,15 @@ export interface DeckArticlePara {
 export interface DeckArticleSection {
   readonly slide: number;
   readonly t: number;
+  readonly title?: string;
   readonly paragraphs: readonly DeckArticlePara[];
 }
 
 /** Parsed `arc/article` JSON payload for an Illustrated Deck. */
 export interface DeckArticleContent {
   readonly lang: string;
+  readonly title?: string;
+  readonly lead?: string;
   readonly sections: readonly DeckArticleSection[];
 }
 
@@ -591,20 +594,31 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
     if (!isPlainObject(sec)) continue;
     const slide = Math.trunc(Number(sec.slide) || 0);
     const at = nonNegMs(sec.t) ?? 0;
+    const secTitle = typeof sec.title === "string" ? normalizeTranscriptProse(sec.title).slice(0, 200) : "";
     const paragraphs: DeckArticlePara[] = [];
     for (const p of Array.isArray(sec.paragraphs) ? sec.paragraphs : []) {
       if (!isPlainObject(p) || typeof p.text !== "string") continue;
+      if (p.kind === "figure") continue;
       const clean = normalizeTranscriptProse(p.text).slice(0, 4000);
       if (clean !== "") paragraphs.push({ t: nonNegMs(p.t) ?? at, text: clean });
     }
     if (paragraphs.length === 0) continue;
     sections.push({
       slide: slide >= 0 ? slide : 0,
-      t: paragraphs[0]?.t ?? at,
+      t: secTitle !== "" ? at : (paragraphs[0]?.t ?? at),
+      ...(secTitle !== "" ? { title: secTitle } : {}),
       paragraphs,
     });
   }
-  return sections.length > 0 ? { lang: value.lang, sections } : undefined;
+  if (sections.length === 0) return undefined;
+  const title = typeof value.title === "string" ? normalizeTranscriptProse(value.title).slice(0, 200) : "";
+  const lead = typeof value.lead === "string" ? normalizeTranscriptProse(value.lead).slice(0, 4000) : "";
+  return {
+    lang: value.lang,
+    ...(title !== "" ? { title } : {}),
+    ...(lead !== "" ? { lead } : {}),
+    sections,
+  };
 }
 
 /** Converts an Illustrated Deck into ordered, non-empty post chapters across article, flip+transcript, transcript-only, and slides-only states. */
@@ -614,6 +628,7 @@ export function buildDeckChapters(input: BuildDeckChaptersInput): readonly DeckC
     .map((sec) => ({
       slide: sec.slide,
       t: sec.t,
+      ...(sec.title ? { title: sec.title } : {}),
       paragraphs: sec.paragraphs.map((p) => p.text.replace(/\s+/g, " ").trim()).filter((t) => t.length > 0),
     }))
     .filter((sec) => sec.paragraphs.length > 0);
@@ -626,7 +641,7 @@ export function buildDeckChapters(input: BuildDeckChaptersInput): readonly DeckC
         idx + 1 < articleSections.length
           ? Math.max(timeMs, Math.round(articleSections[idx + 1]?.t ?? timeMs))
           : (input.flipEnd ?? Number.POSITIVE_INFINITY);
-      const heading = deriveChapterHeading(slide, input.slideTexts, sec.paragraphs[0]);
+      const heading = sec.title?.trim() || deriveChapterHeading(slide, input.slideTexts, sec.paragraphs[0]);
       const quote = pickChapterQuote(timeMs, nextTimeMs, sec.paragraphs, heading, input.take, input.transcript);
       return {
         index: idx,

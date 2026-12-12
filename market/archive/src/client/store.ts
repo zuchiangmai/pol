@@ -1,6 +1,6 @@
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { ArcArticle, ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcSharer, ArcTapePart, Block } from "../model.ts";
+import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcSharer, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { TidyItem, TidyResult } from "./lib/tidy.ts";
@@ -112,7 +112,6 @@ export interface ArchiveFace {
   add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;
   addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: ArcSharer | null) => Promise<string>;
   saveFlips?: (blockId: string, flips: readonly ArcFlip[], end: number) => Promise<void>;
-  saveArticle?: (blockId: string, lang: string, article: ArcArticle) => Promise<void>;
   translateTake?: (
     takeId: string,
     lang: string,

@@ -1,31 +1,88 @@
-import type { ArcArticle } from "../../model.ts";
+import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
 import { cleanDownloadStem } from "./tape.ts";
+
+interface TextRun {
+  readonly at: number;
+  readonly text: string;
+  readonly bold: boolean;
+}
+
+interface ManuscriptGroup {
+  readonly kind: "points" | "steps" | "one";
+  readonly items: readonly ManuscriptPara[];
+}
+
+export function textRuns(p: ManuscriptPara): readonly TextRun[] {
+  const out: TextRun[] = [];
+  let at = 0;
+  const push = (end: number, bold: boolean): void => {
+    if (end > at) out.push({ at, text: p.text.slice(at, end), bold });
+    at = end;
+  };
+  for (const [start, end] of p.marks ?? []) {
+    push(start, false);
+    push(end, true);
+  }
+  push(p.text.length, false);
+  return out;
+}
+
+export function manuscriptGroups(paragraphs: readonly ManuscriptPara[]): readonly ManuscriptGroup[] {
+  const out: { kind: ManuscriptGroup["kind"]; items: ManuscriptPara[] }[] = [];
+  for (const p of paragraphs) {
+    const kind = p.kind === "point" ? "points" : p.kind === "step" ? "steps" : "one";
+    const last = out.at(-1);
+    if (kind !== "one" && last?.kind === kind) last.items.push(p);
+    else out.push({ kind, items: [p] });
+  }
+  return out;
+}
 
 const ESC: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ESC[c] ?? c);
 
 const STYLE =
-  "body{font:17px/1.75 system-ui,-apple-system,sans-serif;max-width:720px;margin:40px auto;padding:0 20px;color:#1a1a1a}" +
-  "h1{font-size:28px;line-height:1.3;margin:0 0 32px}figure{margin:40px 0 16px}" +
-  "img{display:block;width:100%;height:auto;border:1px solid #ddd;border-radius:6px}" +
-  "figcaption{margin-top:6px;font-size:13px;color:#666}p{margin:0 0 1em}" +
-  "@media print{body{margin:0 auto}figure{break-inside:avoid}}";
+  "body{font:17px/1.8 system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 20px;color:#1a1a1a}" +
+  "h1{font-size:34px;line-height:1.25;margin:0 0 16px}h2{font-size:23px;line-height:1.35;margin:44px 0 14px}h3{font-size:18px;margin:28px 0 10px}" +
+  ".lead{font-size:18px;color:#5c5c5c;margin:0 0 32px}p{margin:0 0 1em}ul,ol{margin:0 0 1em;padding-left:1.4em}li{margin:0 0 .5em}" +
+  "blockquote{margin:24px 0;padding-left:18px;border-left:3px solid #ccc}cite{display:block;font-style:normal;font-size:14px;color:#666}" +
+  "figure{margin:28px 0}img{display:block;width:100%;height:auto;border:1px solid #ddd;border-radius:6px}" +
+  "figcaption{margin-top:8px;font-size:13px;color:#666}.note{font-size:14px;color:#666}" +
+  "@media print{body{margin:0 auto}figure,blockquote{break-inside:avoid}}";
 
-export function articleHtml(
-  title: string,
-  lang: string,
-  article: ArcArticle,
-  slides: ReadonlyMap<number, string>,
-  caption: (page: number) => string,
-): string {
-  const body: string[] = [`<h1>${esc(title)}</h1>`];
-  for (const sec of article.sections) {
-    if (sec.slide > 0) {
-      const pic = slides.get(sec.slide);
-      const img = pic ? `<img src="${esc(pic)}" alt="${esc(caption(sec.slide))}">` : "";
-      body.push(`<figure>${img}<figcaption>${esc(caption(sec.slide))}</figcaption></figure>`);
+const runsHtml = (p: ManuscriptPara): string =>
+  textRuns(p)
+    .map((r) => (r.bold ? `<strong>${esc(r.text)}</strong>` : esc(r.text)))
+    .join("");
+
+function blockHtml(p: ManuscriptPara, slides: ReadonlyMap<number, string>): string {
+  switch (p.kind) {
+    case "sub":
+      return `<h3>${runsHtml(p)}</h3>`;
+    case "quote":
+      return `<blockquote><p>${runsHtml(p)}</p>${p.cite ? `<cite>${esc(p.cite)}</cite>` : ""}</blockquote>`;
+    case "figure": {
+      const pic = slides.get(p.slide ?? 0);
+      return pic ? `<figure><img src="${esc(pic)}" alt="${esc(p.text)}"><figcaption>${esc(p.text)}</figcaption></figure>` : "";
     }
-    for (const p of sec.paragraphs) body.push(`<p>${esc(p.text)}</p>`);
+    case "note":
+      return `<p class="note">${runsHtml(p)}</p>`;
+    default:
+      return `<p>${runsHtml(p)}</p>`;
+  }
+}
+
+export function articleHtml(fallbackTitle: string, lang: string, article: Manuscript, slides: ReadonlyMap<number, string>): string {
+  const title = article.title ?? fallbackTitle;
+  const body: string[] = [`<h1>${esc(title)}</h1>`];
+  if (article.lead) body.push(`<p class="lead">${esc(article.lead)}</p>`);
+  for (const sec of article.sections) {
+    if (sec.title) body.push(`<h2>${esc(sec.title)}</h2>`);
+    for (const group of manuscriptGroups(sec.paragraphs)) {
+      const tag = group.kind === "points" ? "ul" : "ol";
+      if (group.kind === "one") body.push(...group.items.map((p) => blockHtml(p, slides)).filter((x) => x !== ""));
+      else body.push(`<${tag}>${group.items.map((p) => `<li>${runsHtml(p)}</li>`).join("")}</${tag}>`);
+    }
   }
   const head = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style>`;
   return `<!doctype html>\n<html${lang ? ` lang="${esc(lang)}"` : ""}><head>${head}</head><body>\n${body.join("\n")}\n</body></html>\n`;

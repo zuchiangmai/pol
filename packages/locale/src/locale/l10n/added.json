@@ -619,19 +619,7 @@
       "s": "Edited transcript"
     },
     {
-      "s": "Not edited yet. This is the transcript as said."
-    },
-    {
       "s": "Generating…"
-    },
-    {
-      "s": "Generate again"
-    },
-    {
-      "s": "Generate edited transcript"
-    },
-    {
-      "s": "Edited transcript generated."
     },
     {
       "s": "Download edited transcript"
@@ -698,6 +686,18 @@
     {
       "s": "Status",
       "ctx": "Detail label: recording state"
+    },
+    {
+      "s": "Not available in {lang}. This is the original."
+    },
+    {
+      "s": "The edited transcript isn’t ready yet"
+    },
+    {
+      "s": "It appears here once the city’s agent has written it."
+    },
+    {
+      "s": "Contents"
     }
   ],
   "card": [

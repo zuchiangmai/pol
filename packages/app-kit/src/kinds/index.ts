@@ -3,6 +3,7 @@ export * from "./cohorts.ts";
 export * from "./events.ts";
 export * from "./forms.ts";
 export * from "./live.ts";
+export * from "./manuscript.ts";
 export * from "./materials.ts";
 export * from "./post.ts";
 export * from "./seat.ts";

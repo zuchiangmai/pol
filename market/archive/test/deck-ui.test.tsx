@@ -289,28 +289,70 @@ test("DeckRead sets where the talk ends in the page-turn editor, and reads and p
 const modeButton = (box: HTMLElement, label: string): HTMLButtonElement | undefined =>
   [...box.querySelectorAll<HTMLButtonElement>(".ar-dk-mode button")].find((x) => x.textContent === label);
 
-test("DeckRead opens a kept edited transcript as it is and downloads it as one HTML page", async () => {
-  const saveText = vi.fn();
-  const kept = { sections: [{ slide: 2, t: 45_000, paragraphs: [{ t: 45_000, text: "Every slide stays in step with the transcript." }] }] };
-  const box = mount(
+const EDITED = {
+  title: "Markets that know things",
+  lead: "Why a price can carry knowledge.",
+  sections: [
+    {
+      slide: 1,
+      t: 0,
+      title: "A price is a claim",
+      paragraphs: [
+        { t: 0, text: "Every price says something.", marks: [[0, 11]] as const },
+        { t: 2_000, text: "It is public.", kind: "point" as const },
+        { t: 3_000, text: "It is costly to get wrong.", kind: "point" as const },
+      ],
+    },
+    {
+      slide: 2,
+      t: 45_000,
+      title: "Where it fails",
+      paragraphs: [
+        { t: 45_000, text: "Thin markets mislead.", kind: "quote" as const, cite: "The speaker" },
+        { t: 45_000, text: "The second slide", kind: "figure" as const, slide: 2 },
+      ],
+    },
+  ],
+};
+
+const deckWith = (b: Block, extra: { readonly tr?: string; readonly ai?: string; readonly saveText?: () => void } = {}): HTMLElement =>
+  mount(
     <DeckRead
-      b={{ ...DECK_BLOCK, articles: new Map([["", kept]]) }}
-      w={WORLD}
-      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: vi.fn(), saveText, at: () => 0, ...prefOf({ tr: "" }) }}
+      b={b}
+      w={{ ...WORLD, ai: extra.ai ?? WORLD.ai }}
+      face={{
+        openDeck: async () => STAND_IN_DECK,
+        saveFlips: vi.fn(),
+        ...(extra.saveText ? { saveText: extra.saveText } : {}),
+        at: () => 0,
+        ...prefOf({ tr: extra.tr ?? "" }),
+      }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
       t={t}
     />,
   );
+
+const openEdited = async (box: HTMLElement): Promise<void> => {
   await act(async () => {});
-  expect(modeButton(box, "同步听读")).toBeTruthy();
   await act(async () => {
     modeButton(box, "整理稿")?.click();
   });
-  expect(box.textContent).toContain("Every slide stays in step with the transcript.");
+};
+
+test("DeckRead lays the edited transcript out as an article and downloads it as one HTML page", async () => {
+  const saveText = vi.fn();
+  const box = deckWith({ ...DECK_BLOCK, articles: new Map([["", EDITED]]) }, { saveText });
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Markets that know things");
+  expect(box.querySelector(".ar-ms-text strong")?.textContent).toBe("Every price");
+  expect(box.querySelectorAll(".ar-ms-text ul li")).toHaveLength(2);
+  expect(box.querySelector(".ar-ms-text blockquote cite")?.textContent).toBe("The speaker");
+  expect(box.querySelector(".ar-ms-text figcaption")?.textContent).toBe("The second slide");
+  expect([...box.querySelectorAll(".ar-ms-toc button span")].map((x) => x.textContent)).toEqual(["A price is a claim", "Where it fails"]);
+  expect(box.querySelector(".ar-dk-pin")).toBeNull();
   expect(box.textContent).not.toContain("Prediction markets are epistemic engines.");
-  expect(box.querySelector(".ar-art-top")).toBeNull();
   await act(async () => {
     (box.querySelector('button[aria-label="下载"]') as HTMLButtonElement).click();
   });
@@ -318,47 +360,86 @@ test("DeckRead opens a kept edited transcript as it is and downloads it as one H
   await act(async () => {
     item?.click();
   });
-  expect(saveText).toHaveBeenCalledTimes(1);
   const [html, name, type] = saveText.mock.calls[0] ?? [];
-  expect(html).toContain("<p>Every slide stays in step with the transcript.</p>");
-  expect(html).toContain("<figcaption>第 2 页</figcaption>");
-  expect(name).toMatch(/\.html$/);
+  expect(html).toContain("<h1>Markets that know things</h1>");
+  expect(html).toContain("<h2>Where it fails</h2>");
+  expect(html).toContain("<ul><li>It is public.</li><li>It is costly to get wrong.</li></ul>");
+  expect(html).toContain("<strong>Every price</strong> says something.");
+  expect(name).toBe("Markets that know things.html");
   expect(type).toBe("text/html;charset=utf-8");
 });
 
-test("DeckRead shows the transcript as said until an edited one is kept, and a member generates it for everyone", async () => {
-  const design = vi.fn(async () => ({
-    sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "Prediction markets are engines of knowing." }] }],
-  }));
-  const saveArticle = vi.fn(async () => undefined);
+test("DeckRead shows the original edited transcript when the chosen language only has one from before titles", async () => {
+  const old = { sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "旧稿逐句译文。" }] }] };
+  const box = deckWith(
+    {
+      ...DECK_BLOCK,
+      articles: new Map([
+        ["zh-Hans", old],
+        ["", EDITED],
+      ]),
+    },
+    { tr: "zh-Hans" },
+  );
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Markets that know things");
+  expect(box.querySelector(".ar-ms-lang")?.textContent).toContain("简体中文");
+});
+
+test("DeckRead exposes manuscript languages in the language switcher even when the tape has no line translations", async () => {
+  const zhEdited = {
+    ...EDITED,
+    title: "能够汇聚分散知识的市场",
+    lead: "价格把分散的信号压缩为一个公开数字。",
+  };
+  const noTrTape = { ...TAPE, langs: new Map() };
   const box = mount(
     <DeckRead
-      b={{ ...DECK_BLOCK, may: { ...DECK_BLOCK.may, flip: false } }}
-      w={WORLD}
-      face={{ openDeck: async () => STAND_IN_DECK, saveFlips: vi.fn(), design, saveArticle, at: () => 0, ...prefOf({ tr: "" }) }}
+      b={{
+        ...DECK_BLOCK,
+        articles: new Map([
+          ["", EDITED],
+          ["zh-Hans", zhEdited],
+        ]),
+      }}
+      w={{ ...WORLD, ai: "", tapes: new Map([[noTrTape.id, noTrTape]]) }}
+      face={{
+        openDeck: async () => STAND_IN_DECK,
+        saveFlips: vi.fn(),
+        at: () => 0,
+        ...prefOf(),
+      }}
       toast={vi.fn()}
       useFile={() => "blob:mock"}
       Slide={({ label }) => <div className="mock-slide">{label}</div>}
       t={t}
     />,
   );
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("能够汇聚分散知识的市场");
+  const langBtn = box.querySelector(".ar-lang-btn") as HTMLButtonElement | null;
+  expect(langBtn).toBeTruthy();
+  await act(async () => {
+    langBtn?.click();
+  });
+  const origOpt = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-lang-opt")].find((el) => !el.hasAttribute("lang"));
+  expect(origOpt).toBeTruthy();
+  await act(async () => {
+    origOpt?.click();
+  });
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Markets that know things");
+});
+
+test("DeckRead says an edited transcript is on its way, and never shows the raw transcript in its place", async () => {
+  const box = deckWith(DECK_BLOCK, { ai: "city" });
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-wait")?.textContent).toBe("整理稿尚未完成由本城的智能体撰写，完成后在此显示");
+  expect(box.textContent).not.toContain("Prediction markets are epistemic engines.");
+  await act(async () => root?.unmount());
+  root = null;
+  const own = deckWith({ ...DECK_BLOCK, private: true }, { ai: "city" });
   await act(async () => {});
-  await act(async () => {
-    modeButton(box, "整理稿")?.click();
-  });
-  expect(box.textContent).toContain("尚未整理，以下为转写稿原文");
-  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
-  const go = [...box.querySelectorAll<HTMLButtonElement>(".ar-art-ai")].find((x) => x.textContent?.includes("生成整理稿"));
-  await act(async () => {
-    go?.click();
-  });
-  expect(design).toHaveBeenCalledTimes(1);
-  expect(saveArticle).toHaveBeenCalledWith("deck1", "", {
-    sections: [
-      { slide: 1, t: 0, paragraphs: [{ t: 0, text: "Prediction markets are engines of knowing." }] },
-      { slide: 2, t: 45_000, paragraphs: [{ t: 45_000, text: "Every slide stays synced with the full transcript." }] },
-    ],
-  });
+  expect(modeButton(own, "整理稿")).toBeUndefined();
 });
 
 test("DeckRead says page turn times are estimated when they were not set by hand", async () => {
@@ -1017,7 +1098,7 @@ test("DeckRead downloads slides, translated transcript, and recording, aligns pa
   await act(async () => {
     artTab?.click();
   });
-  expect(box.textContent).toContain("尚未整理，以下为转写稿原文");
-  expect(box.textContent).toContain("预测市场是认知引擎。");
+  expect(box.textContent).toContain("整理稿尚未完成");
+  expect(box.textContent).not.toContain("预测市场是认知引擎。");
   expect(box.querySelector("details")).toBeNull();
 });

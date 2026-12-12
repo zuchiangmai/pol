@@ -1,5 +1,5 @@
 import { unwrapOutcome } from "@pol/app-kit";
-import type { ArcArticle, ArcCard, ArcFlip, ArchiveModel, ArcMarkTo, ArcNewItem, ArcSharer } from "../src/model.ts";
+import type { ArcCard, ArcFlip, ArchiveModel, ArcMarkTo, ArcNewItem, ArcSharer } from "../src/model.ts";
 
 interface ArcNewDeck {
   readonly title: string;
@@ -33,7 +33,7 @@ export interface ArchiveDriver {
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   addDeck(chanId: string, deck: ArcNewDeck, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
-  saveArticle(blockId: string, lang: string, article: ArcArticle): Promise<void>;
+  saveArticle(blockId: string, lang: string, markdown: string): Promise<void>;
   translateTake(
     takeId: string,
     lang: string,
@@ -123,8 +123,8 @@ export function driveArchive(model: ArchiveModel): ArchiveDriver {
     async saveFlips(id, flips, end) {
       await unwrapOutcome(c.saveFlips.run({ id, flips, end }));
     },
-    async saveArticle(id, lang, article) {
-      await unwrapOutcome(c.saveArticle.run({ id, lang, sections: article.sections }));
+    async saveArticle(id, lang, markdown) {
+      await unwrapOutcome(c.saveArticle.run({ id, lang, markdown }));
     },
     async translateTake(takeId, lang, onProgress, stop) {
       const progress = model.sources.translateProgress;

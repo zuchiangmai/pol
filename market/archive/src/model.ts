@@ -1,4 +1,4 @@
-import type { LivePackFile, LiveReportViewSummary, Source } from "@pol/app-kit";
+import type { LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
 import type { ArchiveCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -53,21 +53,6 @@ interface ArcLinkCache {
 export interface ArcFlip {
   readonly t: number;
   readonly page: number;
-}
-
-export interface ArcArticlePara {
-  readonly t: number;
-  readonly text: string;
-}
-
-export interface ArcArticleSec {
-  readonly slide: number;
-  readonly t: number;
-  readonly paragraphs: readonly ArcArticlePara[];
-}
-
-export interface ArcArticle {
-  readonly sections: readonly ArcArticleSec[];
 }
 
 export interface ArcFlipSet {
@@ -131,7 +116,7 @@ export interface ArcBlock {
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
   readonly flip?: ArcFlipSet;
-  readonly articles?: ReadonlyMap<string, ArcArticle>;
+  readonly articles?: ReadonlyMap<string, Manuscript>;
   readonly from: readonly string[];
   readonly event?: string;
   readonly in: readonly ArcConn[];
