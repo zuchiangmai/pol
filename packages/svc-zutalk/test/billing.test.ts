@@ -645,3 +645,16 @@ test("a live claim cannot be closed or renewed while the current renewal is stil
   await svc.call("settle", { session, usedSeconds: 1 }, ctx);
   expect(f.ai.balance(payer)).toMatchObject({ spent: 50, held: 0 });
 });
+
+test("rolling back the only paid window closes even a session with a zero-second reconnect", () => {
+  const f = fixture();
+  const { ledger } = f.start(mint, {}, false);
+  const request = { asker: payer, nowMs: f.now(), grants: [], isResident: true, residentMonthlyMicros: 300_000, count: 1 };
+  const original = ledger.reserveLive({ ...request, lanes: 1 });
+  if (!original.ok) throw new Error("missing initial claim");
+  const reconnect = { ...request, sessionId: original.session };
+  expect(ledger.extendLive(reconnect).ok).toBe(true);
+  ledger.rollbackClaim(original.session, original.claimToken);
+  expect(ledger.extendLive(reconnect)).toEqual({ ok: false, reason: "gone" });
+  expect(ledger.balance(request).residentFree).toBe(request.residentMonthlyMicros);
+});

@@ -59,9 +59,7 @@ interface ClaimEntry {
   readonly addedResidentMicros: number;
   readonly addedGrantSlices: GrantSlice[];
   readonly keysCount: number;
-  readonly createdSession: boolean;
   readonly prevLastKeyAt: number;
-  readonly prevCoveredUntil: number;
 }
 
 interface SessionState {
@@ -1102,9 +1100,7 @@ export class LedgerBook {
           addedResidentMicros: fromResident,
           addedGrantSlices: grantSlices.map((g) => ({ ...g })),
           keysCount: count,
-          createdSession: true,
           prevLastKeyAt: input.nowMs,
-          prevCoveredUntil: input.nowMs,
         },
       ],
     };
@@ -1123,7 +1119,7 @@ export class LedgerBook {
     this.expireStale(input.nowMs);
     const state = this.file.load();
     const session = state.sessions[input.sessionId];
-    if (!session || session.asker !== input.asker || session.settledSeconds !== null) {
+    if (!session || session.asker !== input.asker || session.settledSeconds !== null || !session.reservedSeconds) {
       return { ok: false, reason: "gone" };
     }
     const count = clampInt(input.count, 1, MAX_LANES);
@@ -1145,7 +1141,6 @@ export class LedgerBook {
     }
 
     const prevLastKeyAt = session.lastKeyAt;
-    const prevCoveredUntil = session.coveredUntil;
     const claimToken = randomBytes(12).toString("hex");
     const addedSeconds = extraS * session.lanes;
     const addMicros = addedSeconds * this.microsPerSecond;
@@ -1203,9 +1198,7 @@ export class LedgerBook {
       addedResidentMicros,
       addedGrantSlices,
       keysCount: count,
-      createdSession: false,
       prevLastKeyAt,
-      prevCoveredUntil,
     });
     this.save(state);
     const addedGrantTotal = addedGrantSlices.reduce((sum, g) => sum + g.micros, 0);
@@ -1227,20 +1220,20 @@ export class LedgerBook {
     const claim = session.claims[idx];
     if (!claim) return;
     if (claim.addedSeconds > 0) {
-      const index = session.windows.findIndex((w) => w.id === `zutalk:live:${claimToken}`);
-      const [window] = session.windows.splice(index < 0 ? idx : index, 1);
+      const laterWindows = session.claims.slice(idx + 1).filter((c) => c.addedSeconds > 0).length;
+      const [window] = session.windows.splice(session.windows.length - laterWindows - 1, 1);
       if (window?.id) state.payments.push({ id: window.id, state: "failed", cost: 0, units: 0 });
     }
     session.claims.splice(idx, 1);
-    if (claim.createdSession && session.claims.length === 0) {
+    if (session.reservedSeconds <= claim.addedSeconds) {
       delete state.sessions[sessionId];
     } else {
       session.reservedSeconds = Math.max(0, session.reservedSeconds - claim.addedSeconds);
       session.residentMicros = Math.max(0, session.residentMicros - claim.addedResidentMicros);
       subtractGrantSlices(session.grantSlices, claim.addedGrantSlices);
       session.keysIssued = Math.max(0, session.keysIssued - claim.keysCount);
-      session.lastKeyAt = claim.prevLastKeyAt;
-      session.coveredUntil = claim.prevCoveredUntil;
+      if (idx === session.claims.length) session.lastKeyAt = claim.prevLastKeyAt;
+      session.coveredUntil -= (claim.addedSeconds / session.lanes) * 1_000;
     }
     this.saveLive(state);
   }
