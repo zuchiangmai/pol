@@ -607,7 +607,8 @@ function providerFailure(err: ProviderError): SvcFailure {
 export async function timedFetch(provider: string, fetcher: typeof fetch, url: string, init: RequestInit, ms: number): Promise<Response> {
   try {
     return await fetcher(url, { ...init, signal: AbortSignal.timeout(ms) });
-  } catch {
+  } catch (err) {
+    if (err instanceof SvcFailure || err instanceof ProviderError) throw err;
     throw new ProviderError(provider, 0);
   }
 }

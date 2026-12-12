@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cityKeys, type SvcFailure, type Who } from "@pol/svc-kit";
+import { CityServiceHub, cityKeys, memoryLimits, Quota, QuotaLedger, type SvcFailure, type Who } from "@pol/svc-kit";
 import { retOf, type ValueMap, valueProblem } from "@pol/zu";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
   Config,
   deduplicateCandidates,
@@ -958,3 +958,91 @@ test("with a TwitterAPI.io key an X account is read by username, sending the key
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ key: "x:1860000000000000999", role: "own", views: 900 });
 });
+
+test.each([0, 100_000])(
+  "discovery keeps public searches available and accounts for paid search and judgement with %i microdollars",
+  async (amount) => {
+    const quota = new Quota({
+      ledger: new QuotaLedger(":memory:"),
+      limits: memoryLimits(),
+      ai: { city: CITY, roles: () => ["coordinator"], aliases: () => new Map() },
+    });
+    onTestFinished(() => quota.ledger.close());
+    const ledger = quota.ai;
+    if (!ledger) throw new Error("Missing AI account");
+    ledger.configure({ by: CITY, key: COORD, amount, revision: 0 });
+    ledger.configure({ by: COORD, key: CITY, amount: 0, revision: 1 });
+    const sent: string[] = [];
+    const held: number[] = [];
+    const fetcher: typeof fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("hn.algolia.com")) {
+        sent.push("free");
+        return Response.json({
+          hits: [
+            {
+              objectID: "123",
+              title: "Notes on Zu Protocol Workshop",
+              comment_text: "Interesting ideas discussed.",
+              author: "writer",
+              points: 9,
+              num_comments: 2,
+              created_at_i: Math.floor(Date.parse("2026-11-21T10:00:00Z") / 1000),
+            },
+          ],
+        });
+      }
+      held.push(ledger.balance(COORD).held);
+      if (u.includes("/chat/completions")) {
+        sent.push("ai");
+        return Response.json({
+          id: "completion",
+          usage: { cost_usd: 0.00015, prompt_tokens: 100, completion_tokens: 50 },
+          choices: [{ message: { content: '{"items":[]}' } }],
+        });
+      }
+      sent.push("paid");
+      return Response.json({ results: [] });
+    };
+    const hub = new CityServiceHub({ root: dir, city: CITY, env: { DEEPSEEK_API_KEY: "demo" }, fetcher });
+    const svc = echoProvider({
+      city: CITY,
+      config: validConfig({ searchMicros: { tavily: 300 } }),
+      ledger,
+      hub,
+      keyStore: cityKeys(dir, CITY),
+      stateStore: fileEchoStateStore(dir, CITY),
+      is,
+      fetcher,
+      env: { TAVILY_API_KEY: "demo" },
+      signCityMention: async () => {},
+    });
+    onTestFinished(() => svc.stopAll());
+    const event = "did:zu:host~w-talk";
+    await svc.call(
+      "start",
+      {
+        event,
+        title: "Zu Protocol Workshop",
+        start: Date.parse("2026-11-20T10:00:00Z"),
+        terms: ["Zu Protocol Workshop"],
+        accounts: [],
+        links: [],
+        queries: [],
+        channels: ["hn"],
+        max: 4,
+      },
+      { asker: COORD, to: CITY },
+    );
+    await vi.waitFor(async () => {
+      expect((await svc.call("job", { event }, { asker: COORD, to: CITY })).job).toMatchObject({ state: "done" });
+    });
+    expect(sent).toEqual(amount ? ["free", "paid", "ai"] : ["free"]);
+    expect(held.every((x) => x > 0)).toBe(true);
+    const rows = ledger.history(COORD).items;
+    expect(rows.map((row) => row.purpose)).toEqual(amount ? ["verification", "search"] : []);
+    expect(ledger.totals(COORD).spent).toBe(amount ? 450 : 0);
+    expect(ledger.totals(CITY).used).toBe(0);
+    expect(new Set(rows.map((row) => row.task)).size).toBe(amount ? 1 : 0);
+  },
+);

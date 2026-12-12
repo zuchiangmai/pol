@@ -1,12 +1,17 @@
-import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
+import { randomUUID } from "node:crypto";
+import { ConfigIssue, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { description, ECHO_CHANNELS, ECHO_PROVIDERS, type EchoChannelId, type EchoProviderId } from "@pol/contract/svc/echo";
 import type { Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
+import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
 import type {} from "@pol/host/registry";
 import {
+  type AiBilling,
+  type AiBudget,
   Allowance,
   CityServiceHub,
+  callOpenAiCompatible,
   cityKeys,
   isWho,
   type KeyStore,
@@ -14,7 +19,9 @@ import {
   type Provider,
   ProviderError,
   provider,
+  type RoutedChatRequest,
   readKey,
+  runBillable,
   SvcFailure,
   type Who,
   ward,
@@ -37,7 +44,7 @@ import { assignCreatorReplies, deduplicateCandidates, evaluateCandidateEvidence,
 import { type EchoJobChannelState, type EchoJobRecord, type EchoStateStore, fileEchoStateStore } from "./store.ts";
 
 export const name = "echo";
-export const inject = ["svc", "cities", "records"];
+export const inject = ["svc", "cities", "records", "quota"];
 
 export interface Config {
   readonly who: Volatile<Who>;
@@ -47,6 +54,7 @@ export interface Config {
   readonly perMonth: Volatile<number>;
   readonly aiBase: string;
   readonly aiModel: Volatile<string>;
+  readonly searchMicros: Volatile<Partial<Record<EchoProviderId, number>>>;
   readonly twitterApiKeyEnv: string;
   readonly socialDataKeyEnv: string;
   readonly neynarKeyEnv: string;
@@ -68,6 +76,17 @@ export const Config = fields<Config>({
   inspectPerMinute: field.volatile(field.integer(1, 10_000, 30)),
   perEvent: field.volatile(field.integer(1, 500, 40)),
   perMonth: field.volatile(field.integer(1, 50_000, 400)),
+  searchMicros: field.volatile((value) => {
+    if (value === undefined) return {};
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      throw new ConfigIssue("Use an object of prices per request in microdollars.");
+    const prices: Partial<Record<EchoProviderId, number>> = {};
+    for (const [provider, cost] of Object.entries(value)) {
+      if (!isProvider(provider) || provider === "ai") throw new ConfigIssue("Unknown discovery provider.");
+      prices[provider] = field.integer(0, 1_000_000_000)(cost);
+    }
+    return prices;
+  }),
   aiBase: field.string("https://api.deepseek.com"),
   aiModel: field.volatile(field.string("deepseek-chat")),
   twitterApiKeyEnv: field.string("TWITTERAPI_KEY"),
@@ -268,6 +287,7 @@ export interface EchoProviderOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly now?: () => number;
   readonly hub?: CityServiceHub;
+  readonly ledger?: AiBudget | undefined;
   readonly onKeyChanged?: (keyName: string) => void;
 }
 
@@ -291,35 +311,80 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
     return { key: undefined, from: "" };
   };
 
-  const chatJson = opts.hub
-    ? async (system: string, user: string, maxTokens: number): Promise<string> => {
-        const res = await opts.hub?.chat({
-          slot: "fast",
-          json: true,
-          temperature: 0,
-          maxTokens,
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: user },
-          ],
-        });
-        return res?.text ?? "";
-      }
-    : undefined;
-
-  const adapterEnv: EchoAdapterEnv = {
-    fetcher,
-    get timeoutMs() {
-      return readLive(config.timeoutMs);
-    },
-    aiBase: config.aiBase,
-    get aiModel() {
-      return readLive(config.aiModel);
-    },
-    keyOf: (p) => resolveProviderKey(p).key,
-    ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
-    ...(chatJson ? { chatJson } : {}),
-  };
+  const keyOf = (p: EchoProviderId) => resolveProviderKey(p).key;
+  function adapters(asker: string | undefined, task: string, onDispatch?: () => void): EchoAdapterEnv {
+    const ledger = opts.ledger;
+    const billing = (purpose: string): AiBilling | undefined =>
+      ledger ? { ledger, payer: ledger.servicePayer(asker ?? ""), service: name, purpose, task } : undefined;
+    const paidFetch =
+      (id: EchoProviderId): typeof fetch =>
+      async (input, init) => {
+        const price = readLive(config.searchMicros)[id];
+        return runBillable(
+          billing("search"),
+          { provider: id, ceiling: price, price: price === undefined ? "unknown" : `micros/request=${price}` },
+          async () => {
+            onDispatch?.();
+            const res = await fetcher(input, init);
+            if (!res.ok) {
+              await res.body?.cancel().catch(() => {});
+              throw new ProviderError(id, res.status);
+            }
+            return res;
+          },
+          (response) => {
+            if (price === undefined) return;
+            const receipt = response.headers.get("x-request-id");
+            return { source: "configured", cost: price, units: 1, estimated: true, ...(receipt ? { receipt } : {}) };
+          },
+        );
+      };
+    const chatJson: EchoAdapterEnv["chatJson"] =
+      ledger || opts.hub || keyOf("ai")
+        ? async (system, user, maxTokens, purpose) => {
+            const bill = billing(purpose);
+            const req: RoutedChatRequest = {
+              slot: "fast",
+              json: true,
+              temperature: 0,
+              maxTokens,
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: user },
+              ],
+              ...(bill ? { billing: bill } : {}),
+            };
+            if (opts.hub) return (await opts.hub.chat(req)).text;
+            const key = keyOf("ai");
+            if (!key) throw new SvcFailure("busy", "AI is unavailable.");
+            return (
+              await callOpenAiCompatible({
+                req,
+                providerLabel: "DeepSeek",
+                baseUrl: config.aiBase,
+                model: readLive(config.aiModel),
+                key,
+                timeoutMs: readLive(config.timeoutMs),
+                fetcher,
+              })
+            ).text;
+          }
+        : undefined;
+    return {
+      fetcher,
+      get timeoutMs() {
+        return readLive(config.timeoutMs);
+      },
+      aiBase: config.aiBase,
+      get aiModel() {
+        return readLive(config.aiModel);
+      },
+      keyOf,
+      paidFetch,
+      ...(opts.checkHostPublic ? { checkHostPublic: opts.checkHostPublic } : {}),
+      ...(chatJson ? { chatJson } : {}),
+    };
+  }
 
   const listProviders = () =>
     ECHO_PROVIDERS.map((id) => {
@@ -330,7 +395,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
 
   const listChannels = () =>
     CHANNEL_CATALOG.map((meta) => {
-      const prov = activeProviderFor(meta.id, adapterEnv.keyOf);
+      const prov = activeProviderFor(meta.id, keyOf);
       return {
         id: meta.id,
         group: meta.group,
@@ -422,7 +487,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
       async inspect(input, callCtx) {
         const asker = callCtx.asker ?? "anon";
         inspectAllowance.take([asker, config.inspectPerMinute]);
-        const item = await inspectExternalUrl(String(input.url), adapterEnv);
+        const item = await inspectExternalUrl(String(input.url), adapters(callCtx.asker, randomUUID()));
         return { item: candidateToValue(item) };
       },
 
@@ -432,6 +497,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         if (input.items.length > 20) throw new SvcFailure("big", "revisit takes at most 20 items at once");
         inspectAllowance.take([asker, config.inspectPerMinute]);
         const out: ReturnType<typeof candidateToValue>[] = [];
+        const adapterEnv = adapters(callCtx.asker, randomUUID());
         for (const reqItem of input.items) {
           try {
             const refreshed = await inspectExternalUrl(String(reqItem.url), adapterEnv);
@@ -441,7 +507,11 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         return { items: out };
       },
 
-      async start(input) {
+      async start(input, callCtx) {
+        let meteredCalls = 0;
+        const adapterEnv = adapters(callCtx.asker, randomUUID(), () => {
+          meteredCalls++;
+        });
         const eventRef = String(input.event).trim();
         const title = String(input.title).trim();
         if (!eventRef || !title) throw new SvcFailure("bad", "event and title are required");
@@ -526,7 +596,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
           const collected: NormalizedCandidate[] = [];
           const accountKeys = new Set<string>();
           let callsUsed = 0;
-          let meteredCalls = 0;
 
           const updateJob = (patch: Partial<EchoJobRecord>): void => {
             jobRecord = { ...jobRecord, ...patch };
@@ -594,7 +663,7 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                   for (const ref of accountRefs.filter((r) => r.pf === ch)) {
                     if (token.cancelled || callsUsed + 2 > hardCap) break;
                     callsUsed += 2;
-                    if (prov !== "open") meteredCalls += 2;
+
                     const own = await fetchAccountPosts(ch, ref.handle, { fromMs, toMs }, adapterEnv);
                     for (const post of own) accountKeys.add(post.key);
                     chFound += own.length;
@@ -607,7 +676,6 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
                   if (token.cancelled || callsUsed >= hardCap) break;
                   const q = effectiveQueries[qi] as string;
                   callsUsed += 1;
-                  if (prov !== "open") meteredCalls += 1;
 
                   const hits = await searchChannel(ch, { query: q, fromMs, toMs }, adapterEnv);
                   chFound += hits.length;
@@ -779,6 +847,7 @@ export function apply(ctx: Context, config: Config): void {
     keyStore,
     stateStore,
     hub,
+    ledger: ctx.quota.city.ai,
     onKeyChanged: (keyName) => ctx.emit("svc/key", keyName),
     is: (asker, who) => isWho(ctx, city, asker, who),
     signCityMention: async (key, body) => {
