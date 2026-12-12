@@ -94,6 +94,18 @@ export default class QuotaService extends Service {
       if (header.type !== QUOTA_GRANT_TYPE || header.body === null || city === undefined || header.to !== city) return undefined;
       return hasRole(ctx.cities.state(city), header.by, "coordinator") ? undefined : "deny";
     });
+    ctx.effect(() => {
+      const sweep = () => {
+        try {
+          this.opened?.ai?.recover();
+        } catch {
+          ctx.logger("quota").warn("The AI billing check could not complete.");
+        }
+      };
+      const timer = setInterval(sweep, 15 * 60_000);
+      timer.unref();
+      return () => clearInterval(timer);
+    }, "AI receipt review");
     ctx.effect(
       () => () => {
         this.opened?.ledger.close();
@@ -133,6 +145,7 @@ export default class QuotaService extends Service {
       oldBook: files.oldBook,
       now: storage.now,
     });
+    this.opened.ai?.recover();
     return this.opened;
   }
 

@@ -29,6 +29,10 @@ function costOf(
   if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0 && reported <= Number.MAX_SAFE_INTEGER / 1e6) {
     return { costMicros: Math.round(reported * 1e6), costSource: "provider" };
   }
+  return catalogCost(target, usage, at);
+}
+
+export function catalogCost(target: ModelTarget, usage: ModelUsage, at: Date): Pick<ModelUsage, "costMicros" | "costSource"> {
   const rates = modelMetadata(target, at, usage.inputTokens).cost;
   if (!rates) return {};
   const uncached = usage.inputTokens - usage.cacheReadTokens - usage.cacheWriteTokens;

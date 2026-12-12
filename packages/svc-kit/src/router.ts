@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import type { Context } from "cordis";
+import { type AiBilling, AiPreflightError, billingAttempt } from "./ai-execution.ts";
 import {
   AI_ACCESS_STANDINGS,
   AI_CAPABILITY_PROFILE_IDS,
@@ -24,6 +25,7 @@ import {
   resolveAiCapabilityProfile,
   resolveAiChain,
 } from "./catalog.ts";
+import { chatAttempt, type StreamUsage } from "./chat-billing.ts";
 import { modelMetadata } from "./model-metadata.ts";
 import { type ModelUsage, meterChat } from "./model-usage.ts";
 import { SvcFailure } from "./provider.ts";
@@ -64,6 +66,7 @@ export interface RoutedChatMessage {
 
 /** Input to a routed multi-model chat call. */
 export interface RoutedChatRequest {
+  readonly billing?: AiBilling;
   readonly messages: readonly RoutedChatMessage[];
   readonly slot?: AiSlot;
   readonly turnRoutes?: Map<AiSlot, ModelTarget>;
@@ -813,6 +816,7 @@ export class CityServiceHub {
     }
 
     let lastErr: unknown;
+    if (req.billing) req = { ...req, billing: billingAttempt(req.billing) };
     const candidates = routeCandidates(chain, slot, req);
     for (const { target, request } of candidates) {
       const key = this.keyOf(target.provider);
@@ -820,7 +824,8 @@ export class CityServiceHub {
       const state = this.fieldStates.get(`${target.provider}:key`);
       const isolateStream = candidates.length > 1 && req.onDelta;
       try {
-        const answer = await this.invokeTarget(target, isolateStream ? { ...request, onDelta: () => {} } : request, key);
+        const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
+        const answer = await this.invokeTarget(target, isolateStream ? { ...routed, onDelta: () => {} } : routed, key);
         if (req.turnRoutes && !answer.text.trim() && !answer.calls?.length && !answer.cut) {
           lastErr = new SvcFailure("busy", "The model returned no answer.");
           continue;
@@ -831,6 +836,7 @@ export class CityServiceHub {
         return answer;
       } catch (err) {
         lastErr = err;
+        if (err instanceof AiPreflightError) continue;
         if (err instanceof ProviderError) {
           state?.failed(err.status, asFailure(err).word);
           continue;
@@ -851,6 +857,7 @@ export class CityServiceHub {
       if (!custom) throw new ProviderError(target.provider, 502, "missing custom endpoint");
       return callOpenAiCompatible({
         providerLabel: custom.label,
+        providerId: target.provider,
         baseUrl: custom.baseUrl,
         model: target.model,
         key,
@@ -874,6 +881,7 @@ export class CityServiceHub {
     }
     return callOpenAiCompatible({
       providerLabel: meta.label,
+      providerId: target.provider,
       baseUrl: meta.defaultBase ?? "https://openrouter.ai/api/v1",
       model: target.model,
       key,
@@ -1001,12 +1009,13 @@ async function parseOpenAiSseStream(opts: {
   readonly providerLabel: string;
   readonly model: string;
   readonly req: RoutedChatRequest;
+  readonly report: StreamUsage;
   readonly body: ReadableStream<Uint8Array>;
 }): Promise<RoutedChatAnswer> {
   let resolvedModel = opts.model;
   let finishReason: string | undefined;
   let complete = false;
-  const reported: Record<string, unknown> = {};
+  const reported = opts.report.usage;
   let created: number | undefined;
   let sawFrame = false;
   const textParts: string[] = [];
@@ -1028,6 +1037,13 @@ async function parseOpenAiSseStream(opts: {
     }
     const chunk = asObject(parsed);
     if (!chunk) return false;
+    if (typeof chunk.id === "string") opts.report.id = chunk.id;
+    if (typeof chunk.created === "number") opts.report.created = chunk.created;
+    const usage = asObject(chunk.usage);
+    if (usage) {
+      sawFrame = true;
+      Object.assign(reported, usage);
+    }
     const errObj = asObject(chunk.error);
     if (errObj && (opts.req.turnRoutes || (textParts.length === 0 && toolCallMap.size === 0))) {
       const code = typeof errObj.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
@@ -1038,11 +1054,6 @@ async function parseOpenAiSseStream(opts: {
       resolvedModel = chunk.model;
     }
     if (typeof chunk.created === "number") created = chunk.created;
-    const usage = asObject(chunk.usage);
-    if (usage) {
-      sawFrame = true;
-      Object.assign(reported, usage);
-    }
     const choices = asArray(chunk.choices);
     if (choices) {
       sawFrame = true;
@@ -1117,11 +1128,12 @@ async function parseOpenAiSseStream(opts: {
 async function parseAnthropicSseStream(opts: {
   readonly model: string;
   readonly req: RoutedChatRequest;
+  readonly report: StreamUsage;
   readonly body: ReadableStream<Uint8Array>;
 }): Promise<RoutedChatAnswer> {
   let resolvedModel = opts.model;
   let stopReason: string | undefined;
-  const reported: Record<string, unknown> = {};
+  const reported = opts.report.usage;
   let sawFrame = false;
   const textParts: string[] = [];
   const toolBlocks = new Map<number, { id: string; name: string; jsonParts: string[]; initialInput?: Record<string, unknown> }>();
@@ -1139,6 +1151,7 @@ async function parseAnthropicSseStream(opts: {
     if (!payload) return false;
     const kind = typeof payload.type === "string" ? payload.type : event;
     if (kind === "error") {
+      Object.assign(reported, asObject(payload.usage) ?? {});
       const errObj = asObject(payload.error);
       const msg = typeof errObj?.message === "string" ? errObj.message.slice(0, 200) : "stream error";
       throw new ProviderError("Anthropic", 502, msg);
@@ -1146,6 +1159,7 @@ async function parseAnthropicSseStream(opts: {
     if (kind === "message_start") {
       sawFrame = true;
       const msg = asObject(payload.message);
+      if (typeof msg?.id === "string") opts.report.id = msg.id;
       if (typeof msg?.model === "string" && msg.model.trim() !== "") resolvedModel = msg.model;
       if (typeof msg?.stop_reason === "string" && msg.stop_reason !== "") stopReason = msg.stop_reason;
       const usage = asObject(msg?.usage);
@@ -1240,6 +1254,7 @@ async function parseAnthropicSseStream(opts: {
 
 /** Shared OpenAI-compatible chat completions driver supporting DeepSeek, OpenRouter (with ZDR), OpenAI, Gemini, Groq, Zhipu, and Ollama. */
 export async function callOpenAiCompatible(opts: {
+  readonly providerId?: string;
   readonly providerLabel: string;
   readonly baseUrl: string;
   readonly model: string;
@@ -1251,7 +1266,7 @@ export async function callOpenAiCompatible(opts: {
 }): Promise<RoutedChatAnswer> {
   const fetcher = opts.fetcher ?? fetch;
   const base = opts.baseUrl.replace(/\/+$/, "");
-  const provider = PROVIDER_CATALOG.find((meta) => meta.defaultBase === base)?.id ?? "custom";
+  const provider = opts.providerId ?? PROVIDER_CATALOG.find((meta) => meta.defaultBase === base)?.id ?? "custom";
   const url = `${base}/chat/completions`;
   const wantStream = typeof opts.req.onDelta === "function";
   const postResponse = async (body: Record<string, unknown>): Promise<Response> => {
@@ -1269,7 +1284,6 @@ export async function callOpenAiCompatible(opts: {
       },
       opts.timeoutMs,
     );
-    if (!res.ok) await providerJson(opts.providerLabel, res);
     return res;
   };
 
@@ -1297,49 +1311,49 @@ export async function callOpenAiCompatible(opts: {
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
   };
 
-  let res: Response;
-  if (isDeepSeek && !opts.req.think) {
-    try {
-      res = await postResponse({ ...baseBody, thinking: { type: "disabled" } });
-    } catch (err) {
-      if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
-        throw err;
-      res = await postResponse({ ...baseBody, reasoning_effort: "low" });
+  const parse = async (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage): Promise<RoutedChatAnswer> => {
+    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (wantStream && contentType.includes("text/event-stream") && res.body) {
+      return parseOpenAiSseStream({
+        provider,
+        providerLabel: opts.providerLabel,
+        model: opts.model,
+        req: opts.req,
+        body: res.body,
+        report,
+      });
     }
-  } else {
-    res = await postResponse(baseBody);
-  }
 
-  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-  if (wantStream && contentType.includes("text/event-stream") && res.body) {
-    return parseOpenAiSseStream({
-      provider,
-      providerLabel: opts.providerLabel,
-      model: opts.model,
-      req: opts.req,
-      body: res.body,
-    });
-  }
-
-  const answer = asObject(await providerJson(opts.providerLabel, res));
-  const model = typeof answer?.model === "string" ? answer.model : opts.model;
-  const choice = asObject(asArray(answer?.choices)?.[0]);
-  const message = asObject(choice?.message);
-  if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
-  const text = typeof message.content === "string" ? message.content : "";
-  if (wantStream && text.length > 0) {
-    opts.req.onDelta?.(text);
-  }
-  const rawCalls = asArray(message.tool_calls);
-  const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
-  return {
-    text,
-    ...(calls ? { calls } : {}),
-    provider: opts.providerLabel,
-    model,
-    ...meterChat({ provider, model }, opts.req, text, calls, asObject(answer?.usage), answer?.created),
-    cut: choice?.finish_reason === "length",
+    const model = typeof answer?.model === "string" ? answer.model : opts.model;
+    const choice = asObject(asArray(answer?.choices)?.[0]);
+    const message = asObject(choice?.message);
+    if (!message) throw new ProviderError(opts.providerLabel, 502, "the answer has no message");
+    const text = typeof message.content === "string" ? message.content : "";
+    if (wantStream && text.length > 0) {
+      opts.req.onDelta?.(text);
+    }
+    const rawCalls = asArray(message.tool_calls);
+    const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
+    return {
+      text,
+      ...(calls ? { calls } : {}),
+      provider: opts.providerLabel,
+      model,
+      ...meterChat({ provider, model }, opts.req, text, calls, asObject(answer?.usage), answer?.created),
+      cut: choice?.finish_reason === "length",
+    };
   };
+  const req = opts.req.billing ? { ...opts.req, billing: billingAttempt(opts.req.billing) } : opts.req;
+  const attempt = (body: Record<string, unknown>, compatibility = false) =>
+    chatAttempt({ provider, label: opts.providerLabel, model: opts.model, req, body, send: postResponse, parse, compatibility });
+  if (!isDeepSeek || opts.req.think) return attempt(baseBody);
+  try {
+    return await attempt({ ...baseBody, thinking: { type: "disabled" } });
+  } catch (err) {
+    if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
+      throw err;
+    return attempt({ ...baseBody, reasoning_effort: "low" }, true);
+  }
 }
 
 async function callAnthropic(opts: {
@@ -1440,25 +1454,8 @@ async function callAnthropic(opts: {
     ...(thinkingBudget >= 1_024 ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
     messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
   };
-  let res = await timedFetch(
-    "Anthropic",
-    opts.fetcher,
-    `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": opts.key,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify(requestBody),
-    },
-    opts.timeoutMs,
-  );
-  if (!res.ok && res.status === 400 && thinkingBudget >= 1_024 && /thinking|budget_tokens/i.test(await res.clone().text())) {
-    const fallbackBody: Record<string, unknown> = { ...requestBody, max_tokens: maxTokens };
-    delete fallbackBody.thinking;
-    res = await timedFetch(
+  const send = (body: Record<string, unknown>) =>
+    timedFetch(
       "Anthropic",
       opts.fetcher,
       `${opts.baseUrl.replace(/\/+$/, "")}/v1/messages`,
@@ -1469,51 +1466,69 @@ async function callAnthropic(opts: {
           "x-api-key": opts.key,
           "anthropic-version": "2023-06-01",
         },
-        body: JSON.stringify(fallbackBody),
+        body: JSON.stringify(body),
       },
       opts.timeoutMs,
     );
-  }
-  if (!res.ok) await providerJson("Anthropic", res);
-  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-  if (wantStream && contentType.includes("text/event-stream") && res.body) {
-    return parseAnthropicSseStream({
-      model: opts.model,
-      req: opts.req,
-      body: res.body,
-    });
-  }
-  const answer = asObject(await providerJson("Anthropic", res));
-  const blocks = asArray(answer?.content) ?? [];
-  const textParts: string[] = [];
-  const calls: Array<Record<string, unknown>> = [];
-  for (const b of blocks) {
-    const o = asObject(b);
-    if (!o) continue;
-    if (o.type === "text" && typeof o.text === "string") {
-      textParts.push(o.text);
-    } else if (o.type === "tool_use" && typeof o.name === "string") {
-      calls.push({
-        id: typeof o.id === "string" && o.id.trim() !== "" ? o.id : `call_${calls.length + 1}`,
-        type: "function",
-        function: {
-          name: o.name,
-          arguments: JSON.stringify(asObject(o.input) ?? {}),
-        },
+  const parse = async (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage): Promise<RoutedChatAnswer> => {
+    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (wantStream && contentType.includes("text/event-stream") && res.body) {
+      return parseAnthropicSseStream({
+        model: opts.model,
+        req: opts.req,
+        body: res.body,
+        report,
       });
     }
-  }
-  const text = textParts.join("");
-  if (wantStream && text.length > 0) {
-    opts.req.onDelta?.(text);
-  }
-  const model = typeof answer?.model === "string" ? answer.model : opts.model;
-  return {
-    text,
-    ...(calls.length > 0 ? { calls } : {}),
-    provider: "Anthropic",
-    model,
-    ...meterChat({ provider: "anthropic", model }, opts.req, text, calls, asObject(answer?.usage)),
-    cut: answer?.stop_reason === "max_tokens",
+
+    const blocks = asArray(answer?.content) ?? [];
+    const textParts: string[] = [];
+    const calls: Array<Record<string, unknown>> = [];
+    for (const b of blocks) {
+      const o = asObject(b);
+      if (!o) continue;
+      if (o.type === "text" && typeof o.text === "string") {
+        textParts.push(o.text);
+      } else if (o.type === "tool_use" && typeof o.name === "string") {
+        calls.push({
+          id: typeof o.id === "string" && o.id.trim() !== "" ? o.id : `call_${calls.length + 1}`,
+          type: "function",
+          function: {
+            name: o.name,
+            arguments: JSON.stringify(asObject(o.input) ?? {}),
+          },
+        });
+      }
+    }
+    const text = textParts.join("");
+    if (wantStream && text.length > 0) {
+      opts.req.onDelta?.(text);
+    }
+    const model = typeof answer?.model === "string" ? answer.model : opts.model;
+    return {
+      text,
+      ...(calls.length > 0 ? { calls } : {}),
+      provider: "Anthropic",
+      model,
+      ...meterChat({ provider: "anthropic", model }, opts.req, text, calls, asObject(answer?.usage)),
+      cut: answer?.stop_reason === "max_tokens",
+    };
   };
+  const attempt = (body: Record<string, unknown>, compatibility = false) =>
+    chatAttempt({ provider: "anthropic", label: "Anthropic", model: opts.model, req: opts.req, body, send, parse, compatibility });
+  try {
+    return await attempt(requestBody);
+  } catch (err) {
+    if (
+      !(err instanceof ProviderError) ||
+      err.status !== 400 ||
+      thinkingBudget < 1024 ||
+      !/thinking|budget_tokens/i.test(err.said) ||
+      contextRejected(err)
+    )
+      throw err;
+    const fallbackBody: Record<string, unknown> = { ...requestBody, max_tokens: maxTokens };
+    delete fallbackBody.thinking;
+    return attempt(fallbackBody, true);
+  }
 }

@@ -1,0 +1,120 @@
+import type { AiReceipt } from "./ai-budget.ts";
+import { type AiBilling, type AiQuote, billingAttempt, ChargedFailure, runBillable } from "./ai-execution.ts";
+import type { ModelTarget } from "./catalog.ts";
+import { modelMetadata } from "./model-metadata.ts";
+import { catalogCost, type ModelUsage, meterChat } from "./model-usage.ts";
+import type { RoutedChatAnswer, RoutedChatRequest } from "./router.ts";
+import { asObject, ProviderError, providerJson } from "./svc-kit.ts";
+
+function budgetForChat(target: ModelTarget, req: RoutedChatRequest, body: Record<string, unknown>, at: Date) {
+  const first = modelMetadata(target, at);
+  const overhead = 256 + 16 * req.messages.length;
+  const input = Math.min(first.contextWindow ?? Infinity, Buffer.byteLength(JSON.stringify(body)) + overhead);
+  const max = first.maxTokens ?? Infinity;
+  const output = Math.min(max, typeof body.max_tokens === "number" ? body.max_tokens : 8192);
+  const tariff = modelMetadata(target, at, input).cost;
+  const configured = req.billing?.microsPerMillionTokens;
+  const rate =
+    tariff ??
+    (configured && configured > 0
+      ? { input: configured / 1e6, output: configured / 1e6, cacheRead: configured / 1e6, cacheWrite: configured / 1e6 }
+      : undefined);
+  const quote: AiQuote = {
+    provider: target.provider,
+    model: target.model,
+    ...(rate
+      ? {
+          ceiling: Math.ceil(input * Math.max(rate.input, rate.cacheWrite, rate.cacheRead) + output * rate.output),
+          price: JSON.stringify({ at: at.getTime(), source: tariff ? "catalog" : "configured", usdPerMillion: rate, input, output }),
+        }
+      : {}),
+  };
+  return { quote, output };
+}
+
+export function chatReceipt(billing: AiBilling, usage: ModelUsage | undefined, receipt?: string, failed = false): AiReceipt | undefined {
+  if (!usage) return;
+  const native = usage.costSource === "provider";
+  const unit = billing.microsPerMillionTokens;
+  const cost = usage.costMicros ?? (unit && unit > 0 ? Math.round(((usage.inputTokens + usage.outputTokens) * unit) / 1e6) : undefined);
+  if (cost === undefined) return;
+  return {
+    cost,
+    source: usage.costSource ?? "configured",
+    ...(!native && usage.estimated ? { provisional: true } : {}),
+    estimated: !native || usage.estimated,
+    ...(receipt ? { receipt } : {}),
+    input: usage.inputTokens,
+    output: usage.outputTokens,
+    read: usage.cacheReadTokens,
+    write: usage.cacheWriteTokens,
+    ...(usage.reasoningTokens !== undefined ? { reasoning: usage.reasoningTokens } : {}),
+    failed,
+  };
+}
+
+export interface StreamUsage {
+  usage: Record<string, unknown>;
+  id?: string;
+  created?: number;
+}
+
+export function chatAttempt(options: {
+  provider: string;
+  label: string;
+  model: string;
+  req: RoutedChatRequest;
+  body: Record<string, unknown>;
+  send: (body: Record<string, unknown>) => Promise<Response>;
+  parse: (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage) => Promise<RoutedChatAnswer>;
+  compatibility?: boolean;
+}): Promise<RoutedChatAnswer> {
+  const { provider, label, model, req, body, send, parse } = options;
+  const billing = req.billing ? billingAttempt(req.billing, options.compatibility ? "compatibility" : undefined) : undefined;
+  const target = { provider, model };
+  const at = new Date();
+  const freeze = (usage: ModelUsage) => (usage.costSource === "provider" ? usage : { ...usage, ...catalogCost(target, usage, at) });
+  const { quote, output } = billing ? budgetForChat(target, req, body, at) : { quote: target, output: 0 };
+  let receipt: string | undefined;
+  return runBillable(
+    billing,
+    quote,
+    async () => {
+      const res = await send(billing ? { ...body, max_tokens: output } : body);
+      if (billing) receipt = res.headers.get("x-request-id") ?? res.headers.get("request-id") ?? undefined;
+      const raw = billing && !res.ok ? res.clone() : undefined;
+      const report: StreamUsage = { usage: {} };
+      const streaming = !!req.onDelta && res.headers.get("content-type")?.toLowerCase().includes("text/event-stream") && res.body;
+      let data: Record<string, unknown> | undefined;
+      try {
+        if (!res.ok || !streaming) data = asObject(await providerJson(label, res));
+        if (!receipt && typeof data?.id === "string") receipt = data.id;
+        const answer = await parse(res, data, report);
+        receipt ??= report.id;
+        return billing && answer.usage ? { ...answer, usage: freeze(answer.usage) } : answer;
+      } catch (e) {
+        if (billing && streaming && Object.keys(report.usage).length) {
+          const actual = meterChat(target, req, "", undefined, report.usage, report.created);
+          const payment = chatReceipt(billing, freeze(actual.usage), receipt ?? report.id, true);
+          if (payment)
+            throw new ChargedFailure(
+              e instanceof ProviderError ? e : new ProviderError(label, 502, "stream interrupted"),
+              payment.source === "provider" ? payment : { ...payment, provisional: true },
+            );
+        }
+        if (billing && e instanceof ProviderError) {
+          data ??= asObject(await raw?.json().catch(() => undefined));
+          const usage = asObject(data?.usage);
+          if (usage) {
+            const actual = meterChat(target, req, "", undefined, usage, data?.created);
+            const payment = chatReceipt(billing, freeze(actual.usage), receipt ?? (typeof data?.id === "string" ? data.id : undefined));
+            if (payment) throw new ChargedFailure(e, payment);
+          }
+        }
+        throw e;
+      }
+    },
+    (answer) =>
+      billing ? chatReceipt(billing, answer.usage, receipt, answer.cut || (!answer.text.trim() && !answer.calls?.length)) : undefined,
+  );
+}
