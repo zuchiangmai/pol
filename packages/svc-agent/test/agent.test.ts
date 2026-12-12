@@ -402,6 +402,57 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
   }
 });
 
+test("a new message replaces a parked question without supplying an answer or resuming an obsolete choice", async () => {
+  let calls = 0;
+  const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-question-switch-")), () => {
+    if (++calls === 1) {
+      return {
+        text: "Choose a format",
+        model: "mock-model",
+        tokens: 24,
+        cut: false,
+        calls: [
+          { id: "format", type: "function", function: { name: "ask_owner", arguments: '{"prompt":"Choose","options":["Brief","Table"]}' } },
+        ],
+      };
+    }
+    return { text: "New topic delivered", model: "mock-model", tokens: 36, cut: false };
+  });
+  const ctx = { asker: ALICE, to: CITY };
+  try {
+    const conversation = { bot: "pol", owner: CITY, continueBot: true };
+    const initial = await h.provider.call("start", { ...conversation, ask: "Ask me which format to use" }, ctx);
+    const job = String(initial.job);
+    await h.runner.drain();
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", question: { callId: "format" } });
+    await h.provider.call("say", { job, text: "Supplement the next answer with examples" }, ctx);
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", question: { callId: "format" } });
+    const skip = { job, callId: "format", allow: false, input: JSON.stringify({ skip: true }) };
+    await expect(h.provider.call("approve", { ...skip, callId: "stale" }, ctx)).rejects.toThrow(/does not match/);
+    expect(await h.provider.call("approve", skip, ctx)).toMatchObject({ job, state: "stopped" });
+    await h.runner.drain();
+    expect(calls).toBe(1);
+    const nextRequest = { ...conversation, id: "new-topic", ask: "Tell me about room booking instead" };
+    expect(await h.provider.call("start", nextRequest, ctx)).toMatchObject({ job });
+    expect(await h.provider.call("start", nextRequest, ctx)).toMatchObject({ job });
+    await h.runner.drain();
+    const current = await h.provider.call("get", { job, after: 0 }, ctx);
+    expect(current.state).toBe("done");
+    expect(current.question).toBeUndefined();
+    expect(current.pending).toBeUndefined();
+    expect(current.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "approval_res", data: expect.stringContaining('"skipped":true') }),
+        expect.objectContaining({ kind: "user", data: expect.stringContaining("Tell me about room booking instead") }),
+      ]),
+    );
+    await expect(h.provider.call("approve", { job, callId: "format", allow: true }, ctx)).rejects.toThrow(/not waiting/);
+    expect(calls).toBe(2);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("an explicit token limit applies to each turn, including writing, and survives an approval", async () => {
   let calls = 0;
   const h = makeHarness(mkdtempSync(join(tmpdir(), "pol-agent-cap-")), () => {

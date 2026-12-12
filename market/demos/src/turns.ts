@@ -119,6 +119,7 @@ interface DemosAskCardTurn {
   readonly prompt: string;
   readonly options: readonly string[];
   readonly answer: string;
+  readonly skipped?: boolean;
 }
 
 interface DemosRoutineCardTurn {
@@ -330,7 +331,7 @@ function collectCitationsFromResult(
   }
 }
 
-function parseUserEventPayload(raw: string): {
+export function parseUserEventPayload(raw: string): {
   readonly text: string;
   readonly attachments: readonly string[];
   readonly localContext: boolean;
@@ -366,6 +367,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
   const openTraces: DemosToolTrace[] = [];
   const traceIndexByCallId = new Map<string, number>();
+  const completedQuestions = new Set<string>();
   const toolInputByCallId = new Map<string, Record<string, unknown>>();
 
   const removeOpenTrace = (callId: string): void => {
@@ -411,6 +413,41 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   for (let i = 0; i < detail.events.length; i++) {
     const ev = detail.events[i];
     if (!ev) continue;
+
+    if (ev.kind === "question" || ev.kind === "approval_req") {
+      const payload = parseEventJson(ev.data);
+      const question = ev.kind === "question" ? payload : payload?.question;
+      if (isPlainRecord(question) && typeof question.callId === "string") {
+        toolInputByCallId.set(question.callId, question);
+        completedQuestions.delete(question.callId);
+      }
+      continue;
+    }
+
+    if (ev.kind === "approval_res") {
+      const payload = parseEventJson(ev.data);
+      if (payload?.tool !== "ask_owner" || typeof payload.callId !== "string") continue;
+      const callId = payload.callId;
+      const question = toolInputByCallId.get(callId);
+      if (completedQuestions.has(callId) || !question || typeof question.prompt !== "string") continue;
+      const answer = typeof payload.answer === "string" ? payload.answer : "";
+      if (!answer && payload.allow !== false) continue;
+      completedQuestions.add(callId);
+      flushOpenTraces(ev.seq, ev.at);
+      turns.push({
+        id: `question-${ev.seq}`,
+        kind: "ask_card",
+        seq: ev.seq,
+        at: ev.at,
+        callId,
+        prompt: question.prompt,
+        options: Array.isArray(question.options) ? question.options.filter((opt): opt is string => typeof opt === "string") : [],
+        answer,
+        skipped: payload.allow === false,
+      });
+      sawAnyPromptOrTurn = true;
+      continue;
+    }
 
     if (ev.kind === "routine") {
       flushOpenTraces(ev.seq, ev.at);
@@ -566,6 +603,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const recordedInput = callId ? toolInputByCallId.get(callId) : undefined;
 
       if (tool === "ask_owner" && resRec && typeof resRec.answer === "string" && resRec.answer.trim() !== "") {
+        if (callId && completedQuestions.has(callId)) continue;
+        if (callId) completedQuestions.add(callId);
         flushOpenTraces(ev.seq, ev.at);
         const prompt = typeof recordedInput?.prompt === "string" ? recordedInput.prompt.trim() : "";
         const options = Array.isArray(recordedInput?.options)

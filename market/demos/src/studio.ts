@@ -1,6 +1,16 @@
 import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, hashCommandInput, localReady } from "@pol/app-kit";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
-import { cleanBotIdList, cleanPluginsList, defaultIconForRole, hexId, mergeCityBots, projectDockSidebarBots, slugBotId } from "./bots.ts";
+import {
+  botRemovalBlock,
+  cleanBotIdList,
+  cleanPluginsList,
+  defaultIconForRole,
+  hasOpenTask,
+  hexId,
+  projectBotRoster,
+  projectDockSidebarBots,
+  slugBotId,
+} from "./bots.ts";
 import { createBrainOperations } from "./brain.ts";
 import {
   agentLimitMessage,
@@ -22,6 +32,7 @@ import {
   type RunPluginActionResult,
   type SaveBotInput,
 } from "./commands.ts";
+import { LIBRARY_KEY_PREFIX, libraryItems, MAX_LIBRARY_STARS, readStars } from "./library.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
@@ -76,6 +87,15 @@ const NON_WEB_USES = ["records", "blobs", "vision", "art"] as const;
 const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art"] as const;
 const CONNECTORS_STORE_TYPE = "demos/connectors";
 const MAX_PENDING_STARTS_ITEMS = 128;
+const DEVICE_BOTS = "demos/bots";
+
+function botRemovalKey(cityDid: string, me: string, bot: string): string {
+  return `removed.${hashCommandInput({ cityDid, me, bot })}`;
+}
+
+function libraryKey(city: string, me: string, bot: string): string {
+  return LIBRARY_KEY_PREFIX + hashCommandInput({ city, me, bot });
+}
 
 interface LocalDemosState {
   readonly hydrated: boolean;
@@ -93,7 +113,9 @@ interface LocalDemosState {
   readonly activeBotId?: string;
   readonly activeJobId?: string;
   readonly byJob: ReadonlyMap<string, DemosTaskDetail>;
+  readonly stars: ReadonlyMap<string, readonly string[]>;
   readonly deletedJobs: ReadonlyMap<string, number>;
+  readonly deviceRemovals: ReadonlySet<string>;
   readonly localReceipts: ReadonlyMap<string, DemosReceipt>;
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
   readonly cityPasses: ReadonlyMap<string, DemosCityPass>;
@@ -127,6 +149,8 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   activeRole: "general",
   activeBot: FALLBACK_BOT,
   bots: [],
+  deletedBots: [],
+  managedBotIds: [],
   botStatuses: {},
   cityPasses: [],
   memories: [],
@@ -138,6 +162,8 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   unreadBots: [],
   botOrder: [],
   tasks: [],
+  libraryTasks: [],
+  starredItems: [],
   receipts: [],
 };
 
@@ -174,7 +200,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     scope: "city",
     activeRole: "general",
     byJob: new Map(),
+    stars: new Map(),
     deletedJobs: new Map(),
+    deviceRemovals: new Set(),
     localReceipts: new Map(),
     botStatuses: new Map(),
     cityPasses: new Map(),
@@ -184,6 +212,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   });
 
   let disposed = false;
+  let selectionRevision = 0;
+  let starWrites: Promise<unknown> = Promise.resolve();
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
   const pendingStarts = new Map<string, string>();
@@ -227,6 +257,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     },
   ): void => {
     const cur = localState.getSnapshot();
+    if (patch.activeBotId !== undefined || patch.activeJobId !== undefined || patch.clearActiveBot || patch.clearActiveJob) {
+      selectionRevision += 1;
+    }
     const nextAgentUnconfigured = patch.agentUnconfigured ?? cur.agentUnconfigured;
     const nextError = patch.clearError ? undefined : patch.error !== undefined ? patch.error : cur.error;
     const nextActiveJob = patch.clearActiveJob ? undefined : patch.activeJobId !== undefined ? patch.activeJobId : cur.activeJobId;
@@ -245,7 +278,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       scope: "city",
       activeRole: patch.activeRole ?? cur.activeRole,
       byJob: patch.byJob ?? cur.byJob,
+      stars: patch.stars ?? cur.stars,
       deletedJobs: patch.deletedJobs ?? cur.deletedJobs,
+      deviceRemovals: patch.deviceRemovals ?? cur.deviceRemovals,
       localReceipts: patch.localReceipts ?? cur.localReceipts,
       botStatuses: patch.botStatuses ?? cur.botStatuses,
       cityPasses: patch.cityPasses ?? cur.cityPasses,
@@ -324,7 +359,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         nextMap.set(item.job, item);
       }
     }
-    updateLocal({ byJob: nextMap });
+    const status = cur.botStatuses.get(task.bot);
+    const updatedStatus =
+      status?.job === task.job
+        ? new Map(cur.botStatuses).set(task.bot, { ...status, state: task.state, updatedAt: task.updatedAt })
+        : undefined;
+    updateLocal({ byJob: nextMap, ...(updatedStatus ? { botStatuses: updatedStatus } : {}) });
     if (persist) {
       await ctx.data.write(TASKS_STORE_TYPE, task.job, serializeTask(task)).catch(() => {});
     }
@@ -332,13 +372,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const loadLocalState = async (): Promise<void> => {
-    const [taskRows, deletedRows, localReceiptRows, memRows, routineRows, connectorRows] = await Promise.all([
+    const [taskRows, deletedRows, localReceiptRows, memRows, routineRows, connectorRows, deviceBotRows] = await Promise.all([
       ctx.data.read(TASKS_STORE_TYPE).catch(() => []),
       ctx.data.read(DELETED_TASKS_STORE_TYPE).catch(() => []),
       ctx.data.read(LOCAL_RECEIPTS_STORE_TYPE).catch(() => []),
       ctx.data.read(MEMORIES_STORE_TYPE).catch(() => []),
       ctx.data.read(ROUTINES_STORE_TYPE).catch(() => []),
       ctx.data.read(CONNECTORS_STORE_TYPE).catch(() => []),
+      ctx.data.read(DEVICE_BOTS).catch(() => []),
     ]);
     if (disposed) return;
     const cityDid = ctx.city.source.getSnapshot().did;
@@ -391,6 +432,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    const stars = new Map<string, readonly string[]>();
+    for (const row of connectorRows) {
+      if (row.key.startsWith(LIBRARY_KEY_PREFIX)) stars.set(row.key, readStars(row.value.items));
+    }
     const savedConnectors = connectorRows.find((r) => r.key === "city")?.value;
     const loadedDisabledPlugins =
       savedConnectors && Array.isArray(savedConnectors.disabledPlugins)
@@ -408,7 +453,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     updateLocal({
       hydrated: true,
       byJob: nextTasks,
+      stars,
       deletedJobs: nextDeleted,
+      deviceRemovals: new Set(deviceBotRows.filter((row) => row.value.removed === true).map((row) => row.key)),
       localReceipts: nextLocalReceipts,
       memories: nextMemories,
       routines: nextRoutines,
@@ -443,7 +490,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const coordinators = new Set(view.holders.coordinator);
       const canManageCity = me !== "" && cityDid !== "" && coordinators.has(me);
 
-      const bots: readonly DemosBot[] = canManageCity ? mergeCityBots(cityBotRecords, coordinators) : [];
+      const { bots, deletedBots, managedBotIds } = canManageCity
+        ? projectBotRoster(
+            cityBotRecords,
+            coordinators,
+            me,
+            (id) => local.deviceRemovals.size > 0 && local.deviceRemovals.has(botRemovalKey(cityDid, me, id)),
+          )
+        : { bots: [], deletedBots: [], managedBotIds: [] };
       const defaultVisibleBot =
         canManageCity && bots.length > 0
           ? projectDockSidebarBots({
@@ -474,6 +528,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const remoteStatus = local.botStatuses.get(bot.id);
           const botJobs = visibleDetails.filter((t) => t.bot === bot.id);
           const latestJob = botJobs[0];
+          const useRemote =
+            remoteStatus?.job &&
+            !local.deletedJobs.has(remoteStatus.job) &&
+            (hasOpenTask(remoteStatus.state) ||
+              !latestJob ||
+              (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
+          const head = useRemote ? remoteStatus : latestJob;
+          const summary = useRemote
+            ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
+            : latestJob?.text || latestJob?.ask;
+
           const botMemories = [...local.memories.values()].filter((m) => m.bot === bot.id);
           const memCount = botMemories.length;
           const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id).length;
@@ -481,19 +546,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           statusRecord[bot.id] = {
             bot: bot.id,
             owner: remoteStatus?.owner || cityDid,
-            ...(remoteStatus?.job ? { job: remoteStatus.job } : latestJob ? { job: latestJob.job } : {}),
-            ...(latestJob?.state ? { state: latestJob.state } : remoteStatus?.state ? { state: remoteStatus.state } : {}),
+            ...(head?.job ? { job: head.job } : {}),
+            ...(head?.state ? { state: head.state } : {}),
             ...(tainted ? { tainted: true } : {}),
             unread: remoteStatus?.unread ?? 0,
             memoryCount: Math.max(remoteStatus?.memoryCount ?? 0, memCount),
             routineCount: Math.max(remoteStatus?.routineCount ?? 0, routCount),
-            ...(remoteStatus?.lastSummary
-              ? { lastSummary: remoteStatus.lastSummary }
-              : latestJob?.text
-                ? { lastSummary: latestJob.text.slice(0, 180) }
-                : latestJob
-                  ? { lastSummary: latestJob.ask.slice(0, 180) }
-                  : {}),
+            ...(summary ? { lastSummary: summary.slice(0, 180) } : {}),
             ...(remoteStatus?.workspaceSeq !== undefined ? { workspaceSeq: remoteStatus.workspaceSeq } : {}),
             ...(remoteStatus?.workspaceBytes !== undefined ? { workspaceBytes: remoteStatus.workspaceBytes } : {}),
             updatedAt: Math.max(remoteStatus?.updatedAt ?? 0, latestJob?.updatedAt ?? 0),
@@ -543,6 +602,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         activeRole: effectiveRole,
         activeBot,
         bots,
+        deletedBots,
+        managedBotIds,
         botStatuses: statusRecord,
         cityPasses: canManageCity
           ? [...local.cityPasses.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.bot.localeCompare(b.bot))
@@ -556,6 +617,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         unreadBots: local.unreadBots,
         botOrder: local.botOrder,
         tasks,
+        libraryTasks: visibleBotIds.has(activeBot.id)
+          ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
+          : [],
+        starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
         receipts: mergedReceipts,
         ...(active !== undefined ? { active } : {}),
         ...(canManageCity && local.error !== undefined ? { error: local.error } : {}),
@@ -655,7 +720,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
-  const openTask = async (jobId: string, activate: boolean): Promise<DemosTaskDetail | undefined> => {
+  const openTask = async (jobId: string, activate: boolean, current: () => boolean = () => true): Promise<DemosTaskDetail | undefined> => {
     if (!requireCoordinator().ok) return undefined;
     if (localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
     const agent = ctx["svc.agent"];
@@ -684,10 +749,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
         return cached;
       }
+      if (!current() || localState.getSnapshot().byJob.get(jobId) !== cached) return localState.getSnapshot().byJob.get(jobId);
       const detail = await applyRemoteSnapshot(jobId, raced.value.value, false);
-      if (activate) {
-        updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: "city", activeRole: detail.role });
-      }
       const lastSeq = lastPositiveSeq(detail.events);
       if (detail.state === "queued" || detail.state === "running") {
         void watch(jobId, lastSeq);
@@ -697,12 +760,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return detail;
     }
 
-    if (activate) updateLocal({ busy: true, clearError: true });
+    if (activate) {
+      selectionRevision += 1;
+      updateLocal({ busy: true, clearError: true });
+    }
+    const revision = selectionRevision;
     try {
       const snap = await agent.call("get", { job: jobId, after: 0 });
-      if (disposed) return undefined;
-      const detail = await applyRemoteSnapshot(jobId, snap, false);
-      if (activate) {
+      if (disposed || !current() || localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
+      const newer = localState.getSnapshot().byJob.get(jobId);
+      const detail = newer ?? (await applyRemoteSnapshot(jobId, snap, false));
+      if (activate && revision === selectionRevision) {
         updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: "city", activeRole: detail.role });
       }
       const lastSeq = lastPositiveSeq(detail.events);
@@ -713,7 +781,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return detail;
     } catch (err) {
-      if (!disposed && activate) updateLocal({ error: errorMessage(err) });
+      if (!disposed && activate && revision === selectionRevision) updateLocal({ error: errorMessage(err) });
       return undefined;
     } finally {
       if (!disposed && activate) updateLocal({ busy: false });
@@ -805,7 +873,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
-  const saveBot = async (input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>> => {
+  const saveBot = async (
+    input: SaveBotInput,
+  ): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean; readonly dryRun?: boolean }>> => {
     const auth = requireCoordinator();
     if (!auth.ok) return auth.outcome;
     if (input.scope === "self") return invalidPersonalScopeOutcome();
@@ -821,61 +891,79 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     const snap = state.getSnapshot();
-    const existing = input.id !== undefined ? snap.bots.find((b) => b.id === input.id) : undefined;
-    const role: AgentRoleId = input.role ?? existing?.role ?? "general";
-
-    const now = ctx.clock.now();
-    const baseGeneratedId = `city-${slugBotId(input.name, hexId(ctx.random.bytes(3)))}`;
-    const generatedId = RETIRED_PRESET_BOT_IDS.has(baseGeneratedId) ? `${baseGeneratedId}-${hexId(ctx.random.bytes(2))}` : baseGeneratedId;
-    const rawExplicitId = input.id?.trim();
-    const candidateId = rawExplicitId ? slugBotId(rawExplicitId, generatedId) : generatedId;
-    const id = (RETIRED_PRESET_BOT_IDS.has(candidateId) ? `${candidateId}-${hexId(ctx.random.bytes(2))}` : candidateId).slice(0, 64);
-    const name = (input.name.trim() || existing?.name || id).slice(0, 120);
-    const icon = (input.icon?.trim() || existing?.icon || defaultIconForRole(role)).slice(0, 48);
-    const prompt = (input.prompt ?? existing?.prompt ?? "").slice(0, 4000);
-    const plugins = input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []);
+    const requested = input.id?.trim();
+    const existing = snap.bots.find((bot) => bot.id === requested);
+    const deleted = snap.deletedBots.find((bot) => bot.id === requested);
     const removed = input.remove === true;
-    const isBuiltIn = DEFAULT_CITY_BOTS.some((b) => b.id === id);
-
-    const savedBot: DemosBot = {
-      id,
-      name,
-      icon,
-      scope: "city",
-      role,
-      prompt,
-      plugins,
-      updatedAt: now,
-      ...(!isBuiltIn ? { custom: true } : {}),
-    };
-
-    await CityBots.put(ctx.store, {
-      key: id,
-      to: auth.cityDid,
-      body: {
-        id,
-        name,
-        icon,
-        role,
-        prompt,
-        plugins: [...plugins],
-        ...(removed ? { removed: true } : {}),
-      },
+    const restoring = input.restore === true;
+    const changingRoster = removed || restoring;
+    const target = restoring ? deleted : existing;
+    const refused = (messageKey: string): ActionOutcome<never> => ({
+      ok: false,
+      error: { code: "invalid", field: "id", retryable: false, messageKey },
     });
-
-    if (!removed) {
-      updateLocal({ activeBotId: id, scope: "city", activeRole: role, clearActiveJob: existing === undefined });
-    } else if (localState.getSnapshot().activeBotId === id) {
-      updateLocal({ clearActiveBot: true, clearActiveJob: true });
+    if (changingRoster) {
+      const deviceOnly = target && !snap.managedBotIds.includes(target.id);
+      if (!target || (removed && restoring) || deviceOnly !== Boolean(input.deviceOnly)) {
+        return refused("This Bot has changed. Reopen it and try again.");
+      }
+      const blocked = removed ? botRemovalBlock(snap, target.id) : undefined;
+      if (blocked) return refused(blocked);
+    } else if (deleted || input.deviceOnly) {
+      return refused("Restore this Bot before editing it.");
     }
 
-    return {
-      ok: true,
-      data: {
-        bot: savedBot,
-        ...(removed ? { removed: true } : {}),
-      },
-    };
+    const now = ctx.clock.now();
+    const base = `city-${slugBotId(input.name, hexId(ctx.random.bytes(3)))}`;
+    const reserved = (id: string) => RETIRED_PRESET_BOT_IDS.has(id) || cityBotSlice.getSnapshot().some((b) => b.id === id);
+    const generated = reserved(base) ? `${base}-${hexId(ctx.random.bytes(4))}` : base;
+    const id = target?.id ?? (requested ? slugBotId(requested, generated) : generated);
+    if (!target && (reserved(id) || DEFAULT_CITY_BOTS.some((bot) => bot.id === id))) return refused("This Bot ID is already in use.");
+    const role: AgentRoleId = input.role ?? existing?.role ?? "general";
+    const savedBot: DemosBot =
+      changingRoster && target
+        ? target
+        : {
+            id,
+            name: (input.name.trim() || existing?.name || id).slice(0, 120),
+            icon: (input.icon?.trim() || existing?.icon || defaultIconForRole(role)).slice(0, 48),
+            scope: "city",
+            role,
+            prompt: (input.prompt ?? existing?.prompt ?? "").slice(0, 4000),
+            plugins: input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []),
+            updatedAt: now,
+            ...(!DEFAULT_CITY_BOTS.some((bot) => bot.id === id) ? { custom: true } : {}),
+          };
+    if (input.dryRun) return { ok: true, data: { bot: savedBot, dryRun: true } };
+    if (input.deviceOnly) {
+      const key = botRemovalKey(auth.cityDid, auth.me, id);
+      if (removed) await ctx.data.write(DEVICE_BOTS, key, { removed: true });
+      else await ctx.data.remove(DEVICE_BOTS, key);
+      const deviceRemovals = new Set(localState.getSnapshot().deviceRemovals);
+      if (removed) deviceRemovals.add(key);
+      else deviceRemovals.delete(key);
+      updateLocal({ deviceRemovals });
+    } else {
+      await CityBots.put(ctx.store, {
+        key: id,
+        to: auth.cityDid,
+        body: {
+          id,
+          name: savedBot.name,
+          icon: savedBot.icon,
+          role: savedBot.role,
+          prompt: savedBot.prompt,
+          plugins: [...savedBot.plugins],
+          ...(removed ? { removed: true } : {}),
+        },
+      });
+    }
+    if (!removed) {
+      updateLocal({ activeBotId: id, scope: "city", activeRole: savedBot.role, clearActiveJob: existing === undefined });
+    } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
+      updateLocal({ clearActiveBot: true, clearActiveJob: true });
+    }
+    return { ok: true, data: { bot: savedBot, ...(removed ? { removed: true } : {}) } };
   };
 
   const collectGrantedPluginSchemasAndContext = async (
@@ -903,6 +991,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (options.bot !== undefined && options.bot.trim() !== "") {
       const requestedId = options.bot.trim();
       selectedBot = snap.bots.find((b) => b.id === requestedId);
+    }
+    if (snap.bots.length === 0 || (options.bot?.trim() && !selectedBot)) {
+      return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
     }
 
     const role: AgentRoleId = options.role ?? selectedBot?.role ?? snap.activeRole;
@@ -953,7 +1044,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const usesList = shouldSpecifyUses ? (effectiveWeb ? [...WITH_WEB_USES] : [...NON_WEB_USES]) : undefined;
     const continueBotFlag = options.continueBot ?? true;
 
-    updateLocal({ busy: true, activeBotId: botId, scope: "city", activeRole: role, clearError: true });
+    const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
+    if (!state.getSnapshot().bots.some((bot) => bot.id === botId)) {
+      return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
+    }
+    updateLocal({ busy: true, ...(selected ? { activeBotId: botId, scope: "city", activeRole: role, clearError: true } : {}) });
     try {
       const request = {
         bot: botId,
@@ -1041,7 +1136,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         updatedAt: now,
       };
       await upsertTask(detail, true);
-      updateLocal({ agentUnconfigured: false, activeJobId: started.job, activeBotId: resolvedBot });
+      updateLocal({
+        agentUnconfigured: false,
+        ...(state.getSnapshot().activeBot.id === botId ? { activeJobId: started.job, activeBotId: resolvedBot } : {}),
+      });
       void watch(started.job, startCursor);
       return {
         ok: true,
@@ -1060,7 +1158,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!disposed) {
         updateLocal({
           ...(isMissingAiKeyText(msg) ? { agentUnconfigured: true } : {}),
-          error: msg,
+          ...(state.getSnapshot().activeBot.id === botId ? { error: msg } : {}),
         });
       }
       return {
@@ -1084,6 +1182,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly job?: string;
     readonly callId?: string;
     readonly allow?: boolean;
+    readonly skip?: boolean;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>> => {
     const auth = requireCoordinator();
     if (!auth.ok) return auth.outcome;
@@ -1101,8 +1200,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No parked question or approval request was found." },
       };
     }
-    const callId = input.callId ?? target.question?.callId ?? target.pending?.callId;
-    if (!callId) {
+    const callId = target.pending?.callId ?? target.question?.callId;
+    if (
+      !callId ||
+      target.state !== "waiting_approval" ||
+      (input.callId !== undefined && input.callId !== callId) ||
+      !state.getSnapshot().bots.some((b) => b.id === target.bot)
+    ) {
       return {
         ok: false,
         error: { code: "not_found", retryable: false, messageKey: "No parked question or approval request was found." },
@@ -1110,7 +1214,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const allow = input.allow ?? true;
     const trimmedChoice = input.choice.trim();
-    const isQuestion = target.question !== undefined || target.pending?.tool === "ask_owner";
+    const isQuestion = target.pending ? target.pending.tool === "ask_owner" : target.question !== undefined;
+    if (input.skip && (!isQuestion || !input.job || !input.callId || allow || trimmedChoice)) {
+      return {
+        ok: false,
+        error: { code: "invalid", field: "callId", retryable: false, messageKey: "No parked question or approval request was found." },
+      };
+    }
     if (isQuestion && allow && trimmedChoice === "") {
       return {
         ok: false,
@@ -1124,7 +1234,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     let overrideInput: string | undefined;
-    if (isQuestion) {
+    if (input.skip) overrideInput = JSON.stringify({ skip: true });
+    else if (isQuestion) {
       if (trimmedChoice !== "") {
         overrideInput = JSON.stringify({ answer: trimmedChoice });
       }
@@ -1186,8 +1297,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           updatedAt: ctx.clock.now(),
         };
         await upsertTask(cleared, true);
-        const lastSeq = lastPositiveSeq(target.events);
-        void watch(target.job, lastSeq);
+        if (!input.skip) void watch(target.job, lastPositiveSeq(target.events));
       }
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
@@ -1227,7 +1337,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       await listPlugins();
     }
     const latestSnap = state.getSnapshot();
-    const targetBot = latestSnap.bots.find((b) => b.id === target.bot) ?? latestSnap.activeBot;
+    const targetBot = latestSnap.bots.find((b) => b.id === target.bot);
+    if (!targetBot)
+      return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
     const effectivePlugins = resolveBotConnectedPlugins(targetBot, latestSnap.plugins, latestSnap.disabledPlugins);
     const { pluginSchemas, contextAttachments } = await collectGrantedPluginSchemasAndContext(
       effectivePlugins,
@@ -1269,9 +1381,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             localContext: input.includeLocalPluginContext === true,
           }),
         };
+        const { pending, question, ...previous } = target;
         await upsertTask(
           {
-            ...target,
+            ...previous,
+            ...(res.state === "waiting_approval" && pending ? { pending } : {}),
+            ...(res.state === "waiting_approval" && question ? { question } : {}),
             state: res.state,
             events: [...target.events, optimisticEvent],
             updatedAt: now,
@@ -1360,6 +1475,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No task or checkpoint matches that identifier." },
       };
     }
+    const revision = selectionRevision;
     updateLocal({ busy: true, clearError: true });
     try {
       const trimmedAsk = input.ask?.trim();
@@ -1370,13 +1486,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       });
       const restoredSeq = Number(res.restoredSeq);
       if (!disposed) {
-        updateLocal({ activeJobId: res.job });
-        await openTask(res.job, false);
+        const restored = await openTask(res.job, false);
+        if (!disposed && revision === selectionRevision && restored?.bot === state.getSnapshot().activeBot.id) {
+          updateLocal({ activeJobId: res.job });
+        }
       }
       return { ok: true, data: { job: res.job, restoredSeq, state: res.state } };
     } catch (err) {
       const msg = errorMessage(err);
-      if (!disposed) updateLocal({ error: msg });
+      if (!disposed && revision === selectionRevision) updateLocal({ error: msg });
       return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
     } finally {
       if (!disposed) updateLocal({ busy: false });
@@ -1412,6 +1530,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const { syncBotsStatus, syncBotBrain, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine, handoffBot } =
     createBrainOperations({
       ctx,
+      selectionRevision: () => selectionRevision,
       isDisposed: () => disposed,
       getLocal: () => localState.getSnapshot(),
       updateLocal,
@@ -1613,6 +1732,39 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    if (input.libraryStar) {
+      const { bot, id, starred } = input.libraryStar;
+      const writeStar = async (): Promise<ActionOutcome<never> | undefined> => {
+        const latest = state.getSnapshot();
+        if (disposed || !latest.canManageCity || latest.me !== auth.me || latest.city !== auth.cityDid)
+          return coordinatorForbiddenOutcome();
+        const available = new Set(libraryItems(latest.libraryTasks, latest.memories, bot).map((item) => item.id));
+        if (bot !== latest.activeBot.id || !available.has(id)) {
+          return { ok: false, error: { code: "not_found", retryable: false, messageKey: "This item is no longer in the Library." } };
+        }
+        const key = libraryKey(auth.cityDid, auth.me, bot);
+        const items = new Set(latest.starredItems);
+        if (items.has(id) === starred) return;
+        if (starred) items.add(id);
+        else items.delete(id);
+        if (items.size > MAX_LIBRARY_STARS) {
+          for (const item of items) if (!available.has(item)) items.delete(item);
+          if (items.size > MAX_LIBRARY_STARS) {
+            return { ok: false, error: { code: "invalid", retryable: false, messageKey: "You’ve reached the star limit." } };
+          }
+        }
+        try {
+          await ctx.data.write(CONNECTORS_STORE_TYPE, key, { items: [...items] });
+        } catch {
+          return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t save the star." } };
+        }
+        if (!disposed) updateLocal({ stars: new Map(localState.getSnapshot().stars).set(key, [...items]) });
+      };
+      const pending = starWrites.then(writeStar, writeStar);
+      starWrites = pending;
+      const failure = await pending;
+      if (failure) return failure;
+    }
     const curPrefs = localState.getSnapshot();
     const nextDisabledPlugins = input.disabledPlugins !== undefined ? cleanPluginsList(input.disabledPlugins) : undefined;
     const nextPinnedBots = input.pinnedBots !== undefined ? cleanBotIdList(input.pinnedBots) : undefined;
@@ -1643,6 +1795,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
     });
 
+    const revision = selectionRevision;
     if (
       nextDisabledPlugins !== undefined ||
       nextPinnedBots !== undefined ||
@@ -1662,36 +1815,52 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         .catch(() => {});
     }
 
-    if (nextBot && ctx["svc.agent"] !== undefined) {
+    if (nextBot && ctx["svc.agent"] !== undefined && selectionRevision === revision) {
+      const botId = nextBot.id;
+      const current = (): boolean => {
+        if (disposed || revision !== selectionRevision) return false;
+        const latest = state.getSnapshot();
+        return latest.canManageCity && latest.activeBot.id === botId && latest.me === auth.me && latest.city === auth.cityDid;
+      };
       const cur = localState.getSnapshot();
-      const prevStatus = cur.botStatuses.get(nextBot.id);
+      const prevStatus = cur.botStatuses.get(botId);
       if (prevStatus && prevStatus.unread > 0) {
         const nextStatuses = new Map(cur.botStatuses);
-        nextStatuses.set(nextBot.id, { ...prevStatus, unread: 0 });
+        nextStatuses.set(botId, { ...prevStatus, unread: 0 });
         updateLocal({ botStatuses: nextStatuses });
       }
-      const remoteHomeJob = await syncBotBrain(nextBot.id, true);
-      if (!input.clearActive && remoteHomeJob && nextActiveJobId === undefined) {
-        nextActiveJobId = remoteHomeJob;
-        updateLocal({ activeJobId: remoteHomeJob });
-      }
-    }
-
-    if (nextActiveJobId !== undefined && ctx["svc.agent"] !== undefined) {
-      const latestDetail = localState.getSnapshot().byJob.get(nextActiveJobId);
-      if (latestDetail && (latestDetail.state === "queued" || latestDetail.state === "running")) {
-        if (!activeWatchers.has(latestDetail.job)) {
-          void watch(latestDetail.job, lastPositiveSeq(latestDetail.events));
+      const syncSelection = async (): Promise<void> => {
+        const remoteHomeJob = await syncBotBrain(botId, true, current);
+        if (!current() || input.clearActive || !remoteHomeJob) return;
+        if (nextActiveJobId === remoteHomeJob) {
+          const local = localState.getSnapshot();
+          const status = local.botStatuses.get(botId);
+          const task = local.byJob.get(remoteHomeJob);
+          if (
+            status?.job === remoteHomeJob &&
+            task &&
+            (status.state === "waiting_approval" || (status.state && status.state !== task.state) || status.updatedAt > task.updatedAt)
+          ) {
+            await openTask(remoteHomeJob, false, current);
+          }
+          return;
         }
-      } else if (
-        !latestDetail ||
-        needsRemoteHydration(latestDetail) ||
-        (latestDetail.events.length === 0 && latestDetail.deliverables.length === 0 && latestDetail.text === undefined)
-      ) {
-        await openTask(nextActiveJobId, false);
+        if (nextActiveJobId && state.getSnapshot().botStatuses[botId]?.job !== remoteHomeJob) return;
+        const home = await openTask(remoteHomeJob, false, current);
+        if (current() && home?.bot === botId && home.owner === auth.cityDid) {
+          updateLocal({ activeJobId: home.job });
+        }
+      };
+      void syncSelection();
+      const cached = nextActiveJobId === undefined ? undefined : cur.byJob.get(nextActiveJobId);
+      if (cached) {
+        if (cached.state === "queued" || cached.state === "running") {
+          if (!activeWatchers.has(cached.job)) void watch(cached.job, lastPositiveSeq(cached.events));
+        } else if (needsRemoteHydration(cached) || (!cached.events.length && !cached.deliverables.length && !cached.text)) {
+          void openTask(cached.job, false, current);
+        }
       }
     }
-
     if (input.refresh === true) {
       await refresh();
     }

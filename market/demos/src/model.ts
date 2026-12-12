@@ -824,7 +824,7 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
   return out;
 }
 
-export function blobUrlOf(cid: string): string {
+function blobUrlOf(cid: string): string {
   return `/.well-known/rasl/${encodeURIComponent(cid)}`;
 }
 
@@ -1166,6 +1166,8 @@ export interface DemosSnapshot {
   readonly activeRole: AgentRoleId;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
+  readonly deletedBots: readonly DemosBot[];
+  readonly managedBotIds: readonly string[];
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly cityPasses: readonly DemosCityPass[];
   readonly memories: readonly DemosMemoryItem[];
@@ -1176,6 +1178,8 @@ export interface DemosSnapshot {
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
   readonly botOrder: readonly string[];
+  readonly libraryTasks: readonly DemosTaskDetail[];
+  readonly starredItems: readonly string[];
   readonly tasks: readonly DemosTaskSummary[];
   readonly receipts: readonly DemosReceipt[];
   readonly active?: DemosTaskDetail;

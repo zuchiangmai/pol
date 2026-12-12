@@ -64,6 +64,7 @@ export interface DispatchOptions {
   readonly scope?: RequestedScope;
   readonly web?: boolean;
   readonly continueBot?: boolean;
+  readonly keepSelection?: boolean;
   readonly includeLocalPluginContext?: boolean;
   readonly attachments?: readonly DemosAttachment[];
   readonly fromJob?: string;
@@ -90,6 +91,9 @@ export interface SaveBotInput {
   readonly prompt?: string;
   readonly plugins?: readonly string[];
   readonly remove?: boolean;
+  readonly restore?: boolean;
+  readonly deviceOnly?: boolean;
+  readonly dryRun?: boolean;
 }
 
 export interface GrantCityPassInput {
@@ -108,6 +112,7 @@ export interface ConfigureInput {
   readonly hiddenBots?: readonly string[];
   readonly unreadBots?: readonly string[];
   readonly botOrder?: readonly string[];
+  readonly libraryStar?: { readonly bot: string; readonly id: string; readonly starred: boolean };
   readonly clearActive?: boolean;
   readonly refresh?: boolean;
 }
@@ -165,7 +170,7 @@ export interface DemosCommandOps {
   ensureReady(): Promise<void>;
   snapshot(): DemosSnapshot;
   listPlugins(): Promise<readonly AppCommandSummary[]>;
-  saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
+  saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean; readonly dryRun?: boolean }>>;
   grantCityPass(input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>>;
   revokeCityPass(bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>>;
   configure(input: ConfigureInput): Promise<
@@ -183,6 +188,7 @@ export interface DemosCommandOps {
     readonly job?: string;
     readonly callId?: string;
     readonly allow?: boolean;
+    readonly skip?: boolean;
   }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
   steer(input: {
     readonly text: string;
@@ -469,10 +475,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     bots: cmd({
-      doc: "List visible Personal Agents and (for coordinators) City Agents.",
+      doc: "List available City Bots or this coordinator’s deleted Bots.",
       effect: "read",
       args: s.object({
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter Agents by personal or city scope")),
+        deleted: s.optional(s.doc(s.boolean(), "Only show deleted Bots that can be restored")),
         limit: s.optional(s.doc(s.int(), "Maximum number of Agents to return")),
         cursor: s.optional(s.doc(s.string(120), "Pagination cursor from a previous call")),
       }),
@@ -483,7 +490,10 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
-        const filtered = ops.snapshot().bots.filter((bot) => args.scope === undefined || bot.scope === args.scope);
+        const snap = ops.snapshot();
+        const filtered = (args.deleted ? snap.deletedBots : snap.bots).filter(
+          (bot) => args.scope === undefined || bot.scope === args.scope,
+        );
         const page = paginateByKey(filtered, (b) => b.id, args.limit, args.cursor);
         return {
           ok: true,
@@ -497,8 +507,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
     }),
 
     saveBot: cmd({
-      doc: "Create, update, or remove a Personal Agent or coordinator City Agent and its granted plugins.",
+      doc: "Create, edit, delete, or restore a City Bot. Use deviceOnly for built-in and shared Bots.",
       effect: "write",
+      confirm: true,
       args: s.object({
         id: s.optional(s.doc(s.string(64), "Existing Agent identifier to update (generated automatically when omitted)")),
         name: s.doc(s.string(120), "Display name of the Agent"),
@@ -507,11 +518,15 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
         plugins: s.optional(s.array(s.string(64), 32)),
-        remove: s.optional(s.doc(s.boolean(), "Remove a custom Agent")),
+        remove: s.optional(s.doc(s.boolean(), "Delete a Bot but keep its conversation and files")),
+        restore: s.optional(s.doc(s.boolean(), "Restore a deleted Bot by ID")),
+        deviceOnly: s.optional(s.doc(s.boolean(), "Only remove or restore the Bot on this device for this account")),
+        dryRun: s.optional(s.doc(s.boolean(), "Preview changes without saving")),
       }),
       ret: s.object({
         bot: botSchema,
         removed: s.optional(s.boolean()),
+        dryRun: s.optional(s.boolean()),
       }),
       errs: {
         invalid: "Enter a name for the Agent.",
@@ -542,6 +557,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
           ...(args.plugins !== undefined ? { plugins: args.plugins } : {}),
           ...(args.remove !== undefined ? { remove: args.remove } : {}),
+          ...(args.restore !== undefined ? { restore: args.restore } : {}),
+          ...(args.deviceOnly !== undefined ? { deviceOnly: args.deviceOnly } : {}),
+          ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
         });
       },
     }),
@@ -1089,6 +1107,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
+        keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
         attachments: s.optional(s.array(attachmentSchema, 20)),
@@ -1175,6 +1194,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
           ...(args.web !== undefined ? { web: args.web } : {}),
+          ...(args.keepSelection ? { keepSelection: true } : {}),
           ...(args.continueBot !== undefined ? { continueBot: args.continueBot } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
@@ -1201,6 +1221,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),
         allow: s.optional(s.doc(s.boolean(), "Whether to approve and continue (true by default)")),
+        skip: s.optional(
+          s.doc(s.boolean(), "Skip this specific owner question without resuming it. Requires job, callId and allow=false."),
+        ),
       }),
       ret: s.object({
         job: s.string(),
@@ -1222,6 +1245,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const choice = args.choice?.trim() ?? "";
         return ops.answer({
           choice,
+          ...(args.skip ? { skip: true } : {}),
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.callId !== undefined ? { callId: args.callId } : {}),
           allow,
@@ -1524,6 +1548,13 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
         botOrder: s.optional(s.doc(s.array(s.string(64), 64), "Ordered Bot identifiers in the left sidebar")),
+        libraryStar: s.optional(
+          s.object({
+            bot: s.doc(s.string(80), "Current Bot identifier"),
+            id: s.doc(s.string(1024), "Local Library item identifier"),
+            starred: s.doc(s.boolean(), "Star this Library item on this device"),
+          }),
+        ),
         clearActive: s.optional(s.doc(s.boolean(), "Start a fresh session on the active Agent")),
         refresh: s.optional(s.doc(s.boolean(), "Refresh synced tasks, routines, memories, and device plugin schemas")),
       }),
@@ -1535,7 +1566,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       errs: {
         forbidden: "Only coordinators can use Assistant.",
-        not_found: "No Agent matches that identifier.",
+        not_found: "No Agent or Library item matches that identifier.",
+        invalid: "You’ve reached the star limit.",
+        external_failed: "Couldn’t save the star.",
       },
       async run(args) {
         await ops.ensureReady();

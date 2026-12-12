@@ -18363,6 +18363,246 @@
   ],
   "demos": [
     {
+      "s": "Task queued"
+    },
+    {
+      "s": "Task in progress"
+    },
+    {
+      "s": "Waiting for your answer"
+    },
+    {
+      "s": "Waiting for approval"
+    },
+    {
+      "s": "Task completed"
+    },
+    {
+      "s": "Task failed"
+    },
+    {
+      "s": "Task stopped"
+    },
+    {
+      "s": "No task selected"
+    },
+    {
+      "s": "Task Status"
+    },
+    {
+      "s": "Delete Bot…"
+    },
+    {
+      "s": "Restore Bot"
+    },
+    {
+      "s": "Deleted Bots"
+    },
+    {
+      "s": "Restore {name}"
+    },
+    {
+      "s": "Delete “{name}”?"
+    },
+    {
+      "s": "Only on this device. You can restore it in All Bots."
+    },
+    {
+      "s": "This deletes the Bot for all coordinators. Conversation and files are kept."
+    },
+    {
+      "s": "Delete Bot"
+    },
+    {
+      "s": "Attach up to 20 files."
+    },
+    {
+      "s": "Shorten the message to {limit} characters, including quotes."
+    },
+    {
+      "s": "Cancel Reply"
+    },
+    {
+      "s": "Reply…"
+    },
+    {
+      "s": "Answer or skip…"
+    },
+    {
+      "s": "Add an instruction…"
+    },
+    {
+      "s": "Sample Tasks"
+    },
+    {
+      "s": "Skipped"
+    },
+    {
+      "s": "Answer"
+    },
+    {
+      "s": "Skip"
+    },
+    {
+      "s": "Jump to Latest"
+    },
+    {
+      "s": "Download {name}"
+    },
+    {
+      "s": "Hide Message"
+    },
+    {
+      "s": "View Message"
+    },
+    {
+      "s": "This Week"
+    },
+    {
+      "s": "Last Week"
+    },
+    {
+      "s": "Earlier"
+    },
+    {
+      "s": "You’ve reached the star limit."
+    },
+    {
+      "s": "Couldn’t save the star."
+    },
+    {
+      "s": "Search files"
+    },
+    {
+      "s": "Sort and Filter"
+    },
+    {
+      "s": "Sort by"
+    },
+    {
+      "s": "Date"
+    },
+    {
+      "s": "Order"
+    },
+    {
+      "s": "Descending"
+    },
+    {
+      "s": "Ascending"
+    },
+    {
+      "s": "Filter"
+    },
+    {
+      "s": "Type"
+    },
+    {
+      "s": "All Files"
+    },
+    {
+      "s": "Generated Files"
+    },
+    {
+      "s": "Attachments"
+    },
+    {
+      "s": "Starred"
+    },
+    {
+      "s": "No matching files."
+    },
+    {
+      "s": "Show All Files"
+    },
+    {
+      "s": "Couldn’t download file."
+    },
+    {
+      "s": "Unstar {name}"
+    },
+    {
+      "s": "Star {name}"
+    },
+    {
+      "s": "Show More"
+    },
+    {
+      "s": "Copy Code"
+    },
+    {
+      "s": "Table"
+    },
+    {
+      "s": "Couldn’t download."
+    },
+    {
+      "s": "Copy Table"
+    },
+    {
+      "s": "Copy Options"
+    },
+    {
+      "s": "Copy as HTML"
+    },
+    {
+      "s": "Copy as Markdown"
+    },
+    {
+      "s": "Download CSV"
+    },
+    {
+      "s": "Message Actions"
+    },
+    {
+      "s": "Remove Reaction"
+    },
+    {
+      "s": "Reply"
+    },
+    {
+      "s": "Download Markdown"
+    },
+    {
+      "s": "Copy Task ID"
+    },
+    {
+      "s": "Finish or stop the current task first."
+    },
+    {
+      "s": "Pause this Bot’s routines first."
+    },
+    {
+      "s": "Open this Bot to check its routines first."
+    },
+    {
+      "s": "Revoke this Bot’s city pass first."
+    },
+    {
+      "s": "This Bot has changed. Reopen it and try again."
+    },
+    {
+      "s": "Restore this Bot before editing it."
+    },
+    {
+      "s": "This Bot ID is already in use."
+    },
+    {
+      "s": "No Agent matches that identifier."
+    },
+    {
+      "s": "This item is no longer in the Library."
+    },
+    {
+      "s": "No parked question or approval request was found."
+    },
+    {
+      "s": "Preparing files…"
+    },
+    {
+      "s": "Open {name}"
+    },
+    {
       "s": "Retry a pending request before sending more messages."
     },
     {

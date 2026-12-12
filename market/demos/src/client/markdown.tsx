@@ -1,7 +1,11 @@
-import { type ReactNode, useState } from "react";
+import { Icon } from "@pol/ui-kit/figures";
+import { Menu } from "@pol/ui-kit/menu";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DemosRichBlockNode, DemosRichInlineNode } from "../model.ts";
 import type { DemosWebCitation } from "../turns.ts";
+import { downloadMessageFile, tableCsv, tableHtml, tableText } from "./message-export.ts";
 import { copyToClipboardSafe, type DemosTranslator } from "./shared.ts";
+import "./message.css";
 
 interface MarkdownProps {
   readonly text: string;
@@ -37,6 +41,7 @@ type MdBlock =
   | {
       readonly id: string;
       readonly kind: "table";
+      readonly source: string;
       readonly headers: readonly KeyedItem<string>[];
       readonly rows: readonly KeyedItem<readonly KeyedItem<string>[]>[];
     }
@@ -55,9 +60,9 @@ function isTableSeparatorLine(line: string): boolean {
 function splitTableCells(line: string): string[] {
   return line
     .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replaceAll("\\|", "|"));
 }
 
 function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
@@ -76,14 +81,16 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       continue;
     }
 
-    const fenceMatch = /^```([\w+-]*)\s*$/.exec(trimmed);
+    const fenceMatch = /^(`{3,}|~{3,})\s*([^\s`]*)[^\n]*$/.exec(trimmed);
     if (fenceMatch) {
-      const lang = fenceMatch[1] ?? "";
+      const fence = fenceMatch[1] ?? "";
+      const lang = (fenceMatch[2] ?? "").slice(0, 40);
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length) {
         const cur = lines[i] ?? "";
-        if (/^```\s*$/.test(cur.trim())) {
+        const close = cur.trim();
+        if (close.startsWith(fence) && /^(`+|~+)$/.test(close)) {
           i += 1;
           break;
         }
@@ -110,6 +117,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
     }
 
     if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1] ?? "")) {
+      const start = i;
       const headers = toKeyedList(splitTableCells(line), `${blockId}-th`);
       i += 2;
       const rows: KeyedItem<readonly KeyedItem<string>[]>[] = [];
@@ -125,7 +133,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
         });
         i += 1;
       }
-      blocks.push({ id: blockId, kind: "table", headers, rows });
+      blocks.push({ id: blockId, kind: "table", headers, rows, source: lines.slice(start, i).join("\n") });
       continue;
     }
 
@@ -174,7 +182,7 @@ function parseMarkdownBlocks(raw: string): readonly MdBlock[] {
       const nt = next.trim();
       if (
         nt === "" ||
-        /^```/.test(nt) ||
+        /^(`{3,}|~{3,})/.test(nt) ||
         /^#{1,6}\s+/.test(nt) ||
         /^>\s?/.test(nt) ||
         /^[-*+]\s+/.test(nt) ||
@@ -209,9 +217,11 @@ function renderInlineMarkdown(
   raw: string,
   citationByIndex: ReadonlyMap<number, DemosWebCitation>,
   keyPrefix: string,
+  allowLinks = true,
 ): readonly ReactNode[] {
   const out: ReactNode[] = [];
-  const tokenRe = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\[(\d{1,2})\](?!\()/g;
+  const tokenRe =
+    /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|\[(\d{1,2})\](?!\()|<(https?:\/\/[^\s<>"]+)>|\b(https?:\/\/[^\s<>"，。；！？]+)/gi;
   let lastIdx = 0;
   let count = 0;
 
@@ -233,10 +243,10 @@ function renderInlineMarkdown(
     }
     if (m[2] !== undefined && m[3] !== undefined) {
       const safeHref = isSafeExternalUrl(m[3]);
-      if (safeHref) {
+      if (allowLinks && safeHref) {
         out.push(
           <a key={key} className="dm-md-link" href={safeHref} target="_blank" rel="noreferrer">
-            {renderInlineMarkdown(m[2], citationByIndex, key)}
+            {renderInlineMarkdown(m[2], citationByIndex, key, false)}
           </a>,
         );
       } else {
@@ -246,18 +256,18 @@ function renderInlineMarkdown(
     }
     if (m[4] !== undefined || m[5] !== undefined) {
       const boldBody = m[4] ?? m[5] ?? "";
-      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key)}</strong>);
+      out.push(<strong key={key}>{renderInlineMarkdown(boldBody, citationByIndex, key, allowLinks)}</strong>);
       continue;
     }
     if (m[6] !== undefined || m[7] !== undefined) {
       const italicBody = m[6] ?? m[7] ?? "";
-      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key)}</em>);
+      out.push(<em key={key}>{renderInlineMarkdown(italicBody, citationByIndex, key, allowLinks)}</em>);
       continue;
     }
     if (m[8] !== undefined) {
       const citeNum = Number.parseInt(m[8], 10);
       const cite = citationByIndex.get(citeNum);
-      if (cite) {
+      if (allowLinks && cite) {
         out.push(
           <a key={key} className="dm-cite-badge" href={cite.url} target="_blank" rel="noreferrer" title={`${cite.site} · ${cite.title}`}>
             {citeNum}
@@ -271,6 +281,22 @@ function renderInlineMarkdown(
         );
       }
     }
+    if (m[9] || m[10]) {
+      const source = m[9] ?? m[10] ?? "";
+      const bare = source.replace(/[.,;!?:）】\]]+$/u, "");
+      const link = m[9] ?? (bare.endsWith(")") && !bare.includes("(") ? bare.slice(0, -1) : bare);
+      const href = allowLinks && isSafeExternalUrl(link);
+      out.push(
+        href ? (
+          <a key={key} className="dm-md-link" href={href} target="_blank" rel="noreferrer">
+            {link}
+          </a>
+        ) : (
+          link
+        ),
+      );
+      if (link.length < source.length) out.push(source.slice(link.length));
+    }
   }
 
   if (lastIdx < raw.length) {
@@ -279,22 +305,33 @@ function renderInlineMarkdown(
   return out;
 }
 
-function CodeBlock({ lang, code, t }: { readonly lang: string; readonly code: string; readonly t?: DemosTranslator }): ReactNode {
-  const [copied, setCopied] = useState(false);
-
-  const onCopy = async (): Promise<void> => {
-    await copyToClipboardSafe(code);
-    setCopied(true);
+function useCopyFeedback(t: DemosTranslator) {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(""), 2_000);
+    return () => clearTimeout(timer);
+  }, [status]);
+  const copy = async (text: string): Promise<void> => {
+    setStatus((await copyToClipboardSafe(text)) ? t("Copied") : t("Couldn’t copy."));
   };
+  return { status, setStatus, copy };
+}
 
-  const copyLabel = copied ? (t ? t("Copied") : "Copied") : t ? t("Copy") : "Copy";
-
+function CodeBlock({ lang, code, t }: { readonly lang: string; readonly code: string; readonly t: DemosTranslator }): ReactNode {
+  const { copy, status } = useCopyFeedback(t);
   return (
     <div className="dm-md-codeblock">
       <div className="dm-md-codehead">
         <span className="dm-md-codelang">{lang || "code"}</span>
-        <button type="button" className="dm-md-copybtn" onClick={() => void onCopy()}>
-          {copyLabel}
+        <button
+          type="button"
+          className="dm-md-copybtn"
+          aria-live="polite"
+          aria-label={status || t("Copy Code")}
+          onClick={() => void copy(code)}
+        >
+          {status || t("Copy")}
         </button>
       </div>
       <pre className="dm-md-pre">
@@ -304,7 +341,68 @@ function CodeBlock({ lang, code, t }: { readonly lang: string; readonly code: st
   );
 }
 
-export function Markdown({ text, citations = [], streaming = false, t }: MarkdownProps): ReactNode {
+function TableBlock({
+  block,
+  citations,
+  t,
+}: {
+  readonly block: Extract<MdBlock, { kind: "table" }>;
+  readonly citations: ReadonlyMap<number, DemosWebCitation>;
+  readonly t: DemosTranslator;
+}): ReactNode {
+  const table = useRef<HTMLTableElement>(null);
+  const { copy, status, setStatus } = useCopyFeedback(t);
+  const rows = () => Array.from(table.current?.rows ?? [], (row) => Array.from(row.cells, (cell) => cell.textContent ?? ""));
+  const saveCsv = (): void => {
+    if (!downloadMessageFile(t("Table"), tableCsv(rows()), "csv")) setStatus(t("Couldn’t download."));
+  };
+  return (
+    <div className="dm-table-block">
+      <div className="dm-md-table-wrap">
+        <table className="dm-md-table" ref={table}>
+          <thead>
+            <tr>
+              {block.headers.map((h) => (
+                <th scope="col" key={h.id}>
+                  {renderInlineMarkdown(h.value, citations, h.id)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row) => (
+              <tr key={row.id}>
+                {row.value.map((cell) => (
+                  <td key={cell.id}>{renderInlineMarkdown(cell.value, citations, cell.id)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="dm-table-tools">
+        <button type="button" aria-live="polite" onClick={() => void copy(tableText(rows()))}>
+          {status || t("Copy Table")}
+        </button>
+        <Menu
+          modal={false}
+          trigger={
+            <button type="button" aria-label={t("Copy Options")}>
+              <Icon name="i-down" />
+            </button>
+          }
+          items={[
+            { label: t("Copy as HTML"), onSelect: () => void copy(tableHtml(rows())) },
+            { label: t("Copy as Markdown"), onSelect: () => void copy(block.source) },
+            { label: t("Download CSV"), onSelect: saveCsv },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function Markdown({ text, citations = [], streaming = false, t = (key) => key }: MarkdownProps): ReactNode {
   const citationByIndex = new Map(citations.map((c) => [c.index, c]));
   const blocks = parseMarkdownBlocks(text);
 
@@ -337,7 +435,7 @@ export function Markdown({ text, citations = [], streaming = false, t }: Markdow
           );
         }
         if (block.kind === "code") {
-          return <CodeBlock key={block.id} lang={block.lang} code={block.code} {...(t ? { t } : {})} />;
+          return <CodeBlock key={block.id} lang={block.lang} code={block.code} t={t} />;
         }
         if (block.kind === "quote") {
           return (
@@ -351,9 +449,18 @@ export function Markdown({ text, citations = [], streaming = false, t }: Markdow
         if (block.kind === "ul") {
           return (
             <ul key={block.id} className="dm-md-list">
-              {block.items.map((it) => (
-                <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id)}</li>
-              ))}
+              {block.items.map((it) => {
+                const task = /^\[([ xX])\]\s+(.+)$/.exec(it.value);
+                if (!task) return <li key={it.id}>{renderInlineMarkdown(it.value, citationByIndex, it.id)}</li>;
+                return (
+                  <li key={it.id} className="dm-task-row">
+                    <label>
+                      <input type="checkbox" checked={task[1] !== " "} disabled />
+                      <span>{renderInlineMarkdown(task[2] ?? "", citationByIndex, it.id)}</span>
+                    </label>
+                  </li>
+                );
+              })}
             </ul>
           );
         }
@@ -367,28 +474,7 @@ export function Markdown({ text, citations = [], streaming = false, t }: Markdow
           );
         }
         if (block.kind === "table") {
-          return (
-            <div key={block.id} className="dm-md-table-wrap">
-              <table className="dm-md-table">
-                <thead>
-                  <tr>
-                    {block.headers.map((h) => (
-                      <th key={h.id}>{renderInlineMarkdown(h.value, citationByIndex, h.id)}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row) => (
-                    <tr key={row.id}>
-                      {row.value.map((cell) => (
-                        <td key={cell.id}>{renderInlineMarkdown(cell.value, citationByIndex, cell.id)}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
+          return <TableBlock key={block.id} block={block} citations={citationByIndex} t={t} />;
         }
         return (
           <p key={block.id} className="dm-md-p">

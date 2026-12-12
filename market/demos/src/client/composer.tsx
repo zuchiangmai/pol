@@ -3,7 +3,7 @@ import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { agentToneOf, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
-import type { DemosUiActions, DemosUiState } from "./store.ts";
+import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 const MAX_TEXT_FILE_BYTES = 180_000;
 const MAX_BINARY_FILE_BYTES = 24 * 1024 * 1024;
@@ -71,7 +71,8 @@ export async function readBrowserFileAttachment(
 interface HomeComposerProps {
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
-  readonly ui: DemosUiState;
+  readonly ui: ChatUiState;
+  readonly skipQuestion: boolean;
   readonly uiActions: DemosUiActions;
   readonly configure: DemosFace["configure"];
   readonly dispatch: DemosFace["dispatch"];
@@ -89,6 +90,7 @@ export function HomeComposer({
   snap,
   activeForCurrentBot,
   ui,
+  skipQuestion,
   uiActions,
   configure,
   dispatch,
@@ -106,14 +108,16 @@ export function HomeComposer({
   const fileInputRef = externalFileInputRef ?? localFileInputRef;
   const textareaRef = externalTextareaRef ?? localTextareaRef;
 
+  const botId = snap.activeBot.id;
+  const composing = useRef(false);
+  const sending = useRef(false);
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
-  const isWaiting = activeForCurrentBot?.state === "waiting_approval";
   const isWaitingQuestion = Boolean(
     activeForCurrentBot &&
       activeForCurrentBot.state === "waiting_approval" &&
-      (activeForCurrentBot.question !== undefined || activeForCurrentBot.pending?.tool === "ask_owner"),
+      (activeForCurrentBot.pending ? activeForCurrentBot.pending.tool === "ask_owner" : activeForCurrentBot.question !== undefined),
   );
   const isPendingToolApproval = Boolean(
     activeForCurrentBot &&
@@ -146,81 +150,96 @@ export function HomeComposer({
     el.style.height = `${nextHeight}px`;
   }, [textareaRef, ui.draft]);
 
+  const dismiss = () => {
+    if (ui.plusOpen) uiActions.setPlusOpen(false);
+    if (ui.handoffOpen) uiActions.closeHandoff();
+  };
+
   const onFilesSelected = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
+    if (!fileList || fileList.length === 0 || ui.readingFiles) return;
     const files = Array.from(fileList);
     e.target.value = "";
-    const parsed: DemosAttachment[] = [];
-    for (const file of files) {
-      const res = await readBrowserFileAttachment(file);
-      if (!res.ok) {
-        uiActions.setFileError(t("Couldn’t attach {name}. Choose a smaller file.", { name: res.fileName }));
-        return;
-      }
-      parsed.push(res.attachment);
+    uiActions.setPlusOpen(false);
+    const names = new Set([...ui.attachments, ...files].map((file) => file.name.slice(0, 200)));
+    if (names.size > 20) {
+      uiActions.setFileError(botId, t("Attach up to 20 files."));
+      return;
     }
-    if (parsed.length > 0) uiActions.addAttachments(parsed);
+    uiActions.setReadingFiles(botId, true);
+    try {
+      const parsed: DemosAttachment[] = [];
+      for (const file of files) {
+        const res = await readBrowserFileAttachment(file).catch(() => ({ ok: false, fileName: file.name }));
+        if (!res.ok || !("attachment" in res)) {
+          uiActions.setFileError(botId, t("Couldn’t attach {name}. Choose a smaller file.", { name: res.fileName }));
+          return;
+        }
+        parsed.push(res.attachment);
+      }
+      if (parsed.length > 0) uiActions.addAttachments(botId, parsed);
+    } finally {
+      uiActions.setReadingFiles(botId, false);
+    }
   };
 
   const submitComposer = async (): Promise<void> => {
-    const text = ui.draft.trim();
-    if (!text || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
-
-    if (isWaitingQuestion && activeForCurrentBot) {
-      const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
-      const res = await answer({
-        job: activeForCurrentBot.job,
-        choice: text,
-        ...(callId !== undefined ? { callId } : {}),
-        allow: true,
-      });
-      if (res.ok) {
-        uiActions.setDraft("");
-        uiActions.setPlusOpen(false);
-      } else {
-        toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
-      }
+    const message = ui.draft.trim();
+    if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
+    const text = ui.replyQuote ? `> ${ui.replyQuote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
+    const answerQuestion = isWaitingQuestion && activeForCurrentBot && !skipQuestion;
+    const limit = answerQuestion ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
+    if (text.length > limit) {
+      toast(t("Shorten the message to {limit} characters, including quotes.", { limit: String(limit) }), true);
       return;
     }
-
-    if (
-      activeForCurrentBot &&
-      snap.mode === "agent" &&
-      activeForCurrentBot.state !== "failed" &&
-      activeForCurrentBot.state !== "stopped" &&
-      !ui.includeLocalContext
-    ) {
-      const res = await steer({
-        job: activeForCurrentBot.job,
-        text,
-        ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
-      });
-      if (res.ok) {
-        uiActions.setDraft("");
-        uiActions.clearAttachments();
-        uiActions.setPlusOpen(false);
-      } else {
-        toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+    const attachments = ui.attachments.length > 0 ? { attachments: ui.attachments } : {};
+    const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
+    sending.current = true;
+    try {
+      if (answerQuestion) {
+        const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
+        if (!callId) return;
+        const options = activeForCurrentBot.question?.options ?? [];
+        const letter = text.normalize("NFKC").toUpperCase();
+        const choice = /^[A-Z]$/.test(letter) ? (options[letter.charCodeAt(0) - 65] ?? text) : text;
+        const res = await answer({ job: activeForCurrentBot.job, choice, callId, allow: true });
+        if (res.ok) uiActions.markSent(botId, ui);
+        else toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
+        return;
       }
-      return;
-    }
 
-    const res = await dispatch({
-      ask: text,
-      bot: snap.activeBot.id,
-      web: effectiveWebEnabled,
-      continueBot: true,
-      ...(ui.includeLocalContext ? { includeLocalPluginContext: true } : {}),
-      ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
-    });
-    if (res.ok) {
-      uiActions.setDraft("");
-      uiActions.clearAttachments();
-      uiActions.setIncludeLocalContext(false);
-      uiActions.setPlusOpen(false);
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+      if (isWaitingQuestion && activeForCurrentBot && skipQuestion) {
+        const callId = activeForCurrentBot.pending?.callId ?? activeForCurrentBot.question?.callId;
+        if (!callId) return;
+        const skipped = await answer({ job: activeForCurrentBot.job, callId, allow: false, skip: true });
+        if (!skipped.ok) {
+          toast(outcomeErrorMessage(skipped, t("Couldn’t send message. Try again.")), true);
+          return;
+        }
+      }
+      const continuing =
+        activeForCurrentBot &&
+        snap.mode === "agent" &&
+        activeForCurrentBot.state !== "failed" &&
+        activeForCurrentBot.state !== "stopped" &&
+        !ui.includeLocalContext &&
+        !isWaitingQuestion;
+      const res = continuing
+        ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local })
+        : await dispatch({
+            ask: text,
+            bot: botId,
+            web: effectiveWebEnabled,
+            continueBot: true,
+            keepSelection: true,
+            ...attachments,
+            ...local,
+          });
+      if (res.ok) uiActions.markSent(botId, ui);
+      else toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -230,7 +249,11 @@ export function HomeComposer({
   };
 
   const onComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Escape" && ui.replyQuote && !composing.current && !e.nativeEvent.isComposing && !ui.plusOpen) {
+      uiActions.setReplyQuote(botId, "");
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       void submitComposer();
     }
@@ -254,8 +277,7 @@ export function HomeComposer({
       includeWorkspace: ui.handoffIncludeWorkspace,
     });
     if (res.ok) {
-      uiActions.closeHandoff();
-      uiActions.setDraft("");
+      uiActions.finishHandoff(botId, ui, ui.handoffNote);
     } else {
       toast(outcomeErrorMessage(res, t("Couldn’t hand off context. Try again.")), true);
     }
@@ -264,7 +286,24 @@ export function HomeComposer({
   const hasChips = ui.attachments.length > 0 || ui.includeLocalContext || isWebLocked || !snap.webEnabled;
 
   return (
-    <form className="dm-composer-wrap" onSubmit={(e) => void onSendMessage(e)}>
+    <form
+      className="dm-composer-wrap"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && (ui.plusOpen || ui.handoffOpen)) {
+          dismiss();
+          textareaRef.current?.focus();
+        }
+      }}
+      onSubmit={(e) => void onSendMessage(e)}
+    >
+      {ui.readingFiles ? (
+        <span role="status" className="dm-work-sub">
+          {t("Preparing files…")}
+        </span>
+      ) : null}
       <input
         ref={fileInputRef}
         className="dm-file-input"
@@ -284,18 +323,7 @@ export function HomeComposer({
               fileInputRef.current?.click();
             }}
           >
-            <span>+ {t("Attach Recording & PPT")}</span>
-          </button>
-
-          <button
-            type="button"
-            className="dm-popover-item"
-            onClick={() => {
-              uiActions.setPlusOpen(false);
-              fileInputRef.current?.click();
-            }}
-          >
-            <span>+ {t("Attach Files")}</span>
+            <span>{t("Attach Files")}</span>
           </button>
 
           <button
@@ -315,7 +343,7 @@ export function HomeComposer({
             type="button"
             className="dm-popover-item"
             aria-pressed={ui.includeLocalContext}
-            onClick={() => uiActions.setIncludeLocalContext(!ui.includeLocalContext)}
+            onClick={() => uiActions.setIncludeLocalContext(botId, !ui.includeLocalContext)}
           >
             <span>{t("Include Local Plugin Data")}</span>
             {ui.includeLocalContext ? (
@@ -389,7 +417,12 @@ export function HomeComposer({
               <span key={att.name} className="dm-file-chip">
                 {mediaBadge ? <span className="dm-file-kind">{mediaBadge}</span> : null}
                 <span className="dm-file-name">{att.name}</span>
-                <button type="button" className="dm-file-rm" aria-label={t("Remove")} onClick={() => uiActions.removeAttachment(att.name)}>
+                <button
+                  type="button"
+                  className="dm-file-rm"
+                  aria-label={t("Remove")}
+                  onClick={() => uiActions.removeAttachment(botId, att.name)}
+                >
                   ×
                 </button>
               </span>
@@ -399,7 +432,12 @@ export function HomeComposer({
           {ui.includeLocalContext ? (
             <span className="dm-file-chip">
               <span className="dm-file-name">{t("Local Plugin Data")}</span>
-              <button type="button" className="dm-file-rm" aria-label={t("Remove")} onClick={() => uiActions.setIncludeLocalContext(false)}>
+              <button
+                type="button"
+                className="dm-file-rm"
+                aria-label={t("Remove")}
+                onClick={() => uiActions.setIncludeLocalContext(botId, false)}
+              >
                 ×
               </button>
             </span>
@@ -417,15 +455,29 @@ export function HomeComposer({
         </div>
       ) : null}
 
+      {ui.replyQuote ? (
+        <div className="dm-composer-quote">
+          <blockquote dir="auto">{ui.replyQuote}</blockquote>
+          <button type="button" className="dm-file-rm" aria-label={t("Cancel Reply")} onClick={() => uiActions.setReplyQuote(botId, "")}>
+            ×
+          </button>
+        </div>
+      ) : null}
       <div className="dm-capsule">
         <button
           type="button"
           className="dm-plus-btn"
           aria-label={t("Attach Files")}
           aria-expanded={ui.plusOpen}
-          onClick={() => uiActions.setPlusOpen(!ui.plusOpen)}
+          disabled={ui.readingFiles}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            uiActions.setPlusOpen(!ui.plusOpen);
+          }}
         >
-          +
+          <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <path d="M10 3.5v13M3.5 10h13" />
+          </svg>
         </button>
 
         <textarea
@@ -433,39 +485,71 @@ export function HomeComposer({
           className="dm-capsule-input"
           rows={1}
           value={ui.draft}
+          dir="auto"
+          aria-label={t("Message {name}…", { name: activeBotTitle })}
           disabled={isPendingToolApproval}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onFocus={() => {
+            if (ui.plusOpen) uiActions.setPlusOpen(false);
+          }}
           onChange={(e) => {
-            uiActions.setDraft(e.target.value);
+            uiActions.setDraft(botId, e.target.value);
             syncTextareaHeight(e.currentTarget);
           }}
           onKeyDown={onComposerKeyDown}
           placeholder={
-            isPendingToolApproval ? t("Approve or deny the pending action above…") : t("Message {name}…", { name: activeBotTitle })
+            isPendingToolApproval
+              ? t("Approve or deny the pending action above…")
+              : ui.replyQuote
+                ? t("Reply…")
+                : isWaitingQuestion && !skipQuestion
+                  ? t("Answer or skip…")
+                  : isRunning
+                    ? t("Add an instruction…")
+                    : t("Message {name}…", { name: activeBotTitle })
           }
         />
 
-        {activeForCurrentBot && (isRunning || isWaiting) ? (
+        {activeForCurrentBot && isRunning && !ui.draft.trim() ? (
           <button
             type="button"
-            className="dm-stop-pill"
+            className="dm-send-btn dm-stop-pill"
             disabled={snap.busy}
             aria-label={t("Stop")}
             onClick={() => void stop(activeForCurrentBot.job)}
           >
-            ■ {t("Stop")}
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <rect x="1" y="1" width="12" height="12" rx="2" fill="currentColor" />
+            </svg>
           </button>
-        ) : null}
-
-        <button
-          type="submit"
-          className="dm-send-btn"
-          data-tone={activeTone}
-          aria-label={t("Send")}
-          disabled={snap.busy || snap.mode === "none" || isPendingToolApproval || ui.draft.trim() === ""}
-        >
-          <span aria-hidden="true">↑</span>
-          <span className="dm-sr-only">{t("Send")}</span>
-        </button>
+        ) : (
+          <button
+            type="submit"
+            className="dm-send-btn"
+            data-tone={activeTone}
+            aria-label={t("Send")}
+            disabled={snap.busy || snap.mode === "none" || isPendingToolApproval || ui.readingFiles || ui.draft.trim() === ""}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 16V4m-5.5 5.5L10 4l5.5 5.5" />
+            </svg>
+          </button>
+        )}
       </div>
     </form>
   );

@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CONTENT_RECORDING_PPT_STARTER, starterPromptsForBot } from "../bots.ts";
 import {
   type AdoptTarget,
@@ -27,9 +27,9 @@ import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { Markdown } from "./markdown.tsx";
+import { Message, UserText } from "./message-actions.tsx";
 import {
   adoptNavButtonOf,
-  attachmentMediaBadge,
   botDirectQuestionOf,
   botTitleOf,
   copyToClipboardSafe,
@@ -45,7 +45,7 @@ import {
   pluginTitleOf,
   starterPromptLabel,
 } from "./shared.ts";
-import type { DemosUiActions, DemosUiState } from "./store.ts";
+import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 
@@ -514,7 +514,7 @@ interface HomeChatStageProps {
   readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
-  readonly ui: DemosUiState;
+  readonly ui: ChatUiState;
   readonly uiActions: DemosUiActions;
   readonly configure: DemosFace["configure"];
   readonly dispatch: DemosFace["dispatch"];
@@ -555,29 +555,40 @@ export function HomeChatStage({
   toast,
   t,
 }: HomeChatStageProps): ReactNode {
+  const feed = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const share = useRef<HTMLFieldSetElement>(null);
+  const [away, setAway] = useState(false);
+  const following = useRef(true);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
-  const [thinkingIntro, setThinkingIntro] = useState(false);
+  const [skipped, setSkipped] = useState<string>();
   const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
-  const prevBotIdRef = useRef(snap.activeBot.id);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = feed.current;
+    const list = content.current;
+    if (!el || !list || !activeForCurrentBot?.job) return;
+    following.current = true;
+    setAway(false);
+    const follow = () => {
+      if (!following.current || !el.clientHeight) return;
+      const selection = globalThis.getSelection?.();
+      if (selection && !selection.isCollapsed && list.contains(selection.anchorNode)) return;
+      el.scrollTop = el.scrollHeight;
+    };
+    follow();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(follow);
+    observer.observe(list);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeForCurrentBot?.job]);
+
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
 
-  useEffect(() => {
-    if (prevBotIdRef.current === snap.activeBot.id) return;
-    prevBotIdRef.current = snap.activeBot.id;
-    if (activeForCurrentBot) {
-      setThinkingIntro(false);
-      return;
-    }
-    setThinkingIntro(true);
-    const timer = setTimeout(() => {
-      setThinkingIntro(false);
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [snap.activeBot.id, activeForCurrentBot]);
-  const isWebLocked = Boolean(activeForCurrentBot?.tainted) || ui.includeLocalContext;
+  const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
   const activeErrorText =
@@ -609,6 +620,9 @@ export function HomeChatStage({
   const showSetupBanner =
     snap.mode === "none" || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
 
+  const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
+  const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
+  const skipQuestion = Boolean((callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote);
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const destination =
     pendingTool === "publish_city_notice" ? t("Notices") : pendingTool === "publish_city_archive" ? t("Archive") : undefined;
@@ -650,30 +664,38 @@ export function HomeChatStage({
   };
 
   const onStarterPrompt = async (promptText: string): Promise<void> => {
+    if (ui.readingFiles) return;
+    if (ui.draft.trim() || ui.replyQuote) {
+      const draft = [ui.draft.trimEnd(), starterPromptLabel(promptText, t)].filter(Boolean).join("\n");
+      uiActions.setDraft(snap.activeBot.id, draft);
+      composerInputRef.current?.focus();
+      return;
+    }
     if (promptText === CONTENT_RECORDING_PPT_STARTER && ui.attachments.length === 0) {
       uiActions.setDraft(
+        snap.activeBot.id,
         t("Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first."),
       );
       fileInputRef.current?.click();
       composerInputRef.current?.focus();
       return;
     }
+    const translated = starterPromptLabel(promptText, t);
     if (snap.busy || snap.mode === "none") {
-      uiActions.setDraft(promptText);
+      uiActions.setDraft(snap.activeBot.id, translated);
       return;
     }
     const res = await dispatch({
-      ask: promptText,
+      ask: translated,
       bot: snap.activeBot.id,
       web: effectiveWebEnabled,
       continueBot: true,
+      keepSelection: true,
       ...(ui.includeLocalContext ? { includeLocalPluginContext: true } : {}),
       ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
     });
     if (res.ok) {
-      uiActions.setDraft("");
-      uiActions.clearAttachments();
-      uiActions.setIncludeLocalContext(false);
+      uiActions.markSent(snap.activeBot.id, ui);
     } else {
       toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
     }
@@ -687,8 +709,7 @@ export function HomeChatStage({
       ...(activeForCurrentBot.question ? { callId: activeForCurrentBot.question.callId } : {}),
       allow: true,
     });
-    if (res.ok) uiActions.setCustomAnswer("");
-    else toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
+    if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
   };
 
   const onRestoreConfirm = async (): Promise<void> => {
@@ -727,7 +748,7 @@ export function HomeChatStage({
           .filter((item) => item.kind === "user" || item.kind === "assistant")
           .map((item) => (item.kind === "user" ? `**You:** ${item.text}` : `**${activeBotTitle}:**\n\n${item.text}`))
           .join("\n\n");
-    await copyToClipboardSafe(md);
+    if (!(await copyToClipboardSafe(md))) toast(t("Couldn’t copy."), true);
     uiActions.setShareMenuOpen(false);
   };
 
@@ -771,12 +792,6 @@ export function HomeChatStage({
   return (
     <main className="dm-stage">
       <div className="dm-stage-float">
-        <div className="dm-float-left">
-          <button type="button" className="dm-mobile-agents-pill" aria-label={t("Agents")} onClick={() => uiActions.setAllAgentsOpen(true)}>
-            {t("Agents")}
-          </button>
-        </div>
-
         <button
           type="button"
           className="dm-agent-capsule"
@@ -793,14 +808,44 @@ export function HomeChatStage({
 
         <div className="dm-float-right">
           {!ui.drawerOpen && activeForCurrentBot ? (
-            <div className="dm-share-wrap">
+            <fieldset
+              aria-label={t("Share")}
+              className="dm-share-wrap"
+              ref={share}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) uiActions.setShareMenuOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && ui.shareMenuOpen) {
+                  uiActions.setShareMenuOpen(false);
+                  share.current?.querySelector("button")?.focus();
+                }
+              }}
+            >
               <button
                 type="button"
                 className="dm-share-pill"
+                aria-label={t("Share")}
                 aria-expanded={ui.shareMenuOpen}
-                onClick={() => uiActions.setShareMenuOpen(!ui.shareMenuOpen)}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  uiActions.setShareMenuOpen(!ui.shareMenuOpen);
+                }}
               >
-                {t("Share")}
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 20 20"
+                  aria-hidden="true"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                >
+                  <path d="M10 12V2m-3.5 3.5L10 2l3.5 3.5M4 9H3v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9h-1" />
+                </svg>
+                <span>{t("Share")}</span>
               </button>
               {ui.shareMenuOpen ? (
                 <div className="dm-share-menu" role="menu">
@@ -823,13 +868,22 @@ export function HomeChatStage({
                   ) : null}
                 </div>
               ) : null}
-            </div>
+            </fieldset>
           ) : null}
         </div>
       </div>
 
-      <div className="dm-chat-scroll">
-        <div className="dm-chat-track">
+      <div
+        className="dm-chat-scroll"
+        ref={feed}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (!el.clientHeight) return;
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          setAway(!following.current);
+        }}
+      >
+        <div className="dm-chat-track" ref={content}>
           {showSetupBanner ? (
             <div className="dm-alert-banner" role="alert">
               <p className="dm-alert-text" dir="auto">
@@ -856,76 +910,51 @@ export function HomeChatStage({
           {!activeForCurrentBot ? (
             <div className="dm-stream-intro">
               <div className="dm-time-divider">{t("Today")}</div>
-              {thinkingIntro ? (
-                <div className="dm-thinking-row" data-tone={activeTone} data-visual="dots" aria-live="polite">
-                  <span className="dm-thinking-dots" aria-hidden="true">
-                    <span className="dm-thinking-dot" />
-                    <span className="dm-thinking-dot" />
-                    <span className="dm-thinking-dot" />
-                  </span>
-                  <span className="dm-shimmer-text">{t("Thinking carefully")}</span>
+              <p className="dm-greeting" dir="auto">
+                {botDirectQuestionOf(snap.activeBot, t)}
+              </p>
+              <details className="dm-samples" key={snap.activeBot.id}>
+                <summary>{t("Sample Tasks")}</summary>
+                {(snap.activeBot.id === "content" || snap.activeBot.role === "editor") && !snap.cityClosed ? (
+                  <button type="button" className="dm-option-row" onClick={() => fileInputRef.current?.click()}>
+                    {t("Attach Recording & PPT")}
+                  </button>
+                ) : null}
+                <div className="dm-option-list">
+                  {starterPrompts.map((promptText, idx) => (
+                    <button
+                      key={promptText}
+                      type="button"
+                      className="dm-option-row dm-starter-chip"
+                      disabled={ui.readingFiles}
+                      onClick={() => void onStarterPrompt(promptText)}
+                    >
+                      <span className="dm-option-key" aria-hidden="true">
+                        {OPTION_LETTERS[idx] ?? String(idx + 1)}
+                      </span>
+                      <span className="dm-option-label" dir="auto">
+                        {starterPromptLabel(promptText, t)}
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <section className="dm-prompt-card" aria-label={botDirectQuestionOf(snap.activeBot, t)}>
-                  <h2 className="dm-prompt-title" dir="auto">
-                    {botDirectQuestionOf(snap.activeBot, t)}
-                  </h2>
-
-                  {(snap.activeBot.id === "content" || snap.activeBot.role === "editor") && !snap.cityClosed ? (
-                    <div className="dm-prompt-media">
-                      <button
-                        type="button"
-                        className="dm-media-drop-btn"
-                        onClick={() => {
-                          fileInputRef.current?.click();
-                          composerInputRef.current?.focus();
-                        }}
-                      >
-                        <span className="dm-media-plus" aria-hidden="true">
-                          +
-                        </span>
-                        <span>{t("Attach Recording & PPT")}</span>
-                      </button>
-                      {ui.attachments.length > 0 ? (
-                        <div className="dm-acts">
-                          {ui.attachments.map((att) => {
-                            const badge = attachmentMediaBadge(att, t);
-                            return (
-                              <span key={att.name} className="dm-badge" data-tone="ok">
-                                {badge ? `${badge} · ${att.name}` : att.name}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <div className="dm-option-list">
-                    {starterPrompts.map((promptText, idx) => (
-                      <button
-                        key={promptText}
-                        type="button"
-                        className="dm-option-row dm-starter-chip"
-                        onClick={() => void onStarterPrompt(promptText)}
-                      >
-                        <span className="dm-option-key" aria-hidden="true">
-                          {OPTION_LETTERS[idx] ?? String(idx + 1)}
-                        </span>
-                        <span className="dm-option-label" dir="auto">
-                          {starterPromptLabel(promptText, t)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
+              </details>
             </div>
           ) : (
             <>
               {turns.map((turn, idx) => {
                 if (turn.kind === "checkpoint") return null;
 
+                const messageKey = `${activeForCurrentBot.job}:${turn.id}`;
+                const actions = {
+                  job: activeForCurrentBot.job,
+                  t,
+                  toast,
+                  onReply: (text: string) => {
+                    uiActions.setReplyQuote(snap.activeBot.id, text);
+                    composerInputRef.current?.focus();
+                  },
+                };
                 const prevTurn = idx > 0 ? turns[idx - 1] : undefined;
                 const showTimestamp = turn.at > 0 && (!prevTurn || prevTurn.at <= 0 || Math.abs(turn.at - prevTurn.at) >= 600_000);
                 const clockLabel = showTimestamp ? formatTurnClock(turn.at) : "";
@@ -944,13 +973,25 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "handoff") {
-                  const peerName = turn.direction === "outgoing" ? botNameById(turn.toBot) : botNameById(turn.fromBot);
+                  const peerId = turn.direction === "outgoing" ? turn.toBot : turn.fromBot;
+                  const peerName = botNameById(peerId);
                   const provLabel =
                     turn.direction === "outgoing" ? `${t("Handed off to")} · ${peerName}` : `${t("Handoff from")} · ${peerName}`;
                   return (
                     <div key={turn.id} className="dm-provenance-block">
                       <div className="dm-provenance-line">
-                        <span>{provLabel}</span>
+                        {otherBots.some((b) => b.id === peerId) ? (
+                          <button
+                            type="button"
+                            className="dm-mini-link"
+                            aria-label={t("Open {name}", { name: peerName })}
+                            onClick={() => void configure({ bot: peerId })}
+                          >
+                            {provLabel}
+                          </button>
+                        ) : (
+                          <span>{provLabel}</span>
+                        )}
                         {clockLabel ? <span>· {clockLabel}</span> : null}
                       </div>
                       {turn.summary || turn.ask ? (
@@ -965,21 +1006,23 @@ export function HomeChatStage({
 
                 if (turn.kind === "user") {
                   return (
-                    <div key={turn.id} className="dm-user-wrap">
+                    <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <div className="dm-user-pill" data-tone={activeTone} dir="auto">
-                        {turn.text ? <span>{turn.text}</span> : null}
-                        {turn.attachments.length > 0 || turn.localContext ? (
-                          <div className="dm-user-chips">
-                            {turn.attachments.map((att) => (
-                              <span key={att} className="dm-user-chip">
-                                {att}
-                              </span>
-                            ))}
-                            {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
-                          </div>
-                        ) : null}
-                      </div>
+                      <Message kind="user" text={turn.text || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
+                        <div className="dm-user-pill" data-tone={activeTone} dir="auto">
+                          {turn.text ? <UserText text={turn.text} /> : null}
+                          {turn.attachments.length > 0 || turn.localContext ? (
+                            <div className="dm-user-chips">
+                              {turn.attachments.map((att) => (
+                                <span key={att} className="dm-user-chip">
+                                  {att}
+                                </span>
+                              ))}
+                              {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </Message>
                     </div>
                   );
                 }
@@ -1010,6 +1053,14 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "ask_card") {
+                  if (turn.skipped) {
+                    return (
+                      <section key={turn.id} className="dm-skipped" data-control="ask" data-committed="true">
+                        <span dir="auto">{turn.prompt}</span>
+                        <span className="dm-badge">{t("Skipped")}</span>
+                      </section>
+                    );
+                  }
                   const hasAnswerInOptions = turn.options.includes(turn.answer);
                   return (
                     <section key={turn.id} className="dm-prompt-card dm-control-committed" data-control="ask" data-committed="true">
@@ -1200,7 +1251,7 @@ export function HomeChatStage({
                           type="button"
                           className="dm-pill-btn"
                           onClick={() => {
-                            uiActions.setDraft(t("Use skill “{name}”: ", { name: turn.name }));
+                            uiActions.setDraft(snap.activeBot.id, t("Use skill “{name}”: ", { name: turn.name }));
                             composerInputRef.current?.focus();
                           }}
                         >
@@ -1221,13 +1272,15 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "assistant") {
-                  const isCopied = copiedTurnId === turn.id;
+                  const isCopied = copiedTurnId === messageKey;
                   return (
-                    <div key={turn.id} className="dm-turn-group">
+                    <div key={messageKey} className="dm-turn-group">
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <div className="dm-bot-bubble">
-                        <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
-                      </div>
+                      <Message kind="assistant" text={turn.text} {...actions}>
+                        <div className="dm-bot-bubble">
+                          <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
+                        </div>
+                      </Message>
 
                       {turn.citations.length > 0 ? (
                         <div className="dm-sources-row">
@@ -1246,9 +1299,12 @@ export function HomeChatStage({
                           <button
                             type="button"
                             className="dm-hover-act"
-                            onClick={() => {
-                              void copyToClipboardSafe(turn.text);
-                              setCopiedTurnId(turn.id);
+                            onClick={async () => {
+                              if (await copyToClipboardSafe(turn.text)) setCopiedTurnId(messageKey);
+                              else {
+                                setCopiedTurnId(null);
+                                toast(t("Couldn’t copy."), true);
+                              }
                             }}
                           >
                             {isCopied ? t("Copied") : t("Copy")}
@@ -1294,21 +1350,28 @@ export function HomeChatStage({
                     }
                   }
                   return (
-                    <DeliverableAttachmentCard
-                      useFile={useFile}
-                      key={turn.id}
-                      job={activeForCurrentBot.job}
-                      deliverable={turn.deliverable}
-                      receipts={snap.receipts}
-                      canManageCity={snap.canManageCity}
-                      cityClosed={snap.cityClosed}
-                      busy={snap.busy}
-                      adopt={adopt}
-                      onOpenCanvas={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: turn.deliverable.id })}
-                      go={go}
-                      toast={toast}
-                      t={t}
-                    />
+                    <Message
+                      kind="file"
+                      key={messageKey}
+                      fileName={turn.deliverable.title}
+                      text={deliverableToMarkdown(turn.deliverable)}
+                      {...actions}
+                    >
+                      <DeliverableAttachmentCard
+                        useFile={useFile}
+                        job={activeForCurrentBot.job}
+                        deliverable={turn.deliverable}
+                        receipts={snap.receipts}
+                        canManageCity={snap.canManageCity}
+                        cityClosed={snap.cityClosed}
+                        busy={snap.busy}
+                        adopt={adopt}
+                        onOpenCanvas={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: turn.deliverable.id })}
+                        go={go}
+                        toast={toast}
+                        t={t}
+                      />
+                    </Message>
                   );
                 }
 
@@ -1364,14 +1427,27 @@ export function HomeChatStage({
                 </div>
               ) : null}
 
-              {activeForCurrentBot.question ? (
+              {question ? (
                 <section className="dm-prompt-card" aria-label={t("Needs Your Input")}>
-                  <h3 className="dm-prompt-title" dir="auto">
-                    {activeForCurrentBot.question.prompt}
-                  </h3>
-                  {activeForCurrentBot.question.options.length > 0 ? (
+                  <div className="dm-question-head">
+                    <h3 className="dm-prompt-title" dir="auto">
+                      {question.prompt}
+                    </h3>
+                    <button
+                      type="button"
+                      className="dm-skip-question"
+                      disabled={snap.busy}
+                      onClick={() => {
+                        setSkipped(skipped === callKey ? undefined : callKey);
+                        composerInputRef.current?.focus();
+                      }}
+                    >
+                      {skipped === callKey ? t("Answer") : t("Skip")}
+                    </button>
+                  </div>
+                  {skipped !== callKey && question.options.length > 0 ? (
                     <div className="dm-option-list">
-                      {activeForCurrentBot.question.options.map((opt, idx) => (
+                      {question.options.map((opt, idx) => (
                         <button
                           key={opt}
                           type="button"
@@ -1389,35 +1465,13 @@ export function HomeChatStage({
                       ))}
                     </div>
                   ) : null}
-                  <div className="dm-question-row">
-                    <Textarea
-                      className="dm-textarea-compact"
-                      rows={1}
-                      value={ui.customAnswer}
-                      onChange={(e) => uiActions.setCustomAnswer(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                          e.preventDefault();
-                          if (!snap.busy && snap.mode === "agent" && ui.customAnswer.trim() !== "") {
-                            void onAnswerOption(ui.customAnswer.trim());
-                          }
-                        }
-                      }}
-                      placeholder={t("Or write a custom answer…")}
-                    />
-                    <Button
-                      type="button"
-                      variant="primary"
-                      disabled={snap.busy || snap.mode !== "agent" || ui.customAnswer.trim() === ""}
-                      onClick={() => void onAnswerOption(ui.customAnswer.trim())}
-                    >
-                      {t("Send Answer")}
-                    </Button>
-                  </div>
                 </section>
               ) : null}
 
-              {!activeForCurrentBot.question && activeForCurrentBot.pending ? (
+              {activeForCurrentBot.state === "waiting_approval" &&
+              !question &&
+              activeForCurrentBot.pending &&
+              pendingTool !== "ask_owner" ? (
                 <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
                   <div className="dm-action-head">
                     <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
@@ -1528,8 +1582,37 @@ export function HomeChatStage({
         </div>
       </div>
 
+      {away ? (
+        <button
+          type="button"
+          aria-label={t("Jump to Latest")}
+          className="dm-jump"
+          onClick={() => {
+            const el = feed.current;
+            if (!el) return;
+            following.current = true;
+            el.scrollTop = el.scrollHeight;
+            setAway(false);
+          }}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M10 4v12m-5-5 5 5 5-5" />
+          </svg>
+        </button>
+      ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          skipQuestion={skipQuestion}
           snap={snap}
           {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
           ui={ui}

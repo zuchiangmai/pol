@@ -144,7 +144,11 @@ export function mergeRemoteTaskSnapshot(params: {
     ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
     ...(resolvedError !== undefined ? { error: resolvedError } : {}),
     ...(remote.state === "waiting_approval" && pending !== undefined ? { pending } : {}),
-    ...(remote.state === "waiting_approval" && question !== undefined ? { question } : {}),
+    ...(remote.state === "waiting_approval" &&
+    question !== undefined &&
+    (!pending || (pending.tool === "ask_owner" && pending.callId === question.callId))
+      ? { question }
+      : {}),
     plan,
     checkpoints,
     deliverables,
@@ -179,8 +183,8 @@ export function mergeListedJobSummary(params: {
     ...(existing?.tainted === true ? { tainted: true } : {}),
     ...(existing?.stopReason !== undefined ? { stopReason: existing.stopReason } : {}),
     ...(existing?.error !== undefined ? { error: existing.error } : {}),
-    ...(existing?.pending !== undefined ? { pending: existing.pending } : {}),
-    ...(existing?.question !== undefined ? { question: existing.question } : {}),
+    ...(j.state === "waiting_approval" && existing?.pending !== undefined ? { pending: existing.pending } : {}),
+    ...(j.state === "waiting_approval" && existing?.question !== undefined ? { question: existing.question } : {}),
     plan: existing?.plan ?? [],
     checkpoints: existing?.checkpoints ?? [],
     deliverables: existing?.deliverables ?? [],

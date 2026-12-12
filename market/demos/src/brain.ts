@@ -47,6 +47,7 @@ export function createBrainOperations(deps: {
   readonly ctx: DemosCtx;
   readonly isDisposed: () => boolean;
   readonly getLocal: () => BrainStateSlice;
+  readonly selectionRevision: () => number;
   readonly updateLocal: (patch: BrainPatch) => void;
   readonly resolveBotAndOwner: (
     requestedBotId?: string,
@@ -82,7 +83,7 @@ export function createBrainOperations(deps: {
     }
   };
 
-  const syncBotBrain = async (botId: string, markRead = false): Promise<string | undefined> => {
+  const syncBotBrain = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
     const agent = ctx["svc.agent"];
     if (!agent || isDisposed()) return undefined;
     const resolved = resolveBotAndOwner(botId);
@@ -93,7 +94,7 @@ export function createBrainOperations(deps: {
         agent.call("memory-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
         agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
       ]);
-      if (isDisposed()) return undefined;
+      if (isDisposed() || !current()) return undefined;
       let homeJobId: string | undefined;
 
       if (isPlainRecord(homeRes)) {
@@ -336,6 +337,7 @@ export function createBrainOperations(deps: {
 
     const agent = ctx["svc.agent"];
     if (agent) {
+      const revision = deps.selectionRevision();
       updateLocal({ busy: true, clearError: true });
       try {
         const res = await agent.call("routine-run", {
@@ -344,7 +346,9 @@ export function createBrainOperations(deps: {
         });
         const job = typeof res.job === "string" && res.job.trim() ? res.job.trim() : undefined;
         if (!isDisposed() && job) {
-          updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city", activeRole: resolved.bot.role });
+          if (revision === deps.selectionRevision() && resolveBotAndOwner(resolved.bot.id).ok) {
+            updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city", activeRole: resolved.bot.role });
+          }
           await openTask(job, false);
         }
         return {
@@ -358,7 +362,7 @@ export function createBrainOperations(deps: {
         };
       } catch (err) {
         const msg = errorMessage(err);
-        if (!isDisposed()) updateLocal({ error: msg });
+        if (!isDisposed() && revision === deps.selectionRevision()) updateLocal({ error: msg });
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
       } finally {
         if (!isDisposed()) updateLocal({ busy: false });
@@ -401,6 +405,7 @@ export function createBrainOperations(deps: {
     }
 
     const cur = getLocal();
+    const revision = deps.selectionRevision();
     const srcJobId =
       input.fromJob?.trim() ||
       (cur.activeJobId && cur.byJob.get(cur.activeJobId)?.bot === srcResolved.bot.id ? cur.activeJobId : undefined);
@@ -420,12 +425,13 @@ export function createBrainOperations(deps: {
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
         if (!isDisposed()) {
-          updateLocal({
-            activeBotId: dstResolved.bot.id,
-            scope: "city",
-            activeRole: dstResolved.bot.role,
-            activeJobId: res.job,
-          });
+          if (deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
+            updateLocal({
+              activeBotId: dstResolved.bot.id,
+              scope: "city",
+              activeRole: dstResolved.bot.role,
+              activeJobId: res.job,
+            });
           await openTask(res.job, false);
           void syncBotsStatus();
         }
@@ -439,7 +445,7 @@ export function createBrainOperations(deps: {
         };
       } catch (err) {
         const msg = errorMessage(err);
-        if (!isDisposed()) updateLocal({ error: msg });
+        if (!isDisposed() && revision === deps.selectionRevision()) updateLocal({ error: msg });
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
       } finally {
         if (!isDisposed()) updateLocal({ busy: false });

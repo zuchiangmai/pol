@@ -3,7 +3,6 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   agentToneOf,
-  blobUrlOf,
   CITY_PASS_SCOPE_OPTIONS,
   CORE_CITY_MCP_PLUGINS,
   DEMOS_AGENT_TONES,
@@ -18,11 +17,12 @@ import {
   type DemosTaskDetail,
   encodeBotIconSpec,
   parseBotIconSpec,
-  previewDeliverable,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
+import { DrawerIcon } from "./drawer-icon.tsx";
+import { BotLibrary } from "./library.tsx";
 import {
   botSummaryOf,
   botTitleOf,
@@ -34,7 +34,7 @@ import {
   outcomeErrorMessage,
   pluginTitleOf,
 } from "./shared.ts";
-import type { BotEditorDraft, DemosUiActions, DemosUiState, LibraryFilter } from "./store.ts";
+import type { BotEditorDraft, DemosUiActions, DemosUiState } from "./store.ts";
 
 const SHAPE_ROWS: readonly (readonly DemosBotShape[])[] = [
   DEMOS_BOT_SHAPES.slice(0, 4),
@@ -282,9 +282,9 @@ export function BotEditorSheet({
         </div>
 
         <div className="dm-creator-foot">
-          {editor.mode === "edit" && editor.custom ? (
-            <button type="button" className="dm-creator-btn dm-creator-cancel" disabled={busy} onClick={() => onSave(true)}>
-              {t("Remove")}
+          {editor.mode === "edit" && editor.id ? (
+            <button type="button" className="dm-creator-btn dm-creator-cancel dm-delete-bot" disabled={busy} onClick={() => onSave(true)}>
+              {t("Delete Bot…")}
             </button>
           ) : (
             <span />
@@ -480,116 +480,13 @@ export function ConnectorsSheet({
   );
 }
 
-interface LibraryEntry {
-  readonly id: string;
-  readonly category: "pages" | "files";
-  readonly iconKind: "page" | "image" | "file" | "memory" | "skill";
-  readonly title: string;
-  readonly subtitle?: string;
-  readonly href?: string;
-  readonly deliverableId?: string;
-  readonly memoryId?: string;
-  readonly skillName?: string;
-}
-
-function collectLibraryEntries(
-  deliverables: readonly DemosDeliverable[],
-  activeTask: DemosTaskDetail | undefined,
-  botMemories: readonly DemosMemoryItem[],
-  t: DemosTranslator,
-): readonly LibraryEntry[] {
-  const entries: LibraryEntry[] = [];
-  const seenCids = new Set<string>();
-  const seenFiles = new Set<string>();
-
-  for (const d of deliverables) {
-    entries.push({
-      id: `page-${d.id}`,
-      category: "pages",
-      iconKind: "page",
-      title: d.title,
-      subtitle: deliverableKindLabel(d.kind, t),
-      deliverableId: d.id,
-    });
-
-    const parsed = previewDeliverable(d);
-    if (parsed.kind === "post_article") {
-      let slideIdx = 0;
-      for (const block of parsed.blocks) {
-        if (block.kind === "image" && block.blob && !seenCids.has(block.blob.cid)) {
-          seenCids.add(block.blob.cid);
-          slideIdx += 1;
-          const ext = block.blob.mime.includes("svg") ? "svg" : block.blob.mime.includes("jpeg") ? "jpg" : "png";
-          entries.push({
-            id: `file-${d.id}-${block.blob.cid}`,
-            category: "files",
-            iconKind: "image",
-            title: block.caption || block.blob.alt || `slide-${slideIdx}.${ext}`,
-            href: blobUrlOf(block.blob.cid),
-            deliverableId: d.id,
-          });
-        }
-      }
-    }
-
-    for (const blob of d.blobs) {
-      if (seenCids.has(blob.cid)) continue;
-      seenCids.add(blob.cid);
-      const ext = blob.mime.includes("svg") ? "svg" : blob.mime.includes("jpeg") ? "jpg" : "png";
-      entries.push({
-        id: `blob-${d.id}-${blob.cid}`,
-        category: "files",
-        iconKind: "image",
-        title: blob.alt || `image.${ext}`,
-        href: blobUrlOf(blob.cid),
-        deliverableId: d.id,
-      });
-    }
-  }
-
-  if (activeTask) {
-    for (const ev of activeTask.events) {
-      if (ev.kind !== "user") continue;
-      try {
-        const parsed = JSON.parse(ev.data) as { readonly attachments?: unknown };
-        if (!Array.isArray(parsed.attachments)) continue;
-        for (const rawName of parsed.attachments) {
-          if (typeof rawName !== "string") continue;
-          const fileName = rawName.trim();
-          if (!fileName || seenFiles.has(fileName)) continue;
-          seenFiles.add(fileName);
-          const isImg = /\.(?:png|jpe?g|webp|svg|gif)$/i.test(fileName);
-          entries.push({
-            id: `att-${fileName}`,
-            category: "files",
-            iconKind: isImg ? "image" : "file",
-            title: fileName,
-          });
-        }
-      } catch {}
-    }
-  }
-
-  for (const mem of botMemories) {
-    const isSkill = /^skill:\s*/i.test(mem.topic);
-    const skillName = isSkill ? mem.topic.replace(/^skill:\s*/i, "").trim() : undefined;
-    entries.push({
-      id: `mem-${mem.id}`,
-      category: "pages",
-      iconKind: isSkill ? "skill" : "memory",
-      title: skillName ? skillName : mem.text,
-      subtitle: skillName ? mem.text : mem.topic,
-      memoryId: mem.id,
-      ...(skillName ? { skillName } : {}),
-    });
-  }
-
-  return entries;
-}
-
 interface AgentBrainDrawerProps {
   readonly activeBot: DemosBot;
   readonly activeTask?: DemosTaskDetail;
+  readonly libraryTasks: readonly DemosTaskDetail[];
+  readonly starredItems: readonly string[];
+  readonly configure: DemosFace["configure"];
+  readonly useFile: DemosProps["useFile"];
   readonly deliverables: readonly DemosDeliverable[];
   readonly memories: readonly DemosMemoryItem[];
   readonly routines: readonly DemosRoutineItem[];
@@ -607,6 +504,10 @@ interface AgentBrainDrawerProps {
 export function AgentBrainDrawer({
   activeBot,
   activeTask,
+  libraryTasks,
+  starredItems,
+  configure,
+  useFile,
   deliverables,
   memories,
   routines,
@@ -624,8 +525,6 @@ export function AgentBrainDrawer({
   const tone = agentToneOf(activeBot);
   const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
-  const isRunning = activeTask?.state === "running" || activeTask?.state === "queued";
-  const isSleeping = mode === "agent" && !isRunning;
 
   const handleForgetMemory = async (id: string): Promise<void> => {
     const res = await deleteMemory({ id, bot: activeBot.id });
@@ -650,30 +549,28 @@ export function AgentBrainDrawer({
   };
 
   const prefillSuggestion = (promptText: string): void => {
-    uiActions.setDraft(promptText);
+    uiActions.setDraft(activeBot.id, promptText);
   };
 
-  const computerStatusLabel = webLocked
-    ? t("Private · Web Locked")
-    : mode === "none"
-      ? t("Unavailable")
-      : isRunning
-        ? t("Active")
-        : t("Sleeping");
-
-  const allLibraryEntries = collectLibraryEntries(deliverables, activeTask, botMemories, t);
-  const normalizedQuery = ui.libraryQuery.trim().toLowerCase();
-  const filteredLibraryEntries = allLibraryEntries.filter((item) => {
-    if (ui.libraryFilter !== "all" && item.category !== ui.libraryFilter) return false;
-    if (!normalizedQuery) return true;
-    return item.title.toLowerCase().includes(normalizedQuery) || (item.subtitle?.toLowerCase().includes(normalizedQuery) ?? false);
-  });
-
-  const filterChoices: readonly { readonly id: LibraryFilter; readonly label: string }[] = [
-    { id: "all", label: t("All") },
-    { id: "pages", label: t("Pages") },
-    { id: "files", label: t("Files") },
-  ];
+  const taskStatus = () => {
+    if (mode === "none") return t("Unavailable");
+    switch (activeTask?.state) {
+      case "queued":
+        return t("Task queued");
+      case "running":
+        return t("Task in progress");
+      case "waiting_approval":
+        return activeTask.question || activeTask.pending?.tool === "ask_owner" ? t("Waiting for your answer") : t("Waiting for approval");
+      case "done":
+        return t("Task completed");
+      case "failed":
+        return t("Task failed");
+      case "stopped":
+        return t("Task stopped");
+      default:
+        return t("No task selected");
+    }
+  };
 
   return (
     <aside className="dm-drawer" aria-label={t("Agent Brain")}>
@@ -685,25 +582,11 @@ export function AgentBrainDrawer({
           title={t("Settings")}
           onClick={() => uiActions.openEditBot(activeBot, botTitle, botSummaryOf(activeBot, t))}
         >
-          ⚙
+          <DrawerIcon icon="settings" />
         </button>
-        <div className="dm-acts">
-          {deliverables.length > 0 && activeTask ? (
-            <button
-              type="button"
-              className="dm-pill-btn"
-              onClick={() => {
-                const first = deliverables[0];
-                if (first) uiActions.openCanvas({ job: activeTask.job, deliverableId: first.id });
-              }}
-            >
-              {t("Canvas")}
-            </button>
-          ) : null}
-          <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={() => uiActions.setDrawerOpen(false)}>
-            ×
-          </button>
-        </div>
+        <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={() => uiActions.setDrawerOpen(false)}>
+          <DrawerIcon icon="close" />
+        </button>
       </div>
 
       <div className="dm-brain-hero">
@@ -719,7 +602,7 @@ export function AgentBrainDrawer({
           <button
             type="button"
             className="dm-seg-btn"
-            aria-pressed={ui.drawerTab === "activity"}
+            aria-pressed={ui.drawerTab !== "library"}
             onClick={() => uiActions.setDrawerTab("activity")}
           >
             {t("Activity")}
@@ -736,7 +619,7 @@ export function AgentBrainDrawer({
       </div>
 
       <div className="dm-drawer-scroll">
-        {ui.drawerTab === "activity" ? (
+        {ui.drawerTab !== "library" ? (
           <>
             {deliverables.length > 0 && activeTask ? (
               <section className="dm-brain-section">
@@ -752,7 +635,7 @@ export function AgentBrainDrawer({
                       onClick={() => uiActions.openCanvas({ job: activeTask.job, deliverableId: d.id })}
                     >
                       <span className="dm-drawer-glyph" aria-hidden="true">
-                        ⑂
+                        <DrawerIcon icon="page" />
                       </span>
                       <span className="dm-work-main">
                         <span className="dm-work-title" dir="auto">
@@ -778,7 +661,7 @@ export function AgentBrainDrawer({
                   {botRoutines.map((rt) => (
                     <div key={rt.id} className="dm-drawer-routine-row" data-routine-id={rt.id}>
                       <span className="dm-drawer-glyph" aria-hidden="true">
-                        ◷
+                        <DrawerIcon icon="routine" />
                       </span>
                       <div className="dm-work-main">
                         <strong className="dm-work-title" dir="auto">
@@ -823,7 +706,7 @@ export function AgentBrainDrawer({
                       }
                     >
                       <span className="dm-drawer-glyph" aria-hidden="true">
-                        ◷
+                        <DrawerIcon icon="routine" />
                       </span>
                       <span className="dm-work-title">{t("Create Routine")}</span>
                     </button>
@@ -842,7 +725,7 @@ export function AgentBrainDrawer({
                       }
                     >
                       <span className="dm-drawer-glyph" aria-hidden="true">
-                        📄
+                        <DrawerIcon icon="page" />
                       </span>
                       <span className="dm-work-title">{t("Synthesize Recording & Slides")}</span>
                     </button>
@@ -856,7 +739,7 @@ export function AgentBrainDrawer({
                     }
                   >
                     <span className="dm-drawer-glyph" aria-hidden="true">
-                      📅
+                      <DrawerIcon icon="calendar" />
                     </span>
                     <span className="dm-work-title">{t("Connect to Events")}</span>
                   </button>
@@ -866,117 +749,33 @@ export function AgentBrainDrawer({
 
             <section className="dm-brain-section">
               <div className="dm-brain-head">
-                <span>{t("Computer")}</span>
+                <span>{t("Task Status")}</span>
               </div>
               <div className="dm-computer-card">
                 <div className="dm-work-main">
                   <strong className="dm-work-title">{t("Bot’s Computer")}</strong>
-                  <span className="dm-work-sub">{computerStatusLabel}</span>
-                </div>
-                <div className="dm-computer-screen" data-sleeping={isSleeping ? "true" : "false"} aria-hidden="true">
-                  <BotAvatar bot={activeBot} className="dm-computer-bot-svg" />
-                  {isSleeping ? <span className="dm-computer-zzz">z z</span> : null}
+                  <span className="dm-work-sub">{taskStatus()}</span>
+                  {webLocked ? <span className="dm-work-sub">{t("Private · Web Locked")}</span> : null}
                 </div>
               </div>
             </section>
           </>
         ) : (
-          <section className="dm-lib-pane">
-            <div className="dm-lib-search">
-              <span className="dm-lib-search-icon" aria-hidden="true">
-                ⌕
-              </span>
-              <input
-                type="search"
-                className="dm-lib-search-input"
-                value={ui.libraryQuery}
-                placeholder={t("Search")}
-                aria-label={t("Search")}
-                onChange={(e) => uiActions.setLibraryQuery(e.target.value)}
-              />
-            </div>
-
-            <div className="dm-lib-filters" role="tablist" aria-label={t("Library")}>
-              {filterChoices.map((choice) => (
-                <button
-                  key={choice.id}
-                  type="button"
-                  className="dm-lib-pill"
-                  aria-pressed={ui.libraryFilter === choice.id}
-                  onClick={() => uiActions.setLibraryFilter(choice.id)}
-                >
-                  {choice.label}
-                </button>
-              ))}
-            </div>
-
-            {filteredLibraryEntries.length > 0 ? (
-              <div className="dm-brain-section">
-                <div className="dm-brain-head">
-                  <span>{t("Today")}</span>
-                </div>
-                <div className="dm-drawer-card">
-                  {filteredLibraryEntries.map((item) => {
-                    if (item.memoryId) {
-                      const memId = item.memoryId;
-                      return (
-                        <div key={item.id} className="dm-lib-entry" data-memory-id={memId}>
-                          <span className="dm-lib-icon-tile" aria-hidden="true">
-                            {item.iconKind === "skill" ? "✦" : "📌"}
-                          </span>
-                          <span className="dm-work-main">
-                            <span className="dm-work-title" dir="auto">
-                              {item.title}
-                            </span>
-                            {item.subtitle ? <span className="dm-work-sub">{item.subtitle}</span> : null}
-                          </span>
-                          <span className="dm-acts">
-                            {item.skillName ? (
-                              <button
-                                type="button"
-                                className="dm-mini-link"
-                                onClick={() => uiActions.setDraft(t("Use skill “{name}”: ", { name: item.skillName ?? item.title }))}
-                              >
-                                {t("Use Skill")}
-                              </button>
-                            ) : null}
-                            <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void handleForgetMemory(memId)}>
-                              {t("Forget")}
-                            </button>
-                          </span>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="dm-drawer-item"
-                        onClick={() => {
-                          if (item.deliverableId && activeTask) {
-                            uiActions.openCanvas({ job: activeTask.job, deliverableId: item.deliverableId });
-                          }
-                        }}
-                      >
-                        <span className="dm-lib-icon-tile" aria-hidden="true">
-                          {item.iconKind === "image" ? "🖼" : "📄"}
-                        </span>
-                        <span className="dm-work-main">
-                          <span className="dm-work-title" dir="auto">
-                            {item.title}
-                          </span>
-                          {item.subtitle ? <span className="dm-work-sub">{item.subtitle}</span> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <p className="dm-empty">{t("No items in Library yet.")}</p>
-            )}
-          </section>
+          <BotLibrary
+            bot={activeBot.id}
+            tasks={libraryTasks}
+            activeJob={activeTask?.job}
+            memories={botMemories}
+            starredItems={starredItems}
+            useFile={useFile}
+            busy={busy}
+            ui={ui}
+            uiActions={uiActions}
+            configure={configure}
+            forget={handleForgetMemory}
+            toast={toast}
+            t={t}
+          />
         )}
       </div>
     </aside>

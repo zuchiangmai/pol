@@ -1421,6 +1421,25 @@ export class AgentRunner {
       throw new SvcFailure("bad", `callId ${input.callId} does not match pending approval ${job.pending.callId}`);
     }
 
+    let skip = false;
+    if (!input.allow && input.input && job.pending.tool === "ask_owner") {
+      try {
+        skip = parseToolArgs(input.input).skip === true;
+      } catch {
+        skip = false;
+      }
+    }
+    if (skip) {
+      if (job.asker !== asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
+      this.store.appendEvent(
+        job.id,
+        "approval_res",
+        { callId: input.callId, tool: job.pending.tool, allow: false, skipped: true },
+        this.now(),
+      );
+      return this.cancel(asker, job.id);
+    }
+
     let patchedInput = job.pending.input;
     let extractedAnswer: string | undefined;
 
