@@ -81,6 +81,7 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
   const local = options.local === true;
   const target = options.target?.trim() ?? "";
   const marketDistDir = findMarketDistDir();
+  const shipped = readShippedEntries(marketDistDir);
   const cityInfo = await resolveCityOption(options.city, dataDir, local);
   const hasKeyring = existsSync(join(dataDir, "keys-pol-keys.sqlite"));
   const profile = profiles[options.profile];
@@ -109,12 +110,15 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
     const needsMarketServices = !isSystemTarget && !isCliToolTarget && target !== "bulletin";
     const needsIdentity = target === "identity" || target === "upgrade" || hasKeyring;
     const needsPassport = target === "passport" || target === "hall";
+    const manifest = shipped.find((entry) => entry.name === target);
+    const requestsService = needsMarketServices && (!manifest || manifest.services.length > 0 || (manifest.optional?.length ?? 0) > 0);
+    const needsProviders = hasKeyring && (requestsService || target === "hall" || target === "workshop" || target === "push");
     for (const [appName, rowId] of systemApps) {
       if (appName === "identity") {
         if (!needsIdentity) excluded.add(rowId);
       } else if (appName === "passport") {
         if (!needsPassport) excluded.add(rowId);
-      } else if (target !== appName) {
+      } else if (target !== appName && !(appName === "services" && needsProviders)) {
         excluded.add(rowId);
       }
     }
@@ -138,7 +142,7 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
       : []),
     ...(configuredDir !== "" ? [{ op: "config" as const, id: "node-storage", config: { dir: configuredDir } }] : []),
     { op: "config", id: "city", config: { city: cityInfo.did, label: cityInfo.label } },
-    { op: "config", id: "apps", config: { key: "", target: "", lazy: true, shipped: readShippedEntries(marketDistDir) } },
+    { op: "config", id: "apps", config: { key: "", target: "", lazy: true, shipped } },
     {
       op: "config",
       id: "commands",
@@ -164,6 +168,9 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
   }
   if (!excluded.has("app-identity")) {
     patches.push({ op: "config", id: "app-identity", config: { city: cityInfo.did, local, registerUpgrade: true } });
+  }
+  if (hasKeyring && !excluded.has("app-services")) {
+    patches.push({ op: "inject", id: "app-services", inject: ["identity"] });
   }
   for (const rowId of CITY_CONFIGURED_ROWS) {
     if (!excluded.has(rowId)) {

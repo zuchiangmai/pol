@@ -77,7 +77,7 @@ export class ServiceTable extends Service {
   private readonly home: Context;
   private readonly offers = new Map<string, Source[]>();
   private readonly choices = new Map<string, string>();
-  private readonly active = new Map<string, { id: string; fiber: Fiber }>();
+  private readonly active = new Map<string, { source: Source; fiber: Fiber }>();
   private pending: Promise<void> = Promise.resolve();
 
   constructor(ctx: Context) {
@@ -115,7 +115,7 @@ export class ServiceTable extends Service {
       name,
       sources: (this.offers.get(name) ?? []).map(({ id, kind, label }) => ({ id, kind, label })),
       chosen: this.choices.get(name),
-      active: this.active.get(name)?.id,
+      active: this.active.get(name)?.source.id,
     }));
   }
 
@@ -139,12 +139,12 @@ export class ServiceTable extends Service {
     const sources = this.offers.get(name) ?? [];
     const id = pick(sources, this.choices.get(name));
     const now = this.active.get(name);
-    if (now && now.id === id && sources.some((s) => s.id === id)) return false;
+    const source = sources.find((s) => s.id === id);
+    if (now && now.source === source) return false;
     if (now) {
       this.active.delete(name);
       await now.fiber.dispose();
     }
-    const source = sources.find((s) => s.id === id);
     if (!source) return now !== undefined;
     const bridge = source.bridge;
     const provided: SvcBridge & { readonly [appSurface]: readonly string[] } = {
@@ -160,7 +160,7 @@ export class ServiceTable extends Service {
         ctx.provide(`svc.${name}`, provided);
       },
     });
-    this.active.set(name, { id: source.id, fiber });
+    this.active.set(name, { source, fiber });
     await fiber;
     return true;
   }

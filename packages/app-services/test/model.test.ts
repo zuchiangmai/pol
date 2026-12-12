@@ -1,8 +1,9 @@
 import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
-import type { Source } from "@pol/device";
+import { identityOf, openKeyringKv, type Source } from "@pol/device";
 import { profiles } from "@pol/profiles";
+import { randomSecretKey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ServicesModel } from "../src/model.ts";
@@ -289,4 +290,40 @@ test("saving a personal AI key without opting in does not replace the city sourc
   );
   expect(table().personalAi?.model).toBe("qwen3:8b");
   expect(table().rows.find((r) => r.name === "ai")).toMatchObject({ chosen: undefined, active: "city" });
+});
+
+test("the device restores the active account on a delayed web unlock and after reloading Services", async () => {
+  const kv = openKeyringKv("memory");
+  app.ctx.on("keys/keyring", () => kv);
+  const owner = identityOf("did:zu:first", randomSecretKey());
+  const other = identityOf("did:zu:second", randomSecretKey());
+  const keys = app.ctx.get("keys");
+  if (!keys) throw new Error("Missing keys");
+  keys.load(owner);
+  await unwrapOutcome(
+    model().commands.configurePersonalAi.run({
+      label: "Local",
+      baseUrl: "https://example.invalid/v1",
+      model: "first-model",
+      activate: true,
+    }),
+  );
+  const old = app.ctx.get("svc.ai");
+  if (!old) throw new Error("Missing provider");
+  keys.load(other);
+  expect(table().personalAi).toBeUndefined();
+  await expect(old.call("state", {})).rejects.toThrow("Account changed.");
+  await unwrapOutcome(model().commands.choose.run({ service: "other", source: "second" }));
+  keys.load(owner);
+  await vi.waitFor(() => expect(table().personalAi?.model).toBe("first-model"));
+  expect(table().rows.some((row) => row.name === "other")).toBe(false);
+  keys.unload();
+  expect(table().personalAi).toBeUndefined();
+  await app.loader.update("app-services", { disabled: true });
+  await vi.waitFor(() => expect(app.ctx.get("model.services")).toBeUndefined());
+  keys.load(owner);
+  await app.loader.update("app-services", { disabled: false });
+  await vi.waitFor(() => expect(app.ctx.get("model.services")?.sources.services.getSnapshot().personalAi?.model).toBe("first-model"));
+  expect(app.ctx.get("svc.ai")).toBeDefined();
+  expect(JSON.stringify(fetched.mock.calls)).not.toMatch(/first-model|example\.invalid/);
 });

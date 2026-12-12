@@ -150,7 +150,8 @@ function keysFromKv(kv: KeyringKv, stamp: () => number): Keys {
         const current = decodeCurrentDid(await kv.get(CURRENT));
         const target = did ?? current;
         if (!target) return;
-        const deletes = current === target ? [keyOf(target), CURRENT] : [keyOf(target)];
+        const deletes = [keyOf(target), `services:${target}`];
+        if (current === target) deletes.push(CURRENT);
         await writeBatch([], deletes);
       }),
   };
@@ -335,6 +336,7 @@ export function keysHere(backend: IDBFactory | KeyringKv | undefined = typeof in
           const target = did ?? (typeof current === "string" ? current : undefined);
           if (!target) return;
           s.delete(keyOf(target));
+          s.delete(`services:${target}`);
           if (current === target) s.delete(CURRENT);
         });
       },

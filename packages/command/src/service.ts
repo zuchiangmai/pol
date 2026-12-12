@@ -1143,6 +1143,10 @@ export class CommandService extends Service {
     const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
     const identity = getUntyped<IdentityMirror>(this.ctx, "identity");
     await identity?.syncFromDisk?.().catch(() => undefined);
+    await this.ctx
+      .get("env", false)
+      ?.syncFromDisk()
+      .catch(() => undefined);
     if (caughtUp > 0) {
       if (this.resolvedCityDid !== "") {
         await this.ctx
