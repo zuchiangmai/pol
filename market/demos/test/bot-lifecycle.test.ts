@@ -158,3 +158,29 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
   expect(model.sources.state.getSnapshot().deletedBots).toEqual([]);
   dev.dispose();
 });
+
+test("stale requests never start a job for a deleted Bot or silently fall back to another Bot", async () => {
+  const dev = start(demos, { me, city, roles: ["coordinator"] });
+  const starts: string[] = [];
+  dev.serve("agent", async (call, input) => {
+    if (call === "start") {
+      starts.push(String(input.bot));
+      throw new Error("Unexpected dispatch");
+    }
+    if (call === "list") return { jobs: [] };
+    return {};
+  });
+  try {
+    await dev.settle();
+    const model = dev.model<DemosModel>("demos");
+    const { saveBot, dispatch } = model.commands;
+    expect((await saveBot.run({ id: "content", name: "Content", deviceOnly: true, remove: true })).ok).toBe(true);
+    expect((await dispatch.run({ bot: "content", ask: "Draft a note." })).ok).toBe(false);
+    expect((await saveBot.run({ id: "pol", name: "Pol", deviceOnly: true, remove: true })).ok).toBe(true);
+    expect(model.sources.state.getSnapshot().bots).toEqual([]);
+    expect((await dispatch.run({ ask: "Draft a note." })).ok).toBe(false);
+    expect(starts).toEqual([]);
+  } finally {
+    dev.dispose();
+  }
+});
