@@ -8,6 +8,7 @@ import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { runCommandCli } from "../src/command.ts";
 import { runMcpCli } from "../src/mcp.ts";
 
 let dir: string;
@@ -185,6 +186,41 @@ interface ToolCallRpcResult {
     };
   };
 }
+
+test("CLI and MCP expose the choices for optional string fields and reject invalid previews", async () => {
+  const output: string[] = [];
+  const args = ["poap", "issue", "--local", "--json", "--dir", dir, "--dry-run", "--title", "Badge", "--frame"];
+  const io = { stdout: (line: string) => output.push(line), stderr: (line: string) => output.push(line) };
+  expect(await runCommandCli([...args, "unknownChoice"], io)).not.toBe(0);
+  expect(JSON.parse(output.join(""))).toMatchObject({
+    ok: false,
+    error: { code: "invalid", messageKey: expect.stringContaining("frame") },
+  });
+  output.length = 0;
+  expect(await runCommandCli([...args, "badge"], io)).toBe(0);
+  expect(JSON.parse(output.join(""))).toMatchObject({
+    dryRun: true,
+    data: { schema: { inputSchema: { properties: { frame: { enum: ["stamp", "badge", "date"] } } } } },
+  });
+
+  const client = startMcpHarness(["--local", "--dir", dir]);
+  try {
+    const list = await client.request<{ tools: { name: string; inputSchema: unknown }[] }>("tools/list");
+    expect(list.result?.tools.find((t) => t.name === "poap.issue")?.inputSchema).toMatchObject({
+      properties: { frame: { enum: ["stamp", "badge", "date"] } },
+    });
+    const preview = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "poap.issue",
+      arguments: { title: "Badge", frame: "unknownChoice", _dryRun: true },
+    });
+    expect(preview.result?.structuredContent).toMatchObject({
+      ok: false,
+      error: { code: "invalid", messageKey: expect.stringContaining("frame") },
+    });
+  } finally {
+    await client.close();
+  }
+});
 
 test("MCP tools expose meta-arguments and execute _dryRun without mutating state or creating approvals", async () => {
   const { cityDid } = await seedCoordinator(dir);

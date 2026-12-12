@@ -59,7 +59,7 @@ describe("s.* schema FieldDescription metadata and defineCommands", () => {
         count: { type: "integer" },
         pinned: { type: "boolean" },
         payload: { type: "bytes" },
-        mode: { type: "string" },
+        mode: { type: "string", enum: ["draft", "live"] },
         tags: { type: "list", items: { type: "string" } },
         meta: { type: "map" },
         optA: { type: "integer", doc: "Optional A" },

@@ -28,8 +28,8 @@ import type { Storage } from "@pol/host";
 import type { Who } from "@pol/svc-kit";
 import { type BlobRef, Cid, DRISL, toHex } from "@pol/zu";
 import type { CityRecordSigner } from "./city-pass.ts";
+import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { inspectDeckFile } from "./deck-audio.ts";
-import { createStorageCityReader, loadFoldedCityView } from "./plugin-bridge.ts";
 import { SessionTaintTracker } from "./taint.ts";
 import type { KeptBlobRef } from "./tools.ts";
 

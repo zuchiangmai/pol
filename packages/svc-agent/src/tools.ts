@@ -28,7 +28,6 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
-import { QUERYABLE_PLUGINS, queryCityPlugin } from "./plugin-bridge.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
 import {
@@ -1364,45 +1363,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const queryPluginTool: AgentTool = {
-    name: "query_plugin",
-    description:
-      "Read folded, semantic state from a city plugin (`events`, `spaces`, `archive`, `bulletin`, `who`, `embassy`, `post`, `role`, or `live`) with optional text query and time-window filtering.",
-    parameters: {
-      type: "object",
-      required: ["plugin"],
-      properties: {
-        plugin: {
-          type: "string",
-          enum: [...QUERYABLE_PLUGINS],
-          description: "City plugin identifier to query.",
-        },
-        query: { type: "string", description: "Optional case-insensitive text search filter." },
-        limit: { type: "integer", description: "Maximum items to return (1 to 50, default 20)." },
-        fromMs: { type: "integer", description: "Optional window start timestamp in epoch milliseconds." },
-        toMs: { type: "integer", description: "Optional window end timestamp in epoch milliseconds." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const isFn = ctx.is ?? opts.is;
-      return queryCityPlugin(
-        {
-          ...(opts.storage ? { storage: opts.storage } : {}),
-          city: ctx.city,
-          asker: ctx.asker,
-          owner: ctx.owner ?? ctx.asker,
-          jobId: ctx.jobId,
-          taint,
-          ...(ctx.allowedPlugins !== undefined ? { allowedPlugins: ctx.allowedPlugins } : {}),
-          ...(isFn ? { is: isFn } : {}),
-          now: () => readNow(ctx),
-        },
-        input,
-      );
-    },
-  };
-
   const proposeActionsTool: AgentTool = {
     name: "propose_actions",
     description:
@@ -2242,7 +2202,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   builtinTools = [
     searchRecords,
     getRecord,
-    queryPluginTool,
     listServices,
     webSearchTool,
     webFetchTool,

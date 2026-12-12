@@ -31,7 +31,6 @@ import {
   type CommandMap,
   type CommandSpec,
   commandDescriptorsOf,
-  commandToolsJsonSchema,
   type IdempotencyEntry,
   type IdempotencyStore,
   isCommandMap,
@@ -42,6 +41,7 @@ import type {} from "@pol/device";
 import type {} from "@pol/device/node-storage";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { buildToolSchemas } from "./args.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
@@ -210,7 +210,7 @@ function schemaOfCliTool(entry: CliToolEntry): AppSchemaEntry | undefined {
     title: entry.title ?? entry.name,
     summary: entry.summary,
     commands,
-    tools: commandToolsJsonSchema(entry.name, commands),
+    tools: buildToolSchemas(entry.name, commands),
   };
 }
 
@@ -1260,7 +1260,7 @@ export class CommandService extends Service {
         title: tp.title,
         summary: this.listingSummaries.get(tp.id) ?? `${tp.title} (${tp.version})`,
         commands: descriptors,
-        tools: commandToolsJsonSchema(exposedApp, descriptors),
+        tools: buildToolSchemas(exposedApp, descriptors),
       });
     }
     return dynamicEntries.length > 0 ? [...base, ...dynamicEntries] : base;
@@ -1298,7 +1298,7 @@ export class CommandService extends Service {
       title: metaApp?.title ?? trimmed,
       summary: metaApp ? `${metaApp.title} (${metaApp.version})` : trimmed,
       commands: resolvedDescriptors,
-      tools: commandToolsJsonSchema(trimmed, descriptors),
+      tools: buildToolSchemas(trimmed, descriptors),
     };
   }
 

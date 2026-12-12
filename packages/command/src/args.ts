@@ -1,5 +1,11 @@
 import { lstatSync, readFileSync } from "node:fs";
-import type { FieldDescription, MapFieldDescription } from "@pol/contract/outcome";
+import {
+  type CommandMeta,
+  type CommandToolJsonSchema,
+  commandToolsJsonSchema,
+  type FieldDescription,
+  type MapFieldDescription,
+} from "@pol/contract/outcome";
 import { base64urlDecode } from "@pol/zu";
 import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
@@ -319,11 +325,11 @@ function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): u
             if (st.isSymbolicLink() || !st.isFile()) {
               throw new CliUsageError(`--code requires a regular file (not a symlink or directory): "${candidatePath}"`);
             }
-            return readFileSync(candidatePath, "utf8");
+            return coerceJsonField(fieldName, desc, readFileSync(candidatePath, "utf8"));
           }
         }
       }
-      return raw;
+      return coerceJsonField(fieldName, desc, raw);
     }
     case "bytes": {
       if (raw.startsWith("@") && raw.length > 1) {
@@ -356,12 +362,49 @@ function coerceScalar(fieldName: string, desc: FieldDescription, raw: string): u
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function isFieldDescription(value: unknown): value is FieldDescription {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && typeof (value as { type?: unknown }).type === "string";
+  return isRecord(value) && typeof value.type === "string";
+}
+
+function stringChoices(field: FieldDescription): readonly string[] | undefined {
+  const values = field.enum;
+  if (field.type === "string" && Array.isArray(values) && values.length > 0 && values.every((v) => typeof v === "string")) return values;
+  return undefined;
+}
+
+function projectChoices(field: unknown, schema: unknown): void {
+  if (!isFieldDescription(field) || !isRecord(schema)) return;
+  const choices = stringChoices(field);
+  if (choices) schema.enum = [...choices];
+  if (field.type === "list") projectChoices(field.items, schema.items);
+  if (field.type === "map" && isRecord(field.fields) && isRecord(schema.properties)) {
+    for (const [name, child] of Object.entries(field.fields)) projectChoices(child, schema.properties[name]);
+  }
+}
+
+export function buildToolSchemas(app: string, commands: Readonly<Record<string, CommandMeta>>): CommandToolJsonSchema[] {
+  const tools = commandToolsJsonSchema(app, commands);
+  for (const tool of tools) {
+    const command = commands[tool.name.slice(app.length + 1)];
+    if (!command) continue;
+    projectChoices(command.args, tool.inputSchema);
+    projectChoices(command.ret, tool.outputSchema);
+  }
+  return tools;
 }
 
 function coerceJsonField(fieldName: string, desc: FieldDescription, value: unknown): unknown {
   if (value === undefined || value === null) return value;
+  if (typeof value === "string") {
+    const choices = stringChoices(desc);
+    if (choices && !choices.includes(value)) {
+      throw new CliUsageError(`Field "${fieldName}" expects one of ${choices.map((item) => JSON.stringify(item)).join(", ")}`);
+    }
+  }
   if (desc.type === "bytes") {
     if (value instanceof Uint8Array) return value;
     if (typeof value === "string") {
@@ -377,18 +420,9 @@ function coerceJsonField(fieldName: string, desc: FieldDescription, value: unkno
     const itemDesc = desc.items;
     return value.map((item, idx) => coerceJsonField(`${fieldName}[${idx}]`, itemDesc, item));
   }
-  if (
-    desc.type === "map" &&
-    desc.fields !== null &&
-    typeof desc.fields === "object" &&
-    !Array.isArray(desc.fields) &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    !(value instanceof Uint8Array)
-  ) {
-    const rec = value as Record<string, unknown>;
-    const out: Record<string, unknown> = { ...rec };
-    for (const [subKey, subDesc] of Object.entries(desc.fields as Record<string, unknown>)) {
+  if (desc.type === "map" && isRecord(desc.fields) && isRecord(value) && !(value instanceof Uint8Array)) {
+    const out: Record<string, unknown> = { ...value };
+    for (const [subKey, subDesc] of Object.entries(desc.fields)) {
       if (isFieldDescription(subDesc) && Object.hasOwn(out, subKey) && out[subKey] !== undefined) {
         out[subKey] = coerceJsonField(`${fieldName}.${subKey}`, subDesc, out[subKey]);
       }
