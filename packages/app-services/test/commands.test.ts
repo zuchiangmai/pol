@@ -52,6 +52,7 @@ test("services commands pass checkCommandSchemas and checkCommandsOffline", asyn
   const model = await startModel();
   expect(checkCommandSchemas("services", model.commands)).toEqual([]);
   expect(await checkCommandsOffline("services", model.commands)).toEqual([]);
+  expect(await model.commands.aiUsage.run({})).toEqual({ ok: true, data: { offered: false } });
 });
 
 test("services commands list, choose, manage keys, and configure personal AI with structured errors", async () => {

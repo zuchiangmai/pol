@@ -16,6 +16,7 @@ import type {
   SourceKey,
   SourceKind,
 } from "../model.ts";
+import { AiUsagePanel } from "./ai-usage.tsx";
 import { type HallSectionOwner, type ServicesFace, ServicesNav, type ServicesProps } from "./nav.tsx";
 import "./services.css";
 
@@ -25,7 +26,7 @@ type T = ServicesProps["t"];
 type Actions = Pick<ServicesProps, "choose" | "setKey" | "deleteKey" | "importEnv" | "configurePersonalAi" | "clearPersonalAi">;
 
 const AUTO = "__pol_auto__";
-const CONTROL_PLANE_SERVICES = new Set(["switch", "config"]);
+const CONTROL_PLANE_SERVICES = new Set(["switch", "config", "quota"]);
 
 const ORDER: Readonly<Record<string, number>> = {
   ai: 1,
@@ -149,12 +150,20 @@ export function ServicesSection(props: ServicesProps): ReactNode {
     home = "/settings/hall",
   } = props;
   const rawList = useServices((s) => s.rows);
+  const me = props.useMe((m) => m.did);
+  const cityId = useCity((c) => c.did);
+  const eligible = useCity((c) => c.resident || c.roles.includes("coordinator"));
+  const quota = rawList.find((row) => row.name === "quota");
+  const active = quota?.sources.some((source) => source.id === quota.active && source.kind === "city");
   const list = useMemo(() => rawList.filter((r) => !CONTROL_PLANE_SERVICES.has(r.name)), [rawList]);
   if (place === "nav") return <ServicesNav {...props} />;
   if (place !== "pane" || section !== "services") return null;
   const postPath = home.endsWith("/settings/hall") ? `${home.slice(0, -"/settings/hall".length)}/post` : "/post";
   return (
     <Pane
+      usage={
+        me && cityId && eligible && active && props.aiUsage ? <AiUsagePanel key={`${cityId}:${me}`} read={props.aiUsage} t={t} /> : null
+      }
       list={list}
       postPath={postPath}
       useServices={useServices}
@@ -172,6 +181,7 @@ export function ServicesSection(props: ServicesProps): ReactNode {
 }
 
 function Pane({
+  usage,
   list,
   postPath,
   useServices,
@@ -186,6 +196,7 @@ function Pane({
   t,
 }: Actions &
   Pick<ServicesProps, "useServices" | "useCity" | "toast" | "t"> & {
+    readonly usage: ReactNode;
     readonly list: readonly ServiceRow[];
     readonly postPath: string;
   }): ReactNode {
@@ -211,6 +222,7 @@ function Pane({
 
   return (
     <div className="sv">
+      {usage}
       {ordered.length ? (
         <>
           <Summary rows={ordered} city={city} resident={resident} t={t} />

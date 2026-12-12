@@ -83,6 +83,88 @@ const setValue = (input: HTMLInputElement | HTMLTextAreaElement, value: string):
 
 const PANE = { section: "services", place: "pane", home: "/settings/hall" };
 
+test("a personal AI bill separates pending money and opens only the selected task within the billing month", async () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  roots.push(root);
+  const rows = [...TABLE.rows, { name: "quota", sources: [city], active: "city", chosen: undefined }];
+  const kit = standardKit({
+    useMe: hookOf({ did: "did:zu:resident" }),
+    useCity: hookOf({ did: "did:zu:city", name: "Zuzalu", loaded: true, resident: true, roles: [] }),
+  });
+  const queries: object[] = [];
+  await act(async () => {
+    root.render(
+      <ServicesSection
+        {...kit}
+        {...PANE}
+        useServices={hookOf({ ...TABLE, rows })}
+        choose={async () => {}}
+        setKey={async () => {}}
+        deleteKey={async () => {}}
+        importEnv={async () => 0}
+        t={domain("pol-services")}
+        aiUsage={async (input) => {
+          queries.push(input);
+          return {
+            now: 1,
+            renews: 2,
+            month: 24_001,
+            monthSpent: 160_000,
+            balance: { spent: 160_000, limit: 1_000_000, available: 440_000, held: 200_000, pending: 200_000, cityFull: true },
+            groups: [
+              {
+                key: input.group === "task" ? "article-1" : "agent",
+                spent: 160_000,
+                attempts: 4,
+                pending: 200_000,
+                held: 200_000,
+                failed: 20_000,
+              },
+            ],
+            entries:
+              input.group === "detail"
+                ? [
+                    {
+                      id: "one",
+                      at: 1,
+                      service: "agent",
+                      task: "article-1",
+                      taskRef: "abc123def456",
+                      step: "draft",
+                      purpose: "write",
+                      state: "settled",
+                      cost: 31,
+                      ceiling: 60,
+                      failed: false,
+                      estimated: false,
+                    },
+                  ]
+                : [],
+          };
+        }}
+      />,
+    );
+  });
+  const pane = box.querySelector(".sv-ai-usage");
+  expect(pane?.textContent).toContain("0.44");
+  expect(pane?.querySelector('[role="status"]')).not.toBeNull();
+  expect(pane?.textContent).toContain("0.20");
+  const pick = pane?.querySelector("select");
+  if (!pick) throw new Error("No AI breakdown");
+  await act(async () => {
+    pick.value = "task";
+    pick.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const task = pane?.querySelector<HTMLButtonElement>("[data-usage-task]");
+  if (!task) throw new Error("No task charge");
+  await act(async () => task.click());
+  expect(queries.at(-1)).toMatchObject({ group: "detail", task: "article-1", month: 24_001 });
+  expect(pane?.textContent).toContain("0.000031");
+  expect(pane?.textContent).toContain("abc123def456");
+});
+
 test("its row in the side list says how many services have no source, and follows the table", () => {
   const table = cell(TABLE);
   const { box } = draw({ section: "data", place: "nav", home: "/settings/hall" }, table);

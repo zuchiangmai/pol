@@ -1,8 +1,10 @@
 import { defineCommands, refused, s } from "@pol/app-kit";
+import { type AiUsage, type AiUsageQuery, aiResult } from "@pol/contract/svc/quota";
 import type { PersonalAiInput, ServiceRow, Services } from "./model.ts";
 
 interface ServicesCommandOps {
   snapshot(): Services;
+  aiUsage?(input: AiUsageQuery): Promise<AiUsage>;
   choose(service: string, source: string | undefined): Promise<void>;
   setKey(name: string, value: string): Promise<void>;
   deleteKey(name: string): Promise<void>;
@@ -12,6 +14,7 @@ interface ServicesCommandOps {
 }
 
 interface Args {
+  readonly aiUsage: AiUsageQuery;
   readonly status: { readonly limit?: number; readonly cursor?: string };
   readonly list: { readonly service?: string; readonly limit?: number; readonly cursor?: string };
   readonly choose: { readonly service: string; readonly source?: string };
@@ -29,6 +32,7 @@ interface Args {
 }
 
 interface Ret {
+  readonly aiUsage: { readonly offered: boolean; readonly usage?: AiUsage };
   readonly status: Services & { readonly nextCursor?: string };
   readonly list: { readonly rows: readonly ServiceRow[]; readonly nextCursor?: string };
   readonly choose: { readonly service: string; readonly source?: string };
@@ -119,6 +123,29 @@ function paginateRows(
 export function servicesCommands(ops: ServicesCommandOps) {
   return defineCommands<Args, Ret>(
     {
+      aiUsage: {
+        doc: "Read your monthly AI spending by service, purpose, day, task, step or charge.",
+        effect: "read",
+        args: obj({
+          group: opt(s.oneOf("service", "purpose", "day", "task", "step", "group", "detail")),
+          task: opt(str(2048)),
+          month: opt(s.doc(s.int(), "UTC year times 12 plus the zero-based month number")),
+          limit: opt(s.int()),
+          cursor: opt(str(2048)),
+        }),
+        ret: {
+          type: "map",
+          req: ["offered"],
+          fields: { offered: { type: "boolean" }, usage: aiResult("ai-usage") },
+        },
+        nextStep: "Open the city’s Services settings to check availability.",
+        async run(input) {
+          if (!ops.aiUsage || !ops.snapshot().rows.some((row) => row.name === "quota" && row.active)) {
+            return { ok: true, data: { offered: false } };
+          }
+          return { ok: true, data: { offered: true, usage: await ops.aiUsage(input) } };
+        },
+      },
       status: {
         doc: "Show full service provider status, source cards, local API keys, and personal AI settings.",
         effect: "read",

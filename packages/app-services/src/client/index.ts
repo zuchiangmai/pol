@@ -24,6 +24,11 @@ export function apply(ctx: Context): void {
   const cmds = bindUnwrappedCommands(model.commands, "pol-services");
   const face = (): ServicesFace => ({
     hooks: model.sources,
+    aiUsage: async (input) => {
+      const { usage } = await cmds.aiUsage(input);
+      if (!usage) throw new Error("This city doesn’t offer AI usage.");
+      return usage;
+    },
     choose: async (service, source) => {
       await cmds.choose(source === undefined ? { service } : { service, source });
     },
