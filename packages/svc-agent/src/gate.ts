@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { type AiSlot, asArray, asObject, type Meter } from "@pol/svc-kit";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
+import { PI_OUTPUT_FILTER } from "./pi-output.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
@@ -434,15 +435,15 @@ export class AgentGate {
     }
 
     if (session.stepsUsed >= session.stepCap) {
-      return openAiError(429, "job step limit reached", "rate_limit_error");
+      return openAiError(403, "job step limit reached", "agent_limit_error");
     }
     if (session.tokensUsed >= session.tokenCap) {
-      return openAiError(429, "job token limit reached", "rate_limit_error");
+      return openAiError(403, "job token limit reached", "agent_limit_error");
     }
     try {
       this.opts.meter.check(session.owner, 1);
     } catch (err) {
-      return openAiError(429, err instanceof Error ? err.message : "quota exceeded", "rate_limit_error");
+      return openAiError(403, err instanceof Error ? err.message : "quota exceeded", "insufficient_quota");
     }
 
     const messages = parseIncomingMessages(body.messages);
@@ -1115,9 +1116,7 @@ function parsePiStdoutEvents(
   readonly text: string;
   readonly error?: string;
 } {
-  let lastAssistantText = "";
-  let streamedText = "";
-  let errorMessage: string | undefined;
+  let last: Record<string, unknown> | undefined;
 
   for (const rawLine of stdout.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
@@ -1151,58 +1150,28 @@ function parsePiStdoutEvents(
     }
 
     if (ev.type === "message_end") {
-      const msg = asObject(ev.message);
-      if (msg?.role === "assistant") {
-        const text = flattenContent(msg.content).trim();
-        if (text) lastAssistantText = text;
-        if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
-          errorMessage = msg.errorMessage;
-        } else {
-          errorMessage = undefined;
-        }
-      }
-      continue;
-    }
-
-    if (ev.type === "message_update") {
-      const sub = asObject(ev.assistantMessageEvent);
-      if (sub?.type === "text_delta" && typeof sub.delta === "string") {
-        streamedText += sub.delta;
-      } else if (sub?.type === "text_end" && typeof sub.content === "string") {
-        streamedText = sub.content;
-      } else if (sub?.type === "error" && typeof sub.error === "string") {
-        errorMessage = sub.error;
-      }
-      continue;
-    }
-
-    if (ev.type === "agent_end" && Array.isArray(ev.messages)) {
-      for (let i = ev.messages.length - 1; i >= 0; i--) {
-        const msg = asObject(ev.messages[i]);
-        if (msg?.role === "assistant") {
-          const text = flattenContent(msg.content).trim();
-          if (text) {
-            lastAssistantText = text;
-            break;
-          }
-          if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
-            errorMessage = msg.errorMessage;
-          }
-        }
-      }
+      const message = asObject(ev.message);
+      if (message?.role === "assistant") last = message;
     }
   }
 
-  const finalText = (lastAssistantText || streamedText).trim();
-  return {
-    text: finalText,
-    ...(errorMessage ? { error: errorMessage } : {}),
-  };
+  if (/\n\[truncated \d+ chars\]\s*$/.test(stdout)) return { text: "", error: "The pi output was truncated before delivery." };
+  if (last?.stopReason === "error" || last?.stopReason === "aborted") {
+    return {
+      text: "",
+      error: typeof last.errorMessage === "string" && last.errorMessage.trim() ? last.errorMessage : `pi ${last.stopReason}`,
+    };
+  }
+  if (last?.stopReason === "length") return { text: "", error: "The model reached its output limit before delivery." };
+  const text = flattenContent(last?.content).trim();
+  if (!text || (last?.stopReason && last.stopReason !== "stop")) return { text: "", error: "No final assistant response was delivered." };
+  return { text };
 }
 
 export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPiInSandboxResult> {
   const now = opts.now ?? Date.now;
   const bridgeFiles = [
+    { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
       path: ".pol/pol-bridge.mjs",
       bytes: new Uint8Array(Buffer.from(buildPolPiBridgeSource(), "utf8")),
@@ -1283,7 +1252,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       code: [
         "if ! command -v pi >/dev/null 2>&1; then exit 127; fi",
         "mkdir -p ./.pi",
-        'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model pol-routed --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT"',
+        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model pol-routed --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
       ].join("\n"),
       timeoutMs: opts.timeoutMs,
       maxOutputBytes: 512_000,
@@ -1310,7 +1279,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       },
     });
 
-    if (execRes.exitCode === 127 && opts.session.stepsUsed === 0) {
+    if (execRes.exitCode === 127) {
       return {
         text: "",
         stepsUsed: opts.session.stepsUsed,
@@ -1340,13 +1309,13 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       };
     }
 
-    if (execRes.exitCode !== 0 && !parsed.text) {
+    if (execRes.exitCode !== 0) {
       return {
         text: "",
         stepsUsed: opts.session.stepsUsed,
         tokensUsed: opts.session.tokensUsed,
         ...(opts.session.model ? { model: opts.session.model } : {}),
-        error: parsed.error ?? (execRes.stderr.trim() || `in-VM pi exited with code ${execRes.exitCode}`),
+        error: execRes.stderr.trim() || parsed.error || `in-VM pi exited with code ${execRes.exitCode}`,
       };
     }
 
