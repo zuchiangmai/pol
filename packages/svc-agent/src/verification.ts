@@ -55,19 +55,23 @@ const counts = new Map([
   ["十", 10],
 ]);
 
-function requestedCount(text: string): number {
-  const match =
-    /(?:\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:illustrated\s+)?(?:articles?|drafts?|talks?|events?|candidates?|sessions?)\b|(\d+|[一二两三四五六七八九十])\s*[篇场份个条])/u.exec(
-      text,
-    );
-  const raw = match?.[1] ?? match?.[2] ?? "";
-  return counts.get(raw) ?? Math.max(1, Number(raw) || 1);
+function requestedCount(text: string, drafts = false): number {
+  const quantities = text.matchAll(
+    /(?:\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:illustrated\s+)?(articles?|drafts?|essays?|reports?|talks?|events?|candidates?|sessions?)\b|(\d+|[一二两三四五六七八九十])\s*([篇场份个条]))/gu,
+  );
+  let count = 1;
+  for (const match of quantities) {
+    const raw = match[1] ?? match[3] ?? "";
+    const noun = match[2] ?? match[4] ?? "";
+    count = counts.get(raw) ?? Math.max(1, Number(raw) || 1);
+    if (drafts === /^(?:article|draft|essay|report|篇|份)/.test(noun)) return count;
+  }
+  return count;
 }
 
 export function requestedGoal(input: string, previous: Goal = { kind: "answer" }): Goal {
   const text = input.trim().toLowerCase();
   if (/^(?:how|what|why|where|when|can i|should i|explain)\b|^(?:怎么|如何|为什么|什么是|我可以|我能否)/.test(text)) return previous;
-  const count = requestedCount(text);
   const review = /\b(?:do not|don['’]t|without|never) publish|for (?:my )?review\b|暂不发布|不要发布|别发布|先给我审/.test(text);
   const notice = /\b(?:notices?|bulletins?|announcements?)\b|公告|通知/.test(text);
   if (!review && /^(?:(?:can|could|would) you\s+)?(?:please\s+)?publish\b|(?:^|[，。,\s])(?:请|帮我|直接|现在|请帮我)?发布/.test(text)) {
@@ -75,13 +79,26 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     if (/\barchive\b|档案/.test(text)) return { kind: "publish", target: "arc/item" };
     return { kind: "publish" };
   }
+  const shortlistOnly =
+    /\b(?:shortlist only|only (?:a |the )?(?:list|shortlist|candidates)|(?:don['’]t|do not|never) (?:write|draft))\b|(?:只要|只给|只列|只挑|只选).*(?:候选|列表|清单|演讲)|(?:不必|不要|别|不用)写/.test(
+      text,
+    );
+  const asksForDraft =
+    /\b(?:then|and|to|,)\s+(?:write|draft|prepare|produce|create|turn)\b|(?:写成|整理成|生成|改成|写出|撰写|做成|写(?:一|两|[二三四五六七八九十\d])篇)/.test(
+      text,
+    );
   if (
-    /\b(?:list|shortlist|find)\b.*\b(?:talks|candidates|events|sessions)\b|\b(?:candidate list|shortlist only)\b/.test(text) ||
-    /(?:列出|列举|挑出|找出|筛选).*(?:场|候选|活动|演讲)|(?:只要|只给|提供).*(?:候选|列表|清单)/.test(text)
+    (shortlistOnly || !asksForDraft) &&
+    (/\b(?:list|shortlist|find)\b.*\b(?:talks|candidates|events|sessions)\b|\b(?:candidate list|shortlist only)\b/.test(text) ||
+      /(?:列出|列举|挑出|找出|筛选).*(?:场|候选|活动|演讲)|(?:只要|只给|提供).*(?:候选|列表|清单)/.test(text))
   ) {
-    return { kind: "shortlist", count };
+    return { kind: "shortlist", count: requestedCount(text) };
   }
-  const illustrated = /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text);
+  const textOnly =
+    /\b(?:text[ -]only|no (?:images?|illustrations?|pictures?)|without (?:any )?(?:images?|illustrations?|pictures?)|(?:don['’]t|do not) (?:illustrate|(?:add|include) (?:images?|illustrations?|pictures?)))\b|(?:不要|不需要|不必|不用|不加|无需|别|不)(?:加|生成|附上?)?(?:配图|插图|图片)|纯文字?/.test(
+      text,
+    );
+  const illustrated = !textOnly && /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text);
   const article = /\b(?:articles?|essays?)\b|文章|图文稿/.test(text);
   const report = /\breports?\b|报告/.test(text);
   const sourced = /\b(?:with sources|cite|citations|from the archive)\b|附出处|附来源|注明来源|档案馆/.test(text);
@@ -94,10 +111,10 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))
   ) {
     const expected = article ? "post_article" : notice ? "bulletin_notice" : report ? "report" : undefined;
-    return { kind: "draft", count, expected, illustrated, sourced };
+    return { kind: "draft", count: requestedCount(text, true), expected, illustrated, sourced };
   }
   if (previous.kind === "draft")
-    return { ...previous, illustrated: illustrated || previous.illustrated, sourced: sourced || previous.sourced };
+    return { ...previous, illustrated: !textOnly && (illustrated || previous.illustrated), sourced: sourced || previous.sourced };
   return previous;
 }
 

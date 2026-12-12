@@ -10,7 +10,7 @@ import type { AgentChatAnswer } from "../src/loop.ts";
 import { type AgentEventRow, AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
-import { verifyDelivery } from "../src/verification.ts";
+import { requestedGoal, verifyDelivery } from "../src/verification.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -326,4 +326,18 @@ test("a failed plugin only explains an interruption when the requested delivery 
   expect(failure.job.stopReason).toMatch(/draft.*tool.*try again/i);
   const repaired = await mount(badTool, draft, { text: "Done." }).request("Write an article.");
   expect(repaired.job.state).toBe("done");
+});
+
+test("illustrated drafts take precedence over finding the sources and respect an explicit text-only request", () => {
+  expect(requestedGoal("Find three talks and write three illustrated articles for my review.")).toMatchObject({
+    kind: "draft",
+    count: 3,
+    illustrated: true,
+  });
+  expect(requestedGoal("挑出三场演讲，写成图文稿，先给我审。")).toMatchObject({ kind: "draft", count: 3, illustrated: true });
+  expect(requestedGoal("只列出三场可写成图文稿的演讲，不要写。")).toMatchObject({ kind: "shortlist", count: 3 });
+  expect(requestedGoal("Find ten talks and write three illustrated articles.")).toMatchObject({ kind: "draft", count: 3 });
+  expect(requestedGoal("从8场讲座中挑选，写一篇图文稿。")).toMatchObject({ kind: "draft", count: 1 });
+  expect(requestedGoal("写文章，不要配图。")).toMatchObject({ kind: "draft", illustrated: false });
+  expect(requestedGoal("Write three articles without illustrations.")).toMatchObject({ kind: "draft", count: 3, illustrated: false });
 });

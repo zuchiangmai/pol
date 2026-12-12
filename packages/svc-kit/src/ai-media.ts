@@ -194,13 +194,13 @@ function imageQuote(target: ModelTarget, opts: CityImageOptions) {
   return { quote, receipt };
 }
 
+export function imageTargets(hub: CityServiceHub): ModelTarget[] {
+  return resolveArtChain(hub.routes(), (p) => (p === "openai" || p === "openrouter") && hub.hasUsableKey(p));
+}
+
 export async function drawCityImage(opts: CityImageOptions): Promise<GeneratedImage> {
   const { driver, hub, request } = opts;
-  const targets = driver
-    ? [{ provider: driver.provider.toLowerCase(), model: driver.model }]
-    : hub
-      ? resolveArtChain(hub.routes(), (p) => (p === "openai" || p === "openrouter") && hub.hasUsableKey(p))
-      : [];
+  const targets = driver ? [{ provider: driver.provider.toLowerCase(), model: driver.model }] : hub ? imageTargets(hub) : [];
   if (!targets.length && opts.key) targets.push({ provider: "openrouter", model: opts.model ?? "google/gemini-2.5-flash-image" });
   const billing = opts.billing && billingAttempt(opts.billing);
   let last: unknown;

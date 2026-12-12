@@ -149,6 +149,8 @@ export interface CreateJobInput {
 export interface UpdateJobPatch {
   readonly state?: AgentJobState;
   readonly role?: AgentRoleId;
+  readonly profile?: AiCapabilityProfileId;
+  readonly uses?: readonly AiSubCapability[];
   readonly holder?: string | null;
   readonly cap?: string | null;
   readonly ask?: string;
@@ -1099,6 +1101,14 @@ export class AgentStore {
     if (patch.role !== undefined) {
       sets.push("role_id = ?");
       args.push(patch.role);
+    }
+    if (patch.profile !== undefined) {
+      sets.push("profile_id = ?");
+      args.push(patch.profile);
+    }
+    if (patch.uses !== undefined) {
+      sets.push("uses_json = ?");
+      args.push(JSON.stringify([...new Set(patch.uses)]));
     }
     if (patch.holder !== undefined) {
       sets.push("holder_did = ?");

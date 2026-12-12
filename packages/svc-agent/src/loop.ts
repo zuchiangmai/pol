@@ -19,6 +19,7 @@ import {
   asObject,
   type CityServiceHub,
   defaultCityRoutes,
+  imageTargets,
   isAiCapabilityProfileId,
   type KeyState,
   type ModelTarget,
@@ -627,7 +628,14 @@ export class AgentRunner {
     this.assertEnabled();
     const ask = input.ask.trim();
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
-    const explicitProfileId = parseCapabilityProfile(input.profile);
+    const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
+    const bot = input.bot?.trim() || undefined;
+    const botHead = bot ? this.store.getBotHead(this.city, owner, bot, asker) : undefined;
+    const home =
+      botHead?.homeJobId && input.continueBot === true && !input.fromJob?.trim()
+        ? this.store.getOwnedJob(this.city, owner, botHead.homeJobId)
+        : undefined;
+    const explicitProfileId = parseCapabilityProfile(input.profile) ?? (input.role === undefined ? home?.profile : undefined);
     const role = parseAgentRole(
       input.role ??
         (explicitProfileId === "writing"
@@ -636,7 +644,9 @@ export class AgentRunner {
             ? "curator"
             : explicitProfileId === "operations"
               ? "clerk"
-              : undefined),
+              : explicitProfileId === "assistant"
+                ? "general"
+                : home?.role),
     );
     const profileId: AiCapabilityProfileId | undefined =
       explicitProfileId ??
@@ -659,7 +669,6 @@ export class AgentRunner {
       : readLive(this.limits.maxChars);
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
-    const owner = resolveJobOwner(this.city, asker, input.owner, this.isCoordinator);
     const meetsStanding = (who: AiAccessStanding): boolean => {
       if (!this.isFn) return true;
       if (who === "coordinator") return this.isFn(asker, "coordinator");
@@ -670,7 +679,6 @@ export class AgentRunner {
       throw new SvcFailure("deny", `the ${resolvedProfile.id} capability requires ${resolvedProfile.who} standing in this city`);
     }
     const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
-    const bot = input.bot !== undefined && input.bot.trim() !== "" ? input.bot.trim() : undefined;
     const requestedPlugins = Array.isArray(input.plugins)
       ? [
           ...new Set(
@@ -720,7 +728,6 @@ export class AgentRunner {
     const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
     const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
-    const botHead = bot ? this.store.getBotHead(this.city, owner, bot, asker) : undefined;
     const memories = bot ? this.store.listMemories(this.city, owner, bot) : [];
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
     const effectiveSoul = input.soul !== undefined ? explicitSoul : botHead?.soul;
@@ -803,8 +810,8 @@ export class AgentRunner {
     const resolvedHolder = input.holder?.trim() || activeCityPass?.who;
     const resolvedCap = input.cap?.trim() || activeCityPass?.cap;
 
-    if (bot && input.continueBot === true && (!input.fromJob || input.fromJob.trim() === "") && botHead?.homeJobId) {
-      const homeJob = this.store.getOwnedJob(this.city, owner, botHead.homeJobId);
+    if (bot && botHead) {
+      const homeJob = home;
       if (homeJob) {
         const now = this.now();
         const steering = isActiveTask(homeJob);
@@ -825,7 +832,8 @@ export class AgentRunner {
           updatedAt: now,
         });
 
-        const nextRole = input.role !== undefined ? role : homeJob.role;
+        const nextRole = steering ? homeJob.role : role;
+        const nextUses = steering ? homeJob.uses : (effectiveUses ?? homeJob.uses);
         const nextSoul = input.soul !== undefined ? explicitSoul : (homeJob.soul ?? botHead.soul);
         const nextPlugins = input.plugins !== undefined ? plugins : homeJob.plugins;
         const nextSchemas = input.pluginSchemas !== undefined ? pluginSchemas : homeJob.pluginSchemas;
@@ -853,7 +861,7 @@ export class AgentRunner {
           ...(nextSoul !== undefined ? { soul: nextSoul } : {}),
           memories,
           ...(nextPlugins !== undefined ? { plugins: nextPlugins } : {}),
-          ...(homeJob.uses !== undefined ? { uses: homeJob.uses } : {}),
+          ...(nextUses !== undefined ? { uses: nextUses } : {}),
           ...(nextSchemas !== undefined ? { pluginSchemas: nextSchemas } : {}),
           ...(homeAttachmentPaths.length > 0 ? { attachmentPaths: homeAttachmentPaths } : {}),
         });
@@ -923,6 +931,8 @@ export class AgentRunner {
           ...(input.think !== undefined || resolvedProfile ? { think } : {}),
           ...(input.maxSteps !== undefined && maxSteps !== undefined ? { maxSteps } : {}),
           role: nextRole,
+          ...(profileId ? { profile: profileId } : {}),
+          ...(nextUses !== undefined ? { uses: nextUses } : {}),
           holder: resolvedHolder ?? null,
           cap: resolvedCap ?? null,
           ask,
@@ -949,7 +959,7 @@ export class AgentRunner {
             owner,
             role: nextRole,
             bot,
-            ...(homeJob.profile ? { profile: homeJob.profile } : {}),
+            ...(profileId ? { profile: profileId } : {}),
           },
           now,
         );
@@ -971,7 +981,7 @@ export class AgentRunner {
           bot,
           owner: homeJob.owner,
           role: nextRole,
-          ...(homeJob.profile !== undefined ? { profile: homeJob.profile } : {}),
+          ...(profileId ? { profile: profileId } : {}),
         };
       }
     }
@@ -2163,7 +2173,7 @@ export class AgentRunner {
       return `Owner rejected tool "${decision.tool}" (callId ${decision.callId}). Do not retry the rejected action; adjust or conclude cleanly.`;
     }
     const tool = this.tools.get(decision.tool);
-    if (!tool || !isToolAllowedForJob(tool, job)) {
+    if (!tool || !this.offeredTools(job, run.lease).has(tool.name)) {
       const errRes = { error: `unknown tool: ${decision.tool}` };
       this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result: errRes }, this.now());
       return `Approved tool "${decision.tool}" could not be found. Proceed appropriately.`;
@@ -2207,13 +2217,27 @@ export class AgentRunner {
     return `Owner approved tool "${decision.tool}" (callId ${decision.callId}) and it executed with result: ${JSON.stringify(result)}. Continue from this result without repeating prior completed work.`;
   }
 
-  private buildToolContext(job: AgentJobRow, run: ActiveRun, messages: StoredMessage[]): ToolRunContext {
+  private offeredTools(job: AgentJobRow, lease?: RunLease): Set<string> {
+    const policy = job.profile ? this.hub?.routes().profiles?.[job.profile]?.capabilities : undefined;
+    const uses = policy ? narrowAiCapabilityUses({ capabilities: policy, plugins: [] }, job.uses).capabilities : job.uses;
+    const current = uses ? { ...job, uses } : job;
     const allowedTools = new Set(
       this.tools
         .list(Boolean(job.bot))
-        .filter((t) => isToolAllowedForJob(t, job))
+        .filter((t) => isToolAllowedForJob(t, current))
         .map((t) => t.name),
     );
+    if (job.profile === "writing" && allowedTools.has("draw_illustration")) {
+      const requested = lease && this.store.receipts.requestsPictures(lease);
+      if (!requested || (!this.drawIllustration && (!this.hub || !imageTargets(this.hub).length))) {
+        allowedTools.delete("draw_illustration");
+      }
+    }
+    return allowedTools;
+  }
+
+  private buildToolContext(job: AgentJobRow, run: ActiveRun, messages: StoredMessage[]): ToolRunContext {
+    const allowedTools = this.offeredTools(job, run.lease);
     const citySite = this.getCitySite?.()?.trim();
     return {
       city: this.city,
@@ -2341,14 +2365,6 @@ export class AgentRunner {
       const defaultStepTokens = profileSpec
         ? Math.max(readLive(this.limits.defaultStepTokens), profileSpec.budget.stepTokens)
         : readLive(this.limits.defaultStepTokens);
-      const currentJobForGate = job;
-      const allowedToolSet = new Set(
-        this.tools
-          .list(Boolean(currentJobForGate.bot))
-          .filter((t) => isToolAllowedForJob(t, currentJobForGate))
-          .map((t) => t.name),
-      );
-
       while (true) {
         const currentPiJob: AgentJobRow = job;
         await this.flushMidRunBootstrapFiles(currentPiJob, run.controller.signal);
@@ -2403,7 +2419,7 @@ export class AgentRunner {
           ...(currentPiJob.bot !== undefined ? { memoryMarkdown: formatBotMemoryMarkdown(memories) } : {}),
           ...(currentPiJob.plugins !== undefined ? { plugins: currentPiJob.plugins } : {}),
           ...(currentPiJob.pluginSchemas !== undefined ? { pluginSchemas: currentPiJob.pluginSchemas } : {}),
-          allowedTools: allowedToolSet,
+          allowedTools: this.offeredTools(currentPiJob, run.lease),
           ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(currentPiJob.slot),
           think: currentPiJob.think,
