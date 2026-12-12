@@ -3,7 +3,7 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { inputDigest } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
-import { ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
+import { ARCHIVE_MCP_READ, ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
 
@@ -301,7 +301,7 @@ export function verifyDelivery(input: {
   if (!present(text)) return { ok: false, reason: "No final answer was delivered." };
   const ids = new Set<string>();
   const sources = new Map<string, string[]>();
-  const archiveCalls = new Map<string, { command: string; read: string }>();
+  const archiveCalls = new Map<string, { input: Record<string, unknown>; read: string; tool: string }>();
   const cursors = new Map<string, string>();
   let searched = false;
   let attemptedPublication = false;
@@ -315,14 +315,13 @@ export function verifyDelivery(input: {
     const data = objectFromJson(event.data);
     if (!data) continue;
     if (event.kind === "deliverable" && present(data.id)) ids.add(data.id);
-    if (event.kind === "tool_call" && data.tool === "bash" && present(data.callId)) {
-      const command = asObject(data.input)?.command;
-      if (present(command)) {
-        const read = ARCHIVE_READ.exec(command)?.[1];
-        if (read) {
-          archiveCalls.set(data.callId, { command, read });
-          if (read !== "readRange") searched = false;
-        }
+    if (event.kind === "tool_call" && present(data.tool) && present(data.callId)) {
+      const input = asObject(data.input);
+      const read =
+        data.tool === "bash" && present(input?.command) ? ARCHIVE_READ.exec(input.command)?.[1] : ARCHIVE_MCP_READ.exec(data.tool)?.[1];
+      if (read && input) {
+        archiveCalls.set(data.callId, { input, read, tool: data.tool });
+        if (read !== "readRange") searched = false;
       }
     }
     if (event.kind !== "tool_result") continue;
@@ -341,13 +340,14 @@ export function verifyDelivery(input: {
     if (!result || result.error || result.blocked) continue;
     if (data.tool === "get_record") sourceEvidence(result, sources);
     if (data.tool === "search_records") searched = sourceEvidence(result, sources);
-    if (data.tool === "bash" && present(data.callId) && present(result.output)) {
+    if (present(data.callId) && present(result.output)) {
       const call = archiveCalls.get(data.callId);
-      if (!call) continue;
+      if (!call || call.tool !== data.tool) continue;
+      archiveCalls.delete(data.callId);
       const output = objectFromJson(result.output);
       if (output?.ok !== true) continue;
       const complete = sourceEvidence(output, sources);
-      if (call.read === "index") searched = followsArchiveIndex(call.command, output, cursors) && complete;
+      if (call.read === "index") searched = followsArchiveIndex(call.input, output, cursors) && complete;
       else if (call.read !== "readRange") searched = complete;
     }
   }

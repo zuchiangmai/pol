@@ -999,7 +999,6 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_search_records",
       "pol_get_record",
       "pol_list_services",
-      "pol_tool_search",
       "pol_inspect_deck",
       "pol_transcribe_audio",
       "pol_synthesize_deck_article",

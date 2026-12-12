@@ -324,121 +324,6 @@ function decodeSearchCursor(raw: string): readonly [string, string, string] {
   return [arr[0], arr[1], arr[2]];
 }
 
-function tokenizeSearchText(text: string): string[] {
-  const normalized = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
-  const parts = normalized.split(/[^a-z0-9_]+/).filter((t) => t.length > 0);
-  const out: string[] = [];
-  for (const part of parts) {
-    out.push(part);
-    if (part.includes("_")) {
-      for (const sub of part.split("_")) {
-        if (sub.length > 0) out.push(sub);
-      }
-    }
-  }
-  return out;
-}
-
-function schemaText(schema: unknown): string {
-  const obj = asObject(schema);
-  if (!obj) return "";
-  const chunks: string[] = [];
-  if (typeof obj.description === "string") chunks.push(obj.description);
-  if (typeof obj.doc === "string") chunks.push(obj.doc);
-  const props = asObject(obj.properties) ?? asObject(obj.fields);
-  if (props) {
-    for (const [key, val] of Object.entries(props)) {
-      chunks.push(key);
-      chunks.push(schemaText(val));
-    }
-  }
-  return chunks.join(" ");
-}
-
-interface SearchableCapability {
-  readonly kind: "tool" | "service";
-  readonly name: string;
-  readonly service?: string;
-  readonly call?: string;
-  readonly description: string;
-  readonly parameters: unknown;
-  readonly tokens: readonly string[];
-}
-
-function rankCapabilities(items: readonly SearchableCapability[], rawQuery: string, limit: number): Array<Record<string, unknown>> {
-  const queryTokens = tokenizeSearchText(rawQuery);
-  if (queryTokens.length === 0) {
-    return [...items]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, limit)
-      .map((item) => ({
-        kind: item.kind,
-        name: item.name,
-        ...(item.service ? { service: item.service } : {}),
-        ...(item.call ? { call: item.call } : {}),
-        description: item.description,
-        parameters: item.parameters,
-        score: 1,
-      }));
-  }
-
-  const docCount = Math.max(1, items.length);
-  const avgDocLen = items.reduce((sum, d) => sum + Math.max(1, d.tokens.length), 0) / docCount;
-  const docFreq = new Map<string, number>();
-  for (const q of new Set(queryTokens)) {
-    let df = 0;
-    for (const item of items) {
-      if (item.tokens.some((tok) => tok === q || tok.startsWith(q) || tok.includes(q))) df++;
-    }
-    docFreq.set(q, df);
-  }
-
-  const k1 = 1.2;
-  const b = 0.75;
-  const scored: Array<{ readonly item: SearchableCapability; readonly score: number }> = [];
-
-  for (const item of items) {
-    const tfMap = new Map<string, number>();
-    for (const tok of item.tokens) {
-      tfMap.set(tok, (tfMap.get(tok) ?? 0) + 1);
-    }
-    const docLen = Math.max(1, item.tokens.length);
-    let score = 0;
-    for (const q of queryTokens) {
-      let tf = tfMap.get(q) ?? 0;
-      if (tf === 0) {
-        for (const [tok, count] of tfMap) {
-          if (tok.startsWith(q)) tf += count * 0.7;
-          else if (q.length >= 3 && tok.includes(q)) tf += count * 0.4;
-        }
-      }
-      if (tf <= 0) continue;
-      const df = docFreq.get(q) ?? 0;
-      const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
-      const numer = tf * (k1 + 1);
-      const denom = tf + k1 * (1 - b + b * (docLen / avgDocLen));
-      score += idf * (numer / denom);
-    }
-    if (item.name.toLowerCase() === rawQuery.trim().toLowerCase()) {
-      score += 5;
-    }
-    if (score > 0) {
-      scored.push({ item, score: Math.round(score * 1000) / 1000 });
-    }
-  }
-
-  scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
-  return scored.slice(0, limit).map(({ item, score }) => ({
-    kind: item.kind,
-    name: item.name,
-    ...(item.service ? { service: item.service } : {}),
-    ...(item.call ? { call: item.call } : {}),
-    description: item.description,
-    parameters: item.parameters,
-    score,
-  }));
-}
-
 const WORKSPACE_FS_PRELUDE = `
 const rootReal = fs.realpathSync(process.cwd());
 const ensureInsideRoot = (candidate) => {
@@ -518,7 +403,6 @@ export function proposeActionsDestination(input: Record<string, unknown>, ctx: T
   return new Set([ownerDid]);
 }
 
-const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
 const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 const boundAttachmentStores = new WeakMap<AgentTool, HostAttachmentStore>();
 
@@ -571,7 +455,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
   const mintedBlobSizes = new Map<string, number>();
   const webCallsByRun = new Map<string, number>();
-  let builtinTools: readonly AgentTool[] = [];
 
   const consumeWebCallBudget = (ctx: ToolRunContext): void => {
     const key = (ctx.runKey ?? ctx.jobId).trim() || "default";
@@ -958,81 +841,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         .slice()
         .sort((a, b) => a.name.localeCompare(b.name));
       return { services };
-    },
-  };
-
-  const resolveActiveList = (ctx: ToolRunContext): readonly AgentTool[] => {
-    const includeBot = Boolean(ctx.bot && ctx.bot.trim() !== "");
-    const filterAllowed = (list: readonly AgentTool[]): readonly AgentTool[] =>
-      ctx.allowedTools ? list.filter((t) => ctx.allowedTools?.has(t.name)) : list;
-    const reg = boundRegistries.get(searchRecords);
-    if (reg) return filterAllowed(reg.list(includeBot));
-    return filterAllowed(builtinTools.filter((t) => includeBot || !t.requiresBot));
-  };
-
-  const toolSearch: AgentTool = {
-    name: "tool_search",
-    description: "Search active agent tools and host city services by keyword query.",
-    parameters: {
-      type: "object",
-      required: ["query"],
-      properties: {
-        query: { type: "string", description: "Keywords describing the capability or tool you need." },
-        limit: { type: "integer", description: "Maximum matches to return (1 to 50, default 8)." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const query = typeof input.query === "string" ? input.query : "";
-      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 8;
-      const limit = Math.max(1, Math.min(50, rawLimit));
-
-      const corpus: SearchableCapability[] = [];
-      for (const tool of resolveActiveList(ctx)) {
-        const nameTokens = tokenizeSearchText(tool.name);
-        const tokens = [
-          ...nameTokens,
-          ...nameTokens,
-          ...nameTokens,
-          ...tokenizeSearchText(tool.description),
-          ...tokenizeSearchText(schemaText(tool.parameters)),
-        ];
-        corpus.push({
-          kind: "tool",
-          name: tool.name,
-          description: tool.description,
-          parameters: tool.parameters,
-          tokens,
-        });
-      }
-
-      const services = opts.listServices ? opts.listServices(ctx.asker) : [];
-      for (const svc of services) {
-        if (svc.name === "agent") continue;
-        for (const call of svc.calls) {
-          const fullName = `${svc.name}.${call.name}`;
-          const nameTokens = [...tokenizeSearchText(svc.name), ...tokenizeSearchText(call.name)];
-          const desc = call.doc ?? svc.doc ?? "";
-          const tokens = [
-            ...nameTokens,
-            ...nameTokens,
-            ...nameTokens,
-            ...tokenizeSearchText(desc),
-            ...tokenizeSearchText(schemaText(call.args)),
-          ];
-          corpus.push({
-            kind: "service",
-            name: fullName,
-            service: svc.name,
-            call: call.name,
-            description: desc,
-            parameters: call.args ?? {},
-            tokens,
-          });
-        }
-      }
-
-      return { matches: rankCapabilities(corpus, query, limit) };
     },
   };
 
@@ -2275,13 +2083,12 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  builtinTools = [
+  const builtinTools: readonly AgentTool[] = [
     searchRecords,
     getRecord,
     listServices,
     webSearchTool,
     webFetchTool,
-    toolSearch,
     updatePlan,
     askOwner,
     inspectDeckTool,
@@ -2326,13 +2133,11 @@ export class ToolRegistry {
     this.attachments = discoveredAttachments ?? new HostAttachmentStore();
     for (const tool of initial) {
       this.tools.set(tool.name, tool);
-      boundRegistries.set(tool, this);
     }
   }
 
   register(tool: AgentTool): () => void {
     this.tools.set(tool.name, tool);
-    boundRegistries.set(tool, this);
     return () => {
       if (this.tools.get(tool.name) === tool) this.tools.delete(tool.name);
     };

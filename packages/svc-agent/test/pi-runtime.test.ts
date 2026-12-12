@@ -178,6 +178,126 @@ test("A Pi child never spends the final step needed for the parent to answer", a
   expect(results).toEqual([{ status: "failed" }]);
 });
 
+function filterTrace(events: unknown[]) {
+  const filtered = spawnSync(process.execPath, ["--input-type=module", "-e", PI_OUTPUT_FILTER], {
+    input: events.map((event) => JSON.stringify(event)).join("\n"),
+    encoding: "utf8",
+  });
+  expect(filtered.status, filtered.stderr).toBe(0);
+  return filtered.stdout;
+}
+
+test("Pi accepts only a settled round in which every final tool call terminated successfully", async () => {
+  const { run } = fixture();
+  const call = { type: "toolCall", name: "structured_output", id: "final" };
+  const details = { headline: "A", summary: "An answer", actionItems: [] };
+  const message = { role: "assistant", stopReason: "toolUse", content: [call] };
+  const start = { type: "message_end", message };
+  const finish = {
+    type: "tool_execution_end",
+    toolCallId: call.id,
+    toolName: call.name,
+    isError: false,
+    result: { terminate: true, details, content: [{ type: "text", text: "Saved" }] },
+  };
+  const ended = { type: "agent_end", messages: [message], willRetry: false };
+  const settled = { type: "agent_settled", aborted: false };
+  expect(await run(filterTrace([start, finish, ended, settled]))).toMatchObject({ text: JSON.stringify(details) });
+  for (const events of [
+    [start, finish],
+    [start, { ...finish, toolCallId: "older" }, ended, settled],
+    [start, { ...finish, isError: true }, ended, settled],
+    [start, { ...finish, result: { ...finish.result, terminate: false } }, ended, settled],
+    [start, finish, { ...ended, willRetry: true }, settled],
+    [start, finish, { ...ended, messages: [{ ...message, content: [call, { ...call, id: "other" }] }] }, settled],
+    [start, finish, ended, settled, { type: "agent_start" }],
+    [start, finish, ended, settled, { type: "message_end", message: { role: "assistant", content: "", stopReason: "length" } }],
+  ])
+    expect((await run(filterTrace(events))).error).toBeTruthy();
+  expect((await run(filterTrace([start, finish, ended, { ...settled, aborted: true }]))).interruption?.kind).toBe("aborted");
+});
+
+test("Pi rewrites stale MCP configuration on every run and restricts app tools to public reads", async () => {
+  const { gate, store, session } = fixture();
+  const config = async (plugins: string[], records: boolean, allowNet = true) => {
+    const files = new Map<string, string>();
+    await runPiInSandbox({
+      gate,
+      store,
+      gateUrl,
+      session: {
+        ...session,
+        plugins,
+        allowedTools: new Set(records ? ["search_records"] : []),
+        citySite: "https://example.org",
+        pluginSchemas: '{"notes":{"create":{"effect":"read"}}}',
+      },
+      allowNet,
+      systemPrompt: "Test",
+      prompt: "Test",
+      timeoutMs: 5000,
+      sandbox: {
+        name: "test",
+        async stageFiles(_, staged) {
+          for (const file of staged) files.set(file.path, Buffer.from(file.bytes).toString());
+        },
+        async exec() {
+          return { exitCode: 0, stdout: end("ok", "stop"), stderr: "" };
+        },
+      },
+    });
+    return {
+      servers: JSON.parse(files.get(".pol/agent-dir/mcp.json") ?? "null")?.mcpServers,
+      settings: JSON.parse(files.get(".pol/agent-dir/settings.json") ?? "null"),
+    };
+  };
+  const { servers, settings } = await config(["notes", "archive", "post", "invalid,*"], true);
+  expect(servers?.pol).toMatchObject({ command: "pol", exposure: "deferred" });
+  expect(servers.pol.args).toContain("archive,post");
+  expect(JSON.parse(servers.pol.args[servers.pol.args.indexOf("--pass") + 1])).toEqual({ allow: ["archive", "post"], effects: ["read"] });
+  expect(settings.defaultTools).toEqual(expect.arrayContaining(["+codemode", "+tool_search"]));
+  expect((await config([], true)).servers).toEqual({});
+  expect((await config(["archive"], false)).servers).toEqual({});
+  expect((await config(["archive"], true, false)).servers).toEqual({});
+  expect((await config(["notes"], true)).servers).toEqual({});
+});
+
+test("Only a matched archive MCP call supplies shortlist evidence, without logging the passage", async () => {
+  const { run, session, store } = fixture();
+  const tool = { toolName: "mcp__pol__archive_index", toolCallId: "index-1" };
+  const data = {
+    count: 1,
+    snapshot: "snapshot",
+    syncing: false,
+    items: [{ ref: "ref-one", title: "An article", summary: "private passage" }],
+  };
+  const trace = filterTrace([
+    { type: "tool_execution_start", ...tool, args: { limit: 1 } },
+    {
+      type: "tool_execution_end",
+      ...tool,
+      isError: false,
+      result: { content: [{ type: "text", text: JSON.stringify({ ok: true, data }) }], structuredContent: { data } },
+    },
+    { type: "message_end", message: { role: "assistant", content: "ref-one", stopReason: "stop" } },
+  ]);
+  expect(trace).not.toContain("private passage");
+  await run(trace);
+  const events = store.eventsAfter(session.jobId, 0);
+  const verify = (rows: typeof events) =>
+    verifyDelivery({
+      text: "ref-one",
+      events: rows,
+      goal: { kind: "shortlist", count: 1 },
+      deliverables: [],
+      readable: () => false,
+      published: [],
+      pending: false,
+    });
+  expect(verify(events).ok).toBe(true);
+  expect(verify(events.filter((e) => e.kind !== "tool_call")).ok).toBe(false);
+});
+
 test("a successful process must still return a final assistant message", async () => {
   const { run } = fixture();
   expect((await run("")).error).toMatch(/final/i);

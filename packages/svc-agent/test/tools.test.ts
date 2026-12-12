@@ -121,7 +121,6 @@ const HOST_TOOLS = [
   "list_services",
   "web_search",
   "web_fetch",
-  "tool_search",
   "update_plan",
   "ask_owner",
   "inspect_deck",
@@ -310,7 +309,7 @@ test("multi-turn pi job keeps one cloud computer across write, edit, bash, read,
   }
 }, 30_000);
 
-test("search_records cursor pagination, list_services permission filtering, and tool_search BM25 discovery", async () => {
+test("search_records paginates and list_services shows only available service calls", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-discovery-"));
   const services = new Services();
 
@@ -433,11 +432,7 @@ test("search_records cursor pagination, list_services permission filtering, and 
     const firstCalls = (asArray(listedSvcs[0]?.calls) ?? []).map((c) => asObject(c)?.name);
     expect(firstCalls).toEqual(["text"]);
 
-    const toolSearch = h.tools.get("tool_search");
-    if (!toolSearch) throw new Error("missing tool_search");
-
-    const translateHits = asArray(asObject(await toolSearch.execute({ query: "translate target language" }, ctx))?.matches) ?? [];
-    expect(asObject(translateHits[0])?.name).toBe("translate.text");
+    expect(h.tools.get("tool_search")).toBeUndefined();
   } finally {
     await h.cleanup();
   }

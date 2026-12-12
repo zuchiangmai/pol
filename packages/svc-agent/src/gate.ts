@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
+  AI_QUERYABLE_PLUGINS,
   type AiBilling,
   type AiBudget,
   type AiSlot,
@@ -42,7 +43,6 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "list_services",
   "web_search",
   "web_fetch",
-  "tool_search",
   "inspect_deck",
   "transcribe_audio",
   "synthesize_deck_article",
@@ -1138,6 +1138,7 @@ export function buildPolPiBridgeSource(opts?: {
     "  return {",
     "    name,",
     "    label,",
+    "    exposure: 'model-only',",
     "    description,",
     "    parameters,",
     "    async execute(arg0, arg1) {",
@@ -1145,7 +1146,7 @@ export function buildPolPiBridgeSource(opts?: {
     "      const params = typeof arg0 === 'string' ? (arg1 ?? {}) : (arg0 ?? {});",
     "      const out = await callGate(name, params, callId);",
     "      const text = typeof out === 'string' ? out : JSON.stringify(out);",
-    "      return { content: [{ type: 'text', text }], details: out?.parked ? out : undefined };",
+    "      return { content: [{ type: 'text', text }], ...(out?.parked ? { details: out, terminate: true } : {}) };",
     "    },",
     "  };",
     "}",
@@ -1192,10 +1193,11 @@ function buildPiModelsJson(gateUrl: string, target: ModelTarget): string {
   );
 }
 
-function buildPiSettingsJson(think: boolean, target: ModelTarget): string {
+function buildPiSettingsJson(think: boolean, target: ModelTarget, search: boolean): string {
   return JSON.stringify(
     {
       defaultProvider: "pol-gate",
+      ...(search ? { defaultTools: ["+codemode", "+tool_search"] } : {}),
       defaultModel: target.model,
       defaultThinkingLevel: think && modelMetadata(target).reasoning !== false ? "high" : "off",
       retry: { enabled: false, provider: { maxRetries: 0 } },
@@ -1297,6 +1299,20 @@ function parsePiStdoutEvents(
 export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPiInSandboxResult> {
   const now = opts.now ?? Date.now;
   const target = opts.gate.modelForSlot(opts.session.slot);
+  const citySite =
+    opts.allowNet !== false && (opts.session.allowedTools?.has("search_records") ?? true) && opts.session.plugins?.length !== 0
+      ? opts.session.citySite?.trim()
+      : undefined;
+  const apps = AI_QUERYABLE_PLUGINS.filter((app) => !opts.session.plugins || opts.session.plugins.includes(app));
+  const pol =
+    citySite && apps.length
+      ? {
+          command: "pol",
+          args: ["mcp", "--city", citySite, "--apps", apps.join(","), "--pass", JSON.stringify({ allow: apps, effects: ["read"] })],
+          exposure: "deferred",
+          description: "Read public city data. Search by app and command in English, for example archive index or events list.",
+        }
+      : undefined;
   const bridgeFiles = [
     { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
@@ -1313,7 +1329,11 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     },
     {
       path: ".pol/agent-dir/settings.json",
-      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think, target), "utf8")),
+      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think, target, Boolean(pol)), "utf8")),
+    },
+    {
+      path: ".pol/agent-dir/mcp.json",
+      bytes: Buffer.from(JSON.stringify({ mcpServers: { pol } })),
     },
     ...(opts.session.pluginSchemas && opts.session.pluginSchemas.trim() !== ""
       ? [
@@ -1368,10 +1388,6 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
 
   const webAllowed =
     !opts.session.allowedTools || opts.session.allowedTools.has("web_search") || opts.session.allowedTools.has("web_fetch");
-  const citySite =
-    opts.allowNet !== false && (opts.session.allowedTools?.has("search_records") ?? true) && opts.session.plugins?.length !== 0
-      ? opts.session.citySite?.trim()
-      : undefined;
   opts.store.inbox.assertCurrent(opts.session.lease);
   const children = new AbortController();
   const signal = AbortSignal.any([opts.session.signal, children.signal, AbortSignal.timeout(Math.ceil(opts.timeoutMs))]);

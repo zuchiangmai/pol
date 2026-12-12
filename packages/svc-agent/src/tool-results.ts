@@ -1,6 +1,7 @@
 import { asArray, asObject } from "@pol/svc-kit";
 
 export const ARCHIVE_READ = /^\s*pol\s+archive\s+(index|list|search|readRange)\b[^;|&$\x60<>\n]*$/;
+export const ARCHIVE_MCP_READ = /^mcp__pol__archive_(index|list|search|readRange)$/;
 export const TOOL_PREVIEW_BYTES = 16 * 1024;
 
 export function searchIndex(value: unknown): unknown {
@@ -34,7 +35,11 @@ export function pageIsIntact(result: Record<string, unknown>): boolean {
   );
 }
 
-export function followsArchiveIndex(command: string, result: Record<string, unknown>, cursors: Map<string, string>): boolean {
+export function followsArchiveIndex(
+  input: Record<string, unknown>,
+  result: Record<string, unknown>,
+  cursors: Map<string, string>,
+): boolean {
   const data = asObject(result.data);
   const rows = asArray(data?.items);
   if (!data || !rows || !pageIsIntact(result) || (data.count !== undefined && rows.length !== data.count)) return false;
@@ -42,8 +47,8 @@ export function followsArchiveIndex(command: string, result: Record<string, unkn
     const ref = asObject(row)?.ref;
     if (typeof ref !== "string" || !ref.trim()) return false;
   }
-  const cursor = /(?:^|\s)--cursor(?:=|\s+)(?:'([^']*)'|"([^"]*)"|(\S+))/.exec(command);
-  const from = cursor?.[1] ?? cursor?.[2] ?? cursor?.[3];
+  const cursor = /(?:^|\s)--cursor(?:=|\s+)(?:'([^']*)'|"([^"]*)"|(\S+))/.exec(typeof input.command === "string" ? input.command : "");
+  const from = typeof input.cursor === "string" ? input.cursor : (cursor?.[1] ?? cursor?.[2] ?? cursor?.[3]);
   const snapshot = typeof data.snapshot === "string" ? data.snapshot : undefined;
   if (from === undefined) {
     if (asObject(result.sync)?.settled !== true) return false;
