@@ -8422,6 +8422,12 @@
   "2ggphhd41f0": "登錄進度"
  },
  "pol-services": {
+  "27255znh6s0": "本月已用",
+  "23cd86wurne": "金額待確認",
+  "0hawdgv8lh6": "未收費",
+  "144ilou1cl9": "{month}（UTC）",
+  "2d497qtjbwb": "任務累計支出（所有月份）",
+  "07m7aimbhkm": "{n, plural, other {# 筆未結算}}",
   "00f4jz5gsig": "工具",
   "00fn2i447ai": "策展人",
   "00gds9hspei": "協調者",

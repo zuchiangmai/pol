@@ -100,7 +100,19 @@ function Balance({ usage, t }: { readonly usage: AiUsage; readonly t: T }) {
     <>
       <div className="sv-ai-head">
         <b>{b.available === undefined ? t("Service Limits") : t("{amount} available", { amount: dollars(b.available) })}</b>
-        <span>{t("Resets {date}", { date: fmt.dateTime(Number(usage.renews)) })}</span>
+        <span>
+          {t("Resets {date}", {
+            date: fmt.dateTime(Number(usage.renews), {
+              year: "numeric",
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+              timeZone: "UTC",
+              timeZoneName: "short",
+            }),
+          })}
+        </span>
       </div>
       <dl className="sv-ai-balance">
         <div>
@@ -108,7 +120,7 @@ function Balance({ usage, t }: { readonly usage: AiUsage; readonly t: T }) {
           <dd>{b.limit === undefined ? "—" : dollars(b.limit)}</dd>
         </div>
         <div>
-          <dt>{t("Spent")}</dt>
+          <dt>{t("Spent This Month")}</dt>
           <dd>{dollars(b.spent)}</dd>
         </div>
         <div>
@@ -168,21 +180,25 @@ function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; read
       (total, n) => total + Number(n ?? 0),
       0,
     );
+  const unknown = entry.cost === undefined && Number(entry.ceiling) === 0 && (entry.state === "pending" || entry.state === "held");
   const label =
-    entry.state === "pending"
-      ? t("Pending Review")
-      : entry.state === "held"
-        ? t("Reserved")
-        : entry.failed
-          ? t("Unsuccessful")
-          : entry.estimated
-            ? t("Estimated")
-            : t("Spent");
+    entry.state === "void"
+      ? t("No Charge")
+      : entry.state === "pending"
+        ? t("Pending Review")
+        : entry.state === "held"
+          ? t("Reserved")
+          : entry.failed
+            ? t("Unsuccessful")
+            : entry.estimated
+              ? t("Estimated")
+              : t("Spent");
   return (
     <li>
       <details>
         <summary>
-          {fmt.stamp(Number(entry.at))} · {name(t, entry.purpose)} · {label} <b>{dollars(entry.cost ?? entry.ceiling)}</b>
+          {fmt.dateTime(Number(entry.at), { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} ·{" "}
+          {name(t, entry.purpose)} · {label} <b>{unknown ? t("Amount unknown") : dollars(entry.cost ?? entry.ceiling)}</b>
         </summary>
         <span>
           {[name(t, entry.service), entry.bot, entry.task && taskName(t, entry.task), stepName(t, entry.step)].filter(Boolean).join(" · ")}
@@ -249,11 +265,13 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
   const monthLabel = fmt.dateTime(Date.UTC(Math.floor(month / 12), month % 12, 1), { year: "numeric", month: "long", timeZone: "UTC" });
   const group = query.group ?? "service";
   const next = usage?.nextCursor;
+  const taskTotal = usage?.taskTotal;
+  const showMonth = (month: number) => setQuery({ group, month, ...(query.task === undefined ? {} : { task: query.task }) });
   return (
     <section className="sv-ai-usage" aria-label={t("AI Usage")}>
       <div className="sv-ai-head">
         <h3>{t("AI Usage")}</h3>
-        <Button variant="ghost" onClick={() => setQuery({ group: "service" })}>
+        <Button variant="ghost" onClick={() => setQuery({ ...query })}>
           {t("Refresh")}
         </Button>
       </div>
@@ -276,16 +294,11 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
               <option value="detail">{t("Charges")}</option>
             </select>
             <div className="sv-ai-month">
-              <Button variant="ghost" aria-label={t("Previous Month")} onClick={() => setQuery({ group, month: month - 1 })}>
+              <Button variant="ghost" aria-label={t("Previous Month")} onClick={() => showMonth(month - 1)}>
                 ‹
               </Button>
-              <b>{monthLabel}</b>
-              <Button
-                variant="ghost"
-                aria-label={t("Next Month")}
-                disabled={month >= current}
-                onClick={() => setQuery({ group, month: month + 1 })}
-              >
+              <b>{t("{month} (UTC)", { month: monthLabel })}</b>
+              <Button variant="ghost" aria-label={t("Next Month")} disabled={month >= current} onClick={() => showMonth(month + 1)}>
                 ›
               </Button>
             </div>
@@ -296,6 +309,26 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
                 {t("All Tasks")}
               </Button>
               <b>{taskName(t, query.task)}</b>
+            </div>
+          ) : null}
+          {taskTotal ? (
+            <div className="sv-ai-head">
+              <div>
+                <b>{t("Task spending across all months")}</b>
+                <span>
+                  {[
+                    t("{n, plural, one {# attempt} other {# attempts}}", { n: Number(taskTotal.attempts) }),
+                    Number(taskTotal.held) > 0 ? t("{amount} reserved", { amount: dollars(taskTotal.held) }) : "",
+                    Number(taskTotal.pending) > 0 ? t("{amount} pending", { amount: dollars(taskTotal.pending) }) : "",
+                    Number(taskTotal.unresolved) > 0
+                      ? t("{n, plural, one {# unsettled attempt} other {# unsettled attempts}}", { n: Number(taskTotal.unresolved) })
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </div>
+              <b>{dollars(taskTotal.spent)}</b>
             </div>
           ) : null}
           <ul className="sv-ai-items">
@@ -340,11 +373,7 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
           {!(group === "detail" ? usage.entries.length : usage.groups.length) ? <p>{t("No charges this month.")}</p> : null}
           {query.cursor !== undefined || next !== undefined ? (
             <div className="sv-ai-tools">
-              {query.cursor !== undefined ? (
-                <Button onClick={() => setQuery({ group, month, ...(query.task === undefined ? {} : { task: query.task }) })}>
-                  {t("First Page")}
-                </Button>
-              ) : null}
+              {query.cursor !== undefined ? <Button onClick={() => showMonth(month)}>{t("First Page")}</Button> : null}
               {next !== undefined ? <Button onClick={() => setQuery({ ...query, month, cursor: next })}>{t("Next Page")}</Button> : null}
             </div>
           ) : null}

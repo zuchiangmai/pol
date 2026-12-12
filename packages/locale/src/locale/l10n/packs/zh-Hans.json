@@ -6414,6 +6414,12 @@
   "1t416679bk6": "主题"
  },
  "pol-services": {
+  "27255znh6s0": "本月已用",
+  "23cd86wurne": "金额待确认",
+  "0hawdgv8lh6": "未收费",
+  "144ilou1cl9": "{month}（UTC）",
+  "2d497qtjbwb": "任务累计支出（所有月份）",
+  "07m7aimbhkm": "{n, plural, other {# 笔未结算}}",
   "0gwwm8ymafa": "第 {n} 步",
   "1m7v049exiv": "任务 {reference}",
   "2fio90vxxs3": "推理用量 {n} 词元",
