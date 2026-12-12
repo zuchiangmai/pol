@@ -11784,6 +11784,15 @@
   ],
   "post": [
     {
+      "s": "This receipt belongs to a different viewer, city, or event."
+    },
+    {
+      "s": "This post has reached its receipt limit."
+    },
+    {
+      "s": "The viewer or city changed. Reopen Post and retry."
+    },
+    {
       "s": "External receipt upsert is unavailable."
     },
     {
