@@ -20,7 +20,8 @@ import {
   defaultCityRoutes,
   isAiCapabilityProfileId,
   type KeyState,
-  type Meter,
+  type ModelTarget,
+  type ModelUsage,
   narrowAiCapabilityUses,
   ProviderError,
   parseAiSlot,
@@ -78,6 +79,7 @@ export interface AgentChatAnswer {
   readonly calls?: readonly unknown[];
   readonly model: string;
   readonly tokens: number;
+  readonly usage?: ModelUsage;
   readonly cut: boolean;
 }
 
@@ -185,7 +187,6 @@ export interface AgentRunnerOptions {
   readonly keys: KeyState;
   readonly completer: AgentCompleter;
   readonly hub?: CityServiceHub;
-  readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate: AgentGate;
   readonly getPublicGateUrl: () => string | undefined;
@@ -209,11 +210,11 @@ interface PendingWorkspaceBootstrap {
 }
 
 interface ActiveRun {
+  readonly turnRoutes: Map<AiSlot, ModelTarget>;
   readonly runKey: string;
   readonly asker: string;
   readonly owner: string;
   readonly controller: AbortController;
-  readonly startedAt: number;
   readonly steers: string[];
   readonly backgroundHooks: Array<{
     readonly bot?: string;
@@ -263,12 +264,6 @@ function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "b
   if (WEB_TOOLS.has(tool.name) && !caps.has("web")) return false;
   if (RECORD_TOOLS.has(tool.name) && !caps.has("records")) return false;
   return true;
-}
-
-function estimateTokens(messages: readonly StoredMessage[], text: string): number {
-  let chars = text.length;
-  for (const m of messages) chars += m.content.length;
-  return Math.max(1, Math.ceil(chars / 4));
 }
 
 function parseToolArgs(raw: string): Record<string, unknown> {
@@ -352,7 +347,6 @@ export class AgentRunner {
   private readonly keys: KeyState;
   private readonly completer: AgentCompleter;
   private readonly hub?: CityServiceHub;
-  private readonly meter: Meter;
   private readonly getSandbox: () => SandboxBackend | undefined;
   private readonly gate: AgentGate;
   private readonly getPublicGateUrl: () => string | undefined;
@@ -386,7 +380,6 @@ export class AgentRunner {
     this.keys = opts.keys;
     this.completer = opts.completer;
     if (opts.hub) this.hub = opts.hub;
-    this.meter = opts.meter;
     this.getSandbox = opts.getSandbox;
     this.gate = opts.gate;
     this.getPublicGateUrl = opts.getPublicGateUrl;
@@ -639,8 +632,6 @@ export class AgentRunner {
     const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
-    this.meter.check(owner, 1);
-
     if (cleanClientId !== undefined) {
       const existing = this.store.findJobByClientId(this.city, asker, cleanClientId);
       if (existing) {
@@ -654,6 +645,13 @@ export class AgentRunner {
         };
       }
     }
+
+    this.gate.checkBudget(asker);
+    const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
+    const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
+    const maxStepsLimit = readLive(this.limits.maxSteps);
+    const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
+    const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
     const botHead = bot ? this.store.getBotHead(this.city, owner, bot) : undefined;
     const memories = bot ? this.store.listMemories(this.city, owner, bot) : [];
@@ -793,7 +791,7 @@ export class AgentRunner {
         });
 
         const activeRun = this.active.get(homeJob.id);
-        if (activeRun && !activeRun.stopped) {
+        if (activeRun && !activeRun.stopped && (homeJob.state === "running" || homeJob.state === "queued")) {
           if (bgTrigger) {
             this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
             activeRun.backgroundHooks.push({
@@ -854,6 +852,10 @@ export class AgentRunner {
         }
         this.store.updateJob(homeJob.id, {
           state: "queued",
+          beginTurn: true,
+          ...(input.slot !== undefined || resolvedProfile ? { slot } : {}),
+          ...(input.think !== undefined || resolvedProfile ? { think } : {}),
+          ...(input.maxSteps !== undefined && maxSteps !== undefined ? { maxSteps } : {}),
           role: nextRole,
           holder: resolvedHolder ?? null,
           cap: resolvedCap ?? null,
@@ -943,12 +945,6 @@ export class AgentRunner {
       ...priorWithoutSystem,
       { role: "user", content: ask },
     ];
-
-    const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
-    const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
-    const maxStepsLimit = readLive(this.limits.maxSteps);
-    const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
-    const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
     const createdAt = this.now();
     const { job, created } = this.store.createJob({
@@ -1283,10 +1279,11 @@ export class AgentRunner {
         throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
       }
       this.assertCapacity(job.owner);
-      this.meter.check(job.owner, 1);
+      this.gate.checkBudget(asker);
       const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
       this.store.updateJob(job.id, {
         state: "queued",
+        beginTurn: true,
         text: null,
         stopReason: null,
         error: null,
@@ -1377,7 +1374,7 @@ export class AgentRunner {
     }
 
     this.assertCapacity(job.owner);
-    this.meter.check(job.owner, 1);
+    this.gate.checkBudget(asker);
 
     const decision: PendingApproval = {
       ...job.pending,
@@ -1459,7 +1456,7 @@ export class AgentRunner {
     ];
 
     const active = this.active.get(job.id);
-    if (active && !active.stopped) {
+    if (active && !active.stopped && (job.state === "running" || job.state === "queued")) {
       if (preparedAtts.stagedFiles.length > 0) {
         const prev = this.pendingBootstraps.get(job.id);
         this.pendingBootstraps.set(job.id, {
@@ -1490,7 +1487,7 @@ export class AgentRunner {
     this.assertEnabled();
     this.cloudComputer();
     this.assertCapacity(job.owner, job.id);
-    this.meter.check(job.owner, 1);
+    this.gate.checkBudget(asker);
 
     const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot) : undefined;
     const effectiveSoul = opts?.soul !== undefined ? explicitSoul : (job.soul ?? botHead?.soul);
@@ -1529,6 +1526,7 @@ export class AgentRunner {
     );
     this.store.updateJob(job.id, {
       state: "queued",
+      beginTurn: true,
       ...(opts?.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
       ...(opts?.pluginSchemas !== undefined ? { pluginSchemas: cleanSchemas ?? null } : {}),
       text: null,
@@ -1651,18 +1649,19 @@ export class AgentRunner {
   ): void {
     const controller = new AbortController();
     const run: ActiveRun = {
+      turnRoutes: new Map(),
       runKey: `${jobId}:${randomUUID()}`,
       asker,
       owner,
       controller,
-      startedAt: this.now(),
       steers: [],
       backgroundHooks: resume?.backgroundHook ? [resume.backgroundHook] : [],
       stopped: false,
       promise: Promise.resolve(),
     };
+    const previous = this.active.get(jobId);
     this.active.set(jobId, run);
-    run.promise = Promise.resolve()
+    run.promise = (previous?.promise ?? Promise.resolve())
       .then(() => this.runLoop(jobId, run, resume))
       .finally(() => {
         if (this.active.get(jobId) === run) this.active.delete(jobId);
@@ -1871,6 +1870,7 @@ export class AgentRunner {
     messages: readonly StoredMessage[],
     stepsUsed: number,
     tokensUsed: number,
+    turnElapsedMs: number,
     model: string | undefined,
     signal: AbortSignal,
     question?: OwnerQuestion,
@@ -1885,6 +1885,7 @@ export class AgentRunner {
       ...(model !== undefined ? { model } : {}),
       stepsUsed,
       tokensUsed,
+      turnElapsedMs,
       pending: paused,
       question: question ?? null,
       messages,
@@ -2116,6 +2117,7 @@ export class AgentRunner {
       attachments: this.attachments,
       ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
       callModel: async (subReq) => {
+        this.gate.checkBudget(run.asker);
         const answer = await this.callModel(
           job,
           {
@@ -2128,8 +2130,7 @@ export class AgentRunner {
           },
           job.id,
         );
-        const used = answer.tokens > 0 ? answer.tokens : estimateTokens(subReq.messages, answer.text);
-        this.meter.add(job.owner, used);
+        const { used } = this.gate.recordUsage(run.asker, subReq.messages, answer);
         return {
           text: answer.text,
           model: answer.model,
@@ -2153,7 +2154,8 @@ export class AgentRunner {
     if (!job) return;
     if (run.stopped || this.disposed || job.state === "stopped") return;
 
-    this.store.updateJob(jobId, { state: "running", stopReason: null, updatedAt: this.now() });
+    const startedAt = this.now();
+    this.store.updateJob(jobId, { state: "running", stopReason: null, updatedAt: startedAt });
     const messages: StoredMessage[] = [...job.messages];
     if (job.taint.kind === "readers") {
       this.taint.hydrate(jobId, job.taint);
@@ -2180,10 +2182,11 @@ export class AgentRunner {
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       await this.prepareWorkspaceSession(job, run.controller.signal);
       const hostStepCap = readLive(this.limits.maxSteps);
-      const stepCap = job.maxSteps !== undefined ? Math.min(job.maxSteps, hostStepCap) : hostStepCap;
-      const tokenCap = profileSpec
-        ? Math.max(readLive(this.limits.maxTokensPerJob), profileSpec.budget.maxTokensPerJob)
-        : readLive(this.limits.maxTokensPerJob);
+      const stepCap = job.turnStartSteps + Math.min(job.maxSteps ?? hostStepCap, hostStepCap);
+      const turnTokenLimit = readLive(this.limits.maxTokensPerJob);
+      const tokenCap = turnTokenLimit > 0 ? job.turnStartTokens + turnTokenLimit : Number.MAX_SAFE_INTEGER;
+      const previousElapsedMs = job.turnElapsedMs;
+      const elapsedMs = () => previousElapsedMs + Math.max(0, this.now() - startedAt);
       const defaultStepTokens = profileSpec
         ? Math.max(readLive(this.limits.defaultStepTokens), profileSpec.budget.stepTokens)
         : readLive(this.limits.defaultStepTokens);
@@ -2287,6 +2290,11 @@ export class AgentRunner {
 
         const piAllowNet = this.taint.current(jobId).kind === "readers" || currentPiJob.taint.kind === "readers" ? false : undefined;
         this.liveSandboxSessions.add(jobId);
+        const remainingMs = readLive(this.limits.wallTimeMs) - elapsedMs();
+        if (remainingMs <= 0) {
+          this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, "wall time limit reached");
+          return;
+        }
         const piRes = await runPiInSandbox({
           gate: this.gate,
           gateUrl,
@@ -2295,7 +2303,7 @@ export class AgentRunner {
           session: gateSession,
           systemPrompt: systemMsg,
           prompt: nextPiPrompt,
-          timeoutMs: readLive(this.limits.wallTimeMs),
+          timeoutMs: remainingMs,
           ...(piAllowNet === false ? { allowNet: false } : {}),
           now: this.now,
         });
@@ -2316,6 +2324,7 @@ export class AgentRunner {
             messages,
             stepsUsed,
             tokensUsed,
+            elapsedMs(),
             model,
             run.controller.signal,
             piRes.parkedApproval.question,
@@ -2361,6 +2370,7 @@ export class AgentRunner {
         return;
       }
     } catch (err) {
+      if (this.active.get(jobId) !== run) return;
       if (run.stopped || this.disposed) {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
         return;
@@ -2384,10 +2394,10 @@ export class AgentRunner {
     }
   }
 
-  private normalizeRunFailure(err: unknown): SvcFailure {
+  private normalizeRunFailure(err: unknown, slot: AiSlot = "main"): SvcFailure {
     if (err instanceof SvcFailure) return err;
     if (err instanceof ProviderError) {
-      return asFailure(err, this.useHub() ? undefined : this.keys);
+      return asFailure(err, this.useHub(slot) ? undefined : this.keys);
     }
     const rawMsg = err instanceof Error && err.message.trim() !== "" ? err.message.trim() : "the provider failed";
     const keyVal = this.keys.key?.trim();
@@ -2440,7 +2450,7 @@ export class AgentRunner {
     reason: string,
   ): void {
     const existing = this.store.getJob(jobId);
-    if (existing?.state === "stopped") {
+    if (this.active.get(jobId) !== run || existing?.state === "stopped") {
       this.notifyBackgroundHooks(jobId, run, "stopped");
       return;
     }
@@ -2461,8 +2471,8 @@ export class AgentRunner {
     this.notifyBackgroundHooks(jobId, run, "stopped");
   }
 
-  private useHub(): boolean {
-    return this.hub !== undefined && this.hub.aiChain("main").length > 0;
+  private useHub(slot: AiSlot): boolean {
+    return this.hub !== undefined && this.hub.aiChain(slot).length > 0;
   }
 
   async callModelForJob(jobId: string, req: AgentChatRequest): Promise<AgentChatAnswer> {
@@ -2509,8 +2519,10 @@ export class AgentRunner {
     };
 
     try {
-      if (this.useHub() && this.hub) {
+      if (this.useHub(req.slot) && this.hub) {
+        const turnRoutes = targetJobId ? this.active.get(targetJobId)?.turnRoutes : undefined;
         const answer = await this.hub.chat({
+          ...(turnRoutes ? { turnRoutes } : {}),
           messages: req.messages,
           slot: req.slot,
           maxTokens: req.maxTokens,
@@ -2525,6 +2537,7 @@ export class AgentRunner {
           ...(answer.calls ? { calls: asArray(answer.calls) ?? [] } : {}),
           model: answer.model,
           tokens: answer.tokens,
+          ...(answer.usage ? { usage: answer.usage } : {}),
           cut: answer.cut,
         };
       }
@@ -2533,7 +2546,7 @@ export class AgentRunner {
       this.keys.worked();
       return answer;
     } catch (err) {
-      throw err instanceof ProviderError ? this.normalizeRunFailure(err) : err;
+      throw err instanceof ProviderError ? this.normalizeRunFailure(err, req.slot) : err;
     } finally {
       finished = true;
       if (flushTimer !== undefined) {

@@ -6,10 +6,14 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   AI_CAPABILITY_PROFILES,
   AI_SUB_CAPABILITIES,
+  type AiSlot,
   CityServiceHub,
   callOpenAiCompatible,
   canonicalProviderId,
   defaultCityRoutes,
+  type ModelTarget,
+  meterChat,
+  modelMetadata,
   narrowAiCapabilityUses,
   PROVIDER_CATALOG,
   resolveAiCapabilityProfile,
@@ -475,6 +479,7 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     expect(result.model).toBe("deepseek-chat");
     expect(result.cut).toBe(true);
     expect(result.tokens).toBeGreaterThanOrEqual(1);
+    expect(result.usage?.estimated).toBe(true);
     expect(result.calls).toEqual([
       {
         id: "call_web_1",
@@ -491,30 +496,43 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
 
   test("OpenAI-compatible streaming captures final chunk usage.total_tokens and falls back to JSON when proxy answers application/json", async () => {
     const sseDeltas: string[] = [];
+    let streamOptions: unknown;
     const sseRes = await callOpenAiCompatible({
       providerLabel: "OpenAI",
       baseUrl: "https://api.openai.com/v1",
       model: "gpt-5.4-mini",
       key: "oa-key",
       timeoutMs: 10_000,
-      fetcher: async () =>
-        sseResponse([
-          'data: {"model":"gpt-5.4-mini","choices":[{"delta":{"content":"Part A "}}]}\r\n\r\n',
+      fetcher: async (_input, init) => {
+        streamOptions = JSON.parse(String(init?.body)).stream_options;
+        return sseResponse([
+          'data: {"model":"gpt-5.4-mini-2026-03-17","choices":[{"delta":{"content":"Part A "}}]}\r\n\r\n',
           'data: {"choices":[{"delta":{"content":"Part B"},"finish_reason":"stop"}]}\r\n\r\n',
           'data: {"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":12,"total_tokens":42}}\r\n\r\n',
           "data: [DONE]\r\n\r\n",
-        ]),
+        ]);
+      },
       req: {
         messages: [{ role: "user", content: "Hello" }],
         onDelta: (d) => sseDeltas.push(d),
       },
     });
+    expect(streamOptions).toEqual({ include_usage: true });
     expect(sseDeltas).toEqual(["Part A ", "Part B"]);
     expect(sseRes).toEqual({
       text: "Part A Part B",
       provider: "OpenAI",
-      model: "gpt-5.4-mini",
+      model: "gpt-5.4-mini-2026-03-17",
       tokens: 42,
+      usage: {
+        inputTokens: 30,
+        outputTokens: 12,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        estimated: false,
+        costMicros: 77,
+        costSource: "catalog",
+      },
       cut: false,
     });
 
@@ -542,6 +560,8 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     expect(jsonDeltas).toEqual(["Non-stream proxy response"]);
     expect(jsonFallback.text).toBe("Non-stream proxy response");
     expect(jsonFallback.tokens).toBe(19);
+    expect(jsonFallback.usage?.estimated).toBe(true);
+    expect(jsonFallback.usage?.costMicros).toBeUndefined();
   });
 
   test("Anthropic SSE streams text_delta live, assembles input_json_delta tool_use blocks, and falls back cleanly on application/json", async () => {
@@ -563,7 +583,7 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
         );
       }
       return sseResponse([
-        'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-opus-4-6","usage":{"input_tokens":110,"output_tokens":1}}}\n\n',
+        'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-opus-4-6","usage":{"input_tokens":110,"output_tokens":1,"cache_read_input_tokens":20,"cache_creation_input_tokens":4}}}\n\n',
         'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
         'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking "}}\n\n',
         'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sources."}}\n\n',
@@ -622,7 +642,16 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
       ],
       provider: "Anthropic",
       model: "claude-opus-4-6",
-      tokens: 174,
+      tokens: 198,
+      usage: {
+        inputTokens: 134,
+        outputTokens: 64,
+        cacheReadTokens: 20,
+        cacheWriteTokens: 4,
+        estimated: false,
+        costMicros: 2185,
+        costSource: "catalog",
+      },
       cut: true,
     });
 
@@ -635,6 +664,7 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     expect(jsonDeltas).toEqual(["Anthropic JSON fallback"]);
     expect(fallbackAns.text).toBe("Anthropic JSON fallback");
     expect(fallbackAns.tokens).toBe(20);
+    expect(fallbackAns.usage).toMatchObject({ inputTokens: 15, outputTokens: 5, costMicros: 120, costSource: "catalog" });
     expect(fallbackAns.cut).toBe(false);
   });
 
@@ -666,5 +696,231 @@ describe("Upstream LLM SSE streaming & web sub-capability profiles", () => {
     );
     expect(optedInOps.capabilities).toEqual(["records", "web"]);
     expect(narrowAiCapabilityUses(optedInOps, ["WEB"]).capabilities).toEqual(["web"]);
+  });
+});
+
+describe("Routed model usage", () => {
+  test("routes by provider as well as model, without guessing a custom endpoint's limits or prices", () => {
+    const main = defaultCityRoutes().ai.main;
+    expect(modelMetadata(main)).toMatchObject({ contextWindow: 1_000_000, maxTokens: 393_216, reasoning: true, input: ["text", "image"] });
+    expect(modelMetadata({ provider: "custom:proxy", model: main.model })).toEqual({});
+    expect(modelMetadata({ provider: "deepseek", model: "unknown" })).toEqual({});
+    expect(modelMetadata({ provider: "openai", model: "gpt-4.1-mini" })).toMatchObject({ reasoning: false, maxTokens: 32_768 });
+  });
+
+  test("DeepSeek cache hits are included in input, with off-peak and peak USD estimates", async () => {
+    const call = async (created: number) =>
+      callOpenAiCompatible({
+        providerLabel: "DeepSeek",
+        model: "deepseek-flash",
+        baseUrl: "https://api.deepseek.com",
+        key: "",
+        timeoutMs: 1000,
+        req: { messages: [{ role: "user", content: "ping" }] },
+        fetcher: async () =>
+          Response.json({
+            created,
+            choices: [{ message: { content: "pong" } }],
+            usage: { prompt_tokens: 2000, prompt_cache_hit_tokens: 1000, prompt_cache_miss_tokens: 1000, completion_tokens: 100 },
+          }),
+      });
+    const weekend = await call(Date.UTC(2026, 11, 12, 2) / 1000);
+    expect(weekend.tokens).toBe(2100);
+    expect(weekend.usage).toEqual({
+      inputTokens: 2000,
+      outputTokens: 100,
+      cacheReadTokens: 1000,
+      cacheWriteTokens: 0,
+      estimated: false,
+      costMicros: 213,
+      costSource: "catalog",
+    });
+    expect((await call(Date.UTC(2026, 11, 11, 2) / 1000)).usage?.costMicros).toBe(426);
+  });
+
+  test.each([0, 0.0034])("OpenRouter cost %d beats catalog estimates and cached prompt details survive SSE", async (cost) => {
+    const usage = { prompt_tokens: 100, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 31, cache_write_tokens: 9 }, cost };
+    const result = await callOpenAiCompatible({
+      providerLabel: "OpenRouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-5.4",
+      key: "",
+      timeoutMs: 1000,
+      req: { messages: [{ role: "user", content: "ping" }], onDelta: () => {} },
+      fetcher: async () =>
+        new Response(`data: ${JSON.stringify({ usage, choices: [] })}\n\ndata: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    expect(result.tokens).toBe(107);
+    expect(result.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 7,
+      cacheReadTokens: 31,
+      cacheWriteTokens: 9,
+      estimated: false,
+      costSource: "provider",
+      costMicros: Math.round(cost * 1_000_000),
+    });
+  });
+});
+
+describe("automatic agent model selection", () => {
+  const primary = { provider: "deepseek", model: "deepseek-flash" };
+  const backup = { provider: "openrouter", model: "openai/gpt-4.1-mini", zdr: true };
+  function routed(fetcher: typeof fetch, main: ModelTarget = primary, other: ModelTarget = backup) {
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { DEEPSEEK_API_KEY: "ds", OPENROUTER_API_KEY: "or" },
+      fetcher,
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main, fallbacks: [other] } });
+    return hub;
+  }
+  function success() {
+    return Response.json({
+      choices: [{ message: { content: "Done" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 11, completion_tokens: 5 },
+    });
+  }
+  const messages = [{ role: "user", content: "Prepare the agenda" }];
+
+  test("usage separates cache hits and reasoning already included in totals", () => {
+    const req = { messages };
+    for (const [target, raw] of [
+      [
+        primary,
+        {
+          prompt_tokens: 1000,
+          completion_tokens: 200,
+          prompt_tokens_details: { cached_tokens: 600 },
+          completion_tokens_details: { reasoning_tokens: 60 },
+        },
+      ],
+      [
+        { provider: "anthropic", model: "claude-haiku-4-5-20251001" },
+        { input_tokens: 400, cache_read_input_tokens: 600, output_tokens: 200, output_tokens_details: { thinking_tokens: 60 } },
+      ],
+      [
+        backup,
+        {
+          input_tokens: 1000,
+          input_tokens_details: { cached_tokens: 600 },
+          output_tokens: 200,
+          output_tokens_details: { reasoning_tokens: 60 },
+        },
+      ],
+    ] as const) {
+      expect(meterChat(target, req, "text", undefined, raw)).toMatchObject({
+        tokens: 1200,
+        usage: { cacheReadTokens: 600, inputTokens: 1000, outputTokens: 200, reasoningTokens: 60, estimated: false },
+      });
+    }
+  });
+
+  test("never sends a prompt larger than every available window", async () => {
+    let calls = 0;
+    const hub = routed(async () => {
+      calls++;
+      return success();
+    });
+    await expect(
+      hub.chat({ messages: [{ role: "user", content: "文".repeat(1_100_000) }], maxTokens: 8192, turnRoutes: new Map() }),
+    ).rejects.toMatchObject({ word: "big" });
+    expect(calls).toBe(0);
+  });
+
+  test("an empty provider answer does not end a turn when a backup is available", async () => {
+    let calls = 0;
+    const hub = routed(async () =>
+      ++calls === 1
+        ? Response.json({
+            choices: [{ message: { content: "" }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 4, completion_tokens: 0 },
+          })
+        : success(),
+    );
+    expect((await hub.chat({ messages, maxTokens: 512, turnRoutes: new Map() })).text).toBe("Done");
+    expect(calls).toBe(2);
+  });
+
+  test("image input routes past a text-only model with the image intact", async () => {
+    const src = "data:image/png;base64,QUJD";
+    const calls: string[] = [];
+    const hub = routed(
+      async (_input, init) => {
+        const body = JSON.parse(String(init?.body));
+        calls.push(body.model);
+        expect(body.messages[0].content[1].image_url.url).toBe(src);
+        return success();
+      },
+      { provider: "deepseek", model: "deepseek-v4-pro" },
+    );
+    await hub.chat({ messages: [{ role: "user", content: "Read", images: [src] }], turnRoutes: new Map(), maxTokens: 256 });
+    expect(calls).toEqual([backup.model]);
+  });
+
+  test("a busy primary is tried once per turn, and a fallback gets its own output limit", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const hub = routed(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      seen.push(body);
+      if (body.model === primary.model) return Response.json({ error: { message: "Busy" } }, { status: 429 });
+      return success();
+    });
+    const turnRoutes = new Map<AiSlot, ModelTarget>();
+    const req = { messages, maxTokens: 120_000, turnRoutes, think: true };
+    await hub.chat(req);
+    await hub.chat(req);
+    await hub.chat({ ...req, turnRoutes: new Map() });
+    expect(seen.map((v) => v.model)).toEqual([primary.model, backup.model, backup.model, primary.model, backup.model]);
+    expect(seen[1]).toMatchObject({ max_tokens: 32768, provider: { zdr: true } });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [] } });
+    await expect(hub.chat(req)).rejects.toThrow(/429/);
+    expect(seen.at(-1)?.model).toBe(primary.model);
+  });
+
+  test("prefers a configured long-context route before sending a large tool transcript", async () => {
+    const selected: string[] = [];
+    const hub = routed(
+      async (_input, init) => {
+        selected.push(JSON.parse(String(init?.body)).model);
+        return success();
+      },
+      { provider: "openrouter", model: "deepseek/deepseek-chat", zdr: true },
+      primary,
+    );
+    await hub.chat({ messages: [{ role: "user", content: "a".repeat(600_000) }], turnRoutes: new Map(), maxTokens: 8192 });
+    expect(selected).toEqual([primary.model]);
+  });
+
+  test("a context rejection skips the reasoning retry and never exposes the upstream payload", async () => {
+    const calls: string[] = [];
+    const hub = routed(async (_input, init) => {
+      const model = JSON.parse(String(init?.body)).model;
+      calls.push(model);
+      if (model === primary.model)
+        return Response.json({ error: { message: "maximum context length exceeded, private content" } }, { status: 400 });
+      return success();
+    });
+    expect((await hub.chat({ messages, turnRoutes: new Map() })).text).toBe("Done");
+    expect(calls).toEqual([primary.model, backup.model]);
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [] } });
+    await expect(hub.chat({ messages, turnRoutes: new Map() })).rejects.toMatchObject({ word: "big", message: "Context length exceeded." });
+  });
+
+  test("partial text from a broken stream never enters the next answer", async () => {
+    const deltas: string[] = [];
+    const hub = routed(async (_input, init) => {
+      if (JSON.parse(String(init?.body)).model !== primary.model) return success();
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"discard"}}]}\n\ndata: {"error":{"message":"stream lost","code":502}}\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    const result = await hub.chat({ messages, turnRoutes: new Map(), onDelta: (text) => deltas.push(text) });
+    expect(result.text).toBe("Done");
+    expect(deltas.join("")).toBe("Done");
   });
 });

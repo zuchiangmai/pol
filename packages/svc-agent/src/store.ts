@@ -91,6 +91,9 @@ export interface AgentJobRow {
   readonly model?: string;
   readonly stepsUsed: number;
   readonly tokensUsed: number;
+  readonly turnStartSteps: number;
+  readonly turnStartTokens: number;
+  readonly turnElapsedMs: number;
   readonly text?: string;
   readonly stopReason?: string;
   readonly error?: string;
@@ -149,6 +152,11 @@ export interface UpdateJobPatch {
   readonly model?: string;
   readonly stepsUsed?: number;
   readonly tokensUsed?: number;
+  readonly beginTurn?: boolean;
+  readonly turnElapsedMs?: number;
+  readonly slot?: string;
+  readonly think?: boolean;
+  readonly maxSteps?: number;
   readonly text?: string | null;
   readonly stopReason?: string | null;
   readonly error?: string | null;
@@ -320,6 +328,9 @@ const SCHEMA = `
     model             text,
     steps_used        integer not null default 0,
     tokens_used       integer not null default 0,
+    turn_start_steps  integer not null default 0,
+    turn_start_tokens integer not null default 0,
+    turn_elapsed_ms   integer not null default 0,
     text              text,
     stop_reason       text,
     error             text,
@@ -670,6 +681,9 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     ...(typeof row.model === "string" ? { model: row.model } : {}),
     stepsUsed: Number(row.steps_used),
     tokensUsed: Number(row.tokens_used),
+    turnStartSteps: Number(row.turn_start_steps),
+    turnStartTokens: Number(row.turn_start_tokens),
+    turnElapsedMs: Number(row.turn_elapsed_ms),
     ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(stopReason !== undefined ? { stopReason } : {}),
     ...(typeof row.error === "string" ? { error: row.error } : {}),
@@ -816,6 +830,11 @@ export class AgentStore {
     for (const col of MIGRATION_COLUMNS) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} text`);
+      }
+    }
+    for (const col of ["turn_start_steps", "turn_start_tokens", "turn_elapsed_ms"]) {
+      if (!existingCols.has(col)) {
+        this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
       }
     }
     this.db.exec("create index if not exists agent_jobs_owner_did on agent_jobs(city, owner_did, updated_at desc)");
@@ -1067,6 +1086,24 @@ export class AgentStore {
     if (patch.model !== undefined) {
       sets.push("model = ?");
       args.push(patch.model);
+    }
+    if (patch.beginTurn) {
+      sets.push("turn_start_steps = steps_used", "turn_start_tokens = tokens_used", "turn_elapsed_ms = 0");
+    } else if (patch.turnElapsedMs !== undefined) {
+      sets.push("turn_elapsed_ms = ?");
+      args.push(patch.turnElapsedMs);
+    }
+    if (patch.slot !== undefined) {
+      sets.push("slot = ?");
+      args.push(patch.slot);
+    }
+    if (patch.think !== undefined) {
+      sets.push("think = ?");
+      args.push(patch.think ? 1 : 0);
+    }
+    if (patch.maxSteps !== undefined) {
+      sets.push("max_steps = ?");
+      args.push(patch.maxSteps);
     }
     if (patch.stepsUsed !== undefined) {
       sets.push("steps_used = ?");

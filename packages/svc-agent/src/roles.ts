@@ -159,6 +159,8 @@ export function buildRoleSystemPrompt(
   } else {
     if (opts?.plugins) parts.push(`Only use these granted apps for reads and action proposals: ${opts.plugins.join(", ")}.`);
     parts.push(
+      "When available, use `pol archive index` to select sources, then `pol archive readRange` for just the passages you need. Keep full references and cursors intact.",
+      "For discovery, request small pages with --limit when supported and project only the fields you need. Inspect selected IDs for details. For a shortlist, return grounded candidates without drafting an article. For truncated previews, use jq on fullOutputPath and check sync status before continuing.",
       "In the cloud computer, use bash to discover Pol apps with `pol --list --json`. Inspect `pol <app> --schema` for commands, effects, and arguments. Discovery does not grant permission.",
     );
     if (opts?.uses === undefined || opts.uses.includes("records")) {

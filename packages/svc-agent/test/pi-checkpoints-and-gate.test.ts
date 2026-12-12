@@ -159,7 +159,7 @@ test("LocalDiskCheckpointStore persists atomic .tar.zst archives + manifest.json
   }
 });
 
-test("0158 ownerDid isomorphism isolates personal tasks, restricts city-owned tasks to coordinators, and bills city DID quota", async () => {
+test("0158 separates city ownership from the authenticated caller who pays for the task", async () => {
   const isCoord = (did: string) => did === COORD_1 || did === COORD_2;
   expect(parseAgentRole(undefined)).toBe("general");
   expect(parseAgentRole("editor")).toBe("editor");
@@ -261,8 +261,8 @@ test("0158 ownerDid isomorphism isolates personal tasks, restricts city-owned ta
 
     await expect(provider.call("list", { owner: CITY }, { asker: ALICE, to: CITY })).rejects.toMatchObject({ word: "deny" });
 
-    expect(meter.used(COORD_1)).toBe(300);
-    expect(meter.used(CITY)).toBe(300);
+    expect(meter.used(COORD_1)).toBe(600);
+    expect(meter.used(CITY)).toBe(0);
   } finally {
     runner.dispose();
     store.close();
@@ -814,6 +814,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     `fs.writeFileSync(${JSON.stringify(tokenAuditFile)}, process.env.POL_GATE_TOKEN || '', 'utf8');`,
     "process.stdout.write(JSON.stringify({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'ls' } }) + '\\n');",
     "process.stdout.write(JSON.stringify({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [{ type: 'text', text: 'figure.svg' }] } }) + '\\n');",
+    "process.stdout.write(JSON.stringify({ type: 'message_update', partial: 'x'.repeat(750000) }) + '\\n');",
     "process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Completed inside MIT pi.' }] } }) + '\\n');",
   ].join("\n");
   const piBinPath = join(fakeBin, "pi");
@@ -1071,8 +1072,8 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
 
     expect(savedPlans).toBe(1);
     expect(savedDeliverables).toBe(1);
-    expect(meter.used(CITY)).toBe(190);
-    expect(meter.used(COORD_1)).toBe(0);
+    expect(meter.used(CITY)).toBe(0);
+    expect(meter.used(COORD_1)).toBe(190);
 
     const updatedJob = store.getJob(job.id);
     expect(updatedJob?.deliverables.length).toBe(1);
