@@ -665,6 +665,19 @@ export function embassyOf(ctx: Ctx): EmbassyModel {
         now: ctx.clock.now(),
       };
     },
+    async aiBudgets(input) {
+      await load();
+      return quota.aiBudgets(input);
+    },
+    async previewAiBudget(input) {
+      await load();
+      return quota.previewAiBudget(input);
+    },
+    async setAiBudget(input) {
+      await load();
+      if (embassy.getSnapshot().city?.closed) throw new Error("This city is closed.");
+      return quota.setAiBudget(input);
+    },
     async readQuota() {
       await load();
       await quota.read();

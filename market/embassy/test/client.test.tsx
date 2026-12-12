@@ -34,7 +34,13 @@ function modelOf() {
   const done = async (): Promise<void> => {};
   const embassy = cell(data.embassy(data.ADA));
   const quota = cell(data.QUOTA);
+  const unavailable = async (): Promise<never> => {
+    throw new Error("No quota service");
+  };
   const commands = embassyCommands({
+    aiBudgets: unavailable,
+    previewAiBudget: unavailable,
+    setAiBudget: unavailable,
     readState: async () => ({ embassy: embassy.getSnapshot(), quota: quota.getSnapshot(), now: data.NOW }),
     invite: async () => ({ key: "inv-5", code: `inv-5.${"cd".repeat(32)}` }),
     codeOf: async () => undefined,

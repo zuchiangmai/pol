@@ -15,6 +15,8 @@ import {
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
+import type { MapFieldDescription } from "@pol/contract/outcome";
+import { aiResult } from "@pol/contract/svc/quota";
 import {
   SOCIAL_GRANT_ROLES,
   SOCIAL_PLATFORMS,
@@ -26,7 +28,7 @@ import { AI_ACCESS_STANDINGS, AI_QUERYABLE_PLUGINS, AI_SUB_CAPABILITIES } from "
 import type { Embassy, EmbassyCity, EmbassyInvite, EmbassyRecord, EmbassyRoutesUpdate, EmbassySocialAuthOut } from "./model.ts";
 import { ancestors, branchSize, lineage, peopleOf, toCsv } from "./people.ts";
 import { isSteward, linkLive, motionsOf } from "./polis.ts";
-import type { EmbassyQuota, QuotaGrant, QuotaGrantIn, QuotaPerson } from "./quota.ts";
+import type { AiBudgetActions, EmbassyQuota, QuotaGrant, QuotaGrantIn, QuotaPerson } from "./quota.ts";
 
 interface EmbassyStateRead {
   readonly embassy: Embassy;
@@ -34,7 +36,7 @@ interface EmbassyStateRead {
   readonly now: number;
 }
 
-interface EmbassyCommandOps {
+interface EmbassyCommandOps extends AiBudgetActions {
   readState(): Promise<EmbassyStateRead>;
   invite(): Promise<{ readonly key: string; readonly code: string }>;
   codeOf(inv: EmbassyInvite): Promise<string | undefined>;
@@ -98,6 +100,17 @@ interface EmbassyCommandOps {
   }): Promise<string>;
   removeSocialEntity(key: string): Promise<void>;
 }
+
+const aiBudgetEdit = s.object({
+  key: s.doc(s.text(2048), "Account DID, role, default, or total"),
+  month: s.doc(s.int(), "Current UTC month from aiBudgets"),
+  revision: s.doc(s.int(), "Policy revision from aiBudgets"),
+  currency: s.text(3),
+  amount: s.optional(s.doc(s.int(), "Microdollars, zero pauses spending")),
+  clear: s.doc(s.boolean(), "Remove the setting and omit amount"),
+  next: s.doc(s.boolean(), "Start at the next UTC month"),
+  reason: s.optional(s.string(256)),
+});
 
 const modelTargetSchema = s.object({
   provider: s.doc(s.text(80), "Provider identifier"),
@@ -405,7 +418,7 @@ function cmd<A = Record<never, never>, R = never>(spec: {
   readonly doc: string;
   readonly effect: CommandEffect;
   readonly args?: Schema<A>;
-  readonly ret?: Schema<unknown>;
+  readonly ret?: Schema<unknown> | MapFieldDescription;
   readonly errs?: Readonly<Record<string, string>>;
   readonly confirm?: CommandConfirm<NoInfer<A>>;
   readonly nextStep?: NextStepResolver;
@@ -1046,6 +1059,36 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             },
           };
         }),
+    }),
+    aiBudgets: cmd({
+      doc: "Read an AI budget and grouped city spending for a coordinator.",
+      effect: "read",
+      args: s.object({
+        key: s.doc(s.text(2048), "Account DID, role, default, or total"),
+        group: s.optional(s.string(32)),
+        month: s.optional(s.int()),
+        limit: s.optional(s.int()),
+        cursor: s.optional(s.string(2048)),
+      }),
+      ret: aiResult("ai-budgets"),
+      run: (input) =>
+        guard("Check coordinator access and the selected account.", async () => ({ ok: true, data: await ops.aiBudgets(input) })),
+    }),
+    previewAiBudget: cmd({
+      doc: "Preview a monthly AI budget and its impact on residents.",
+      effect: "read",
+      args: aiBudgetEdit,
+      ret: aiResult("preview-ai-budget"),
+      run: (input) => guard("Check the amount and current revision.", async () => ({ ok: true, data: await ops.previewAiBudget(input) })),
+    }),
+    setAiBudget: cmd({
+      doc: "Set or clear a reviewed monthly AI budget as a coordinator.",
+      effect: "write",
+      confirm: true,
+      args: aiBudgetEdit,
+      ret: aiResult("set-ai-budget"),
+      run: (input) =>
+        guard("Read the current revision and preview the budget again.", async () => ({ ok: true, data: await ops.setAiBudget(input) })),
     }),
     quota: cmd({
       doc: "Read city service quota meters and usage overview (local cache by default; pass refresh=true to query host).",

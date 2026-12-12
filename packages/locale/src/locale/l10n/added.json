@@ -3656,6 +3656,15 @@
     },
     {
       "s": "Keys verified"
+    },
+    {
+      "s": "This city is closed."
+    },
+    {
+      "s": "Ask another coordinator to add credit."
+    },
+    {
+      "s": "The credit exceeds the supported amount."
     }
   ],
   "health": [

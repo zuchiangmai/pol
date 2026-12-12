@@ -1,6 +1,13 @@
 import { cell, newKey, type Source } from "@pol/app-kit";
 import type { AppStore, CallOutput, CityServices } from "@pol/contract/app";
-import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
+import {
+  AI_BUDGET_MAX_MICROS,
+  type AiBudgetEdit,
+  type AiBudgetPreview,
+  type AiBudgetQuery,
+  type AiBudgets,
+  QUOTA_GRANT_TYPE,
+} from "@pol/contract/svc/quota";
 import type { ServiceClient } from "@pol/zu";
 
 export const QUOTA_SERVICE = "svc.quota";
@@ -132,7 +139,13 @@ export interface QuotaGrantIn {
   readonly until: number;
 }
 
-interface EmbassyQuotaModel {
+export interface AiBudgetActions {
+  aiBudgets(input: AiBudgetQuery): Promise<AiBudgets>;
+  previewAiBudget(input: AiBudgetEdit): Promise<AiBudgetPreview>;
+  setAiBudget(input: AiBudgetEdit): Promise<AiBudgetPreview>;
+}
+
+interface EmbassyQuotaModel extends AiBudgetActions {
   readonly source: Source<EmbassyQuota>;
   read(): Promise<void>;
   readPerson(did: string): Promise<void>;
@@ -210,6 +223,9 @@ export function quotaOf(
   };
   return {
     source,
+    aiBudgets: (input) => bridge().call("ai-budgets", input),
+    previewAiBudget: (input) => bridge().call("preview-ai-budget", input),
+    setAiBudget: (input) => bridge().call("set-ai-budget", input),
     read,
     readPerson,
     async setLimit(meter, perPerson, perCity) {
@@ -230,10 +246,12 @@ export function quotaOf(
     async grant({ to, meter, amount, until }) {
       bridge();
       const target = resolve(to);
+      if (meter === "ai.spend" && target === resolve(me())) throw new Error("Ask another coordinator to add credit.");
       const m = source.getSnapshot().meters.find((x) => x.key === meter);
       if (!m) throw new Error("This quota is no longer counted.");
       if (!DID.test(target)) throw new Error("This isn’t a DID.");
       if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Enter an amount above zero.");
+      if (meter === "ai.spend" && amount > AI_BUDGET_MAX_MICROS) throw new Error("The credit exceeds the supported amount.");
       if (until <= ctx.clock.now()) throw new Error("Choose a date after today.");
       const talk = m.grantType === TALK_GRANT_TYPE;
       const cents = Math.round(amount / MICROS_PER_CENT);

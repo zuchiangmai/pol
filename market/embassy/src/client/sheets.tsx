@@ -51,7 +51,7 @@ export type Open =
   | { readonly kind: "rekeyFor"; readonly from: string }
   | { readonly kind: "rekey"; readonly from: string; readonly join: EmbassyRecord }
   | { readonly kind: "quotaLimit"; readonly meter: string }
-  | { readonly kind: "quotaGrant"; readonly did: string }
+  | { readonly kind: "quotaGrant"; readonly did: string; readonly only?: string }
   | { readonly kind: "revokeGarden"; readonly did: string; readonly name: string; readonly handle: string };
 
 interface SheetProps {
@@ -1677,7 +1677,7 @@ export function Sheets({ sheet, state, ...s }: SheetProps & { readonly sheet: Op
     case "quotaLimit":
       return <QuotaLimitSheet key={sheet.meter} props={s.props} t={s.t} close={s.close} meter={sheet.meter} />;
     case "quotaGrant":
-      return <QuotaGrantSheet key={sheet.did} props={s.props} t={s.t} close={s.close} did={sheet.did} names={s.names} />;
+      return <QuotaGrantSheet key={sheet.did} props={s.props} t={s.t} close={s.close} did={sheet.did} names={s.names} only={sheet.only} />;
     case "revokeGarden":
       return <RevokeGardenSheet key={sheet.did} {...s} target={sheet} />;
   }
