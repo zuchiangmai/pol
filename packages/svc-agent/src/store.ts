@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -827,6 +827,17 @@ export function agentDbPath(root: string): string {
 }
 
 export class AgentStore {
+  private readonly workflows: string | undefined;
+
+  workflowPath(job: string, task: string, batch: unknown): string {
+    if (!this.workflows) return ":memory:";
+    mkdirSync(this.workflows, { recursive: true, mode: 0o700 });
+    const key = createHash("sha256")
+      .update(JSON.stringify([job, task, batch]))
+      .digest("hex");
+    return join(this.workflows, `${key}.sqlite`);
+  }
+
   readonly manuscripts: ManuscriptStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
@@ -847,6 +858,7 @@ export class AgentStore {
   private readonly getCkptStateStmt: StatementSync;
 
   constructor(dbPath: string) {
+    this.workflows = dbPath === ":memory:" ? undefined : join(dirname(dbPath), "agent", "workflows");
     if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");

@@ -22,6 +22,7 @@ import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
+import type { SubagentBatch } from "./subagents.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { searchIndex } from "./tool-results.ts";
 import { buildProposedDraft, checkToolDestinationFlow, createBuiltinTools, ToolRegistry, type ToolRunContext } from "./tools.ts";
@@ -51,6 +52,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "propose_actions",
   "propose_draft",
   "ask_owner",
+  "subagents",
   "memory_save",
   "memory_remove",
   "skill_save",
@@ -59,6 +61,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
 ]);
 
 export interface GateRunSession {
+  onSubagents?: ToolRunContext["onSubagents"];
   readonly routine?: boolean;
   readonly jobId: string;
   readonly runKey?: string;
@@ -144,6 +147,7 @@ export interface AgentGateOptions {
 }
 
 interface TokenEntry {
+  readonly answerOnly?: (req: Request) => Promise<Response>;
   readonly tokenDigest: Buffer;
   readonly tokenLength: number;
   readonly session: GateRunSession;
@@ -412,10 +416,11 @@ export class AgentGate {
     return { used, usage: { ...usage, costMicros, costSource: usage.costSource ?? "configured" } };
   }
 
-  issueToken(session: GateRunSession): string {
+  issueToken(session: GateRunSession, answerOnly?: TokenEntry["answerOnly"]): string {
     const token = `pgt_${randomBytes(32).toString("base64url")}`;
     const entryId = randomUUID();
     this.tokens.set(entryId, {
+      ...(answerOnly ? { answerOnly } : {}),
       tokenDigest: createHash("sha256").update(token).digest(),
       tokenLength: token.length,
       session,
@@ -452,30 +457,35 @@ export class AgentGate {
     };
   }
 
-  private authenticate(req: Request): GateRunSession | undefined {
+  private authenticate(req: Request): TokenEntry | undefined {
     const candidate = extractBearer(req.headers.get("authorization"));
     if (!candidate) return undefined;
     const candidateDigest = createHash("sha256").update(candidate).digest();
-    let matched: GateRunSession | undefined;
+    let matched: TokenEntry | undefined;
     for (const entry of this.tokens.values()) {
       const digestEqual = timingSafeEqual(candidateDigest, entry.tokenDigest);
       if (digestEqual && candidate.length === entry.tokenLength) {
-        matched = entry.session;
+        matched = entry;
       }
     }
-    if (!matched || matched.signal.aborted) return undefined;
-    if (matched.lease && !this.opts.store.inbox.isCurrent(matched.lease)) return undefined;
+    if (!matched || matched.session.signal.aborted) return undefined;
+    if (matched.session.lease && !this.opts.store.inbox.isCurrent(matched.session.lease)) return undefined;
     return matched;
   }
 
   async handle(req: Request, rest?: string): Promise<Response> {
-    const session = this.authenticate(req);
-    if (!session) {
+    const token = this.authenticate(req);
+    if (!token) {
       return openAiError(401, "invalid or expired job gate token", "authentication_error");
     }
 
     const subpath = normalizeRestPath(req.url, rest);
+    const { session, answerOnly } = token;
     try {
+      if (answerOnly) {
+        if (req.method !== "POST" || subpath !== "v1/chat/completions") return openAiError(403, "Subagents cannot use tools.");
+        return await this.opts.store.inbox.withRun(session.lease, () => answerOnly(req));
+      }
       if (req.method === "GET" && subpath === "v1/models") {
         return jsonResponse(200, {
           object: "list",
@@ -491,6 +501,7 @@ export class AgentGate {
       return openAiError(404, `unknown gate endpoint: ${subpath}`, "not_found_error");
     } catch (err) {
       if (err instanceof GateHttpError) return openAiError(err.status, err.message);
+      if (answerOnly) return openAiError(500, modelInterruption(err).message);
       if (subpath === "v1/chat/completions") {
         const failure = modelInterruption(err);
         session.interruption = failure;
@@ -806,6 +817,77 @@ export class AgentGate {
     });
   }
 
+  async delegate(opts: RunPiInSandboxOptions, batch: SubagentBatch, signal: AbortSignal) {
+    const { session, store } = opts;
+    const { runSubagents } = await import("./subagents.ts");
+    const path = store.workflowPath(session.jobId, session.lease?.taskId ?? session.runKey ?? session.jobId, batch);
+    const budget = Math.floor((session.tokenCap - session.tokensUsed) / (batch.tasks.length + 1));
+    return runSubagents(path, batch, signal, async (brief, active) => {
+      store.inbox.assertCurrent(session.lease);
+      if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
+      let text: string | undefined;
+      const token = this.issueToken(session, async (req) => {
+        this.revokeToken(token);
+        const body = await readJsonBody(req);
+        const messages = parseIncomingMessages(body.messages);
+        const available = Math.min(budget, session.tokenCap - session.tokensUsed) - Buffer.byteLength(JSON.stringify(messages));
+        if (available < 1) throw new AgentInterruption("turn_tokens");
+        if (!messages.length || asArray(body.tools)?.length || !body.stream) return openAiError(400, "Invalid subagent request.");
+        active.throwIfAborted();
+        store.inbox.assertCurrent(session.lease);
+        if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
+        this.checkBudget(session.asker);
+        session.stepsUsed++;
+        store.updateJob(session.jobId, { stepsUsed: session.stepsUsed, updatedAt: this.now() });
+        const answer = await this.opts.callModel(session.jobId, {
+          messages,
+          slot: session.slot,
+          think: false,
+          purpose: "tool",
+          maxTokens: Math.min(2048, session.defaultStepTokens, available),
+          user: createHash("sha256")
+            .update(session.city + session.asker)
+            .digest("hex")
+            .slice(0, 16),
+          onTextDelta: () => undefined,
+        });
+        const { used, usage } = this.recordUsage(session.asker, messages, answer);
+        session.tokensUsed += used;
+        store.inbox.assertCurrent(session.lease);
+        store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
+        if (answer.cut || answer.calls?.length || !answer.text.trim() || Buffer.byteLength(answer.text) > 32768 || used > budget)
+          throw new AgentInterruption("output");
+        text = answer.text.trim();
+        return buildOpenAiSseResponse({
+          id: `chatcmpl_${randomUUID()}`,
+          created: Math.floor(this.now() / 1000),
+          model: answer.model,
+          text,
+          toolCalls: [],
+          finishReason: "stop",
+          usage: openAiUsage(usage),
+        });
+      });
+      try {
+        const result = await opts.sandbox.exec({
+          language: "sh",
+          sessionId: session.jobId,
+          cwd: "/workspace",
+          signal: active,
+          timeoutMs: opts.timeoutMs,
+          maxOutputBytes: 32768,
+          ...(opts.allowNet === false ? { allowNet: false } : {}),
+          code: 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --provider pol-gate --model "$POL_MODEL" --no-tools --no-mcp --no-extensions --no-skills --no-context-files --no-prompt-templates --no-session --thinking off --system-prompt "Analyze the supplied brief independently. You cannot use tools, publish, approve, or deliver anything." -p "Brief: $POL_BRIEF"',
+          env: { POL_MODEL: this.modelForSlot(session.slot).model, POL_GATE_TOKEN: token, POL_BRIEF: brief },
+        });
+        if (result.timedOut || result.exitCode !== 0 || !text) throw new AgentInterruption("runtime");
+        return text;
+      } finally {
+        this.revokeToken(token);
+      }
+    });
+  }
+
   private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {
     const body = await readJsonBody(req);
     this.opts.store.inbox.assertCurrent();
@@ -855,6 +937,7 @@ export class AgentGate {
       ...(session.onDeliverableAdded ? { onDeliverableAdded: session.onDeliverableAdded } : {}),
       ...(session.onMemoryChanged ? { onMemoryChanged: session.onMemoryChanged } : {}),
       ...(session.onHandoff ? { onHandoff: session.onHandoff } : {}),
+      ...(session.onSubagents ? { onSubagents: session.onSubagents } : {}),
       ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
       ...(this.opts.drawIllustration ? { drawIllustration: this.opts.drawIllustration } : {}),
       attachments: this.opts.attachments ?? this.opts.tools.attachments,
@@ -1261,6 +1344,18 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       ? opts.session.citySite?.trim()
       : undefined;
   opts.store.inbox.assertCurrent(opts.session.lease);
+  const children = new AbortController();
+  const signal = AbortSignal.any([opts.session.signal, children.signal, AbortSignal.timeout(Math.ceil(opts.timeoutMs))]);
+  let busy = false;
+  opts.session.onSubagents = async (batch) => {
+    if (busy) throw new Error("A subagent batch is already running.");
+    busy = true;
+    try {
+      return await opts.gate.delegate(opts, batch, signal);
+    } finally {
+      busy = false;
+    }
+  };
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const execRes = await opts.sandbox.exec({
@@ -1331,5 +1426,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     };
   } finally {
     opts.gate.revokeToken(jobToken);
+    delete opts.session.onSubagents;
+    children.abort();
   }
 }

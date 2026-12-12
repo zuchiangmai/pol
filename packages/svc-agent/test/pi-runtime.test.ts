@@ -83,6 +83,101 @@ function end(content: string, stopReason: string) {
   return `${JSON.stringify({ type: "message_end", message: { role: "assistant", content, stopReason } })}\n`;
 }
 
+test("Pi child requests can only complete their brief once and use the parent's budget without publishing a draft", async () => {
+  const calls: AgentChatRequest[] = [];
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 5000 }));
+  const { gate, session, store } = fixture(
+    async (req) => {
+      calls.push(req);
+      return { ...answer, text: "Reviewed" };
+    },
+    { tools },
+  );
+  const rpc = (token: string | undefined, route: string, value: unknown) =>
+    gate.handle(
+      new Request(gateUrl + route, {
+        method: "POST",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify(value),
+      }),
+    );
+  const invoke = { tool: "pol_subagents", args: { mode: "parallel", tasks: ["outline", "review"] } };
+  const responses: number[] = [];
+  const results: unknown[] = [];
+  const requests: string[] = [];
+  const result = await runPiInSandbox({
+    gate,
+    gateUrl,
+    store,
+    session,
+    systemPrompt: "Test",
+    prompt: "Test",
+    timeoutMs: 8000,
+    sandbox: {
+      name: "fixture",
+      async stageFiles() {},
+      async exec({ env, code }) {
+        const token = env?.POL_GATE_TOKEN;
+        if (env?.POL_BRIEF) {
+          requests.push(code);
+          responses.push((await rpc(token, "/rpc", invoke)).status);
+          const input = { stream: true, messages: [{ role: "user", content: env.POL_BRIEF }] };
+          responses.push((await rpc(token, "/v1/chat/completions", input)).status);
+          responses.push((await rpc(token, "/v1/chat/completions", input)).status);
+          return { exitCode: 0, stdout: "Reviewed", stderr: "" };
+        }
+        for (let i = 0; i < 2; i++) results.push(await (await rpc(token, "/rpc", invoke)).json());
+        return { exitCode: 0, stdout: end("Done", "stop"), stderr: "" };
+      },
+    },
+  });
+  expect(result).toMatchObject({ text: "Done", tokensUsed: 250, stepsUsed: 2 });
+  expect(results[0]).toEqual({
+    ok: true,
+    result: [
+      { status: "completed", result: "Reviewed" },
+      { status: "completed", result: "Reviewed" },
+    ],
+  });
+  expect(results[1]).toEqual(results[0]);
+  expect(responses.sort()).toEqual([200, 200, 401, 401, 403, 403]);
+  expect(requests).toHaveLength(2);
+  for (const code of requests) {
+    expect(code).toContain("--no-tools --no-mcp --no-extensions --no-skills --no-context-files");
+    expect(code).toContain("--no-session");
+  }
+  for (const req of calls) {
+    expect(req.tools).toBeUndefined();
+    expect(req.purpose).toBe("tool");
+  }
+  expect(store.eventsAfter(session.jobId, 0).some((e) => e.kind === "assistant" || e.kind === "deliverable")).toBe(false);
+});
+
+test("A Pi child never spends the final step needed for the parent to answer", async () => {
+  const { gate, session, store } = fixture();
+  session.stepsUsed = session.stepCap - 1;
+  let launches = 0;
+  const opts = {
+    gate,
+    gateUrl,
+    store,
+    session,
+    systemPrompt: "",
+    prompt: "Test",
+    timeoutMs: 5000,
+    sandbox: {
+      name: "fixture",
+      async exec() {
+        launches++;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const results = await gate.delegate(opts, { mode: "parallel", tasks: ["review"] }, session.signal);
+  expect(launches).toBe(0);
+  expect(results).toEqual([{ status: "failed" }]);
+});
+
 test("a successful process must still return a final assistant message", async () => {
   const { run } = fixture();
   expect((await run("")).error).toMatch(/final/i);

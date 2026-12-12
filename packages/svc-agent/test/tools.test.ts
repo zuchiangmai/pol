@@ -133,6 +133,7 @@ const HOST_TOOLS = [
   "publish_city_archive",
   "propose_actions",
   "propose_draft",
+  "subagents",
 ];
 const BOT_TOOLS = ["memory_save", "memory_remove", "skill_save", "routine_save", "handoff_to_bot"];
 

@@ -1008,6 +1008,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
       "pol_propose_actions",
       "pol_propose_draft",
       "pol_ask_owner",
+      "pol_subagents",
     ]);
 
     await registered.get("pol_update_plan")?.execute("call_p1", {
