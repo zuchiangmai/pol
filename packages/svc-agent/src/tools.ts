@@ -23,6 +23,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { botSkill, skillCard } from "./bot-skills.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -1425,8 +1426,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const skillSaveTool: AgentTool = {
     name: "skill_save",
-    description:
-      "Crystallize a workflow taught or refined in conversation into a named reusable Skill card stored in persistent bot memory (.pol/MEMORY.md).",
+    description: "Ask the owner to approve a reusable pi skill taught in this conversation. Use its memory ID to revise it.",
     requiresBot: true,
     parameters: {
       type: "object",
@@ -1442,32 +1442,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         id: { type: "string", description: "Optional existing Skill memory identifier to update." },
       },
     },
-    needsApproval: false,
+    needsApproval: true,
     async execute(input, ctx) {
       const bot = ctx.bot?.trim();
       if (!bot) throw new Error("skill_save requires an active persistent bot session");
+      if (ctx.publication?.kind !== "approved") throw new Error("skill_save requires owner approval");
       const store = ctx.store ?? opts.store;
       if (!store) throw new Error("agent store is not configured");
-      const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
-      if (!name) throw new Error("skill_save requires a non-empty name");
-      const summary = typeof input.summary === "string" ? input.summary.trim().slice(0, 240) : "";
-      if (!summary) throw new Error("skill_save requires a non-empty summary");
-      const rawSteps = asArray(input.steps) ?? [];
-      const steps = rawSteps
-        .filter((s): s is string => typeof s === "string" && s.trim() !== "")
-        .map((s) => s.trim().slice(0, 240))
-        .slice(0, 8);
-      if (steps.length === 0) throw new Error("skill_save requires at least one step");
+      const skill = botSkill(input);
       const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
       const taintedFlag = resolveScope(ctx).kind === "readers";
-      const serializedText = `${summary} | ${steps.map((s, idx) => `${idx + 1}. ${s}`).join(" · ")}`;
       const saved = store.saveMemory({
         city: ctx.city,
         owner: ctx.owner ?? ctx.asker,
         bot,
         ...(id ? { id } : {}),
-        topic: `Skill: ${name}`,
-        text: serializedText,
+        ...skillCard(skill),
+        skill,
         tainted: taintedFlag,
         now: readNow(ctx),
       });
@@ -1480,9 +1471,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         skill: {
           id: saved.id,
           bot: saved.bot,
-          name,
-          summary,
-          steps,
+          ...skill,
           tainted: saved.tainted,
           updatedAt: saved.updatedAt,
         },

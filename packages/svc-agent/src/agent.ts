@@ -752,6 +752,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           text: input.text,
           now: readNow(),
         });
+        await runner.refreshBotWorkspaces(owner, saved.bot);
         return {
           memory: {
             id: saved.id,
@@ -767,6 +768,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const owner = resolveJobOwner(opts.city, asker, input.owner, isCoordinator);
         const deleted = opts.store.deleteMemory(opts.city, owner, input.bot, input.id);
+        if (deleted) await runner.refreshBotWorkspaces(owner, input.bot.trim());
         return { deleted };
       },
       async "routine-list"(input, ctx) {

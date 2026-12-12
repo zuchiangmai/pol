@@ -15,6 +15,7 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
+import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS, stageBotMemory } from "./bot-skills.ts";
 import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
@@ -77,7 +78,6 @@ export interface GateRunSession {
   readonly passCredentialJson?: string;
   readonly bot?: string;
   readonly soul?: string;
-  readonly memoryMarkdown?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly allowedTools?: ReadonlySet<string>;
@@ -371,6 +371,7 @@ function normalizeRestPath(reqUrl: string, rest?: string): string {
 
 export class AgentGate {
   private readonly opts: AgentGateOptions;
+  private readonly memoryWrites = new Map<string, Promise<boolean>>();
   private readonly tokens = new Map<string, TokenEntry>();
   private readonly now: () => number;
 
@@ -385,6 +386,26 @@ export class AgentGate {
 
   bridgeSource(session: GateRunSession): string {
     return buildPolPiBridgeSource({ tools: this.opts.tools, ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}) });
+  }
+
+  async stageBotMemory(
+    sandbox: SandboxBackend,
+    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal">,
+    timeoutMs: number,
+    allowNet?: boolean,
+  ): Promise<boolean> {
+    const { jobId, owner, bot, signal } = session;
+    if (!bot) return false;
+    const write = () =>
+      stageBotMemory(sandbox, jobId, this.opts.store.listMemories(this.opts.city, owner, bot), timeoutMs, signal, allowNet);
+    const previous = this.memoryWrites.get(jobId);
+    const pending = previous ? previous.then(write, write) : write();
+    this.memoryWrites.set(jobId, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.memoryWrites.get(jobId) === pending) this.memoryWrites.delete(jobId);
+    }
   }
 
   checkBudget(asker: string): void {
@@ -1313,6 +1334,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           description: "Read public city data. Search by app and command in English, for example archive index or events list.",
         }
       : undefined;
+  const hasBotSkills = await opts.gate.stageBotMemory(opts.sandbox, opts.session, opts.timeoutMs, opts.allowNet);
   const bridgeFiles = [
     { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
@@ -1348,14 +1370,6 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           {
             path: ".pol/SOUL.md",
             bytes: new Uint8Array(Buffer.from(opts.session.soul ?? "", "utf8")),
-          },
-        ]
-      : []),
-    ...(opts.session.memoryMarkdown !== undefined || opts.session.bot !== undefined
-      ? [
-          {
-            path: ".pol/MEMORY.md",
-            bytes: new Uint8Array(Buffer.from(opts.session.memoryMarkdown ?? "# Bot Memory\n\n(No saved memories yet.)\n", "utf8")),
           },
         ]
       : []),
@@ -1407,8 +1421,9 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       language: "sh",
       code: [
         "if ! command -v pi >/dev/null 2>&1; then exit 127; fi",
+        ...(opts.session.bot ? [] : [`${CLEAR_BOT_SKILLS} || exit 1`]),
         "mkdir -p ./.pi",
-        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
+        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""} -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
       ].join("\n"),
       timeoutMs: opts.timeoutMs,
       maxOutputBytes: 512_000,

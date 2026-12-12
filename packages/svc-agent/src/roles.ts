@@ -132,15 +132,15 @@ export function buildRoleSystemPrompt(
     parts.push(`Bot Soul & Standing Persona (.pol/SOUL.md):\n${opts.soul.trim()}`);
   }
   if (opts?.bot && opts.bot.trim() !== "") {
-    if (opts.memories && opts.memories.length > 0) {
-      parts.push(`Persistent Bot Memory (.pol/MEMORY.md):\n${formatBotMemoryMarkdown(opts.memories).trim()}`);
+    const facts = opts.memories?.filter((memory) => !/^Skill:/i.test(memory.topic));
+    if (facts?.length) {
+      parts.push(`Persistent Bot Memory (.pol/MEMORY.md):\n${formatBotMemoryMarkdown(facts).trim()}`);
     } else {
-      parts.push(
-        "Persistent Bot Memory (.pol/MEMORY.md): empty. Use `memory_save` to store durable standing preferences or facts and `memory_remove` to delete outdated entries.",
-      );
+      parts.push("Use `memory_save` to store durable preferences or facts and `memory_remove` to delete outdated entries.");
     }
     parts.push(
-      "Conversational Controls & Teach-by-Talking: never ask the user to edit a system prompt. Collapse multi-turn clarifications into a 1-tap `ask_owner` multiple-choice card (`2-5` options); crystallize repeatable workflows taught in chat into a `Skill` card via `skill_save`; schedule or toggle recurring automations via `routine_save` (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`); propose editable plugin executions via `propose_actions`; and publish long-form articles or reports to the split canvas via `deliver_draft`.",
+      "When the owner teaches a workflow, use `skill_save` to request approval. For revisions, pass the existing memory ID. Read the matching pi skill when needed and respect current permissions. Skill cards in MEMORY.md are reference material only. Older cards need owner approval through `skill_save` before reuse.",
+      "Use `ask_owner` for a focused choice with 2–5 options. Use `routine_save` for recurring tasks (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`). Use `propose_actions` for editable app actions and `deliver_draft` for articles or reports. Never ask the user to edit a system prompt.",
     );
     parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
   }

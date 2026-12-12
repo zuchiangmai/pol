@@ -1359,6 +1359,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
       for (const f of files) stagedPiPaths.add(f.path);
     },
     async exec(req) {
+      if (!req.env?.POL_GATE_TOKEN) return { stdout: "", stderr: "", exitCode: 0 };
       const prompt = req.env?.POL_PROMPT ?? "";
       const token = req.env?.POL_GATE_TOKEN ?? "";
       const gateBase = req.env?.POL_GATE_URL ?? "";
@@ -1534,6 +1535,16 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
                   }),
                 },
               },
+            ],
+            model: "mock-v1",
+            tokens: 45,
+            cut: false,
+          };
+        }
+        if (step === 2) {
+          return {
+            text: "",
+            calls: [
               {
                 id: "call_routine_1",
                 type: "function",
@@ -1580,6 +1591,12 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
       { asker: ALICE, to: CITY },
     );
     await harness.runner.drain();
+    const pending = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
+    expect(pending.state).toBe("waiting_approval");
+    expect(asObject(pending.pending)?.tool).toBe("skill_save");
+    expect(store.listMemories(CITY, CITY, "pol")).toEqual([]);
+    await harness.provider.call("approve", { job: String(started.job), callId: "call_skill_1", allow: true }, { asker: ALICE, to: CITY });
+    await harness.runner.drain();
 
     const snap = await harness.provider.call("get", { job: String(started.job) }, { asker: ALICE, to: CITY });
     expect(snap.state).toBe("done");
@@ -1589,6 +1606,9 @@ test("7) skill_save and routine_save tools crystallize conversational workflows 
     expect(memories).toHaveLength(1);
     expect(asObject(memories[0])?.topic).toBe("Skill: Talk to Illustrated Essay");
     expect(String(asObject(memories[0])?.text)).toContain("Align timestamped speech with slides");
+    expect(store.listMemories(CITY, CITY, "pol")[0]?.skill?.steps).toHaveLength(3);
+    expect(store.listMemories(CITY, ALICE, "pol")).toHaveLength(0);
+    expect(store.listMemories(CITY, CITY, "other")).toHaveLength(0);
 
     const routinesRes = await harness.provider.call("routine-list", { bot: "pol", owner: CITY }, { asker: ALICE, to: CITY });
     const routines = asArray(routinesRes.routines) ?? [];
