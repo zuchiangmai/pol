@@ -384,6 +384,11 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   await activeRoot.use(locale);
   const frame = await framed(activeRoot);
   await activeRoot.use(client);
+  const released: string[] = [];
+  let available = false;
+  activeRoot.provide("files", {
+    show: async (cid: string, type: string) => (available ? { url: `blob:${cid}:${type}`, release: () => released.push(cid) } : undefined),
+  });
   expect(hasMainEntry(activeRoot, "demos")).toBe(false);
 
   const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
@@ -480,8 +485,12 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.textContent).toContain("Editorial angle: Deep-Dive Civic Essay");
   expect(box.textContent).toContain("2 sections");
   expect(box.textContent).toContain("2 slides");
-  const cardHeroImg = box.querySelector(".dm-att-card img.dm-img") as HTMLImageElement | null;
-  expect(cardHeroImg?.getAttribute("src")).toBe("/.well-known/zu-blob/bafkreislide01svgcid");
+  expect(box.querySelector(".dm-att-card img.dm-img")).toBeNull();
+  expect(box.querySelector('.dm-att-card [role="img"]')?.getAttribute("aria-label")).toBe("Autonomous City Workflows in Zuzalu");
+  available = true;
+  activeRoot.emit("files/changed", "bafkreislide01svgcid");
+  const svgUrl = "blob:bafkreislide01svgcid:image/svg+xml";
+  await vi.waitFor(() => expect(box.querySelector(".dm-att-card img.dm-img")?.getAttribute("src")).toBe(svgUrl));
 
   const openArticleBtn = [...box.querySelectorAll(".dm-att-card button")].find(
     (b) => b.textContent === "Open Article",
@@ -495,6 +504,12 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(illustratedBtn.getAttribute("aria-pressed")).toBe("true");
   expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("false");
   expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(2);
+  const slides = () => [...box.querySelectorAll(".dm-paper-doc img.dm-img")];
+  await vi.waitFor(() => expect(slides().map((el) => el.getAttribute("src"))).toEqual([svgUrl, "blob:bafkreislide02pngcid:image/png"]));
+  slides()[1]?.dispatchEvent(new Event("error"));
+  await vi.waitFor(() =>
+    expect(box.querySelector('.dm-paper-doc [role="img"]')?.getAttribute("aria-label")).toBe("Slide 6: Timestamped Deck Synthesis"),
+  );
 
   manuscriptBtn.click();
   await vi.waitFor(() => expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("true"));
@@ -551,6 +566,9 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
 
   await app.dispose();
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(false));
+  await activeRoot.fiber.dispose();
+  root = undefined;
+  expect(released.sort()).toEqual(["bafkreislide01svgcid", "bafkreislide02pngcid"]);
   device.dispose();
 });
 

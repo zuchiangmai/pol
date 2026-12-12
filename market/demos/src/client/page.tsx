@@ -18,6 +18,7 @@ export type { DemosFace };
 
 export function DemosPage({
   useDemos,
+  useFile,
   useApps,
   useStore,
   actions,
@@ -181,6 +182,7 @@ export function DemosPage({
             />
 
             <HomeChatStage
+              useFile={useFile}
               snap={snap}
               {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
               ui={ui}
@@ -205,6 +207,7 @@ export function DemosPage({
             {ui.drawerOpen ? (
               canvasDeliverable && activeForCurrentBot ? (
                 <PaperCanvasPane
+                  useFile={useFile}
                   job={activeForCurrentBot.job}
                   deliverable={canvasDeliverable}
                   deliverables={activeDeliverables}
