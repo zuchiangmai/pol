@@ -50,19 +50,20 @@ export class AiReports {
     return rows.map((row) => this.accounts.canonical(String(row.payer)));
   }
 
-  activeTasks(people: ReadonlySet<string>, month: number) {
+  activeTasks(people: ReadonlySet<string>, month: number, limit: number, offset: number) {
     if (!people.size) return { count: 0, items: [] };
     const { from, payer, params } = this.source(true);
     const rows = this.db
       .prepare(
-        `select ${payer} account,task,count(*) over() n from ${from}
+        `with affected as (select ${payer} account,task from ${from}
         where state='held' and month=? and task<>'' and ${payer} in (select value from json_each(?))
-        group by account,task order by account,task limit 25`,
+        group by account,task), page as (select * from affected order by account,task limit ? offset ?)
+        select n,account,task from (select count(*) n from affected) left join page on true order by account,task`,
       )
-      .all(...params, month, JSON.stringify([...people]));
+      .all(...params, month, JSON.stringify([...people]), limit, offset);
     return {
       count: Number(rows[0]?.n ?? 0),
-      items: rows.map((row) => ({ payer: String(row.account), task: String(row.task) })),
+      items: rows.filter((row) => row.account !== null).map((row) => ({ payer: String(row.account), task: String(row.task) })),
     };
   }
 

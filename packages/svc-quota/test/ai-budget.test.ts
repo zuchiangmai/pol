@@ -236,6 +236,12 @@ test("paused work is identified by the same short references on the personal bil
   const preview = await call(ada, "preview-ai-budget", change(eve, 0));
   expect(preview.tasks).toBe(26);
   expect(preview.pausedTasks).toHaveLength(25);
+  expect(preview.nextCursor).toBe("25");
+  const tail = await call(ada, "preview-ai-budget", { ...change(eve, 0), limit: 10, cursor: "25" });
+  expect(tail.tasks).toBe(26);
+  expect(tail.pausedTasks).toHaveLength(1);
+  expect(tail.nextCursor).toBeUndefined();
+  expect(new Set([...(preview.pausedTasks as ValueMap[]), ...(tail.pausedTasks as ValueMap[])].map((t) => t.ref))).toHaveLength(26);
   expect(JSON.stringify(preview)).not.toContain("private-");
   const detail = await call(eve, "ai-usage", { group: "detail", limit: 30 });
   const refs = new Set((detail.entries as ValueMap[]).map((entry) => entry.taskRef));

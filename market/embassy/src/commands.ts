@@ -101,7 +101,7 @@ interface EmbassyCommandOps extends AiBudgetActions {
   removeSocialEntity(key: string): Promise<void>;
 }
 
-const aiBudgetEdit = s.object({
+const aiBudgetEdit = {
   key: s.doc(s.text(2048), "Account DID, role, default, or total"),
   month: s.doc(s.int(), "Current UTC month from aiBudgets"),
   revision: s.doc(s.int(), "Policy revision from aiBudgets"),
@@ -110,7 +110,7 @@ const aiBudgetEdit = s.object({
   clear: s.doc(s.boolean(), "Remove the setting and omit amount"),
   next: s.doc(s.boolean(), "Start at the next UTC month"),
   reason: s.optional(s.string(256)),
-});
+};
 
 const modelTargetSchema = s.object({
   provider: s.doc(s.text(80), "Provider identifier"),
@@ -1077,7 +1077,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
     previewAiBudget: cmd({
       doc: "Preview a monthly AI budget and its impact on residents.",
       effect: "read",
-      args: aiBudgetEdit,
+      args: s.object({ ...aiBudgetEdit, limit: s.optional(s.int()), cursor: s.optional(s.string(16)) }),
       ret: aiResult("preview-ai-budget"),
       run: (input) => guard("Check the amount and current revision.", async () => ({ ok: true, data: await ops.previewAiBudget(input) })),
     }),
@@ -1085,7 +1085,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
       doc: "Set or clear a reviewed monthly AI budget as a coordinator.",
       effect: "write",
       confirm: true,
-      args: aiBudgetEdit,
+      args: s.object(aiBudgetEdit),
       ret: aiResult("set-ai-budget"),
       run: (input) =>
         guard("Read the current revision and preview the budget again.", async () => ({ ok: true, data: await ops.setAiBudget(input) })),

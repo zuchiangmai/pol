@@ -272,14 +272,15 @@ const PREVIEW = {
     sourceAfter: TEXT,
     changed: INTEGER,
     overridden: INTEGER,
-    overrides: { type: "list", items: TEXT, doc: "First 25 accounts with an individual setting." },
+    overrides: { type: "list", items: TEXT, doc: "Accounts with an individual setting on this page." },
     paused: INTEGER,
     tasks: { type: "integer", doc: "Tasks with active reservations whose next request would have no budget." },
     pausedTasks: {
       type: "list",
-      doc: "At most 25 affected accounts and short references, without task content.",
+      doc: "Affected accounts and short references on this page, without task content.",
       items: { type: "map", req: ["payer", "ref"], fields: { payer: TEXT, ref: TEXT } },
     },
+    nextCursor: TEXT,
     conflict: BOOL,
     saved: BOOL,
   },
@@ -302,7 +303,7 @@ export const description = service({
     },
     "preview-ai-budget": {
       doc: "Preview changes to account limits and active work. Coordinators only.",
-      args: CHANGE,
+      args: { ...CHANGE, fields: { ...CHANGE.fields, limit: INTEGER, cursor: TEXT } },
       ret: PREVIEW,
     },
     "set-ai-budget": {

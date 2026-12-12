@@ -179,7 +179,16 @@ export function budgets(quota: Quota, input: AiBudgetQuery): AiBudgets {
   };
 }
 
-function impact(opts: QuotaProviderOptions, ai: AiBudget, by: string, key: string, starts: number, after: number | undefined) {
+function impact(
+  opts: QuotaProviderOptions,
+  ai: AiBudget,
+  by: string,
+  key: string,
+  starts: number,
+  after: number | undefined,
+  limit: number,
+  offset: number,
+) {
   const reports = ai.reports();
   const month = utcMonthOf(starts);
   const direct = isDid(key);
@@ -207,12 +216,12 @@ function impact(opts: QuotaProviderOptions, ai: AiBudget, by: string, key: strin
   const cityUsed = ai.totals(undefined, month).used;
   let changed = 0;
   let overridden = 0;
-  for (const did of candidates) {
+  for (const did of [...candidates].sort()) {
     if (role && did !== ai.city && !opts.is(did, role)) continue;
     if (did === ai.city && key !== "total" && key !== ai.city && cityBefore.limit === cityAfter.limit) continue;
     const old = did === ai.city ? cityBefore : ai.balance(did, starts);
     if (!direct && key !== "total" && did !== ai.city && isDid(old.source)) {
-      if (overridden < 25) overrides.push(did);
+      if (overridden >= offset && overrides.length < limit) overrides.push(did);
       overridden++;
       continue;
     }
@@ -223,7 +232,7 @@ function impact(opts: QuotaProviderOptions, ai: AiBudget, by: string, key: strin
     if (old.limit !== fresh.limit || old.source !== fresh.source || wasOpen !== willOpen) changed++;
   }
   const accountAfter = direct ? ai.balance(key, starts, proposed) : undefined;
-  const active = reports.activeTasks(paused, month);
+  const active = reports.activeTasks(paused, month, limit, offset);
   return {
     ...amount("before", before),
     ...amount("after", after),
@@ -243,11 +252,17 @@ function impact(opts: QuotaProviderOptions, ai: AiBudget, by: string, key: strin
     overrides,
     paused: paused.size,
     tasks: active.count,
+    ...(Math.max(active.count, overridden) > offset + limit ? { nextCursor: String(offset + limit) } : {}),
     pausedTasks: active.items.map(({ payer, task }) => ({ payer, ref: reference(payer, task) })),
   };
 }
 
-export function edit(opts: QuotaProviderOptions, who: string, input: AiBudgetEdit, save: boolean): AiBudgetPreview {
+export function edit(
+  opts: QuotaProviderOptions,
+  who: string,
+  input: AiBudgetEdit & Pick<AiBudgetQuery, "limit" | "cursor">,
+  save: boolean,
+): AiBudgetPreview {
   const { ai, now, month, renews } = current(opts.quota);
   const by = ai.canonical(who);
   const key = account(ai, input.key);
@@ -277,7 +292,9 @@ export function edit(opts: QuotaProviderOptions, who: string, input: AiBudgetEdi
     tasks: 0,
   });
   if (integer(input.month) !== month || ai.revision() !== revision) return conflict();
-  const preview = impact(opts, ai, by, key, starts, after);
+  const { limit, cursor } = query(input, month);
+  if (cursor !== undefined && !/^(0|[1-9]\d{0,14})$/.test(cursor)) throw new SvcFailure("bad", "Check the preview cursor.");
+  const preview = impact(opts, ai, by, key, starts, after, limit, Number(cursor ?? 0));
   let version = revision;
   if (save) {
     try {
