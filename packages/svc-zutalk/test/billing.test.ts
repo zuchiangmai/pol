@@ -859,7 +859,7 @@ test("unloading the plugin cancels an active read, ignores late evidence, and st
   try {
     let calls = 0;
     let signal: AbortSignal | undefined;
-    const wait = Promise.withResolvers<Response>();
+    const wait = deferred<Response>();
     const check = review(f, async (_url, init) => {
       calls++;
       signal = init?.signal ?? undefined;
