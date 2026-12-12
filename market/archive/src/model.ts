@@ -91,6 +91,7 @@ export interface ArcReelMeta {
 
 export interface ArcBlock {
   readonly id: string;
+  readonly revision?: string;
   readonly ref: string;
   readonly by: string;
   readonly at: number;
@@ -278,6 +279,7 @@ export interface ArcTapeSeg {
 
 export interface ArcTape {
   readonly id: string;
+  readonly revision?: string;
   readonly by: string;
   readonly event: string;
   readonly at: number;

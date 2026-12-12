@@ -8,7 +8,10 @@ import {
   type CommandEnv,
   compileManuscript,
   defineCommands,
+  hashCommandInput,
+  type Infer,
   type Manuscript,
+  manuscriptMarkdown,
   manuscriptProblems,
   type NextStepResolver,
   recordCodeMap,
@@ -16,9 +19,12 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  translationLang,
+  utf8,
 } from "@pol/app-kit";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
+import { sha256 } from "./sha.ts";
 
 interface ArchiveDeckAudioPartInput {
   readonly bytes: Uint8Array;
@@ -52,7 +58,13 @@ interface ArchiveDeckInput {
 }
 
 interface ArchiveCommandOps {
-  readArchive(): Promise<Archive>;
+  readArchive(
+    target?:
+      | "index"
+      | { readonly deck: string; readonly lang: string }
+      | { readonly take: string; readonly lang: string }
+      | { readonly link: string },
+  ): Promise<Archive>;
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
   newChannel(title: string, set?: boolean): Promise<string>;
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
@@ -349,6 +361,240 @@ function serializeBlock(b: Block, codes: ReadonlyMap<string, string>) {
   };
 }
 
+const MAX_INDEX_ITEMS = 50;
+const MAX_INDEX_BYTES = 15 * 1024;
+const MAX_RANGE_CHARS = 2_000;
+
+const materialFilters = {
+  channel: s.optional(s.doc(s.string(), "Channel ID, short code, slug, or title")),
+  kind: s.optional(
+    s.doc(s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"), "Filter by material kind"),
+  ),
+  by: s.optional(s.doc(s.string(), "Filter by author or sharer DID")),
+  query: s.optional(s.doc(s.string(256), "Filter by title, body, URL, or site")),
+};
+
+const indexArgs = s.object({
+  ...materialFilters,
+  limit: s.optional(s.doc(s.int(), "Maximum items, default 20 and up to 50 within the page byte limit")),
+  cursor: s.optional(s.doc(s.text(), "Exact nextCursor from archive.index with the same filters")),
+});
+
+const indexItem = s.object({
+  id: s.text(),
+  ref: s.text(),
+  version: s.text(),
+  kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post"),
+  title: s.string(),
+  by: s.string(),
+  at: s.int(),
+  state: s.oneOf("open", "hide", "drop"),
+  private: s.boolean(),
+  pending: s.boolean(),
+  summary: s.optional(s.string()),
+  pages: s.optional(s.int()),
+  durationMs: s.optional(s.int()),
+});
+
+const rangePart = s.oneOf("body", "article", "transcript", "link");
+const rangeArgs = s.object({
+  ref: s.doc(s.text(), "Full archive reference or ID returned by archive.index"),
+  version: s.optional(s.doc(s.text(), "Expected source version from archive.index or the previous range")),
+  part: s.optional(s.doc(rangePart, "Read body by default, a deck article, a recording transcript, or cached link text")),
+  chapter: s.optional(s.doc(s.int(), "One-based chapter of a deck article")),
+  page: s.optional(s.doc(s.int(), "One-based slide number in a deck article")),
+  lang: s.optional(s.doc(s.string(40), "Article or transcript language, omitted for the original")),
+  fromMs: s.optional(s.doc(s.int(), "Include transcript segments starting at or after this millisecond")),
+  toMs: s.optional(s.doc(s.int(), "Exclude transcript segments starting at or after this millisecond")),
+  offset: s.optional(s.doc(s.int(), "Zero-based Unicode code point offset within the selected text")),
+  limit: s.optional(s.doc(s.int(), "Maximum Unicode code points, default and maximum 2000")),
+});
+
+const cannotRead = (field: string) =>
+  errOutcome("forbidden", "You can’t read this item.", "Run archive.index to find items visible to you.", field);
+
+function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
+  const channel = args.channel?.trim();
+  const chan = channel ? resolveChannel(channel, snap) : undefined;
+  if (channel && !chan) return;
+  const blocks = chan
+    ? orderedChannelBlocks(snap, chan)
+    : [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  const who = args.by?.trim();
+  const needle = args.query?.trim().toLowerCase();
+  const items = blocks.filter((b) => {
+    if (args.kind && (args.kind === "minutes" ? wallKindOf(b) !== "minutes" : b.kind !== args.kind)) return false;
+    if (who && (b.sharer && "by" in b.sharer ? b.sharer.by : b.by) !== who) return false;
+    return !needle || [b.title, b.body, b.url, b.desc, b.site].some((text) => text.toLowerCase().includes(needle));
+  });
+  return { items, channelId: chan?.id };
+}
+
+function restrictedRecordings(snap: Archive) {
+  const denied = new Set<string>();
+  for (const b of snap.blocks.values()) if (b.kind === "audio" && b.take && !b.may.see) denied.add(b.take);
+  return denied;
+}
+
+function versionOf(b: Block, snap: Archive, denied: ReadonlySet<string>): string {
+  const revision = b.revision ?? b.id;
+  const tape = b.take && !denied.has(b.take) ? snap.tapes.get(b.take)?.revision : undefined;
+  return tape ? hashCommandInput({ revision, tape }) : revision;
+}
+
+function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
+  const { limit = 20, cursor, ...filters } = args;
+  if (limit < 1) return invalid("limit", "Choose a positive limit.", "Use a limit between 1 and 50.");
+  const matches = matchingBlocks(snap, args);
+  if (!matches) return notFound("channel", "Run archive.channels to inspect channel IDs and short codes.", "Channel not found.");
+  const { items: blocks, channelId } = matches;
+  const denied = restrictedRecordings(snap);
+  const snapshot = hashCommandInput({
+    city: snap.here?.id,
+    me: snap.me,
+    filters,
+    channelId,
+    rows: blocks.map((b) => [b.id, versionOf(b, snap, denied), b.state, b.private, b.pending]),
+  });
+  let start = 0;
+  if (cursor !== undefined) {
+    const retry = "Restart archive.index without a cursor and match prior items by ref.";
+    const split = cursor.indexOf(":");
+    if (split !== snapshot.length) return invalid("cursor", "Invalid archive cursor.", retry);
+    if (cursor.slice(0, split) !== snapshot) return errOutcome("conflict", "The archive selection changed.", retry, "cursor");
+    const last = cursor.slice(split + 1);
+    start = blocks.findIndex((b) => b.ref === last) + 1;
+    if (!start || start === blocks.length) return invalid("cursor", "Invalid archive cursor.", retry);
+  }
+  const items: Infer<typeof indexItem>[] = [];
+  const head = { snapshot, syncing: snap.syncing === true, ...(channelId ? { channelId } : {}) };
+  let bytes = utf8(JSON.stringify(head)).length;
+  let nextCursor: string | undefined;
+  for (const b of blocks.slice(start, start + Math.min(limit, MAX_INDEX_ITEMS))) {
+    const { id, ref, kind, title, by, at, state, pending } = b;
+    const item = {
+      id,
+      ref,
+      kind,
+      title,
+      by,
+      at,
+      state,
+      pending,
+      version: versionOf(b, snap, denied),
+      private: b.private,
+      ...(b.site ? { summary: b.site } : {}),
+      ...(b.pages !== undefined ? { pages: b.pages } : {}),
+      ...(b.dur ? { durationMs: b.dur } : {}),
+    };
+    const next = start + items.length + 1 < blocks.length ? `${snapshot}:${ref}` : undefined;
+    bytes += utf8(JSON.stringify(item)).length + 1;
+    if (bytes + (next?.length ?? 0) > MAX_INDEX_BYTES) break;
+    nextCursor = next;
+    items.push(item);
+  }
+  if (!items.length && start < blocks.length) return errOutcome("unavailable", "The item exceeds the index limit.", "Narrow the search.");
+  const data = { ...head, items, count: items.length, hasMore: nextCursor !== undefined, ...(nextCursor ? { nextCursor } : {}) };
+  return { ok: true as const, data };
+}
+
+function textRange(content: string, offset: number, limit: number) {
+  let pos = 0;
+  const chars: string[] = [];
+  for (const ch of content) {
+    if (pos < offset) {
+      pos++;
+      continue;
+    }
+    if (chars.length === limit) return { content: chars.join(""), offset, end: pos, hasMore: true, nextOffset: pos };
+    chars.push(ch);
+    pos++;
+  }
+  if (!chars.length && offset !== 0) return;
+  return { content: chars.join(""), offset, end: pos, hasMore: false };
+}
+
+async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) {
+  const { ref, chapter, page, fromMs, toMs, offset = 0, limit = MAX_RANGE_CHARS } = args;
+  const article = chapter !== undefined || page !== undefined;
+  const timed = fromMs !== undefined || toMs !== undefined;
+  const part = args.part ?? (article ? "article" : timed ? "transcript" : "body");
+  const lang = translationLang(args.lang ?? "");
+  const retry = "Check the selected part and range in archive.readRange.";
+  if (offset < 0) return invalid("offset", "Choose a nonnegative offset.", retry);
+  if (limit < 1) return invalid("limit", "Choose a positive limit.", retry);
+  if ((article && part !== "article") || (timed && part !== "transcript") || (lang && part !== "article" && part !== "transcript")) {
+    return invalid("part", "Choose one source for the range.", retry);
+  }
+  if (chapter !== undefined && page !== undefined) return invalid("page", "Choose a chapter or a slide.", retry);
+  if (chapter !== undefined && chapter < 1) return invalid("chapter", "Chapters start at one.", retry);
+  if (page !== undefined && page < 1) return invalid("page", "Slides start at one.", retry);
+  if (fromMs !== undefined && fromMs < 0) return invalid("fromMs", "Choose a nonnegative start time.", retry);
+  if (toMs !== undefined && toMs <= (fromMs ?? 0)) return invalid("toMs", "The end time must follow the start.", retry);
+  const snap = await ops.readArchive("index");
+  const b = snap.blocks.get(ref) ?? snap.blocks.get(sha256(ref));
+  if (!b || (b.ref !== ref && b.id !== ref)) return notFound("ref", "Run archive.index and pass a full ref or ID.");
+  if (!b.may.see) return cannotRead("ref");
+  const changed = () => errOutcome("conflict", "The item changed.", "Run archive.index and restart with the new version.", "version");
+  const denied = restrictedRecordings(snap);
+  if (part === "transcript" && denied.has(b.take)) return cannotRead("ref");
+  const version = versionOf(b, snap, denied);
+  if (args.version !== undefined && args.version !== version) return changed();
+  let text = b.body;
+  if (part !== "body") {
+    if (part === "article" && b.kind !== "deck") return invalid("part", "Select a deck for an article.", retry);
+    if (part === "transcript" && !b.take) return notFound("part", "Select an item with a recording.", "Recording not found.");
+    if (part === "link" && !b.linkCache) return notFound("part", "Select a link with saved text.", "Saved text not found.");
+    const source =
+      part === "article" ? { deck: b.ref, lang } : part === "transcript" ? { take: b.take, lang } : { link: b.linkCache?.file ?? "" };
+    const fresh = await ops.readArchive(source);
+    const current = fresh.blocks.get(b.id);
+    if (!current?.may.see || fresh.me !== snap.me || fresh.here?.id !== snap.here?.id) return cannotRead("ref");
+    const currentDenied = restrictedRecordings(fresh);
+    if (part === "transcript" && currentDenied.has(current.take)) return cannotRead("ref");
+    if (versionOf(current, fresh, currentDenied) !== version) return changed();
+    const missing = () =>
+      errOutcome("unavailable", "The selected text is unavailable.", "Check the language and sync this item before retrying.", "part");
+    if (part === "article") {
+      const manuscript = current.articles?.get(lang);
+      if (!manuscript) return missing();
+      if (article) {
+        const sections = manuscript.sections.filter((section, i) => (chapter !== undefined ? i + 1 === chapter : section.slide === page));
+        if (!sections.length) return notFound(chapter !== undefined ? "chapter" : "page", retry, "No article text for this selection.");
+        text = manuscriptMarkdown({ sections });
+      } else {
+        text = manuscriptMarkdown(manuscript);
+      }
+    } else if (part === "transcript") {
+      const tape = fresh.tapes.get(current.take);
+      if (!tape?.segs.length || (lang && !tape.langs.has(lang))) return missing();
+      const segs = tape.segs.filter((seg) => seg.t >= (fromMs ?? 0) && (toMs === undefined || seg.t < toMs));
+      if (!segs.length) return notFound("fromMs", retry, "No transcript segments in this interval.");
+      text = formatTranscriptExport({ ...tape, segs }, "", "txt", lang).content;
+    } else {
+      if (!current.cachedText) return missing();
+      text = current.cachedText;
+    }
+  }
+  const range = textRange(text, offset, Math.min(limit, MAX_RANGE_CHARS));
+  if (!range) return invalid("offset", "The offset is beyond the selected text.", "Restart at offset 0 or follow nextOffset.");
+  return {
+    ok: true as const,
+    data: {
+      id: b.id,
+      ref: b.ref,
+      version,
+      part,
+      ...range,
+      ...(chapter !== undefined ? { chapter } : {}),
+      ...(page !== undefined ? { page } : {}),
+      ...(lang ? { lang } : {}),
+      ...(fromMs !== undefined ? { fromMs } : {}),
+      ...(toMs !== undefined ? { toMs } : {}),
+    },
+  };
+}
+
 function normalizeSharer(raw: { readonly by?: string; readonly who?: string; readonly url?: string } | undefined): ArcSharer | null {
   if (!raw) return null;
   if (raw.by !== undefined && raw.by.trim() !== "") return { by: raw.by.trim() };
@@ -477,16 +723,61 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           };
         }),
     }),
+    index: cmd({
+      doc: "Discover visible archive materials without bodies. Follow nextCursor, then pass a selected ref and version to archive.readRange.",
+      effect: "read",
+      args: indexArgs,
+      ret: s.object({
+        count: s.int(),
+        items: s.array(indexItem, MAX_INDEX_ITEMS),
+        channelId: s.optional(s.string()),
+        snapshot: s.text(),
+        syncing: s.boolean(),
+        hasMore: s.boolean(),
+        nextCursor: s.optional(s.text()),
+      }),
+      errs: {
+        invalid: "Invalid cursor or limit.",
+        conflict: "The archive selection changed.",
+        not_found: "Channel not found.",
+        unavailable: "The item exceeds the index limit.",
+      },
+      run: (args) => guard("Check local storage and retry archive.index.", async () => indexPage(await ops.readArchive("index"), args)),
+    }),
+    readRange: cmd({
+      doc: "Read selected text by exact archive ref or ID. Follow nextOffset with the same version and selection until hasMore is false.",
+      effect: "read",
+      args: rangeArgs,
+      ret: s.object({
+        id: s.text(),
+        ref: s.text(),
+        version: s.text(),
+        part: rangePart,
+        content: s.string(MAX_RANGE_CHARS * 2),
+        offset: s.int(),
+        end: s.int(),
+        hasMore: s.boolean(),
+        nextOffset: s.optional(s.int()),
+        chapter: s.optional(s.int()),
+        page: s.optional(s.int()),
+        lang: s.optional(s.string()),
+        fromMs: s.optional(s.int()),
+        toMs: s.optional(s.int()),
+      }),
+      errs: {
+        invalid: "Invalid text selection.",
+        conflict: "The item changed.",
+        not_found: "Item or selection not found.",
+        forbidden: "You can’t read this item.",
+        unavailable: "The selected text is unavailable.",
+      },
+      run: (args) => guard("Run archive.index to check the item and retry.", () => readRange(ops, args)),
+    }),
     list: cmd({
-      doc: "List visible archive materials, optionally scoped to a channel and ranked by wall priority.",
+      doc: "List visible archive materials with full bodies. Prefer archive.index to discover items before reading.",
       effect: "read",
       args: s.object({
-        channel: s.optional(s.doc(s.string(256), "Channel ID, short code, slug, or title")),
-        kind: s.optional(
-          s.doc(s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"), "Filter by material kind"),
-        ),
-        by: s.optional(s.doc(s.string(128), "Filter by author or sharer DID")),
-        query: s.optional(s.doc(s.string(256), "Filter by title, body, URL, or site")),
+        ...materialFilters,
         includeHidden: s.optional(s.doc(s.boolean(), "Include hidden blocks visible to you")),
         limit: s.optional(s.doc(s.int(), "Maximum number of blocks to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
@@ -504,29 +795,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         guard("Check local device storage and retry archive.list.", async () => {
           const snap = await ops.readArchive();
           const codes = blockCodeMap(snap);
-          let blocks: Block[];
-          let channelId: string | undefined;
-          if (args.channel !== undefined && args.channel.trim() !== "") {
-            const chan = resolveChannel(args.channel, snap);
-            if (!chan) return notFound("channel", "Run archive.channels to inspect channel IDs and short codes.", "Channel not found.");
-            channelId = chan.id;
-            blocks = orderedChannelBlocks(snap, chan, args.includeHidden === true);
-          } else {
-            blocks = [...snap.blocks.values()]
-              .filter((b) => args.includeHidden === true || b.may.see)
-              .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
-          }
-          if (args.kind !== undefined) {
-            blocks = blocks.filter((b) => (args.kind === "minutes" ? wallKindOf(b) === "minutes" : b.kind === args.kind));
-          }
-          if (args.by !== undefined && args.by.trim() !== "") {
-            const who = args.by.trim();
-            blocks = blocks.filter((b) => (b.sharer && "by" in b.sharer ? b.sharer.by === who : b.by === who));
-          }
-          if (args.query !== undefined && args.query.trim() !== "") {
-            const needle = args.query.trim().toLowerCase();
-            blocks = blocks.filter((b) => [b.title, b.body, b.url, b.desc, b.site].some((text) => text.toLowerCase().includes(needle)));
-          }
+          const matches = matchingBlocks(snap, args);
+          if (!matches) return notFound("channel", "Run archive.channels to inspect channel IDs and short codes.", "Channel not found.");
+          const { items: blocks, channelId } = matches;
           const page = paginateItems(blocks, args.limit, args.cursor, (b) => b.id);
           return {
             ok: true,
@@ -603,6 +874,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           } else {
             pool = [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at);
           }
+          const denied = restrictedRecordings(snap);
           for (const b of pool) {
             const code = codes.get(b.id) ?? shortCodeOfId(b.id, codes);
             const firstChanId = b.in[0]?.chan;
@@ -619,7 +891,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 ...(snippetSrc ? { snippet: snippetSrc.slice(0, 160) } : {}),
               });
             }
-            if ((b.kind === "audio" || b.kind === "deck") && b.take) {
+            if ((b.kind === "audio" || b.kind === "deck") && b.take && !denied.has(b.take)) {
               const tape = snap.tapes.get(b.take);
               if (tape) {
                 for (const seg of tape.segs) {
@@ -657,7 +929,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       doc: "Inspect a block or channel by full ID, ref, short code, or title slug.",
       effect: "read",
       args: s.object({
-        id: s.doc(s.text(256), "Block or channel ID, ref, short code, or slug"),
+        id: s.doc(s.text(), "Block or channel ID, ref, short code, or slug"),
         limit: s.optional(s.doc(s.int(), "Maximum number of items or comments to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -693,6 +965,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       }),
       errs: {
         not_found: "Item not found",
+        forbidden: "You can’t read this item.",
       },
       run: ({ id, limit, cursor }) =>
         guard<{
@@ -713,6 +986,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const snap = await ops.readArchive();
           const b = resolveBlock(id, snap);
           if (b) {
+            if (!b.may.see) return cannotRead("id");
             const codes = blockCodeMap(snap);
             const allComments = (snap.comments.get(b.id) ?? []).map((c) => ({
               id: c.id,
@@ -721,7 +995,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               text: c.body.text,
             }));
             const page = paginateItems(allComments, limit, cursor, (c) => c.id);
-            const tape = b.take ? snap.tapes.get(b.take) : undefined;
+            const tape = b.take && !restrictedRecordings(snap).has(b.take) ? snap.tapes.get(b.take) : undefined;
             return {
               ok: true,
               data: {
@@ -1483,12 +1757,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       }),
       errs: {
         not_found: "Recording or transcript not found.",
+        forbidden: "You can’t read this item.",
       },
       run: ({ id, format, lang }) =>
         guard("Verify the recording ID and retry archive.exportTranscript.", async () => {
           const snap = await ops.readArchive();
           const block = resolveBlock(id, snap);
           const takeId = block?.take || id.trim();
+          if (block?.may.see === false || restrictedRecordings(snap).has(takeId)) return cannotRead("id");
           const tape = snap.tapes.get(takeId);
           if (!tape) return notFound("id", "Run archive.list --kind audio to inspect recordings with transcripts.");
           const fmt = format ?? "txt";

@@ -110,7 +110,7 @@ interface Fold {
 export type TapeMemo = Map<string, { readonly from: string; readonly tape: ArcTape }>;
 
 type Chan = { -readonly [K in keyof ArcChan]: ArcChan[K] } & { list: ArcConn[]; in: ArcConn[] };
-type Block = { -readonly [K in keyof ArcBlock]: ArcBlock[K] } & { in: ArcConn[]; markedBy?: string; markedAt?: number };
+type Block = { -readonly [K in keyof ArcBlock]: ArcBlock[K] } & { revision: string; in: ArcConn[]; markedBy?: string; markedAt?: number };
 type Conn = { -readonly [K in keyof ArcConn]: ArcConn[K] };
 
 export interface World extends ArcWorld {
@@ -239,6 +239,7 @@ export function tapesOf(
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
     const tape: ArcTape = {
       id: ref,
+      revision: addedTrs.length === 0 ? take.cid : sha256([take.cid, ...addedTrs.map((tr) => tr.cid)].join(":")),
       by: take.by,
       event: here(b.event),
       at: b.start,
@@ -441,6 +442,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const dur = partsDur > 0 ? partsDur : Math.max(0, reel.body.end - reel.body.start);
     const tape: ArcTape = {
       id: synthRef,
+      revision: reel.cid,
       by: reel.by,
       event: "",
       at: reel.body.start,
@@ -535,6 +537,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     return {
       id,
       ref,
+      revision: item.cid,
       by: item.by,
       at: item.at,
       kind,
@@ -591,6 +594,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       } else if (rep) {
         b.kind = "report";
         b.report = rep.ref;
+        b.revision = sha256(`${b.revision}:${rep.item.cid}`);
         b.body = rep.report.about;
         b.desc = rep.searchText;
         b.pending ||= how.waiting(rep.report.packCid);
@@ -613,6 +617,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     blocks.set(id, {
       id,
       ref: synthRef,
+      revision: take.cid,
       by: take.by,
       at: take.at,
       kind: "audio",
@@ -652,6 +657,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     blocks.set(id, {
       id,
       ref: synthRef,
+      revision: reel.cid,
       by: reel.by,
       at: reel.at,
       kind: "audio",
@@ -687,6 +693,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     blocks.set(id, {
       id,
       ref: synthRef,
+      revision: entry.item.cid,
       by: entry.item.by,
       at: entry.item.at,
       kind: "report",
@@ -756,6 +763,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const postBlock: Block = {
       id,
       ref: synthRef,
+      revision: note.cid,
       by: note.by,
       at: note.at,
       kind: "post",
@@ -886,6 +894,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (!b) continue;
     const own = b.by === e.by;
     if (!own && (b.archived === true || !coordinators.has(e.by))) continue;
+    b.revision = sha256(`${b.revision}:${e.cid}`);
     if (e.body.title !== undefined && e.body.title.trim() !== "") b.title = e.body.title;
     if (!own) continue;
     if (e.body.body !== undefined) b.body = e.body.body;
@@ -1112,8 +1121,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   for (const a of [...(r.arts ?? [])].sort(byTime)) {
     const id = byRef.get(here(a.body.deck));
     const b = id === undefined ? undefined : blocks.get(id);
+    if (b?.kind !== "deck" || (b.archived && a.by !== city.did)) continue;
+    if (a.by !== city.did && !canFlip(w, b, a.by) && !residents.has(a.by)) continue;
+    b.revision = sha256(`${b.revision}:${a.cid}`);
     const file = r.articles?.get(a.body.file);
-    if (b?.kind !== "deck" || (b.archived && a.by !== city.did) || !file) continue;
+    if (!file) continue;
     const lang = a.body.lang === "" ? "" : translationLang(a.body.lang);
     const had = b.articles?.get(lang);
     const may = a.by === city.did || canFlip(w, b, a.by) || (!had && residents.has(a.by));
