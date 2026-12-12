@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { s } from "@pol/app-kit";
 import { createHandler, DiffSets, Storage, staticKeys } from "@pol/host";
+import { createPiToolResultHook } from "@pol/svc-agent/testing";
 import {
   blobRef,
   bodyCid,
@@ -53,6 +54,7 @@ async function startCity() {
     return id;
   }
 
+  let bridge: ReturnType<typeof createPiToolResultHook> | undefined;
   async function readIn(dir: string, args: string[], expectedStatus = 0) {
     const out: string[] = [];
     const err: string[] = [];
@@ -62,7 +64,23 @@ async function startCity() {
       isTTY: false,
     });
     expect(status, err.join("\n")).toBe(expectedStatus);
-    return JSON.parse(out.join("")) as unknown;
+    const text = out.join("");
+    const result: unknown = JSON.parse(text);
+    if (args[0] === "archive" && (args[1] === "index" || args[1] === "readRange")) {
+      bridge ??= createPiToolResultHook(root);
+      const handle = await bridge;
+      const patch = await handle(
+        {
+          toolName: "bash",
+          input: { command: `pol ${args.join(" ")} --json` },
+          content: [{ type: "text", text }],
+          isError: status !== 0,
+        },
+        { cwd: root },
+      );
+      expect(JSON.parse(patch?.content[0]?.text ?? text)).toEqual(result);
+    }
+    return result;
   }
 
   const read = (...args: string[]) => readIn(mkdtempSync(join(root, "reader-")), args);
@@ -232,6 +250,27 @@ test("Archive index has a bounded eight-item response while list still returns t
   expect(result.data.hasMore).toBe(false);
   expect(JSON.stringify(result)).not.toContain("UNSELECTED");
   expect(Buffer.byteLength(JSON.stringify(result)) + 1).toBeLessThan(8 * 1024);
+}, 30_000);
+
+test("Pi receives archive conflicts after a signed item changes between pages", async () => {
+  const { publish, readPage, readError, resident } = await startCity();
+  await publish(resident, "arc/item", "first", { kind: "note", title: "First", text: "Unselected" });
+  const previous = await publish(resident, "arc/item", "second", { kind: "note", title: "Second", text: "Original" });
+  const result = await readPage("archive", "index", "--limit", "1");
+  if (!archivePage.is(result)) throw new Error("Invalid index response");
+  const { items, nextCursor } = result.data;
+  const row = items[0];
+  if (!nextCursor || !row) throw new Error("Missing the first page");
+  expect(row.ref).toBe(`${resident}~second`);
+  await publish(resident, "arc/item", "second", { kind: "note", title: "Revised", text: "Changed" }, [previous]);
+  expect(await readError("archive", "index", "--cursor", nextCursor)).toMatchObject({
+    ok: false,
+    error: { code: "conflict", field: "cursor" },
+  });
+  expect(await readError("archive", "readRange", "--ref", row.ref, "--version", row.version, "--local")).toMatchObject({
+    ok: false,
+    error: { code: "conflict", field: "version" },
+  });
 }, 30_000);
 
 test("Archive CLI can walk every reference across 50 and 500 signed materials and follow a long cursor", async () => {

@@ -50,7 +50,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     skillName: "archive-curator",
     systemPrompt: [
       "You are the Archive Curator for a Zu city resident or community archive.",
-      "Inspect uploaded files under `/workspace/inputs/` and search existing city records (`search_records`, `get_record`) to avoid duplicates and preserve accurate provenance.",
+      "Inspect uploaded files under `/workspace/inputs/` and check the available source index for duplicates and provenance.",
       "Track curation phases with `update_plan`. If attribution, topic grouping, or scope is ambiguous, pause and ask a concise multiple-choice question via `ask_owner`.",
       'Submit the curated collection via `deliver_draft` with `kind: "archive_batch"` and structured `body` `{ items: [{ kind: "note" | "link", title, text?, url?, about?, tags? }] }` ready for local device review and signing.',
     ].join(" "),
@@ -159,11 +159,16 @@ export function buildRoleSystemPrompt(
   } else {
     if (opts?.plugins) parts.push(`Only use these granted apps for reads and action proposals: ${opts.plugins.join(", ")}.`);
     parts.push(
-      "When available, use `pol archive index` to select sources, then `pol archive readRange` for just the passages you need. Keep full references and cursors intact.",
       "For discovery, request small pages with --limit when supported and project only the fields you need. Inspect selected IDs for details. For a shortlist, return grounded candidates without drafting an article. For truncated previews, use jq on fullOutputPath and check sync status before continuing.",
       "In the cloud computer, use bash to discover Pol apps with `pol --list --json`. Inspect `pol <app> --schema` for commands, effects, and arguments. Discovery does not grant permission.",
     );
     if (opts?.uses === undefined || opts.uses.includes("records")) {
+      if (!opts?.plugins || opts.plugins.includes("archive")) {
+        parts.push(
+          "For public archive sources, start with `pol archive index --json --limit 8`. Keep each full ref and version. To continue, pass the exact nextCursor via --cursor with unchanged filters. Check sync before claiming a shortfall.",
+          "Only for selected sources, use `pol archive readRange --json` with --ref, --version, --offset and --limit. Continue at nextOffset. On conflict re-index. Report denied or missing passages as gaps.",
+        );
+      }
       parts.push(
         "If POL_CITY is set, use `pol <app> <command> --json` for public read commands. Prefer attached data for private reads. If POL_LOCAL=1 or the JSON shows sync.settled=false, report limited access instead of inferring an empty city.",
       );

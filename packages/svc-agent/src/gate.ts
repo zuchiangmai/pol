@@ -21,6 +21,7 @@ import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
+import { searchIndex } from "./tool-results.ts";
 import { buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
 import { CITY_PUBLISH_TOOLS } from "./verification.ts";
 
@@ -937,7 +938,8 @@ export class AgentGate {
 
     this.opts.store.appendEvent(session.jobId, "tool_call", { callId, tool: canonical, input: args }, this.now());
     try {
-      const result = await toolDef.execute(args, toolCtx);
+      const output = await toolDef.execute(args, toolCtx);
+      const result = canonical === "search_records" ? searchIndex(output) : output;
       if (result instanceof PublicationApproval) {
         const pending = { callId: result.callId, tool: canonical, input: JSON.stringify(args) };
         session.parkedApproval = { pending };
@@ -1008,7 +1010,7 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "      } } }",
     "    }",
     "  }));",
-    "  pi.registerTool(makeTool('pol_search_records', 'Search City Records', 'Search public city records and caller records.', {",
+    "  pi.registerTool(makeTool('pol_search_records', 'Search City Records', 'Search public city and caller records. Archive matches and large pages return metadata. Read only selected records.', {",
     "    type: 'object', properties: {",
     "      type: { type: 'string' }, by: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' }",
     "    }",

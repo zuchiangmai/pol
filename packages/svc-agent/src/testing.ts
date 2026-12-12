@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import { pathToFileURL } from "node:url";
 import { asArray, asObject } from "@pol/svc-kit";
+import { buildPolPiBridgeSource } from "./gate.ts";
 import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend } from "./sandbox.ts";
 
 export const GATE_URL = "https://polis.exe.xyz/.well-known/pol-agent-gate";
@@ -33,6 +35,18 @@ interface ToolCall {
 interface ToolSpec {
   readonly type: "function";
   readonly function: { readonly name: string; readonly description: string; readonly parameters: unknown };
+}
+
+export async function createPiToolResultHook(dir: string) {
+  const bridge = join(dir, "bridge.mjs");
+  writeFileSync(bridge, buildPolPiBridgeSource());
+  const plugin = await import(pathToFileURL(bridge).href);
+  type Hook = (event: unknown, ctx: { cwd: string }) => Promise<{ content: { text: string }[] } | undefined>;
+  const hooks = new Map<string, Hook>();
+  plugin.default({ registerTool() {}, on: (key: string, hook: Hook) => hooks.set(key, hook) });
+  const handle = hooks.get("tool_result");
+  if (!handle) throw new Error("missing tool_result handler");
+  return handle;
 }
 
 const PI_BUILTIN_TOOLS: readonly ToolSpec[] = [

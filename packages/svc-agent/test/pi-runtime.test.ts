@@ -1,15 +1,18 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { memoryQuota } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
-import { AgentGate, type AgentGateOptions, buildPolPiBridgeSource, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
+import { AgentGate, type AgentGateOptions, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
+import { PI_OUTPUT_FILTER } from "../src/pi-output.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiToolResultHook } from "../src/testing.ts";
 import { ToolRegistry } from "../src/tools.ts";
+import { verifyDelivery } from "../src/verification.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -206,14 +209,7 @@ test("the caller pays for a city-owned bot, regardless of role", async () => {
 test("Pi bounds CLI JSON before it enters history and retains full data, cursor and sync status in the VM", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-cli-output-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const bridge = join(dir, "bridge.mjs");
-  writeFileSync(bridge, buildPolPiBridgeSource());
-  const plugin = await import(pathToFileURL(bridge).href);
-  type Hook = (event: unknown, ctx: { cwd: string }) => Promise<{ content: { text: string }[] } | undefined>;
-  const hooks = new Map<string, Hook>();
-  plugin.default({ registerTool() {}, on: (key: string, hook: Hook) => hooks.set(key, hook) });
-  const handle = hooks.get("tool_result");
-  if (!handle) throw new Error("missing tool_result handler");
+  const handle = await createPiToolResultHook(dir);
   const result = (text: string, details?: object) =>
     handle({ toolName: "bash", input: { command: "pol archive list --json" }, content: [{ type: "text", text }], details }, { cwd: dir });
   expect(await result('{"ok":true}')).toBeUndefined();
@@ -239,6 +235,93 @@ test("Pi bounds CLI JSON before it enters history and retains full data, cursor 
     });
     expect(parsed.data.blocks.map((b: { ref: string }) => b.ref)).toEqual(blocks.map((b) => b.ref));
     expect(readFileSync(parsed.fullOutputPath, "utf8")).toBe(original);
-    expect(text).not.toContain("文".repeat(400));
+    expect(parsed.data).toHaveProperty("truncated", true);
+    expect(text).not.toContain("文");
   }
+  const page = JSON.stringify({
+    ok: true,
+    data: { items: Array.from({ length: 100 }, () => ({ ref, version: ref, title: "Long" })), nextCursor: cursor },
+  });
+  const event = (text: string, command: string) => ({ toolName: "bash", input: { command }, content: [{ type: "text", text }] });
+  const overflow = await handle(event(page, "pol archive index --json"), { cwd: dir });
+  const retry = JSON.parse(overflow?.content[0]?.text ?? "{}");
+  expect(retry.data).toMatchObject({ truncated: true });
+  expect(retry.data).not.toHaveProperty("nextCursor");
+  expect(retry.data).not.toHaveProperty("items");
+  expect(readFileSync(retry.fullOutputPath, "utf8")).toBe(page);
+  const range = JSON.stringify({ ok: true, data: { ref, version: ref, content: "🚲".repeat(6000), nextOffset: 6000 } });
+  const selected = await handle(event(range, "pol archive readRange --json"), { cwd: dir });
+  const selectedRetry = JSON.parse(selected?.content[0]?.text ?? "{}");
+  expect(selectedRetry.data).not.toHaveProperty("nextOffset");
+  expect(readFileSync(selectedRetry.fullOutputPath, "utf8")).toBe(range);
+  const blocked = JSON.stringify({ ok: false, error: { code: "forbidden", field: "ref" } });
+  expect(await handle({ ...event(blocked, "pol archive readRange --json"), isError: true }, { cwd: dir })).toBeUndefined();
+  const source = JSON.stringify({
+    ok: true,
+    data: { items: [{ ref, snapshot: cursor, permissions: [ref], body: "x".repeat(20000) }], nextCursor: cursor },
+  });
+  const generic = await handle(event(source, "pol events list --json"), { cwd: dir });
+  expect(JSON.parse(generic?.content[0]?.text ?? "{}").data).toMatchObject({
+    truncated: true,
+    items: [{ ref, snapshot: cursor, permissions: [ref] }],
+    nextCursor: cursor,
+  });
+});
+
+test("a 500-source Pi trace preserves archive evidence without returning selected passages to the host log", async () => {
+  const { run, store, session } = fixture();
+  const trace: string[] = [];
+  const append = (command: string, data: object) => {
+    const tool = { toolName: "bash", toolCallId: `read-${trace.length}` };
+    trace.push(JSON.stringify({ type: "tool_execution_start", ...tool, args: { command } }));
+    const text = JSON.stringify({ ok: true, data, sync: { settled: true } });
+    trace.push(JSON.stringify({ type: "tool_execution_end", ...tool, result: { content: [{ type: "text", text }] } }));
+  };
+  const refs = Array.from({ length: 500 }, (_, i) => `did:web:resident.example.org~${i === 19 ? "x".repeat(512) : `record-${i}`}`);
+  const snapshot = "s".repeat(64);
+  let cursor = "";
+  for (let start = 0; start < refs.length; start += 20) {
+    const items = refs.slice(start, start + 20).map((ref, i) => ({
+      ref,
+      id: "x".repeat(64),
+      version: "v".repeat(64),
+      title: `Event ${start + i}.`,
+      kind: i % 2 ? "link" : "text",
+      summary: "source".repeat(30),
+      state: "open",
+      pending: false,
+      private: false,
+    }));
+    const nextCursor = start + items.length < refs.length ? `${snapshot}:${items.at(-1)?.ref}` : undefined;
+    append(`pol archive index --json${cursor}`, {
+      items,
+      snapshot,
+      count: items.length,
+      nextCursor,
+      hasMore: !!nextCursor,
+      syncing: false,
+    });
+    if (nextCursor) cursor = ` --cursor '${nextCursor}'`;
+  }
+  append(`pol archive readRange --json --ref '${refs[19]}'`, { ref: refs[19], content: "SELECTED".repeat(200), hasMore: false });
+  const text = [refs[0], refs[19], refs.at(-1)].join("\n");
+  const input = `${trace.join("\n")}\n${end(text, "stop")}`;
+  const filtered = spawnSync(process.execPath, ["--input-type=module", "-e", PI_OUTPUT_FILTER], { input, encoding: "utf8" });
+  expect(filtered.status, filtered.stderr).toBe(0);
+  expect(Buffer.byteLength(filtered.stdout)).toBeLessThan(130_000);
+  expect(await run(filtered.stdout)).toMatchObject({ text });
+  const events = store.eventsAfter(session.jobId, 0);
+  const verdict = verifyDelivery({
+    goal: { kind: "shortlist", count: 3 },
+    text,
+    events,
+    deliverables: [],
+    readable: () => false,
+    published: [],
+    pending: false,
+  });
+  expect(verdict).toEqual({ ok: true, references: [refs[0], refs[19], refs.at(-1)] });
+  expect(filtered.stdout).not.toContain("SELECTED");
+  const pages = events.filter((row) => row.kind === "tool_result").map((row) => JSON.parse(JSON.parse(row.data).result.output));
+  expect(pages.flatMap((page) => page.data.items?.map((item: { ref: string }) => item.ref) ?? [])).toEqual(refs);
 });

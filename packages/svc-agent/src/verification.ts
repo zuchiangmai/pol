@@ -1,6 +1,7 @@
 import { asArray, asObject } from "@pol/svc-kit";
 import { inputDigest } from "./inbox.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
+import { ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
 
@@ -188,15 +189,19 @@ function sourceEvidence(result: Record<string, unknown>, sources: Map<string, st
         : "";
     if (!ref) continue;
     const body = asObject(row.body);
-    sources.set(ref, [ref, row.cid, row.title, body?.title, body?.url].filter(present));
+    const labels = [ref, row.cid, row.title, body?.title, body?.url].filter(present);
+    if (labels.length > 1 || !sources.has(ref)) sources.set(ref, labels);
   }
-  return (
-    data.nextCursor == null &&
-    data.hasMore !== true &&
-    data.syncing !== true &&
-    data.truncated !== true &&
-    asObject(result.sync)?.settled !== false
-  );
+  return data.nextCursor == null && data.hasMore !== true && pageIsIntact(result);
+}
+
+function mentions(text: string, label: string): boolean {
+  for (let pos = text.indexOf(label); pos !== -1; pos = text.indexOf(label, pos + 1)) {
+    const start = text.slice(Math.max(0, pos - 1), pos + 1);
+    const end = text.slice(pos + label.length - 1, pos + label.length + 1);
+    if (!/[\w-]{2}/.test(start) && !/[\w-]{2}/.test(end)) return true;
+  }
+  return false;
 }
 
 function matchingSources(sources: Map<string, string[]>, text: string) {
@@ -204,7 +209,7 @@ function matchingSources(sources: Map<string, string[]>, text: string) {
   for (const [ref, labels] of sources) {
     for (const label of new Set(labels)) unique.set(label, unique.has(label) ? undefined : ref);
   }
-  return [...sources].filter(([ref, labels]) => labels.some((label) => unique.get(label) === ref && text.includes(label)));
+  return [...sources].filter(([ref, labels]) => labels.some((label) => unique.get(label) === ref && mentions(text, label)));
 }
 
 export function verifyDelivery(input: {
@@ -221,7 +226,8 @@ export function verifyDelivery(input: {
   if (!present(text)) return { ok: false, reason: "No final answer was delivered." };
   const ids = new Set<string>();
   const sources = new Map<string, string[]>();
-  const archiveCalls = new Map<string, string>();
+  const archiveCalls = new Map<string, { command: string; read: string }>();
+  const cursors = new Map<string, string>();
   let searched = false;
   let attemptedPublication = false;
   for (const event of events) {
@@ -231,8 +237,13 @@ export function verifyDelivery(input: {
     if (event.kind === "deliverable" && present(data.id)) ids.add(data.id);
     if (event.kind === "tool_call" && data.tool === "bash" && present(data.callId)) {
       const command = asObject(data.input)?.command;
-      const read = present(command) ? /^\s*pol\s+archive\s+(index|list|search|readRange)\b[^;|&$\x60<>\n]*$/.exec(command)?.[1] : undefined;
-      if (read) archiveCalls.set(data.callId, read);
+      if (present(command)) {
+        const read = ARCHIVE_READ.exec(command)?.[1];
+        if (read) {
+          archiveCalls.set(data.callId, { command, read });
+          if (read !== "readRange") searched = false;
+        }
+      }
     }
     if (event.kind !== "tool_result") continue;
     if (present(data.tool) && CITY_PUBLISH_TOOLS.has(data.tool)) attemptedPublication = true;
@@ -242,12 +253,13 @@ export function verifyDelivery(input: {
     if (data.tool === "get_record") sourceEvidence(result, sources);
     if (data.tool === "search_records") searched = sourceEvidence(result, sources);
     if (data.tool === "bash" && present(data.callId) && present(result.output)) {
-      const command = archiveCalls.get(data.callId);
-      if (!command) continue;
+      const call = archiveCalls.get(data.callId);
+      if (!call) continue;
       const output = objectFromJson(result.output);
       if (output?.ok !== true) continue;
       const complete = sourceEvidence(output, sources);
-      if (command !== "readRange") searched = complete;
+      if (call.read === "index") searched = followsArchiveIndex(call.command, output, cursors) && complete;
+      else if (call.read !== "readRange") searched = complete;
     }
   }
   if (goal.kind === "publish" || (goal.kind === "answer" && attemptedPublication)) {
