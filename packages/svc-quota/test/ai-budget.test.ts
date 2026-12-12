@@ -166,6 +166,15 @@ test("earlier service usage keeps its origin, units and pending amount when a co
     ],
   });
   expect(JSON.stringify(bill)).not.toContain("previous-plan");
+  const summary = await call(ada, "ai-usage", { group: "service" });
+  expect(summary).toMatchObject({
+    groups: [{ key: "zutalk", spent: 180_000, pending: 100_800 }],
+    entries: [{ service: "zutalk", reason: "migration", state: "pending", purpose: "transcription", units: 3600, ceiling: 100_800 }],
+  });
+  expect(JSON.stringify(summary)).not.toContain("previous-plan");
+  expect((await call(eve, "ai-usage", { group: "service" })).entries).toEqual([]);
+  expect((await call(ada, "ai-usage", { group: "service", task: "other" })).entries).toEqual([]);
+  expect((await call(ada, "ai-usage", { group: "purpose" })).entries).toEqual([]);
   expect(await call(ada, "ai-budgets", { key: ada, group: "rule" })).toMatchObject({
     groups: [{ key: "legacy", pending: 100_800, spent: 180_000 }],
   });

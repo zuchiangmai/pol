@@ -104,63 +104,18 @@ export function usage(quota: Quota, who: string | undefined, input: AiUsageQuery
   if (group !== "detail") {
     const report = ai.reports().groups({ key: who, group, ...page, ...task });
     const groups = group === "group" ? report.groups.map((row) => ({ ...row, key: reference(payer, row.key) })) : report.groups;
-    return { ...common, entries: [], ...report, groups };
+    const entries =
+      group === "service" && groups.some((g) => g.pending > 0)
+        ? ai
+            .history(who, { ...task, month: page.month, limit: 100, pendingImports: true })
+            .items.filter((row) => groups.some((g) => g.key === row.service && g.pending > 0))
+            .map((row) => usageEntry(payer, row))
+        : [];
+    return { ...common, entries, ...report, groups };
   }
   const before = page.cursor === undefined ? undefined : Number(page.cursor);
   const { items, next } = ai.history(who, { ...task, before, month: page.month, limit: page.limit });
-  const entries = items.map((row) => {
-    const {
-      at,
-      service,
-      purpose,
-      task,
-      step,
-      state,
-      ceiling,
-      cost,
-      estimated,
-      failed,
-      reason,
-      input,
-      output,
-      read,
-      write,
-      reasoning,
-      units,
-    } = row;
-    return {
-      id: toHex(sha256(utf8(row.id))),
-      ...(row.bot ? { bot: row.bot } : {}),
-      ...(row.requestBytes === undefined
-        ? {}
-        : {
-            requestBytes: row.requestBytes,
-            messageBytes: row.messageBytes,
-            resultBytes: row.resultBytes,
-            definitionBytes: row.definitionBytes,
-            imageBytes: row.imageBytes,
-          }),
-      ...(task ? { taskRef: reference(payer, task) } : {}),
-      at,
-      service,
-      purpose,
-      task,
-      step,
-      state,
-      ceiling,
-      estimated,
-      failed,
-      ...(reason === "fallback" || reason === "retry" || reason === "compatibility" || reason === "migration" ? { reason } : {}),
-      input,
-      output,
-      read,
-      write,
-      reasoning,
-      units,
-      ...(cost === undefined ? {} : { cost }),
-      ...("estimatedCost" in row && typeof row.estimatedCost === "number" ? { estimatedCost: row.estimatedCost } : {}),
-    };
-  });
+  const entries = items.map((row) => usageEntry(payer, row));
   const taskTotal = input.task ? ai.reports().taskTotal(payer, input.task) : undefined;
   return {
     ...common,
@@ -168,6 +123,60 @@ export function usage(quota: Quota, who: string | undefined, input: AiUsageQuery
     entries,
     ...(taskTotal ? { taskTotal } : {}),
     ...(next === undefined ? {} : { nextCursor: String(next) }),
+  };
+}
+
+function usageEntry(payer: string, row: ReturnType<AiBudget["history"]>["items"][number]): AiUsage["entries"][number] {
+  const {
+    at,
+    service,
+    purpose,
+    task,
+    step,
+    state,
+    ceiling,
+    cost,
+    estimated,
+    failed,
+    reason,
+    input,
+    output,
+    read,
+    write,
+    reasoning,
+    units,
+  } = row;
+  return {
+    id: toHex(sha256(utf8(row.id))),
+    ...(row.bot ? { bot: row.bot } : {}),
+    ...(row.requestBytes === undefined
+      ? {}
+      : {
+          requestBytes: row.requestBytes,
+          messageBytes: row.messageBytes,
+          resultBytes: row.resultBytes,
+          definitionBytes: row.definitionBytes,
+          imageBytes: row.imageBytes,
+        }),
+    ...(task ? { taskRef: reference(payer, task) } : {}),
+    at,
+    service,
+    purpose,
+    task,
+    step,
+    state,
+    ceiling,
+    estimated,
+    failed,
+    ...(reason === "fallback" || reason === "retry" || reason === "compatibility" || reason === "migration" ? { reason } : {}),
+    input,
+    output,
+    read,
+    write,
+    reasoning,
+    units,
+    ...(cost === undefined ? {} : { cost }),
+    ...("estimatedCost" in row && typeof row.estimatedCost === "number" ? { estimatedCost: row.estimatedCost } : {}),
   };
 }
 

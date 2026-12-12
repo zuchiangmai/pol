@@ -98,7 +98,7 @@ function Figures({ desk, balance }: { readonly desk: Desk; readonly balance: AiB
         <dd>{usd(balance.held)}</dd>
       </div>
       <div>
-        <dt>{t("Pending Review")}</dt>
+        <dt>{t("Unconfirmed")}</dt>
         <dd>{usd(balance.pending)}</dd>
       </div>
       {balance.source ? (
@@ -459,7 +459,7 @@ function Spending({ desk, budget, api }: Pick<EditorProps, "desk" | "budget" | "
                     <b>{label(desk, row.key)}</b>
                     <b>{usd(row.spent)}</b>
                   </div>
-                  <span>{t("{reserved} reserved · {pending} pending", { reserved: usd(row.held), pending: usd(row.pending) })}</span>
+                  <span>{t("{reserved} reserved · {pending} unconfirmed", { reserved: usd(row.held), pending: usd(row.pending) })}</span>
                 </div>
               ))
             ) : (
@@ -494,9 +494,11 @@ function Detail({ desk, api, budget, refresh, update }: EditorProps) {
       {balance ? <Figures desk={desk} balance={balance} /> : null}
       {Number(balance?.pending) > 0 ? (
         <span>
-          {t("Pending amounts reduce the available budget and are excluded from spending.")}
+          {balance?.limit === undefined
+            ? t("Unconfirmed amounts are excluded from spending. No action needed.")
+            : t("Unconfirmed amounts count toward this month’s budget but are excluded from spending. No action needed.")}
           {imported && Number(imported) > 0
-            ? " " + t("Imported usage accounts for {amount} of this amount.", { amount: usd(imported) })
+            ? ` ${t("Imported usage accounts for {amount} of this amount.", { amount: usd(imported) })}`
             : null}
         </span>
       ) : null}

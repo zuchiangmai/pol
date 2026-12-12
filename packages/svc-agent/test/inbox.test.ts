@@ -544,10 +544,10 @@ test("held and unsettled spending, a paused account and a city-wide budget each 
   const id = ai.reserve({ id: "other-call", payer: asker, service: "art", purpose: "image", provider: "Mock", ceiling: 100 });
   expect(start).toThrow(/reserved.*wait/i);
   ai.pending(id);
-  expect(start).toThrow(/billing check.*coordinator/i);
+  expect(start).toThrow(/unconfirmed usage.*later/i);
   set(asker, 1_000_000);
   set("total", 100);
-  expect(start).toThrow(/city.wide.*billing check.*coordinator/i);
+  expect(start).toThrow(/city.wide.*unconfirmed usage.*later/i);
   set("total", 0);
   expect(start).toThrow(/city.wide.*paused.*coordinator/i);
   expect(h.prompts).toEqual([]);

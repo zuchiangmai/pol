@@ -134,7 +134,7 @@ test("a personal AI bill separates pending money and opens only the selected tas
             balance: { spent: 160_000, limit: 1_000_000, available: 440_000, held: 200_000, pending: 200_000, cityFull: true },
             groups: [
               {
-                key: input.group === "task" ? "article-1" : "agent",
+                key: input.group === "task" ? "article-1" : "zutalk",
                 spent: 160_000,
                 attempts: 4,
                 pending: 200_000,
@@ -175,7 +175,9 @@ test("a personal AI bill separates pending money and opens only the selected tas
                         ]
                       : []),
                   ]
-                : [],
+                : input.group === "service"
+                  ? [{ ...imported, id: "old", purpose: "transcription", state: "pending", ceiling: 100_800, units: 3600 }]
+                  : [],
           };
         }}
       />,
@@ -183,8 +185,16 @@ test("a personal AI bill separates pending money and opens only the selected tas
   });
   const pane = box.querySelector(".sv-ai-usage");
   expect(pane?.textContent).toContain("0.44");
+  expect(pane?.textContent).toContain(
+    domain("pol-services")("Unconfirmed amounts count toward this month’s budget but are excluded from spending. No action needed."),
+  );
   expect(pane?.querySelector('[role="status"]')).not.toBeNull();
   expect(pane?.textContent).toContain("0.20");
+  const firstPage = pane?.querySelector(".sv-ai-items")?.textContent;
+  expect(firstPage).toContain("0.1008");
+  expect(firstPage).toContain("0.0992");
+  expect(firstPage).toContain(domain("pol-services")("{h} hr {m} min {s} sec", { h: 1, m: 0, s: 0 }));
+  expect(queries).toHaveLength(1);
   const pick = pane?.querySelector("select");
   if (!pick) throw new Error("No AI breakdown");
   await act(async () => {
@@ -231,7 +241,7 @@ test("a personal AI bill separates pending money and opens only the selected tas
   expect(heading).toContain(t("Imported Usage"));
   expect(heading).not.toContain("23:59");
   expect(heading).toContain("ZuTalk");
-  const note = t("Earlier usage is awaiting confirmation. This amount reduces your available budget.");
+  const note = t("This earlier amount is unconfirmed and excluded from spending.");
   expect(entries?.[3]?.textContent).toContain(note);
   expect(entries?.[4]?.textContent).toContain(t("Amount unknown"));
   expect(entries?.[4]?.textContent).not.toContain(note);

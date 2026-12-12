@@ -226,6 +226,8 @@ test("personal budget preview explains pending usage, city impact and actual req
   expect(box.querySelector('[role="alert"]')?.textContent).toBe("无法预览预算。");
   expect(box.querySelector(".em-ai-detail")?.textContent).toContain("1.80");
   expect(box.querySelector(".em-ai-detail")?.textContent).toContain("未计入已用");
+  expect(box.querySelector(".em-ai-detail")?.textContent).toContain("无需操作");
+  expect(box.querySelector(".em-ai-detail")?.textContent).not.toContain("暂占预算");
   unavailable = false;
   pending = 4_000_000;
   await action("preview");

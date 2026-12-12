@@ -115,23 +115,29 @@ function Balance({ usage, t }: { readonly usage: AiUsage; readonly t: T }) {
         </span>
       </div>
       <dl className="sv-ai-balance">
-        <div>
-          <dt>{t("Monthly Budget")}</dt>
-          <dd>{b.limit === undefined ? "—" : dollars(b.limit)}</dd>
-        </div>
+        {b.limit !== undefined ? (
+          <div>
+            <dt>{t("Monthly Budget")}</dt>
+            <dd>{dollars(b.limit)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>{t("Spent This Month")}</dt>
           <dd>{dollars(b.spent)}</dd>
         </div>
-        <div>
-          <dt>{t("Reserved")}</dt>
-          <dd>{dollars(b.held)}</dd>
-        </div>
-        <div>
-          <dt>{t("Pending Review")}</dt>
-          <dd>{dollars(b.pending)}</dd>
-        </div>
-        {b.source ? (
+        {Number(b.held) > 0 ? (
+          <div>
+            <dt>{t("Reserved")}</dt>
+            <dd>{dollars(b.held)}</dd>
+          </div>
+        ) : null}
+        {Number(b.pending) > 0 ? (
+          <div>
+            <dt>{t("Unconfirmed")}</dt>
+            <dd>{dollars(b.pending)}</dd>
+          </div>
+        ) : null}
+        {b.source && b.source !== "service" ? (
           <div>
             <dt>{t("Source")}</dt>
             <dd>{name(t, b.source)}</dd>
@@ -150,9 +156,45 @@ function Balance({ usage, t }: { readonly usage: AiUsage; readonly t: T }) {
           </div>
         ) : null}
       </dl>
+      {Number(b.pending) > 0 ? (
+        <p>
+          {b.limit === undefined
+            ? t("Unconfirmed amounts are excluded from spending. No action needed.")
+            : t("Unconfirmed amounts count toward this month’s budget but are excluded from spending. No action needed.")}
+        </p>
+      ) : null}
       {b.cityFull ? <p role="status">{t("The citywide budget is used up. New spending is paused.")}</p> : null}
     </>
   );
+}
+
+function groupSummary(t: T, item: AiUsage["groups"][number], entries: AiUsage["entries"]) {
+  const older = entries.filter(
+    (row) =>
+      row.service === item.key &&
+      row.reason === "migration" &&
+      row.purpose === "transcription" &&
+      row.state === "pending" &&
+      Number(row.ceiling) > 0 &&
+      Number(row.units) > 0,
+  );
+  const amount = older.reduce((sum, row) => sum + Number(row.ceiling), 0);
+  const seconds = older.reduce((sum, row) => sum + Number(row.units), 0);
+  const imported = amount > 0 && amount <= Number(item.pending);
+  const rest = Number(item.pending) - (imported ? amount : 0);
+  return [
+    imported
+      ? t("Earlier transcription total · {duration} · {amount} unconfirmed", {
+          duration: t("{h} hr {m} min {s} sec", { h: Math.floor(seconds / 3600), m: Math.floor(seconds / 60) % 60, s: seconds % 60 }),
+          amount: dollars(amount),
+        })
+      : t("{n, plural, one {# attempt} other {# attempts}}", { n: Number(item.attempts) }),
+    Number(item.held) > 0 ? t("{amount} reserved", { amount: dollars(item.held) }) : "",
+    rest > 0 ? t("{amount} unconfirmed", { amount: dollars(rest) }) : "",
+    Number(item.failed) > 0 ? t("{amount} on unsuccessful attempts", { amount: dollars(item.failed) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function taskName(t: T, key: string) {
@@ -187,7 +229,7 @@ function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; read
     entry.state === "void"
       ? t("No Charge")
       : entry.state === "pending"
-        ? t("Pending Review")
+        ? t("Unconfirmed")
         : entry.state === "held"
           ? t("Reserved")
           : entry.failed
@@ -218,7 +260,7 @@ function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; read
           </span>
         ) : null}
         {imported && entry.state === "pending" && Number(entry.ceiling) > 0 ? (
-          <span>{t("Earlier usage is awaiting confirmation. This amount reduces your available budget.")}</span>
+          <span>{t("This earlier amount is unconfirmed and excluded from spending.")}</span>
         ) : null}
         {entry.taskRef ? <span>{t("Task reference {reference}", { reference: entry.taskRef })}</span> : null}
         {entry.estimatedCost !== undefined ? <span>{t("Estimate {amount}", { amount: dollars(entry.estimatedCost) })}</span> : null}
@@ -336,7 +378,7 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
                   {[
                     t("{n, plural, one {# attempt} other {# attempts}}", { n: Number(taskTotal.attempts) }),
                     Number(taskTotal.held) > 0 ? t("{amount} reserved", { amount: dollars(taskTotal.held) }) : "",
-                    Number(taskTotal.pending) > 0 ? t("{amount} pending", { amount: dollars(taskTotal.pending) }) : "",
+                    Number(taskTotal.pending) > 0 ? t("{amount} unconfirmed", { amount: dollars(taskTotal.pending) }) : "",
                     Number(taskTotal.unresolved) > 0
                       ? t("{n, plural, one {# unsettled attempt} other {# unsettled attempts}}", { n: Number(taskTotal.unresolved) })
                       : "",
@@ -374,16 +416,7 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
                           : ""}
                       </b>
                     </div>
-                    <span>
-                      {[
-                        t("{n, plural, one {# attempt} other {# attempts}}", { n: Number(item.attempts) }),
-                        Number(item.held) > 0 ? t("{amount} reserved", { amount: dollars(item.held) }) : "",
-                        Number(item.pending) > 0 ? t("{amount} pending", { amount: dollars(item.pending) }) : "",
-                        Number(item.failed) > 0 ? t("{amount} on unsuccessful attempts", { amount: dollars(item.failed) }) : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
+                    <span>{groupSummary(t, item, group === "service" ? usage.entries : [])}</span>
                   </li>
                 ))}
           </ul>
