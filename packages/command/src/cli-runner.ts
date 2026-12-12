@@ -75,6 +75,7 @@ export type PreparedCliCommand =
       readonly flags: GlobalCliFlags;
       readonly appName: string;
       readonly cmdName: string;
+      readonly expectedDid?: string | null;
       readonly parsedArgs: Record<string, unknown>;
       readonly baseInput?: Record<string, unknown>;
       readonly pass?: ScopedPass;
@@ -759,7 +760,12 @@ export async function prepareCliCommand(
   argv: readonly string[],
   resolver: CliSchemaResolver,
   io: CliIo = DEFAULT_CLI_IO,
-  overrides?: { readonly dataDir?: string; readonly defaultLocal?: boolean; readonly brokerPass?: ScopedPass },
+  overrides?: {
+    readonly dataDir?: string;
+    readonly defaultLocal?: boolean;
+    readonly brokerPass?: ScopedPass;
+    readonly expectedDid?: string | null;
+  },
 ): Promise<PreparedCliCommand> {
   let flags: GlobalCliFlags;
   try {
@@ -1073,6 +1079,25 @@ export async function prepareCliCommand(
     if (!precheck.ok) return { kind: "done", code: emitOutcome(precheck, flags.json, io) };
   }
   const forwardToDaemonBroker = !overrides?.brokerPass && pass?.brokerToken !== undefined;
+  const expectedDid = overrides?.expectedDid;
+  if (forwardToDaemonBroker && expectedDid !== undefined) {
+    return {
+      kind: "done",
+      code: emitOutcome(
+        {
+          ok: false,
+          error: {
+            code: "forbidden",
+            retryable: false,
+            messageKey: "The broker cannot verify the selected account.",
+            nextStep: "Use the scoped CLI directly.",
+          },
+        },
+        flags.json,
+        io,
+      ),
+    };
+  }
   if (pass && !forwardToDaemonBroker) {
     const { enforcePass } = await import("./pass.ts");
     const precheck = await enforcePass(pass, appName, cmdName, staticDescriptor.effect);
@@ -1093,13 +1118,14 @@ export async function prepareCliCommand(
     flags: effectiveFlags,
     appName,
     cmdName,
+    ...(expectedDid !== undefined ? { expectedDid } : {}),
     parsedArgs,
     ...(baseInput !== undefined ? { baseInput } : {}),
     ...(pass ? { pass } : {}),
     dataDir,
     ...(effectiveCity !== undefined ? { effectiveCity } : {}),
     effectiveLocal,
-    effectiveDaemon: forwardToDaemonBroker || effectiveDaemon,
+    effectiveDaemon: expectedDid === undefined && (forwardToDaemonBroker || effectiveDaemon),
     nonInteractive,
   };
 }
@@ -1246,18 +1272,35 @@ export class CliRunnerService extends Service {
     io: CliIo = this.ctx.get("cliIo", false) ?? DEFAULT_CLI_IO,
     options?: { readonly signal?: AbortSignal; readonly warm?: boolean; readonly brokerPass?: ScopedPass },
   ): Promise<number> {
-    const { flags, appName, cmdName, parsedArgs, pass, effectiveCity } = prepared;
+    const { flags, appName, cmdName, parsedArgs, pass, effectiveCity, expectedDid } = prepared;
     const brokerPass = options?.brokerPass;
     const activePass = pass ?? brokerPass;
     const restrictedSession = activePass !== undefined;
     const autoApprove = flags.yes && !restrictedSession;
     const warm = options?.warm === true;
     const commands = this.ctx.commands;
+    const accountChanged = () => expectedDid !== undefined && (this.ctx.get("keys", false)?.did() ?? null) !== expectedDid;
+    const rejectChange = () =>
+      emitOutcome(
+        {
+          ok: false,
+          error: {
+            code: "conflict",
+            field: "expectedDid",
+            retryable: false,
+            messageKey: "The active account changed.",
+            nextStep: "Check the active account and repeat the action.",
+          },
+        },
+        flags.json,
+        io,
+      );
     let didWrite = false;
     const { signal, cleanup: cleanupSignal } = createCommandSignal(options?.signal);
     const emit = createProgressEmitter(flags.json, io);
     try {
       if (warm) await commands.catchUp();
+      if (accountChanged()) return rejectChange();
       const cmds = await commands.commandsOf(appName);
       if (!cmds) return emitOutcome(missingAppOutcome(appName), flags.json, io);
       const spec = cmds[cmdName];
@@ -1276,6 +1319,10 @@ export class CliRunnerService extends Service {
 
       const sync = spec.effect === "read" && !commands.local ? await commands.settleReads({ signal }) : undefined;
 
+      if (expectedDid !== undefined) {
+        await commands.catchUp();
+        if (accountChanged()) return rejectChange();
+      }
       const descriptor = commandDescriptorOf(spec);
       if (descriptor.confirm && !autoApprove) {
         const nonInteractive = restrictedSession || flags.json || io.isTTY !== true;
@@ -1334,6 +1381,10 @@ export class CliRunnerService extends Service {
             flags.json,
             io,
           );
+        }
+        if (expectedDid !== undefined) {
+          await commands.catchUp();
+          if (accountChanged()) return rejectChange();
         }
       }
 
@@ -1421,12 +1472,18 @@ export class CliRunnerService extends Service {
   async runCommand(
     argv: readonly string[],
     io: CliIo = this.ctx.get("cliIo", false) ?? DEFAULT_CLI_IO,
-    options?: { readonly signal?: AbortSignal; readonly warm?: boolean; readonly brokerPass?: ScopedPass },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly warm?: boolean;
+      readonly brokerPass?: ScopedPass;
+      readonly expectedDid?: string | null;
+    },
   ): Promise<number> {
     const prepared = await prepareCliCommand(argv, this.resolver(), io, {
       dataDir: this.ctx.commands.dataDir,
       defaultLocal: this.ctx.commands.local,
       ...(options?.brokerPass ? { brokerPass: options.brokerPass } : {}),
+      ...(options?.expectedDid !== undefined ? { expectedDid: options.expectedDid } : {}),
     });
     if (prepared.kind === "done") return prepared.code;
     return this.executePreparedCommand(prepared, io, options);

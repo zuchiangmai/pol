@@ -111,16 +111,18 @@ export async function runResumeCli(
 export async function runCommandCli(
   argv: readonly string[],
   io: CliIo = DEFAULT_CLI_IO,
-  options?: { readonly warmRuntime?: CommandRuntime; readonly signal?: AbortSignal },
+  options?: { readonly warmRuntime?: CommandRuntime; readonly signal?: AbortSignal; readonly expectedDid?: string | null },
 ): Promise<number> {
+  const account = options?.expectedDid !== undefined ? { expectedDid: options.expectedDid } : {};
   if (options?.warmRuntime) {
     return options.warmRuntime.app.ctx.cliRunner.runCommand(argv, io, {
+      ...account,
       ...(options.signal ? { signal: options.signal } : {}),
       warm: true,
     });
   }
 
-  const prepared = await prepareCliCommand(argv, STATIC_SCHEMA_RESOLVER, io);
+  const prepared = await prepareCliCommand(argv, STATIC_SCHEMA_RESOLVER, io, account);
   if (prepared.kind === "done") return prepared.code;
 
   if (prepared.pass?.brokerToken !== undefined) {
