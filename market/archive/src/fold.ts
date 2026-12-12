@@ -1113,7 +1113,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const id = byRef.get(here(a.body.deck));
     const b = id === undefined ? undefined : blocks.get(id);
     const file = r.articles?.get(a.body.file);
-    if (b?.kind !== "deck" || b.archived || !file) continue;
+    if (b?.kind !== "deck" || (b.archived && a.by !== city.did) || !file) continue;
     const lang = a.body.lang === "" ? "" : translationLang(a.body.lang);
     const had = b.articles?.get(lang);
     const may = a.by === city.did || canFlip(w, b, a.by) || (!had && residents.has(a.by));
