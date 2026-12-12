@@ -12,13 +12,15 @@ interface MeterRegistry {
 export function moneySource(ledger: LedgerBook, grants: (now: number) => readonly ActiveGrantPurse[], monthly: () => number): MeterSource {
   let at = Number.NaN;
   let lastMonthly = Number.NaN;
+  let revision = -1;
   let last: CityOverviewReport | undefined;
   const report = (now: number): CityOverviewReport => {
     const curMonthly = monthly();
-    if (last === undefined || at !== now || lastMonthly !== curMonthly) {
+    if (last === undefined || at !== now || lastMonthly !== curMonthly || revision !== ledger.revision()) {
       last = ledger.overview({ allActiveGrants: grants(now), residentMonthlyMicros: curMonthly, nowMs: now });
       at = now;
       lastMonthly = curMonthly;
+      revision = ledger.revision();
     }
     return last;
   };
@@ -39,6 +41,7 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
         .map((r) => r.did);
     },
     spentMicros(person, now) {
+      if (ledger.shared(now)) return 0;
       if (person === undefined) {
         const r = report(now);
         return r.monthLiveMicros + r.monthAsyncMicros + r.monthAiMicros;

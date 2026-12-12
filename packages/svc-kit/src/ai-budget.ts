@@ -441,6 +441,73 @@ export class AiBudget {
       );
     });
   }
+  carryService(
+    service: string,
+    at: number,
+    rows: readonly {
+      id: string;
+      payer: string;
+      purpose: string;
+      group?: string;
+      amount: number;
+      units: number;
+      state: "held" | "settled" | "pending";
+    }[],
+  ): void {
+    if (!rows.length) return;
+    this.transaction(() => {
+      const month = monthOf(at);
+      if (!service || month !== monthOf(this.now())) throw new SvcFailure("bad", "Carry only this month's service receipts.");
+      const provider = `legacy:${service}`;
+      const existing = this.db.prepare("select month,payer,provider,purpose,ceiling,price from ai_calls where id=?");
+      const insert = this.db.prepare(`insert into ai_calls(
+        id,payer,month,at,service,purpose,task,step,bundle,reason,provider,model,price,rule,revision,ceiling,state,units,source,cost,receipt,closed
+      ) values(?,?,?,?,?,?,'','',?,'migration',?,'',?,'legacy',?,?,?,?,?,?,?,?)`);
+      const revision = this.revision();
+      for (const row of rows) {
+        const payer = this.canonical(row.payer);
+        const amount = money(row.amount);
+        if (!row.id || !payer || !row.purpose || !Number.isSafeInteger(row.units) || row.units < 0)
+          throw new SvcFailure("bad", "Invalid legacy service receipt.");
+        const price = JSON.stringify({ state: row.state, units: row.units });
+        const prior = existing.get(row.id);
+        if (prior) {
+          if (
+            prior.provider !== provider ||
+            prior.month !== month ||
+            this.canonical(String(prior.payer)) !== payer ||
+            prior.purpose !== row.purpose ||
+            prior.ceiling !== amount ||
+            prior.price !== price
+          )
+            throw new SvcFailure("bad", "Conflicting legacy service receipt.");
+          continue;
+        }
+        const paid = row.state === "settled";
+        insert.run(
+          row.id,
+          payer,
+          month,
+          at,
+          service,
+          row.purpose,
+          row.group ?? row.id,
+          provider,
+          price,
+          revision,
+          amount,
+          row.state,
+          row.units,
+          paid ? "reconciled" : "",
+          paid ? amount : null,
+          paid ? row.id : null,
+          paid ? at : null,
+        );
+        this.add(month, payer, paid ? amount : 0, row.state === "held" ? amount : 0, row.state === "pending" ? amount : 0);
+      }
+    });
+  }
+
   adjust(change: { id: string; by: string; reference: string; delta: number }) {
     this.transaction(() => {
       const row = this.lookup(change.id);

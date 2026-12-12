@@ -2,7 +2,22 @@ import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { asArray, asObject, type CityServiceHub, int, type KeyState, ProviderError, providerJson, timedFetch } from "@pol/svc-kit";
+import {
+  type AiBilling,
+  asArray,
+  asObject,
+  billingAttempt,
+  type CityServiceHub,
+  callOpenAiCompatible,
+  int,
+  type KeyState,
+  ProviderError,
+  providerJson,
+  type ReportTranscription,
+  type RoutedChatRequest,
+  timedFetch,
+  transcriptionJson,
+} from "@pol/svc-kit";
 import type { ValueMap } from "@pol/zu";
 
 const MAX_TOKENS = 500_000;
@@ -93,20 +108,21 @@ export async function mintSonioxKeys(opts: {
   readonly base: string;
   readonly key: string;
   readonly sessionId: string;
+  readonly claimToken: string;
   readonly sessionCapS: number;
   readonly count: number;
   readonly timeoutMs: number;
   readonly fetcher: typeof fetch;
 }): Promise<string[]> {
   const url = `${trimBase(opts.base)}/v1/auth/temporary-api-key`;
-  const body = JSON.stringify({
-    usage_type: "transcribe_websocket",
-    single_use: true,
-    expires_in_seconds: 300,
-    max_session_duration_seconds: opts.sessionCapS,
-    client_reference_id: `pol-zutalk:${opts.sessionId}`,
-  });
-  const tasks = Array.from({ length: opts.count }, async () => {
+  const tasks = Array.from({ length: opts.count }, async (_, lane) => {
+    const body = JSON.stringify({
+      usage_type: "transcribe_websocket",
+      single_use: true,
+      expires_in_seconds: 300,
+      max_session_duration_seconds: opts.sessionCapS,
+      client_reference_id: `pol-zutalk:${opts.sessionId}:${opts.claimToken}:${lane}`,
+    });
     const res = await timedFetch(
       "Soniox",
       opts.fetcher,
@@ -262,6 +278,8 @@ export async function transcribeSonioxFile(opts: {
   readonly fetcher: typeof fetch;
   readonly sleep: (ms: number) => Promise<void>;
   readonly webhook?: SonioxWebhookTarget;
+  readonly report?: ReportTranscription;
+  readonly onSubmit?: () => void;
 }): Promise<ZutalkToken[]> {
   const provider = "Soniox";
   const url = (path: string) => `${trimBase(opts.base)}${path}`;
@@ -289,9 +307,10 @@ export async function transcribeSonioxFile(opts: {
 
   try {
     const reqBody = buildSonioxTranscriptionBody(fileId, opts.jobName, opts.context, opts.webhook);
+    const read = (res: Response) => transcriptionJson(provider, res, opts.report);
+    opts.onSubmit?.();
     const created = asObject(
-      await providerJson(
-        provider,
+      await read(
         await timedFetch(
           provider,
           opts.fetcher,
@@ -313,10 +332,7 @@ export async function transcribeSonioxFile(opts: {
     let polls = 0;
     for (;;) {
       const statusObj = asObject(
-        await providerJson(
-          provider,
-          await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}`), { headers: auth }, 30_000),
-        ),
+        await read(await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}`), { headers: auth }, 30_000)),
       );
       if (statusObj?.status === "completed") break;
       if (statusObj?.status === "error") {
@@ -338,10 +354,7 @@ export async function transcribeSonioxFile(opts: {
     }
 
     const transcript = asObject(
-      await providerJson(
-        provider,
-        await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}/transcript`), { headers: auth }, 120_000),
-      ),
+      await read(await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}/transcript`), { headers: auth }, 120_000)),
     );
     const rawTokens = asArray(transcript?.tokens);
     if (!rawTokens) throw new ProviderError(provider, 502, "missing tokens");
@@ -383,127 +396,62 @@ function sanitizeLine(raw: string, maxChars: number): string {
 
 class MalformedChatJsonError extends ProviderError {}
 
-function extractChatJson(provider: string, reply: unknown): { json: Record<string, unknown>; cut: boolean } {
-  const root = asObject(reply);
-  if (!root || (root.error !== undefined && root.error !== null)) {
-    throw new ProviderError(provider, 502, `${provider} returned an error`);
-  }
-  const choices = asArray(root.choices);
-  const first = asObject(choices?.[0]);
-  if (!first || (first.error !== undefined && first.error !== null) || first.finish_reason === "error") {
-    throw new ProviderError(provider, 502, `${provider} choice failed`);
-  }
-  const cut = first.finish_reason === "length";
-  const msg = asObject(first.message);
-  const content = typeof msg?.content === "string" ? msg.content.trim() : "";
-  if (!content) throw new MalformedChatJsonError(provider, 502, `${provider} returned empty content`);
-  const cleaned = content.startsWith("```") ? content.replace(/^```(?:json)?\s*|\s*```$/g, "") : content;
-  try {
-    const parsed: unknown = JSON.parse(cleaned);
-    const obj = asObject(parsed);
-    if (!obj) throw new MalformedChatJsonError(provider, 502, `${provider} returned non-object JSON`);
-    return { json: obj, cut };
-  } catch (err) {
-    if (err instanceof ProviderError) throw err;
-    throw new MalformedChatJsonError(provider, 502, `${provider} returned malformed JSON`);
-  }
-}
-
-async function runDeepSeekJson(opts: {
+interface AiDeps {
   readonly aiBase: string;
   readonly aiModel: string;
   readonly aiKeys: KeyState;
   readonly hub?: CityServiceHub;
-  readonly system: string;
-  readonly user: string;
-  readonly schema: Record<string, unknown>;
+  readonly billing?: AiBilling;
   readonly timeoutMs: number;
   readonly fetcher: typeof fetch;
-}): Promise<{ model: string; json: Record<string, unknown>; cut: boolean }> {
-  const systemPrompt = `${opts.system}\nReturn strictly valid JSON matching this schema: ${JSON.stringify(opts.schema)}`;
-  if (opts.hub && opts.hub.aiChain("fast").length > 0) {
-    const res = await opts.hub.chat({
-      slot: "fast",
-      json: true,
-      maxTokens: AI_TRANSLATE_MAX_TOKENS,
-      timeoutMs: opts.timeoutMs,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: opts.user },
-      ],
-    });
-    const cleaned = res.text.trim().startsWith("```") ? res.text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "") : res.text.trim();
-    try {
-      const parsed: unknown = JSON.parse(cleaned);
-      const obj = asObject(parsed);
-      if (!obj) throw new MalformedChatJsonError(res.provider, 502, `${res.provider} returned non-object JSON`);
-      return { model: res.model, json: obj, cut: Boolean(res.cut) };
-    } catch (err) {
-      if (err instanceof ProviderError) throw err;
-      throw new MalformedChatJsonError(res.provider, 502, `${res.provider} returned malformed JSON`);
-    }
-  }
-  const dsKey = opts.aiKeys.need("DeepSeek");
-  const url = `${trimBase(opts.aiBase)}/chat/completions`;
-  const baseBody: Record<string, unknown> = {
-    model: opts.aiModel,
+}
+
+async function runDeepSeekJson(
+  opts: AiDeps & {
+    readonly system: string;
+    readonly user: string;
+    readonly schema: Record<string, unknown>;
+  },
+): Promise<{ model: string; json: Record<string, unknown>; cut: boolean }> {
+  const system = `${opts.system}\nReturn strictly valid JSON matching this schema: ${JSON.stringify(opts.schema)}`;
+  const req: RoutedChatRequest = {
+    slot: "fast",
+    json: true,
+    maxTokens: AI_TRANSLATE_MAX_TOKENS,
+    timeoutMs: opts.timeoutMs,
     messages: [
-      {
-        role: "system",
-        content: systemPrompt,
-      },
+      { role: "system", content: system },
       { role: "user", content: opts.user },
     ],
-    max_tokens: AI_TRANSLATE_MAX_TOKENS,
-    response_format: { type: "json_object" },
-    stream: false,
+    ...(opts.billing ? { billing: opts.billing } : {}),
   };
-  const post = async (body: Record<string, unknown>): Promise<unknown> => {
-    const res = await timedFetch(
-      "DeepSeek",
-      opts.fetcher,
-      url,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${dsKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(body),
-      },
-      opts.timeoutMs,
-    );
-    return providerJson("DeepSeek", res);
-  };
-
-  let answer: unknown;
+  const hub = opts.hub?.aiChain("fast").length ? opts.hub : undefined;
+  const res = hub
+    ? await hub.chat(req)
+    : await callOpenAiCompatible({
+        providerId: "deepseek",
+        providerLabel: "DeepSeek",
+        baseUrl: opts.aiBase,
+        model: opts.aiModel,
+        key: opts.aiKeys.need("DeepSeek"),
+        req,
+        timeoutMs: opts.timeoutMs,
+        fetcher: opts.fetcher,
+      });
+  if (!hub) opts.aiKeys.worked();
+  const text = res.text.trim();
+  const cleaned = text.startsWith("```") ? text.replace(/^```(?:json)?\s*|\s*```$/g, "") : text;
   try {
-    try {
-      answer = await post({ ...baseBody, thinking: { type: "disabled" } });
-    } catch (err) {
-      if (!(err instanceof ProviderError) || err.status !== 400) throw err;
-      answer = await post({ ...baseBody, reasoning_effort: "low" });
-    }
-    const { json, cut } = extractChatJson("DeepSeek", answer);
-    const model = typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : opts.aiModel;
-    opts.aiKeys.worked();
-    return { model, json, cut };
-  } catch (err) {
-    if (err instanceof ProviderError) opts.aiKeys.failed(err.status);
-    throw err;
-  }
+    const parsed: unknown = JSON.parse(cleaned);
+    const obj = asObject(parsed);
+    if (obj) return { model: res.model, json: obj, cut: Boolean(res.cut) };
+  } catch {}
+  throw new MalformedChatJsonError(res.provider, 502, `${res.provider} returned malformed JSON`);
 }
 
 export async function generateTitlesWithAi(
   req: TitlesRequest,
-  deps: {
-    readonly aiBase: string;
-    readonly aiModel: string;
-    readonly aiKeys: KeyState;
-    readonly hub?: CityServiceHub;
-    readonly timeoutMs: number;
-    readonly fetcher: typeof fetch;
-  },
+  deps: AiDeps,
 ): Promise<{ model: string; titles: string[]; tags: Array<{ label: string; atMs: number }> }> {
   let system = TITLES_SYSTEM_PROMPT;
   if (req.spoken.length > 0) system += `\nSpoken languages: ${req.spoken.join(", ")}`;
@@ -576,14 +524,7 @@ export async function generateTitlesWithAi(
 
 export async function translateBatchWithAi(
   req: TranslateRequest,
-  deps: {
-    readonly aiBase: string;
-    readonly aiModel: string;
-    readonly aiKeys: KeyState;
-    readonly hub?: CityServiceHub;
-    readonly timeoutMs: number;
-    readonly fetcher: typeof fetch;
-  },
+  deps: AiDeps,
 ): Promise<{
   model: string;
   answers: Array<{ id: number; unclear: boolean; facts: string[]; to: Record<string, string> }>;
@@ -636,6 +577,17 @@ export async function translateBatchWithAi(
     },
   };
 
+  const split = async () => {
+    const mid = Math.ceil(req.lines.length / 2);
+    const first = req.lines.slice(0, mid);
+    const second = req.lines.slice(mid);
+    const retry = deps.billing ? { ...deps, billing: billingAttempt(deps.billing, "split") } : deps;
+    const left = await translateBatchWithAi({ ...req, lines: first }, retry);
+    const before = [...req.before, ...first.map(({ speaker, lang, text }) => ({ speaker, lang, text }))].slice(-MAX_CONTEXT_LINES);
+    const right = await translateBatchWithAi({ ...req, before, lines: second }, retry);
+    return { model: right.model || left.model, answers: [...left.answers, ...right.answers] };
+  };
+
   let result: { model: string; json: Record<string, unknown>; cut: boolean };
   try {
     result = await runDeepSeekJson({
@@ -646,34 +598,14 @@ export async function translateBatchWithAi(
     });
   } catch (err) {
     if (!(err instanceof MalformedChatJsonError)) throw err;
-    if (req.lines.length > 1) {
-      const mid = Math.ceil(req.lines.length / 2);
-      const firstHalf = req.lines.slice(0, mid);
-      const secondHalf = req.lines.slice(mid);
-      const left = await translateBatchWithAi({ ...req, lines: firstHalf }, deps);
-      const rightBefore = [...req.before, ...firstHalf.map(({ speaker, lang, text }) => ({ speaker, lang, text }))].slice(
-        -MAX_CONTEXT_LINES,
-      );
-      const right = await translateBatchWithAi({ ...req, before: rightBefore, lines: secondHalf }, deps);
-      return { model: right.model || left.model, answers: [...left.answers, ...right.answers] };
-    }
+    if (req.lines.length > 1) return split();
     return { model: deps.aiModel, answers: [] };
   }
 
   const { model, json, cut } = result;
   const rawLines = asArray(json.lines);
   if (!rawLines || (cut && rawLines.length < req.lines.length)) {
-    if (req.lines.length > 1) {
-      const mid = Math.ceil(req.lines.length / 2);
-      const firstHalf = req.lines.slice(0, mid);
-      const secondHalf = req.lines.slice(mid);
-      const left = await translateBatchWithAi({ ...req, lines: firstHalf }, deps);
-      const rightBefore = [...req.before, ...firstHalf.map(({ speaker, lang, text }) => ({ speaker, lang, text }))].slice(
-        -MAX_CONTEXT_LINES,
-      );
-      const right = await translateBatchWithAi({ ...req, before: rightBefore, lines: secondHalf }, deps);
-      return { model: right.model || left.model, answers: [...left.answers, ...right.answers] };
-    }
+    if (req.lines.length > 1) return split();
     if (!rawLines) return { model, answers: [] };
   }
   const answers: Array<{ id: number; unclear: boolean; facts: string[]; to: Record<string, string> }> = [];

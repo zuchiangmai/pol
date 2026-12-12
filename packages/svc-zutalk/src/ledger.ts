@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { type Live, readLive } from "@pol/boot/config";
-import { asArray, asObject, StateFile } from "@pol/svc-kit";
+import { type AiBudget, asArray, asObject, StateFile, SvcFailure } from "@pol/svc-kit";
+
+import { carryMonth, holdLive, type LiveWindow, type Payment, postPayment, readPayments, readWindows } from "./billing.ts";
 
 const DAY_MS = 86_400_000;
 const STREAM_WINDOW_S = 1_800;
@@ -57,7 +59,6 @@ interface ClaimEntry {
   readonly addedResidentMicros: number;
   readonly addedGrantSlices: GrantSlice[];
   readonly keysCount: number;
-  readonly createdSession: boolean;
   readonly prevLastKeyAt: number;
 }
 
@@ -76,7 +77,9 @@ interface SessionState {
   settledReceipt: SettledSessionReceipt | null;
   readonly createdAt: number;
   lastKeyAt: number;
+  coveredUntil: number;
   keysIssued: number;
+  windows: LiveWindow[];
   claims: ClaimEntry[];
 }
 
@@ -107,6 +110,8 @@ interface CityMonthStats {
 }
 
 interface StoredLedger {
+  cutover?: { version: 1; city: string; at: number };
+  payments: Payment[];
   grantSpent: Record<string, StoredGrantSpend>;
   residentMonthMicros: Record<string, { month: number; micros: number }>;
   cityMonths: Record<string, CityMonthStats>;
@@ -376,7 +381,10 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
     }
     const createdAt = Math.trunc(o.createdAt);
     const month = typeof o.month === "number" ? Math.trunc(o.month) : utcMonth(createdAt);
+    const windows = readWindows(o.windows);
+    if (!windows || (windows.length && windows.reduce((sum, w) => sum + w.seconds, 0) !== o.reservedSeconds)) return;
     sessions[id] = {
+      windows,
       id,
       asker: o.asker,
       month,
@@ -391,11 +399,26 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
       settledReceipt: parseSettledReceipt(o.settledReceipt),
       createdAt,
       lastKeyAt: Math.trunc(o.lastKeyAt),
+      coveredUntil:
+        typeof o.coveredUntil === "number"
+          ? o.coveredUntil
+          : createdAt + Math.floor(o.reservedSeconds / clampInt(o.lanes, 1, MAX_LANES)) * 1_000,
       keysIssued: Math.max(0, Math.trunc(o.keysIssued)),
       claims: [],
     };
   }
-  return { grantSpent, residentMonthMicros, cityMonths, sessions };
+  const payments = readPayments(root.payments);
+  if (!payments) return;
+  const cutover = asObject(root.cutover);
+  if (root.cutover !== undefined && (cutover?.version !== 1 || typeof cutover.city !== "string" || typeof cutover.at !== "number")) return;
+  return {
+    grantSpent,
+    residentMonthMicros,
+    cityMonths,
+    sessions,
+    payments,
+    ...(cutover ? { cutover: { version: 1, city: String(cutover.city), at: Number(cutover.at) } } : {}),
+  };
 }
 
 function addGrantSlices(target: GrantSlice[], added: readonly GrantSlice[]): void {
@@ -424,55 +447,84 @@ function sortedGrants(grants: readonly ActiveGrantPurse[], nowMs: number): Activ
     .sort((a, b) => a.until - b.until || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+function reservedThisMonth(s: SessionState, month: number) {
+  if (!s.windows.length) return s.month === month ? s.residentMicros : 0;
+  return s.windows.reduce((sum, w) => sum + (w.month === month ? w.residentMicros : 0), 0);
+}
+
+function applyLiveUsage(state: StoredLedger, session: SessionState, window: LiveWindow, seconds: number, reverse: boolean) {
+  const { month, rate } = window;
+  let left = seconds * rate;
+  const sign = reverse ? -1 : 1;
+  const resident = Math.min(window.residentMicros, left);
+  left -= resident;
+  const prev = state.residentMonthMicros[session.asker];
+  if (resident && (!prev || prev.month <= month)) {
+    const base = prev?.month === month ? prev.micros : 0;
+    state.residentMonthMicros[session.asker] = { month, micros: Math.max(0, base + sign * resident) };
+  }
+  for (const g of window.grantSlices) {
+    if (left <= 0) break;
+    const take = Math.min(left, g.micros);
+    left -= take;
+    const micros = (state.grantSpent[g.id]?.micros ?? 0) + sign * take;
+    if (micros <= 0) delete state.grantSpent[g.id];
+    else state.grantSpent[g.id] = { micros, until: g.until };
+  }
+  if (seconds > 0) {
+    const stats = ensureMonthStats(state, month);
+    markActiveUser(stats, session.asker, session.lastKeyAt);
+    const user = stats.users[session.asker];
+    for (const row of user ? [stats, user] : [stats]) {
+      row.liveSeconds = Math.max(0, row.liveSeconds + sign * seconds);
+      row.liveMicros = Math.max(0, row.liveMicros + sign * (seconds * rate - left));
+    }
+  }
+}
+
 function commitSessionCharge(
   state: StoredLedger,
   session: SessionState,
   chargedSeconds: number,
   microsPerSecond: number,
   autoSettled: boolean,
-): void {
-  let remMicros = chargedSeconds * microsPerSecond;
-  const chargeResident = Math.min(session.residentMicros, remMicros);
-  remMicros -= chargeResident;
-  const takenGrants: GrantSlice[] = [];
-  for (const gs of session.grantSlices) {
-    if (remMicros <= 0) break;
-    const take = Math.min(gs.micros, remMicros);
-    if (take > 0) {
-      takenGrants.push({ id: gs.id, until: gs.until, micros: take });
-      remMicros -= take;
+) {
+  const old = session.settledReceipt ?? session;
+  const windows = session.windows.length
+    ? session.windows
+    : [
+        {
+          id: "",
+          month: session.month,
+          seconds: session.reservedSeconds,
+          rate: microsPerSecond,
+          residentMicros: old.residentMicros,
+          grantSlices: old.grantSlices,
+        },
+      ];
+  let remaining = chargedSeconds;
+  let prior = session.autoSettled ? (session.settledSeconds ?? 0) : 0;
+  for (const w of windows) {
+    if (prior > 0) {
+      const previous = Math.min(prior, w.seconds);
+      prior -= previous;
+      applyLiveUsage(state, session, w, previous, true);
     }
-  }
-  const actualMicros = chargeResident + takenGrants.reduce((sum, g) => sum + g.micros, 0);
-  if (chargeResident > 0) {
-    const prev = state.residentMonthMicros[session.asker];
-    const base = prev && prev.month === session.month ? prev.micros : 0;
-    state.residentMonthMicros[session.asker] = { month: session.month, micros: base + chargeResident };
-  }
-  for (const tg of takenGrants) {
-    const prev = state.grantSpent[tg.id]?.micros ?? 0;
-    state.grantSpent[tg.id] = { micros: prev + tg.micros, until: tg.until };
-  }
-  if (chargedSeconds > 0) {
-    const stats = ensureMonthStats(state, session.month);
-    stats.liveSeconds += chargedSeconds;
-    stats.liveMicros += actualMicros;
-    markActiveUser(stats, session.asker, session.lastKeyAt);
-    const u = stats.users[session.asker];
-    if (u) {
-      u.liveSeconds += chargedSeconds;
-      u.liveMicros += actualMicros;
-    }
+    const units = Math.min(remaining, w.seconds);
+    remaining -= units;
+    applyLiveUsage(state, session, w, units, false);
+    if (w.id)
+      state.payments.push({
+        id: w.id,
+        units,
+        cost: units * w.rate,
+        state: autoSettled ? "pending" : units ? "paid" : "cancelled",
+      });
   }
   session.settledSeconds = chargedSeconds;
   session.autoSettled = autoSettled;
   session.settledReceipt = autoSettled
-    ? {
-        month: session.month,
-        chargedSeconds,
-        residentMicros: chargeResident,
-        grantSlices: takenGrants,
-      }
+    ? { month: session.month, chargedSeconds, residentMicros: session.residentMicros, grantSlices: session.grantSlices }
     : null;
   session.residentMicros = 0;
   session.grantSlices = [];
@@ -512,18 +564,95 @@ function deductPools(
 
 export class LedgerBook {
   private readonly file: StateFile<StoredLedger>;
+  private readonly warn: ((message: string) => void) | undefined;
   private readonly microsPerSecondOpt: Live<number>;
   private readonly maxOpenLanesOpt: Live<number>;
 
   constructor(path: string, opts: LedgerOptions) {
+    this.warn = opts.warn;
     this.microsPerSecondOpt = opts.microsPerSecond;
     this.maxOpenLanesOpt = opts.maxOpenLanes ?? 80;
     this.file = new StateFile<StoredLedger>(path, {
-      empty: () => ({ grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
+      empty: () => ({ payments: [], grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
       read: parseLedger,
       ...(opts.warn ? { warn: opts.warn } : {}),
       ...(opts.now ? { now: opts.now } : {}),
     });
+  }
+
+  private budget: AiBudget | undefined;
+  private version = 0;
+
+  revision() {
+    return this.version;
+  }
+
+  private save(state: StoredLedger) {
+    this.version++;
+    this.file.save(state);
+  }
+
+  connect(city: string, budget: AiBudget | undefined, now: number): void {
+    const state = this.file.load();
+    if ((budget && budget.city !== city) || (state.cutover && state.cutover.city !== city)) {
+      throw new SvcFailure("busy", "ZuTalk billing belongs to a different city.");
+    }
+    if (budget && !state.cutover) {
+      const month = utcMonth(now);
+      carryMonth(budget, now, month, state.cityMonths[String(month)] ?? emptyMonthStats(), Object.values(state.sessions), this.warn);
+      state.cutover = { version: 1, city, at: now };
+      this.save(state);
+    }
+    this.budget = budget;
+    if (state.cutover && !budget) this.warn?.("The shared ZuTalk ledger is unavailable. Paid requests are paused.");
+    this.flush(state);
+  }
+
+  private flush(state: StoredLedger): void {
+    if (!this.budget || !state.payments.length) return;
+    const remaining: Payment[] = [];
+    for (const payment of state.payments) {
+      try {
+        postPayment(this.budget, payment);
+      } catch {
+        remaining.push(payment);
+        this.warn?.("A ZuTalk settlement is still awaiting confirmation.");
+      }
+    }
+    if (remaining.length === state.payments.length) return;
+    state.payments = remaining;
+    this.save(state);
+  }
+
+  private saveLive(state: StoredLedger): void {
+    this.save(state);
+    this.flush(state);
+  }
+
+  shared(now: number): boolean {
+    const state = this.file.load();
+    return !!state.cutover && utcMonth(state.cutover.at) <= utcMonth(now);
+  }
+
+  ready(): boolean {
+    return this.budget !== undefined || this.file.load().cutover === undefined;
+  }
+
+  available(asker: string, now: number, renewing = false): number {
+    if (!this.budget) return this.ready() ? Infinity : 0;
+    const balance = this.budget.balance(asker, now);
+    const cityUsed = balance.total === undefined ? 0 : this.budget.totals(undefined, balance.month).used;
+    if (
+      renewing &&
+      (balance.limit === 0 ||
+        balance.total === 0 ||
+        (balance.limit !== undefined && balance.used > balance.limit) ||
+        (balance.total !== undefined && cityUsed > balance.total))
+    ) {
+      throw new SvcFailure("full", "The AI budget for live captions is paused.");
+    }
+    const city = balance.total === undefined ? Infinity : Math.max(0, balance.total - cityUsed);
+    return Math.min(balance.available ?? Infinity, city);
   }
 
   private get microsPerSecond(): number {
@@ -560,7 +689,8 @@ export class LedgerBook {
         dirty = true;
       }
     }
-    if (dirty) this.file.save(state);
+    if (dirty) this.saveLive(state);
+    else this.flush(state);
   }
 
   private pools(
@@ -577,9 +707,7 @@ export class LedgerBook {
     for (const s of Object.values(state.sessions)) {
       if (s.settledSeconds !== null) continue;
       openLanes += s.lanes;
-      if (s.asker === q.asker && s.month === month) {
-        openResident += s.residentMicros;
-      }
+      if (s.asker === q.asker) openResident += reservedThisMonth(s, month);
       for (const gs of s.grantSlices) {
         openByGrant.set(gs.id, (openByGrant.get(gs.id) ?? 0) + gs.micros);
       }
@@ -651,12 +779,12 @@ export class LedgerBook {
     let dirty = false;
     let refundDaily = 0;
     for (const s of Object.values(state.sessions)) {
-      if (s.asker !== asker || s.settledSeconds !== null || !s.warm) continue;
+      if (s.asker !== asker || s.settledSeconds !== null || !s.warm || s.windows.some((w) => w.id)) continue;
       if (s.day === today && s.keysIssued <= s.lanes) refundDaily += 1;
       commitSessionCharge(state, s, 0, this.microsPerSecond, false);
       dirty = true;
     }
-    if (dirty) this.file.save(state);
+    if (dirty) this.saveLive(state);
     return refundDaily;
   }
 
@@ -695,7 +823,7 @@ export class LedgerBook {
       u.asyncMicros += cost;
     }
 
-    this.file.save(state);
+    this.save(state);
     return {
       month,
       audioSeconds: secs,
@@ -705,7 +833,26 @@ export class LedgerBook {
     };
   }
 
-  refundAsync(asker: string, receipt: AsyncChargeReceipt): void {
+  refundAsync(asker: string, receipt: AsyncChargeReceipt, usedSeconds = 0): void {
+    const seconds = receipt.audioSeconds - clampInt(usedSeconds, 0, receipt.audioSeconds);
+    if (seconds <= 0) return;
+    const totalMicros = seconds * (receipt.totalMicros / receipt.audioSeconds);
+    let left = totalMicros;
+    const grantSlices: GrantSlice[] = [];
+    for (const g of [...receipt.grantSlices].reverse()) {
+      if (left <= 0) break;
+      const micros = Math.min(left, g.micros);
+      grantSlices.push({ ...g, micros });
+      left -= micros;
+    }
+    this.refund(asker, { month: receipt.month, residentMicros: left, totalMicros, grantSlices }, seconds);
+  }
+
+  refundAi(asker: string, receipt: AiChargeReceipt): void {
+    this.refund(asker, receipt);
+  }
+
+  private refund(asker: string, receipt: AiChargeReceipt, seconds?: number): void {
     const state = this.file.load();
     if (receipt.residentMicros > 0) {
       const entry = state.residentMonthMicros[asker];
@@ -722,15 +869,18 @@ export class LedgerBook {
     }
     const stats = state.cityMonths[String(receipt.month)];
     if (stats) {
-      stats.asyncSeconds = Math.max(0, stats.asyncSeconds - receipt.audioSeconds);
-      stats.asyncMicros = Math.max(0, stats.asyncMicros - receipt.totalMicros);
       const u = stats.users[asker];
-      if (u) {
-        u.asyncSeconds = Math.max(0, u.asyncSeconds - receipt.audioSeconds);
-        u.asyncMicros = Math.max(0, u.asyncMicros - receipt.totalMicros);
+      for (const row of u ? [stats, u] : [stats]) {
+        if (seconds === undefined) {
+          row.aiCalls = Math.max(0, row.aiCalls - 1);
+          row.aiMicros = Math.max(0, row.aiMicros - receipt.totalMicros);
+        } else {
+          row.asyncSeconds = Math.max(0, row.asyncSeconds - seconds);
+          row.asyncMicros = Math.max(0, row.asyncMicros - receipt.totalMicros);
+        }
       }
     }
-    this.file.save(state);
+    this.save(state);
   }
 
   chargeAi(q: BalanceQuery, micros: number): AiChargeReceipt {
@@ -754,7 +904,7 @@ export class LedgerBook {
       u.aiCalls += 1;
       u.aiMicros += actual;
     }
-    this.file.save(state);
+    this.save(state);
     return {
       month,
       totalMicros: actual,
@@ -783,8 +933,9 @@ export class LedgerBook {
       if (!s.warm) {
         openLanesByDid.set(s.asker, (openLanesByDid.get(s.asker) ?? 0) + s.lanes);
       }
-      if (s.month === month && s.residentMicros > 0) {
-        openResidentByDid.set(s.asker, (openResidentByDid.get(s.asker) ?? 0) + s.residentMicros);
+      const reserved = reservedThisMonth(s, month);
+      if (reserved > 0) {
+        openResidentByDid.set(s.asker, (openResidentByDid.get(s.asker) ?? 0) + reserved);
       }
       for (const gs of s.grantSlices) {
         openByGrant.set(gs.id, (openByGrant.get(gs.id) ?? 0) + gs.micros);
@@ -878,13 +1029,15 @@ export class LedgerBook {
   reserveLive(input: ReserveLiveInput): LiveClaimResult {
     this.expireStale(input.nowMs);
     const state = this.file.load();
-    const lanes = clampInt(input.lanes, 1, MAX_LANES);
     const count = clampInt(input.count, 1, MAX_LANES);
+    const lanes = Math.max(count, clampInt(input.lanes, 1, MAX_LANES));
     const warm = input.warm === true;
     const { residentFree, grantFree, openLanes, grantOrder } = this.pools(state, input);
     if (openLanes + lanes > this.maxOpenLanes) return { ok: false, reason: "busy" };
 
-    const freeMicros = residentFree + grantFree;
+    const shared = this.available(input.asker, input.nowMs);
+    if (shared < this.microsPerSecond * lanes) throw new SvcFailure("full", "Not enough AI budget for live captions.");
+    const freeMicros = Math.min(shared, residentFree + grantFree);
     const freeSeconds = Math.floor(freeMicros / this.microsPerSecond);
     const windowS = warm ? WARM_WINDOW_S : STREAM_WINDOW_S;
     const wantedSeconds = windowS * lanes;
@@ -908,7 +1061,23 @@ export class LedgerBook {
     const sessionId = randomBytes(16).toString("hex");
     const claimToken = randomBytes(12).toString("hex");
 
+    const window = holdLive(
+      this.budget,
+      input.asker,
+      sessionId,
+      claimToken,
+      {
+        seconds: reservedSeconds,
+        month: utcMonth(input.nowMs),
+        rate: this.microsPerSecond,
+        residentMicros: fromResident,
+        grantSlices,
+      },
+      false,
+    );
     state.sessions[sessionId] = {
+      windows: [window],
+      coveredUntil: input.nowMs + (reservedSeconds / lanes) * 1_000,
       id: sessionId,
       asker: input.asker,
       month: utcMonth(input.nowMs),
@@ -931,12 +1100,11 @@ export class LedgerBook {
           addedResidentMicros: fromResident,
           addedGrantSlices: grantSlices.map((g) => ({ ...g })),
           keysCount: count,
-          createdSession: true,
           prevLastKeyAt: input.nowMs,
         },
       ],
     };
-    this.file.save(state);
+    this.save(state);
     const sessionCapS = Math.min(SONIOX_MAX_SESSION_S, Math.floor(reservedSeconds / lanes));
     return {
       ok: true,
@@ -951,60 +1119,77 @@ export class LedgerBook {
     this.expireStale(input.nowMs);
     const state = this.file.load();
     const session = state.sessions[input.sessionId];
-    if (!session || session.asker !== input.asker || session.settledSeconds !== null) {
+    if (!session || session.asker !== input.asker || session.settledSeconds !== null || !session.reservedSeconds) {
       return { ok: false, reason: "gone" };
     }
     const count = clampInt(input.count, 1, MAX_LANES);
     const budget = Math.max(SESSION_KEY_FLOOR, KEYS_PER_LANE * session.lanes);
-    if (session.keysIssued + count > budget) {
+    if (count > session.lanes || session.keysIssued + count > budget) {
       return { ok: false, reason: "quota" };
     }
 
     const { residentFree, grantFree, grantOrder } = this.pools(state, input);
-    const sameMonth = session.month === utcMonth(input.nowMs);
-    const availResident = sameMonth ? residentFree : 0;
-    const elapsedS = Math.max(0, Math.ceil((input.nowMs - session.createdAt) / 1_000));
-    let coveredS = Math.floor(session.reservedSeconds / session.lanes);
-    const wantedS = elapsedS + STREAM_WINDOW_S;
-    let addedSeconds = 0;
-    let addedResidentMicros = 0;
-    const addedGrantSlices: GrantSlice[] = [];
-
-    if (coveredS < wantedS) {
-      const freeSeconds = Math.floor((availResident + grantFree) / this.microsPerSecond);
-      addedSeconds = Math.min(session.lanes * (wantedS - coveredS), freeSeconds);
-      addedSeconds -= addedSeconds % session.lanes;
-      if (addedSeconds > 0) {
-        const addMicros = addedSeconds * this.microsPerSecond;
-        addedResidentMicros = Math.min(availResident, addMicros);
-        let rem = addMicros - addedResidentMicros;
-        for (const item of grantOrder) {
-          if (rem <= 0) break;
-          const take = Math.min(item.free, rem);
-          if (take > 0) {
-            addedGrantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
-            rem -= take;
-          }
-        }
-        session.reservedSeconds += addedSeconds;
-        session.residentMicros += addedResidentMicros;
-        addGrantSlices(session.grantSlices, addedGrantSlices);
-        coveredS = Math.floor(session.reservedSeconds / session.lanes);
-      }
-    }
-
-    const streamSeconds = Math.min(SONIOX_MAX_SESSION_S, coveredS - elapsedS);
+    const shared = this.available(input.asker, input.nowMs, true);
+    const availResident = session.month === utcMonth(input.nowMs) || session.windows.length ? residentFree : 0;
+    const coveredS = Math.max(0, Math.floor((session.coveredUntil - input.nowMs) / 1_000));
+    const freeSeconds = Math.floor(Math.min(availResident + grantFree, shared) / this.microsPerSecond);
+    const extraS = Math.max(0, Math.min(STREAM_WINDOW_S - coveredS, Math.floor(freeSeconds / session.lanes)));
+    const streamSeconds = Math.min(SONIOX_MAX_SESSION_S, coveredS + extraS);
     if (streamSeconds <= 0) {
-      if (addedSeconds > 0) {
-        session.reservedSeconds -= addedSeconds;
-        session.residentMicros -= addedResidentMicros;
-        subtractGrantSlices(session.grantSlices, addedGrantSlices);
-      }
+      if (shared < session.lanes * this.microsPerSecond) throw new SvcFailure("full", "Not enough AI budget to extend live captions.");
       return { ok: false, reason: "quota" };
     }
 
     const prevLastKeyAt = session.lastKeyAt;
     const claimToken = randomBytes(12).toString("hex");
+    const addedSeconds = extraS * session.lanes;
+    const addMicros = addedSeconds * this.microsPerSecond;
+    const addedResidentMicros = Math.min(availResident, addMicros);
+    const addedGrantSlices: GrantSlice[] = [];
+    if (addedSeconds > 0) {
+      let rem = addMicros - addedResidentMicros;
+      for (const item of grantOrder) {
+        if (rem <= 0) break;
+        const take = Math.min(item.free, rem);
+        if (take > 0) {
+          addedGrantSlices.push({ id: item.purse.id, until: item.purse.until, micros: take });
+          rem -= take;
+        }
+      }
+      if (!session.windows.length) {
+        const original = session.residentMicros + session.grantSlices.reduce((sum, g) => sum + g.micros, 0);
+        const rate = original / session.reservedSeconds;
+        if (!Number.isSafeInteger(rate) || rate <= 0) throw new SvcFailure("busy", "The original live rate needs review.");
+        session.windows.push({
+          id: "",
+          seconds: session.reservedSeconds,
+          month: session.month,
+          rate,
+          residentMicros: session.residentMicros,
+          grantSlices: session.grantSlices.map((g) => ({ ...g })),
+        });
+      }
+      session.windows.push(
+        holdLive(
+          this.budget,
+          input.asker,
+          session.id,
+          claimToken,
+          {
+            seconds: addedSeconds,
+            month: utcMonth(input.nowMs),
+            rate: this.microsPerSecond,
+            residentMicros: addedResidentMicros,
+            grantSlices: addedGrantSlices,
+          },
+          true,
+        ),
+      );
+      session.coveredUntil = Math.max(session.coveredUntil, input.nowMs) + extraS * 1_000;
+      session.reservedSeconds += addedSeconds;
+      session.residentMicros += addedResidentMicros;
+      addGrantSlices(session.grantSlices, addedGrantSlices);
+    }
     session.keysIssued += count;
     session.lastKeyAt = input.nowMs;
     session.claims.push({
@@ -1013,17 +1198,16 @@ export class LedgerBook {
       addedResidentMicros,
       addedGrantSlices,
       keysCount: count,
-      createdSession: false,
       prevLastKeyAt,
     });
-    this.file.save(state);
+    this.save(state);
     const addedGrantTotal = addedGrantSlices.reduce((sum, g) => sum + g.micros, 0);
     return {
       ok: true,
       session: session.id,
       claimToken,
       sessionCapS: streamSeconds,
-      left: residentFree + grantFree - addedResidentMicros - addedGrantTotal,
+      left: Math.min(shared, residentFree + grantFree) - addedResidentMicros - addedGrantTotal,
     };
   }
 
@@ -1035,17 +1219,23 @@ export class LedgerBook {
     if (idx < 0) return;
     const claim = session.claims[idx];
     if (!claim) return;
+    if (claim.addedSeconds > 0) {
+      const laterWindows = session.claims.slice(idx + 1).filter((c) => c.addedSeconds > 0).length;
+      const [window] = session.windows.splice(session.windows.length - laterWindows - 1, 1);
+      if (window?.id) state.payments.push({ id: window.id, state: "failed", cost: 0, units: 0 });
+    }
     session.claims.splice(idx, 1);
-    if (claim.createdSession && session.claims.length === 0) {
+    if (session.reservedSeconds <= claim.addedSeconds) {
       delete state.sessions[sessionId];
     } else {
       session.reservedSeconds = Math.max(0, session.reservedSeconds - claim.addedSeconds);
       session.residentMicros = Math.max(0, session.residentMicros - claim.addedResidentMicros);
       subtractGrantSlices(session.grantSlices, claim.addedGrantSlices);
       session.keysIssued = Math.max(0, session.keysIssued - claim.keysCount);
-      session.lastKeyAt = claim.prevLastKeyAt;
+      if (idx === session.claims.length) session.lastKeyAt = claim.prevLastKeyAt;
+      session.coveredUntil -= (claim.addedSeconds / session.lanes) * 1_000;
     }
-    this.file.save(state);
+    this.saveLive(state);
   }
 
   settleSession(asker: string, sessionId: string, usedSeconds: number, nowMs: number): SettleResult {
@@ -1058,52 +1248,9 @@ export class LedgerBook {
       if (!session.autoSettled || !session.settledReceipt) {
         return { ok: true, alreadyClosed: true, refundDailyCount: false, sessionDay: session.day };
       }
-      const prevReceipt = session.settledReceipt;
-      const actualSeconds = clampInt(usedSeconds, 0, prevReceipt.chargedSeconds);
-      let rem = actualSeconds * this.microsPerSecond;
-      const keepResident = Math.min(prevReceipt.residentMicros, rem);
-      rem -= keepResident;
-      const refundResident = prevReceipt.residentMicros - keepResident;
-      if (refundResident > 0) {
-        const entry = state.residentMonthMicros[asker];
-        if (entry && entry.month === prevReceipt.month) {
-          entry.micros = Math.max(0, entry.micros - refundResident);
-        }
-      }
-      let prevGrantTotal = 0;
-      let keepGrantTotal = 0;
-      for (const gs of prevReceipt.grantSlices) {
-        prevGrantTotal += gs.micros;
-        const keep = Math.min(gs.micros, rem);
-        rem -= keep;
-        keepGrantTotal += keep;
-        const refund = gs.micros - keep;
-        if (refund > 0) {
-          const entry = state.grantSpent[gs.id];
-          if (entry) {
-            entry.micros = Math.max(0, entry.micros - refund);
-            if (entry.micros === 0) delete state.grantSpent[gs.id];
-          }
-        }
-      }
-      const stats = state.cityMonths[String(prevReceipt.month)];
-      if (stats) {
-        const diffSecs = prevReceipt.chargedSeconds - actualSeconds;
-        stats.liveSeconds = Math.max(0, stats.liveSeconds - diffSecs);
-        const prevMicros = prevReceipt.residentMicros + prevGrantTotal;
-        const keepMicros = keepResident + keepGrantTotal;
-        const diffMicros = prevMicros - keepMicros;
-        stats.liveMicros = Math.max(0, stats.liveMicros - diffMicros);
-        const u = stats.users[asker];
-        if (u) {
-          u.liveSeconds = Math.max(0, u.liveSeconds - diffSecs);
-          u.liveMicros = Math.max(0, u.liveMicros - diffMicros);
-        }
-      }
-      session.settledSeconds = actualSeconds;
-      session.autoSettled = false;
-      session.settledReceipt = null;
-      this.file.save(state);
+      const actualSeconds = clampInt(usedSeconds, 0, session.settledReceipt.chargedSeconds);
+      commitSessionCharge(state, session, actualSeconds, this.microsPerSecond, false);
+      this.saveLive(state);
       return {
         ok: true,
         alreadyClosed: false,
@@ -1114,7 +1261,7 @@ export class LedgerBook {
 
     const chargedSeconds = clampInt(usedSeconds, 0, session.reservedSeconds);
     commitSessionCharge(state, session, chargedSeconds, this.microsPerSecond, false);
-    this.file.save(state);
+    this.saveLive(state);
     return {
       ok: true,
       alreadyClosed: false,
