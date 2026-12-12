@@ -18,6 +18,7 @@ import type { RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
+import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
@@ -489,7 +490,8 @@ export class AgentGate {
       if (subpath === "v1/chat/completions") {
         const failure = modelInterruption(err);
         session.interruption = failure;
-        if (failure.kind === "turn_steps" || failure.kind === "turn_tokens") return openAiError(403, failure.message, "agent_limit_error");
+        if (failure.kind === "no_progress" || failure.kind === "turn_steps" || failure.kind === "turn_tokens")
+          return openAiError(403, failure.message, "agent_limit_error");
         if (failure.kind === "context") return openAiError(400, "Context length exceeded.", "context_length_exceeded");
         if (failure.state === "stopped") return openAiError(403, failure.message, "insufficient_quota");
         return openAiError(500, failure.message, "server_error");
@@ -542,6 +544,16 @@ export class AgentGate {
     const messages = parseIncomingMessages(body.messages);
     if (messages.length === 0) {
       return openAiError(400, "messages must be a non-empty array");
+    }
+    const progress = toolProgress(messages);
+    if (progress === "stop")
+      throw session.toolInterruption?.state === "stopped" ? session.toolInterruption : new AgentInterruption("no_progress");
+    if (progress === "redirect") {
+      const hint =
+        "The same tool calls returned the same results twice. Reuse those results and change the next step. If you cannot proceed, state the specific missing input.";
+      const first = messages[0];
+      if (first?.role === "system") messages[0] = { ...first, content: `${first.content}\n${hint}` };
+      else messages.unshift({ role: "system", content: hint });
     }
     const rawTools = asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, session));
     const requestedMax =

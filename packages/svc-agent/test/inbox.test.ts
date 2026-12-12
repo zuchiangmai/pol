@@ -540,3 +540,37 @@ test("a daily interruption during a paid tool loop does not claim the account wa
   expect(ai.balance(asker).available).toBe(999_996);
   expect(h.prompts).toHaveLength(1);
 });
+
+test("repeating the same lookup and result stops before a fourth debit and a new request resets progress", async () => {
+  const root = workspace();
+  const { quota, set, ai } = accounts(root);
+  set(asker, 1000000);
+  let serial = 0;
+  const h = mount(
+    root,
+    (prompt) =>
+      prompt === "Continue"
+        ? { text: "Understood." }
+        : {
+            calls: [
+              {
+                id: `lookup-${++serial}`,
+                type: "function",
+                function: { name: "search_records", arguments: JSON.stringify({ type: "arc/item" }) },
+              },
+            ],
+          },
+    undefined,
+    undefined,
+    quota,
+  );
+  const { job } = h.runner.start(asker, { ...home, id: "first", ask: "Look up the archive", maxSteps: 6 });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stepsUsed: 3, stopReason: expect.stringMatching(/same result/i) });
+  expect(ai.history(asker).items).toHaveLength(3);
+  expect(ai.totals(asker).spent).toBe(12);
+  h.runner.start(asker, { ...home, id: "resume", ask: "Continue" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "Understood." });
+  expect(ai.history(asker).items).toHaveLength(4);
+});
