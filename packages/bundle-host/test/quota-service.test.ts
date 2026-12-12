@@ -144,7 +144,24 @@ test("coordinators read and change every quota over zu-svc, each change city-sig
   await probe;
 
   expect(await listed(ada)).toContain("quota");
-  expect(await listed(bob)).not.toContain("quota");
+  expect(await listed(bob)).toContain("quota");
+  await expect(call(bob, "ai-usage", {})).resolves.toMatchObject({ balance: { held: 0, pending: 0, spent: 0 } });
+  await expect(call(bob, "ai-usage", { did: ada.did })).rejects.toMatchObject({ err: "bad", status: 400 });
+  await expect(call(bob, "ai-budgets", { key: ada.did })).rejects.toMatchObject({ err: "deny", status: 403 });
+  const budgets = await call(ada, "ai-budgets", { key: "coordinator" });
+  const edit = {
+    key: bob.did,
+    month: Number(budgets.month),
+    revision: Number(budgets.revision),
+    clear: false,
+    next: false,
+    currency: "USD",
+    amount: 900_000,
+  };
+  await expect(call(ada, "preview-ai-budget", edit)).resolves.toMatchObject({ changed: 2, paused: 1, cityAfter: 0, saved: false });
+  await expect(call(ada, "set-ai-budget", edit)).resolves.toMatchObject({ changed: 2, paused: 1, cityAfter: 0, saved: true });
+  await expect(call(ada, "set-ai-budget", edit)).resolves.toMatchObject({ conflict: true, saved: false });
+  await expect(call(bob, "ai-usage", {})).resolves.toMatchObject({ balance: { limit: 900_000, source: "personal" } });
   await expect(call(bob, "overview", {})).rejects.toMatchObject({ err: "deny", status: 403 });
   await expect(call(bob, "reset", { did: bob.did })).rejects.toMatchObject({ err: "deny", status: 403 });
 

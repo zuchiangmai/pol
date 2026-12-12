@@ -1,8 +1,10 @@
+import type { AiUsage, AiUsageQuery } from "@pol/contract/svc/quota";
 import type { MainProps, Source } from "@pol/ui";
 import type { CSSProperties, ReactNode } from "react";
 import type { PersonalAiInput, Services } from "../model.ts";
 
 export interface ServicesFace {
+  readonly aiUsage?: (input: AiUsageQuery) => Promise<AiUsage>;
   readonly hooks: { readonly services: Source<Services> };
   readonly choose: (service: string, source: string | undefined) => Promise<void>;
   readonly setKey: (key: string, value: string) => Promise<void>;
@@ -21,7 +23,7 @@ export interface HallSectionOwner {
 
 export type ServicesProps = Omit<MainProps<ServicesFace, "pol-services">, "sub"> & HallSectionOwner;
 
-const CONTROL_PLANE_SERVICES = new Set(["switch", "config"]);
+const CONTROL_PLANE_SERVICES = new Set(["switch", "config", "quota"]);
 
 export function ServicesNav({ useServices, t, section, place, home = "/settings/hall" }: ServicesProps): ReactNode {
   const rawList = useServices((s) => s.rows);

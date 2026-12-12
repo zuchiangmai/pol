@@ -1,0 +1,263 @@
+import type { AiUsage, AiUsageQuery } from "@pol/contract/svc/quota";
+import { fmt } from "@pol/ui/helpers";
+import { Button } from "@pol/ui-kit/button";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
+import { type ReactNode, useEffect, useState } from "react";
+import type { ServicesProps } from "./nav.tsx";
+
+type T = ServicesProps["t"];
+type Integer = number | bigint;
+const dollars = (value: Integer) =>
+  fmt.number(Number(value) / 1_000_000, {
+    style: "currency",
+    currency: "USD",
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: 6,
+  });
+
+function name(t: T, key: string) {
+  switch (key) {
+    case "personal":
+      return t("Personal");
+    case "default":
+      return t("City Default");
+    case "resident":
+      return t("Resident");
+    case "curator":
+      return t("Curator");
+    case "coordinator":
+      return t("Coordinator");
+    case "inviter":
+      return t("Inviter");
+    case "service":
+      return t("Service Limits");
+    case "ai":
+      return t("AI Chat & Translation");
+    case "agent":
+      return t("Assistant");
+    case "art":
+      return t("Image Generation");
+    case "stt":
+      return t("Transcription");
+    case "zutalk":
+      return t("ZuTalk");
+    case "write":
+      return t("Writing");
+    case "repair":
+      return t("Revision");
+    case "image":
+      return t("Images");
+    case "translation":
+      return t("Translation");
+    case "compress":
+      return t("Summaries");
+    case "":
+      return t("Other");
+    default:
+      return key;
+  }
+}
+
+function Balance({ usage, t }: { readonly usage: AiUsage; readonly t: T }) {
+  const b = usage.balance;
+  const excess = b.limit === undefined ? 0 : Number(b.spent) + Number(b.held) + Number(b.pending) - Number(b.limit);
+  return (
+    <>
+      <div className="sv-ai-head">
+        <b>{b.available === undefined ? t("Service Limits") : t("{amount} available", { amount: dollars(b.available) })}</b>
+        <span>{t("Resets {date}", { date: fmt.dateTime(Number(usage.renews)) })}</span>
+      </div>
+      <dl className="sv-ai-balance">
+        <div>
+          <dt>{t("Monthly Budget")}</dt>
+          <dd>{b.limit === undefined ? "—" : dollars(b.limit)}</dd>
+        </div>
+        <div>
+          <dt>{t("Spent")}</dt>
+          <dd>{dollars(b.spent)}</dd>
+        </div>
+        <div>
+          <dt>{t("Reserved")}</dt>
+          <dd>{dollars(b.held)}</dd>
+        </div>
+        <div>
+          <dt>{t("Pending Review")}</dt>
+          <dd>{dollars(b.pending)}</dd>
+        </div>
+        {b.source ? (
+          <div>
+            <dt>{t("Source")}</dt>
+            <dd>{name(t, b.source)}</dd>
+          </div>
+        ) : null}
+        {Number(b.extra) > 0 && Number(b.limit) > 0 ? (
+          <div>
+            <dt>{t("Credit")}</dt>
+            <dd>{dollars(b.extra ?? 0)}</dd>
+          </div>
+        ) : null}
+        {excess > 0 ? (
+          <div>
+            <dt>{t("Over Budget")}</dt>
+            <dd>{dollars(excess)}</dd>
+          </div>
+        ) : null}
+      </dl>
+      {b.cityFull ? <p role="status">{t("The citywide budget is used up. New spending is paused.")}</p> : null}
+    </>
+  );
+}
+
+function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; readonly t: T }) {
+  const label =
+    entry.state === "pending"
+      ? t("Pending Review")
+      : entry.state === "held"
+        ? t("Reserved")
+        : entry.failed
+          ? t("Unsuccessful")
+          : entry.estimated
+            ? t("Estimated")
+            : t("Spent");
+  return (
+    <li>
+      <details>
+        <summary>
+          {fmt.stamp(Number(entry.at))} · {name(t, entry.purpose)} · {label} <b>{dollars(entry.cost ?? entry.ceiling)}</b>
+        </summary>
+        <span>{[name(t, entry.service), entry.task, entry.step].filter(Boolean).join(" · ")}</span>
+        {entry.taskRef ? <span>{t("Task reference {reference}", { reference: entry.taskRef })}</span> : null}
+        {entry.estimatedCost !== undefined ? <span>{t("Estimate {amount}", { amount: dollars(entry.estimatedCost) })}</span> : null}
+        {entry.reason === "fallback" ? <span>{t("Alternate Service")}</span> : entry.reason === "retry" ? <span>{t("Retry")}</span> : null}
+        {Number(entry.input) > 0 || Number(entry.output) > 0 ? (
+          <span>{t("{input} input · {output} output", { input: Number(entry.input ?? 0), output: Number(entry.output ?? 0) })}</span>
+        ) : null}
+        {Number(entry.read) > 0 || Number(entry.write) > 0 ? (
+          <span>{t("{read} cached · {write} stored", { read: Number(entry.read ?? 0), write: Number(entry.write ?? 0) })}</span>
+        ) : null}
+      </details>
+    </li>
+  );
+}
+
+export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesProps["aiUsage"]>; readonly t: T }): ReactNode {
+  const [query, setQuery] = useState<AiUsageQuery>({ group: "service" });
+  const [result, setResult] = useState<{ query: AiUsageQuery; data?: AiUsage }>();
+  useEffect(() => {
+    let live = true;
+    read(query).then(
+      (data) => {
+        if (live) setResult({ query, data });
+      },
+      () => {
+        if (live) setResult({ query });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [query, read]);
+  const usage = result?.query === query ? result.data : undefined;
+  const month = Number(usage?.month ?? 0);
+  const date = new Date(Number(usage?.now ?? 0));
+  const current = date.getUTCFullYear() * 12 + date.getUTCMonth();
+  const monthLabel = fmt.dateTime(Date.UTC(Math.floor(month / 12), month % 12, 1), { year: "numeric", month: "long", timeZone: "UTC" });
+  const group = query.group ?? "service";
+  const next = usage?.nextCursor;
+  return (
+    <section className="sv-ai-usage" aria-label={t("AI Usage")}>
+      <div className="sv-ai-head">
+        <h3>{t("AI Usage")}</h3>
+        <Button variant="ghost" onClick={() => setQuery({ group: "service" })}>
+          {t("Refresh")}
+        </Button>
+      </div>
+      {result?.query !== query ? (
+        <SectionSkeleton variant="rows" rows={3} label={t("AI Usage")} />
+      ) : !usage ? (
+        <p role="alert">{t("Couldn’t load AI usage.")}</p>
+      ) : (
+        <>
+          <Balance usage={usage} t={t} />
+          <div className="sv-ai-tools">
+            <select aria-label={t("Group By")} value={group} onChange={(e) => setQuery({ group: e.target.value, month })}>
+              <option value="service">{t("Services")}</option>
+              <option value="task">{t("Tasks")}</option>
+              <option value="purpose">{t("Purpose")}</option>
+              <option value="day">{t("Day")}</option>
+              <option value="step">{t("Steps")}</option>
+              <option value="group">{t("Requests")}</option>
+              <option value="detail">{t("Charges")}</option>
+            </select>
+            <div className="sv-ai-month">
+              <Button variant="ghost" aria-label={t("Previous Month")} onClick={() => setQuery({ group, month: month - 1 })}>
+                ‹
+              </Button>
+              <b>{monthLabel}</b>
+              <Button
+                variant="ghost"
+                aria-label={t("Next Month")}
+                disabled={month >= current}
+                onClick={() => setQuery({ group, month: month + 1 })}
+              >
+                ›
+              </Button>
+            </div>
+          </div>
+          {query.task !== undefined ? (
+            <div className="sv-ai-head">
+              <Button variant="ghost" onClick={() => setQuery({ group: "task", month })}>
+                {t("All Tasks")}
+              </Button>
+              <b>{name(t, query.task)}</b>
+            </div>
+          ) : null}
+          <ul className="sv-ai-items">
+            {group === "detail"
+              ? usage.entries.map((entry) => <Charge key={entry.id} entry={entry} t={t} />)
+              : usage.groups.map((item) => (
+                  <li key={item.key}>
+                    <div className="sv-ai-head">
+                      {group === "task" ? (
+                        <Button variant="ghost" data-usage-task="" onClick={() => setQuery({ group: "detail", month, task: item.key })}>
+                          {name(t, item.key)} ›
+                        </Button>
+                      ) : (
+                        <b>{name(t, item.key)}</b>
+                      )}
+                      <b>
+                        {dollars(item.spent)}
+                        {group === "service" && Number(usage.monthSpent) > 0
+                          ? ` · ${fmt.number(Number(item.spent) / Number(usage.monthSpent), { style: "percent", maximumFractionDigits: 1 })}`
+                          : ""}
+                      </b>
+                    </div>
+                    <span>
+                      {[
+                        t("{n, plural, one {# attempt} other {# attempts}}", { n: Number(item.attempts) }),
+                        Number(item.held) > 0 ? t("{amount} reserved", { amount: dollars(item.held) }) : "",
+                        Number(item.pending) > 0 ? t("{amount} pending", { amount: dollars(item.pending) }) : "",
+                        Number(item.failed) > 0 ? t("{amount} on unsuccessful attempts", { amount: dollars(item.failed) }) : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </li>
+                ))}
+          </ul>
+          {!(group === "detail" ? usage.entries.length : usage.groups.length) ? <p>{t("No charges this month.")}</p> : null}
+          {query.cursor !== undefined || next !== undefined ? (
+            <div className="sv-ai-tools">
+              {query.cursor !== undefined ? (
+                <Button onClick={() => setQuery({ group, month, ...(query.task === undefined ? {} : { task: query.task }) })}>
+                  {t("First Page")}
+                </Button>
+              ) : null}
+              {next !== undefined ? <Button onClick={() => setQuery({ ...query, month, cursor: next })}>{t("Next Page")}</Button> : null}
+            </div>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}

@@ -2,6 +2,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type EmbassyQuota, nativeOf, type QuotaGrant, type QuotaMeter, type QuotaPerson, type QuotaPersonRow, shownIn } from "../quota.ts";
+import { AiBudgetPanel, parseBudget } from "./ai-budgets.tsx";
 import { acct, Face, Head, Ico, SOCIAL_NAMES } from "./parts.tsx";
 import type { Desk, EmbassyProps, Names, T } from "./types.ts";
 
@@ -45,7 +46,8 @@ function amountIn(t: T, n: number, unit: string): string {
     case "bytes":
       return n === 0 ? fmt.number(0, { style: "unit", unit: "megabyte", unitDisplay: "short" }) : fmt.bytes(n);
     case "usd-micros":
-      return fmt.number(n / 1_000_000, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" });
+      if (n === Number.MAX_SAFE_INTEGER) return t("Service Limits");
+      return fmt.number(n / 1_000_000, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", maximumFractionDigits: 6 });
     default:
       return `${fmt.number(n)} ${unit}`;
   }
@@ -58,6 +60,8 @@ const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
 
 function meterName(t: T, m: Pick<QuotaMeter, "key" | "service" | "id" | "label">): string {
   switch (m.key) {
+    case "ai.spend":
+      return t("AI Spending");
     case "ai.tokens":
       return t("AI Chat & Translation", { $ctx: "Quota: the city's AI service, counted in tokens" });
     case "stt.audio":
@@ -109,11 +113,12 @@ function Bar({ used, of, full }: { readonly used: number; readonly of: number | 
   );
 }
 
-function Seg({ desk, people }: { readonly desk: Desk; readonly people: boolean }): ReactNode {
+function Seg({ desk, people, budgets }: { readonly desk: Desk; readonly people: boolean; readonly budgets: boolean }): ReactNode {
   const { t, base, props } = desk;
   const tabs: readonly (readonly [string, string, boolean])[] = [
-    [`${base}/quota`, t("Services", { $ctx: "Quota view: one row per metered service" }), !people],
+    [`${base}/quota`, t("Services", { $ctx: "Quota view: one row per metered service" }), !people && !budgets],
     [`${base}/quota/people`, t("Residents"), people],
+    ...(props.aiBudgets ? [[`${base}/quota/budgets`, t("AI Budgets"), budgets] as const] : []),
   ];
   return (
     <div
@@ -153,14 +158,28 @@ export function QuotaPage({
 }): ReactNode {
   const { t, props } = desk;
   const q = props.useQuota((s) => s);
+  const { aiBudgets, previewAiBudget, setAiBudget } = props;
+  const budgets = item === "budgets" && !!aiBudgets;
   const read = props.readQuota;
   const [trouble, setTrouble] = useState("");
   const ask = useCallback((): void => {
     setTrouble("");
     read().catch((err: unknown) => setTrouble(err instanceof Error ? err.message : String(err)));
   }, [read]);
-  useEffect(ask, [ask]);
+  useEffect(() => {
+    if (!budgets) ask();
+  }, [ask, budgets]);
   const people = item === "people";
+  if (budgets && previewAiBudget && setAiBudget) {
+    return (
+      <div className="em-quota">
+        <Head title={t("AI Budgets")}>
+          <Seg desk={desk} people={false} budgets />
+        </Head>
+        <AiBudgetPanel key={`${desk.c.id}:${desk.me}`} desk={desk} q={q} api={{ aiBudgets, previewAiBudget, setAiBudget }} />
+      </div>
+    );
+  }
   const resets = Date.UTC(
     new Date(q.now || Date.now()).getUTCFullYear(),
     new Date(q.now || Date.now()).getUTCMonth(),
@@ -170,7 +189,7 @@ export function QuotaPage({
   return (
     <div className="em-quota">
       <Head title={t("Quota", { $ctx: "Embassy settings: how much of each city service each person may use, and what it cost" })} sub={sub}>
-        <Seg desk={desk} people={people} />
+        <Seg desk={desk} people={people} budgets={false} />
       </Head>
       {trouble !== "" && !q.answered ? (
         <div className="em-quiet em-qtrouble">
@@ -734,8 +753,9 @@ export function QuotaGrantSheet({
   close,
   did,
   names,
-}: QuotaSheetProps & { readonly did: string; readonly names: Names }): ReactNode {
-  const meters = props.useQuota((s) => s.meters);
+  only,
+}: QuotaSheetProps & { readonly did: string; readonly names: Names; readonly only?: string | undefined }): ReactNode {
+  const meters = props.useQuota((s) => s.meters).filter((m) => !only || m.key === only);
   const [meter, setMeter] = useState(meters[0]?.key ?? "");
   const [amount, setAmount] = useState("");
   const [until, setUntil] = useState(endOfMonth(Date.now()));
@@ -749,6 +769,11 @@ export function QuotaGrantSheet({
       setErr(t("Enter an amount above zero."));
       return;
     }
+    const native = m.key === "ai.spend" ? parseBudget(amount) : nativeOf(n, m.unit);
+    if (native === undefined) {
+      setErr(t("Enter up to six decimal places in US dollars."));
+      return;
+    }
     if (!Number.isFinite(end) || end <= Date.now()) {
       setErr(t("Choose a date after today."));
       return;
@@ -756,7 +781,7 @@ export function QuotaGrantSheet({
     setBusy(true);
     setErr("");
     try {
-      await props.grantQuota({ to: did, meter: m.key, amount: nativeOf(n, m.unit), until: end });
+      await props.grantQuota({ to: did, meter: m.key, amount: native, until: end });
       close();
     } catch (e) {
       setBusy(false);

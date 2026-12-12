@@ -59,6 +59,51 @@ const offers = (...from: Source[]) => ({
   },
 });
 
+test("AI usage reads the authenticated city account without forwarding a target or calling a personal source", async () => {
+  const calls: string[] = [];
+  const services = app.ctx.get("services");
+  await app.ctx.use({
+    name: "usage",
+    inject: ["services"],
+    apply(ctx: Context) {
+      for (const id of ["city", "app"] as const) {
+        ctx.services.offer("quota", {
+          id,
+          kind: id,
+          label: id,
+          bridge: {
+            ...source(id, id).bridge,
+            name: "quota",
+            async call(name, input) {
+              calls.push([id, name, ...Object.keys(input)].join(" "));
+              return {
+                now: 4,
+                month: 1,
+                renews: 6,
+                monthSpent: 0,
+                balance: { spent: 0, held: 0, pending: 0, available: 42 },
+                groups: [],
+                entries: [],
+              };
+            },
+          },
+        });
+      }
+    },
+  });
+  await services?.settled();
+  const api = model().commands;
+  expect(await api.aiUsage.run({ group: "task" })).toMatchObject({
+    ok: true,
+    data: { offered: true, usage: { balance: { available: 42 } } },
+  });
+  expect(calls).toEqual(["city ai-usage group"]);
+  await unwrapOutcome(api.choose.run({ service: "quota", source: "app" }));
+  await services?.settled();
+  expect((await api.aiUsage.run({})).ok).toBe(false);
+  expect(calls).toHaveLength(1);
+});
+
 test("each service shows who provides it, and a choice goes to the kernel", async () => {
   const services = app.ctx.get("services");
   await app.ctx.use(offers(source("city", "city"), source("ollama", "local")));

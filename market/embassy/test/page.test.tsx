@@ -60,6 +60,140 @@ test("本城的应用 is the workshop's, drawn in the place left for it", async 
   expect(places).toEqual([["embassy.apps", { sub: "apps" }]]);
 });
 
+test("AI budgets distinguish the city, role and account and require a fresh preview after a concurrent edit", async () => {
+  let revision = 1;
+  const attempts: object[] = [];
+  const picks: string[] = [];
+  const { box } = await draw({
+    sub: "quota/budgets",
+    over: {
+      aiBudgets: async ({ key }) => {
+        picks.push(key);
+        return {
+          now: data.NOW,
+          key,
+          renews: data.NOW + 1000,
+          month: 24000,
+          revision,
+          amount: 2_000_000,
+          nextAmount: 2_000_000,
+          total: { spent: 300_000, held: 0, pending: 100_000 },
+          changes: [],
+          groups: [],
+          ...(key.startsWith("did:")
+            ? { balance: { spent: 200_000, held: 0, pending: 0, limit: 2_000_000, available: 1_800_000, source: "personal" } }
+            : {}),
+        };
+      },
+      previewAiBudget: async (input) => {
+        attempts.push(input);
+        return {
+          key: input.key,
+          month: 24000,
+          revision,
+          starts: data.NOW,
+          before: 2_000_000,
+          after: 0,
+          changed: 1,
+          overridden: 0,
+          overrides: [],
+          paused: 1,
+          tasks: 1,
+          pausedTasks: [{ payer: data.ADA, ref: "abc123def456" }],
+          conflict: false,
+          saved: false,
+        };
+      },
+      setAiBudget: async (input) => {
+        attempts.push(input);
+        revision++;
+        return {
+          key: input.key,
+          month: 24000,
+          revision,
+          starts: data.NOW,
+          before: 3_000_000,
+          changed: 0,
+          overridden: 0,
+          overrides: [],
+          paused: 0,
+          tasks: 0,
+          conflict: true,
+          saved: false,
+        };
+      },
+    },
+  });
+  const action = (id: string) => click(box.querySelector(`[data-budget="${id}"]`));
+  await action("city");
+  expect(picks.at(-1)).toBe(CITY);
+  await action("back");
+  await action("roles");
+  await action("coordinator");
+  expect(picks.at(-1)).toBe("coordinator");
+  await action("pause");
+  await action("next");
+  await action("preview");
+  expect(attempts).toEqual([expect.objectContaining({ key: "coordinator", clear: false, next: true, amount: 0, revision: 1 })]);
+  expect(box.querySelector(".em-ai-impact")?.textContent).toContain("abc123def456");
+  await action("save");
+  expect(box.querySelector('[data-budget="save"]')).toBeNull();
+  expect(box.querySelector('[role="alert"]')).not.toBeNull();
+  expect(attempts).toHaveLength(2);
+  await action("back");
+  await action("people");
+  await click(box.querySelector('[data-budget="person"]'));
+  const value = box.querySelector<HTMLInputElement>(".em-ai-form .num");
+  if (!value) throw Error("Missing amount");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(value, "1.2345678");
+    value.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await action("preview");
+  expect(attempts).toHaveLength(2);
+  await action("clear");
+  await action("preview");
+  expect(attempts.at(-1)).toMatchObject({ clear: true, next: false, revision: 2 });
+  expect(attempts.at(-1)).not.toHaveProperty("amount");
+});
+
+test("a legacy AI meter never shows the unlimited marker as dollars and temporary credits preserve microdollar precision", async () => {
+  const base = data.QUOTA.meters[0];
+  if (!base) throw new Error("Missing meter");
+  const meter = { ...base, key: "ai.spend", id: "spend", unit: "usd-micros", window: "month", perPerson: 0, editable: false };
+  const { box, asked } = await draw({
+    sub: `quota/people/${encodeURIComponent(data.EVE)}`,
+    quota: {
+      ...data.QUOTA,
+      meters: [meter],
+      person: {
+        did: data.EVE,
+        resident: true,
+        grants: [],
+        meters: [{ key: "ai.spend", used: 31, granted: 0, limit: Number.MAX_SAFE_INTEGER, full: false }],
+      },
+    },
+  });
+  const row = box.querySelector('[data-meter="ai.spend"]');
+  expect(row?.textContent).toContain("0.000031");
+  expect(row?.textContent).not.toMatch(/9,?007,?199/);
+  await click(box.querySelector(".em-qacts .primary"));
+  const grant = await sheet();
+  const input = grant.querySelector<HTMLInputElement>(".num");
+  if (!input) throw new Error("Missing credit amount");
+  const give = async (amount: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, amount);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(grant.querySelector(".em-sheet-acts .primary"));
+  };
+  await give("0.0000009");
+  expect(asked.filter((call) => call.startsWith("grantQuota"))).toHaveLength(0);
+  await give("0.000031");
+  expect(asked.find((call) => call.startsWith("grantQuota"))).toContain('"amount":31');
+});
+
 test("a resident who holds no office is told the embassy is for coordinators and inviters", async () => {
   const { box } = await draw({ me: data.EVE });
   expect(box.querySelector(".ui-empty-title")?.textContent).toBe("仅协调者和邀请人可访问");

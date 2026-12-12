@@ -1,8 +1,9 @@
 import { cell, refusal } from "@pol/app-kit";
 import { description as AI_SERVICE } from "@pol/contract/svc/ai";
+import type { description as quotaDescription } from "@pol/contract/svc/quota";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { SvcBridge, Variable } from "@pol/device";
-import { descriptionCid, type ValueMap } from "@pol/zu";
+import { descriptionCid, type ServiceClient, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { servicesCommands } from "./commands.ts";
 import type {
@@ -327,6 +328,15 @@ export function servicesModel(ctx: Context): ServicesModel {
 
   const commands = servicesCommands({
     snapshot: () => table.getSnapshot(),
+    async aiUsage(input) {
+      await ctx.services.settled();
+      const row = ctx.services.list().find((item) => item.name === "quota");
+      const bridge: ServiceClient<typeof quotaDescription> | undefined = ctx.get("svc.quota");
+      if (!bridge || !row?.sources.some((source) => source.id === row.active && source.kind === "city")) {
+        throw refusal("This city doesn’t offer AI usage.");
+      }
+      return bridge.call("ai-usage", input);
+    },
     choose,
     setKey,
     deleteKey,

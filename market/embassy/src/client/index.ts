@@ -180,6 +180,9 @@ export function apply(ctx: Context): void {
     rename: () => unsupported("record for a coordinator to name a resident"),
     rekey: () => unsupported("record for moving a resident to a new identity"),
     visa: () => unsupported("visa code: residency is on the city's chain, read by anyone who holds it"),
+    aiBudgets: (input) => cmds.aiBudgets(input),
+    previewAiBudget: (input) => cmds.previewAiBudget(input),
+    setAiBudget: (input) => cmds.setAiBudget(input),
     readQuota: async () => void (await cmds.quota({ refresh: true })),
     readQuotaPerson: async (did) => void (await cmds.quotaPerson({ who: did })),
     setQuotaLimit: async (meter, perPerson, perCity) =>

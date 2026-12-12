@@ -1,4 +1,5 @@
 import { personSlug, resolvePersonSlug } from "@pol/app-kit";
+import type { AiBudgetEdit, AiBudgetPreview, AiBudgetQuery, AiBudgets } from "@pol/contract/svc/quota";
 import type { EntryProps, Source } from "@pol/ui";
 import type {} from "@pol/ui-city";
 import type { RefObject } from "react";
@@ -42,7 +43,14 @@ export const resolvePersonSegment = (param: string, candidates: Iterable<string>
     didOfHandle: (handle) => names.didOfHandle?.(handle),
   });
 
-export interface EmbassyFace {
+type NumericInput<T> = { [K in keyof T]: Exclude<T[K], bigint> };
+export interface BudgetFace {
+  aiBudgets(input: NumericInput<AiBudgetQuery>): Promise<AiBudgets>;
+  previewAiBudget(input: NumericInput<AiBudgetEdit>): Promise<AiBudgetPreview>;
+  setAiBudget(input: NumericInput<AiBudgetEdit>): Promise<AiBudgetPreview>;
+}
+
+export interface EmbassyFace extends Partial<BudgetFace> {
   readonly hooks: {
     readonly embassy: Source<Embassy>;
     readonly names: Source<Names>;
