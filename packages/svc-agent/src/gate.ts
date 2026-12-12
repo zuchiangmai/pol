@@ -101,6 +101,7 @@ export function agentBilling(
   purpose: string,
   task: string,
   step: string,
+  bot?: string,
 ): AiBilling | undefined {
   if (!opts.ledger) return;
   const price = opts.meter.spec.costMicrosPerUnit;
@@ -108,6 +109,7 @@ export function agentBilling(
     ledger: opts.ledger,
     payer,
     service: "agent",
+    ...(bot ? { bot } : {}),
     purpose,
     task,
     step,
@@ -386,7 +388,8 @@ export class AgentGate {
     if (!this.opts.ledger) return;
     const job = jobId ? this.opts.store.getJob(jobId) : undefined;
     if (!job?.payer) throw new SvcFailure("deny", "The original request is missing its AI account.");
-    return agentBilling(this.opts, job.payer, purpose, job.taskId ?? job.id, String(job.stepsUsed + 1));
+    const step = purpose === "tool" ? Math.max(1, job.stepsUsed) : job.stepsUsed + 1;
+    return agentBilling(this.opts, job.payer, purpose, job.taskId ?? job.id, String(step), job.bot);
   }
 
   recordUsage(asker: string, messages: readonly StoredMessage[], answer: AgentChatAnswer) {

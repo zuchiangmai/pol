@@ -296,3 +296,37 @@ test("a late timestamp cannot reprice the same preflighted request", async () =>
     vi.useRealTimers();
   }
 });
+
+test("each provider attempt measures the payload without sending or retaining its account context", async () => {
+  const { billing, hub, ai, bodies, responses } = fixture();
+  const tools = [{ type: "function", function: { name: "index", description: "List", parameters: { type: "object" } } }];
+  const result = "选中的正文 🪷";
+  responses.push(Response.json({ error: { message: "busy" } }, { status: 429 }), complete(0.000012));
+  await hub.chat({
+    billing: { ...billing, bot: "content" },
+    maxTokens: 128,
+    tools,
+    messages: [
+      { role: "user", content: "川" },
+      { role: "assistant", content: "", tool_calls: [{ id: "a", type: "function", function: { name: "index", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "a", content: result },
+    ],
+  });
+  expect(bodies).toHaveLength(2);
+  const { items } = ai.history(payer);
+  expect(items).toHaveLength(2);
+  for (const [i, row] of [...items].reverse().entries()) {
+    const body = bodies[i] ?? "";
+    expect(row).toMatchObject({
+      bot: "content",
+      requestBytes: Buffer.byteLength(body),
+      resultBytes: Buffer.byteLength(result),
+      imageBytes: 0,
+      definitionBytes: Buffer.byteLength(JSON.stringify(JSON.parse(body).tools)),
+    });
+    expect(row.messageBytes).toBeGreaterThanOrEqual(3);
+    expect(body).not.toContain('"bot":"content"');
+  }
+  expect(JSON.stringify(items)).not.toContain(result);
+  expect(ai.totals(payer).spent).toBe(12);
+});

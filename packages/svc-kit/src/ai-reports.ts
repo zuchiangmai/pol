@@ -3,6 +3,7 @@ import { SvcFailure } from "./provider.ts";
 
 const fields = new Map([
   ["service", "service"],
+  ["bot", "coalesce((select bot from ai_inputs where call_id=ai_calls.id),'')"],
   ["purpose", "purpose"],
   ["day", "strftime('%Y-%m-%d',at/1000,'unixepoch')"],
   ["task", "task"],

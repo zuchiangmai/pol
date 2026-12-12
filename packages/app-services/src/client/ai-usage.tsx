@@ -41,14 +41,49 @@ function name(t: T, key: string) {
       return t("Transcription");
     case "zutalk":
       return t("ZuTalk");
+    case "writing":
     case "write":
       return t("Writing");
     case "repair":
       return t("Revision");
     case "image":
       return t("Images");
+    case "translate":
     case "translation":
       return t("Translation");
+    case "chat":
+      return t("Chat");
+    case "title":
+      return t("Title");
+    case "search":
+      return t("Search");
+    case "vision":
+      return t("Image Analysis");
+    case "verification":
+      return t("Review");
+    case "live":
+      return t("Live Captions");
+    case "venue":
+      return t("Venue");
+    case "echo":
+      return t("Echo");
+    case "align_events":
+      return t("Event Matching");
+    case "judge_break":
+      return t("Break Detection");
+    case "align_slides":
+      return t("Slide Alignment");
+    case "deck_article":
+      return t("Illustrated Notes");
+    case "transcribe":
+    case "transcription":
+      return t("Transcription");
+    case "tool":
+      return t("Tools");
+    case "compression":
+      return t("Context Summary");
+    case "summary":
+    case "summarize":
     case "compress":
       return t("Summaries");
     case "":
@@ -108,7 +143,31 @@ function Balance({ usage, t }: { readonly usage: AiUsage; readonly t: T }) {
   );
 }
 
+function taskName(t: T, key: string) {
+  return /^[a-f0-9-]{32,}$/i.test(key) ? t("Task {reference}", { reference: key.slice(0, 10) }) : name(t, key);
+}
+
+function stepName(t: T, key: string) {
+  return /^\d+$/.test(key) ? t("Step {n}", { n: Number(key) }) : /^[a-f0-9]{32,}$/i.test(key) ? key.slice(0, 10) : key;
+}
+
+function unitsOf(t: T, entry: AiUsage["entries"][number]) {
+  const n = Number(entry.units ?? 0);
+  if (n <= 0) return;
+  if (entry.purpose === "transcribe" || entry.purpose === "transcription") return t("Seconds · {n}", { n });
+  if (entry.purpose === "live") return t("Channel seconds · {n}", { n });
+  if (entry.purpose === "image") return t("Images · {n}", { n });
+  if (entry.purpose === "search") return t("Searches · {n}", { n });
+}
+
 function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; readonly t: T }) {
+  const units = unitsOf(t, entry);
+  const overhead =
+    Number(entry.requestBytes ?? 0) -
+    [entry.messageBytes, entry.definitionBytes, entry.resultBytes, entry.imageBytes].reduce<number>(
+      (total, n) => total + Number(n ?? 0),
+      0,
+    );
   const label =
     entry.state === "pending"
       ? t("Pending Review")
@@ -125,15 +184,41 @@ function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; read
         <summary>
           {fmt.stamp(Number(entry.at))} · {name(t, entry.purpose)} · {label} <b>{dollars(entry.cost ?? entry.ceiling)}</b>
         </summary>
-        <span>{[name(t, entry.service), entry.task, entry.step].filter(Boolean).join(" · ")}</span>
+        <span>
+          {[name(t, entry.service), entry.bot, entry.task && taskName(t, entry.task), stepName(t, entry.step)].filter(Boolean).join(" · ")}
+        </span>
         {entry.taskRef ? <span>{t("Task reference {reference}", { reference: entry.taskRef })}</span> : null}
         {entry.estimatedCost !== undefined ? <span>{t("Estimate {amount}", { amount: dollars(entry.estimatedCost) })}</span> : null}
-        {entry.reason === "fallback" ? <span>{t("Alternate Service")}</span> : entry.reason === "retry" ? <span>{t("Retry")}</span> : null}
+        {entry.reason === "fallback" ? (
+          <span>{t("Alternate Service")}</span>
+        ) : entry.reason === "retry" || entry.reason === "compatibility" ? (
+          <span>{t("Retry")}</span>
+        ) : null}
         {Number(entry.input) > 0 || Number(entry.output) > 0 ? (
           <span>{t("{input} input · {output} output", { input: Number(entry.input ?? 0), output: Number(entry.output ?? 0) })}</span>
         ) : null}
         {Number(entry.read) > 0 || Number(entry.write) > 0 ? (
           <span>{t("{read} cached · {write} stored", { read: Number(entry.read ?? 0), write: Number(entry.write ?? 0) })}</span>
+        ) : null}
+        {units ? <span>{units}</span> : null}
+        {Number(entry.reasoning) > 0 ? <span>{t("Reasoning tokens · {n}", { n: Number(entry.reasoning) })}</span> : null}
+        {entry.requestBytes !== undefined ? (
+          <details className="sv-ai-input">
+            <summary>{t("Request size · {bytes} bytes", { bytes: Number(entry.requestBytes) })}</summary>
+            {[
+              [t("Messages"), entry.messageBytes],
+              [t("Tool Results"), entry.resultBytes],
+              [t("Tool Definitions"), entry.definitionBytes],
+              [t("Encoded Images"), entry.imageBytes],
+              [t("Other request data"), overhead],
+            ].map(([label, size]) =>
+              Number(size) > 0 ? (
+                <span key={String(label)}>
+                  {label} · {t("{bytes} bytes", { bytes: Number(size) })}
+                </span>
+              ) : null,
+            )}
+          </details>
         ) : null}
       </details>
     </li>
@@ -182,6 +267,7 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
           <div className="sv-ai-tools">
             <select aria-label={t("Group By")} value={group} onChange={(e) => setQuery({ group: e.target.value, month })}>
               <option value="service">{t("Services")}</option>
+              <option value="bot">{t("Bots")}</option>
               <option value="task">{t("Tasks")}</option>
               <option value="purpose">{t("Purpose")}</option>
               <option value="day">{t("Day")}</option>
@@ -209,7 +295,7 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
               <Button variant="ghost" onClick={() => setQuery({ group: "task", month })}>
                 {t("All Tasks")}
               </Button>
-              <b>{name(t, query.task)}</b>
+              <b>{taskName(t, query.task)}</b>
             </div>
           ) : null}
           <ul className="sv-ai-items">
@@ -220,10 +306,16 @@ export function AiUsagePanel({ read, t }: { readonly read: NonNullable<ServicesP
                     <div className="sv-ai-head">
                       {group === "task" ? (
                         <Button variant="ghost" data-usage-task="" onClick={() => setQuery({ group: "detail", month, task: item.key })}>
-                          {name(t, item.key)} ›
+                          {taskName(t, item.key)} ›
                         </Button>
                       ) : (
-                        <b>{name(t, item.key)}</b>
+                        <b>
+                          {group === "bot"
+                            ? item.key || t("No Bot")
+                            : group === "step" && item.key
+                              ? stepName(t, item.key)
+                              : name(t, item.key)}
+                        </b>
                       )}
                       <b>
                         {dollars(item.spent)}

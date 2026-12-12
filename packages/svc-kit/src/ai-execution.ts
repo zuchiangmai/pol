@@ -3,12 +3,12 @@ import type { AiAttempt, AiBudget, AiReceipt } from "./ai-budget.ts";
 import { SvcFailure } from "./provider.ts";
 import { ProviderError } from "./svc-kit.ts";
 
-export interface AiBilling extends Pick<AiAttempt, "payer" | "service" | "purpose" | "task" | "step" | "group" | "reason"> {
+export interface AiBilling extends Pick<AiAttempt, "payer" | "service" | "purpose" | "task" | "step" | "group" | "reason" | "bot"> {
   readonly ledger: AiBudget;
   readonly microsPerMillionTokens?: number;
 }
 
-export type AiQuote = Pick<AiAttempt, "provider" | "model" | "price" | "ceiling">;
+export type AiQuote = Pick<AiAttempt, "provider" | "model" | "price" | "ceiling" | "bytes">;
 
 export class AiPreflightError extends SvcFailure {}
 
