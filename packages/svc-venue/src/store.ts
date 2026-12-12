@@ -11,6 +11,8 @@ export interface StoredVenueReel {
   readonly byDid: string;
   readonly reelKey: string;
   readonly recordCid: string;
+  readonly billingCity?: string;
+  readonly payer?: string;
   readonly spaceRef: string;
   readonly spaceName: string;
   readonly startMs: number;
@@ -98,6 +100,8 @@ function mapReelRow(row: Record<string, unknown>): StoredVenueReel {
     byDid: String(row.by_did ?? ""),
     reelKey: String(row.reel_key ?? ""),
     recordCid: String(row.record_cid ?? ""),
+    ...(typeof row.billing_city === "string" ? { billingCity: row.billing_city } : {}),
+    ...(typeof row.payer_did === "string" ? { payer: row.payer_did } : {}),
     spaceRef: String(row.space_ref ?? ""),
     spaceName: String(row.space_name ?? ""),
     startMs: Number(row.start_ms ?? 0),
@@ -178,6 +182,8 @@ export class VenueStore {
         by_did TEXT NOT NULL,
         reel_key TEXT NOT NULL,
         record_cid TEXT NOT NULL,
+        billing_city TEXT,
+        payer_did TEXT,
         space_ref TEXT NOT NULL,
         space_name TEXT NOT NULL,
         start_ms INTEGER NOT NULL,
@@ -194,6 +200,13 @@ export class VenueStore {
       );
       CREATE INDEX IF NOT EXISTS idx_venue_reels_space_time ON venue_reels (space_ref, start_ms);
       CREATE INDEX IF NOT EXISTS idx_venue_reels_stt ON venue_reels (stt_state, blobs_ready);
+
+      CREATE TABLE IF NOT EXISTS venue_answers (
+        task TEXT NOT NULL,
+        step TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        PRIMARY KEY (task, step)
+      );
 
       CREATE TABLE IF NOT EXISTS venue_utterances (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -238,6 +251,8 @@ export class VenueStore {
   private ensureVenueReelColumns(): void {
     const cols = this.db.prepare("PRAGMA table_info(venue_reels)").all() as Record<string, unknown>[];
     const existing = new Set(cols.map((c) => String(c.name ?? "")));
+    if (!existing.has("billing_city")) this.db.exec("ALTER TABLE venue_reels ADD COLUMN billing_city TEXT");
+    if (!existing.has("payer_did")) this.db.exec("ALTER TABLE venue_reels ADD COLUMN payer_did TEXT");
     for (const col of ["spoken_json", "shown_json", "terms_json"] as const) {
       if (!existing.has(col)) {
         this.db.exec(`ALTER TABLE venue_reels ADD COLUMN ${col} TEXT NOT NULL DEFAULT '[]'`);
@@ -251,6 +266,15 @@ export class VenueStore {
     this.db.close();
   }
 
+  getChatAnswer(task: string, step: string): string | undefined {
+    const row = this.db.prepare("SELECT answer FROM venue_answers WHERE task = ? AND step = ?").get(task, step);
+    return typeof row?.answer === "string" ? row.answer : undefined;
+  }
+
+  saveChatAnswer(task: string, step: string, answer: string): void {
+    this.db.prepare("INSERT INTO venue_answers(task, step, answer) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(task, step, answer);
+  }
+
   getReel(reelRef: string): StoredVenueReel | undefined {
     const row = this.db.prepare("SELECT * FROM venue_reels WHERE reel_ref = ?").get(reelRef) as Record<string, unknown> | undefined;
     return row ? mapReelRow(row) : undefined;
@@ -261,6 +285,8 @@ export class VenueStore {
     readonly byDid: string;
     readonly reelKey: string;
     readonly recordCid: string;
+    readonly billingCity?: string;
+    readonly payer?: string;
     readonly spaceRef: string;
     readonly spaceName: string;
     readonly startMs: number;
@@ -297,8 +323,8 @@ export class VenueStore {
         `INSERT INTO venue_reels (
           reel_ref, by_did, reel_key, record_cid, space_ref, space_name,
           start_ms, end_ms, state, parts_json, spoken_json, shown_json, terms_json,
-          blobs_ready, stt_state, last_error, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          blobs_ready, stt_state, last_error, updated_at_ms, billing_city, payer_did
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(reel_ref) DO UPDATE SET
           record_cid = excluded.record_cid,
           space_ref = excluded.space_ref,
@@ -332,6 +358,8 @@ export class VenueStore {
         nextStt,
         existing?.lastError ?? null,
         input.updatedAtMs,
+        input.billingCity ?? null,
+        input.payer ?? null,
       );
     const saved = this.getReel(input.reelRef);
     if (!saved) throw new Error(`Failed to persist venue reel ${input.reelRef}.`);
@@ -370,17 +398,19 @@ export class VenueStore {
     return rows.map(mapReelRow);
   }
 
-  hasActiveRecordingInSpace(spaceRef: string): boolean {
-    const row = this.db.prepare("SELECT 1 AS ok FROM venue_reels WHERE space_ref = ? AND state = 'recording' LIMIT 1").get(spaceRef) as
-      | Record<string, unknown>
-      | undefined;
+  hasActiveRecordingInSpace(spaceRef: string, cityDid?: string): boolean {
+    const row = this.db
+      .prepare(`SELECT 1 FROM venue_reels WHERE space_ref = ? AND state = 'recording'
+        AND (? IS NULL OR (billing_city = ? AND payer_did <> '')) LIMIT 1`)
+      .get(spaceRef, cityDid ?? null, cityDid ?? null);
     return row !== undefined;
   }
 
-  hasTranscribedOrPendingReelInSpace(spaceRef: string): boolean {
+  hasTranscribedOrPendingReelInSpace(spaceRef: string, cityDid?: string): boolean {
     const row = this.db
-      .prepare("SELECT 1 AS ok FROM venue_reels WHERE space_ref = ? AND state = 'sealed' AND stt_state IN ('pending', 'running') LIMIT 1")
-      .get(spaceRef) as Record<string, unknown> | undefined;
+      .prepare(`SELECT 1 FROM venue_reels WHERE space_ref = ? AND state = 'sealed' AND stt_state IN ('pending', 'running')
+        AND (? IS NULL OR (billing_city = ? AND payer_did <> '')) LIMIT 1`)
+      .get(spaceRef, cityDid ?? null, cityDid ?? null);
     return row !== undefined;
   }
 

@@ -20,8 +20,21 @@ import {
 } from "@pol/app-kit/kinds";
 import { type Live, readLive } from "@pol/boot/config";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
-import { asArray, asObject, type CityServiceHub, ProviderError, providerJson, timedFetch, type Who } from "@pol/svc-kit";
+import {
+  type AiBilling,
+  type AiBudget,
+  asArray,
+  asObject,
+  type CityServiceHub,
+  ProviderError,
+  providerJson,
+  runTranscription,
+  timedFetch,
+  transcriptionJson,
+  type Who,
+} from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
+import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   type CandidateEvent,
@@ -51,6 +64,7 @@ export interface VenueSpeechToken {
 }
 
 export interface VenueTranscribeOptions {
+  readonly billing?: AiBilling;
   readonly terms?: readonly string[];
 }
 
@@ -88,31 +102,34 @@ export interface DeckArticleSection {
   readonly paragraphs: readonly DeckArticleParagraph[];
 }
 
+interface CompositionOptions {
+  readonly terms?: readonly string[];
+  readonly work?: VenueWork | undefined;
+}
+
 export interface VenueComposer {
-  translate(
-    segs: readonly TranscriptSeg[],
-    targetLang: string,
-    opts?: { readonly terms?: readonly string[] },
-  ): Promise<readonly TranslatedSeg[]>;
+  translate(segs: readonly TranscriptSeg[], targetLang: string, opts?: CompositionOptions): Promise<readonly TranslatedSeg[]>;
   alignSlides(
     photos: readonly CuratedVenuePhoto[],
     segs: readonly TranscriptSeg[],
     durationMs: number,
     windowStartMs: number,
+    work?: VenueWork,
   ): Promise<readonly { readonly t: number; readonly page: number }[]>;
   composeDeckArticle(
     photos: readonly CuratedVenuePhoto[],
     flips: readonly { readonly t: number; readonly page: number }[],
     segs: readonly TranscriptSeg[],
-    opts?: { readonly terms?: readonly string[] },
+    opts?: CompositionOptions,
   ): Promise<readonly DeckArticleSection[]>;
-  composeLongNote(input: {
-    readonly title: string;
-    readonly spaceName: string;
-    readonly segs: readonly TranscriptSeg[];
-    readonly event?: CandidateEvent;
-    readonly terms?: readonly string[];
-  }): Promise<{ readonly lead: string; readonly text: string }>;
+  composeLongNote(
+    input: CompositionOptions & {
+      readonly title: string;
+      readonly spaceName: string;
+      readonly segs: readonly TranscriptSeg[];
+      readonly event?: CandidateEvent;
+    },
+  ): Promise<{ readonly lead: string; readonly text: string }>;
 }
 
 function makeBlobRef(cid: Cid, mime: string, size: number): BlobRef {
@@ -151,6 +168,7 @@ export function createSonioxVenueTranscriber(opts: {
   readonly getKey: () => string | undefined;
   readonly waitMs: Live<number>;
   readonly pollMs: Live<number>;
+  readonly microsPerSecond?: Live<number | undefined>;
   readonly fetcher?: typeof fetch;
   readonly sleep?: (ms: number) => Promise<void>;
 }): VenueTranscriber {
@@ -163,119 +181,133 @@ export function createSonioxVenueTranscriber(opts: {
     async transcribe(audioBytes, mime, langs, transcribeOpts) {
       const key = opts.getKey();
       if (!key) throw new Error("No Soniox API key is configured for venue transcription.");
-      const auth = { authorization: `Bearer ${key}` };
-      const form = multipartOggBytes(audioBytes, mime || "audio/ogg");
-      const cleanTerms = (transcribeOpts?.terms ?? [])
-        .map((t) => t.trim())
-        .filter((t) => t !== "")
-        .slice(0, 200);
+      if (!transcribeOpts?.billing) throw new Error("Venue transcription requires a billing account.");
+      const model = readLive(opts.model);
+      return runTranscription({
+        billing: transcribeOpts.billing,
+        target: { provider: "soniox", model },
+        audio: audioBytes,
+        microsPerSecond: opts.microsPerSecond === undefined ? undefined : readLive(opts.microsPerSecond),
+        durationMs: (tokens) => tokens.reduce((last, token) => Math.max(last, token.endMs), 0),
+        async execute(report) {
+          const auth = { authorization: `Bearer ${key}` };
+          const form = multipartOggBytes(audioBytes, mime || "audio/ogg");
+          const cleanTerms = (transcribeOpts?.terms ?? [])
+            .map((t) => t.trim())
+            .filter((t) => t !== "")
+            .slice(0, 200);
 
-      const uploaded = asObject(
-        await providerJson(
-          provider,
-          await timedFetch(
-            provider,
-            fetcher,
-            urlOf("/v1/files"),
-            {
-              method: "POST",
-              headers: {
-                ...auth,
-                "content-type": form.contentType,
-                "content-length": String(form.body.byteLength),
-              },
-              body: form.body.slice(),
-            },
-            300_000,
-          ),
-        ),
-      );
-      const fileId = typeof uploaded?.id === "string" ? uploaded.id : "";
-      if (!fileId) throw new ProviderError(provider, 502, "missing Soniox file id");
-
-      let jobId = "";
-      try {
-        const created = asObject(
-          await providerJson(
-            provider,
-            await timedFetch(
-              provider,
-              fetcher,
-              urlOf("/v1/transcriptions"),
-              {
-                method: "POST",
-                headers: { ...auth, "content-type": "application/json" },
-                body: JSON.stringify({
-                  model: readLive(opts.model),
-                  file_id: fileId,
-                  language_hints: langs,
-                  enable_language_identification: true,
-                  enable_speaker_diarization: true,
-                  ...(cleanTerms.length > 0 ? { context: { terms: cleanTerms } } : {}),
-                }),
-              },
-              30_000,
-            ),
-          ),
-        );
-        jobId = typeof created?.id === "string" ? created.id : "";
-        if (!jobId) throw new ProviderError(provider, 502, "missing Soniox transcription job id");
-
-        const deadline = Date.now() + readLive(opts.waitMs);
-        const pollMs = Math.max(10, readLive(opts.pollMs));
-        for (;;) {
-          const status = asObject(
+          const uploaded = asObject(
             await providerJson(
               provider,
-              await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { headers: auth }, 30_000),
+              await timedFetch(
+                provider,
+                fetcher,
+                urlOf("/v1/files"),
+                {
+                  method: "POST",
+                  headers: {
+                    ...auth,
+                    "content-type": form.contentType,
+                    "content-length": String(form.body.byteLength),
+                  },
+                  body: form.body.slice(),
+                },
+                300_000,
+              ),
             ),
           );
-          if (status?.status === "completed") break;
-          if (status?.status === "error") {
-            throw new ProviderError(
-              provider,
-              502,
-              typeof status.error_message === "string" ? status.error_message : "Soniox transcription error",
+          const fileId = typeof uploaded?.id === "string" ? uploaded.id : "";
+          if (!fileId) throw new ProviderError(provider, 502, "missing Soniox file id");
+
+          let jobId = "";
+          try {
+            const created = asObject(
+              await transcriptionJson(
+                provider,
+                await timedFetch(
+                  provider,
+                  fetcher,
+                  urlOf("/v1/transcriptions"),
+                  {
+                    method: "POST",
+                    headers: { ...auth, "content-type": "application/json" },
+                    body: JSON.stringify({
+                      model,
+                      file_id: fileId,
+                      language_hints: langs,
+                      enable_language_identification: true,
+                      enable_speaker_diarization: true,
+                      ...(cleanTerms.length > 0 ? { context: { terms: cleanTerms } } : {}),
+                    }),
+                  },
+                  30_000,
+                ),
+                report,
+              ),
+            );
+            jobId = typeof created?.id === "string" ? created.id : "";
+            if (!jobId) throw new ProviderError(provider, 502, "missing Soniox transcription job id");
+
+            const deadline = Date.now() + readLive(opts.waitMs);
+            const pollMs = Math.max(10, readLive(opts.pollMs));
+            for (;;) {
+              const status = asObject(
+                await transcriptionJson(
+                  provider,
+                  await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { headers: auth }, 30_000),
+                  (answer) => report(answer, jobId),
+                ),
+              );
+              if (status?.status === "completed") break;
+              if (status?.status === "error" || status?.status === "failed") {
+                throw new ProviderError(
+                  provider,
+                  502,
+                  typeof status.error_message === "string" ? status.error_message : "Soniox transcription error",
+                );
+              }
+              if (Date.now() >= deadline) throw new ProviderError(provider, 504, "Soniox transcription timed out");
+              await sleep(pollMs);
+            }
+
+            const transcript = asObject(
+              await transcriptionJson(
+                provider,
+                await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}/transcript`), { headers: auth }, 120_000),
+                (answer) => report(answer, jobId),
+              ),
+            );
+            const rawTokens = asArray(transcript?.tokens) ?? [];
+            const tokens: VenueSpeechToken[] = [];
+            for (const raw of rawTokens) {
+              const o = asObject(raw);
+              if (!o || typeof o.text !== "string" || o.text === "") continue;
+              const startMs = Math.max(0, Math.round(Number(o.start_ms ?? o.start ?? 0)));
+              const endMs = Math.max(startMs + 20, Math.round(Number(o.end_ms ?? o.end ?? startMs + 20)));
+              const speaker = o.speaker !== undefined && o.speaker !== null ? String(o.speaker) : undefined;
+              const language = typeof o.language === "string" && o.language !== "" ? o.language : undefined;
+              tokens.push({
+                text: o.text,
+                startMs,
+                endMs,
+                ...(speaker ? { speaker } : {}),
+                ...(language ? { language } : {}),
+              });
+            }
+            return tokens;
+          } finally {
+            if (jobId) {
+              await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { method: "DELETE", headers: auth }, 10_000).catch(
+                () => undefined,
+              );
+            }
+            await timedFetch(provider, fetcher, urlOf(`/v1/files/${fileId}`), { method: "DELETE", headers: auth }, 10_000).catch(
+              () => undefined,
             );
           }
-          if (Date.now() >= deadline) throw new ProviderError(provider, 504, "Soniox transcription timed out");
-          await sleep(pollMs);
-        }
-
-        const transcript = asObject(
-          await providerJson(
-            provider,
-            await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}/transcript`), { headers: auth }, 120_000),
-          ),
-        );
-        const rawTokens = asArray(transcript?.tokens) ?? [];
-        const tokens: VenueSpeechToken[] = [];
-        for (const raw of rawTokens) {
-          const o = asObject(raw);
-          if (!o || typeof o.text !== "string" || o.text === "") continue;
-          const startMs = Math.max(0, Math.round(Number(o.start_ms ?? o.start ?? 0)));
-          const endMs = Math.max(startMs + 20, Math.round(Number(o.end_ms ?? o.end ?? startMs + 20)));
-          const speaker = o.speaker !== undefined && o.speaker !== null ? String(o.speaker) : undefined;
-          const language = typeof o.language === "string" && o.language !== "" ? o.language : undefined;
-          tokens.push({
-            text: o.text,
-            startMs,
-            endMs,
-            ...(speaker ? { speaker } : {}),
-            ...(language ? { language } : {}),
-          });
-        }
-        return tokens;
-      } finally {
-        if (jobId) {
-          await timedFetch(provider, fetcher, urlOf(`/v1/transcriptions/${jobId}`), { method: "DELETE", headers: auth }, 10_000).catch(
-            () => undefined,
-          );
-        }
-        await timedFetch(provider, fetcher, urlOf(`/v1/files/${fileId}`), { method: "DELETE", headers: auth }, 10_000).catch(
-          () => undefined,
-        );
-      }
+        },
+      });
     },
   };
 }
@@ -452,7 +484,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
   return {
     async translate(segs, targetLang, opts) {
       if (segs.length === 0) return [];
-      if (hasAi() && hub) {
+      if (opts?.work && hasAi() && hub) {
         try {
           const cleanTerms = (opts?.terms ?? [])
             .map((t) => t.trim())
@@ -463,7 +495,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
           const batchSize = 30;
           for (let i = 0; i < segs.length; i += batchSize) {
             const batch = segs.slice(i, i + batchSize);
-            const ans = await hub.chat({
+            const ans = await venueChat(hub, opts.work, "translate", {
               slot: "fast",
               json: true,
               maxTokens: 3000,
@@ -498,16 +530,16 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
       return segs.map((s) => ({ t: s.t, text: s.text, of: s.text }));
     },
 
-    async alignSlides(photos, segs, durationMs, windowStartMs) {
+    async alignSlides(photos, segs, durationMs, windowStartMs, work) {
       if (photos.length === 0) return [];
-      if (hasAi() && hub && segs.length > 0) {
+      if (work && hasAi() && hub && segs.length > 0) {
         try {
           const slideLines = photos.map((p, idx) => `Page ${idx + 1}: ${p.title} ${p.about}`.trim()).join("\n");
           const trLines = segs
             .slice(0, 120)
             .map((s) => `[${s.t}] ${s.text}`)
             .join("\n");
-          const ans = await hub.chat({
+          const ans = await venueChat(hub, work, "align_slides", {
             slot: "fast",
             json: true,
             maxTokens: 1200,
@@ -547,7 +579,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
     },
 
     async composeDeckArticle(photos, flips, segs, opts) {
-      if (hasAi() && hub && flips.length > 0 && segs.length > 0) {
+      if (opts?.work && hasAi() && hub && flips.length > 0 && segs.length > 0) {
         try {
           const cleanTerms = (opts?.terms ?? [])
             .map((t) => t.trim())
@@ -566,7 +598,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             ...(cleanTerms.length > 0 ? [`Domain vocabulary (spell domain names accurately): ${cleanTerms.join(", ")}`] : []),
             `Transcript:\n${trLines}`,
           ];
-          const ans = await hub.chat({
+          const ans = await venueChat(hub, opts.work, "deck_article", {
             slot: "main",
             json: true,
             maxTokens: 3500,
@@ -613,7 +645,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
     },
 
     async composeLongNote(input) {
-      if (hasAi() && hub && input.segs.length > 0) {
+      if (input.work && hasAi() && hub && input.segs.length > 0) {
         try {
           const cleanTerms = (input.terms ?? [])
             .map((t) => t.trim())
@@ -629,7 +661,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             ...(cleanTerms.length > 0 ? [`Domain vocabulary (spell domain names accurately): ${cleanTerms.join(", ")}`] : []),
             `Transcript:\n${transcriptText}`,
           ];
-          const ans = await hub.chat({
+          const ans = await venueChat(hub, input.work, "summary", {
             slot: "main",
             json: true,
             maxTokens: 4000,
@@ -807,6 +839,8 @@ function stripPartSuffix(title: string): string {
   return title.replace(/\s*\(Part\s+\d+\)\s*$/i, "").trim();
 }
 
+export type VenueTrigger = { readonly kind: "automatic" } | { readonly kind: "manual"; readonly asker: string };
+
 export interface VenueEngineOptions {
   readonly storage: Storage;
   readonly made: MadeBlobs;
@@ -814,6 +848,8 @@ export interface VenueEngineOptions {
   readonly store?: VenueStore;
   readonly sqlitePath: string;
   readonly getCityDid: () => string | undefined;
+  readonly getLedger: () => AiBudget | undefined;
+  readonly microsPerMillionTokens: Live<number>;
   readonly isAuthorizedReelSigner: (cityDid: string, byDid: string) => boolean;
   readonly getOfficeDids: (cityDid: string) => ReadonlySet<string>;
   readonly putCityRecord: (type: string, key: string, body: ValueMap) => Promise<Stat>;
@@ -851,6 +887,15 @@ export class VenueEngine {
     this.planner = opts.planner ?? createDefaultVenuePlanner(opts.hub);
     this.composer = opts.composer ?? createDefaultVenueComposer(opts.hub);
     this.now = opts.now ?? (() => Math.trunc(this.storage.now()));
+    this.enqueue(async () => {
+      const cityDid = this.opts.getCityDid();
+      if (!cityDid || !readLive(this.opts.enabled)) return;
+      for (const hold of this.store.listWindowsByStatus("holding_break")) {
+        if (!this.workFor(cityDid, hold.reelRefs)) continue;
+        this.scheduleHoldBreakTimer(cityDid, hold.spaceRef, (hold.holdUntilMs ?? 0) - this.now());
+      }
+      await this.resumeReadyReels(cityDid);
+    });
   }
 
   dispose(): void {
@@ -877,14 +922,14 @@ export class VenueEngine {
     return undefined;
   }
 
-  onRecordKept(header: Header): void {
+  onRecordKept(header: Header, trigger: VenueTrigger = { kind: "automatic" }): void {
     if (this.disposed || !readLive(this.opts.enabled)) return;
     const cityDid = this.opts.getCityDid();
     if (!cityDid || header.to !== cityDid) return;
 
     if (header.type === Reels.type) {
       this.enqueue(async () => {
-        await this.ingestReelPath(cityDid, header.by, header.key);
+        await this.ingestReelPath(cityDid, header.by, header.key, trigger.kind === "manual" ? trigger.asker : cityDid);
         await this.drainReadyReels(cityDid);
       });
       return;
@@ -911,21 +956,19 @@ export class VenueEngine {
     if (this.disposed || !readLive(this.opts.enabled)) return;
     const cityDid = this.opts.getCityDid();
     if (!cityDid) return;
-    const cidStr = cid.toString();
-    this.enqueue(async () => {
-      const waiting = this.store.listReelsWaitingOnBlobs();
-      let unlocked = false;
-      for (const reel of waiting) {
-        if (!reel.parts.some((p) => p.file === cidStr)) continue;
-        if (this.areAllPartsOnDisk(reel.parts)) {
-          this.store.markReelBlobsReady(reel.reelRef, true, this.now());
-          unlocked = true;
-        }
-      }
-      if (unlocked) {
-        await this.drainReadyReels(cityDid);
-      }
-    });
+    this.enqueue(() => this.resumeReadyReels(cityDid, cid.toString()));
+  }
+
+  private async resumeReadyReels(cityDid: string, cid?: string): Promise<void> {
+    let unlocked = false;
+    for (const reel of this.store.listReelsWaitingOnBlobs()) {
+      if (reel.billingCity !== cityDid || !reel.payer || reel.sttState !== "pending") continue;
+      if (cid && !reel.parts.some((p) => p.file === cid)) continue;
+      if (!this.areAllPartsOnDisk(reel.parts)) continue;
+      this.store.markReelBlobsReady(reel.reelRef, true, this.now());
+      unlocked = true;
+    }
+    if (!cid || unlocked) await this.drainReadyReels(cityDid);
   }
 
   async flushTimers(): Promise<void> {
@@ -986,7 +1029,7 @@ export class VenueEngine {
     }
   }
 
-  private async ingestReelPath(cityDid: string, byDid: string, reelKey: string): Promise<void> {
+  private async ingestReelPath(cityDid: string, byDid: string, reelKey: string, payer: string): Promise<void> {
     const store = this.storage.existing(byDid);
     if (!store) return;
     const top = resolvePath(store.atPath(Reels.type, reelKey), this.storage.lookup).refersTo;
@@ -1003,6 +1046,8 @@ export class VenueEngine {
       byDid,
       reelKey,
       recordCid: top.cid.toString(),
+      billingCity: cityDid,
+      payer,
       spaceRef: decoded.space,
       spaceName,
       startMs: decoded.start,
@@ -1017,6 +1062,13 @@ export class VenueEngine {
     });
   }
 
+  private workFor(cityDid: string, refs: readonly string[], background = false): VenueWork | undefined {
+    return venueWork(this.store, this.opts.getLedger(), cityDid, refs, {
+      background,
+      microsPerMillionTokens: readLive(this.opts.microsPerMillionTokens),
+    });
+  }
+
   private async drainReadyReels(cityDid: string): Promise<void> {
     const pending = this.store.listReadySealedPendingReels();
     const touchedSpaces = new Set<string>();
@@ -1025,6 +1077,7 @@ export class VenueEngine {
       if (this.disposed) return;
       const fresh = this.store.getReel(reel.reelRef);
       if (fresh?.state !== "sealed" || !fresh.blobsReady || fresh.sttState !== "pending") continue;
+      if (fresh.billingCity !== cityDid || !fresh.payer) continue;
 
       this.store.markReelSttState(fresh.reelRef, "running", this.now());
       try {
@@ -1040,12 +1093,11 @@ export class VenueEngine {
         const spoken = fresh.spoken.map((s) => s.trim()).filter((s) => s !== "");
         const sttLangs = spoken.length > 0 ? spoken : readLive(this.opts.langs);
         const terms = fresh.terms.map((t) => t.trim()).filter((t) => t !== "");
-        const tokens = await this.opts.transcriber.transcribe(
-          continuousOgg,
-          "audio/ogg",
-          sttLangs,
-          terms.length > 0 ? { terms } : undefined,
-        );
+        const work = this.workFor(cityDid, [fresh.reelRef]);
+        const tokens = await this.opts.transcriber.transcribe(continuousOgg, "audio/ogg", sttLangs, {
+          billing: venueAttempt(work, "transcribe", "audio"),
+          ...(terms.length ? { terms } : {}),
+        });
         const newUtterances = utterancesFromTokens(fresh.startMs, tokens);
         const reelText = newUtterances.map((u) => u.text).join(" ");
 
@@ -1146,7 +1198,7 @@ export class VenueEngine {
   }
 
   private async reconcileSpace(cityDid: string, spaceRef: string, forceEndBreak: boolean): Promise<void> {
-    if (this.store.hasActiveRecordingInSpace(spaceRef) || this.store.hasTranscribedOrPendingReelInSpace(spaceRef)) {
+    if (this.store.hasActiveRecordingInSpace(spaceRef, cityDid) || this.store.hasTranscribedOrPendingReelInSpace(spaceRef, cityDid)) {
       return;
     }
 
@@ -1171,8 +1223,11 @@ export class VenueEngine {
     const candidates = collectCandidateEvents(this.storage, cityDid, officeDids, minMs - FOUR_HOURS_MS, maxMs + FOUR_HOURS_MS);
     const nowMs = this.now();
 
+    const reelRefs = [...new Set(unassigned.map((u) => u.reelRef))];
+    const work = this.workFor(cityDid, reelRefs);
     if (!forceEndBreak) {
       const breakDecision = await this.planner.judgeBreak({
+        work,
         spaceRef,
         spaceName,
         utterances: unassigned,
@@ -1182,7 +1237,6 @@ export class VenueEngine {
       if (breakDecision === "MID_SESSION_BREAK") {
         const holdMs = readLive(this.opts.holdBreakMs);
         const holdWinId = deterministicWindowId(spaceRef, minMs, "hold");
-        const reelRefs = [...new Set(unassigned.map((u) => u.reelRef))];
         this.store.upsertWindow({
           windowId: holdWinId,
           spaceRef,
@@ -1208,6 +1262,7 @@ export class VenueEngine {
     }
 
     const proposed = await this.planner.planAlignment({
+      work,
       spaceRef,
       spaceName,
       utterances: unassigned,
@@ -1353,6 +1408,7 @@ export class VenueEngine {
       if (candidates.length === 0) continue;
 
       const proposed = await this.planner.planAlignment({
+        work: this.workFor(cityDid, win.reelRefs, true),
         spaceRef: win.spaceRef,
         spaceName: win.spaceName,
         utterances,
@@ -1379,7 +1435,7 @@ export class VenueEngine {
         title: matched.title,
         updatedAtMs: this.now(),
       };
-      await this.publishWindowRecords(cityDid, updatedWin, utterances, candidates);
+      await this.publishWindowRecords(cityDid, updatedWin, utterances, candidates, true);
     }
   }
 
@@ -1415,7 +1471,7 @@ export class VenueEngine {
       if (utterances.length === 0) continue;
       const segs = this.rebasedSegs(win.fromMs, utterances);
       const takeKey = win.takeKey ?? `venue-take-${win.windowId}`;
-      await this.publishDeckForWindow(cityDid, win, deckKey, takeKey, photos, segs);
+      await this.publishDeckForWindow(cityDid, win, deckKey, takeKey, photos, segs, this.workFor(cityDid, win.reelRefs, true));
 
       this.store.upsertWindow({
         ...win,
@@ -1468,14 +1524,15 @@ export class VenueEngine {
     takeKey: string,
     photos: readonly CuratedVenuePhoto[],
     segs: readonly TranscriptSeg[],
+    work: VenueWork | undefined,
   ): Promise<void> {
     const nowMs = this.now();
     const durationMs = Math.max(1000, win.toMs - win.fromMs);
     const deckRef = `${cityDid}~${deckKey}`;
     const takeRef = `${cityDid}~${takeKey}`;
     const { terms } = this.collectWindowHints(win.reelRefs);
-    const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs);
-    const sections = await this.composer.composeDeckArticle(photos, flips, segs, terms.length > 0 ? { terms } : undefined);
+    const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs, work);
+    const sections = await this.composer.composeDeckArticle(photos, flips, segs, { terms, work });
     const articleJson = utf8(
       JSON.stringify({
         lang: "",
@@ -1547,7 +1604,9 @@ export class VenueEngine {
     win: StoredVenueWindow,
     utterances: readonly StoredVenueUtterance[],
     candidates: readonly CandidateEvent[],
+    background = false,
   ): Promise<StoredVenueWindow> {
+    const work = this.workFor(cityDid, win.reelRefs, background);
     const nowMs = this.now();
     const takeKey = win.takeKey ?? `venue-take-${win.windowId}`;
     const noteKey = win.noteKey ?? `venue-note-${win.windowId}`;
@@ -1582,7 +1641,7 @@ export class VenueEngine {
 
     const translations: { readonly lang: string; readonly file: string; readonly size: number; readonly blob: BlobRef }[] = [];
     for (const targetLang of targetLangs) {
-      const trSegs = await this.composer.translate(segs, targetLang, terms.length > 0 ? { terms } : undefined);
+      const trSegs = await this.composer.translate(segs, targetLang, { terms, work });
       const bytes = translationBytes({ lang: targetLang, segs: trSegs });
       const cid = this.made.put(bytes, nowMs);
       translations.push({
@@ -1631,13 +1690,14 @@ export class VenueEngine {
     const photos = curateWindowPhotos(this.storage, cityDid, officeDids, win);
     let savedDeckKey = win.deckKey;
     if (photos.length > 0 && !isDeckHumanEdited(this.storage, cityDid, deckCandidateKey)) {
-      await this.publishDeckForWindow(cityDid, win, deckCandidateKey, takeKey, photos, segs);
+      await this.publishDeckForWindow(cityDid, win, deckCandidateKey, takeKey, photos, segs, work);
       savedDeckKey = deckCandidateKey;
     }
 
     if (!isNoteHumanEdited(this.storage, cityDid, noteKey)) {
       const matchedEvent = win.eventRef ? candidates.find((c) => c.ref === win.eventRef) : undefined;
       const manuscript = await this.composer.composeLongNote({
+        work,
         title: win.title,
         spaceName: win.spaceName,
         segs,

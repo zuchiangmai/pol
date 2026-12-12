@@ -2,6 +2,7 @@ import { Edits, type EventBody, Events, HostLists, SpaceItems, Trash } from "@po
 import type { Storage } from "@pol/host";
 import { asArray, asObject, type CityServiceHub } from "@pol/svc-kit";
 import { decode, resolvePath } from "@pol/zu";
+import { type VenueWork, venueChat } from "./billing.ts";
 import type { StoredVenueReel, StoredVenueUtterance } from "./store.ts";
 
 export const FOUR_HOURS_MS = 4 * 3_600_000;
@@ -35,6 +36,7 @@ export interface AlignmentSegment {
 }
 
 export interface BreakJudgmentInput {
+  readonly work?: VenueWork | undefined;
   readonly spaceRef: string;
   readonly spaceName: string;
   readonly utterances: readonly StoredVenueUtterance[];
@@ -43,6 +45,7 @@ export interface BreakJudgmentInput {
 }
 
 export interface AlignmentPlanInput {
+  readonly work?: VenueWork | undefined;
   readonly spaceRef: string;
   readonly spaceName: string;
   readonly utterances: readonly StoredVenueUtterance[];
@@ -612,14 +615,14 @@ export function createDefaultVenuePlanner(hub?: CityServiceHub): VenuePlanner {
   const hasAi = (): boolean => hub !== undefined && hub.aiChain("fast").length > 0;
   return {
     async judgeBreak(input) {
-      if (!hasAi() || !hub) return judgeBreakDeterministic(input);
+      if (!input.work || !hasAi() || !hub) return judgeBreakDeterministic(input);
       try {
         const tailLines = input.utterances
           .slice(-25)
           .map((u) => `[${u.wallStartMs}] S${u.speaker}: ${u.text}`)
           .join("\n");
         const evLines = input.events.map((e) => `- ${e.ref}: "${e.title}" (${e.start}..${e.end}, place=${e.place})`).join("\n");
-        const ans = await hub.chat({
+        const ans = await venueChat(hub, input.work, "judge_break", {
           slot: "fast",
           json: true,
           maxTokens: 250,
@@ -643,7 +646,7 @@ export function createDefaultVenuePlanner(hub?: CityServiceHub): VenuePlanner {
     },
 
     async planAlignment(input) {
-      if (!hasAi() || !hub || input.utterances.length === 0) return planAlignmentDeterministic(input);
+      if (!input.work || !hasAi() || !hub || input.utterances.length === 0) return planAlignmentDeterministic(input);
       try {
         const digest = buildLightweightDigest(input.utterances);
         const evSummary = input.events.map((e) => ({
@@ -656,7 +659,7 @@ export function createDefaultVenuePlanner(hub?: CityServiceHub): VenuePlanner {
           about: e.about.slice(0, 300),
           agenda: e.agendaText.slice(0, 300),
         }));
-        const ans = await hub.chat({
+        const ans = await venueChat(hub, input.work, "align_events", {
           slot: "main",
           json: true,
           maxTokens: 1200,

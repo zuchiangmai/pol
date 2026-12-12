@@ -18,7 +18,9 @@ import BlobsService from "@pol/host/blobs";
 import CitiesService from "@pol/host/cities";
 import DidService from "@pol/host/did";
 import HttpService from "@pol/host/http";
+import QuotaService from "@pol/host/quota";
 import RecordsService from "@pol/host/records";
+import { CityServiceHub, defaultCityRoutes } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -46,10 +48,12 @@ import { buildCityPayload } from "../../../market/post/src/client/zupost-bridge.
 import type { PostSnapshot } from "../../../market/post/src/model.ts";
 import {
   createDefaultVenueComposer,
+  createDefaultVenuePlanner,
   createSonioxVenueTranscriber,
   makeSyntheticOpusPacket,
   muxOggOpus,
   parseOggOpusStream,
+  type StartVenueDaemonOptions,
   startVenueDaemon,
   VENUE_PREROLL_SAMPLES,
   Config as VenueConfig,
@@ -198,6 +202,7 @@ async function createVenueHarness(opts?: {
     name: "ZuChiangMai",
     appoint: [coordId.actor.did],
   });
+  await root.use(QuotaService);
   await root.cities.settled();
 
   const storedBlobs: Array<{ readonly cid: string; readonly size: number }> = [];
@@ -401,6 +406,343 @@ function makePartEntry(n: number, ogg: { readonly cid: Cid; readonly bytes: Uint
     blob,
   };
 }
+
+async function billedReel() {
+  const h = await createVenueHarness();
+  h.engine.dispose();
+  const ai = h.root.quota.city.ai;
+  if (!ai) throw new Error("Missing AI ledger");
+  const part = makeOggPartBytes(60);
+  const key = "recording";
+  const start = Date.UTC(2026, 10, 21, 9, 0, 0);
+  const ref = `${h.coordinator.did}~${key}`;
+  const space = `${h.coordinator.did}~hall`;
+  const jobs: Response[] = [];
+  let uploads = 0;
+  const transcriber = createSonioxVenueTranscriber({
+    base: "https://soniox.test",
+    model: "stt-async-v5",
+    getKey: () => "test",
+    waitMs: 500,
+    pollMs: 10,
+    microsPerSecond: 10,
+    async fetcher(input, init) {
+      if (init?.method === "DELETE") return Response.json({});
+      if (String(input).endsWith("/v1/files")) {
+        uploads++;
+        return Response.json({ id: "file" });
+      }
+      const answer = jobs.shift();
+      if (!answer) throw new Error("Interrupted");
+      return answer;
+    },
+  });
+  function startEngine(overrides: StartVenueDaemonOptions = {}) {
+    return startVenueDaemon(h.root, h.venueConfig, { transcriber, ...overrides });
+  }
+  async function deliver() {
+    expect(
+      await h.deliverSigned(h.coordinator, Reels.type, key, {
+        space,
+        spaceName: "Hall",
+        start,
+        end: start + part.durMs,
+        state: "sealed",
+        mime: "audio/ogg",
+        parts: [makePartEntry(0, part, 0)],
+      }),
+    ).toBe("ok");
+    const storage = h.root.records.storage;
+    const store = storage.existing(h.coordinator.did);
+    const top = store && resolvePath(store.atPath(Reels.type, key), storage.lookup).refersTo;
+    if (!top) throw new Error("Missing signed reel");
+    return top.header;
+  }
+  function success(tokens: readonly { text: string; start_ms: number; end_ms: number }[] = []) {
+    jobs.push(Response.json({ id: "paid" }), Response.json({ status: "completed", audio_duration_ms: 1200 }), Response.json({ tokens }));
+  }
+  return {
+    h,
+    ai,
+    ref,
+    jobs,
+    space,
+    start,
+    startEngine,
+    deliver,
+    success,
+    upload: () => h.uploadRawBlob(part.bytes),
+    uploads: () => uploads,
+  };
+}
+
+function routedVenue(h: TestHarness) {
+  let calls = 0;
+  const hub = new CityServiceHub({
+    root: h.dataDir,
+    city: h.cityDid,
+    env: { DEEPSEEK_API_KEY: "test" },
+    async fetcher(input) {
+      if (!String(input).includes("chat/completions")) return Response.json({});
+      return Response.json({
+        id: `request-${++calls}`,
+        choices: [{ message: { content: "{}" } }],
+        usage: { prompt_tokens: 8, completion_tokens: 4, cost_usd: 0.000012 },
+      });
+    },
+  });
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "deepseek", model: "deepseek-flash" }, fallbacks: [] } });
+  const overrides = { planner: createDefaultVenuePlanner(hub), composer: createDefaultVenueComposer(hub) };
+  return { overrides, chatCalls: () => calls };
+}
+
+describe("venue workflow billing", () => {
+  test("an omitted transcription price follows the city, while explicit zero remains unknown", () => {
+    expect(VenueConfig({}).microsPerSecond.get()).toBeUndefined();
+    expect(VenueConfig({ microsPerSecond: 0 }).microsPerSecond.get()).toBe(0);
+    expect(VenueConfig({ microsPerSecond: 36 }).microsPerSecond.get()).toBe(36);
+  });
+
+  test("a manual reel completed offline and a restarted break timer keep the original account", async () => {
+    const { h, ai, startEngine, deliver, success, upload, uploads } = await billedReel();
+    const header = await deliver();
+    const first = startEngine();
+    first.onRecordKept(header, { kind: "manual", asker: h.resident.did });
+    await first.settled();
+    first.dispose();
+    await upload();
+    success([{ text: "Let's take a short break.", start_ms: 0, end_ms: 1000 }]);
+    const second = startEngine();
+    await second.settled();
+    expect(second.store.listAllWindows()[0]?.status).toBe("holding_break");
+    second.dispose();
+    const { overrides, chatCalls } = routedVenue(h);
+    const third = startEngine(overrides);
+    await third.flushTimers();
+    expect(third.store.listAllWindows()[0]?.status).toBe("unlinked_draft");
+    expect(uploads()).toBe(1);
+    expect(chatCalls()).toBe(4);
+    expect(
+      ai
+        .history(h.resident.did)
+        .items.map((item) => item.purpose)
+        .sort(),
+    ).toEqual(["align_events", "summary", "transcribe", "translate", "translate"]);
+    expect(ai.history(h.cityDid).items).toEqual([]);
+  });
+
+  test("legacy and foreign work never prevent a new recording in the same room from finishing", async () => {
+    const { h, ai, space, start, ref, startEngine, deliver, success, upload, uploads } = await billedReel();
+    const engine = startEngine();
+    await deliver();
+    await engine.settled();
+    const previous = {
+      byDid: h.coordinator.did,
+      spaceRef: space,
+      spaceName: "Hall",
+      startMs: start - 60000,
+      endMs: start - 30000,
+      parts: [],
+      blobsReady: false,
+      updatedAtMs: start,
+    };
+    engine.store.upsertReel({
+      ...previous,
+      reelRef: "legacy",
+      reelKey: "legacy",
+      recordCid: "old",
+      state: "sealed",
+    });
+    engine.store.upsertReel({
+      ...previous,
+      reelRef: "foreign",
+      reelKey: "foreign",
+      recordCid: "other",
+      state: "recording",
+      billingCity: h.stranger.did,
+      payer: h.stranger.did,
+    });
+    success([{ text: "This session is over.", start_ms: 0, end_ms: 1000 }]);
+    await upload();
+    await engine.settled();
+    expect(engine.store.listAllWindows()).toMatchObject([{ reelRefs: [ref], status: "unlinked_draft" }]);
+    expect(uploads()).toBe(1);
+    expect(ai.history(h.cityDid).items).toMatchObject([{ cost: 20 }]);
+    expect(ai.history(h.stranger.did).items).toEqual([]);
+    expect(engine.store.getReel("legacy")?.sttState).toBe("pending");
+  });
+
+  test("restart never resubmits a recording that was in flight during shutdown", async () => {
+    const { ai, ref, startEngine, deliver, upload, uploads } = await billedReel();
+    const first = startEngine();
+    const header = await deliver();
+    await first.settled();
+    first.store.markReelSttState(ref, "running", Date.now());
+    first.dispose();
+    await upload();
+    const second = startEngine();
+    second.onRecordKept(header);
+    await second.settled();
+    expect(uploads()).toBe(0);
+    expect(ai.totals().used).toBe(0);
+  });
+
+  test("the records subscription charges the city once after a delayed upload and a restart", async () => {
+    const { h, ai, ref, startEngine, deliver, success, upload, uploads } = await billedReel();
+    ai.configure({ by: h.cityDid, key: h.cityDid, amount: 60, revision: 0 });
+    const first = startEngine();
+    const header = await deliver();
+    await first.settled();
+    expect(first.store.getReel(ref)?.payer).toBe(h.cityDid);
+    first.dispose();
+    const second = startEngine();
+    success();
+    await upload();
+    await second.settled();
+    second.onRecordKept(header);
+    await second.settled();
+    expect(second.store.getReel(ref)?.sttState).toBe("done");
+    expect(uploads()).toBe(1);
+    expect(ai.history(h.cityDid).items).toMatchObject([{ service: "venue", purpose: "transcribe", cost: 20 }]);
+    expect(ai.history(h.coordinator.did).items).toEqual([]);
+  });
+
+  test("an explicit requester owns a retry after restart even if a different person signed the audio", async () => {
+    const { h, ai, ref, jobs, startEngine, deliver, success, upload, uploads } = await billedReel();
+    const header = await deliver();
+    const first = startEngine();
+    first.onRecordKept(header, { kind: "manual", asker: h.resident.did });
+    await first.settled();
+    jobs.push(Response.json({}, { status: 429 }));
+    await upload();
+    await first.settled();
+    expect(first.store.getReel(ref)?.sttState).toBe("failed");
+    first.dispose();
+    const second = startEngine();
+    success();
+    second.onRecordKept(header);
+    await second.settled();
+    expect(uploads()).toBe(2);
+    const { items } = ai.history(h.resident.did);
+    expect(items).toMatchObject([
+      { state: "settled", reason: "retry", cost: 20 },
+      { state: "void", cost: 0 },
+    ]);
+    expect(items[0]?.task).toBeTruthy();
+    expect(items[0]?.task).toBe(items[1]?.task);
+    expect(items[0]?.step).toBe(items[1]?.step);
+    expect(ai.history(h.cityDid).items).toEqual([]);
+    expect(ai.history(h.coordinator.did).items).toEqual([]);
+  });
+
+  test("manual processing keeps its payer through the draft and later calendar and photo work uses the city", async () => {
+    const { h, ai, start, space, startEngine, deliver, success, upload } = await billedReel();
+    const header = await deliver();
+    const { overrides, chatCalls } = routedVenue(h);
+    const first = startEngine(overrides);
+    first.onRecordKept(header, { kind: "manual", asker: h.resident.did });
+    await first.settled();
+    success([{ text: "A discussion about public spaces.", start_ms: 0, end_ms: 1000 }]);
+    await upload();
+    await first.settled();
+    await first.flushTimers();
+    expect(first.store.listAllWindows()[0]?.status).toBe("unlinked_draft");
+    const personal = ai.history(h.resident.did).items;
+    expect(personal.map((item) => item.purpose).sort()).toEqual([
+      "align_events",
+      "judge_break",
+      "summary",
+      "transcribe",
+      "translate",
+      "translate",
+    ]);
+    expect(new Set(personal.map((row) => row.task)).size).toBe(1);
+    expect(ai.history(h.cityDid).items).toEqual([]);
+    first.dispose();
+
+    const second = startEngine(overrides);
+    expect(
+      await h.deliverSigned(h.coordinator, "ev/event", "public-spaces", {
+        title: "Public spaces",
+        about: "A discussion about public spaces.",
+        start: start - 10 * 60_000,
+        end: start + 50 * 60_000,
+        place: "Hall",
+        space,
+      }),
+    ).toBe("ok");
+    await second.settled();
+    expect(second.store.listAllWindows()[0]?.status).toBe("settled");
+    const bytes = new Uint8Array(768).fill(0x8a);
+    const cid = Cid.of(RAW, bytes);
+    expect(
+      await h.deliverSigned(h.curator, "arc/file", "photo", {
+        kind: "image",
+        title: "Photo",
+        event: `${h.coordinator.did}~public-spaces`,
+        w: 1200,
+        h: 800,
+        file: {
+          cid: cid.toString(),
+          type: "image/jpeg",
+          size: bytes.byteLength,
+          blob: { $type: "blob", ref: cid, mime: "image/jpeg", size: bytes.byteLength },
+        },
+      }),
+    ).toBe("ok");
+    await second.flushTimers();
+    expect(
+      ai
+        .history(h.cityDid)
+        .items.map((row) => row.purpose)
+        .sort(),
+    ).toEqual(["align_events", "align_slides", "deck_article", "summary"]);
+    expect(ai.history(h.resident.did).items).toEqual(personal);
+    expect(ai.history(h.coordinator.did).items).toEqual([]);
+    expect(ai.history(h.curator.did).items).toEqual([]);
+    expect(chatCalls()).toBe(9);
+    expect(ai.totals()).toEqual({ spent: 128, pending: 0, held: 0, used: 128 });
+  });
+
+  test("an interrupted accepted job is never resubmitted by replay or reassigned to a new requester", async () => {
+    const { h, ai, ref, jobs, startEngine, deliver, upload, uploads } = await billedReel();
+    const first = startEngine();
+    const header = await deliver();
+    jobs.push(Response.json({ id: "unresolved" }));
+    await upload();
+    await first.settled();
+    first.dispose();
+    const second = startEngine();
+    second.onRecordKept(header, { kind: "manual", asker: h.resident.did });
+    await second.settled();
+    expect(second.store.getReel(ref)?.payer).toBe(h.cityDid);
+    expect(uploads()).toBe(1);
+    expect(ai.history(h.cityDid).items).toMatchObject([{ state: "pending", ceiling: 20 }]);
+    expect(ai.history(h.resident.did).items).toEqual([]);
+    expect(ai.totals()).toEqual({ spent: 0, pending: 20, held: 0, used: 20 });
+  });
+
+  test("a legacy recording without a payer survives replay without a new charge", async () => {
+    const { h, ai, ref, startEngine, deliver, upload, uploads } = await billedReel();
+    const first = startEngine();
+    const header = await deliver();
+    await first.settled();
+    const stored = first.store.getReel(ref);
+    if (!stored) throw new Error("Missing reel");
+    first.dispose();
+    const legacy = new DatabaseSync(join(h.dataDir, "venue.sqlite"));
+    legacy.exec("UPDATE venue_reels SET payer_did = NULL, billing_city = NULL");
+    legacy.close();
+    const second = startEngine();
+    second.onRecordKept(header);
+    await second.settled();
+    await upload();
+    await second.settled();
+    expect(second.store.getReel(ref)?.payer).toBeUndefined();
+    expect(uploads()).toBe(0);
+    expect(ai.totals().used).toBe(0);
+  });
+});
 
 describe("@pol/svc-venue full-stack pipeline & self-healing verification", () => {
   test("1. enforces tape/reel records/check permission gate and 500 GiB recorderBlobTotalBytes quota + blobs/stored wakeup", async () => {

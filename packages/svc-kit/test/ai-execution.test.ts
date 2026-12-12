@@ -11,6 +11,7 @@ import {
   Quota,
   QuotaLedger,
   runBillable,
+  runTranscription,
 } from "../src/index.ts";
 
 const payer = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -66,6 +67,58 @@ const complete = (cost: number, id = "chat-1") =>
     },
     choices: [{ message: { content: "ok" } }],
   });
+test.each([undefined, "queued", "processing"])("Soniox %s metadata does not establish a charge before completion", async (status) => {
+  const { ai, billing } = fixture();
+  await expect(
+    runTranscription({
+      billing: { ...billing, service: "stt", purpose: "transcribe" },
+      target: { provider: "soniox", model: "stt-async-v5" },
+      microsPerSecond: 30,
+      maxSeconds: 3,
+      async execute(report) {
+        report({ id: "accepted", status, audio_duration_ms: 1200 });
+        throw new ProviderError("Soniox", 404);
+      },
+      durationMs: () => undefined,
+    }),
+  ).rejects.toThrow();
+  expect(ai.history(payer).items).toMatchObject([{ state: "pending", ceiling: 90 }]);
+  expect(ai.totals()).toEqual({ held: 0, pending: 90, spent: 0, used: 90 });
+});
+
+test("reported Soniox usage survives a failed job and a synchronous speech response needs no status", async () => {
+  const { ai, billing } = fixture();
+  const base = {
+    billing: { ...billing, service: "stt", purpose: "transcribe" },
+    microsPerSecond: 30,
+    maxSeconds: 5,
+    durationMs: () => undefined,
+  };
+  await expect(
+    runTranscription({
+      ...base,
+      target: { provider: "soniox", model: "stt-async-v5" },
+      async execute(report) {
+        report({ id: "accepted", status: "queued", audio_duration_ms: 5000 });
+        report({ status: "failed", usage: { seconds: 1.2 } });
+        throw new ProviderError("Soniox", 502);
+      },
+    }),
+  ).rejects.toThrow();
+  await runTranscription({
+    ...base,
+    target: { provider: "openai", model: "whisper-1" },
+    async execute(report) {
+      report({ duration: 2.1 });
+      return "ok";
+    },
+  });
+  expect(ai.history(payer).items).toMatchObject([
+    { state: "settled", units: 3, cost: 90 },
+    { state: "settled", failed: true, units: 2, cost: 60 },
+  ]);
+});
+
 test("a failed charge, compatibility retry and fallback have separate reserves within the same request", async () => {
   const { hub, bodies, held, responses, ai, req } = fixture();
   responses.push(
