@@ -57,6 +57,7 @@ export function modelMetadata(target: Pick<ModelTarget, "provider" | "model">, a
       return model(400_000, 128_000, prices(0.75, 4.5, 0.075));
     case "openai/gpt-4.1":
       return model(1_047_576, 32_768, prices(2, 8, 0.5), false);
+    case "openrouter/openai/gpt-4.1-mini":
     case "openai/gpt-4.1-mini":
       return model(1_047_576, 32_768, prices(0.4, 1.6, 0.1), false);
     case "openai/o4-mini":

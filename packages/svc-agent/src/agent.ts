@@ -105,6 +105,7 @@ export interface Config {
   readonly who: Volatile<Who>;
   readonly model: Volatile<string>;
   readonly defaultSlot: Volatile<string>;
+  readonly coordinatorUsdPerMonth: Volatile<number>;
   readonly tokensPerDay: Volatile<number>;
   readonly cityTokensPerDay: Volatile<number>;
   readonly microsPerMillionTokens: Volatile<number>;
@@ -138,6 +139,7 @@ export const Config = fields<Config>({
   who: field.volatile(whoField("resident")),
   model: field.volatile(field.string("deepseek-flash")),
   defaultSlot: field.volatile(field.string("main")),
+  coordinatorUsdPerMonth: field.volatile(field.integer(0, 1_000_000, 100)),
   tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 1_000_000)),
   cityTokensPerDay: field.volatile(field.integer(0, 10_000_000_000, 10_000_000)),
   microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 420_000)),
@@ -215,6 +217,17 @@ export function agentMeter(config: LiveFields<Config>): MeterSpec {
   };
 }
 
+export function coordinatorMeter(config: LiveFields<Config>): MeterSpec {
+  return {
+    service: name,
+    id: "coordinator",
+    label: "Coordinator agent budget",
+    unit: "micro-USD",
+    window: "month",
+    perPerson: () => readLive(config.coordinatorUsdPerMonth) * 1_000_000,
+  };
+}
+
 export function resolveExeSandboxToken(config: Pick<Config, "exeTokenEnv">, root?: string, city?: string): string | undefined {
   const envVal = config.exeTokenEnv ? process.env[config.exeTokenEnv]?.trim() : undefined;
   if (envVal && envVal.length > 0) return envVal;
@@ -266,6 +279,7 @@ export interface AgentProviderOptions {
   readonly completer: AgentCompleter;
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
+  readonly monthly?: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate?: AgentGate;
   readonly getPublicGateUrl: () => string | undefined;
@@ -327,6 +341,9 @@ export function agentProvider(opts: AgentProviderOptions): {
       store: opts.store,
       tools: opts.tools,
       meter: opts.meter,
+      ...(opts.monthly ? { monthly: opts.monthly } : {}),
+      modelForSlot: (slot) =>
+        opts.hub?.aiChain(slot)[0] ?? { provider: opts.completer.provider.toLowerCase(), model: opts.completer.model },
       taint,
       callModel: (jobId, req) => {
         if (!runnerRef) throw new Error("agent runner is not initialized");
@@ -367,7 +384,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     keys: opts.keys,
     completer: opts.completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
-    meter: opts.meter,
     getSandbox: opts.getSandbox,
     gate,
     getPublicGateUrl: opts.getPublicGateUrl,
@@ -1285,6 +1301,7 @@ export function apply(ctx: Context, config: Config): void {
     keys,
     hub,
     meter,
+    monthly: ctx.quota.meter(coordinatorMeter(config)),
     completer: openAiCompleter(config.base, config.model, config.timeoutMs),
     getSandbox,
     getPublicGateUrl: () => {

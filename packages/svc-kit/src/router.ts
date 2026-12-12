@@ -24,6 +24,7 @@ import {
   resolveAiCapabilityProfile,
   resolveAiChain,
 } from "./catalog.ts";
+import { modelMetadata } from "./model-metadata.ts";
 import { type ModelUsage, meterChat } from "./model-usage.ts";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
@@ -64,6 +65,7 @@ export interface RoutedChatMessage {
 export interface RoutedChatRequest {
   readonly messages: readonly RoutedChatMessage[];
   readonly slot?: AiSlot;
+  readonly turnRoutes?: Map<AiSlot, ModelTarget>;
   readonly json?: boolean;
   readonly maxTokens?: number;
   readonly think?: boolean;
@@ -72,6 +74,39 @@ export interface RoutedChatRequest {
   readonly timeoutMs?: number;
   readonly user?: string;
   readonly onDelta?: (delta: string) => void;
+}
+
+function contextRejected(err: unknown): boolean {
+  return (
+    err instanceof ProviderError &&
+    (err.status === 413 ||
+      (err.status === 400 &&
+        /context[_ ](?:window|length)|too many (?:input )?tokens|prompt is too long|input is too long/i.test(err.said)))
+  );
+}
+
+function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequest) {
+  const preferred = req.turnRoutes?.get(slot);
+  const size = req.turnRoutes ? Math.ceil(Buffer.byteLength(JSON.stringify([req.messages, req.tools])) / 3) : 0;
+  const candidates = chain.map((target) => {
+    const capabilities = modelMetadata(target);
+    const window = capabilities.contextWindow;
+    const remaining = window === undefined ? Infinity : window - size;
+    const limit = Math.min(req.maxTokens ?? Infinity, capabilities.maxTokens ?? Infinity);
+    const request = req.turnRoutes
+      ? {
+          ...req,
+          ...(req.maxTokens !== undefined ? { maxTokens: Math.min(limit, remaining > 0 ? remaining : Infinity) } : {}),
+          ...(capabilities.reasoning === false ? { think: false } : {}),
+        }
+      : req;
+    const priority = preferred?.provider === target.provider && preferred.model === target.model ? 0 : 1;
+    const tooSmall = window !== undefined && (remaining <= 0 || remaining < Math.min(limit, 4096));
+    return { target, request, priority, tooSmall };
+  });
+  if (!req.turnRoutes) return candidates;
+  const fits = candidates.filter((item) => !item.tooSmall);
+  return (fits.length ? fits : candidates).sort((a, b) => a.priority - b.priority);
 }
 
 /** Standardized output from a routed multi-model chat call. */
@@ -773,24 +808,28 @@ export class CityServiceHub {
     }
 
     let lastErr: unknown;
-    for (const target of chain) {
+    const candidates = routeCandidates(chain, slot, req);
+    for (const { target, request } of candidates) {
       const key = this.keyOf(target.provider);
       if (!key) continue;
       const state = this.fieldStates.get(`${target.provider}:key`);
+      const isolateStream = req.turnRoutes && candidates.length > 1 && req.onDelta;
       try {
-        const answer = await this.invokeTarget(target, req, key);
+        const answer = await this.invokeTarget(target, isolateStream ? { ...request, onDelta: () => {} } : request, key);
         state?.worked();
+        req.turnRoutes?.set(slot, target);
+        if (isolateStream && answer.text) isolateStream(answer.text);
         return answer;
       } catch (err) {
         lastErr = err;
         if (err instanceof ProviderError) {
           state?.failed(err.status, asFailure(err).word);
-          if (err.status === 400 && chain.length === 1) throw asFailure(err);
           continue;
         }
         throw asFailure(err);
       }
     }
+    if (req.turnRoutes && contextRejected(lastErr)) throw new SvcFailure("big", "Context length exceeded.");
     throw asFailure(lastErr);
   }
 
@@ -957,6 +996,7 @@ async function parseOpenAiSseStream(opts: {
 }): Promise<RoutedChatAnswer> {
   let resolvedModel = opts.model;
   let finishReason: string | undefined;
+  let complete = false;
   const reported: Record<string, unknown> = {};
   let created: number | undefined;
   let sawFrame = false;
@@ -967,6 +1007,7 @@ async function parseOpenAiSseStream(opts: {
     const trimmed = data.trim();
     if (!trimmed) return false;
     if (trimmed === "[DONE]") {
+      complete = true;
       sawFrame = true;
       return true;
     }
@@ -979,7 +1020,7 @@ async function parseOpenAiSseStream(opts: {
     const chunk = asObject(parsed);
     if (!chunk) return false;
     const errObj = asObject(chunk.error);
-    if (errObj && textParts.length === 0 && toolCallMap.size === 0) {
+    if (errObj && (opts.req.turnRoutes || (textParts.length === 0 && toolCallMap.size === 0))) {
       const code = typeof errObj.code === "number" && errObj.code >= 400 && errObj.code < 600 ? Math.round(errObj.code) : 502;
       const msg = typeof errObj.message === "string" ? errObj.message.slice(0, 200) : "stream error";
       throw new ProviderError(opts.providerLabel, code, msg);
@@ -1040,6 +1081,7 @@ async function parseOpenAiSseStream(opts: {
   if (!sawFrame) {
     throw new ProviderError(opts.providerLabel, 502, "the stream had no frames");
   }
+  if (opts.req.turnRoutes && !complete && !finishReason) throw new ProviderError(opts.providerLabel, 502, "the stream ended early");
   const text = textParts.join("");
   const sortedCalls = [...toolCallMap.entries()]
     .sort(([a], [b]) => a - b)
@@ -1152,6 +1194,7 @@ async function parseAnthropicSseStream(opts: {
   if (!sawFrame) {
     throw new ProviderError("Anthropic", 502, "the stream had no frames");
   }
+  if (opts.req.turnRoutes && !stopReason) throw new ProviderError("Anthropic", 502, "the stream ended early");
   const text = textParts.join("");
   const calls = [...toolBlocks.entries()]
     .sort(([a], [b]) => a - b)
@@ -1240,7 +1283,8 @@ export async function callOpenAiCompatible(opts: {
     try {
       res = await postResponse({ ...baseBody, thinking: { type: "disabled" } });
     } catch (err) {
-      if (!(err instanceof ProviderError) || err.status !== 400) throw err;
+      if (!(err instanceof ProviderError) || err.status !== 400 || !/thinking|reasoning_effort/i.test(err.said) || contextRejected(err))
+        throw err;
       res = await postResponse({ ...baseBody, reasoning_effort: "low" });
     }
   } else {
@@ -1359,7 +1403,7 @@ async function callAnthropic(opts: {
   const thinkingBudget = opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
   const requestBody: Record<string, unknown> = {
     model: opts.model,
-    max_tokens: thinkingBudget > 0 ? maxTokens + thinkingBudget : maxTokens,
+    max_tokens: opts.req.turnRoutes ? maxTokens : maxTokens + thinkingBudget,
     ...(wantStream ? { stream: true } : {}),
     ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
     ...(anthropicTools.length > 0 ? { tools: anthropicTools } : {}),
@@ -1381,7 +1425,7 @@ async function callAnthropic(opts: {
     },
     opts.timeoutMs,
   );
-  if (!res.ok && res.status === 400 && thinkingBudget >= 1_024) {
+  if (!res.ok && res.status === 400 && thinkingBudget >= 1_024 && /thinking|budget_tokens/i.test(await res.clone().text())) {
     const fallbackBody: Record<string, unknown> = { ...requestBody, max_tokens: maxTokens };
     delete fallbackBody.thinking;
     res = await timedFetch(

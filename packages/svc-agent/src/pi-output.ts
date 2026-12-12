@@ -1,5 +1,3 @@
-// Pi repeats the whole transcript in progress events. Send only the terminal
-// message and bounded native tool traces across the VM output boundary.
 export const PI_OUTPUT_FILTER = String.raw`
 import { createInterface } from "node:readline";
 

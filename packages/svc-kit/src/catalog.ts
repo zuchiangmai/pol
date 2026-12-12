@@ -679,7 +679,6 @@ export interface AiCapabilityProfileSpec {
   };
   readonly budget: {
     readonly stepTokens: number;
-    readonly maxTokensPerJob: number;
     readonly maxChars: number;
     readonly maxSteps: number;
     readonly timeoutMs: number;
@@ -715,7 +714,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     },
     budget: {
       stepTokens: 16_384,
-      maxTokensPerJob: 320_000,
       maxChars: 400_000,
       maxSteps: 24,
       timeoutMs: 180_000,
@@ -735,7 +733,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     },
     budget: {
       stepTokens: 8_000,
-      maxTokensPerJob: 240_000,
       maxChars: 160_000,
       maxSteps: 36,
       timeoutMs: 90_000,
@@ -755,7 +752,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     },
     budget: {
       stepTokens: 8_000,
-      maxTokensPerJob: 240_000,
       maxChars: 200_000,
       maxSteps: 24,
       timeoutMs: 90_000,
@@ -775,7 +771,6 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     },
     budget: {
       stepTokens: 8_000,
-      maxTokensPerJob: 200_000,
       maxChars: 160_000,
       maxSteps: 24,
       timeoutMs: 90_000,

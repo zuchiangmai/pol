@@ -6,10 +6,12 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   AI_CAPABILITY_PROFILES,
   AI_SUB_CAPABILITIES,
+  type AiSlot,
   CityServiceHub,
   callOpenAiCompatible,
   canonicalProviderId,
   defaultCityRoutes,
+  type ModelTarget,
   modelMetadata,
   narrowAiCapabilityUses,
   PROVIDER_CATALOG,
@@ -759,5 +761,90 @@ describe("Routed model usage", () => {
       costSource: "provider",
       costMicros: Math.round(cost * 1_000_000),
     });
+  });
+});
+
+describe("automatic agent model selection", () => {
+  const primary = { provider: "deepseek", model: "deepseek-flash" };
+  const backup = { provider: "openrouter", model: "openai/gpt-4.1-mini", zdr: true };
+  function routed(fetcher: typeof fetch, main: ModelTarget = primary, other: ModelTarget = backup) {
+    const hub = new CityServiceHub({
+      root: makeTempDir(),
+      city: "did:zu:testcity",
+      env: { DEEPSEEK_API_KEY: "ds", OPENROUTER_API_KEY: "or" },
+      fetcher,
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main, fallbacks: [other] } });
+    return hub;
+  }
+  function success() {
+    return Response.json({
+      choices: [{ message: { content: "Done" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 11, completion_tokens: 5 },
+    });
+  }
+  const messages = [{ role: "user", content: "Prepare the agenda" }];
+
+  test("a busy primary is tried once per turn, and a fallback gets its own output limit", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const hub = routed(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      seen.push(body);
+      if (body.model === primary.model) return Response.json({ error: { message: "Busy" } }, { status: 429 });
+      return success();
+    });
+    const turnRoutes = new Map<AiSlot, ModelTarget>();
+    const req = { messages, maxTokens: 120_000, turnRoutes, think: true };
+    await hub.chat(req);
+    await hub.chat(req);
+    await hub.chat({ ...req, turnRoutes: new Map() });
+    expect(seen.map((v) => v.model)).toEqual([primary.model, backup.model, backup.model, primary.model, backup.model]);
+    expect(seen[1]).toMatchObject({ max_tokens: 32768, provider: { zdr: true } });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [] } });
+    await expect(hub.chat(req)).rejects.toThrow(/429/);
+    expect(seen.at(-1)?.model).toBe(primary.model);
+  });
+
+  test("prefers a configured long-context route before sending a large tool transcript", async () => {
+    const selected: string[] = [];
+    const hub = routed(
+      async (_input, init) => {
+        selected.push(JSON.parse(String(init?.body)).model);
+        return success();
+      },
+      { provider: "openrouter", model: "deepseek/deepseek-chat", zdr: true },
+      primary,
+    );
+    await hub.chat({ messages: [{ role: "user", content: "a".repeat(600_000) }], turnRoutes: new Map(), maxTokens: 8192 });
+    expect(selected).toEqual([primary.model]);
+  });
+
+  test("a context rejection skips the reasoning retry and never exposes the upstream payload", async () => {
+    const calls: string[] = [];
+    const hub = routed(async (_input, init) => {
+      const model = JSON.parse(String(init?.body)).model;
+      calls.push(model);
+      if (model === primary.model)
+        return Response.json({ error: { message: "maximum context length exceeded, private content" } }, { status: 400 });
+      return success();
+    });
+    expect((await hub.chat({ messages, turnRoutes: new Map() })).text).toBe("Done");
+    expect(calls).toEqual([primary.model, backup.model]);
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [] } });
+    await expect(hub.chat({ messages, turnRoutes: new Map() })).rejects.toMatchObject({ word: "big", message: "Context length exceeded." });
+  });
+
+  test("partial text from a broken stream never enters the next answer", async () => {
+    const deltas: string[] = [];
+    const hub = routed(async (_input, init) => {
+      if (JSON.parse(String(init?.body)).model !== primary.model) return success();
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"discard"}}]}\n\ndata: {"error":{"message":"stream lost","code":502}}\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    const result = await hub.chat({ messages, turnRoutes: new Map(), onDelta: (text) => deltas.push(text) });
+    expect(result.text).toBe("Done");
+    expect(deltas.join("")).toBe("Done");
   });
 });

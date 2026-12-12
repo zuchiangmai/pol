@@ -20,7 +20,7 @@ import {
   defaultCityRoutes,
   isAiCapabilityProfileId,
   type KeyState,
-  type Meter,
+  type ModelTarget,
   type ModelUsage,
   narrowAiCapabilityUses,
   ProviderError,
@@ -187,7 +187,6 @@ export interface AgentRunnerOptions {
   readonly keys: KeyState;
   readonly completer: AgentCompleter;
   readonly hub?: CityServiceHub;
-  readonly meter: Meter;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate: AgentGate;
   readonly getPublicGateUrl: () => string | undefined;
@@ -211,6 +210,7 @@ interface PendingWorkspaceBootstrap {
 }
 
 interface ActiveRun {
+  readonly turnRoutes: Map<AiSlot, ModelTarget>;
   readonly runKey: string;
   readonly asker: string;
   readonly owner: string;
@@ -264,12 +264,6 @@ function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "b
   if (WEB_TOOLS.has(tool.name) && !caps.has("web")) return false;
   if (RECORD_TOOLS.has(tool.name) && !caps.has("records")) return false;
   return true;
-}
-
-function estimateTokens(messages: readonly StoredMessage[], text: string): number {
-  let chars = text.length;
-  for (const m of messages) chars += m.content.length;
-  return Math.max(1, Math.ceil(chars / 4));
 }
 
 function parseToolArgs(raw: string): Record<string, unknown> {
@@ -353,7 +347,6 @@ export class AgentRunner {
   private readonly keys: KeyState;
   private readonly completer: AgentCompleter;
   private readonly hub?: CityServiceHub;
-  private readonly meter: Meter;
   private readonly getSandbox: () => SandboxBackend | undefined;
   private readonly gate: AgentGate;
   private readonly getPublicGateUrl: () => string | undefined;
@@ -387,7 +380,6 @@ export class AgentRunner {
     this.keys = opts.keys;
     this.completer = opts.completer;
     if (opts.hub) this.hub = opts.hub;
-    this.meter = opts.meter;
     this.getSandbox = opts.getSandbox;
     this.gate = opts.gate;
     this.getPublicGateUrl = opts.getPublicGateUrl;
@@ -640,8 +632,6 @@ export class AgentRunner {
     const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
-    this.meter.check(owner, 1);
-
     if (cleanClientId !== undefined) {
       const existing = this.store.findJobByClientId(this.city, asker, cleanClientId);
       if (existing) {
@@ -656,6 +646,7 @@ export class AgentRunner {
       }
     }
 
+    this.gate.checkBudget(asker, owner);
     const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
     const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
     const maxStepsLimit = readLive(this.limits.maxSteps);
@@ -862,8 +853,8 @@ export class AgentRunner {
         this.store.updateJob(homeJob.id, {
           state: "queued",
           beginTurn: true,
-          ...(input.slot !== undefined ? { slot } : {}),
-          ...(input.think !== undefined ? { think } : {}),
+          ...(input.slot !== undefined || resolvedProfile ? { slot } : {}),
+          ...(input.think !== undefined || resolvedProfile ? { think } : {}),
           ...(input.maxSteps !== undefined && maxSteps !== undefined ? { maxSteps } : {}),
           role: nextRole,
           holder: resolvedHolder ?? null,
@@ -1288,7 +1279,7 @@ export class AgentRunner {
         throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
       }
       this.assertCapacity(job.owner);
-      this.meter.check(job.owner, 1);
+      this.gate.checkBudget(asker, job.owner);
       const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
       this.store.updateJob(job.id, {
         state: "queued",
@@ -1383,7 +1374,7 @@ export class AgentRunner {
     }
 
     this.assertCapacity(job.owner);
-    this.meter.check(job.owner, 1);
+    this.gate.checkBudget(asker, job.owner);
 
     const decision: PendingApproval = {
       ...job.pending,
@@ -1496,7 +1487,7 @@ export class AgentRunner {
     this.assertEnabled();
     this.cloudComputer();
     this.assertCapacity(job.owner, job.id);
-    this.meter.check(job.owner, 1);
+    this.gate.checkBudget(asker, job.owner);
 
     const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot) : undefined;
     const effectiveSoul = opts?.soul !== undefined ? explicitSoul : (job.soul ?? botHead?.soul);
@@ -1658,6 +1649,7 @@ export class AgentRunner {
   ): void {
     const controller = new AbortController();
     const run: ActiveRun = {
+      turnRoutes: new Map(),
       runKey: `${jobId}:${randomUUID()}`,
       asker,
       owner,
@@ -2125,6 +2117,7 @@ export class AgentRunner {
       attachments: this.attachments,
       ...(this.transcribeAudio ? { transcribeAudio: this.transcribeAudio } : {}),
       callModel: async (subReq) => {
+        this.gate.checkBudget(run.asker, job.owner);
         const answer = await this.callModel(
           job,
           {
@@ -2137,8 +2130,7 @@ export class AgentRunner {
           },
           job.id,
         );
-        const used = answer.tokens > 0 ? answer.tokens : estimateTokens(subReq.messages, answer.text);
-        this.meter.add(job.owner, used);
+        const { used } = this.gate.recordUsage(run.asker, job.owner, subReq.messages, answer);
         return {
           text: answer.text,
           model: answer.model,
@@ -2402,10 +2394,10 @@ export class AgentRunner {
     }
   }
 
-  private normalizeRunFailure(err: unknown): SvcFailure {
+  private normalizeRunFailure(err: unknown, slot: AiSlot = "main"): SvcFailure {
     if (err instanceof SvcFailure) return err;
     if (err instanceof ProviderError) {
-      return asFailure(err, this.useHub() ? undefined : this.keys);
+      return asFailure(err, this.useHub(slot) ? undefined : this.keys);
     }
     const rawMsg = err instanceof Error && err.message.trim() !== "" ? err.message.trim() : "the provider failed";
     const keyVal = this.keys.key?.trim();
@@ -2479,8 +2471,8 @@ export class AgentRunner {
     this.notifyBackgroundHooks(jobId, run, "stopped");
   }
 
-  private useHub(): boolean {
-    return this.hub !== undefined && this.hub.aiChain("main").length > 0;
+  private useHub(slot: AiSlot): boolean {
+    return this.hub !== undefined && this.hub.aiChain(slot).length > 0;
   }
 
   async callModelForJob(jobId: string, req: AgentChatRequest): Promise<AgentChatAnswer> {
@@ -2527,8 +2519,10 @@ export class AgentRunner {
     };
 
     try {
-      if (this.useHub() && this.hub) {
+      if (this.useHub(req.slot) && this.hub) {
+        const turnRoutes = targetJobId ? this.active.get(targetJobId)?.turnRoutes : undefined;
         const answer = await this.hub.chat({
+          ...(turnRoutes ? { turnRoutes } : {}),
           messages: req.messages,
           slot: req.slot,
           maxTokens: req.maxTokens,
@@ -2552,7 +2546,7 @@ export class AgentRunner {
       this.keys.worked();
       return answer;
     } catch (err) {
-      throw err instanceof ProviderError ? this.normalizeRunFailure(err) : err;
+      throw err instanceof ProviderError ? this.normalizeRunFailure(err, req.slot) : err;
     } finally {
       finished = true;
       if (flushTimer !== undefined) {
