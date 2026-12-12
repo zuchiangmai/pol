@@ -96,6 +96,7 @@ test("only a known host limit can replace the generic service message", () => {
   const monthly = "Your monthly AI budget is paused. Contact a coordinator to restore access.";
   for (const [call, msg] of [
     ["say", daily],
+    ["start", "The estimate exceeds your remaining monthly AI budget. Ask for a smaller part or contact a coordinator."],
     ["start", monthly],
     ["approve", monthly],
     ["restore", daily],

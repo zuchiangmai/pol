@@ -40,12 +40,21 @@ const limitMessages = new Set([
   "Daily assistant access is paused city-wide. Contact a coordinator.",
   "Your daily assistant limit has been reached. Try again after midnight UTC.",
   "The city-wide daily assistant limit has been reached. Try again after midnight UTC.",
-  ...["Your monthly AI budget", "The city's own monthly AI budget", "The city-wide monthly AI budget"].flatMap((account) => [
-    `${account} is paused. Contact a coordinator to restore access.`,
-    `${account} includes a charge awaiting a billing check. Contact a coordinator before retrying.`,
-    `${account} has funds reserved for other requests. Wait for them to finish, then try again.`,
-    `${account} is used up. Try again next month (UTC) or ask a coordinator for more funds.`,
-  ]),
+  "Your monthly AI budget is paused. Contact a coordinator to restore access.",
+  "Your monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying.",
+  "Your monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again.",
+  "Your monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds.",
+  "The city's own monthly AI budget is paused. Contact a coordinator to restore access.",
+  "The city's own monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying.",
+  "The city's own monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again.",
+  "The city's own monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds.",
+  "The city-wide monthly AI budget is paused. Contact a coordinator to restore access.",
+  "The city-wide monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying.",
+  "The city-wide monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again.",
+  "The city-wide monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds.",
+  "The estimate exceeds your remaining monthly AI budget. Ask for a smaller part or contact a coordinator.",
+  "The estimate exceeds the city's remaining AI budget. Ask for a smaller part or contact a coordinator.",
+  "The estimate exceeds the remaining city-wide AI budget. Ask for a smaller part or contact a coordinator.",
 ]);
 
 export function agentLimitMessage(err: unknown): string | undefined {
