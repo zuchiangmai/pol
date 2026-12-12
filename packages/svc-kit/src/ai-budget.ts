@@ -42,6 +42,7 @@ export interface AiReceipt {
   readonly reasoning?: number;
   readonly units?: number;
   readonly estimated?: boolean;
+  readonly provisional?: boolean;
   readonly failed?: boolean;
 }
 
@@ -74,6 +75,7 @@ function summary(row: Row) {
     state: String(row.state),
     source: String(row.source),
     ...(row.cost !== null ? { cost: Number(row.cost) + Number(row.delta) } : {}),
+    ...(typeof row.estimate === "number" ? { estimatedCost: row.estimate } : {}),
     ceiling: Number(row.ceiling),
     input: Number(row.input),
     output: Number(row.output),
@@ -115,6 +117,7 @@ export class AiBudget {
      reasoning integer not null default 0, units integer not null default 0, estimated integer not null default 0, failed integer not null default 0,
      unique(provider,receipt)
    ) strict;
+   create table if not exists ai_observed(id text primary key references ai_calls(id), receipt text, estimate integer) strict;
    create index if not exists ai_task on ai_calls(payer,task,seq desc);
    create index if not exists ai_page on ai_calls(payer,month,seq desc);
    create index if not exists ai_unresolved on ai_calls(state,at) where state in ('held','pending');
@@ -287,16 +290,66 @@ export class AiBudget {
     });
   }
 
-  pending(id: string) {
-    this.transaction(() => {
-      const row = this.lookup(id);
-      if (row.state !== "held") return;
-      this.db.prepare("update ai_calls set state='pending' where id=?").run(id);
-      this.add(Number(row.month), String(row.payer), 0, -Number(row.ceiling), Number(row.ceiling));
+  private defer(row: Row, usage?: AiReceipt) {
+    if (row.state !== "held") return;
+    const id = String(row.id);
+    this.db
+      .prepare("update ai_calls set state='pending',input=?,output=?,hit=?,creation=?,reasoning=?,units=?,estimated=?,failed=? where id=?")
+      .run(
+        usage?.input ?? 0,
+        usage?.output ?? 0,
+        usage?.read ?? 0,
+        usage?.write ?? 0,
+        usage?.reasoning ?? 0,
+        usage?.units ?? 0,
+        usage?.estimated ? 1 : 0,
+        usage?.failed ? 1 : 0,
+        id,
+      );
+    if (usage)
+      this.db.prepare("insert into ai_observed(id,receipt,estimate) values(?,?,?)").run(id, usage.receipt ?? null, money(usage.cost));
+    this.add(Number(row.month), String(row.payer), 0, -Number(row.ceiling), Number(row.ceiling));
+  }
+
+  pending(id: string, usage?: AiReceipt) {
+    this.transaction(() => this.defer(this.lookup(id), usage));
+  }
+
+  recover(at = this.now()) {
+    const cutoff = at - 15 * 60_000;
+    if (!this.db.prepare("select 1 from ai_calls where state='held' and at<=? limit 1").get(cutoff)) return 0;
+    return this.transaction(() => {
+      const rows = this.db.prepare("select * from ai_calls where state='held' and at<=? order by at limit 500").all(cutoff);
+      for (const row of rows) this.defer(row);
+      return rows.length;
     });
   }
 
+  unresolved(after = 0, limit = 100) {
+    const now = this.now();
+    return this.db
+      .prepare(
+        "select c.seq,c.id,c.at,c.month,c.provider,c.model,c.ceiling,c.price,o.receipt,o.estimate from ai_calls c left join ai_observed o on c.id=o.id where c.state='pending' and c.seq>? order by c.seq limit ?",
+      )
+      .all(after, Math.max(1, Math.min(500, Math.floor(limit))))
+      .map((row) => ({
+        seq: Number(row.seq),
+        id: String(row.id),
+        at: Number(row.at),
+        month: Number(row.month),
+        provider: String(row.provider),
+        model: String(row.model),
+        ceiling: Number(row.ceiling),
+        price: String(row.price),
+        manual: now - Number(row.at) >= 86_400_000,
+        ...(typeof row.receipt === "string" ? { receipt: row.receipt } : {}),
+        ...(typeof row.estimate === "number" ? { estimatedCost: row.estimate } : {}),
+      }));
+  }
+
   settle(id: string, payment: AiReceipt) {
+    if (payment.provisional) return this.pending(id, payment);
+
     this.transaction(() => {
       const row = this.lookup(id);
       const cost = money(payment.cost);
@@ -319,14 +372,14 @@ export class AiBudget {
           cost,
           ref,
           this.now(),
-          payment.input ?? 0,
-          payment.output ?? 0,
-          payment.read ?? 0,
-          payment.write ?? 0,
-          payment.reasoning ?? 0,
-          payment.units ?? 0,
+          payment.input ?? Number(row.input),
+          payment.output ?? Number(row.output),
+          payment.read ?? Number(row.hit),
+          payment.write ?? Number(row.creation),
+          payment.reasoning ?? Number(row.reasoning),
+          payment.units ?? Number(row.units),
           payment.estimated ? 1 : 0,
-          payment.failed ? 1 : 0,
+          (payment.failed ?? row.failed === 1) ? 1 : 0,
           id,
         );
       this.add(
@@ -361,7 +414,9 @@ export class AiBudget {
     const limit = Math.max(1, Math.min(100, Math.trunc(opts.limit ?? 25)));
     const where = opts.task ? "task=?" : "month=?";
     const rows = this.db
-      .prepare(`select * from ai_calls where payer in(select value from json_each(?)) and ${where} and seq<? order by seq desc limit ?`)
+      .prepare(
+        `select *, (select estimate from ai_observed where id=ai_calls.id) as estimate from ai_calls where payer in(select value from json_each(?)) and ${where} and seq<? order by seq desc limit ?`,
+      )
       .all(
         JSON.stringify(this.ids(person)),
         opts.task || opts.month || monthOf(this.now()),

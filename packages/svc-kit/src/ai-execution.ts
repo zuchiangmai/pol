@@ -53,7 +53,9 @@ export async function runBillable<T>(
     } catch {
       try {
         ledger.pending(id);
-      } catch {}
+      } catch {
+        throw new SvcFailure("busy", "The AI ledger is unavailable. Your request has been reserved.");
+      }
       throw new SvcFailure("busy", "This AI request is waiting for a billing check.");
     }
   }

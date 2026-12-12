@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
   CityServiceHub,
   callOpenAiCompatible,
@@ -53,6 +53,96 @@ function fixture(amount = 1_000_000) {
   const req = { billing, maxTokens: 256, messages: [{ role: "user", content: "shorten this" }] };
   return { hub, bodies, held, responses, billing, ai, req, root, fetcher };
 }
+const complete = (cost: number, id = "chat-1") =>
+  Response.json({
+    id,
+    usage: {
+      prompt_tokens: 30,
+      completion_tokens: 8,
+      cost,
+      cost_usd: cost,
+      prompt_tokens_details: { cached_tokens: 11 },
+      completion_tokens_details: { reasoning_tokens: 4 },
+    },
+    choices: [{ message: { content: "ok" } }],
+  });
+test("a failed charge, compatibility retry and fallback have separate reserves within the same request", async () => {
+  const { hub, bodies, held, responses, ai, req } = fixture();
+  responses.push(
+    Response.json({ error: { message: "unsupported thinking" } }, { status: 400 }),
+    Response.json(
+      { id: "charged-failure", error: { message: "busy" }, usage: { cost_usd: 0.00005, prompt_tokens: 5, completion_tokens: 2 } },
+      { status: 503 },
+    ),
+    complete(0.00012),
+  );
+  const result = await hub.chat(req);
+  expect(result.text).toBe("ok");
+  expect(bodies).toHaveLength(3);
+  expect(held.every((n) => n > 0)).toBe(true);
+  expect(bodies.join("")).not.toMatch(/article-3|did:zu|billing|ledger/);
+  const { items } = ai.history(payer);
+  expect(items.map((r) => [r.reason, r.state, r.cost])).toEqual([
+    ["fallback", "settled", 120],
+    ["compatibility", "settled", 50],
+    ["initial", "void", 0],
+  ]);
+  expect(new Set(items.map((r) => r.group)).size).toBe(1);
+  expect(items[0]).toMatchObject({ input: 30, output: 8, read: 11, reasoning: 4, task: "article-3" });
+  expect(items[1]).toMatchObject({ failed: true, input: 5 });
+  expect(ai.totals()).toEqual({ spent: 170, pending: 0, held: 0, used: 170 });
+  expect(ai.balance(city).spent).toBe(0);
+});
+test("zero budget stops requests before sending and unknown prices never bypass it", async () => {
+  const { hub, bodies, req } = fixture(0);
+  await expect(hub.chat(req)).rejects.toMatchObject({ word: "full" });
+  expect(bodies).toHaveLength(0);
+  const f = fixture();
+  await expect(
+    callOpenAiCompatible({
+      req: f.req,
+      model: "no-price",
+      baseUrl: "https://example.invalid",
+      providerLabel: "custom",
+      fetcher: f.fetcher,
+      timeoutMs: 500,
+      key: "",
+    }),
+  ).rejects.toThrow(/price/);
+  expect(f.bodies).toHaveLength(0);
+});
+test("a cut or empty response can cost money even if the next route completes", async () => {
+  const { hub, req, responses, ai } = fixture();
+  responses.push(
+    Response.json({
+      id: "first",
+      usage: { cost_usd: 0.00007, prompt_tokens: 30, completion_tokens: 1 },
+      choices: [{ message: { content: "" } }],
+    }),
+    complete(0.0001),
+  );
+  await hub.chat({ ...req, turnRoutes: new Map() });
+  expect(ai.balance(payer).spent).toBe(170);
+  expect(ai.history(payer).items.map((r) => r.reason)).toEqual(["fallback", "initial"]);
+});
+test("Anthropic thinking compatibility attempts are separate with cache-aware usage", async () => {
+  const { hub, req, responses, ai, bodies } = fixture();
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "anthropic", model: "claude-sonnet-4-6" }, fallbacks: [] } });
+  responses.push(
+    Response.json({ error: { message: "thinking rejected" } }, { status: 400 }),
+    Response.json({
+      id: "abc",
+      content: [{ type: "text", text: "done" }],
+      usage: { input_tokens: 7, output_tokens: 2, cache_read_input_tokens: 10, cache_creation_input_tokens: 4 },
+    }),
+  );
+  await hub.chat({ ...req, think: true, maxTokens: 4096 });
+  expect(bodies).toHaveLength(2);
+  expect(ai.history(payer).items.map((r) => [r.reason, r.cost])).toEqual([
+    ["compatibility", 69],
+    ["initial", 0],
+  ]);
+});
 test("an interrupted attempt stays accountable, blocks an unaffordable follow-up and can be reconciled", async () => {
   const { billing, ai } = fixture(100);
   const quote = { ceiling: 80, provider: "demo", price: "per-image:80" };
@@ -75,4 +165,81 @@ test("an interrupted attempt stays accountable, blocks an unaffordable follow-up
   if (!attempt) throw new Error("Missing attempt");
   ai.settle(attempt.id, { source: "reconciled", receipt: "supplier-receipt", cost: 41 });
   expect(ai.balance(payer)).toMatchObject({ held: 0, pending: 0, available: 59, spent: 41 });
+});
+test("a known stream charge survives a fault and duplicate usage snapshots are not added", async () => {
+  const { hub, req, responses, ai } = fixture();
+  const frames = [
+    { id: "sse", choices: [{ delta: { content: "incomplete" } }] },
+    { usage: { prompt_tokens: 30, completion_tokens: 6, cost_usd: 0.00003 } },
+    { error: { code: 503, message: "interrupted" }, usage: { prompt_tokens: 30, completion_tokens: 8, cost_usd: 0.00009 } },
+  ];
+  responses.push(
+    new Response(frames.map((row) => `data: ${JSON.stringify(row)}\n\n`).join(""), {
+      headers: { "content-type": "text/event-stream" },
+    }),
+    complete(0.00012),
+  );
+  await hub.chat({ ...req, turnRoutes: new Map(), onDelta: () => {} });
+  expect(ai.history(payer).items.map((r) => [r.state, r.cost, r.output])).toEqual([
+    ["settled", 120, 8],
+    ["settled", 90, 8],
+  ]);
+});
+test("unconfirmed usage retains a separate estimate, receipt and reserve until the supplier confirms", async () => {
+  const { hub, req, responses, ai } = fixture();
+  responses.push(Response.json({ id: "incomplete-receipt", choices: [{ message: { content: "done" } }] }));
+  await hub.chat(req);
+  const row = ai.history(payer).items[0];
+  if (!row) throw new Error("Missing AI attempt");
+  expect(row.state).toBe("pending");
+  expect(row.estimatedCost).toBeGreaterThanOrEqual(0);
+  expect(row.cost).toBeUndefined();
+  const item = ai.unresolved()[0];
+  expect(item?.receipt).toBe("incomplete-receipt");
+  expect(ai.balance(payer).used).toBe(row.ceiling);
+  ai.settle(row.id, { cost: 5, receipt: "incomplete-receipt", source: "reconciled" });
+  expect(ai.balance(payer).used).toBe(5);
+  expect(ai.unresolved()).toHaveLength(0);
+});
+test("stale holds enter review on recovery and remain unavailable without financial evidence", () => {
+  const { ai } = fixture();
+  ai.reserve({ id: "lost", payer, service: "agent", purpose: "write", provider: "demo", ceiling: 45 });
+  expect(ai.recover()).toBe(0);
+  expect(ai.recover(Date.now() + 16 * 60 * 1000)).toBe(1);
+  expect(ai.recover(Date.now() + 17 * 60 * 1000)).toBe(0);
+  expect(ai.totals(payer)).toEqual({ spent: 0, held: 0, pending: 45, used: 45 });
+  ai.settle("lost", { source: "waived", cost: 0 });
+  expect(ai.totals(payer).used).toBe(0);
+});
+test("an affordable backup is selected without contacting an unaffordable primary", async () => {
+  const { hub, req, bodies, responses, ai } = fixture(800);
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: { main: { provider: "anthropic", model: "claude-sonnet-4-6" }, fallbacks: [{ provider: "deepseek", model: "deepseek-flash" }] },
+  });
+  responses.push(complete(0.00001));
+  await hub.chat(req);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toContain("deepseek-flash");
+  expect(ai.totals(payer).spent).toBe(10);
+});
+
+test("a late timestamp cannot reprice the same preflighted request", async () => {
+  const { hub, req, responses, ai } = fixture();
+
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(Date.UTC(2026, 11, 12, 1, 30)));
+    responses.push(
+      Response.json({
+        created: Date.UTC(2026, 11, 11, 2) / 1000,
+        usage: { prompt_tokens: 100, completion_tokens: 100 },
+        choices: [{ message: { content: "done" } }],
+      }),
+    );
+    await hub.chat(req);
+    expect(ai.totals(payer).spent).toBe(75);
+  } finally {
+    vi.useRealTimers();
+  }
 });
