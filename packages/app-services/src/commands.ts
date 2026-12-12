@@ -298,7 +298,10 @@ export function servicesCommands(ops: ServicesCommandOps) {
           const baseUrl = args.baseUrl.trim();
           const model = args.model.trim();
           const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
-          if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+          if (!url || !["http:", "https:"].includes(url.protocol)) {
+            return refused("invalid", "Enter a valid http:// or https:// address.", "baseUrl", "Pass a valid URL.");
+          }
+          if (url.username || url.password || url.search || url.hash) {
             return refused(
               "invalid",
               "Enter an HTTP or HTTPS base URL without credentials, query, or fragment.",

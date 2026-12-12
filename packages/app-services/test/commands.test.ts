@@ -89,7 +89,17 @@ test("services commands list, choose, manage keys, and configure personal AI wit
   if (!badUrl.ok) {
     expect(badUrl.error.code).toBe("invalid");
     expect(badUrl.error.field).toBe("baseUrl");
+    expect(badUrl.error.messageKey).toBe("Enter a valid http:// or https:// address.");
     expect(badUrl.error.nextStep).toBeTruthy();
+  }
+  for (const baseUrl of [
+    "file:///tmp",
+    "https://user@example.invalid",
+    "https://example.invalid?key=example",
+    "https://example.invalid#key",
+  ]) {
+    const invalid = await model.commands.configurePersonalAi.run({ label: "Local", baseUrl, model: "qwen3:8b" });
+    expect(invalid).toMatchObject({ ok: false, error: { code: "invalid", field: "baseUrl" } });
   }
 
   const configured = await model.commands.configurePersonalAi.run({
