@@ -9,6 +9,7 @@ import { classifyRecordScope, observeRecord, PUBLIC_SCOPE, type ReaderScope } fr
 import { isPrivateRecordType } from "./tools.ts";
 
 export const ROUTINE_TICK_INTERVAL_MS = 60_000;
+const EVENT_BATCH_LIMIT = 20;
 
 export const ROUTINE_EVENT_TYPES = ["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"] as const;
 
@@ -191,6 +192,8 @@ function toJsonSafe(value: unknown): unknown {
 
 function parseWatermark(raw: string | undefined): EventWatermark {
   if (!raw || raw.trim() === "") return { at: -1, cids: [] };
+  const timestamp = Number(raw);
+  if (Number.isFinite(timestamp)) return { at: Math.trunc(timestamp), cids: [] };
   try {
     const obj = asObject(JSON.parse(raw));
     if (obj && typeof obj.at === "number") {
@@ -198,25 +201,15 @@ function parseWatermark(raw: string | undefined): EventWatermark {
       const cids = rawCids.filter((c): c is string => typeof c === "string");
       return { at: Math.trunc(obj.at), cids };
     }
-  } catch {
-    const fallback = Number(raw);
-    if (Number.isFinite(fallback)) {
-      return { at: Math.trunc(fallback), cids: [] };
-    }
-  }
+  } catch {}
   return { at: -1, cids: [] };
 }
 
-function computeWatermark(records: readonly ScannedCityRecord[]): string {
-  if (records.length === 0) return JSON.stringify({ at: -1, cids: [] });
-  const maxAt = records.reduce((max, rec) => Math.max(max, rec.at), -1);
-  const cids = records.filter((rec) => rec.at === maxAt).map((rec) => rec.cid);
-  return JSON.stringify({ at: maxAt, cids });
-}
-
-function filterNewerRecords(records: readonly ScannedCityRecord[], rawCursor: string | undefined): ScannedCityRecord[] {
-  const wm = parseWatermark(rawCursor);
-  return records.filter((rec) => rec.at > wm.at || (rec.at === wm.at && !wm.cids.includes(rec.cid)));
+function computeWatermark(records: readonly ScannedCityRecord[], previous?: EventWatermark): string {
+  const at = records.at(-1)?.at ?? -1;
+  const cids = previous?.at === at ? [...previous.cids] : [];
+  for (const record of records) if (record.at === at) cids.push(record.cid);
+  return JSON.stringify({ at, cids });
 }
 
 function scanCityRecordsForEventType(storage: Storage | undefined, city: string, asker: string, eventType: string): ScannedCityRecord[] {
@@ -435,73 +428,55 @@ export class RoutineScheduler {
     return this.store.deleteRoutine(this.city, owner, id);
   }
 
-  async runNow(
-    asker: string,
-    id: string,
-    requestedOwner?: string,
-  ): Promise<{
-    readonly job?: string;
-    readonly state: AgentJobState;
-    readonly skipped?: boolean;
-    readonly reason?: string;
-  }> {
-    const owner = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
-    const routine = this.store.getRoutine(this.city, id);
-    if (!routine || routine.owner !== owner) {
-      throw new SvcFailure("none", `no routine ${id}`);
-    }
+  private waitingJob(routine: AgentRoutineRow, asker: string): string | undefined {
+    const head = this.store.getBotHead(this.city, routine.owner, routine.bot, asker);
+    const job = head?.homeJobId ? this.store.getOwnedJob(this.city, routine.owner, head.homeJobId) : undefined;
+    return job?.state === "waiting_approval" ? job.id : undefined;
+  }
 
-    const head = this.store.getBotHead(this.city, owner, routine.bot);
-    const homeJob = head?.homeJobId ? this.store.getOwnedJob(this.city, owner, head.homeJobId) : undefined;
-    if (homeJob?.state === "waiting_approval") {
-      return {
-        job: homeJob.id,
-        state: "waiting_approval",
-        skipped: true,
-        reason: "bot home session is waiting for approval",
-      };
+  private eventBatch(routine: AgentRoutineRow): ScannedCityRecord[] {
+    if (routine.triggerKind !== "event" || !routine.eventType) return [];
+    const cursor = parseWatermark(routine.lastCursor);
+    const seen = new Set(cursor.cids);
+    const batch: ScannedCityRecord[] = [];
+    for (const record of scanCityRecordsForEventType(this.storage, this.city, routine.asker, routine.eventType)) {
+      if (record.at < cursor.at || (record.at === cursor.at && seen.has(record.cid))) continue;
+      batch.push(record);
+      if (batch.length === EVENT_BATCH_LIMIT) break;
     }
+    return batch;
+  }
 
-    const nowMs = this.now();
-    let promptText = `[Routine: ${routine.name}]\n${routine.prompt}`;
+  private enqueue(
+    routine: AgentRoutineRow,
+    nowMs: number,
+    records: readonly ScannedCityRecord[],
+    trigger:
+      | { readonly manual: true; readonly asker: string }
+      | { readonly manual: false; readonly schedule?: { readonly nextCursor: string; readonly disableAfter: boolean } },
+  ) {
+    const schedule = trigger.manual ? undefined : trigger.schedule;
+    let ask = `[Routine: ${routine.name}]\n${routine.prompt}`;
     let extraTaint: ReaderScope = PUBLIC_SCOPE;
-    let nextCursor = routine.lastCursor;
-    let matchedCount: number | undefined;
-
-    if (routine.triggerKind === "event" && routine.eventType) {
-      const allRecords = scanCityRecordsForEventType(this.storage, this.city, routine.asker, routine.eventType);
-      const fresh = filterNewerRecords(allRecords, routine.lastCursor);
-      matchedCount = fresh.length;
-      if (fresh.length > 0) {
-        nextCursor = computeWatermark(allRecords);
-        for (const rec of fresh) {
-          const bodyObj = asObject(rec.body);
-          extraTaint = observeRecord(extraTaint, {
-            by: rec.by,
-            type: rec.type,
-            ...(bodyObj ? { body: bodyObj } : {}),
-          });
-        }
-        const fenced = wrapUntrustedRecordsFence(
-          JSON.stringify(
-            fresh.slice(-20).map((r) => ({ by: r.by, type: r.type, key: r.key, at: r.at, body: r.body })),
-            null,
-            2,
-          ),
-        );
-        promptText = `${promptText}\n\n${fenced}`;
-      }
+    let nextCursor = schedule?.nextCursor;
+    if (records.length) {
+      nextCursor = computeWatermark(records, parseWatermark(routine.lastCursor));
+      const payload = records.map(({ by, type, key, at, body }) => {
+        const bodyObj = asObject(body);
+        extraTaint = observeRecord(extraTaint, { by, type, ...(bodyObj ? { body: bodyObj } : {}) });
+        return { by, type, key, at, body };
+      });
+      ask += `\n\n${wrapUntrustedRecordsFence(JSON.stringify(payload, null, 2))}`;
     }
-
     const started = this.runner.start(
-      asker,
+      trigger.manual ? trigger.asker : routine.asker,
       {
         bot: routine.bot,
         continueBot: true,
         owner: routine.owner,
         role: routine.role,
         ...(routine.plugins ? { plugins: routine.plugins } : {}),
-        ask: promptText,
+        ask,
       },
       {
         kind: "routine",
@@ -509,9 +484,10 @@ export class RoutineScheduler {
           routineId: routine.id,
           name: routine.name,
           triggerKind: routine.triggerKind,
-          manual: true,
+          ...(trigger.manual ? { manual: true } : {}),
           ...(routine.schedule ? { schedule: routine.schedule } : {}),
-          ...(routine.eventType ? { eventType: routine.eventType, matchedCount: matchedCount ?? 0 } : {}),
+          ...(schedule ? { timezone: routine.timezone || "UTC" } : {}),
+          ...(routine.eventType ? { eventType: routine.eventType, matchedCount: records.length } : {}),
         },
         extraTaint,
         incrementUnreadOnDone: true,
@@ -526,6 +502,7 @@ export class RoutineScheduler {
     );
 
     this.store.updateRoutineRun(this.city, routine.id, {
+      ...(schedule?.disableAfter ? { enabled: false } : {}),
       ...(nextCursor !== undefined ? { lastCursor: nextCursor } : {}),
       lastRunAt: nowMs,
       lastStatus: "running",
@@ -533,193 +510,79 @@ export class RoutineScheduler {
       updatedAt: nowMs,
     });
 
-    return {
-      job: started.job,
-      state: started.state,
+    return { job: started.job, state: started.state };
+  }
+
+  async runNow(
+    asker: string,
+    id: string,
+    requestedOwner?: string,
+  ): Promise<{
+    readonly job?: string;
+    readonly state: AgentJobState;
+    readonly skipped?: boolean;
+    readonly reason?: string;
+  }> {
+    const owner = resolveJobOwner(this.city, asker, requestedOwner, this.isCoordinator);
+    return this.store.transaction(() => {
+      const routine = this.store.getRoutine(this.city, id);
+      if (!routine || routine.owner !== owner) throw new SvcFailure("none", `no routine ${id}`);
+      const waiting = this.waitingJob(routine, asker);
+      if (waiting) {
+        return { job: waiting, state: "waiting_approval", skipped: true, reason: "bot home session is waiting for approval" };
+      }
+      return this.enqueue(routine, this.now(), this.eventBatch(routine), { manual: true, asker });
+    });
+  }
+
+  private runDue(snapshot: AgentRoutineRow, nowMs: number): RoutineTickOutcome | undefined {
+    const routine = this.store.getRoutine(this.city, snapshot.id);
+    if (!routine?.enabled || routine.lastCursor !== snapshot.lastCursor || routine.updatedAt !== snapshot.updatedAt) return;
+    const base = { id: routine.id, bot: routine.bot };
+    const skip = (status: string) => {
+      this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: nowMs, lastStatus: status, updatedAt: nowMs });
+      return { ...base, triggered: false, status };
     };
+    if (this.waitingJob(routine, routine.asker)) return skip("skipped_waiting_approval");
+
+    const records = this.eventBatch(routine);
+    let job: string;
+    if (routine.triggerKind === "event") {
+      if (!records.length) return skip("skipped_precheck");
+      job = this.enqueue(routine, nowMs, records, { manual: false }).job;
+    } else {
+      if (!routine.schedule) return;
+      let parsed: ParsedRoutineSchedule;
+      try {
+        parsed = parseRoutineSchedule(routine.schedule);
+      } catch {
+        return;
+      }
+      const schedule = evaluateScheduleDue(parsed, routine.timezone || "UTC", routine.lastCursor, nowMs);
+      if (!schedule.due) return { ...base, triggered: false, status: "not_due" };
+      job = this.enqueue(routine, nowMs, records, { manual: false, schedule }).job;
+    }
+    return { ...base, triggered: true, job, status: "running" };
   }
 
   async tick(explicitNow?: number): Promise<readonly RoutineTickOutcome[]> {
-    if (this.disposed) return [];
+    if (this.disposed || this.ticking) return [];
     const nowMs = explicitNow !== undefined ? Math.trunc(explicitNow) : this.now();
     this.ticking = true;
     const outcomes: RoutineTickOutcome[] = [];
-    const triggeredJobs: string[] = [];
-
     try {
-      const enabledRoutines = this.store.listEnabledRoutinesInCity(this.city);
-      for (const routine of enabledRoutines) {
+      for (const routine of this.store.listEnabledRoutinesInCity(this.city)) {
         if (this.disposed) break;
-
-        const head = this.store.getBotHead(this.city, routine.owner, routine.bot);
-        const homeJob = head?.homeJobId ? this.store.getOwnedJob(this.city, routine.owner, head.homeJobId) : undefined;
-        if (homeJob?.state === "waiting_approval") {
-          this.store.updateRoutineRun(this.city, routine.id, {
-            lastRunAt: nowMs,
-            lastStatus: "skipped_waiting_approval",
-            updatedAt: nowMs,
-          });
-          outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status: "skipped_waiting_approval" });
-          continue;
-        }
-
-        if (routine.triggerKind === "event") {
-          const eventType = routine.eventType;
-          if (!eventType) continue;
-          const allRecords = scanCityRecordsForEventType(this.storage, this.city, routine.asker, eventType);
-          const fresh = filterNewerRecords(allRecords, routine.lastCursor);
-          if (fresh.length === 0) {
-            this.store.updateRoutineRun(this.city, routine.id, {
-              lastRunAt: nowMs,
-              lastStatus: "skipped_precheck",
-              updatedAt: nowMs,
-            });
-            outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status: "skipped_precheck" });
-            continue;
-          }
-
-          const nextCursor = computeWatermark(allRecords);
-          let extraTaint: ReaderScope = PUBLIC_SCOPE;
-          for (const rec of fresh) {
-            const bodyObj = asObject(rec.body);
-            extraTaint = observeRecord(extraTaint, {
-              by: rec.by,
-              type: rec.type,
-              ...(bodyObj ? { body: bodyObj } : {}),
-            });
-          }
-
-          const fencedPayload = wrapUntrustedRecordsFence(
-            JSON.stringify(
-              fresh.slice(-20).map((r) => ({ by: r.by, type: r.type, key: r.key, at: r.at, body: r.body })),
-              null,
-              2,
-            ),
-          );
-          const fullPrompt = `[Routine: ${routine.name}]\n${routine.prompt}\n\n${fencedPayload}`;
-
-          try {
-            const started = this.runner.start(
-              routine.asker,
-              {
-                bot: routine.bot,
-                continueBot: true,
-                owner: routine.owner,
-                role: routine.role,
-                ...(routine.plugins ? { plugins: routine.plugins } : {}),
-                ask: fullPrompt,
-              },
-              {
-                kind: "routine",
-                eventPayload: {
-                  routineId: routine.id,
-                  name: routine.name,
-                  triggerKind: "event",
-                  eventType,
-                  matchedCount: fresh.length,
-                },
-                extraTaint,
-                incrementUnreadOnDone: true,
-                onComplete: (jobId, finalState) => {
-                  this.store.updateRoutineRun(this.city, routine.id, {
-                    lastJob: jobId,
-                    lastStatus: finalState,
-                    updatedAt: this.now(),
-                  });
-                },
-              },
-            );
-            this.store.updateRoutineRun(this.city, routine.id, {
-              lastCursor: nextCursor,
-              lastRunAt: nowMs,
-              lastStatus: "running",
-              lastJob: started.job,
-              updatedAt: nowMs,
-            });
-            triggeredJobs.push(started.job);
-            outcomes.push({ id: routine.id, bot: routine.bot, triggered: true, job: started.job, status: "running" });
-            await this.runner.waitForJob(started.job);
-          } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            this.store.updateRoutineRun(this.city, routine.id, {
-              lastRunAt: nowMs,
-              lastStatus: `error: ${errMsg}`,
-              updatedAt: nowMs,
-            });
-            outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status: `error: ${errMsg}` });
-          }
-          continue;
-        }
-
-        if (!routine.schedule) continue;
-        let parsedSched: ParsedRoutineSchedule;
         try {
-          parsedSched = parseRoutineSchedule(routine.schedule);
-        } catch {
-          continue;
-        }
-        const tz = routine.timezone || "UTC";
-        const evalRes = evaluateScheduleDue(parsedSched, tz, routine.lastCursor, nowMs);
-        if (!evalRes.due) {
-          outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status: "not_due" });
-          continue;
-        }
-
-        const fullPrompt = `[Routine: ${routine.name}]\n${routine.prompt}`;
-        try {
-          const started = this.runner.start(
-            routine.asker,
-            {
-              bot: routine.bot,
-              continueBot: true,
-              owner: routine.owner,
-              role: routine.role,
-              ...(routine.plugins ? { plugins: routine.plugins } : {}),
-              ask: fullPrompt,
-            },
-            {
-              kind: "routine",
-              eventPayload: {
-                routineId: routine.id,
-                name: routine.name,
-                triggerKind: "schedule",
-                schedule: routine.schedule,
-                timezone: tz,
-              },
-              incrementUnreadOnDone: true,
-              onComplete: (jobId, finalState) => {
-                this.store.updateRoutineRun(this.city, routine.id, {
-                  lastJob: jobId,
-                  lastStatus: finalState,
-                  updatedAt: this.now(),
-                });
-              },
-            },
-          );
-          this.store.updateRoutineRun(this.city, routine.id, {
-            ...(evalRes.disableAfter ? { enabled: false } : {}),
-            lastCursor: evalRes.nextCursor,
-            lastRunAt: nowMs,
-            lastStatus: "running",
-            lastJob: started.job,
-            updatedAt: nowMs,
-          });
-          triggeredJobs.push(started.job);
-          outcomes.push({ id: routine.id, bot: routine.bot, triggered: true, job: started.job, status: "running" });
-          await this.runner.waitForJob(started.job);
+          const outcome = this.store.transaction(() => this.runDue(routine, nowMs));
+          if (!outcome) continue;
+          if (outcome.job) await this.runner.waitForJob(outcome.job);
+          outcomes.push(outcome);
         } catch (err) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          this.store.updateRoutineRun(this.city, routine.id, {
-            lastRunAt: nowMs,
-            lastStatus: `error: ${errMsg}`,
-            updatedAt: nowMs,
-          });
-          outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status: `error: ${errMsg}` });
+          const status = `error: ${err instanceof Error ? err.message : String(err)}`;
+          this.store.updateRoutineRun(this.city, routine.id, { lastRunAt: nowMs, lastStatus: status, updatedAt: nowMs });
+          outcomes.push({ id: routine.id, bot: routine.bot, triggered: false, status });
         }
-      }
-
-      for (const jobId of triggeredJobs) {
-        await this.runner.waitForJob(jobId);
       }
       return outcomes;
     } finally {

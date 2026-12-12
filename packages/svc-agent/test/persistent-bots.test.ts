@@ -5,7 +5,7 @@ import { description } from "@pol/contract/svc/agent";
 import { Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, ProviderError } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, retOf, secretKeySigner, signRecord, type ValueMap, valueProblem } from "@pol/zu";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
@@ -650,6 +650,133 @@ test("3) Soul & Memory CRUD RPCs, memory_save/memory_remove tools, .pol/SOUL.md 
     storage.close();
   }
 }, 30_000);
+
+function eventRoutines() {
+  const dir = makeTempDir("pol-routine-batch-");
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const vm = createPiVm(join(dir, "vm"));
+  const sandbox = vm.sandbox();
+  const config = Config({});
+  const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
+  let clock = 10_000;
+  const { runner, routines, gate } = agentProvider({
+    config,
+    city: CITY,
+    store,
+    storage,
+    meter,
+    tools: new ToolRegistry(),
+    keys: new KeyState("mock"),
+    completer: {
+      provider: "Mock",
+      model: "routine",
+      async chat() {
+        return { text: "Handled.", model: "routine", tokens: 10, cut: false };
+      },
+    },
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    is: (asker) => asker === ALICE,
+    now: () => ++clock,
+  });
+  vm.attach(gate);
+  const save = (bot: string) => routines.save(ALICE, { bot, name: bot, prompt: "Catalog these.", eventType: "arc/item" });
+  const put = (index: number, at: number) =>
+    putTestRecord(storage, BOB, CITY, "arc/item", `item-${index}`, { title: `Entry ${index}` }, at);
+  const close = () => {
+    routines.dispose();
+    runner.dispose();
+    storage.close();
+    store.close();
+  };
+  return { runner, routines, store, vm, save, put, close };
+}
+
+test("event routines share an ordered batch cursor across manual and automatic runs with timestamp ties", async () => {
+  const h = eventRoutines();
+  try {
+    await h.put(0, 200);
+    const routine = h.save("catalog");
+    for (let i = 1; i <= 45; i++) await h.put(i, Math.max(200, 159 + i));
+    const manual = await h.routines.runNow(ALICE, routine.id);
+    await h.runner.drain();
+    await h.put(46, 200);
+    await h.routines.tick();
+    await h.routines.tick();
+    const skipped = await h.routines.tick();
+    const batches = h.vm.piRuns.map(({ prompt }) => {
+      const fenced = prompt.split("\n<<<\n")[1]?.split("\n>>>")[0] ?? "[]";
+      return (asArray(JSON.parse(fenced)) ?? []).map((row) => asObject(row));
+    });
+    expect(batches.map((batch) => batch.length)).toEqual([20, 20, 6]);
+    const all = batches.flat();
+    expect(all.map((row) => Number(row?.at))).toEqual(all.map((row) => Number(row?.at)).sort((a, b) => a - b));
+    expect(new Set(all.map((row) => row?.key))).toEqual(new Set(Array.from({ length: 46 }, (_, i) => `item-${i + 1}`)));
+    const events = h.store.eventsAfter(manual.job ?? "", 0).filter((event) => event.kind === "routine");
+    expect(events.map((event) => asObject(JSON.parse(event.data))?.matchedCount)).toEqual([20, 20, 6]);
+    expect(skipped).toMatchObject([{ triggered: false, status: "skipped_precheck" }]);
+  } finally {
+    h.close();
+  }
+}, 30_000);
+
+test("an event cursor and its queued work commit together, including after a failed start", async () => {
+  const h = eventRoutines();
+  try {
+    const routine = h.save("retry");
+    await h.put(1, 200);
+    vi.spyOn(h.runner, "start").mockImplementationOnce(() => {
+      throw new Error("Cannot start");
+    });
+    expect(await h.routines.tick()).toMatchObject([{ triggered: false, status: "error: Cannot start" }]);
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    vi.spyOn(h.store, "updateRoutineRun").mockImplementationOnce(() => {
+      throw new Error("Cannot commit");
+    });
+    await expect(h.routines.runNow(ALICE, routine.id)).rejects.toThrow("Cannot commit");
+    await h.runner.drain();
+    expect(h.vm.piRuns).toHaveLength(0);
+    expect(h.store.getRoutine(CITY, routine.id)?.lastCursor).toBe(routine.lastCursor);
+    await h.routines.tick();
+    expect(h.vm.piRuns).toHaveLength(1);
+    expect(h.vm.piRuns[0]?.prompt).toContain("Entry 1");
+  } finally {
+    h.close();
+  }
+});
+
+test("a manual event run during another routine does not cause the scheduler to replay stale work", async () => {
+  const h = eventRoutines();
+  try {
+    h.save("first");
+    const second = h.save("second");
+    await h.put(1, 200);
+    const scan = h.routines.tick();
+    expect(await h.routines.tick()).toEqual([]);
+    await h.routines.runNow(ALICE, second.id);
+    await scan;
+    await h.runner.drain();
+    expect(h.vm.piRuns.filter(({ prompt }) => prompt.includes("[Routine: second]"))).toHaveLength(1);
+  } finally {
+    h.close();
+  }
+});
+
+test("event routines retain a numeric timestamp cursor without replaying older records", async () => {
+  const h = eventRoutines();
+  try {
+    const routine = h.save("prior");
+    h.store.updateRoutineRun(CITY, routine.id, { lastCursor: "199", updatedAt: 10_001 });
+    await h.put(1, 198);
+    await h.put(2, 200);
+    await h.routines.tick();
+    expect(h.vm.piRuns[0]?.prompt).toContain("Entry 2");
+    expect(h.vm.piRuns[0]?.prompt).not.toContain("Entry 1");
+  } finally {
+    h.close();
+  }
+});
 
 test("4) RoutineScheduler deterministic .tick() enforces 0-token skipped_precheck on arc/item, wraps new records in <<< >>> fence, runs daily:HH:MM & once:<epochMs>, and increments/clears unread", async () => {
   const dir = makeTempDir("pol-bot-routines-");
