@@ -1,4 +1,4 @@
-import { type ActionOutcome, type AppServices, local, Materials, newKey, record, s } from "@pol/app-kit";
+import { type ActionOutcome, type AppServices, hashCommandInput, local, Materials, newKey, type RecordType, record, s } from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
 import type { ValueMap } from "@pol/zu";
 import {
@@ -13,11 +13,13 @@ import {
   isAgentRole,
   isDeliverableKind,
   isDemosReceiptTarget,
+  parseBodyJson,
   previewDeliverable,
 } from "./model.ts";
+import { LOCAL_RECEIPTS_STORE_TYPE, reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 import { Receipts, receiptKeyOf } from "./units.ts";
 
-export const LOCAL_RECEIPTS_STORE_TYPE = "demos/local-receipts";
+export { LOCAL_RECEIPTS_STORE_TYPE } from "./operations.ts";
 
 function serializeLocalReceipt(receipt: DemosReceipt): ValueMap {
   return {
@@ -38,6 +40,7 @@ function serializeLocalReceipt(receipt: DemosReceipt): ValueMap {
 }
 
 export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosReceipt | undefined {
+  if (key.startsWith("operation.")) return undefined;
   const recKey = typeof value.key === "string" && value.key.trim() ? value.key.trim() : key;
   const job = typeof value.job === "string" ? value.job.trim() : "";
   const deliverableId = typeof value.deliverableId === "string" ? value.deliverableId.trim() : "";
@@ -199,12 +202,12 @@ function collectImageMediaItems(
 function buildArticleDraft(
   deliverable: DemosDeliverable,
   now: number,
+  draftId: string,
 ): {
   readonly draftId: string;
   readonly value: Parameters<typeof PostDraftStore.put>[2];
 } {
   const preview = previewDeliverable(deliverable);
-  const draftId = newKey(now, `demos-${deliverable.id}`).slice(0, 64);
 
   if (preview.kind === "post_article") {
     const blocks = preview.blocks.slice(0, 120).map((b, idx) => ({
@@ -298,6 +301,72 @@ function buildArticleDraft(
   };
 }
 
+function prepareTarget<T>(destination: RecordType<T>, body: T) {
+  return {
+    type: destination.type,
+    valid: destination.fits(body),
+    digest: hashCommandInput({ body }),
+    write: (store: AppServices["store"], key: string, to: string) => destination.put(store, { key, to, body }),
+  };
+}
+
+function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
+  if (target === "post_draft") return [];
+  const preview = previewDeliverable(deliverable);
+  const original = parseBodyJson(deliverable.body);
+  if (!original) return [];
+  if (preview.kind === "bulletin_notice" || preview.kind === "report") {
+    const source = original.text ?? original.markdown;
+    if (typeof source !== "string" || !source.trim() || source.trim() !== preview.text) return [];
+    if (typeof original.title === "string" && original.title.trim() && original.title.trim() !== preview.title) return [];
+  }
+  if (target === "archive_item" && preview.kind === "archive_batch") {
+    if (!Array.isArray(original.items) || original.items.length !== preview.items.length) return [];
+    return preview.items.map((item) =>
+      prepareTarget(Materials, {
+        kind: item.itemKind,
+        title: item.title,
+        ...(item.url ? { url: item.url } : {}),
+        ...(item.text ? { text: item.text } : {}),
+        ...(item.about ? { about: item.about } : {}),
+        ...(item.desc ? { desc: item.desc } : {}),
+        ...(item.tags.length ? { tags: [...item.tags] } : {}),
+      }),
+    );
+  }
+  const text =
+    preview.kind === "plugin_actions"
+      ? preview.actions.map((action) => `${action.app}.${action.command} ${JSON.stringify(action.args)}`).join("\n")
+      : preview.kind === "archive_batch"
+        ? preview.items.map((item) => [item.title, item.url, item.text].filter(Boolean).join("\n")).join("\n\n")
+        : deliverableToCleanArticleText(deliverable);
+  if (!text.trim()) return [];
+  if (target === "post_note") {
+    const media = collectImageMediaItems(deliverable, preview, 20);
+    return [prepareTarget(PostNotes, { text, segments: [text.slice(0, 5000)], ...(media.length ? { media } : {}) })];
+  }
+  if (target === "archive_item") {
+    const tags = preview.kind === "report" ? preview.tags : [];
+    return [
+      prepareTarget(Materials, {
+        kind: "note",
+        title: deliverable.title,
+        text: preview.kind === "report" ? preview.text : text,
+        ...(deliverable.summary ? { about: deliverable.summary } : {}),
+        ...(tags.length ? { tags: [...tags] } : {}),
+      }),
+    ];
+  }
+  const title = preview.kind === "bulletin_notice" ? preview.title : deliverable.title.trim();
+  return [
+    prepareTarget(BulletinNotices, {
+      ...(title ? { title } : {}),
+      text: preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text : text,
+      ...(preview.kind === "bulletin_notice" && preview.pinned ? { pinned: true } : {}),
+    }),
+  ];
+}
+
 export async function adoptDeliverable(input: {
   readonly store: AppServices["store"];
   readonly data: AppServices["data"];
@@ -305,10 +374,11 @@ export async function adoptDeliverable(input: {
   readonly now: number;
   readonly task: DemosTaskDetail;
   readonly deliverable: DemosDeliverable;
+  readonly stillAllowed?: () => boolean;
   readonly target?: AdoptTarget;
   readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
 }): Promise<ActionOutcome<AdoptResult>> {
-  const { store, data, city, now, task, deliverable } = input;
+  const { store, data, city, task, deliverable } = input;
   if (input.target !== undefined && !isAdoptTarget(input.target)) {
     return {
       ok: false,
@@ -360,160 +430,117 @@ export async function adoptDeliverable(input: {
     };
   }
 
-  const keys: string[] = [];
-  const preview = previewDeliverable(deliverable);
+  if (task.tainted && target !== "post_draft") {
+    return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Keep this private draft on your device." } };
+  }
+  const targets = publicTargets(deliverable, target);
+  if (
+    target !== "post_draft" &&
+    (task.state !== "done" || !targets.length || targets.length > 40 || targets.some((record) => !record.valid))
+  ) {
+    return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
+  }
+  const source = task.deliverables.find((d) => d.id === deliverable.id);
+  if (!source || hashCommandInput({ source }) !== hashCommandInput({ source: deliverable })) return writeConflict();
+  const receiptKey = receiptKeyOf(task.job, deliverable.id, target);
+  const success = (keys: readonly string[]): ActionOutcome<AdoptResult> => ({
+    ok: true,
+    data: { adopted: true, job: task.job, deliverableId: deliverable.id, target, keys, receiptKey },
+  });
+  return runDeviceWrite<AdoptResult>({
+    data,
+    now: input.now,
+    identity: { cityDid, me, job: task.job, deliverableId: deliverable.id, target },
+    content: { deliverable },
+    keys: (result) => result.keys,
+    replay: success,
+    async run({ key, at: now, recovering }) {
+      const prefix = `demos-${key.slice(-32)}`;
+      if (input.stillAllowed?.() === false) return writeConflict();
+      const keys: string[] = [];
+      if (target === "post_draft") {
+        const { value } = buildArticleDraft(deliverable, now, prefix);
+        if (recovering) {
+          const old = (await PostDraftStore.list(data)).find((row) => row.key === prefix);
+          if (!old || hashCommandInput({ value: old.value }) !== hashCommandInput({ value })) return reviewWrite();
+        } else {
+          await PostDraftStore.put(data, prefix, value);
+        }
+        keys.push(prefix);
+      } else {
+        const existing = await store.query({ type: Receipts.type, by: me, key: receiptKey, to: cityDid, limit: 2 });
+        const prior = existing[0] ? Receipts.parse(existing[0])?.body : undefined;
+        if (
+          existing.length &&
+          (!prior ||
+            existing.length > 1 ||
+            prior.job !== task.job ||
+            prior.deliverableId !== deliverable.id ||
+            prior.kind !== deliverable.kind ||
+            prior.target !== target ||
+            prior.targetKeys.length !== targets.length)
+        )
+          return writeConflict();
+        for (const [index, record] of targets.entries()) {
+          const recordKey = prior?.targetKeys[index] ?? (targets.length > 1 ? `${prefix}-${index}` : prefix);
+          const held = await store.query({ type: record.type, by: me, key: recordKey, to: cityDid, limit: 2 });
+          if (held.length) {
+            if (held.length !== 1 || hashCommandInput({ body: held[0]?.body }) !== record.digest) return reviewWrite();
+          } else {
+            if (recovering || prior) return reviewWrite();
+            if (input.stillAllowed?.() === false) return keys.length ? reviewWrite() : writeConflict();
+            await record.write(store, recordKey, cityDid);
+          }
+          keys.push(recordKey);
+        }
+        if (prior) return success(keys);
+      }
 
-  if (target === "post_draft") {
-    const { draftId, value } = buildArticleDraft(deliverable, now);
-    await PostDraftStore.put(data, draftId, value);
-    keys.push(draftId);
-  } else if (target === "post_note") {
-    const noteKey = newKey(now, `note-${deliverable.id}`);
-    const fullText =
-      preview.kind === "post_article"
-        ? deliverableToCleanArticleText(deliverable).slice(0, 20_000)
-        : preview.kind === "bulletin_notice"
-          ? [preview.title, preview.text].filter(Boolean).join("\n\n")
-          : preview.kind === "report"
-            ? [preview.title, preview.text].filter(Boolean).join("\n\n")
-            : preview.kind === "plugin_actions"
-              ? preview.actions.map((act) => `${act.app}.${act.command} ${JSON.stringify(act.args)}`).join("\n")
-              : preview.items.map((item) => [item.title, item.url, item.text].filter(Boolean).join("\n")).join("\n\n");
-    const segText = (fullText || deliverable.title).slice(0, 5000);
-    const media = collectImageMediaItems(deliverable, preview, 20);
-    await PostNotes.put(store, {
-      key: noteKey,
-      to: cityDid,
-      body: {
-        text: (fullText || deliverable.title).slice(0, 20_000),
-        segments: [segText],
-        ...(media.length > 0 ? { media } : {}),
-      },
-    });
-    keys.push(noteKey);
-  } else if (target === "archive_item") {
-    if (preview.kind === "archive_batch") {
-      for (let i = 0; i < preview.items.length; i++) {
-        const item = preview.items[i];
-        if (!item) continue;
-        const itemKey = newKey(now + i, `arc-${deliverable.id}-${i}`);
-        await Materials.put(store, {
-          key: itemKey,
+      const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
+      const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
+      const shouldPublishPublicReceipt = task.scope === "city" && target !== "post_draft" && me !== "" && cityDid !== "" && !cityClosed;
+
+      if (shouldPublishPublicReceipt) {
+        if (input.stillAllowed?.() === false) return reviewWrite();
+        await Receipts.put(store, {
+          key: receiptKey,
           to: cityDid,
           body: {
-            kind: item.itemKind,
-            title: (item.title || deliverable.title || "Untitled").slice(0, 120),
-            ...(item.url ? { url: item.url.slice(0, 2000) } : {}),
-            ...(item.text ? { text: item.text.slice(0, 20_000) } : {}),
-            ...(item.about ? { about: item.about.slice(0, 1000) } : {}),
-            ...(item.desc ? { desc: item.desc.slice(0, 400) } : {}),
-            ...(item.tags.length > 0 ? { tags: [...item.tags] } : {}),
+            job: task.job.slice(0, 120),
+            deliverableId: deliverable.id.slice(0, 120),
+            ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
+            role: task.role,
+            scope: task.scope,
+            kind: deliverable.kind,
+            target,
+            title: receiptTitle,
+            targetKeys: receiptTargetKeys,
           },
         });
-        keys.push(itemKey);
+      } else {
+        const localReceipt: DemosReceipt = {
+          key: receiptKey,
+          cid: `local:${receiptKey}`,
+          by: me,
+          at: now,
+          pending: false,
+          job: task.job.slice(0, 120),
+          deliverableId: deliverable.id.slice(0, 120),
+          ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
+          role: task.role,
+          scope: task.scope,
+          kind: deliverable.kind,
+          target,
+          title: receiptTitle,
+          targetKeys: receiptTargetKeys,
+        };
+        await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
+        input.onLocalReceipt?.(localReceipt);
       }
-    } else {
-      const itemKey = newKey(now, `arc-${deliverable.id}`);
-      const noteText =
-        preview.kind === "report"
-          ? preview.text
-          : preview.kind === "post_article"
-            ? deliverableToCleanArticleText(deliverable).slice(0, 20_000)
-            : preview.kind === "plugin_actions"
-              ? preview.actions.map((act) => `${act.app}.${act.command} ${JSON.stringify(act.args)}`).join("\n")
-              : [preview.title, preview.text].filter(Boolean).join("\n\n");
-      const tags = preview.kind === "report" ? preview.tags : [];
-      await Materials.put(store, {
-        key: itemKey,
-        to: cityDid,
-        body: {
-          kind: "note",
-          title: (deliverable.title || "Report").slice(0, 120),
-          text: (noteText || deliverable.summary).slice(0, 20_000),
-          ...(deliverable.summary ? { about: deliverable.summary.slice(0, 1000) } : {}),
-          ...(tags.length > 0 ? { tags: [...tags] } : {}),
-        },
-      });
-      keys.push(itemKey);
-    }
-  } else if (target === "bulletin_notice") {
-    const noticeKey = newKey(now, `notice-${deliverable.id}`);
-    const noticeTitle =
-      preview.kind === "bulletin_notice" ? preview.title : deliverable.title.trim() ? deliverable.title.trim().slice(0, 80) : undefined;
-    const noticeText =
-      preview.kind === "bulletin_notice"
-        ? preview.text
-        : preview.kind === "report"
-          ? preview.text.slice(0, 4000)
-          : preview.kind === "post_article"
-            ? deliverableToCleanArticleText(deliverable).slice(0, 4000)
-            : deliverable.summary.slice(0, 4000);
-    const pinned = preview.kind === "bulletin_notice" ? preview.pinned : false;
-    await BulletinNotices.put(store, {
-      key: noticeKey,
-      to: cityDid,
-      body: {
-        ...(noticeTitle ? { title: noticeTitle.slice(0, 80) } : {}),
-        text: (noticeText || deliverable.title || "Notice").slice(0, 4000),
-        ...(pinned ? { pinned: true } : {}),
-      },
-    });
-    keys.push(noticeKey);
-  }
 
-  const receiptKey = receiptKeyOf(task.job, deliverable.id, target);
-  const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
-  const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
-  const shouldPublishPublicReceipt = task.scope === "city" && target !== "post_draft" && me !== "" && cityDid !== "" && !cityClosed;
-
-  if (shouldPublishPublicReceipt) {
-    await Receipts.put(store, {
-      key: receiptKey,
-      to: cityDid,
-      body: {
-        job: task.job.slice(0, 120),
-        deliverableId: deliverable.id.slice(0, 120),
-        ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
-        role: task.role,
-        scope: task.scope,
-        kind: deliverable.kind,
-        target,
-        title: receiptTitle,
-        targetKeys: receiptTargetKeys,
-      },
-    });
-  } else {
-    const localReceipt: DemosReceipt = {
-      key: receiptKey,
-      cid: `local:${receiptKey}`,
-      by: me,
-      at: now,
-      pending: false,
-      job: task.job.slice(0, 120),
-      deliverableId: deliverable.id.slice(0, 120),
-      ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
-      role: task.role,
-      scope: task.scope,
-      kind: deliverable.kind,
-      target,
-      title: receiptTitle,
-      targetKeys: receiptTargetKeys,
-    };
-    input.onLocalReceipt?.(localReceipt);
-    await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt)).catch(() => {});
-  }
-
-  return {
-    ok: true,
-    data: {
-      adopted: true,
-      job: task.job,
-      deliverableId: deliverable.id,
-      target,
-      keys,
-      receiptKey,
+      return success(keys);
     },
-  };
+  });
 }
 
 export async function recordPluginActionReceipt(input: {
@@ -530,7 +557,9 @@ export async function recordPluginActionReceipt(input: {
   readonly onLocalReceipt?: (receipt: DemosReceipt) => void;
 }): Promise<string> {
   const me = input.city.me ?? "";
-  const receiptKey = receiptKeyOf(input.job, input.deliverableId, "plugin_command");
+  const base = receiptKeyOf(input.job, input.deliverableId, "plugin_command");
+  const actionId = input.targetKeys[1];
+  const receiptKey = actionId ? `${base}~${hashCommandInput({ actionId }).slice(-16)}` : base;
   const localReceipt: DemosReceipt = {
     key: receiptKey,
     cid: `local:${receiptKey}`,
@@ -547,7 +576,7 @@ export async function recordPluginActionReceipt(input: {
     title: (input.title || "Plugin Action").slice(0, 300),
     targetKeys: input.targetKeys.map((k) => k.slice(0, 200)).slice(0, 40),
   };
+  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt));
   input.onLocalReceipt?.(localReceipt);
-  await input.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt)).catch(() => {});
   return receiptKey;
 }

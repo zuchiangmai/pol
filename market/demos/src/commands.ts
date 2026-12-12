@@ -1378,6 +1378,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         forbidden: "Target plugin is not granted to this Agent.",
         not_found: "Target plugin or command was not found on this device.",
         unavailable: "Device command bus is unavailable.",
+        conflict: "The content has changed. Review the updated request.",
+        outcome_unknown: "Check the destination before trying again.",
       },
       nextStep: "Run demos plugins to inspect installed plugins and available commands.",
       async run(args) {
@@ -1428,6 +1430,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         invalid: "Choose a valid deliverable and destination.",
         forbidden: "Only coordinators can post to Notices.",
         not_found: "No deliverable matches that identifier.",
+        conflict: "The content has changed. Review the updated request.",
+        outcome_unknown: "Check the destination before trying again.",
       },
       nextStep: "Open Post, Archive, or Notices to view the adopted record.",
       async run(args) {

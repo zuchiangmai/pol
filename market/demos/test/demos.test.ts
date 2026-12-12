@@ -1194,6 +1194,26 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     expect(coord.records("demos/receipt")).toHaveLength(0);
     expect(coordModel.sources.state.getSnapshot().receipts.some((r) => r.target === "plugin_command" && r.pending === false)).toBe(true);
 
+    const proposal = {
+      job: "job_bus_1",
+      deliverableId: "deliv_act_1",
+      actionId: "act_1",
+      app: "spaces",
+      command: "book",
+      argsJson: JSON.stringify({ room: "Garden Hall", hours: 2 }),
+    };
+    const run = coordModel.commands.runAction.run;
+    expect((await run(proposal)).ok).toBe(true);
+    expect((await run(proposal)).ok).toBe(true);
+    expect(invoked).toHaveLength(2);
+    expect(await run({ ...proposal, argsJson: JSON.stringify({ room: "Garden Hall", hours: 3 }) })).toMatchObject({
+      ok: false,
+      error: { code: "conflict" },
+    });
+    expect(await run({ ...proposal, actionId: "unknown" })).toMatchObject({ ok: false });
+    expect(await run({ ...proposal, deliverableId: "" })).toMatchObject({ ok: false });
+    expect(invoked).toHaveLength(2);
+
     coord.dispose();
   });
 });

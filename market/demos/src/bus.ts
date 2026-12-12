@@ -14,6 +14,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
+import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 
 export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", "svc.agent" | "commandBus">;
 
@@ -132,12 +133,13 @@ export async function collectGrantedPluginSchemasFromBus(
 
 export async function executeGrantedPluginAction(params: {
   readonly ctx: DemosCtx;
-  readonly snap: DemosSnapshot;
+  readonly snapshot: () => DemosSnapshot;
   readonly input: RunPluginActionInput;
   readonly resolveTargetTask: (jobId?: string) => DemosTaskDetail | undefined;
   readonly onLocalReceipt: (receipt: DemosReceipt) => void;
 }): Promise<ActionOutcome<RunPluginActionResult>> {
-  const { ctx, snap, input, resolveTargetTask, onLocalReceipt } = params;
+  const { ctx, input, resolveTargetTask, onLocalReceipt } = params;
+  const snap = params.snapshot();
   if (!snap.canManageCity || !snap.city) {
     return coordinatorForbiddenOutcome();
   }
@@ -228,42 +230,94 @@ export async function executeGrantedPluginAction(params: {
   }
 
   const dryRun = input.dryRun === true;
-  const outcome = await bus.invoke(targetApp, input.command, parsedArgs, {
-    confirmed: true,
-    ...(dryRun ? { dryRun: true } : {}),
-  });
-  if (!outcome.ok) return outcome;
-
-  const deliverableId = input.deliverableId?.trim() || input.actionId?.trim() || `${targetApp}.${input.command}`;
-
-  let receiptKey: string | undefined;
-  if (!dryRun) {
-    receiptKey = await recordPluginActionReceipt({
-      data: ctx.data,
-      city: ctx.city.source.getSnapshot(),
-      now: ctx.clock.now(),
-      job: task?.job ?? "direct",
-      bot: targetBot.id,
-      role: task?.role ?? targetBot.role,
-      scope: "city",
-      deliverableId,
-      title: `${targetApp}.${input.command}`,
-      targetKeys: [`${targetApp}.${input.command}`],
-      onLocalReceipt,
-    });
-  }
-
-  return {
-    ok: true,
-    data: {
-      executed: !dryRun,
-      app: targetApp,
-      command: input.command,
-      ...(input.deliverableId ? { deliverableId: input.deliverableId } : {}),
-      ...(input.actionId ? { actionId: input.actionId } : {}),
-      resultJson: JSON.stringify(outcome.data ?? {}),
-      ...(receiptKey ? { receiptKey } : {}),
+  const proposal = input.deliverableId ? task?.deliverables.find((item) => item.id === input.deliverableId) : undefined;
+  const preview = proposal ? previewDeliverable(proposal) : undefined;
+  const action =
+    preview?.kind === "plugin_actions"
+      ? preview.actions.find((entry) => (input.actionId ? entry.id === input.actionId : preview.actions.length === 1))
+      : undefined;
+  if (
+    (input.actionId && !input.deliverableId) ||
+    (input.deliverableId && (!action || action.app !== targetApp || action.command !== input.command))
+  )
+    return writeConflict();
+  const invoke = async (idempotencyKey?: string): Promise<ActionOutcome<RunPluginActionResult>> => {
+    const live = ctx.city.source.getSnapshot();
+    if (live.me !== snap.me || live.did !== snap.city || !live.holders.coordinator.includes(snap.me)) return coordinatorForbiddenOutcome();
+    if (proposal) {
+      const latest = resolveTargetTask(task?.job);
+      const current = params.snapshot();
+      const bot = current.bots.find((entry) => entry.id === targetBot.id);
+      if (!bot || !resolveBotConnectedPlugins(bot, current.plugins, current.disabledPlugins).includes(targetApp))
+        return coordinatorForbiddenOutcome();
+      if (latest?.state !== "done" || latest.deliverables.find((item) => item.id === proposal.id)?.body !== proposal.body)
+        return writeConflict();
+    }
+    const outcome = await bus.invoke(targetApp, input.command, parsedArgs, {
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+      confirmed: true,
       ...(dryRun ? { dryRun: true } : {}),
-    },
+    });
+    if (!outcome.ok) {
+      if (idempotencyKey && ["offline", "unavailable", "external_failed"].includes(outcome.error.code)) return reviewWrite();
+      return outcome;
+    }
+
+    const deliverableId = input.deliverableId?.trim() || input.actionId?.trim() || `${targetApp}.${input.command}`;
+
+    let receiptKey: string | undefined;
+    if (!dryRun) {
+      receiptKey = await recordPluginActionReceipt({
+        data: ctx.data,
+        city: ctx.city.source.getSnapshot(),
+        now: ctx.clock.now(),
+        job: task?.job ?? "direct",
+        bot: targetBot.id,
+        role: task?.role ?? targetBot.role,
+        scope: "city",
+        deliverableId,
+        title: `${targetApp}.${input.command}`,
+        targetKeys: [`${targetApp}.${input.command}`, ...(action ? [action.id] : [])],
+        onLocalReceipt,
+      });
+    }
+
+    return {
+      ok: true,
+      data: {
+        executed: !dryRun,
+        app: targetApp,
+        command: input.command,
+        ...(input.deliverableId ? { deliverableId: input.deliverableId } : {}),
+        ...(input.actionId ? { actionId: input.actionId } : {}),
+        resultJson: JSON.stringify(outcome.data ?? {}),
+        ...(receiptKey ? { receiptKey } : {}),
+        ...(dryRun ? { dryRun: true } : {}),
+      },
+    };
   };
+  if (dryRun || !task || !proposal || !action) return invoke();
+  return runDeviceWrite<RunPluginActionResult>({
+    data: ctx.data,
+    now: ctx.clock.now(),
+    identity: { city: snap.city, me: snap.me, job: task.job, deliverable: proposal.id, action: action.id },
+    content: { app: targetApp, command: input.command, parsedArgs, proposal: proposal.body },
+    keys: (value) => (value.receiptKey ? [value.receiptKey] : []),
+    replay: ([receiptKey]) =>
+      receiptKey
+        ? {
+            ok: true,
+            data: {
+              executed: true,
+              app: targetApp,
+              command: input.command,
+              deliverableId: proposal.id,
+              actionId: action.id,
+              receiptKey,
+              resultJson: JSON.stringify({ receiptKey }),
+            },
+          }
+        : reviewWrite(),
+    run: ({ key, recovering }) => (recovering ? Promise.resolve(reviewWrite()) : invoke(key)),
+  });
 }

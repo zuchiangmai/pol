@@ -741,7 +741,7 @@ type DemosDeliverablePreview =
   | DemosReportPreview
   | DemosPluginActionsPreview;
 
-function parseBodyJson(raw: string): Record<string, unknown> | undefined {
+export function parseBodyJson(raw: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (isPlainRecord(parsed)) return parsed;

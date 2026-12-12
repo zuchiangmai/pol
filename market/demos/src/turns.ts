@@ -551,7 +551,15 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
             ? resVal
             : undefined;
       const resRec = parsedRes;
-      const failed = Boolean(resRec && (resRec.blocked === true || resRec.denied === true || typeof resRec.error === "string"));
+      const failed = Boolean(
+        resRec &&
+          (resRec.blocked === true ||
+            resRec.denied === true ||
+            resRec.published === false ||
+            resRec.ok === false ||
+            resRec.pending === true ||
+            typeof resRec.error === "string"),
+      );
 
       collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
 
@@ -708,8 +716,9 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       continue;
     }
 
-    if (ev.kind === "assistant") {
+    if (ev.kind === "assistant" || ev.kind === "done") {
       const payload = parseEventJson(ev.data);
+      if (payload?.awaitingVerification === true || (ev.kind === "done" && payload?.verified !== true)) continue;
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
       if (!text) continue;
       flushOpenTraces(ev.seq, ev.at);
