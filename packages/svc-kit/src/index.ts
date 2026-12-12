@@ -1,6 +1,7 @@
 export * from "./address.ts";
 export * from "./ai-budget.ts";
 export * from "./ai-execution.ts";
+export * from "./ai-media.ts";
 export * from "./catalog.ts";
 export { chatReceipt, runChatAdapter } from "./chat-billing.ts";
 export * from "./model-metadata.ts";
