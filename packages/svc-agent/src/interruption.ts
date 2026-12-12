@@ -6,6 +6,7 @@ const reasons = {
   price: ["busy", "stopped", "The cost of this request is unknown. Ask a coordinator to check AI pricing."],
   reservation: ["busy", "stopped", "The assistant could not reserve the cost of this request. Try again later."],
   settlement: ["busy", "stopped", "A charge needs a billing check. Contact a coordinator before retrying."],
+  no_progress: ["busy", "stopped", "The same tool kept returning the same result. Try a different source or give a new instruction."],
   turn_steps: ["full", "stopped", "This turn reached its step limit. Send a new message with the next step."],
   turn_web: ["full", "stopped", "This turn reached its outbound web call limit. Send a new message with the next source to check."],
   turn_tokens: ["full", "stopped", "This turn reached its processing limit. Send a new message with the next part to work on."],

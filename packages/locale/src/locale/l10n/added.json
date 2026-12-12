@@ -18049,6 +18049,9 @@
       "s": "A charge needs a billing check. Contact a coordinator before retrying."
     },
     {
+      "s": "The same tool kept returning the same result. Try a different source or give a new instruction."
+    },
+    {
       "s": "This turn reached its step limit. Send a new message with the next step."
     },
     {

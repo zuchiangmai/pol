@@ -352,7 +352,13 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
         model: "mock-model",
         tokens: 85_000,
         cut: false,
-        calls: [{ id: `read_${calls}`, type: "function", function: { name: "read", arguments: '{"path":".pol/SYSTEM.md"}' } }],
+        calls: [
+          {
+            id: `read_${calls}`,
+            type: "function",
+            function: { name: "read", arguments: JSON.stringify({ path: ".pol/SYSTEM.md", offset: calls, limit: 1 }) },
+          },
+        ],
       };
     }
     return { text: `Draft ${calls}`, model: "mock-model", tokens: 100, cut: false };
