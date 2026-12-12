@@ -440,3 +440,102 @@ test("archive show, design, channels, list, search, and parseIntake enforce ret 
 
   device.dispose();
 });
+
+test("archive index pages by full reference and refuses stale cursors and changed sources", async ({ onTestFinished }) => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const { commands } = device.model<ArchiveModel>("archive");
+  const key = "note".repeat(120);
+  const ref = `${ME}~${key}`;
+  const text = `α🚲中d${"UNSELECTED".repeat(1500)}`;
+  for (const name of ["before", key]) {
+    device.seed(ME, { type: "arc/item", key: name, at: name === key ? 20 : 10, to: CITY, body: { kind: "note", title: "Reading", text } });
+  }
+  const list = await commands.list.run({});
+  expect(list).toMatchObject({ ok: true, data: { count: 2, blocks: [{ body: text }, { body: text }] } });
+  const first = await commands.index.run({ limit: 1 });
+  expect(first).toMatchObject({ ok: true, data: { count: 1, hasMore: true, items: [{ ref, kind: "text", title: "Reading" }] } });
+  if (!first.ok || !first.data.nextCursor || !first.data.items[0]) throw new Error("Missing first page");
+  const { id, version } = first.data.items[0];
+  const cursor = first.data.nextCursor;
+  expect(cursor).toContain(ref);
+  expect(JSON.stringify(first)).not.toContain("UNSELECTED");
+  expect(first.data.items[0]).not.toHaveProperty("body");
+  expect(await commands.index.run({ cursor })).toMatchObject({
+    ok: true,
+    data: { count: 1, snapshot: first.data.snapshot, hasMore: false, items: [{ ref: `${ME}~before` }] },
+  });
+  expectCommandError(await commands.index.run({ cursor: cursor.slice(0, -1) }), "invalid");
+  expectCommandError(await commands.index.run({ limit: 0 }), "invalid");
+  expectCommandError(await commands.index.run({ cursor: "offset:1" }), "invalid");
+  expect(await commands.readRange.run({ ref, version, offset: 1, limit: 2 })).toMatchObject({
+    ok: true,
+    data: { id, ref, version, offset: 1, end: 3, content: "🚲中", nextOffset: 3 },
+  });
+  expect(await commands.readRange.run({ ref: id, version, offset: 3, limit: 1 })).toMatchObject({
+    ok: true,
+    data: { id, ref, version, offset: 3, end: 4, content: "d", nextOffset: 4 },
+  });
+  const bounded = await commands.readRange.run({ ref, limit: 5_000 });
+  expect(bounded).toMatchObject({ ok: true, data: { offset: 0, end: 2000, nextOffset: 2000, hasMore: true } });
+  if (!bounded.ok) throw new Error("Range failed");
+  expect([...bounded.data.content]).toHaveLength(2000);
+  expectCommandError(await commands.readRange.run({ ref, offset: -1 }), "invalid");
+  expectCommandError(await commands.readRange.run({ ref, offset: 99_999 }), "invalid");
+  expectCommandError(await commands.readRange.run({ ref, limit: 0 }), "invalid");
+  expectCommandError(await commands.readRange.run({ ref: "missing" }), "not_found");
+  expectCommandError(await commands.readRange.run({ ref, chapter: 1, page: 2 }), "invalid");
+  expectCommandError(await commands.readRange.run({ ref, fromMs: 10, toMs: 9 }), "invalid");
+  expectCommandError(await commands.readRange.run({ ref, part: "body", page: 2 }), "invalid");
+  device.seed(ME, { type: "arc/edit", key: ref, to: CITY, body: { body: "Second version" } });
+  expect(await commands.index.run({ cursor })).toMatchObject({ ok: false, error: { code: "conflict", field: "cursor" } });
+  expect(await commands.readRange.run({ ref, version })).toMatchObject({ ok: false, error: { code: "conflict", field: "version" } });
+  expect(await commands.readRange.run({ ref })).toMatchObject({
+    ok: true,
+    data: { ref, content: "Second version", version: expect.not.stringMatching(version), hasMore: false },
+  });
+});
+
+test("archive discovery and ranges enforce the viewer's current visibility before filtering or returning data", async ({
+  onTestFinished,
+}) => {
+  const device = start(archive, { me: OTHER, city: CITY, residents: [ME], roles: [], offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const { commands } = device.model<ArchiveModel>("archive");
+  const ref = `${ME}~private`;
+  device.seed(ME, {
+    type: "arc/item",
+    key: "private",
+    to: CITY,
+    body: { kind: "note", title: "Only me", text: "Confidential", private: true },
+  });
+  expect(await commands.list.run({ includeHidden: true })).toMatchObject({ ok: true, data: { count: 0, blocks: [] } });
+  expectCommandError(await commands.show.run({ id: ref }), "forbidden");
+  expect(await commands.index.run({ query: "Confidential" })).toMatchObject({ ok: true, data: { count: 0, items: [] } });
+  expectCommandError(await commands.readRange.run({ ref }), "forbidden");
+  expectCommandError(await commands.readRange.run({ ref, version: "old" }), "forbidden");
+});
+
+test("archive index lowers its page size for long references and returns a usable cursor for every page", async ({ onTestFinished }) => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], offline: true, hangHost: true });
+  onTestFinished(() => device.dispose());
+  const { commands } = device.model<ArchiveModel>("archive");
+  const expected = new Set<string>();
+  for (let i = 0; i < 60; i++) {
+    const key = String(i).padStart(512, "x");
+    expected.add(`${ME}~${key}`);
+    device.seed(ME, { type: "arc/item", key, to: CITY, at: 1, body: { kind: "note", title: "文".repeat(120), text: "Test" } });
+  }
+  let cursor: string | undefined;
+  do {
+    const page = await commands.index.run({ limit: 1000, ...(cursor ? { cursor } : {}) });
+    if (!page.ok) throw new Error(page.error.messageKey);
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(16 * 1024);
+    expect(page.data.count).toBeGreaterThan(0);
+    expect(page.data.count).toBeLessThan(20);
+    for (const item of page.data.items) expect(expected.delete(item.ref)).toBe(true);
+    cursor = page.data.nextCursor;
+    if (cursor) expect(cursor).toContain(page.data.items.at(-1)?.ref);
+  } while (cursor);
+  expect(expected.size).toBe(0);
+});

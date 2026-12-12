@@ -61,14 +61,18 @@ function open() {
     [th.cid, thai],
   ]);
   const read = device.ctx.files.read;
-  device.ctx.files.read = async (cid: string) => files.get(cid)?.slice() ?? read(cid);
+  const reads: string[] = [];
+  device.ctx.files.read = async (cid: string) => {
+    reads.push(cid);
+    return files.get(cid)?.slice() ?? read(cid);
+  };
   const api = driveArchive(device.model<ArchiveModel>("archive"));
   const settle = async (): Promise<Archive> => {
     device.online(true);
     await device.settle();
     return api.sources.archive.getSnapshot();
   };
-  return { device, api, settle };
+  return { device, api, settle, reads };
 }
 
 test("ZuTalk's take and note have the shapes the archive reads, and its files read as a transcript and a translation", () => {
@@ -126,4 +130,38 @@ test("a legacy tape/take paired with an explicit arc/item renders once with no d
   await api.loadTapes?.([ref]);
   const loaded = api.sources.archive.getSnapshot().tapes.get(ref);
   expect(loaded?.segs.map((s) => s.text)).toEqual(["Hello", "Thanks"]);
+});
+
+test("a transcript range includes lines starting inside the requested interval only", async ({ onTestFinished }) => {
+  const { device, api, reads } = open();
+  onTestFinished(() => device.dispose());
+  device.seed(ADA, { type: "tape/take", key: KEY, to: CITY, at: now - 50_000, body: take });
+  const ref = `${ADA}~tape-${KEY}`;
+  const index = await api.commands.index.run({ kind: "audio" });
+  if (!index.ok || !index.data.items[0]) throw new Error("Missing recording");
+  const { version } = index.data.items[0];
+  const first = await api.commands.readRange.run({ ref, version, fromMs: 0, toMs: 1_000 });
+  expect(first).toMatchObject({ ok: true, data: { fromMs: 0, toMs: 1_000, content: expect.stringContaining("Hello") } });
+  expect(JSON.stringify(first)).not.toContain("Thanks");
+  expect(reads).toEqual([text.cid]);
+  const second = await api.commands.readRange.run({ ref, version, fromMs: 1_000, lang: "th" });
+  expect(second).toMatchObject({ ok: true, data: { content: expect.stringContaining("ขอบคุณ") } });
+  expect(JSON.stringify(second)).not.toContain("สวัสดี");
+  expect(await api.commands.readRange.run({ ref, version, fromMs: 20_000 })).toMatchObject({ ok: false, error: { code: "not_found" } });
+});
+
+test("a public deck cannot reveal a private recording through a range, export, or search", async ({ onTestFinished }) => {
+  const { device, api, reads } = open();
+  onTestFinished(() => device.dispose());
+  const takeRef = `${COORD}~${KEY}`;
+  const deck = `${ADA}~deck`;
+  device.seed(COORD, { type: "tape/take", key: KEY, to: CITY, body: take });
+  device.seed(COORD, { type: "arc/item", key: `tape-${KEY}`, to: CITY, body: { ...note, private: true } });
+  device.seed(ADA, { type: "arc/deck", key: "deck", to: CITY, body: { title: "Slides", pages: 1, files: [], take: takeRef } });
+  expect(await api.commands.index.run({})).toMatchObject({ ok: true, data: { count: 1, items: [{ ref: deck }] } });
+  expect(await api.commands.readRange.run({ ref: deck, part: "transcript" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(reads).toEqual([]);
+  await api.loadTapes([takeRef]);
+  expect(await api.commands.exportTranscript.run({ id: takeRef })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(await api.commands.search.run({ query: "Hello" })).toMatchObject({ ok: true, data: { lines: [] } });
 });

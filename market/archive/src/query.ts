@@ -42,11 +42,11 @@ function wallRoleOf(b: Pick<ArcBlock, "kind" | "title" | "from">, c: Pick<ArcCha
   return wallKindOf(b) === "minutes" ? "minutes" : "plain";
 }
 
-export function orderedChannelBlocks(archive: Pick<Archive, "blocks">, c: Chan, includeHidden = false): Block[] {
+export function orderedChannelBlocks(archive: Pick<Archive, "blocks">, c: Chan): Block[] {
   const out: Block[] = [];
   for (const x of c.list) {
     const b = x.block ? archive.blocks.get(x.block) : undefined;
-    if (b && (includeHidden || b.may.see)) out.push(b);
+    if (b?.may.see) out.push(b);
   }
   if (c.ordered) return out;
   return out.sort((a, b) => wallRank(wallRoleOf(a, c)) - wallRank(wallRoleOf(b, c)));

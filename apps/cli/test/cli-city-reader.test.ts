@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { s } from "@pol/app-kit";
 import { createHandler, DiffSets, Storage, staticKeys } from "@pol/host";
 import {
   blobRef,
@@ -52,24 +53,31 @@ async function startCity() {
     return id;
   }
 
-  async function read(...args: string[]) {
+  async function readIn(dir: string, args: string[], expectedStatus = 0) {
     const out: string[] = [];
     const err: string[] = [];
-    const status = await runCommandCli([...args, "--json", "--dir", mkdtempSync(join(root, "reader-"))], {
+    const status = await runCommandCli([...args, "--json", "--dir", dir], {
       stdout: (line) => out.push(line),
       stderr: (line) => err.push(line),
       isTTY: false,
     });
-    expect(status, err.join("\n")).toBe(0);
+    expect(status, err.join("\n")).toBe(expectedStatus);
     return JSON.parse(out.join("")) as unknown;
   }
+
+  const read = (...args: string[]) => readIn(mkdtempSync(join(root, "reader-")), args);
+  const reader = mkdtempSync(join(root, "paging-"));
+  const readPage = (...args: string[]) => readIn(reader, args);
+  const readError = (...args: string[]) => readIn(reader, args, 1);
 
   vi.stubEnv("POL_CITY", origin);
   vi.stubEnv("POL_LOCAL", "false");
   vi.stubEnv("POL_DAEMON", "false");
+  const blobReads: string[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = input instanceof Request ? input : new Request(input, init);
     const url = new URL(req.url);
+    if (req.method === "GET" && url.pathname.startsWith("/.well-known/rasl/bafk")) blobReads.push(url.pathname);
     if (url.pathname === "/.well-known/did.json") {
       const did = `did:web:${url.hostname}`;
       if (did === city || did === resident) {
@@ -88,7 +96,7 @@ async function startCity() {
   await publish(city, "city/role", "appoint", { ...role, kind: "coordinator" }, [admission]);
   await publish(resident, "ev/event", "demo", { title: "Demo", start: now - 120_000, end: now + 120_000, place: "Hall", about: "" });
   const event = `${resident}~demo`;
-  return { read, publish, resident, event, now, origin } as const;
+  return { read, readPage, readError, publish, resident, event, now, origin, blobReads } as const;
 }
 
 test("POL_CITY lets a fresh unsigned CLI reader query public plugin data, including POAP linked to an event", async () => {
@@ -105,7 +113,7 @@ test("POL_CITY lets a fresh unsigned CLI reader query public plugin data, includ
 }, 30_000);
 
 test("a fresh CLI reader can follow an Archive deck reference to the manuscript chapters and recording marks", async () => {
-  const { read, publish, resident, event, now, origin } = await startCity();
+  const { read, readError, publish, resident, event, now, origin, blobReads } = await startCity();
   const take = `${resident}~recording`;
   const deck = `${resident}~slides`;
   await publish(resident, "tape/take", "recording", {
@@ -140,6 +148,32 @@ test("a fresh CLI reader can follow an Archive deck reference to the manuscript 
   const uploaded = await fetch(`${origin}/.well-known/zu-blob/${blob.ref}`, { method: "PUT", body: manuscript });
   expect(uploaded.status).toBe(201);
 
+  const other = blobRef(encoder.encode('{"lang":"es","sections":[]}'), "application/json");
+  await publish(resident, "arc/article", "other", { deck, lang: "es", file: other.ref.toString(), size: other.size, blob: other });
+
+  const index = await read("archive", "index", "--kind", "deck");
+  if (!archivePage.is(index) || !index.data.items[0]) throw new Error("Missing deck");
+  const { version } = index.data.items[0];
+  expect(blobReads).toEqual([]);
+  const selected = await read("archive", "readRange", "--ref", deck, "--lang", "en", "--page", "2", "--version", version);
+  expect(selected).toMatchObject({
+    ok: true,
+    data: { ref: deck, version, page: 2, content: expect.stringContaining("The prototype worked.") },
+  });
+  expect(JSON.stringify(selected)).not.toContain("Start with a small prototype.");
+  expect(blobReads).toEqual([`/.well-known/rasl/${blob.ref}`]);
+  const chapter = await read("archive", "readRange", "--ref", deck, "--lang", "en", "--chapter", "1", "--version", version);
+  expect(chapter).toMatchObject({ ok: true, data: { chapter: 1, content: expect.stringContaining("Start with a small prototype.") } });
+  expect(JSON.stringify(chapter)).not.toContain("The prototype worked.");
+  expect(await readError("archive", "readRange", "--ref", deck, "--lang", "en", "--page", "3")).toMatchObject({
+    ok: false,
+    error: { code: "not_found", field: "page" },
+  });
+  expect(await readError("archive", "readRange", "--ref", deck, "--lang", "es", "--page", "1")).toMatchObject({
+    ok: false,
+    error: { code: "unavailable", field: "part" },
+  });
+
   expect(await read("archive", "list", "--kind", "deck")).toMatchObject({
     ok: true,
     data: { count: 1, blocks: [{ ref: deck, title: "Workshop" }] },
@@ -172,3 +206,78 @@ test("a fresh reader reports failed sync separately from an empty city", async (
   });
   expect(await read("events", "list", "--local")).not.toHaveProperty("sync");
 }, 30000);
+
+const archivePage = s.object({
+  ok: s.boolean(),
+  data: s.object({
+    items: s.array(s.object({ id: s.text(), ref: s.text(), version: s.text(), kind: s.text(), title: s.text() })),
+    count: s.int(),
+    hasMore: s.boolean(),
+    snapshot: s.text(),
+    nextCursor: s.optional(s.text()),
+  }),
+});
+
+test("Archive index has a bounded eight-item response while list still returns the full notes", async () => {
+  const { publish, readPage, resident } = await startCity();
+  const text = "UNSELECTED".repeat(1080);
+  for (let i = 0; i < 8; i++) {
+    await publish(resident, "arc/item", `note0${i}`, { kind: "note", title: `Archive material 0${i}`, text });
+  }
+  const legacy = await readPage("archive", "list");
+  expect(Buffer.byteLength(JSON.stringify(legacy)) + 1).toBe(89_346);
+  const result = await readPage("archive", "index", "--local");
+  if (!archivePage.is(result)) throw new Error("Invalid index response");
+  expect(result.data.count).toBe(8);
+  expect(result.data.hasMore).toBe(false);
+  expect(JSON.stringify(result)).not.toContain("UNSELECTED");
+  expect(Buffer.byteLength(JSON.stringify(result)) + 1).toBeLessThan(8 * 1024);
+}, 30_000);
+
+test("Archive CLI can walk every reference across 50 and 500 signed materials and follow a long cursor", async () => {
+  const { publish, readPage, readError, resident } = await startCity();
+  const refs: string[] = [];
+  const longKey = "x".repeat(512);
+  const text = "UNSELECTED🚲中";
+  await publish(resident, "arc/item", "private", { kind: "note", title: "Restricted", text, private: true });
+  for (let i = 0; i < 500; i++) {
+    const key = i === 30 ? longKey : `record-${i}`;
+    if (i % 2) await publish(resident, "arc/item", key, { kind: "link", title: `Link ${i}`, url: "https://example.org/", about: text });
+    else await publish(resident, "arc/item", key, { kind: "note", title: `Note ${i}`, text });
+    refs.push(`${resident}~${key}`);
+    if (refs.length !== 50 && refs.length !== 500) continue;
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let snapshot: string | undefined;
+    do {
+      const result = await readPage("archive", "index", ...(cursor ? ["--local", "--cursor", cursor] : []));
+      if (!archivePage.is(result)) throw new Error("Invalid index response");
+      const { data } = result;
+      expect(result.ok).toBe(true);
+      expect(data.count).toBe(Math.min(20, refs.length - seen.length));
+      expect(data.count).toBe(data.items.length);
+      expect(data.hasMore).toBe(Boolean(data.nextCursor));
+      expect(JSON.stringify(result)).not.toContain("UNSELECTED");
+      expect(Buffer.byteLength(JSON.stringify(result)) + 1).toBeLessThan(16 * 1024);
+      snapshot ??= data.snapshot;
+      expect(data.snapshot).toBe(snapshot);
+      seen.push(...data.items.map((row) => row.ref));
+      expect(seen.length).toBeLessThanOrEqual(refs.length);
+      cursor = data.nextCursor;
+      if (refs.length === 50 && seen.length === 20) {
+        const row = data.items.at(-1);
+        if (!row) throw new Error("Missing long reference");
+        expect(row.ref).toBe(`${resident}~${longKey}`);
+        expect(cursor).toContain(row.ref);
+        expect(
+          await readPage("archive", "readRange", "--ref", row.ref, "--version", row.version, "--offset", "10", "--limit", "1", "--local"),
+        ).toMatchObject({ ok: true, data: { id: row.id, ref: row.ref, version: row.version, content: "🚲", nextOffset: 11 } });
+      }
+    } while (cursor);
+    expect(seen).toEqual([...refs].reverse());
+  }
+  expect(await readError("archive", "readRange", "--local", "--ref", `${resident}~private`)).toMatchObject({
+    ok: false,
+    error: { code: "forbidden", field: "ref" },
+  });
+}, 120_000);

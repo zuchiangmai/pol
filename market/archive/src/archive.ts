@@ -468,7 +468,7 @@ export function archiveOf(
     );
     return loaded;
   };
-  const readTapeFiles = async (takes: readonly Take[], trs: ArchiveSlice["trs"], remote: boolean): Promise<boolean> => {
+  const readTapeFiles = async (takes: readonly Take[], trs: ArchiveSlice["trs"], remote: boolean, lang?: string): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
     const seen = new Set<string>();
     const want = (cid: string, kind: "text" | "translation"): void => {
@@ -480,11 +480,11 @@ export function archiveOf(
     };
     for (const t of takes) {
       if (t.body.text) want(t.body.text.file, "text");
-      for (const x of t.body.translations ?? []) want(x.file, "translation");
+      for (const x of t.body.translations ?? []) if (lang === undefined || translationLang(x.lang) === lang) want(x.file, "translation");
     }
     const takeIds = new Set(takes.map((t) => `${t.by}~${t.key}`));
     for (const tr of trs) {
-      if (takeIds.has(tr.body.take)) want(tr.body.file, "translation");
+      if (takeIds.has(tr.body.take) && (lang === undefined || translationLang(tr.body.lang) === lang)) want(tr.body.file, "translation");
     }
     let loaded = false;
     await Promise.all(
@@ -534,13 +534,13 @@ export function archiveOf(
   };
 
   let generation = 0;
-  const syncFiles = async (): Promise<void> => {
+  const syncFiles = async (remoteArticles = true): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
     const [loadedTape, loadedReport, loadedArticle, loadedLinkCache] = await Promise.all([
       readTapeFiles(data.takes, data.trs, false),
       readReportFiles(data.reports, false),
-      readArticleFiles(data.arts, true),
+      readArticleFiles(data.arts, remoteArticles),
       readLinkCacheFiles(
         data.edits.map((e) => e.body.cache?.file ?? "").filter((cid) => cid !== ""),
         false,
@@ -680,7 +680,22 @@ export function archiveOf(
     pref.set(clean({ space: mine?.space, tidy: mine?.tidy, tr: mine?.tr }));
   };
 
-  const triggerSync = (): void => void syncFiles().catch(() => undefined);
+  let viewers = 0;
+  const triggerSync = (): void => void syncFiles(viewers > 0).catch(() => undefined);
+  const archiveSource: ArchiveModel["sources"]["archive"] = {
+    getSnapshot: () => archive.getSnapshot(),
+    subscribe(listener) {
+      const stop = archive.subscribe(listener);
+      if (++viewers === 1) triggerSync();
+      let watching = true;
+      return () => {
+        if (!watching) return;
+        watching = false;
+        viewers--;
+        stop();
+      };
+    },
+  };
   const stopRecords = slice.subscribe(triggerSync);
   ctx.effect(() => stopRecords, "archive.world");
   ctx.effect(
@@ -925,12 +940,6 @@ export function archiveOf(
     return mine[0]?.body ?? {};
   };
 
-  const readLocalArchive = async (): Promise<Archive> => {
-    await localReady(slice);
-    await syncFiles();
-    return archive.getSnapshot();
-  };
-
   const translateProgress = cell<ReadonlyMap<string, TranslateProgress>>(new Map());
   const setTranslateProgress = (takeId: string, value: TranslateProgress | undefined): void => {
     const next = new Map(translateProgress.getSnapshot());
@@ -964,7 +973,29 @@ export function archiveOf(
   };
 
   const commands = archiveCommands({
-    readArchive: readLocalArchive,
+    async readArchive(target) {
+      await localReady(slice);
+      if (target === undefined) await syncFiles();
+      if (!target || target === "index") return archive.getSnapshot();
+      const data = slice.getSnapshot();
+      let loaded = false;
+      if ("deck" in target) {
+        const matching = data.arts.filter(
+          (a) => data.v02.here(a.body.deck) === target.deck && translationLang(a.body.lang) === target.lang,
+        );
+        loaded = await readArticleFiles(matching, true);
+      } else if ("take" in target) {
+        const matching = data.takes.filter((t) => `${t.by}~${t.key}` === target.take);
+        loaded = await readTapeFiles(matching, data.trs, true, target.lang);
+      } else {
+        loaded = await readLinkCacheFiles([target.link], true);
+      }
+      if (loaded) {
+        const prev = fileExtras.getSnapshot();
+        fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+      }
+      return archive.getSnapshot();
+    },
 
     async setPref(key, value) {
       const was = pref.getSnapshot();
@@ -1628,7 +1659,7 @@ export function archiveOf(
   });
 
   return {
-    sources: { archive, pref, translateProgress },
+    sources: { archive: archiveSource, pref, translateProgress },
     commands,
     loadTapes,
     loadReports,
