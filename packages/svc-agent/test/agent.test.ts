@@ -8,7 +8,8 @@ import { createVolatile, updateVolatile } from "cordis";
 import { expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import type { SandboxBackend } from "../src/sandbox.ts";
+import { AGENT_ROLE_IDS, buildRoleSystemPrompt } from "../src/roles.ts";
+import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm, GATE_URL, type PiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -280,6 +281,51 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
     });
   } finally {
     h.cleanup();
+  }
+});
+
+test.each(AGENT_ROLE_IDS)("the %s role runs in a cloud computer even when no apps are granted", (role) => {
+  const restricted = buildRoleSystemPrompt(role, { plugins: [], attachmentPaths: ["/workspace/inputs/deck.pdf"] });
+  expect(restricted).toContain("cloud computer");
+  expect(restricted).not.toMatch(/without (requiring )?a sandbox/);
+  expect(restricted).toContain("inspect_deck");
+  expect(restricted).toContain("No plugins are granted");
+  expect(restricted).not.toContain("pol --list");
+  expect(buildRoleSystemPrompt(role, { plugins: ["spaces"] })).toContain("pol --list --json");
+});
+
+test.each(["create", "init", "network"])("a cloud computer %s failure hides provider details in the job and events", async (phase) => {
+  const sandbox = exeDevSandbox({
+    baseUrl: "https://example.test",
+    token: "test",
+    image: "test",
+    egress: "none",
+    fetcher: async (_, init) => {
+      if (phase === "network") throw new Error("private provider details");
+      const command = String(init?.body);
+      if (command.startsWith(phase === "create" ? "new " : "ssh ")) {
+        return new Response("private provider details", { status: 503 });
+      }
+      return new Response("ok");
+    },
+  });
+  const h = makeHarness(
+    mkdtempSync(join(tmpdir(), "pol-agent-cloud-")),
+    () => {
+      throw new Error("Unexpected model call");
+    },
+    { sandbox: () => sandbox },
+  );
+  try {
+    const started = await h.provider.call("start", { ask: "Hello" }, { asker: ALICE, to: CITY });
+    await h.runner.drain();
+    const failed = await h.provider.call("get", { job: String(started.job), after: 0 }, { asker: ALICE, to: CITY });
+    expect(failed.state).toBe("failed");
+    expect(failed.error).toBe("Couldn’t start the cloud computer. Try again.");
+    expect(JSON.stringify(failed.events)).not.toContain("private provider details");
+  } finally {
+    h.cleanup();
+    await sandbox.dispose?.();
   }
 });
 

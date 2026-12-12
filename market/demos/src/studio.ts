@@ -914,7 +914,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           code: "offline",
           retryable: true,
           messageKey: msg,
-          nextStep: "Configure city AI services in Embassy or reconnect to the city server.",
+          nextStep: "Reconnect to the city server or enable the cloud assistant in Embassy.",
         },
       };
     }

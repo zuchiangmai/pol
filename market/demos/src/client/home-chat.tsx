@@ -9,6 +9,7 @@ import {
   type AdoptTarget,
   agentToneOf,
   blobUrlOf,
+  cloudSetupIssue,
   type DemosDeliverable,
   type DemosPluginActionItem,
   type DemosPluginActionsPreview,
@@ -571,11 +572,22 @@ export function HomeChatStage({
     activeForCurrentBot && (activeForCurrentBot.state === "failed" || Boolean(activeForCurrentBot.error))
       ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events)
       : undefined;
-  const quotaOrSetupError =
-    isAiQuotaText(snap.error) || isAiQuotaText(activeErrorText) || isMissingAiKeyText(snap.error) || isMissingAiKeyText(activeErrorText)
-      ? (snap.error ?? activeErrorText)
-      : undefined;
-  const showSetupBanner = snap.mode === "none" || quotaOrSetupError !== undefined;
+  const taskErrorText = (message: string): string => {
+    switch (cloudSetupIssue(message)) {
+      case "key":
+        return t("Add an exe.dev key in Embassy to start the cloud computer.");
+      case "url":
+        return t("Set a public HTTPS address for this city.");
+    }
+    if (message === "The assistant's cloud computer has no pi agent installed.") {
+      return t("The cloud computer needs pi. Contact a coordinator.");
+    }
+    if (message === "Couldn’t start the cloud computer. Try again.") return t("Couldn’t start the cloud computer. Try again.");
+    return message;
+  };
+  const currentError = snap.error ?? activeErrorText;
+  const showSetupBanner =
+    snap.mode === "none" || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
 
   const turns: readonly DemosHomeTurn[] = projectHomeTurns(activeForCurrentBot);
   const checkpoints = turns
@@ -600,7 +612,7 @@ export function HomeChatStage({
       ...(latestCheckpoint ? { fromJob: activeForCurrentBot.job, fromCheckpoint: latestCheckpoint.seq, continueBot: false } : {}),
     });
     if (!res.ok) {
-      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+      toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
     }
   };
 
@@ -630,7 +642,7 @@ export function HomeChatStage({
       uiActions.clearAttachments();
       uiActions.setIncludeLocalContext(false);
     } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+      toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
     }
   };
 
@@ -643,7 +655,7 @@ export function HomeChatStage({
       allow: true,
     });
     if (res.ok) uiActions.setCustomAnswer("");
-    else toast(outcomeErrorMessage(res, t("Couldn’t send answer. Try again.")), true);
+    else toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
   };
 
   const onRestoreConfirm = async (): Promise<void> => {
@@ -657,7 +669,7 @@ export function HomeChatStage({
       ...(ask ? { ask } : {}),
     });
     if (res.ok) uiActions.openRestore(null);
-    else toast(outcomeErrorMessage(res, t("Couldn’t restore checkpoint. Try again.")), true);
+    else toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t restore checkpoint. Try again."))), true);
   };
 
   const onBranchConfirm = async (): Promise<void> => {
@@ -672,7 +684,7 @@ export function HomeChatStage({
       bot: snap.activeBot.id,
     });
     if (res.ok) uiActions.openRestore(null);
-    else toast(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again.")), true);
+    else toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
   };
 
   const onShareCopyMarkdown = async (): Promise<void> => {
@@ -788,7 +800,7 @@ export function HomeChatStage({
           {showSetupBanner ? (
             <div className="dm-alert-banner" role="alert">
               <p className="dm-alert-text" dir="auto">
-                {quotaOrSetupError ?? snap.error ?? t("Configure city AI services in Embassy to run workflows.")}
+                {currentError ? taskErrorText(currentError) : t("Check the model and cloud computer in Embassy.")}
               </p>
               <div className="dm-acts">
                 <Button type="button" variant="primary" onClick={() => go("/embassy/capabilities")}>
@@ -798,7 +810,7 @@ export function HomeChatStage({
             </div>
           ) : snap.error && snap.error !== activeErrorText ? (
             <p className="dm-alert" role="alert">
-              {snap.error}
+              {taskErrorText(snap.error)}
             </p>
           ) : null}
 
@@ -1280,7 +1292,7 @@ export function HomeChatStage({
                       </span>
                     </div>
                     <p className="dm-article-p" dir="auto">
-                      {turn.status === "failed" ? turn.message || t("Task failed.") : turn.message || t("Task stopped.")}
+                      {turn.status === "failed" ? taskErrorText(turn.message || t("Task failed.")) : turn.message || t("Task stopped.")}
                     </p>
                     {!snap.cityClosed ? (
                       <div className="dm-acts">

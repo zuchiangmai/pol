@@ -667,7 +667,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (vmName && !sessions.has(sessionId) && !closingByVm.has(vmName)) {
           await removeVm(vmName, cfg.token);
         }
-        throw err;
+        if (outerSignal?.aborted || disposed) throw err;
+        throw new Error("Couldn’t start the cloud computer. Try again.", { cause: err });
       } finally {
         bootSignal.cleanup();
       }

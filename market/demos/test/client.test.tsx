@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { start } from "@pol/app-kit/testing";
+import { failure, start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -543,6 +543,75 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   device.dispose();
 });
 
+test("cloud setup errors point to Embassy, while cloud computer failures keep the retry action", async () => {
+  await applyLanguages(["en"]);
+  let problem = "The assistant needs a cloud computer: this city has no exe.dev key.";
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    now: NOW,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "start") throw failure("busy", `agent/start answered 503: ${problem}`, "agent", "start");
+        if (call === "get")
+          return {
+            job: String(input.job),
+            bot: "pol",
+            owner: "did:zu:city",
+            role: "general",
+            state: "failed",
+            steps: 0,
+            tokens: 0,
+            error: problem,
+            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Help"}' }],
+          };
+        return {};
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const host = new Context();
+  root = host;
+  await host.use(ViewService);
+  await host.use(renderer);
+  await host.use(locale);
+  const frame = await framed(host);
+  await host.use(client);
+  await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  frame.open("demos");
+  const { box } = frame;
+  const banner = () => box.querySelector(".dm-alert-banner");
+  await model.commands.dispatch.run({ ask: "Hello" });
+  await vi.waitFor(() => expect(banner()?.textContent).toContain("Add an exe.dev key in Embassy"));
+  expect(banner()?.querySelector("button")?.textContent).toBe("Embassy");
+  for (problem of [
+    "The assistant needs a cloud computer: this city has no public site URL.",
+    "The assistant needs a cloud computer: this city's site URL is not a public https address.",
+  ]) {
+    await model.commands.dispatch.run({ ask: "Again" });
+    await vi.waitFor(() => expect(banner()?.textContent).toContain("Set a public HTTPS address for this city."));
+  }
+  problem = "private host diagnostics";
+  await model.commands.dispatch.run({ ask: "Again" });
+  await vi.waitFor(() => expect(banner()).toBeNull());
+  expect(box.textContent).not.toContain(problem);
+  expect(box.textContent).toContain(failure("busy").message);
+  problem = "The assistant's cloud computer has no pi agent installed.";
+  await model.commands.open.run({ job: "missing-pi" });
+  const failed = () => box.querySelector('[data-status="failed"]');
+  await vi.waitFor(() => expect(failed()?.textContent).toContain("The cloud computer needs pi. Contact a coordinator."));
+  problem = "Couldn’t start the cloud computer. Try again.";
+  await model.commands.open.run({ job: "failed-start" });
+  await vi.waitFor(() => expect(failed()?.textContent).toContain(problem));
+  expect(failed()?.querySelector("button")).not.toBeNull();
+  device.dispose();
+});
+
 test("renders Failed and Stopped status cards with Retry, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
   await applyLanguages(["en"]);
 
@@ -846,7 +915,7 @@ test("renders Failed and Stopped status cards with Retry, routes waiting_approva
 
   unconfFrame.open("demos");
   await vi.waitFor(() => expect(unconfFrame.box.querySelector(".dm-alert-banner")).not.toBeNull());
-  expect(unconfFrame.box.textContent).toContain("Configure city AI services in Embassy to run workflows.");
+  expect(unconfFrame.box.textContent).toContain("Check the model and cloud computer in Embassy.");
   expect(unconfFrame.box.textContent).toContain("Embassy");
   expect(unconfFrame.box.textContent).not.toContain("AI Settings");
 
