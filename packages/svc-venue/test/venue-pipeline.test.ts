@@ -531,6 +531,47 @@ describe("venue workflow billing", () => {
     expect(ai.history(h.cityDid).items).toEqual([]);
   });
 
+  test("legacy and foreign work never prevent a new recording in the same room from finishing", async () => {
+    const { h, ai, space, start, ref, startEngine, deliver, success, upload, uploads } = await billedReel();
+    const engine = startEngine();
+    await deliver();
+    await engine.settled();
+    const previous = {
+      byDid: h.coordinator.did,
+      spaceRef: space,
+      spaceName: "Hall",
+      startMs: start - 60000,
+      endMs: start - 30000,
+      parts: [],
+      blobsReady: false,
+      updatedAtMs: start,
+    };
+    engine.store.upsertReel({
+      ...previous,
+      reelRef: "legacy",
+      reelKey: "legacy",
+      recordCid: "old",
+      state: "sealed",
+    });
+    engine.store.upsertReel({
+      ...previous,
+      reelRef: "foreign",
+      reelKey: "foreign",
+      recordCid: "other",
+      state: "recording",
+      billingCity: h.stranger.did,
+      payer: h.stranger.did,
+    });
+    success([{ text: "This session is over.", start_ms: 0, end_ms: 1000 }]);
+    await upload();
+    await engine.settled();
+    expect(engine.store.listAllWindows()).toMatchObject([{ reelRefs: [ref], status: "unlinked_draft" }]);
+    expect(uploads()).toBe(1);
+    expect(ai.history(h.cityDid).items).toMatchObject([{ cost: 20 }]);
+    expect(ai.history(h.stranger.did).items).toEqual([]);
+    expect(engine.store.getReel("legacy")?.sttState).toBe("pending");
+  });
+
   test("restart never resubmits a recording that was in flight during shutdown", async () => {
     const { ai, ref, startEngine, deliver, upload, uploads } = await billedReel();
     const first = startEngine();

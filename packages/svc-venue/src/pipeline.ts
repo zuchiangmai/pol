@@ -1198,7 +1198,7 @@ export class VenueEngine {
   }
 
   private async reconcileSpace(cityDid: string, spaceRef: string, forceEndBreak: boolean): Promise<void> {
-    if (this.store.hasActiveRecordingInSpace(spaceRef) || this.store.hasTranscribedOrPendingReelInSpace(spaceRef)) {
+    if (this.store.hasActiveRecordingInSpace(spaceRef, cityDid) || this.store.hasTranscribedOrPendingReelInSpace(spaceRef, cityDid)) {
       return;
     }
 

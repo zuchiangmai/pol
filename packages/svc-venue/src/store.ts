@@ -398,17 +398,19 @@ export class VenueStore {
     return rows.map(mapReelRow);
   }
 
-  hasActiveRecordingInSpace(spaceRef: string): boolean {
-    const row = this.db.prepare("SELECT 1 AS ok FROM venue_reels WHERE space_ref = ? AND state = 'recording' LIMIT 1").get(spaceRef) as
-      | Record<string, unknown>
-      | undefined;
+  hasActiveRecordingInSpace(spaceRef: string, cityDid?: string): boolean {
+    const row = this.db
+      .prepare(`SELECT 1 FROM venue_reels WHERE space_ref = ? AND state = 'recording'
+        AND (? IS NULL OR (billing_city = ? AND payer_did <> '')) LIMIT 1`)
+      .get(spaceRef, cityDid ?? null, cityDid ?? null);
     return row !== undefined;
   }
 
-  hasTranscribedOrPendingReelInSpace(spaceRef: string): boolean {
+  hasTranscribedOrPendingReelInSpace(spaceRef: string, cityDid?: string): boolean {
     const row = this.db
-      .prepare("SELECT 1 AS ok FROM venue_reels WHERE space_ref = ? AND state = 'sealed' AND stt_state IN ('pending', 'running') LIMIT 1")
-      .get(spaceRef) as Record<string, unknown> | undefined;
+      .prepare(`SELECT 1 FROM venue_reels WHERE space_ref = ? AND state = 'sealed' AND stt_state IN ('pending', 'running')
+        AND (? IS NULL OR (billing_city = ? AND payer_did <> '')) LIMIT 1`)
+      .get(spaceRef, cityDid ?? null, cityDid ?? null);
     return row !== undefined;
   }
 
