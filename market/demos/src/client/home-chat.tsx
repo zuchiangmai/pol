@@ -27,6 +27,7 @@ import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { Markdown } from "./markdown.tsx";
+import { Message, UserText } from "./message-actions.tsx";
 import {
   adoptNavButtonOf,
   botDirectQuestionOf,
@@ -937,6 +938,16 @@ export function HomeChatStage({
               {turns.map((turn, idx) => {
                 if (turn.kind === "checkpoint") return null;
 
+                const messageKey = `${activeForCurrentBot.job}:${turn.id}`;
+                const actions = {
+                  job: activeForCurrentBot.job,
+                  t,
+                  toast,
+                  onReply: (text: string) => {
+                    uiActions.setReplyQuote(snap.activeBot.id, text);
+                    composerInputRef.current?.focus();
+                  },
+                };
                 const prevTurn = idx > 0 ? turns[idx - 1] : undefined;
                 const showTimestamp = turn.at > 0 && (!prevTurn || prevTurn.at <= 0 || Math.abs(turn.at - prevTurn.at) >= 600_000);
                 const clockLabel = showTimestamp ? formatTurnClock(turn.at) : "";
@@ -976,21 +987,23 @@ export function HomeChatStage({
 
                 if (turn.kind === "user") {
                   return (
-                    <div key={turn.id} className="dm-user-wrap">
+                    <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <div className="dm-user-pill" data-tone={activeTone} dir="auto">
-                        {turn.text ? <span>{turn.text}</span> : null}
-                        {turn.attachments.length > 0 || turn.localContext ? (
-                          <div className="dm-user-chips">
-                            {turn.attachments.map((att) => (
-                              <span key={att} className="dm-user-chip">
-                                {att}
-                              </span>
-                            ))}
-                            {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
-                          </div>
-                        ) : null}
-                      </div>
+                      <Message kind="user" text={turn.text || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
+                        <div className="dm-user-pill" data-tone={activeTone} dir="auto">
+                          {turn.text ? <UserText text={turn.text} /> : null}
+                          {turn.attachments.length > 0 || turn.localContext ? (
+                            <div className="dm-user-chips">
+                              {turn.attachments.map((att) => (
+                                <span key={att} className="dm-user-chip">
+                                  {att}
+                                </span>
+                              ))}
+                              {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </Message>
                     </div>
                   );
                 }
@@ -1240,13 +1253,15 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "assistant") {
-                  const isCopied = copiedTurnId === turn.id;
+                  const isCopied = copiedTurnId === messageKey;
                   return (
-                    <div key={turn.id} className="dm-turn-group">
+                    <div key={messageKey} className="dm-turn-group">
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <div className="dm-bot-bubble">
-                        <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
-                      </div>
+                      <Message kind="assistant" text={turn.text} {...actions}>
+                        <div className="dm-bot-bubble">
+                          <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
+                        </div>
+                      </Message>
 
                       {turn.citations.length > 0 ? (
                         <div className="dm-sources-row">
@@ -1265,9 +1280,12 @@ export function HomeChatStage({
                           <button
                             type="button"
                             className="dm-hover-act"
-                            onClick={() => {
-                              void copyToClipboardSafe(turn.text);
-                              setCopiedTurnId(turn.id);
+                            onClick={async () => {
+                              if (await copyToClipboardSafe(turn.text)) setCopiedTurnId(messageKey);
+                              else {
+                                setCopiedTurnId(null);
+                                toast(t("Couldn’t copy."), true);
+                              }
                             }}
                           >
                             {isCopied ? t("Copied") : t("Copy")}
@@ -1313,21 +1331,28 @@ export function HomeChatStage({
                     }
                   }
                   return (
-                    <DeliverableAttachmentCard
-                      useFile={useFile}
-                      key={turn.id}
-                      job={activeForCurrentBot.job}
-                      deliverable={turn.deliverable}
-                      receipts={snap.receipts}
-                      canManageCity={snap.canManageCity}
-                      cityClosed={snap.cityClosed}
-                      busy={snap.busy}
-                      adopt={adopt}
-                      onOpenCanvas={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: turn.deliverable.id })}
-                      go={go}
-                      toast={toast}
-                      t={t}
-                    />
+                    <Message
+                      kind="file"
+                      key={messageKey}
+                      fileName={turn.deliverable.title}
+                      text={deliverableToMarkdown(turn.deliverable)}
+                      {...actions}
+                    >
+                      <DeliverableAttachmentCard
+                        useFile={useFile}
+                        job={activeForCurrentBot.job}
+                        deliverable={turn.deliverable}
+                        receipts={snap.receipts}
+                        canManageCity={snap.canManageCity}
+                        cityClosed={snap.cityClosed}
+                        busy={snap.busy}
+                        adopt={adopt}
+                        onOpenCanvas={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: turn.deliverable.id })}
+                        go={go}
+                        toast={toast}
+                        t={t}
+                      />
+                    </Message>
                   );
                 }
 

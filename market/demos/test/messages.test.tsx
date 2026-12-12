@@ -1,0 +1,231 @@
+// @vitest-environment happy-dom
+
+import type { ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { Markdown } from "../src/client/markdown.tsx";
+import { Message, UserText } from "../src/client/message-actions.tsx";
+import { tableCsv, tableHtml, tableText } from "../src/client/message-export.ts";
+
+let root: Root | undefined;
+
+afterEach(() => {
+  root?.unmount();
+  document.getSelection()?.removeAllRanges();
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+function render(node: ReactNode): HTMLElement {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  root.render(node);
+  return host;
+}
+
+function get(selector: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (!element) throw new Error(`Missing ${selector}`);
+  return element;
+}
+
+function choose(label: string): void {
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((element) => element.textContent === label);
+  if (!item) throw new Error(`Missing menu entry ${label}`);
+  item.click();
+}
+
+function rightClick(at: HTMLElement): boolean {
+  return at.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 80 }));
+}
+
+test("renders a mixed checklist as read-only and leaves ordinary items alone", async () => {
+  const host = render(<Markdown text={"- [x] Ready\n- [ ] Review [notes](https://example.org/)\n- Later"} />);
+  await vi.waitFor(() => expect(host.querySelectorAll("li")).toHaveLength(3));
+  expect([...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((item) => [item.checked, item.disabled])).toEqual([
+    [true, true],
+    [false, true],
+  ]);
+  expect(host.querySelector("a")?.href).toBe("https://example.org/");
+  expect(host.querySelector("li:last-child")?.textContent).toBe("Later");
+});
+
+test("renders bare web addresses without surrounding punctuation, nested links or code links", async () => {
+  const source =
+    "See https://example.org/a_b_c。 (https://example.org/b). [https://example.org/c](https://example.org/d) `https://example.org/e`";
+  const host = render(<Markdown text={source} />);
+  await vi.waitFor(() => expect(host.querySelectorAll("a")).toHaveLength(3));
+  expect([...host.querySelectorAll("a")].map((a) => a.href)).toEqual([
+    "https://example.org/a_b_c",
+    "https://example.org/b",
+    "https://example.org/d",
+  ]);
+  expect(host.querySelector("a a")).toBeNull();
+  expect(host.querySelector("code")?.textContent).toBe("https://example.org/e");
+  expect(host.textContent).toContain("。 (https://example.org/b).");
+});
+
+test("table controls copy just their own rendered values, safe HTML or the original Markdown, with no network", async () => {
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const source = "| Row | # |\n| :--- | ---: |\n| **A** \\| B | 3 |\n| <text> & C | 5 |";
+  render(<Markdown text={`Intro\n\n${source}\n\nNote`} />);
+  await vi.waitFor(() => get(".dm-table-tools button"));
+  get(".dm-table-tools button").click();
+  expect(write).toHaveBeenCalledWith("Row\t#\nA | B\t3\n<text> & C\t5");
+  const tableMenu = async () => {
+    get('[aria-label="Copy Options"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() => get('[role="menu"]'));
+  };
+  await tableMenu();
+  choose("Copy as HTML");
+  await vi.waitFor(() => expect(write).toHaveBeenCalledWith(expect.stringContaining("<td>&lt;text&gt; &amp; C</td>")));
+  await tableMenu();
+  choose("Copy as Markdown");
+  await vi.waitFor(() => expect(write).toHaveBeenCalledWith(source));
+  expect(write).toHaveBeenCalledTimes(3);
+  const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:csv");
+  await tableMenu();
+  choose("Download CSV");
+  await vi.waitFor(() => expect(anchor).toHaveBeenCalledTimes(1));
+  const content = create.mock.calls[0]?.[0];
+  expect(content instanceof Blob && content.type).toContain("text/csv");
+  expect(content instanceof Blob && (await content.text())).toContain("Row,#\r\nA | B,3\r\n<text> & C,5");
+});
+
+test("spreadsheet exports keep commas, quotes and numeric data without activating expressions", () => {
+  const rows = [
+    ["Title", "Number"],
+    ['A, "Z"', "-8"],
+    ["=1+1", " +TOTAL()"],
+  ];
+  expect(tableCsv(rows)).toBe('\uFEFFTitle,Number\r\n"A, ""Z""",-8\r\n\'=1+1,\' +TOTAL()\r\n');
+  expect(tableText(rows)).toContain("'=1+1\t' +TOTAL()");
+  expect(tableHtml([["<b>"], ["& <input />"]])).toBe(
+    "<table><thead><tr><th>&lt;b&gt;</th></tr></thead><tbody><tr><td>&amp; &lt;input /&gt;</td></tr></tbody></table>",
+  );
+});
+
+test("a denied clipboard write never claims the code was copied", async () => {
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+  render(<Markdown text={"```ts\nconst n = 2;\n```"} />);
+  await vi.waitFor(() => get('[aria-label="Copy Code"]'));
+  get('[aria-label="Copy Code"]').click();
+  await vi.waitFor(() => expect(get(".dm-md-copybtn").textContent).toBe("Couldn’t copy."));
+});
+
+test("a user reply separates the quote, retains both texts when copied and uses the real task ID", async () => {
+  const text = "> From A\n> \n> and B\n\nExport this.";
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const reply = vi.fn();
+  render(
+    <Message job="job-345" text={text} kind="user" toast={vi.fn()} t={(key) => key} onReply={reply}>
+      <UserText text={text} />
+    </Message>,
+  );
+  await vi.waitFor(() => expect(get("blockquote").textContent).toBe("From A\n\nand B"));
+  expect(get(".dm-message > span").textContent).toBe("Export this.");
+  expect(rightClick(get("blockquote"))).toBe(false);
+  await vi.waitFor(() => get('[role="menu"]'));
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(["Reply", "Copy", "Copy Task ID"]);
+  expect(document.querySelector('[role="menuitemcheckbox"]')).toBeNull();
+  choose("Copy");
+  await vi.waitFor(() => expect(write).toHaveBeenCalledWith(text));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  get('[aria-label="Message Actions"]').click();
+  await vi.waitFor(() => get('[role="menu"]'));
+  choose("Copy Task ID");
+  expect(write).toHaveBeenCalledWith("job-345");
+  expect(reply).not.toHaveBeenCalled();
+});
+
+test("the bot menu supports keyboard, reactions and quoting, leaving a link or selected text to the browser", async () => {
+  const text = "Read [the notes](https://example.org/)";
+  const reply = vi.fn();
+  render(
+    <Message job="job-1" text={text} kind="assistant" toast={vi.fn()} t={(key) => key} onReply={reply}>
+      <Markdown text={text} />
+    </Message>,
+  );
+  await vi.waitFor(() => get("a"));
+  expect(rightClick(get("a"))).toBe(true);
+  const range = document.createRange();
+  range.selectNodeContents(get("p"));
+  document.getSelection()?.addRange(range);
+  expect(rightClick(get("p"))).toBe(true);
+  document.getSelection()?.removeAllRanges();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  get(".dm-message-trigger").dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
+  await vi.waitFor(() => expect(document.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(5));
+  get('[role="menuitemcheckbox"]').click();
+  await vi.waitFor(() => expect(get('[aria-label="Remove Reaction"]').textContent).toBe("👍"));
+  get('[aria-label="Remove Reaction"]').click();
+  await vi.waitFor(() => expect(document.querySelector(".dm-message-reaction")).toBeNull());
+  expect(rightClick(get("p"))).toBe(false);
+  await vi.waitFor(() => get('[role="menu"]'));
+  get('[role="menuitem"]').dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  expect(document.activeElement?.textContent).toBe("Copy Task ID");
+  choose("Reply");
+  expect(reply).toHaveBeenCalledWith(text);
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+});
+
+test("a generated file offers a local download without opening the attachment", async () => {
+  const names: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    names.push(this.download);
+  });
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:local");
+  const open = vi.fn();
+  render(
+    <Message job="job-1" kind="file" fileName="A/B.md" text="# Brief" toast={vi.fn()} t={(key) => key} onReply={vi.fn()}>
+      <button type="button" onClick={open}>
+        Open
+      </button>
+    </Message>,
+  );
+  await vi.waitFor(() => get(".dm-message > button"));
+  expect(rightClick(get(".dm-message > button"))).toBe(false);
+  await vi.waitFor(() => get('[role="menu"]'));
+  expect(document.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(5);
+  choose("Download Markdown");
+  expect(names).toEqual(["A-B.md"]);
+  expect(open).not.toHaveBeenCalled();
+  const content = create.mock.calls[0]?.[0];
+  expect(content instanceof Blob && (await content.text())).toBe("# Brief");
+});
+
+test("touch scrolling cancels a long press, holding opens the menu and suppresses the tap", async () => {
+  const open = vi.fn();
+  render(
+    <Message job="job-1" kind="file" fileName="Example" text="# Report" toast={vi.fn()} t={(key) => key} onReply={vi.fn()}>
+      <button type="button" onClick={open}>
+        Open
+      </button>
+    </Message>,
+  );
+  await vi.waitFor(() => get(".dm-message > button"));
+  const target = get(".dm-message > button");
+  const press = (type: string, x: number) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch", clientX: x, clientY: 30 }));
+  vi.useFakeTimers();
+  try {
+    press("pointerdown", 50);
+    press("pointermove", 70);
+    await vi.advanceTimersByTimeAsync(750);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    press("pointerdown", 50);
+    press("pointermove", 51);
+    await vi.advanceTimersByTimeAsync(750);
+  } finally {
+    vi.useRealTimers();
+  }
+  await vi.waitFor(() => get('[role="menu"]'));
+  press("pointerup", 50);
+  target.click();
+  expect(open).not.toHaveBeenCalled();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  expect(document.activeElement).toBe(get(".dm-message-trigger"));
+});
