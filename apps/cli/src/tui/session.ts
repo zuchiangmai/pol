@@ -2,7 +2,7 @@ import { type CliConfigKey, setCliConfigValue, unsetCliConfigValue } from "@pol/
 import type { AppSchemaEntry } from "@pol/command/format";
 import { loadCommandSchemas } from "../command.ts";
 import { AccountChanged, type Client, client, record, text } from "./client.ts";
-import { type Field, type Form, formFor, inputFor, outputLines } from "./forms.ts";
+import { type Field, type Form, formFor, inputFor, maskInput, outputLines, restoreProvider } from "./forms.ts";
 import { observeDevice } from "./observe.ts";
 import { type Action, commands, type Item, loadPage, type Page, type Period, type Section, searchFields, sections } from "./pages.ts";
 import { clean } from "./screen.ts";
@@ -96,8 +96,10 @@ export class Session {
           this.redraw();
           return;
         }
+        const message = error instanceof Error ? error.message : "Couldn’t load data.";
+        const fields = this.current.page.kind === "form" ? this.current.page.fields : [];
+        this.message = clean(maskInput(message, fields));
         if (this.prompt?.kind === "login" || this.prompt?.kind === "logout" || this.prompt?.kind === "confirm") this.prompt = undefined;
-        this.message = error instanceof Error ? clean(error.message) : "Couldn’t load data.";
       }
     } finally {
       if (controller === this.pending) {
@@ -304,8 +306,23 @@ export class Session {
     }
     const { page, selection } = this.current;
     if (page.kind === "detail" && page.command) {
+      const { app, name, spec } = page.command;
+      if (app === "identity" && name === "receiveLogin") return this.account(true);
+      if (app === "services" && !this.did && spec.effect === "write") {
+        this.message = "Sign in to save service settings on this device.";
+        return;
+      }
       const form = formFor(page.command);
       if (!form.fields.length) return this.submit(form);
+      if (app === "services" && name === "configurePersonalAi") {
+        return this.request(async (signal) => {
+          const { data } = await this.scoped.call(["services", "status", "--local"], signal);
+          if (signal.aborted) return;
+          restoreProvider(form, data);
+          this.history.push(this.current);
+          this.show(form);
+        });
+      }
       this.history.push(this.current);
       this.show(form);
       return;

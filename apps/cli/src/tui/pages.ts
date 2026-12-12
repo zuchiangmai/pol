@@ -101,21 +101,32 @@ function material(cli: Client, block: Data): Item {
   };
 }
 
+const separateCli = new Set(["identity create", "identity giveLogin", "identity previewGiveLogin", "identity recoverLogin", "pass grant"]);
+
 export function commands(entry: AppSchemaEntry): Page {
   return {
     kind: "list",
     title: entry.title,
     info: `${entry.app} · ${entry.summary}`,
-    items: Object.entries(entry.commands).map(([name, spec]) => ({
-      title: `pol ${entry.app} ${name}`,
-      meta: spec.confirm ? "confirm" : spec.effect,
-      open: async () => ({
-        kind: "detail",
-        title: `pol ${entry.app} ${name}`,
-        lines: [spec.doc, formatCommandHelp(entry, name, spec, { compact: true })],
-        command: { app: entry.app, name, spec, ...(entry.installed ? { appId: entry.installed.id } : {}) },
-      }),
-    })),
+    items: Object.entries(entry.commands).map(([name, spec]) => {
+      const command = `${entry.app} ${name}`;
+      const title = `pol ${command}`;
+      const cliOnly = !entry.installed && separateCli.has(command);
+      return {
+        title,
+        meta: cliOnly ? "CLI" : spec.confirm ? "confirm" : spec.effect,
+        async open() {
+          const lines = [spec.doc, formatCommandHelp(entry, name, spec, { compact: true })];
+          if (cliOnly) return detail(title, ["Run this command in the CLI to handle credentials.", ...lines]);
+          return {
+            kind: "detail",
+            title,
+            lines,
+            command: { app: entry.app, name, spec, ...(entry.installed ? { appId: entry.installed.id } : {}) },
+          };
+        },
+      };
+    }),
   };
 }
 

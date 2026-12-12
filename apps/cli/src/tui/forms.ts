@@ -1,5 +1,5 @@
 import type { CommandDescriptor, FieldDescription } from "@pol/contract/outcome";
-import { type Data, text } from "./client.ts";
+import { type Data, record, text } from "./client.ts";
 
 export type Command = { app: string; name: string; spec: CommandDescriptor; appId?: string };
 export type Field = {
@@ -14,8 +14,8 @@ export type Field = {
 export type Form = { kind: "form"; title: string; command: Command; fields: Field[] };
 
 function sensitive(name: string): boolean {
-  return /password|passwordHash|passphrase|^pass$|secret|token|privateKey|recoveryKey|apiKey|accessKey|keyMaterial|cookie|authorization/i.test(
-    name,
+  return /password|passphrase|^pass$|secret|token$|privatekey|recoverykey|apikey|accesskey|keymaterial|cookie|authorization|credential/i.test(
+    name.replace(/[-_]/g, ""),
   );
 }
 
@@ -41,7 +41,21 @@ export function formFor(command: Command): Form {
 
 export function displayValue(field: Field): string {
   if (field.value === undefined) return field.required ? "Required" : "Optional";
-  return field.masked ? "••••••" : field.value || '""';
+  return field.masked && field.value ? "••••••" : field.value || '""';
+}
+
+export function restoreProvider(form: Form, status: Data) {
+  const saved = record(status.personalAi);
+  const chosen = Array.isArray(status.rows) && status.rows.some((row) => record(row).name === "ai" && record(row).chosen === "personal-ai");
+  for (const field of form.fields) {
+    if (field.masked) {
+      if (saved.hasKey) field.hint = "Key saved. Skip to keep it or enter an empty value to clear it.";
+    } else if (field.name === "activate" && status.personalAi) {
+      field.value = String(chosen);
+    } else if (typeof saved[field.name] === "string") {
+      field.value = text(saved[field.name]);
+    }
+  }
 }
 
 function parse(field: Field, value: string): unknown {
@@ -86,11 +100,19 @@ export function inputFor(fields: Field[]): Data {
   return Object.fromEntries(values);
 }
 
+export function maskInput(message: string, fields: Field[]): string {
+  let safe = message;
+  for (const field of fields) {
+    if (field.masked && field.value) safe = safe.replaceAll(field.value, "••••••");
+  }
+  return safe;
+}
+
 export function outputLines(data: Data, fields: Field[]): string[] {
-  const hidden = new Set(fields.filter((f) => f.masked && f.value).map((f) => f.value));
   const json = JSON.stringify(
     data,
-    (name, value: unknown) => (sensitive(name) || (typeof value === "string" && hidden.has(value)) ? "••••••" : value),
+    (name, value: unknown) =>
+      sensitive(name) && typeof value !== "boolean" ? "••••••" : typeof value === "string" ? maskInput(value, fields) : value,
     2,
   );
   const max = 32000;
