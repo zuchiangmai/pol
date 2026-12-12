@@ -1,4 +1,5 @@
 export * from "./address.ts";
+export * from "./ai-budget.ts";
 export * from "./catalog.ts";
 export * from "./provider.ts";
 export * from "./quota.ts";

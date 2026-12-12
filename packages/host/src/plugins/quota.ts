@@ -115,6 +115,15 @@ export default class QuotaService extends Service {
       hasRole(ctx.cities.state(city), by, "coordinator") || heldAt(ctx.cities.terms(city), by, "coordinator", at);
     this.opened = new Quota({
       ledger: new QuotaLedger(files.ledger),
+      ai: {
+        city,
+        roles: (did) => {
+          const state = ctx.cities.state(city);
+          const roles = state.roles.get(did) ?? [];
+          return state.residents.has(did) ? [...roles, "resident"] : roles;
+        },
+        aliases: () => ctx.cities.state(city).seatDids,
+      },
       limits: fileLimits(files.limits, (m) => log.warn(m)),
       grants: () => {
         this.grants ??= collectQuotaGrants(storage, city, maySign, (did) => resolveSeatDid(ctx.cities.state(city), did));
