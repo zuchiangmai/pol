@@ -132,3 +132,32 @@ test("switching topics rejects a stale question, then sends only an explicit ski
   expect(state().active?.question).toBeUndefined();
   device.dispose();
 });
+
+test("a new topic sent after a slow skip stays in the background when the coordinator changes Bots", async () => {
+  const approval = deferred();
+  const { device, state, commands } = await session(async (method, args) => {
+    if (method === "bot-home" && args.bot === "content") return { job: "question" };
+    if (method === "get")
+      return args.job === "question"
+        ? {
+            ...finished("question", "content"),
+            state: "waiting_approval",
+            question: { callId: "which", prompt: "Choose", options: ["A", "B"] },
+          }
+        : finished("next", "content");
+    if (method === "approve") return approval.value;
+    if (method === "start") return { job: "next", bot: "content", role: "editor", owner: CITY, state: "done" };
+    return {};
+  });
+  await commands.configure.run({ bot: "content" });
+  await vi.waitFor(() => expect(state().active?.question?.callId).toBe("which"));
+  const skip = commands.answer.run({ job: "question", callId: "which", allow: false, skip: true });
+  await vi.waitFor(() => expect(device.calls.some((call) => call.call === "approve")).toBe(true));
+  await commands.configure.run({ bot: "pol" });
+  approval.send({ job: "question", state: "stopped" });
+  expect((await skip).ok).toBe(true);
+  expect((await commands.dispatch.run({ ask: "New topic", bot: "content", continueBot: true, keepSelection: true })).ok).toBe(true);
+  expect(state().activeBot.id).toBe("pol");
+  expect(state().tasks.some((task) => task.job === "next" && task.bot === "content")).toBe(true);
+  device.dispose();
+});

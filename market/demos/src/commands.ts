@@ -64,6 +64,7 @@ export interface DispatchOptions {
   readonly scope?: RequestedScope;
   readonly web?: boolean;
   readonly continueBot?: boolean;
+  readonly keepSelection?: boolean;
   readonly includeLocalPluginContext?: boolean;
   readonly attachments?: readonly DemosAttachment[];
   readonly fromJob?: string;
@@ -1106,6 +1107,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
+        keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
         includeLocalPluginContext: s.optional(s.doc(s.boolean(), "Attach read-only snapshots from granted local plugins")),
         attachments: s.optional(s.array(attachmentSchema, 20)),
@@ -1192,6 +1194,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
           ...(args.web !== undefined ? { web: args.web } : {}),
+          ...(args.keepSelection ? { keepSelection: true } : {}),
           ...(args.continueBot !== undefined ? { continueBot: args.continueBot } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),

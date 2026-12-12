@@ -1033,7 +1033,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const usesList = shouldSpecifyUses ? (effectiveWeb ? [...WITH_WEB_USES] : [...NON_WEB_USES]) : undefined;
     const continueBotFlag = options.continueBot ?? true;
 
-    const selected = state.getSnapshot().activeBot.id === snap.activeBot.id;
+    const selected = state.getSnapshot().activeBot.id === snap.activeBot.id && (!options.keepSelection || snap.activeBot.id === botId);
     if (!state.getSnapshot().bots.some((bot) => bot.id === botId)) {
       return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
     }

@@ -227,7 +227,15 @@ export function HomeComposer({
         !isWaitingQuestion;
       const res = continuing
         ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local })
-        : await dispatch({ ask: text, bot: botId, web: effectiveWebEnabled, continueBot: true, ...attachments, ...local });
+        : await dispatch({
+            ask: text,
+            bot: botId,
+            web: effectiveWebEnabled,
+            continueBot: true,
+            keepSelection: true,
+            ...attachments,
+            ...local,
+          });
       if (res.ok) uiActions.markSent(botId, ui);
       else toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
     } finally {

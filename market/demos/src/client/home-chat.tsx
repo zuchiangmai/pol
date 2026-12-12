@@ -690,6 +690,7 @@ export function HomeChatStage({
       bot: snap.activeBot.id,
       web: effectiveWebEnabled,
       continueBot: true,
+      keepSelection: true,
       ...(ui.includeLocalContext ? { includeLocalPluginContext: true } : {}),
       ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
     });
