@@ -20,6 +20,7 @@ import DidService from "@pol/host/did";
 import HttpService from "@pol/host/http";
 import QuotaService from "@pol/host/quota";
 import RecordsService from "@pol/host/records";
+import { CityServiceHub, defaultCityRoutes } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -47,10 +48,12 @@ import { buildCityPayload } from "../../../market/post/src/client/zupost-bridge.
 import type { PostSnapshot } from "../../../market/post/src/model.ts";
 import {
   createDefaultVenueComposer,
+  createDefaultVenuePlanner,
   createSonioxVenueTranscriber,
   makeSyntheticOpusPacket,
   muxOggOpus,
   parseOggOpusStream,
+  type StartVenueDaemonOptions,
   startVenueDaemon,
   VENUE_PREROLL_SAMPLES,
   Config as VenueConfig,
@@ -434,8 +437,8 @@ async function billedReel() {
       return answer;
     },
   });
-  function startEngine() {
-    return startVenueDaemon(h.root, h.venueConfig, { transcriber });
+  function startEngine(overrides: StartVenueDaemonOptions = {}) {
+    return startVenueDaemon(h.root, h.venueConfig, { transcriber, ...overrides });
   }
   async function deliver() {
     expect(
@@ -455,14 +458,22 @@ async function billedReel() {
     if (!top) throw new Error("Missing signed reel");
     return top.header;
   }
-  function success() {
-    jobs.push(
-      Response.json({ id: "paid" }),
-      Response.json({ status: "completed", audio_duration_ms: 1200 }),
-      Response.json({ tokens: [] }),
-    );
+  function success(tokens: readonly { text: string; start_ms: number; end_ms: number }[] = []) {
+    jobs.push(Response.json({ id: "paid" }), Response.json({ status: "completed", audio_duration_ms: 1200 }), Response.json({ tokens }));
   }
-  return { h, ai, ref, jobs, startEngine, deliver, success, upload: () => h.uploadRawBlob(part.bytes), uploads: () => uploads };
+  return {
+    h,
+    ai,
+    ref,
+    jobs,
+    space,
+    start,
+    startEngine,
+    deliver,
+    success,
+    upload: () => h.uploadRawBlob(part.bytes),
+    uploads: () => uploads,
+  };
 }
 
 describe("venue workflow billing", () => {
@@ -512,6 +523,90 @@ describe("venue workflow billing", () => {
     expect(items[0]?.step).toBe(items[1]?.step);
     expect(ai.history(h.cityDid).items).toEqual([]);
     expect(ai.history(h.coordinator.did).items).toEqual([]);
+  });
+
+  test("manual processing keeps its payer through the draft and later calendar and photo work uses the city", async () => {
+    const { h, ai, start, space, startEngine, deliver, success, upload } = await billedReel();
+    const header = await deliver();
+    let calls = 0;
+    const hub = new CityServiceHub({
+      root: h.dataDir,
+      city: h.cityDid,
+      env: { DEEPSEEK_API_KEY: "test" },
+      async fetcher(input) {
+        if (!String(input).includes("chat/completions")) return Response.json({});
+        return Response.json({
+          id: `request-${++calls}`,
+          choices: [{ message: { content: "{}" } }],
+          usage: { prompt_tokens: 8, completion_tokens: 4, cost_usd: 0.000012 },
+        });
+      },
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "deepseek", model: "deepseek-flash" }, fallbacks: [] } });
+    const overrides = { planner: createDefaultVenuePlanner(hub), composer: createDefaultVenueComposer(hub) };
+    const first = startEngine(overrides);
+    first.onRecordKept(header, { kind: "manual", asker: h.resident.did });
+    await first.settled();
+    success([{ text: "A discussion about public spaces.", start_ms: 0, end_ms: 1000 }]);
+    await upload();
+    await first.settled();
+    await first.flushTimers();
+    expect(first.store.listAllWindows()[0]?.status).toBe("unlinked_draft");
+    const personal = ai.history(h.resident.did).items;
+    expect(personal.map((item) => item.purpose).sort()).toEqual([
+      "align_events",
+      "judge_break",
+      "summary",
+      "transcribe",
+      "translate",
+      "translate",
+    ]);
+    expect(new Set(personal.map((row) => row.task)).size).toBe(1);
+    expect(ai.history(h.cityDid).items).toEqual([]);
+    first.dispose();
+
+    const second = startEngine(overrides);
+    expect(
+      await h.deliverSigned(h.coordinator, "ev/event", "public-spaces", {
+        title: "Public spaces",
+        about: "A discussion about public spaces.",
+        start: start - 10 * 60_000,
+        end: start + 50 * 60_000,
+        place: "Hall",
+        space,
+      }),
+    ).toBe("ok");
+    await second.settled();
+    expect(second.store.listAllWindows()[0]?.status).toBe("settled");
+    const bytes = new Uint8Array(768).fill(0x8a);
+    const cid = Cid.of(RAW, bytes);
+    expect(
+      await h.deliverSigned(h.curator, "arc/file", "photo", {
+        kind: "image",
+        title: "Photo",
+        event: `${h.coordinator.did}~public-spaces`,
+        w: 1200,
+        h: 800,
+        file: {
+          cid: cid.toString(),
+          type: "image/jpeg",
+          size: bytes.byteLength,
+          blob: { $type: "blob", ref: cid, mime: "image/jpeg", size: bytes.byteLength },
+        },
+      }),
+    ).toBe("ok");
+    await second.flushTimers();
+    expect(
+      ai
+        .history(h.cityDid)
+        .items.map((row) => row.purpose)
+        .sort(),
+    ).toEqual(["align_events", "align_slides", "deck_article", "summary"]);
+    expect(ai.history(h.resident.did).items).toEqual(personal);
+    expect(ai.history(h.coordinator.did).items).toEqual([]);
+    expect(ai.history(h.curator.did).items).toEqual([]);
+    expect(calls).toBe(9);
+    expect(ai.totals()).toEqual({ spent: 128, pending: 0, held: 0, used: 128 });
   });
 
   test("an interrupted accepted job is never resubmitted by replay or reassigned to a new requester", async () => {

@@ -201,6 +201,13 @@ export class VenueStore {
       CREATE INDEX IF NOT EXISTS idx_venue_reels_space_time ON venue_reels (space_ref, start_ms);
       CREATE INDEX IF NOT EXISTS idx_venue_reels_stt ON venue_reels (stt_state, blobs_ready);
 
+      CREATE TABLE IF NOT EXISTS venue_answers (
+        task TEXT NOT NULL,
+        step TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        PRIMARY KEY (task, step)
+      );
+
       CREATE TABLE IF NOT EXISTS venue_utterances (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         reel_ref TEXT NOT NULL,
@@ -257,6 +264,15 @@ export class VenueStore {
     if (this.closed) return;
     this.closed = true;
     this.db.close();
+  }
+
+  getChatAnswer(task: string, step: string): string | undefined {
+    const row = this.db.prepare("SELECT answer FROM venue_answers WHERE task = ? AND step = ?").get(task, step);
+    return typeof row?.answer === "string" ? row.answer : undefined;
+  }
+
+  saveChatAnswer(task: string, step: string, answer: string): void {
+    this.db.prepare("INSERT INTO venue_answers(task, step, answer) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(task, step, answer);
   }
 
   getReel(reelRef: string): StoredVenueReel | undefined {

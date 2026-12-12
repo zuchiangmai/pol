@@ -34,7 +34,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { type BlobRef, Cid, decode, type Header, resolvePath, type ValueMap } from "@pol/zu";
-import { venueAttempt, venueWork } from "./billing.ts";
+import { type VenueWork, venueAttempt, venueChat, venueWork } from "./billing.ts";
 import { concatOggOpusParts, slicePartsForWindow, type VenueReelAudioSliceSource } from "./ogg.ts";
 import {
   type CandidateEvent,
@@ -102,31 +102,34 @@ export interface DeckArticleSection {
   readonly paragraphs: readonly DeckArticleParagraph[];
 }
 
+interface CompositionOptions {
+  readonly terms?: readonly string[];
+  readonly work?: VenueWork | undefined;
+}
+
 export interface VenueComposer {
-  translate(
-    segs: readonly TranscriptSeg[],
-    targetLang: string,
-    opts?: { readonly terms?: readonly string[] },
-  ): Promise<readonly TranslatedSeg[]>;
+  translate(segs: readonly TranscriptSeg[], targetLang: string, opts?: CompositionOptions): Promise<readonly TranslatedSeg[]>;
   alignSlides(
     photos: readonly CuratedVenuePhoto[],
     segs: readonly TranscriptSeg[],
     durationMs: number,
     windowStartMs: number,
+    work?: VenueWork,
   ): Promise<readonly { readonly t: number; readonly page: number }[]>;
   composeDeckArticle(
     photos: readonly CuratedVenuePhoto[],
     flips: readonly { readonly t: number; readonly page: number }[],
     segs: readonly TranscriptSeg[],
-    opts?: { readonly terms?: readonly string[] },
+    opts?: CompositionOptions,
   ): Promise<readonly DeckArticleSection[]>;
-  composeLongNote(input: {
-    readonly title: string;
-    readonly spaceName: string;
-    readonly segs: readonly TranscriptSeg[];
-    readonly event?: CandidateEvent;
-    readonly terms?: readonly string[];
-  }): Promise<{ readonly lead: string; readonly text: string }>;
+  composeLongNote(
+    input: CompositionOptions & {
+      readonly title: string;
+      readonly spaceName: string;
+      readonly segs: readonly TranscriptSeg[];
+      readonly event?: CandidateEvent;
+    },
+  ): Promise<{ readonly lead: string; readonly text: string }>;
 }
 
 function makeBlobRef(cid: Cid, mime: string, size: number): BlobRef {
@@ -481,7 +484,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
   return {
     async translate(segs, targetLang, opts) {
       if (segs.length === 0) return [];
-      if (hasAi() && hub) {
+      if (opts?.work && hasAi() && hub) {
         try {
           const cleanTerms = (opts?.terms ?? [])
             .map((t) => t.trim())
@@ -492,7 +495,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
           const batchSize = 30;
           for (let i = 0; i < segs.length; i += batchSize) {
             const batch = segs.slice(i, i + batchSize);
-            const ans = await hub.chat({
+            const ans = await venueChat(hub, opts.work, "translate", {
               slot: "fast",
               json: true,
               maxTokens: 3000,
@@ -527,16 +530,16 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
       return segs.map((s) => ({ t: s.t, text: s.text, of: s.text }));
     },
 
-    async alignSlides(photos, segs, durationMs, windowStartMs) {
+    async alignSlides(photos, segs, durationMs, windowStartMs, work) {
       if (photos.length === 0) return [];
-      if (hasAi() && hub && segs.length > 0) {
+      if (work && hasAi() && hub && segs.length > 0) {
         try {
           const slideLines = photos.map((p, idx) => `Page ${idx + 1}: ${p.title} ${p.about}`.trim()).join("\n");
           const trLines = segs
             .slice(0, 120)
             .map((s) => `[${s.t}] ${s.text}`)
             .join("\n");
-          const ans = await hub.chat({
+          const ans = await venueChat(hub, work, "align_slides", {
             slot: "fast",
             json: true,
             maxTokens: 1200,
@@ -576,7 +579,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
     },
 
     async composeDeckArticle(photos, flips, segs, opts) {
-      if (hasAi() && hub && flips.length > 0 && segs.length > 0) {
+      if (opts?.work && hasAi() && hub && flips.length > 0 && segs.length > 0) {
         try {
           const cleanTerms = (opts?.terms ?? [])
             .map((t) => t.trim())
@@ -595,7 +598,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             ...(cleanTerms.length > 0 ? [`Domain vocabulary (spell domain names accurately): ${cleanTerms.join(", ")}`] : []),
             `Transcript:\n${trLines}`,
           ];
-          const ans = await hub.chat({
+          const ans = await venueChat(hub, opts.work, "deck_article", {
             slot: "main",
             json: true,
             maxTokens: 3500,
@@ -642,7 +645,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
     },
 
     async composeLongNote(input) {
-      if (hasAi() && hub && input.segs.length > 0) {
+      if (input.work && hasAi() && hub && input.segs.length > 0) {
         try {
           const cleanTerms = (input.terms ?? [])
             .map((t) => t.trim())
@@ -658,7 +661,7 @@ export function createDefaultVenueComposer(hub?: CityServiceHub): VenueComposer 
             ...(cleanTerms.length > 0 ? [`Domain vocabulary (spell domain names accurately): ${cleanTerms.join(", ")}`] : []),
             `Transcript:\n${transcriptText}`,
           ];
-          const ans = await hub.chat({
+          const ans = await venueChat(hub, input.work, "summary", {
             slot: "main",
             json: true,
             maxTokens: 4000,
@@ -846,6 +849,7 @@ export interface VenueEngineOptions {
   readonly sqlitePath: string;
   readonly getCityDid: () => string | undefined;
   readonly getLedger: () => AiBudget | undefined;
+  readonly microsPerMillionTokens: Live<number>;
   readonly isAuthorizedReelSigner: (cityDid: string, byDid: string) => boolean;
   readonly getOfficeDids: (cityDid: string) => ReadonlySet<string>;
   readonly putCityRecord: (type: string, key: string, body: ValueMap) => Promise<Stat>;
@@ -1051,6 +1055,13 @@ export class VenueEngine {
     });
   }
 
+  private workFor(cityDid: string, refs: readonly string[], background = false): VenueWork | undefined {
+    return venueWork(this.store, this.opts.getLedger(), cityDid, refs, {
+      background,
+      microsPerMillionTokens: readLive(this.opts.microsPerMillionTokens),
+    });
+  }
+
   private async drainReadyReels(cityDid: string): Promise<void> {
     const pending = this.store.listReadySealedPendingReels();
     const touchedSpaces = new Set<string>();
@@ -1074,7 +1085,7 @@ export class VenueEngine {
         const spoken = fresh.spoken.map((s) => s.trim()).filter((s) => s !== "");
         const sttLangs = spoken.length > 0 ? spoken : readLive(this.opts.langs);
         const terms = fresh.terms.map((t) => t.trim()).filter((t) => t !== "");
-        const work = venueWork(this.store, this.opts.getLedger(), cityDid, [fresh.reelRef]);
+        const work = this.workFor(cityDid, [fresh.reelRef]);
         const tokens = await this.opts.transcriber.transcribe(continuousOgg, "audio/ogg", sttLangs, {
           billing: venueAttempt(work, "transcribe", "audio"),
           ...(terms.length ? { terms } : {}),
@@ -1204,8 +1215,11 @@ export class VenueEngine {
     const candidates = collectCandidateEvents(this.storage, cityDid, officeDids, minMs - FOUR_HOURS_MS, maxMs + FOUR_HOURS_MS);
     const nowMs = this.now();
 
+    const reelRefs = [...new Set(unassigned.map((u) => u.reelRef))];
+    const work = this.workFor(cityDid, reelRefs);
     if (!forceEndBreak) {
       const breakDecision = await this.planner.judgeBreak({
+        work,
         spaceRef,
         spaceName,
         utterances: unassigned,
@@ -1215,7 +1229,6 @@ export class VenueEngine {
       if (breakDecision === "MID_SESSION_BREAK") {
         const holdMs = readLive(this.opts.holdBreakMs);
         const holdWinId = deterministicWindowId(spaceRef, minMs, "hold");
-        const reelRefs = [...new Set(unassigned.map((u) => u.reelRef))];
         this.store.upsertWindow({
           windowId: holdWinId,
           spaceRef,
@@ -1241,6 +1254,7 @@ export class VenueEngine {
     }
 
     const proposed = await this.planner.planAlignment({
+      work,
       spaceRef,
       spaceName,
       utterances: unassigned,
@@ -1386,6 +1400,7 @@ export class VenueEngine {
       if (candidates.length === 0) continue;
 
       const proposed = await this.planner.planAlignment({
+        work: this.workFor(cityDid, win.reelRefs, true),
         spaceRef: win.spaceRef,
         spaceName: win.spaceName,
         utterances,
@@ -1412,7 +1427,7 @@ export class VenueEngine {
         title: matched.title,
         updatedAtMs: this.now(),
       };
-      await this.publishWindowRecords(cityDid, updatedWin, utterances, candidates);
+      await this.publishWindowRecords(cityDid, updatedWin, utterances, candidates, true);
     }
   }
 
@@ -1448,7 +1463,7 @@ export class VenueEngine {
       if (utterances.length === 0) continue;
       const segs = this.rebasedSegs(win.fromMs, utterances);
       const takeKey = win.takeKey ?? `venue-take-${win.windowId}`;
-      await this.publishDeckForWindow(cityDid, win, deckKey, takeKey, photos, segs);
+      await this.publishDeckForWindow(cityDid, win, deckKey, takeKey, photos, segs, this.workFor(cityDid, win.reelRefs, true));
 
       this.store.upsertWindow({
         ...win,
@@ -1501,14 +1516,15 @@ export class VenueEngine {
     takeKey: string,
     photos: readonly CuratedVenuePhoto[],
     segs: readonly TranscriptSeg[],
+    work: VenueWork | undefined,
   ): Promise<void> {
     const nowMs = this.now();
     const durationMs = Math.max(1000, win.toMs - win.fromMs);
     const deckRef = `${cityDid}~${deckKey}`;
     const takeRef = `${cityDid}~${takeKey}`;
     const { terms } = this.collectWindowHints(win.reelRefs);
-    const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs);
-    const sections = await this.composer.composeDeckArticle(photos, flips, segs, terms.length > 0 ? { terms } : undefined);
+    const flips = await this.composer.alignSlides(photos, segs, durationMs, win.fromMs, work);
+    const sections = await this.composer.composeDeckArticle(photos, flips, segs, { terms, work });
     const articleJson = utf8(
       JSON.stringify({
         lang: "",
@@ -1580,7 +1596,9 @@ export class VenueEngine {
     win: StoredVenueWindow,
     utterances: readonly StoredVenueUtterance[],
     candidates: readonly CandidateEvent[],
+    background = false,
   ): Promise<StoredVenueWindow> {
+    const work = this.workFor(cityDid, win.reelRefs, background);
     const nowMs = this.now();
     const takeKey = win.takeKey ?? `venue-take-${win.windowId}`;
     const noteKey = win.noteKey ?? `venue-note-${win.windowId}`;
@@ -1615,7 +1633,7 @@ export class VenueEngine {
 
     const translations: { readonly lang: string; readonly file: string; readonly size: number; readonly blob: BlobRef }[] = [];
     for (const targetLang of targetLangs) {
-      const trSegs = await this.composer.translate(segs, targetLang, terms.length > 0 ? { terms } : undefined);
+      const trSegs = await this.composer.translate(segs, targetLang, { terms, work });
       const bytes = translationBytes({ lang: targetLang, segs: trSegs });
       const cid = this.made.put(bytes, nowMs);
       translations.push({
@@ -1664,13 +1682,14 @@ export class VenueEngine {
     const photos = curateWindowPhotos(this.storage, cityDid, officeDids, win);
     let savedDeckKey = win.deckKey;
     if (photos.length > 0 && !isDeckHumanEdited(this.storage, cityDid, deckCandidateKey)) {
-      await this.publishDeckForWindow(cityDid, win, deckCandidateKey, takeKey, photos, segs);
+      await this.publishDeckForWindow(cityDid, win, deckCandidateKey, takeKey, photos, segs, work);
       savedDeckKey = deckCandidateKey;
     }
 
     if (!isNoteHumanEdited(this.storage, cityDid, noteKey)) {
       const matchedEvent = win.eventRef ? candidates.find((c) => c.ref === win.eventRef) : undefined;
       const manuscript = await this.composer.composeLongNote({
+        work,
         title: win.title,
         spaceName: win.spaceName,
         segs,

@@ -34,6 +34,7 @@ export interface VenueConfig {
   readonly sonioxKeyEnv: string;
   readonly sonioxModel: Volatile<string>;
   readonly microsPerSecond: Volatile<number>;
+  readonly microsPerMillionTokens: Volatile<number>;
   readonly holdBreakMs: Volatile<number>;
   readonly photoDebounceMs: Volatile<number>;
   readonly waitMs: Volatile<number>;
@@ -49,6 +50,7 @@ export const Config = fields<VenueConfig>({
   sonioxKeyEnv: field.string("SONIOX_API_KEY"),
   sonioxModel: field.volatile(field.string("stt-async-v5")),
   microsPerSecond: field.volatile(field.integer(0, 1_000_000, 0)),
+  microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 0)),
   holdBreakMs: field.volatile(field.integer(100, 4 * 3_600_000, DEFAULT_HOLD_BREAK_MS)),
   photoDebounceMs: field.volatile(field.integer(10, 3_600_000, DEFAULT_PHOTO_DEBOUNCE_MS)),
   waitMs: field.volatile(field.integer(1_000, 86_400_000, 1_800_000)),
@@ -105,6 +107,7 @@ export function startVenueDaemon(ctx: Context, config: LiveFields<VenueConfig>, 
     sqlitePath: join(root, "venue.sqlite"),
     getCityDid: cityDidNow,
     getLedger: () => ctx.quota.city.ai,
+    microsPerMillionTokens: config.microsPerMillionTokens,
     isAuthorizedReelSigner: (cityDid, byDid) => {
       if (byDid === cityDid) return true;
       const requiredWho = readLive(config.who);

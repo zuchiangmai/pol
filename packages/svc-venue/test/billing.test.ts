@@ -1,9 +1,17 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import { CityServiceHub, defaultCityRoutes, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
-import { createSonioxVenueTranscriber, makeSyntheticOpusPacket, muxOggOpus } from "../src/index.ts";
+import { venueWork } from "../src/billing.ts";
+import {
+  createDefaultVenueComposer,
+  createDefaultVenuePlanner,
+  createSonioxVenueTranscriber,
+  makeSyntheticOpusPacket,
+  muxOggOpus,
+  VenueStore,
+} from "../src/index.ts";
 
 const city = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const payer = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -106,4 +114,201 @@ test("an unpriced service still records actual receipts and flags unknown charge
   await run();
   await run();
   expect(ai.history(payer).items).toMatchObject([{ state: "pending" }, { state: "settled", source: "provider", cost: 42, units: 2 }]);
+});
+
+function venueChatFixture(amount = 1_000_000) {
+  const { root, ai } = fixture(amount);
+  const db = join(root, "venue.sqlite");
+  const ref = "recording";
+  const store = new VenueStore(db);
+  store.upsertReel({
+    reelRef: ref,
+    byDid: city,
+    reelKey: "audio",
+    recordCid: "cid",
+    billingCity: city,
+    payer,
+    spaceRef: "hall",
+    spaceName: "Hall",
+    startMs: 0,
+    endMs: 180000,
+    state: "sealed",
+    parts: [],
+    blobsReady: true,
+    updatedAtMs: 0,
+  });
+  onTestFinished(() => store.close());
+  const work = venueWork(store, ai, city, [ref]);
+  if (!work) throw new Error("Missing venue billing account");
+  const requests: string[] = [];
+  const holds: number[] = [];
+  const responses: Response[] = [];
+  const hub = new CityServiceHub({
+    root,
+    city,
+    env: { DEEPSEEK_API_KEY: "test", OPENROUTER_API_KEY: "test" },
+    async fetcher(input, init) {
+      if (!String(input).includes("chat/completions")) return Response.json({});
+      requests.push(String(init?.body));
+      holds.push(ai.totals().held);
+      const next = responses.shift();
+      if (!next) throw new Error("Interrupted");
+      return next;
+    },
+  });
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: { main: { provider: "deepseek", model: "deepseek-flash" }, fallbacks: [] },
+  });
+  function restart() {
+    store.close();
+    const reopened = new VenueStore(db);
+    onTestFinished(() => reopened.close());
+    const restored = venueWork(reopened, ai, city, [ref]);
+    if (!restored) throw new Error("Missing persisted billing account");
+    return restored;
+  }
+  function success(id: string, answer: unknown = {}) {
+    responses.push(
+      Response.json({
+        id,
+        choices: [{ message: { content: JSON.stringify(answer) } }],
+        usage: { prompt_tokens: 8, completion_tokens: 4, cost_usd: 0.000012, cost: 0.000012 },
+      }),
+    );
+  }
+  const planner = createDefaultVenuePlanner(hub);
+  const composer = createDefaultVenueComposer(hub);
+  return { ai, hub, work, requests, holds, responses, success, restart, planner, composer };
+}
+
+const transcript = [{ t: 0, d: 180000, sp: "1", text: "Private sample" }];
+
+test("every planner, translation batch, slide and note request reserves through the router exactly once", async () => {
+  const { ai, work, requests, holds, success, planner, composer } = venueChatFixture();
+  for (let i = 0; i < 7; i++) success(`request-${i}`);
+  const session = {
+    work,
+    spaceRef: "space",
+    spaceName: "Hall",
+    events: [],
+    utterances: [
+      {
+        id: 1,
+        reelRef: "recording",
+        spaceRef: "space",
+        wallStartMs: 0,
+        wallEndMs: 180000,
+        speaker: "1",
+        lang: "en",
+        text: "Private sample",
+      },
+    ],
+  };
+  const photos = [
+    {
+      itemRef: "photo",
+      by: "author",
+      at: 0,
+      title: "A slide",
+      about: "A diagram",
+      cid: "photo",
+      mime: "image/jpeg",
+      size: 32,
+      width: 10,
+      height: 10,
+    },
+  ];
+  await planner.judgeBreak({ ...session, nowMs: 190000 });
+  await planner.planAlignment(session);
+  const lines = Array.from({ length: 31 }, (_, i) => ({ t: i * 1000, d: 900, sp: "1", text: "Private sample" }));
+  await composer.translate(lines, "fr", { work });
+  const flips = await composer.alignSlides(photos, transcript, 180000, 0, work);
+  await composer.composeDeckArticle(photos, flips, transcript, { work });
+  await composer.composeLongNote({ work, title: "Session", spaceName: "Hall", segs: transcript });
+  expect(requests).toHaveLength(7);
+  expect(holds.every((n) => n > 0)).toBe(true);
+  expect(requests.join("")).not.toMatch(/billing|ledger|did:zu/);
+  const { items } = ai.history(payer);
+  expect(items.map((item) => item.purpose).sort()).toEqual([
+    "align_events",
+    "align_slides",
+    "deck_article",
+    "judge_break",
+    "summary",
+    "translate",
+    "translate",
+  ]);
+  expect(new Set(items.map((item) => item.step)).size).toBe(7);
+  expect(new Set(items.map((item) => item.task))).toEqual(new Set([work.task]));
+  expect(JSON.stringify(items)).not.toContain("Private sample");
+  expect(ai.totals()).toEqual({ used: 84, spent: 84, pending: 0, held: 0 });
+});
+
+test("an exhausted payer or missing provenance leaves the deterministic fallback offline", async () => {
+  const { work, requests, composer } = venueChatFixture(0);
+  await composer.translate(transcript, "fr", { work });
+  await composer.translate(transcript, "fr");
+  expect(requests).toHaveLength(0);
+});
+
+test("a capped account cannot send an unpriced chat until a fallback rate is available", async () => {
+  const { ai, composer, hub, requests, success, work } = venueChatFixture();
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "openrouter", model: "example/unpriced" }, fallbacks: [] } });
+  await composer.translate(transcript, "fr", { work });
+  expect(requests).toHaveLength(0);
+  success("priced");
+  await composer.translate(transcript, "fr", { work: { ...work, microsPerMillionTokens: 100_000 } });
+  expect(requests).toHaveLength(1);
+  expect(ai.history(payer).items).toMatchObject([{ state: "settled", cost: 12 }]);
+});
+
+test("a charged failure and fallback share one step, and a restart reuses the translation until the input changes", async () => {
+  const { ai, hub, work, requests, responses, success, restart, composer } = venueChatFixture();
+  hub.saveRoutes({
+    ...defaultCityRoutes(),
+    ai: {
+      main: { provider: "deepseek", model: "deepseek-flash" },
+      fallbacks: [{ provider: "openrouter", model: "anthropic/claude-sonnet-4.6" }],
+    },
+  });
+  responses.push(
+    Response.json(
+      { id: "paid-failure", error: { message: "busy" }, usage: { cost_usd: 0.000023, prompt_tokens: 8, completion_tokens: 2 } },
+      { status: 503 },
+    ),
+  );
+  success("translated", { segs: [{ t: 0, text: "Bonjour" }] });
+  const first = await composer.translate(transcript, "fr", { work });
+  expect(first[0]?.text).toBe("Bonjour");
+  const restored = restart();
+  await expect(composer.translate(transcript, "fr", { work: restored })).resolves.toEqual(first);
+  expect(requests).toHaveLength(2);
+  const { items } = ai.history(payer);
+  expect(items).toMatchObject([
+    { reason: "fallback", cost: 12 },
+    { reason: "initial", cost: 23, failed: true },
+  ]);
+  expect(items[0]?.step).toBe(items[1]?.step);
+  expect(items[0]?.group).toBe(items[1]?.group);
+  success("translated-again", { segs: [{ t: 0, text: "Salut" }] });
+  const updated = await composer.translate(transcript, "fr", { terms: ["new term"], work: restored });
+  expect(updated[0]?.text).toBe("Salut");
+  expect(ai.totals().spent).toBe(47);
+});
+
+test("a lost answer blocks duplicate work across restarts while an explicit refusal can retry", async () => {
+  const { ai, work, requests, responses, success, restart, composer } = venueChatFixture();
+  responses.push(Response.json({ error: { message: "slow down" } }, { status: 429 }));
+  await composer.translate(transcript, "it", { work });
+  success("translated", { segs: [{ t: 0, text: "Ciao" }] });
+  await composer.translate(transcript, "it", { work });
+  await composer.translate(transcript, "ja", { work });
+  await composer.translate(transcript, "ja", { work: restart() });
+  expect(requests).toHaveLength(3);
+  expect(ai.history(payer).items).toMatchObject([
+    { state: "pending" },
+    { state: "settled", reason: "retry", cost: 12 },
+    { state: "void", cost: 0 },
+  ]);
 });

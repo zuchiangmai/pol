@@ -1,44 +1,88 @@
 import { createHash } from "node:crypto";
-import type { AiBilling, AiBudget } from "@pol/svc-kit";
+import type { AiBilling, AiBudget, CityServiceHub, RoutedChatRequest } from "@pol/svc-kit";
 import { isDid } from "@pol/zu";
 import type { VenueStore } from "./store.ts";
 
 export interface VenueWork {
   readonly ledger: AiBudget;
   readonly payer: string;
+  readonly accounts: ReadonlySet<string>;
   readonly task: string;
+  readonly store: VenueStore;
+  readonly microsPerMillionTokens?: number;
 }
 
-export function venueWork(store: VenueStore, ledger: AiBudget | undefined, city: string, refs: readonly string[]): VenueWork | undefined {
+export function venueWork(
+  store: VenueStore,
+  ledger: AiBudget | undefined,
+  city: string,
+  refs: readonly string[],
+  opts: { background?: boolean; microsPerMillionTokens?: number } = {},
+): VenueWork | undefined {
   if (!ledger || refs.length === 0) return;
   const keys = [...new Set(refs)].sort();
-  let payer: string | undefined;
+  const accounts = new Set<string>();
   for (const ref of keys) {
     const reel = store.getReel(ref);
     if (reel?.billingCity !== city || !reel.payer || !isDid(reel.payer)) return;
-    if (payer && payer !== reel.payer) return;
-    payer = reel.payer;
+    accounts.add(reel.payer);
   }
+  const payer = opts.background ? city : accounts.size === 1 ? accounts.values().next().value : undefined;
   if (!payer) return;
+  accounts.add(city);
   const task = createHash("sha256")
     .update(JSON.stringify(["venue", city, keys]))
     .digest("hex");
-  return { ledger, payer: ledger.servicePayer(payer), task };
+  return {
+    ledger,
+    store,
+    payer: ledger.servicePayer(payer),
+    task,
+    accounts,
+    ...(opts.microsPerMillionTokens ? { microsPerMillionTokens: opts.microsPerMillionTokens } : {}),
+  };
 }
 
 export function venueAttempt(work: VenueWork | undefined, purpose: string, step: string): AiBilling {
   if (!work) throw new Error("Venue processing requires a known billing account.");
-  const { ledger, payer, task } = work;
-  let before: number | undefined;
+  const { ledger, payer, task, accounts, microsPerMillionTokens } = work;
   let retry = false;
-  do {
-    const page = ledger.history(payer, { task, before, limit: 100 });
-    for (const item of page.items) {
-      if (item.service !== "venue" || item.step !== step) continue;
-      if (item.state !== "void") throw new Error("This venue request has already been submitted.");
-      retry = true;
-    }
-    before = page.next;
-  } while (before !== undefined);
-  return { ledger, payer, task, service: "venue", purpose, step, ...(retry ? { reason: "retry" } : {}) };
+  for (const account of accounts) {
+    let before: number | undefined;
+    do {
+      const page = ledger.history(account, { task, before, limit: 100 });
+      for (const item of page.items) {
+        if (item.service !== "venue" || item.step !== step) continue;
+        if (item.state !== "void") throw new Error("This venue request has already been submitted.");
+        retry = true;
+      }
+      before = page.next;
+    } while (before !== undefined);
+  }
+  return {
+    ledger,
+    payer,
+    task,
+    service: "venue",
+    purpose,
+    step,
+    ...(retry ? { reason: "retry" } : {}),
+    ...(microsPerMillionTokens ? { microsPerMillionTokens } : {}),
+  };
+}
+
+export async function venueChat(
+  hub: CityServiceHub,
+  work: VenueWork,
+  purpose: "translate" | "align_slides" | "deck_article" | "summary" | "judge_break" | "align_events",
+  request: RoutedChatRequest,
+): Promise<{ text: string }> {
+  const step = createHash("sha256")
+    .update(JSON.stringify([purpose, request]))
+    .digest("hex");
+  const previous = work.store.getChatAnswer(work.task, step);
+  if (previous !== undefined) return { text: previous };
+  const { text } = await hub.chat({ ...request, billing: venueAttempt(work, purpose, step) });
+  work.store.saveChatAnswer(work.task, step, text);
+  return { text };
 }
