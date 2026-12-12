@@ -39,6 +39,7 @@ export function moneySource(ledger: LedgerBook, grants: (now: number) => readonl
         .map((r) => r.did);
     },
     spentMicros(person, now) {
+      if (ledger.shared(now)) return 0;
       if (person === undefined) {
         const r = report(now);
         return r.monthLiveMicros + r.monthAsyncMicros + r.monthAiMicros;
