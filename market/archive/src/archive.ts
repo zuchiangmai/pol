@@ -540,7 +540,7 @@ export function archiveOf(
     const [loadedTape, loadedReport, loadedArticle, loadedLinkCache] = await Promise.all([
       readTapeFiles(data.takes, data.trs, false),
       readReportFiles(data.reports, false),
-      readArticleFiles(data.arts, false),
+      readArticleFiles(data.arts, true),
       readLinkCacheFiles(
         data.edits.map((e) => e.body.cache?.file ?? "").filter((cid) => cid !== ""),
         false,
@@ -943,8 +943,10 @@ export function archiveOf(
     const data = slice.getSnapshot();
     const all = data.takes;
     const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
-    if (wanted.length === 0) return;
-    const [tape, article] = await Promise.all([readTapeFiles(wanted, data.trs, true), readArticleFiles(data.arts, true)]);
+    const [tape, article] = await Promise.all([
+      wanted.length > 0 ? readTapeFiles(wanted, data.trs, true) : Promise.resolve(false),
+      readArticleFiles(data.arts, true),
+    ]);
     if (tape || article) {
       const prev = fileExtras.getSnapshot();
       fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
