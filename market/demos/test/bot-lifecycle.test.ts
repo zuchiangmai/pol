@@ -1,0 +1,160 @@
+import { start } from "@pol/app-kit/testing";
+import { expect, test } from "vitest";
+import * as demos from "../src/index.ts";
+import type { DemosModel } from "../src/model.ts";
+import type { DemosCtx } from "../src/studio.ts";
+
+const me = "did:zu:writer";
+const other = "did:zu:editor";
+const city = "did:zu:city";
+const profile = {
+  id: "city-reading",
+  name: "Reading",
+  role: "curator",
+  icon: "scrolls:teal",
+  plugins: ["archive"],
+  prompt: "Collect articles.",
+} as const;
+
+async function setup() {
+  const dev = start(demos, { me, city, roles: ["coordinator"], offline: true });
+  dev.office("coordinator", [me, other]);
+  await dev.settle();
+  const model = dev.model<DemosModel>("demos");
+  await model.commands.bots.run({});
+  const snapshot = () => model.sources.state.getSnapshot();
+  const save = model.commands.saveBot.run;
+  return { dev, snapshot, save, model };
+}
+
+test("a coordinator can remove and recover a custom Bot offline with its original ID and instructions", async () => {
+  const { dev, snapshot, save } = await setup();
+  expect((await save({ ...profile, plugins: [...profile.plugins] })).ok).toBe(true);
+  await dev.settle();
+  expect(snapshot().bots).toContainEqual(expect.objectContaining(profile));
+  dev.tick(10);
+  expect((await save({ id: profile.id, name: profile.name, remove: true })).ok).toBe(true);
+  await dev.settle();
+  expect(snapshot().bots.some((bot) => bot.id === profile.id)).toBe(false);
+  expect(snapshot().deletedBots).toContainEqual(expect.objectContaining(profile));
+  expect(snapshot().activeBot.id).not.toBe(profile.id);
+  dev.tick(10);
+  expect((await save({ id: profile.id, name: profile.name, restore: true })).ok).toBe(true);
+  await dev.settle();
+  expect(snapshot().bots).toContainEqual(expect.objectContaining(profile));
+  expect(snapshot().deletedBots).toEqual([]);
+  dev.dispose();
+});
+
+test("removing a built-in or another coordinator’s Bot is private to this account and never writes a city record", async () => {
+  const { dev, snapshot, save } = await setup();
+  dev.seed(other, { type: "demos/bot", key: profile.id, to: city, body: { ...profile, plugins: [...profile.plugins] } });
+  await dev.settle();
+  const records = dev.records("demos/bot");
+  for (const { id, name } of [{ id: "pol", name: "Pol" }, profile]) {
+    expect((await save({ id, name, remove: true })).ok).toBe(false);
+    expect((await save({ id, name, remove: true, deviceOnly: true })).ok).toBe(true);
+    expect(snapshot().bots.some((bot) => bot.id === id)).toBe(false);
+  }
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol", profile.id]);
+  dev.as(other, ["coordinator"]);
+  await dev.settle();
+  expect(snapshot().deletedBots).toEqual([]);
+  expect(snapshot().bots.some((bot) => bot.id === "pol")).toBe(true);
+  dev.as(me, ["coordinator"]);
+  await dev.settle();
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol", profile.id]);
+  expect((await save({ id: "pol", name: "Pol", restore: true, deviceOnly: true })).ok).toBe(true);
+  expect(snapshot().bots.some((bot) => bot.id === "pol")).toBe(true);
+  expect(dev.records("demos/bot")).toEqual(records);
+  dev.dispose();
+});
+
+test("a local deletion survives device reload and restoration returns to the same conversation", async () => {
+  const { dev, save } = await setup();
+  const bot = { id: "content", name: "Content", deviceOnly: true };
+  expect(await save({ ...bot, remove: true, dryRun: true })).toMatchObject({ ok: true, data: { dryRun: true } });
+  expect(await dev.ctx.data.read("demos/bots")).toEqual([]);
+  expect((await save({ ...bot, remove: true })).ok).toBe(true);
+  const saved = await dev.ctx.data.read("demos/bots");
+  dev.dispose();
+  const reloaded = start(
+    {
+      ...demos,
+      apply(ctx: DemosCtx) {
+        for (const row of saved) void ctx.data.write("demos/bots", row.key, row.value);
+        void ctx.data.write("demos/tasks", "reading-job", {
+          owner: city,
+          bot: bot.id,
+          ask: "Create a reading list.",
+          state: "done",
+          text: "Here is the list.",
+        });
+        demos.apply(ctx);
+      },
+    },
+    { me, city, roles: ["coordinator"], offline: true },
+  );
+  const model = reloaded.model<DemosModel>("demos");
+  const { bots, saveBot, configure } = model.commands;
+  expect(await bots.run({ deleted: true })).toMatchObject({ ok: true, data: { total: 1, bots: [{ id: bot.id }] } });
+  expect((await configure.run({ bot: bot.id })).ok).toBe(false);
+  expect((await saveBot.run({ ...bot, restore: true })).ok).toBe(true);
+  expect((await configure.run({ bot: bot.id })).ok).toBe(true);
+  expect(model.sources.state.getSnapshot().active?.text).toBe("Here is the list.");
+  expect(await reloaded.ctx.data.read("demos/bots")).toEqual([]);
+  reloaded.dispose();
+});
+
+test("same-name creation never overwrites a deleted Bot or inherits its history", async () => {
+  const { dev, snapshot, save } = await setup();
+  const name = "A".repeat(80);
+  const first = await save({ name });
+  if (!first.ok) throw new Error(first.error.messageKey);
+  await dev.settle();
+  const id = first.data.bot.id;
+  expect(id.length).toBeGreaterThan(48);
+  dev.tick(10);
+  expect((await save({ id, name, remove: true })).ok).toBe(true);
+  await dev.settle();
+  dev.tick(10);
+  const second = await save({ name });
+  expect(second.ok && second.data.bot.id !== id).toBe(true);
+  await dev.settle();
+  expect(snapshot().deletedBots.map((bot) => bot.id)).toEqual([id]);
+  expect((await save({ id, name })).ok).toBe(false);
+  expect((await save({ id, name, restore: true })).ok).toBe(true);
+  await dev.settle();
+  expect(snapshot().bots.filter((bot) => bot.name === name)).toHaveLength(2);
+  dev.dispose();
+});
+
+test("deleting a Bot never leaves an enabled routine or resumes a paused one", async () => {
+  const { dev, snapshot, save, model } = await setup();
+  const bot = { id: "pol", name: "Pol", deviceOnly: true };
+  const routine = { bot: bot.id, id: "reading", name: "Reading", prompt: "Prepare a reading list", schedule: "daily:08:00" };
+  expect((await model.commands.saveRoutine.run({ ...routine, enabled: true })).ok).toBe(true);
+  expect((await save({ ...bot, remove: true })).ok).toBe(false);
+  expect((await model.commands.saveRoutine.run({ ...routine, enabled: false })).ok).toBe(true);
+  expect((await save({ ...bot, remove: true })).ok).toBe(true);
+  expect((await save({ ...bot, restore: true })).ok).toBe(true);
+  expect(snapshot().routines.map((r) => r.enabled)).toEqual([false]);
+  dev.dispose();
+});
+
+test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot be removed", async (state) => {
+  const dev = start(
+    {
+      ...demos,
+      apply(ctx: DemosCtx) {
+        void ctx.data.write("demos/tasks", "draft", { owner: city, bot: "content", ask: "Draft a note", state });
+        demos.apply(ctx);
+      },
+    },
+    { me, city, roles: ["coordinator"], offline: true },
+  );
+  const model = dev.model<DemosModel>("demos");
+  expect((await model.commands.saveBot.run({ id: "content", name: "Content", remove: true, deviceOnly: true })).ok).toBe(false);
+  expect(model.sources.state.getSnapshot().deletedBots).toEqual([]);
+  dev.dispose();
+});

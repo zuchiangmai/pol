@@ -12,12 +12,17 @@ import {
   type DemosTranslator,
   roleLabel,
 } from "./shared.ts";
+import "./bot-lifecycle.css";
 
 interface AgentRosterProps {
   readonly me: string;
   readonly activeBot: DemosBot;
   readonly activeJobId?: string;
   readonly bots: readonly DemosBot[];
+  readonly deletedBots: readonly DemosBot[];
+  readonly locked: boolean;
+  readonly onDeleteBot: (id: string) => void;
+  readonly onRestoreBot: (bot: DemosBot) => void;
   readonly pinnedBots: readonly string[];
   readonly hiddenBots: readonly string[];
   readonly unreadBots: readonly string[];
@@ -46,6 +51,7 @@ interface DockHoverState {
 
 interface DockContextMenuState {
   readonly botId: string;
+  readonly left: number;
   readonly top: number;
   readonly mode: "actions" | "replace";
 }
@@ -194,6 +200,10 @@ export function AgentRosterDock({
   activeBot,
   activeJobId,
   bots,
+  deletedBots,
+  locked,
+  onDeleteBot,
+  onRestoreBot,
   pinnedBots,
   hiddenBots,
   unreadBots,
@@ -214,9 +224,22 @@ export function AgentRosterDock({
 }: AgentRosterProps): ReactNode {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const anchor = useRef<HTMLButtonElement | null>(null);
+  const held = useRef(false);
+  const touch = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [hovered, setHovered] = useState<DockHoverState | null>(null);
   const [contextMenu, setContextMenu] = useState<DockContextMenuState | null>(null);
 
+  const cancelPress = () => {
+    if (touch.current) clearTimeout(touch.current.timer);
+    touch.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (touch.current) clearTimeout(touch.current.timer);
+    },
+    [],
+  );
   const projected = useMemo(
     () =>
       projectDockSidebarBots({
@@ -241,7 +264,7 @@ export function AgentRosterDock({
 
   useEffect(() => {
     if (contextMenu) {
-      menuRef.current?.focus();
+      menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     }
   }, [contextMenu]);
 
@@ -250,12 +273,15 @@ export function AgentRosterDock({
     return raw.trim();
   };
 
-  const openBotContextMenu = (botId: string, anchorEl: HTMLElement): void => {
+  const openBotContextMenu = (botId: string, anchorEl: HTMLButtonElement): void => {
+    cancelPress();
+    anchor.current = anchorEl;
     const rect = anchorEl.getBoundingClientRect();
     setHovered(null);
     setContextMenu({
       botId,
-      top: clampPopoverTop(rect.top + 2, 260),
+      top: clampPopoverTop(rect.top + 2, 338),
+      left: Math.max(0, Math.round(rect.right + 3)),
       mode: "actions",
     });
   };
@@ -263,6 +289,7 @@ export function AgentRosterDock({
   const handleTileContextMenu = (e: ReactMouseEvent<HTMLButtonElement>, botId: string): void => {
     e.preventDefault();
     e.stopPropagation();
+    if (touch.current) held.current = true;
     openBotContextMenu(botId, e.currentTarget);
   };
 
@@ -289,7 +316,29 @@ export function AgentRosterDock({
         aria-haspopup="menu"
         aria-expanded={isMenuOpen ? "true" : undefined}
         aria-label={title}
-        onClick={() => {
+        onPointerDown={(e) => {
+          cancelPress();
+          held.current = false;
+          if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+          const tile = e.currentTarget;
+          touch.current = {
+            x: e.clientX,
+            y: e.clientY,
+            timer: setTimeout(() => {
+              if (!tile.isConnected) return;
+              held.current = true;
+              openBotContextMenu(bot.id, tile);
+            }, 500),
+          };
+        }}
+        onPointerMove={(e) => {
+          const start = touch.current;
+          if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) > 9) cancelPress();
+        }}
+        onPointerCancel={cancelPress}
+        onPointerUp={cancelPress}
+        onClick={(event) => {
+          if (event.detail > 1 || (event.detail && held.current)) return;
           setContextMenu(null);
           onSelectBot(bot.id);
         }}
@@ -457,7 +506,6 @@ export function AgentRosterDock({
     const fallbackBot = menuBot.id === activeBot.id ? projected.visible.find((b) => b.id !== menuBot.id) : undefined;
     setContextMenu(null);
     if (fallbackBot) {
-      onSelectBot(fallbackBot.id);
       void configure({ bot: fallbackBot.id, hiddenBots: nextHidden });
     } else {
       void configure({ hiddenBots: nextHidden });
@@ -475,7 +523,6 @@ export function AgentRosterDock({
       targetBotId: targetBot.id,
     });
     setContextMenu(null);
-    onSelectBot(targetBot.id);
     void configure({
       bot: targetBot.id,
       ...patch,
@@ -484,7 +531,7 @@ export function AgentRosterDock({
 
   return (
     <>
-      <aside className="dm-dock" aria-label={t("Agents")}>
+      <aside className="dm-dock" aria-label={t("Agents")} onPointerDownCapture={() => setContextMenu(null)}>
         <div className="dm-dock-scroll" onScroll={() => setHovered(null)}>
           <nav className="dm-dock-group" aria-label={t("City Agents")}>
             <span className="dm-sr-only">{t("City Agents")}</span>
@@ -495,7 +542,7 @@ export function AgentRosterDock({
         </div>
 
         <div className="dm-dock-foot">
-          {projected.hidden.length > 0 ? (
+          {projected.hidden.length > 0 || deletedBots.length > 0 ? (
             <button
               type="button"
               className="dm-dock-iconbtn"
@@ -531,6 +578,17 @@ export function AgentRosterDock({
         </div>
       </aside>
 
+      {!bots.length ? (
+        <main className="dm-empty-bots">
+          <button className="dm-pill-btn dm-pill-primary" type="button" disabled={locked} onClick={() => onCreateBot()}>
+            {t("New Bot")}
+          </button>
+          <button className="dm-pill-btn" type="button" data-dock-action="restore-bot" onClick={() => onSetAllAgentsOpen(true)}>
+            {t("Restore Bot")}
+          </button>
+        </main>
+      ) : null}
+
       {previewBot && hovered ? (
         <div className="dm-dock-preview" data-dock-preview={previewBot.id} role="tooltip" style={{ top: `${hovered.top}px` }}>
           <div className="dm-dock-preview-head">
@@ -552,7 +610,7 @@ export function AgentRosterDock({
       ) : null}
 
       {contextMenu && menuBot ? (
-        <div className="dm-menu-backdrop">
+        <div className="dm-menu-backdrop" style={{ left: contextMenu.left }}>
           <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={() => setContextMenu(null)} />
           <div
             ref={menuRef}
@@ -562,12 +620,24 @@ export function AgentRosterDock({
             role="menu"
             aria-label={botTitleOf(menuBot, t)}
             tabIndex={-1}
-            style={{ top: `${contextMenu.top}px` }}
+            style={{ top: contextMenu.top, left: contextMenu.left }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.stopPropagation();
                 setContextMenu(null);
+                anchor.current?.focus();
+                return;
               }
+              if (e.key === "Tab") {
+                setContextMenu(null);
+                return;
+              }
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+              e.preventDefault();
+              const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+              const active = e.target instanceof HTMLButtonElement ? items.indexOf(e.target) : -1;
+              const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : active + (e.key === "ArrowDown" ? 1 : -1);
+              items[(next + items.length) % items.length]?.focus();
             }}
           >
             {contextMenu.mode === "actions" ? (
@@ -622,6 +692,33 @@ export function AgentRosterDock({
                 >
                   <ReplaceBotMenuIcon />
                   <span>{t("Replace with Another Bot")}</span>
+                </button>
+                <hr className="dm-dock-menu-sep" />
+                <button
+                  type="button"
+                  className="dm-dock-menu-item dm-delete-bot"
+                  role="menuitem"
+                  data-menu-action="delete"
+                  disabled={locked}
+                  onClick={() => {
+                    setContextMenu(null);
+                    anchor.current?.focus();
+                    onDeleteBot(menuBot.id);
+                  }}
+                >
+                  <svg
+                    className="dm-ctx-svg"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 4h12M6 4V2h4v2M3.5 4l.6 9a1 1 0 0 0 1 1h5.8a1 1 0 0 0 1-1l.6-9M6.5 7v4M9.5 7v4" />
+                  </svg>
+                  <span>{t("Delete Bot…")}</span>
                 </button>
               </>
             ) : (
@@ -717,10 +814,38 @@ export function AgentRosterDock({
               </button>
             </div>
             <div className="dm-sheet-body">
-              <div className="dm-roster-section">
-                <div className="dm-section-label">{t("City Agents")}</div>
-                {projected.orderedAll.map(renderRosterCard)}
-              </div>
+              {projected.orderedAll.length ? (
+                <div className="dm-roster-section">
+                  <div className="dm-section-label">{t("City Agents")}</div>
+                  {projected.orderedAll.map(renderRosterCard)}
+                </div>
+              ) : null}
+              {deletedBots.length ? (
+                <div className="dm-roster-section">
+                  <div className="dm-section-label">{t("Deleted Bots")}</div>
+                  {deletedBots.map((bot) => (
+                    <div className="dm-roster-card-row dm-deleted-row" key={bot.id}>
+                      <span className="dm-dock-avatar" data-tone={agentToneOf(bot)}>
+                        <BotAvatar bot={bot} className="dm-dock-bot-svg" />
+                      </span>
+                      <span className="dm-roster-name" dir="auto">
+                        {botTitleOf(bot, t)}
+                      </span>
+                      {bot.pending ? <Unsent pending={true} /> : null}
+                      <button
+                        type="button"
+                        className="dm-pill-btn"
+                        disabled={locked}
+                        aria-label={t("Restore {name}", { name: botTitleOf(bot, t) })}
+                        data-restore-bot={bot.id}
+                        onClick={() => onRestoreBot(bot)}
+                      >
+                        {t("Restore")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="dm-sheet-foot">
               <button

@@ -3,6 +3,7 @@ import {
   DEFAULT_CITY_BOTS,
   type DemosBot,
   type DemosCityBotRecord,
+  type DemosSnapshot,
   RETIRED_PRESET_BOT_IDS,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
@@ -218,15 +219,28 @@ export function computeReplaceBotSidebarPatch(params: {
 }
 
 export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinators: ReadonlySet<string>): DemosBot[] {
+  return projectBotRoster(records, coordinators, "", () => false).bots;
+}
+
+export function projectBotRoster(
+  records: readonly DemosCityBotRecord[],
+  coordinators: ReadonlySet<string>,
+  me: string,
+  removedHere: (id: string) => boolean,
+): { bots: DemosBot[]; deletedBots: DemosBot[]; managedBotIds: string[] } {
   const winningById = new Map<string, DemosCityBotRecord>();
+  const shared = new Set<string>();
   for (const rec of records) {
     if (!coordinators.has(rec.by) || RETIRED_PRESET_BOT_IDS.has(rec.id)) continue;
+    if (rec.by !== me) shared.add(rec.id);
     if (!winningById.has(rec.id)) {
       winningById.set(rec.id, rec);
     }
   }
   const defaultIds = new Set(DEFAULT_CITY_BOTS.map((b) => b.id));
   const out: DemosBot[] = [];
+  const managedBotIds: string[] = [];
+  const deletedBots: DemosBot[] = [];
   for (const def of DEFAULT_CITY_BOTS) {
     const override = winningById.get(def.id);
     if (override && !override.removed) {
@@ -246,11 +260,12 @@ export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinato
       out.push(def);
     }
   }
-  const extras = [...winningById.values()]
-    .filter((b) => !defaultIds.has(b.id) && !b.removed)
-    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  const extras = [...winningById.values()].filter((b) => !defaultIds.has(b.id)).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   for (const ext of extras) {
-    out.push({
+    const managed = ext.by === me && !shared.has(ext.id);
+    if (ext.removed && !managed) continue;
+    if (managed && (ext.removed || !removedHere(ext.id))) managedBotIds.push(ext.id);
+    (ext.removed ? deletedBots : out).push({
       id: ext.id,
       name: ext.name,
       icon: ext.icon,
@@ -263,7 +278,25 @@ export function mergeCityBots(records: readonly DemosCityBotRecord[], coordinato
       custom: true,
     });
   }
-  return out;
+  const bots = out.filter((bot) => {
+    if (!removedHere(bot.id)) return true;
+    deletedBots.push(bot);
+    return false;
+  });
+  return { bots, deletedBots, managedBotIds };
+}
+
+export function botRemovalBlock(snap: DemosSnapshot, id: string): string | undefined {
+  const active = (state?: string) => state === "running" || state === "queued" || state === "waiting_approval";
+  const status = snap.botStatuses[id];
+  if (snap.busy || active(status?.state) || snap.tasks.some((task) => task.bot === id && active(task.state))) {
+    return "Finish or stop the current task first.";
+  }
+  const routines = snap.routines.filter((routine) => routine.bot === id);
+  if (routines.some((routine) => routine.enabled)) return "Pause this Bot’s routines first.";
+  if ((status?.routineCount ?? 0) > routines.length) return "Open this Bot to check its routines first.";
+  if (snap.cityPasses.some((pass) => pass.bot === id && pass.active)) return "Revoke this Bot’s city pass first.";
+  return undefined;
 }
 
 export function inferBotIdForTask(role: AgentRoleId, explicitBot?: string): string {

@@ -1166,6 +1166,8 @@ export interface DemosSnapshot {
   readonly activeRole: AgentRoleId;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
+  readonly deletedBots: readonly DemosBot[];
+  readonly managedBotIds: readonly string[];
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly cityPasses: readonly DemosCityPass[];
   readonly memories: readonly DemosMemoryItem[];

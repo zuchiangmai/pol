@@ -282,9 +282,9 @@ export function BotEditorSheet({
         </div>
 
         <div className="dm-creator-foot">
-          {editor.mode === "edit" && editor.custom ? (
-            <button type="button" className="dm-creator-btn dm-creator-cancel" disabled={busy} onClick={() => onSave(true)}>
-              {t("Remove")}
+          {editor.mode === "edit" && editor.id ? (
+            <button type="button" className="dm-creator-btn dm-creator-cancel dm-delete-bot" disabled={busy} onClick={() => onSave(true)}>
+              {t("Delete Bot…")}
             </button>
           ) : (
             <span />
