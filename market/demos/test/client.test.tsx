@@ -34,6 +34,13 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+function expectNoModelControls(box: HTMLElement): void {
+  const labels = [...box.querySelectorAll("button, input, select, option, [role=combobox], [role=switch], [role=menuitem]")].map((el) =>
+    [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("name")].join(" "),
+  );
+  expect(labels.join("\n")).not.toMatch(/\b(model|provider|reasoning|thinking|deepseek)\b|模型|推理|思考|供应商/iu);
+}
+
 function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada", city = "did:zu:city"): void {
   device.seed(city, {
     type: "city/role",
@@ -397,6 +404,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.querySelector(".dm-welcome")).toBeNull();
   expect(box.textContent).not.toContain("Personal Agents");
   expect(box.textContent).toContain("What city task should I handle first?");
+  expectNoModelControls(box);
   expect(box.textContent).toContain("Check today’s events, room conflicts, and pending notices");
 
   const newBotBtn = box.querySelector('.dm-dock [aria-label="New Bot"]') as HTMLButtonElement;
@@ -413,6 +421,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   contentTile.click();
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')?.getAttribute("aria-current")).toBe("true"));
   await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
+  expectNoModelControls(box);
 
   await model.commands.saveBot.run({
     id: "content",
@@ -460,6 +469,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(capturedStartInput?.owner).toBe("did:zu:city");
   expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
   expect(box.textContent).toContain("Which editorial angle should we take?");
+  expectNoModelControls(box);
 
   const angleOption = [...box.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Deep-Dive Civic Essay"),
@@ -537,6 +547,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.textContent).toContain("打开文章");
   expect(box.textContent).toContain("存入发布草稿");
   expect(box.textContent).toContain("在发布中打开");
+  expectNoModelControls(box);
 
   await app.dispose();
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(false));
@@ -911,6 +922,7 @@ test("renders Failed and Stopped status cards with Retry, routes waiting_approva
   plusBtn.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
   expect(box.textContent).toContain("Include Local Plugin Data");
+  expectNoModelControls(box);
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Include Local Plugin Data"),
   ) as HTMLButtonElement;
