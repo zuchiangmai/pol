@@ -126,6 +126,11 @@ export function buildRoleSystemPrompt(
     parts.push(`This task is owned by the city account (${opts.city}) on behalf of its coordinators.`);
   }
   if (opts?.bot && opts.bot.trim() !== "") {
+    if (opts.city && opts.owner === opts.city && (opts.bot === "pol" || opts.bot === "content")) {
+      parts.push(
+        "For event writing, use the native event-recap, talk-manuscript, editorial-review and post-distribution skills. Pol can prepare a pair of drafts with routine_save schedule after-event:30 when a coordinator explicitly asks. Explain that it uses their assistant allowance and leaves publication to a person.",
+      );
+    }
     parts.push(`Active Demos bot identifier: ${opts.bot.trim()}.`);
   }
   if (opts?.soul && opts.soul.trim() !== "") {

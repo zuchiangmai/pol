@@ -887,6 +887,9 @@
   align-self: flex-start;
   max-width: 100%;
 }
+.dm-samples:not([open]) > :not(summary) {
+  display: none;
+}
 .dm-samples summary {
   color: var(--ui-muted);
   font-size: 13px;
@@ -2084,7 +2087,8 @@
   flex-shrink: 0;
 }
 
-.dm-switch[aria-checked="true"] {
+.dm-switch[aria-checked="true"],
+.dm-recap-switch[aria-checked="true"] .dm-switch {
   background: var(--ui-accent);
   justify-content: flex-end;
 }
@@ -3186,4 +3190,69 @@
 
 .dm-pass-actions {
   margin-top: 4px;
+}
+
+.dm-recap .dm-work-sub,
+.dm-recap .dm-work-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dm-recap .dm-work-title {
+  font-size: 15px;
+}
+
+.dm-recap .dm-work-sub,
+.dm-recap-controls {
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+
+.dm-recap-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--ui-space-2);
+  min-width: 0;
+  padding: 0 14px 8px;
+}
+
+.dm-recap-controls > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dm-recap-controls select,
+.dm-recap-controls button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ui-accent);
+  background: transparent;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  border: 0;
+  padding: 0;
+}
+
+.dm-recap-controls button {
+  margin-inline-start: auto;
+}
+
+.dm-recap-switch {
+  background: transparent;
+  border: 0;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.dm-recap :disabled {
+  cursor: default;
+  opacity: 0.55;
 }

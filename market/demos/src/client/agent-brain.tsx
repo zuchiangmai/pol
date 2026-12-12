@@ -1,4 +1,4 @@
-import type { AppCommandSummary } from "@pol/app-kit";
+import { type AppCommandSummary, RECAP_BOT, recapDelay } from "@pol/app-kit";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -23,6 +23,7 @@ import {
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { BotLibrary } from "./library.tsx";
+import { RecapControl } from "./recap-control.tsx";
 import {
   botSummaryOf,
   botTitleOf,
@@ -497,6 +498,9 @@ interface AgentBrainDrawerProps {
   readonly uiActions: DemosUiActions;
   readonly deleteMemory: DemosFace["deleteMemory"];
   readonly saveRoutine: DemosFace["saveRoutine"];
+  readonly runRoutine: DemosFace["runRoutine"];
+  readonly canManageCity: boolean;
+  readonly go: DemosProps["go"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }
@@ -518,6 +522,9 @@ export function AgentBrainDrawer({
   uiActions,
   deleteMemory,
   saveRoutine,
+  runRoutine,
+  canManageCity,
+  go,
   toast,
   t,
 }: AgentBrainDrawerProps): ReactNode {
@@ -525,6 +532,8 @@ export function AgentBrainDrawer({
   const tone = agentToneOf(activeBot);
   const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
+  const canRecap = activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity;
+  const recap = botRoutines.find((r) => recapDelay(r.schedule) !== undefined);
 
   const handleForgetMemory = async (id: string): Promise<void> => {
     const res = await deleteMemory({ id, bot: activeBot.id });
@@ -652,36 +661,49 @@ export function AgentBrainDrawer({
               </section>
             ) : null}
 
-            {botRoutines.length > 0 ? (
+            {canRecap || botRoutines.length > 0 ? (
               <section className="dm-brain-section">
                 <div className="dm-brain-head">
                   <span>{t("Routines")}</span>
                 </div>
                 <div className="dm-drawer-card">
-                  {botRoutines.map((rt) => (
-                    <div key={rt.id} className="dm-drawer-routine-row" data-routine-id={rt.id}>
-                      <span className="dm-drawer-glyph" aria-hidden="true">
-                        <DrawerIcon icon="routine" />
-                      </span>
-                      <div className="dm-work-main">
-                        <strong className="dm-work-title" dir="auto">
-                          {rt.name}
-                        </strong>
-                        <span className="dm-work-sub">{formatRoutineSubtitle(rt, t)}</span>
+                  {botRoutines
+                    .filter((r) => r !== recap)
+                    .map((rt) => (
+                      <div key={rt.id} className="dm-drawer-routine-row" data-routine-id={rt.id}>
+                        <span className="dm-drawer-glyph" aria-hidden="true">
+                          <DrawerIcon icon="routine" />
+                        </span>
+                        <div className="dm-work-main">
+                          <strong className="dm-work-title" dir="auto">
+                            {rt.name}
+                          </strong>
+                          <span className="dm-work-sub">{formatRoutineSubtitle(rt, t)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          className="dm-switch"
+                          aria-checked={rt.enabled}
+                          aria-label={rt.name}
+                          disabled={busy}
+                          onClick={() => void handleToggleRoutine(rt)}
+                        >
+                          <span className="dm-switch-thumb" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        className="dm-switch"
-                        aria-checked={rt.enabled}
-                        aria-label={rt.name}
-                        disabled={busy}
-                        onClick={() => void handleToggleRoutine(rt)}
-                      >
-                        <span className="dm-switch-thumb" />
-                      </button>
-                    </div>
-                  ))}
+                    ))}
+                  {canRecap ? (
+                    <RecapControl
+                      {...(recap ? { routine: recap } : {})}
+                      save={saveRoutine}
+                      run={runRoutine}
+                      busy={busy}
+                      go={go}
+                      toast={toast}
+                      t={t}
+                    />
+                  ) : null}
                 </div>
               </section>
             ) : null}

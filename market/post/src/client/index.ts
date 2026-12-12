@@ -228,6 +228,7 @@ export function apply(ctx: Context): void {
     takeDownNote: async (key) => {
       await cmds.takeDown({ id: key });
     },
+    syncRecaps: async (job) => (await cmds.syncRecaps(job ? { job } : {})).draftId,
     refreshConnections: async () => {
       await cmds.refreshConnections();
     },
@@ -364,6 +365,7 @@ export function apply(ctx: Context): void {
     const onFocus = (): void => pull(10_000);
     const onVisible = (): void => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void cmds.syncRecaps({}).catch(() => {});
       pull(10_000);
     };
 
@@ -390,6 +392,8 @@ export function apply(ctx: Context): void {
           readFile: async (cid) => (await cmds.readFile({ cid })).bytes,
           upsertReceipt: async (input) =>
             cmds.upsertReceipt({
+              ...(input.viewerDid !== undefined ? { viewerDid: input.viewerDid } : {}),
+              ...(input.cityDid !== undefined ? { cityDid: input.cityDid } : {}),
               ...(input.draftId ? { draftId: input.draftId } : {}),
               ...(input.noteKey ? { noteKey: input.noteKey } : {}),
               platform: input.platform,

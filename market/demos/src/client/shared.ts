@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { type ActionOutcome, recapDelay } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import type { AdoptResult } from "../adopt.ts";
 import type {
@@ -273,6 +273,8 @@ export function formatRoutineSubtitle(routine: DemosRoutineItem, t: DemosTransla
     return routine.eventType ?? t("Event");
   }
   const sched = routine.schedule ?? "";
+  const delay = recapDelay(sched);
+  if (delay !== undefined) return delay === 0 ? t("At Event End") : t("{minutes} min after", { minutes: delay });
   if (sched.startsWith("daily:")) return `${t("Daily")} ${sched.slice(6)}`;
   if (sched.startsWith("weekdays:")) return `${t("Weekdays")} ${sched.slice(9)}`;
   const weeklyMatch = /^weekly:(\d):(\d{2}:\d{2})$/.exec(sched);

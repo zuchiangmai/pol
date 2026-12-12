@@ -1,0 +1,371 @@
+import { start } from "@pol/app-kit/testing";
+import { afterEach, expect, test, vi } from "vitest";
+import { attachZuPostBridge, buildZuPostCityPayload, mapDraftForZuPost, openDraftInZuPost } from "../src/client/zupost-bridge.ts";
+import * as postApp from "../src/index.ts";
+import type { MaterialItem, PostDraft, PostModel, PostSnapshot } from "../src/model.ts";
+
+const viewerDid = "did:zu:ada";
+const cityDid = "did:zu:city";
+const event = "did:zu:host~event";
+const from = ["did:zu:host~recording", "did:zu:host~slides"];
+const origin = "https://example.com";
+const now = Date.UTC(2026, 10, 26);
+const photo = {
+  cid: "photo",
+  mime: "image/webp",
+  alt: "Audience",
+  origin: "pod",
+  fromRef: "did:zu:ada~photo",
+  size: 200,
+  width: 100,
+  height: 80,
+} satisfies NonNullable<PostDraft["blocks"]>[number]["media"];
+const story: PostDraft = {
+  id: "recap-09fea-story",
+  format: "article",
+  event,
+  from,
+  blocks: [
+    { id: "h", kind: "heading", level: 2, text: "Opening", html: "<strong>Opening</strong>" },
+    { id: "p", kind: "paragraph", text: "First." },
+    {
+      id: "i",
+      kind: "image",
+      media: photo,
+      gallery: [photo, { cid: "slide", mime: "image/jpeg" }],
+      width: "wide",
+      caption: "Hall",
+      slide: 3,
+    },
+    { id: "q", kind: "quote", text: "Again.", cite: "Speaker", timeLabel: "01:02" },
+    { id: "d", kind: "divider" },
+    { id: "r", kind: "image", media: photo, width: "column" },
+  ],
+  segments: [],
+  targets: [],
+  channel: "",
+  insDark: false,
+  insTheme: "paper",
+  insCover: false,
+  insFrame: "matte",
+  xNumbered: false,
+  caption: "",
+  tag: "",
+  pinned: false,
+  updatedAt: now,
+};
+const manuscript: PostDraft = {
+  ...story,
+  id: "recap-09fea-manuscript",
+  title: "Full talk",
+  blocks: [{ id: "t", kind: "paragraph", text: "Full transcript" }],
+};
+const snap: PostSnapshot = {
+  now,
+  cityDid,
+  me: viewerDid,
+  zoneMinutes: 0,
+  aiAvailable: true,
+  platforms: [],
+  slotTimes: [],
+  drafts: [story, manuscript],
+  posted: [],
+  replies: [],
+  loadingReplies: false,
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+test("ordinary articles retain ordered figures, repeated placements, metadata and no raw HTML", () => {
+  const draft = mapDraftForZuPost({ ...story, id: "other" });
+  expect(draft.plainText).toBe("Opening\n\nFirst.\n\nAgain.");
+  expect(draft.articleBlocks).toEqual([
+    { kind: "heading", level: 2, text: "Opening" },
+    { kind: "paragraph", text: "First." },
+    { kind: "image", assetCids: ["photo", "slide"], width: "wide", caption: "Hall", slide: 3 },
+    { kind: "quote", text: "Again.", cite: "Speaker", timeLabel: "01:02" },
+    { kind: "divider" },
+    { kind: "image", assetCids: ["photo"], width: "column" },
+  ]);
+  expect(draft.assets).toHaveLength(2);
+  expect(draft.assets?.[0]).toMatchObject(photo);
+  expect(draft).not.toHaveProperty("edition");
+});
+
+test("paired articles survive the city feed and opening an edited manuscript directly", () => {
+  expect(buildZuPostCityPayload(snap).drafts).toMatchObject([
+    { id: story.id, edition: "story", pairedDraftId: manuscript.id },
+    { id: manuscript.id, edition: "manuscript", pairedDraftId: story.id },
+  ]);
+  const postMessage = vi.fn();
+  vi.stubGlobal("window", { location: { origin }, postMessage });
+  openDraftInZuPost({ ...manuscript, title: "Latest title" }, snap.drafts);
+  expect(postMessage.mock.calls[0]?.[0]).toMatchObject({
+    type: "ZUPOST_OPEN_STUDIO",
+    draftId: manuscript.id,
+    draft: { id: manuscript.id, title: "Latest title", pairedDraftId: story.id },
+    drafts: [
+      { id: manuscript.id, title: "Latest title", pairedDraftId: story.id },
+      { id: story.id, pairedDraftId: manuscript.id },
+    ],
+  });
+});
+
+test("an unrelated or unavailable manuscript cannot be paired by event alone", () => {
+  for (const altered of [
+    { ...manuscript, id: "recap-123-manuscript" },
+    { ...manuscript, event: "other" },
+    { ...manuscript, from: from.slice(0, 1) },
+    { ...manuscript, withdrawn: true },
+  ]) {
+    const payload = buildZuPostCityPayload({ ...snap, drafts: [story, altered] });
+    expect(payload.drafts).toContainEqual(expect.objectContaining({ id: story.id, edition: "story" }));
+    expect(payload.drafts).not.toContainEqual(expect.objectContaining({ pairedDraftId: expect.anything() }));
+  }
+});
+
+function material(key: string, deck: boolean, author = viewerDid): MaterialItem {
+  const ref = `${author}~${key}`;
+  return {
+    id: `arc:${ref}`,
+    ref,
+    source: "archive",
+    kind: deck ? "file" : "text",
+    title: key,
+    excerpt: "Talk summary.\n\nDetails.",
+    eventRef: event,
+    tags: [],
+    at: now,
+    authorDid: author,
+    ...(deck
+      ? {
+          fileCid: "pdf",
+          fileMime: "application/pdf",
+          deck: {
+            key,
+            pages: 2,
+            files: [{ cid: "pdf", type: "application/pdf", size: 1200 }],
+            articles: [{ lang: "", cid: "article", size: 40 }],
+          },
+        }
+      : {}),
+  };
+}
+
+function archive(...archiveMaterials: MaterialItem[]) {
+  const sections = [1, 2].map((slide) => ({ slide, t: slide * 1000, paragraphs: [{ t: 0, text: `Page ${slide}` }] }));
+  return buildZuPostCityPayload(
+    { ...snap, drafts: [], archiveMaterials },
+    undefined,
+    undefined,
+    new Map([["article", { lang: "", sections }]]),
+  );
+}
+
+test("document files are never slide images and absent slides do not shift the page index", () => {
+  const deck = material("slides", true);
+  const doc = archive(deck);
+  expect(doc.materials).toMatchObject([{ docAsset: { cid: "pdf", mime: "application/pdf" } }]);
+  expect(doc.materials).not.toHaveProperty("0.asset");
+  expect(doc.drafts).toMatchObject([{ origin: "archive-deck", mediaCount: 0, deckSections: [{ text: "Page 1" }, { text: "Page 2" }] }]);
+  expect(doc.drafts).not.toHaveProperty("0.deckSections.0.imageCid");
+  expect(doc.drafts).not.toHaveProperty("0.assetCids");
+  if (!deck.deck) throw new Error("Expected deck");
+  const { fileMime: _mime, ...withoutType } = deck;
+  const sparse = archive(withoutType);
+  expect(sparse.materials).not.toHaveProperty("0.asset");
+  expect(sparse.materials).not.toHaveProperty("0.thumbCid");
+  const images = archive({
+    ...deck,
+    fileCid: "slide2",
+    fileMime: "image/jpeg",
+    deck: {
+      ...deck.deck,
+      files: [
+        { cid: "", type: "image/jpeg", size: 0 },
+        { cid: "slide2", type: "image/jpeg", size: 60 },
+      ],
+    },
+  });
+  expect(images.materials).not.toHaveProperty("0.docAsset");
+  expect(images.drafts).not.toHaveProperty("0.deckSections.0.imageCid");
+  expect(images.drafts).toHaveProperty("0.deckSections.1.imageCid", "slide2");
+  expect(images.drafts).toHaveProperty("0.assetCids", ["slide2"]);
+});
+
+test("each speaker window pairs with its own manuscript, independent of order", () => {
+  const a = material("venue-deck-1", true),
+    b = material("venue-deck-2", true);
+  const x = material("venue-note-1", false),
+    y = material("venue-note-2", false);
+  expect(archive(b, x, a, y).drafts).toMatchObject([
+    { id: b.ref, pairedDraftId: y.ref },
+    { id: x.ref, pairedDraftId: a.ref },
+    { id: a.ref, pairedDraftId: x.ref },
+    { id: y.ref, pairedDraftId: b.ref },
+  ]);
+  for (const peer of [y, { ...x, eventRef: "elsewhere" }, material("venue-note-1", false, cityDid), { ...x, authorDid: cityDid }]) {
+    expect(archive(a, peer).drafts).not.toContainEqual(expect.objectContaining({ pairedDraftId: expect.anything() }));
+  }
+});
+
+test("legacy pairing requires exactly one deck and one article", () => {
+  const d = material("slides", true),
+    n = material("notes", false);
+  expect(archive(d, n).drafts).toMatchObject([{ pairedDraftId: n.ref }, { pairedDraftId: d.ref }]);
+  expect(archive(d, n, material("extra", false)).drafts).not.toContainEqual(expect.objectContaining({ pairedDraftId: expect.anything() }));
+});
+
+test("photos remain in the archive picker when the speaker is ambiguous", () => {
+  const image: MaterialItem = { ...material("photo", false), kind: "image", cid: "image", mime: "image/jpeg" };
+  const a = { ...material("venue-note-1", false), cid: "cover", mime: "image/jpeg" };
+  const b = material("venue-note-2", false);
+  expect(archive(a, image).drafts).toMatchObject([{ assetCids: ["cover", "image"] }]);
+  const grouped = archive(a, b, image);
+  expect(grouped.drafts).toMatchObject([{ assetCids: ["cover"] }, { mediaCount: 0 }]);
+  expect(grouped.materials).toContainEqual(expect.objectContaining({ id: image.id }));
+});
+
+test("the extension can read a source SVG with its original bytes, type and filename", async () => {
+  const postMessage = vi.fn();
+  const target = Object.assign(new EventTarget(), { location: { origin, host: "example.com" }, postMessage });
+  vi.stubGlobal("window", target);
+  const mime = "image/svg+xml";
+  const svg = "<svg></svg>";
+  const draft: PostDraft = { ...story, blocks: [{ kind: "image", id: "slide", media: { cid: "figure", mime } }] };
+  const detach = attachZuPostBridge(
+    () => ({ ...snap, drafts: [draft] }),
+    () => () => {},
+    {
+      readFile: async () => new TextEncoder().encode(svg),
+      loadTapeQuotes: async () => [],
+      upsertReceipt: async () => ({ noteKey: "unused", receiptCount: 0 }),
+    },
+  );
+  try {
+    expect(postMessage.mock.calls[0]?.[0].payload.drafts[0].assets[0]).toMatchObject({
+      cid: "figure",
+      mime,
+      name: "media.svg",
+      source: { url: "/.well-known/pol-social/media/figure.svg" },
+    });
+    target.dispatchEvent(
+      Object.assign(new Event("message"), {
+        origin,
+        source: target,
+        data: { channel: "zupost-city-bridge", direction: "from-extension", type: "ZUPOST_READ_BLOB", reqId: "svg", cid: "figure", mime },
+      }),
+    );
+    await Promise.resolve();
+    expect(postMessage.mock.lastCall?.[0]).toMatchObject({ ok: true, data: { mime, bytesBase64: btoa(svg) } });
+  } finally {
+    detach();
+  }
+});
+
+const receipt = {
+  cityDid,
+  viewerDid,
+  event,
+  from,
+  noteKey: "zupost-stable",
+  draftId: story.id,
+  platform: "substack",
+  url: "https://example.com/p/report",
+  title: "Event report",
+  text: "Report excerpt",
+  archiveDraft: false,
+};
+
+test("receipt RPC checks the viewer, city and draft event before sending an update", async () => {
+  const postMessage = vi.fn();
+  const target = Object.assign(new EventTarget(), { location: { origin, host: "example.com" }, postMessage });
+  vi.stubGlobal("window", target);
+  let current = snap;
+  const upsertReceipt = vi.fn(async () => ({ noteKey: receipt.noteKey, receiptCount: 1 }));
+  const detach = attachZuPostBridge(
+    () => current,
+    () => () => {},
+    {
+      upsertReceipt,
+      readFile: async () => undefined,
+      loadTapeQuotes: async () => [],
+    },
+  );
+  const send = (payload: unknown) =>
+    target.dispatchEvent(
+      Object.assign(new Event("message"), {
+        origin,
+        source: target,
+        data: { channel: "zupost-city-bridge", direction: "from-extension", type: "ZUPOST_UPSERT_RECEIPT", reqId: "req", payload },
+      }),
+    );
+  try {
+    expect(postMessage.mock.calls[0]?.[0]).toMatchObject({ payload: { session: { cityDid, viewerDid } } });
+    for (const mismatch of [
+      { cityHost: "other.example.com" },
+      { viewerDid: "did:zu:other" },
+      { cityDid: "did:zu:elsewhere" },
+      { event: "other" },
+      { cityDid: null },
+    ]) {
+      send({ ...receipt, ...mismatch });
+      expect(postMessage.mock.lastCall?.[0]).toMatchObject({ type: "ZUPOST_RPC_RESULT", ok: false });
+    }
+    current = { ...snap, cityDid: "" };
+    send(receipt);
+    current = { ...snap, me: null };
+    send(receipt);
+    expect(upsertReceipt).not.toHaveBeenCalled();
+    current = { ...snap, drafts: [] };
+    send({ ...receipt, cityHost: "example.com" });
+    expect(upsertReceipt).toHaveBeenCalledWith(receipt);
+    await Promise.resolve();
+    expect(postMessage.mock.lastCall?.[0]).toMatchObject({ ok: true, data: { noteKey: receipt.noteKey, receiptCount: 1 } });
+    send({ platform: "x", url: "https://example.com/p/legacy" });
+    expect(upsertReceipt).toHaveBeenCalledTimes(2);
+  } finally {
+    detach();
+  }
+});
+
+test("receipt writes check the actual identity, remain idempotent without a draft, and refuse another event", async () => {
+  const dev = start(postApp, { me: viewerDid, city: cityDid, residents: [viewerDid], now });
+  try {
+    const model = dev.model<PostModel>("post");
+    const save = model.commands.upsertReceipt.run;
+    expect(buildZuPostCityPayload(model.sources.studio.getSnapshot()).session).toMatchObject({ cityDid, viewerDid });
+    for (const mismatch of [{ viewerDid: "did:zu:other" }, { cityDid: "did:zu:elsewhere" }]) {
+      expect((await save({ ...receipt, ...mismatch })).ok).toBe(false);
+    }
+    expect(dev.records("post/note")).toHaveLength(0);
+    const first = await save(receipt);
+    expect(first).toMatchObject({ ok: true, data: { noteKey: receipt.noteKey, receiptCount: 1 } });
+    const stored = model.sources.studio.getSnapshot().posted[0];
+    expect(stored).toMatchObject({ event, from, segments: [receipt.text] });
+    expect(await save(receipt)).toEqual(first);
+    expect((await save({ ...receipt, event: "did:zu:host~other" })).ok).toBe(false);
+    expect(model.sources.studio.getSnapshot().posted).toEqual([stored]);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("two concurrent platforms append to the same note without losing a receipt", async () => {
+  const dev = start(postApp, { me: viewerDid, city: cityDid, residents: [viewerDid], now });
+  try {
+    const model = dev.model<PostModel>("post");
+    const save = model.commands.upsertReceipt.run;
+    const other = { ...receipt, platform: "linkedin", url: "https://example.com/p/other" };
+    const saved = await Promise.all([save(receipt), save(other)]);
+    expect(saved.every((s) => s.ok)).toBe(true);
+    expect(model.sources.studio.getSnapshot().posted).toMatchObject([
+      {
+        key: receipt.noteKey,
+        receipts: expect.arrayContaining([expect.objectContaining({ url: receipt.url }), expect.objectContaining({ url: other.url })]),
+      },
+    ]);
+  } finally {
+    dev.dispose();
+  }
+});

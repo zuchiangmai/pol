@@ -104,3 +104,18 @@ test("blocksToTiptapDoc and tiptapDocToBlocks round-trip headings, rich marks, l
   expect(stats.units).toBeGreaterThan(15);
   expect(stats.minutes).toBeGreaterThanOrEqual(1);
 });
+
+test("recap anchors follow the original paragraph and quotation when the editor inserts a new paragraph", () => {
+  const source: ArticleBlock[] = [
+    { id: "intro", kind: "heading", text: "The opening", timeLabel: "0:01", slide: 1 },
+    { id: "a", kind: "paragraph", text: "First paragraph", timeLabel: "1:03", slide: 3 },
+    { id: "b", kind: "quote", text: "Last words", timeLabel: "79:53", cite: "Speaker" },
+  ];
+  const doc = blocksToTiptapDoc(source);
+  doc.content?.unshift({ type: "paragraph", content: [{ type: "text", text: "Editor introduction" }] });
+  const out = tiptapDocToBlocks(doc, NOW, source);
+  expect(out[0]?.timeLabel).toBeUndefined();
+  expect(out[1]).toMatchObject({ timeLabel: "0:01", slide: 1 });
+  expect(out[2]).toMatchObject({ timeLabel: "1:03", slide: 3 });
+  expect(out[3]).toMatchObject({ timeLabel: "79:53", cite: "Speaker" });
+});

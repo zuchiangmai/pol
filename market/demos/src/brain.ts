@@ -1,4 +1,4 @@
-import type { ActionOutcome } from "@pol/app-kit";
+import { type ActionOutcome, recapDelay } from "@pol/app-kit";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { type DemosCtx, errorMessage } from "./bus.ts";
 import type { DispatchOptions, DispatchResult, HandoffBotOptions, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
@@ -272,6 +272,8 @@ export function createBrainOperations(deps: {
       }
     }
 
+    if (recapDelay(schedule) !== undefined)
+      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to the city to manage event recaps." } };
     const now = ctx.clock.now();
     const localRout: DemosRoutineItem = {
       id: input.id?.trim() || `rt_${hexId(ctx.random.bytes(5))}`,
@@ -375,6 +377,8 @@ export function createBrainOperations(deps: {
         error: { code: "not_found", retryable: false, messageKey: "No routine matches that identifier." },
       };
     }
+    if (recapDelay(existing.schedule) !== undefined)
+      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Connect to the city to manage event recaps." } };
     const dispatched = await dispatch({
       ask: existing.prompt,
       bot: existing.bot,

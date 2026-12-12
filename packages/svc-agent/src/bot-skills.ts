@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { asArray, asObject } from "@pol/svc-kit";
+import { editorialSkills } from "./editorial-skills.ts";
 import { formatBotMemoryMarkdown } from "./roles.ts";
 import type { SandboxBackend, SandboxStagedFile } from "./sandbox.ts";
 import type { AgentMemoryRow } from "./store.ts";
@@ -82,11 +83,26 @@ export async function stageBotMemory(
   timeoutMs: number,
   signal: AbortSignal,
   allowNet?: boolean,
+  includeEditorial = false,
 ): Promise<boolean> {
   const request = { language: "sh", sessionId, cwd: "/workspace", timeoutMs, signal, ...(allowNet === false ? { allowNet } : {}) } as const;
   const reset = await sandbox.exec({ ...request, code: CLEAR_BOT_SKILLS });
   if (reset.exitCode !== 0) throw new Error("Could not clear the bot's previous skills.");
   const skills = botSkillFiles(memories);
+  if (includeEditorial) {
+    for (const { name, summary, steps } of editorialSkills) {
+      const body = [
+        "---",
+        `name: ${name}`,
+        `description: ${JSON.stringify(summary)}`,
+        "---",
+        "",
+        ...steps.map((step, i) => `${i + 1}. ${step}`),
+        "",
+      ].join("\n");
+      skills.push({ path: `${BOT_SKILL_DIR}/${name}/SKILL.md`, bytes: Buffer.from(body, "utf8") });
+    }
+  }
   const files = [{ path: ".pol/MEMORY.md", bytes: Buffer.from(formatBotMemoryMarkdown(memories), "utf8") }, ...skills];
   if (sandbox.stageFiles) {
     await sandbox.stageFiles(sessionId, files, timeoutMs, signal, allowNet);

@@ -97,7 +97,7 @@ function slideAtTime(flips: readonly DeckFlipPoint[] | undefined, tMs: number): 
   return current;
 }
 
-function buildTranscriptPromptLines(
+export function buildTranscriptPromptLines(
   segs: readonly TranscriptSeg[],
   flips: readonly DeckFlipPoint[] | undefined,
   speakers: ReadonlyMap<string, string>,
@@ -120,7 +120,7 @@ function articleKey(deck: string, lang: string): string {
   return `${sha256Hex(deck).slice(0, 32)}-${lang || "orig"}`;
 }
 
-function readStoredBlob(storage: Storage, rawCid: string | undefined): Uint8Array | undefined {
+export function readStoredBlob(storage: Storage, rawCid: string | undefined): Uint8Array | undefined {
   if (!rawCid) return undefined;
   let parsedCid: Cid;
   try {

@@ -239,6 +239,9 @@ export function DemosPage({
                 />
               ) : (
                 <AgentBrainDrawer
+                  runRoutine={runRoutine}
+                  canManageCity={snap.canManageCity}
+                  go={go}
                   key={JSON.stringify([snap.city, snap.me, snap.activeBot.id])}
                   useFile={useFile}
                   configure={configure}

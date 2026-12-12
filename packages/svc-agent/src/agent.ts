@@ -51,6 +51,7 @@ import { AgentGate, agentBilling } from "./gate.ts";
 import { describeStop } from "./interruption.ts";
 import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import { recapStillPublic } from "./recap-sources.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
@@ -391,6 +392,8 @@ export function agentProvider(opts: AgentProviderOptions): {
   runnerRef = runner;
 
   const routines = new RoutineScheduler({
+    is: opts.is,
+    ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
     city: opts.city,
     store: opts.store,
     ...(opts.storage ? { storage: opts.storage } : {}),
@@ -500,6 +503,10 @@ export function agentProvider(opts: AgentProviderOptions): {
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
+        const recap = job.state === "done" && job.clientId?.startsWith("recap-") ? opts.store.recap(job.id) : undefined;
+        const available =
+          !recap ||
+          (!!opts.storage && (await recapStillPublic({ city: opts.city, storage: opts.storage, now: readNow(), is: opts.is }, recap)));
         const draftText = runner.getLiveDraft(job.id);
         const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
         const isTainted = runner.getSessionTaint(job.id).kind === "readers" || job.taint.kind === "readers";
@@ -559,7 +566,7 @@ export function agentProvider(opts: AgentProviderOptions): {
                 })),
               }
             : {}),
-          ...(job.deliverables.length > 0
+          ...(available && job.deliverables.length > 0
             ? {
                 deliverables: job.deliverables.map((d) => ({
                   id: d.id,

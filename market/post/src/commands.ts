@@ -68,6 +68,7 @@ interface PostCommandOps {
   unscheduleDraft(draftId: string): Promise<void>;
   takeDownNote(key: string): Promise<void>;
   refreshConnections(): Promise<void>;
+  syncRecaps(job?: string): Promise<{ draftId?: string }>;
   startPlatformAuth(
     platform: SocialPlatform,
     owner?: AccountOwner,
@@ -898,6 +899,17 @@ export function postCommands(ops: PostCommandOps) {
         );
       },
     }),
+    syncRecaps: cmd({
+      doc: "Check for completed city event recaps in the background and return the requested local draft if available. Existing edits and removed editions stay untouched.",
+      effect: "write",
+      args: s.object({ job: s.optional(s.doc(s.text(160), "Completed event recap job to open")) }),
+      ret: s.object({ draftId: s.optional(s.text(128)) }),
+      run: (args) =>
+        guard("Check city host connectivity and retry post.syncRecaps.", async () => ({
+          ok: true,
+          data: await ops.syncRecaps(args.job),
+        })),
+    }),
     refreshConnections: cmd({
       doc: "Refresh social platform connection states and reconcile scheduled queues and receipts.",
       effect: "write",
@@ -1450,6 +1462,8 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Append or update an external channel receipt on a unified post/note without deleting the active draft prematurely.",
       effect: "write",
       args: s.object({
+        viewerDid: s.optional(s.string(256)),
+        cityDid: s.optional(s.string(256)),
         draftId: s.optional(s.text(128)),
         noteKey: s.optional(s.string(200)),
         platform: s.string(32),
@@ -1471,6 +1485,8 @@ export function postCommands(ops: PostCommandOps) {
             return fail(new Error("External receipt upsert is unavailable."), "Update Post studio and retry post.upsertReceipt.");
           }
           const data = await ops.upsertExternalReceipt({
+            ...(args.viewerDid !== undefined ? { viewerDid: args.viewerDid } : {}),
+            ...(args.cityDid !== undefined ? { cityDid: args.cityDid } : {}),
             ...(args.draftId ? { draftId: args.draftId } : {}),
             ...(args.noteKey ? { noteKey: args.noteKey } : {}),
             platform: args.platform,

@@ -163,6 +163,19 @@ export function parseFigureGallery(raw: unknown): MediaAttachment[] {
   return [];
 }
 
+function recordingAnchor(b: ArticleBlock) {
+  return { ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}), ...(b.slide ? { slide: b.slide } : {}) };
+}
+
+function readRecordingAnchor(node: JSONContent) {
+  const time = node.attrs?.timeLabel;
+  const slide = node.attrs?.slide;
+  return {
+    ...(typeof time === "string" && time ? { timeLabel: time } : {}),
+    ...(Number.isSafeInteger(slide) && slide > 0 ? { slide: Number(slide) } : {}),
+  };
+}
+
 export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): JSONContent {
   if (!blocks || blocks.length === 0) {
     return {
@@ -201,7 +214,7 @@ export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): 
       const inline = b.html ? inlineHtmlToNodes(b.html) : plainTextToInlineNodes(b.text ?? "");
       content.push({
         type: "heading",
-        attrs: { level: b.level === 3 ? 3 : 2 },
+        attrs: { level: b.level === 3 ? 3 : 2, ...recordingAnchor(b) },
         ...(inline.length > 0 ? { content: inline } : {}),
       });
       continue;
@@ -212,7 +225,7 @@ export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): 
       const inline = b.html ? inlineHtmlToNodes(b.html) : plainTextToInlineNodes(cleanQuote);
       content.push({
         type: "blockquote",
-        attrs: { cite: b.cite ?? "" },
+        attrs: { cite: b.cite ?? "", ...recordingAnchor(b) },
         content: [
           {
             type: "paragraph",
@@ -232,6 +245,7 @@ export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): 
       const inline = inlineHtmlToNodes(b.html);
       content.push({
         type: "paragraph",
+        attrs: recordingAnchor(b),
         ...(inline.length > 0 ? { content: inline } : {}),
       });
       continue;
@@ -242,6 +256,7 @@ export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): 
       const inline = plainTextToInlineNodes(sp);
       content.push({
         type: "paragraph",
+        attrs: recordingAnchor(b),
         ...(inline.length > 0 ? { content: inline } : {}),
       });
     }
@@ -360,6 +375,7 @@ export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: re
       if (!ser.text.trim() && topNodes.length > 1) continue;
       out.push({
         id: nextId("bh", i),
+        ...readRecordingAnchor(node),
         kind: "heading",
         level,
         text: ser.text,
@@ -385,6 +401,7 @@ export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: re
       if (!joinedText.trim() && !cite && topNodes.length > 1) continue;
       out.push({
         id: nextId("bq", i),
+        ...readRecordingAnchor(node),
         kind: "quote",
         text: joinedText,
         ...(anyRich ? { html: paraHtmls.join("<br /><br />") } : {}),
@@ -435,6 +452,7 @@ export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: re
       if (isTrailingAfterFigure) continue;
       out.push({
         id: nextId("bp", i),
+        ...readRecordingAnchor(node),
         kind: "paragraph",
         text: ser.text,
         ...(ser.hasRich ? { html: ser.html } : {}),

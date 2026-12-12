@@ -49,6 +49,8 @@ import {
   normalizePolishedArticleDeliverable,
   threadSegmentsToArticle,
 } from "./article.ts";
+import { recapEdition } from "./bridge-pairs.ts";
+import { receiptContext, serializeReceiptWrites } from "./bridge-receipts.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
@@ -97,6 +99,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
+import { recapInbox } from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -506,7 +509,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (alive) {
         const added: DraftTarget = { platform, owner: "me", account: newlyConnected.id };
         for (const d of localCell.getSnapshot().drafts) {
-          if (d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
+          if (!recapEdition(d).edition && d.scheduledAt === undefined && !d.targets.some((tg) => tg.platform === platform)) {
             await putDraft({ ...d, targets: [...d.targets, added] });
           }
         }
@@ -612,6 +615,16 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const loaded = loadLocal().catch((error: unknown) => {
     if (alive) throw error;
+  });
+  const syncRecaps = recapInbox(ctx, {
+    active: () => alive,
+    ready: loaded,
+    seed: (at) => defaultDraft(at, []),
+    drafts: () => localCell.getSnapshot().drafts,
+    accept: (fresh) => {
+      const drafts = localCell.getSnapshot().drafts;
+      updateLocal({ drafts: sortDrafts([...drafts, ...fresh.filter((d) => !drafts.some((prev) => prev.id === d.id))]) });
+    },
   });
   let reading: Promise<void> = Promise.resolve();
 
@@ -859,6 +872,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     if (SOCIAL_PLATFORMS.every((p) => socialBridge(ctx, p) === undefined) && ctx.city.now().me) {
       void ctx.city.refresh({ force: true }).catch(() => {});
     }
+    void syncRecaps().catch(() => {});
     await readPlatforms(SOCIAL_PLATFORMS);
     await readBackOnce();
   };
@@ -867,6 +881,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const stopHearing = ctx.on?.("services/changed", (name) => {
     if (name === "ai" || name === "agent") {
+      if (name === "agent") void syncRecaps().catch(() => {});
       updateLocal({ aiAvailable: ctx["svc.agent"] !== undefined || ctx["svc.ai"] !== undefined });
       return;
     }
@@ -901,6 +916,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       return {
         now,
         zoneMinutes: ctx.clock.zone(now),
+        cityDid: city,
         me: me ?? null,
         aiAvailable: loc.aiAvailable,
         platforms: withShared(
@@ -1814,6 +1830,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     },
 
     refreshConnections,
+    syncRecaps,
 
     async startPlatformAuth(platform, owner, returnTo) {
       if (owner === "delegated") throw refusal("Only the account holder can connect or disconnect this account.");
@@ -2352,7 +2369,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         .filter((line: string) => line.trim().length > 0)
         .join("\n\n");
 
-      const manuscript = [draftLines.join("\n"), "## Draft Blocks\n" + blockTextSections, ...transcriptChunks]
+      const manuscript = [draftLines.join("\n"), `## Draft Blocks\n${blockTextSections}`, ...transcriptChunks]
         .filter(Boolean)
         .join("\n\n")
         .slice(0, 175_000);
@@ -2461,7 +2478,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         const aiPrompt = [
           EDITORIAL_ARTICLE_PROMPT_RUBRIC,
           'Return strictly one valid JSON object matching `{ "title": string, "lead": string, "hookTweet": string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
-          "Manuscript & Candidate Assets:\n" + manuscript.slice(0, 96_000),
+          `Manuscript & Candidate Assets:\n${manuscript.slice(0, 96_000)}`,
         ].join("\n\n");
         const res = await ai.call("chat", {
           json: true,
@@ -2802,19 +2819,19 @@ export function postStudio(ctx: PostCtx): PostModel {
       return noteKey;
     },
 
-    async upsertExternalReceipt(input: UpsertExternalReceiptInput) {
-      await loaded;
+    upsertExternalReceipt: serializeReceiptWrites(async (input: UpsertExternalReceiptInput) => {
+      await Promise.all([loaded, localReady(notesSlice)]);
       if (!RECEIPT_CHANNEL_PATTERN.test(input.platform)) {
         throw refusal("Enter a valid channel identifier.");
       }
       const cleanedUrl = safeUrl(input.url);
       if (!cleanedUrl) throw refusal("Enter a valid https:// post URL.");
-      const city = ctx.city.now().did;
+      const { did: city, me } = ctx.city.now();
       if (!city) throw refusal("No city selected.");
-
+      const context = receiptContext(studio.getSnapshot(), input);
+      if (!context) throw refusal("This receipt belongs to a different viewer, city, or event.");
+      const { draft, existing, material, event: eventRef } = context;
       const now = ctx.clock.now();
-      const existing = input.noteKey ? notesSlice.getSnapshot().find((n) => n.key === input.noteKey) : undefined;
-      const draft = input.draftId ? localCell.getSnapshot().drafts.find((d) => d.id === input.draftId) : undefined;
       const noteKey = existing?.key ?? input.noteKey ?? newKey(now, (input.title ?? draft?.title ?? input.text ?? "post").slice(0, 16));
 
       const receiptId = cleanedUrl.split("/").filter(Boolean).at(-1)?.slice(0, 200) || noteKey;
@@ -2829,6 +2846,20 @@ export function postStudio(ctx: PostCtx): PostModel {
       const mergedReceipts = [...(existing?.receipts ?? [])].filter(
         (r) => !(r.platform === incomingReceipt.platform && r.url === incomingReceipt.url),
       );
+      if (mergedReceipts.length >= 30) throw refusal("This post has reached its receipt limit.");
+      if (
+        existing?.receipts.some(
+          (r) =>
+            r.platform === incomingReceipt.platform &&
+            r.url === incomingReceipt.url &&
+            r.handle === incomingReceipt.handle &&
+            r.owner === incomingReceipt.owner,
+        ) &&
+        existing.event === eventRef
+      ) {
+        if (input.archiveDraft && draft) await removeDraftLocal(draft.id);
+        return { noteKey, receiptCount: existing.receipts.length };
+      }
       mergedReceipts.push(incomingReceipt);
 
       const draftSegments = draft ? contentOf(draft) : [];
@@ -2840,6 +2871,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         input.text?.trim() ||
         (explicitSegments.length > 0 ? explicitSegments.join("\n\n").trim() : "") ||
         input.title?.trim() ||
+        existing?.segments.join("\n\n").trim() ||
+        material?.title.trim() ||
         (draft?.format === "article"
           ? articleToLongPostText(draft).text
           : draftSegments
@@ -2876,11 +2909,12 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...new Set([
           ...(existing?.from ?? []),
           ...(draft?.from ?? []),
+          ...(material ? [material.ref] : []),
           ...(input.from ?? []),
           ...allMedia.map((m) => m.fromRef ?? "").filter(Boolean),
         ]),
       ].slice(0, 40);
-      const eventRef = existing?.event ?? input.event ?? draft?.event;
+      if (ctx.city.now().did !== city || ctx.city.now().me !== me) throw refusal("The viewer or city changed. Reopen Post and retry.");
 
       await Notes.put(ctx.store, {
         to: city,
@@ -2890,7 +2924,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           text: fallbackText.slice(0, 20_000),
           segments: noteSegments.length > 0 ? noteSegments : ["Post"],
           ...(allMedia.length > 0 ? { media: allMedia } : {}),
-          receipts: mergedReceipts.slice(0, 30),
+          receipts: mergedReceipts,
           ...(eventRef ? { event: eventRef } : {}),
           ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
         },
@@ -2900,7 +2934,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         await removeDraftLocal(draft.id);
       }
       return { noteKey, receiptCount: mergedReceipts.length };
-    },
+    }),
 
     async readMaterialFile(cid) {
       const trimmed = cid.trim();

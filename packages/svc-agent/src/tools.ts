@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import { readTranscript, recapDelay } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -36,6 +37,7 @@ import {
 } from "./deck-audio.ts";
 import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
+import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -1072,6 +1074,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       }
 
       const rawFiles = asArray(input.files) ?? [];
+      const source = ctx.store?.recap(ctx.jobId);
+      if (source) {
+        if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
+        if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
+        const raw = source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+        const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
+        parsedBody = bindRecapEdition(source, parsedBody, ctx.store?.getJob(ctx.jobId)?.deliverables ?? [], segs);
+      }
       const blobs: DeliverableBlobItem[] = [];
       if (rawFiles.length > 0) {
         const activeAttachments = ctx.attachments ?? attachments;
@@ -1414,6 +1424,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const VALID_ROUTINE_EVENTS = new Set(["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"]);
 
   const isValidRoutineScheduleString = (raw: string): boolean => {
+    if (recapDelay(raw) !== undefined) return true;
     if (/^once:(\d+)$/.test(raw)) {
       const ms = Number(raw.slice(5));
       return Number.isSafeInteger(ms) && ms > 0;
@@ -1492,7 +1503,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         prompt: { type: "string", description: "Self-contained workflow instruction the bot runs when triggered." },
         schedule: {
           type: "string",
-          description: "Time schedule matching `daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or `once:<epochMs>`.",
+          description:
+            "Time schedule matching `daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, `once:<epochMs>`, or `after-event:30` on city Pol for two reviewed Post drafts 30 minutes after public events.",
         },
         eventType: {
           type: "string",
@@ -1504,7 +1516,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         id: { type: "string", description: "Optional existing Routine identifier to update or toggle." },
       },
     },
-    needsApproval: false,
+    needsApproval: (input) =>
+      typeof input.schedule === "string" && recapDelay(input.schedule.trim()) !== undefined && input.enabled !== false,
     async execute(input, ctx) {
       const bot = ctx.bot?.trim();
       if (!bot) throw new Error("routine_save requires an active persistent bot session");
@@ -1520,8 +1533,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         throw new Error(`eventType must be one of ${[...VALID_ROUTINE_EVENTS].join(", ")}`);
       }
       const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
+      if (recapDelay(schedule) !== undefined && !ctx.is?.(ctx.asker, "coordinator"))
+        throw new SvcFailure("deny", "Only a city coordinator can enable event recaps.");
       if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
-        throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, or once:<epochMs>");
+        throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<0-1440>");
       }
       const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
       try {
@@ -1798,6 +1813,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const activeRecordings = new Map<string, Promise<unknown>>();
   const transcribeAudioTool: AgentTool = {
     name: "transcribe_audio",
     description:
@@ -1820,25 +1836,50 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const langArg = typeof input.lang === "string" && input.lang.trim() !== "" ? input.lang.trim() : undefined;
       const mimeArg = typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim() : undefined;
       const activeAttachments = ctx.attachments ?? attachments;
+      const source = ctx.store?.recap(ctx.jobId);
+      if (source) {
+        if (!source.audio || cidArg !== source.audio || pathArg || textArg)
+          throw new Error("Use only this event’s recording or its existing transcript.");
+      }
       if (pathArg && !activeAttachments.readFile(ctx.jobId, pathArg)) {
         const fallbackBytes = await readStagedOrWorkspaceFile(ctx, pathArg);
         const { relPath } = resolveWorkspacePath(pathArg, false);
         activeAttachments.stageFiles(ctx.jobId, [{ path: relPath, bytes: fallbackBytes }]);
       }
-      const res = await transcribeHostAudio({
-        billing: charge(ctx, "transcription"),
-        jobId: ctx.jobId,
-        ...(pathArg ? { path: pathArg } : {}),
-        ...(cidArg ? { cid: cidArg } : {}),
-        ...(textArg ? { transcriptText: textArg } : {}),
-        ...(langArg ? { lang: langArg } : {}),
-        ...(mimeArg ? { mime: mimeArg } : {}),
-        attachments: activeAttachments,
-        readBlob: (c) => readAuthorizedHostBlob(ctx, c),
-        ...((ctx.transcribeAudio ?? opts.transcribeAudio) ? { transcribeAudio: ctx.transcribeAudio ?? opts.transcribeAudio } : {}),
-        ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
-        signal: ctx.signal,
-      });
+      const transcribe = (audio = cidArg, mime = mimeArg) =>
+        transcribeHostAudio({
+          billing: charge(ctx, "transcription"),
+          jobId: ctx.jobId,
+          ...(pathArg ? { path: pathArg } : {}),
+          ...(audio ? { cid: audio } : {}),
+          ...(textArg ? { transcriptText: textArg } : {}),
+          ...(langArg ? { lang: langArg } : {}),
+          ...(mime ? { mime } : {}),
+          attachments: activeAttachments,
+          readBlob: (c) => readAuthorizedHostBlob(ctx, c),
+          ...((ctx.transcribeAudio ?? opts.transcribeAudio) ? { transcribeAudio: ctx.transcribeAudio ?? opts.transcribeAudio } : {}),
+          ...((ctx.hub ?? opts.hub) ? { hub: ctx.hub ?? opts.hub } : {}),
+          signal: ctx.signal,
+        });
+      if (source) {
+        const active = activeRecordings.get(ctx.jobId);
+        if (active) return active;
+        const prepare = async () => {
+          await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe);
+          const result = recordingFile(activeAttachments, ctx.jobId);
+          if (!result) throw new Error("No speech was found in this recording.");
+          await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
+          return result.receipt;
+        };
+        const pending = prepare();
+        activeRecordings.set(ctx.jobId, pending);
+        try {
+          return await pending;
+        } finally {
+          activeRecordings.delete(ctx.jobId);
+        }
+      }
+      const res = await transcribe();
       return {
         source: res.source,
         ...(res.model ? { model: res.model } : {}),

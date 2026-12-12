@@ -83,6 +83,8 @@ test("post interface plugin registers into main when model arrives and unregiste
 
   const replyCalls: ({ readonly force?: boolean } | undefined)[] = [];
   const studioCell = cell(SNAP);
+  const recapId = `recap-${"ab".repeat(16)}-`;
+  const syncRecaps = vi.fn(async (job?: string) => (job === "recap-1" ? { draftId: `${recapId}story` } : {}));
   const ops = {
     readStudio: async () => studioCell.getSnapshot(),
     createDraft: async () => "d2",
@@ -99,6 +101,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     unscheduleDraft: async () => {},
     takeDownNote: async () => {},
     refreshConnections: async () => {},
+    syncRecaps,
     startPlatformAuth: async () => ({ kind: "oauth", url: "https://example.com/oauth" }),
     connectPlatform: async () => {},
     disconnectPlatform: async () => {},
@@ -164,6 +167,29 @@ test("post interface plugin registers into main when model arrives and unregiste
     ).toBe("true"),
   );
 
+  frame.open("other");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
+  const original = SNAP.drafts[0];
+  if (!original) throw new Error("Missing original fixture");
+  const pair = ["story", "manuscript"].map((edition) => ({
+    ...original,
+    id: recapId + edition,
+    format: "article" as const,
+    title: edition,
+    targets: [],
+    event: "did:zu:ada~session",
+    from: ["did:zu:ada~take"],
+    blocks: [{ id: "p1", kind: "paragraph" as const, text: `${edition} text` }],
+  }));
+  studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...pair] });
+  frame.open("post", "recap/recap-1");
+  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1"));
+  const partner = () => [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")][0];
+  await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Transcript"));
+  partner()?.click();
+  await vi.waitFor(() => expect(partner()?.textContent).toBe("Illustrated Story"));
+  frame.open("other");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   await app.dispose();
   await vi.waitFor(() => expect(hasMainEntry(root, "post")).toBe(false));
 

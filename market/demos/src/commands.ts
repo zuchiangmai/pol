@@ -716,7 +716,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         name: s.doc(s.string(160), "Human-readable routine label"),
         prompt: s.doc(s.string(8000), "Instruction prompt executed when triggered"),
         enabled: s.optional(s.doc(s.boolean(), "Whether automatic routine runs are active")),
-        schedule: s.optional(s.doc(s.string(120), "Schedule trigger such as daily:08:00 or weekly:5:09:00")),
+        schedule: s.optional(s.doc(s.string(120), "Time schedule or after-event:30 to prepare Post drafts on Pol after each event")),
         timezone: s.optional(s.doc(s.string(80), "Optional IANA timezone (defaults to UTC)")),
         eventType: s.optional(s.doc(s.string(80), "Optional city record trigger such as arc/item or ev/event")),
         plugins: s.optional(s.array(s.string(64), 32)),

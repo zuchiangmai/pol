@@ -397,7 +397,15 @@ export class AgentGate {
     const { jobId, owner, bot, signal } = session;
     if (!bot) return false;
     const write = () =>
-      stageBotMemory(sandbox, jobId, this.opts.store.listMemories(this.opts.city, owner, bot), timeoutMs, signal, allowNet);
+      stageBotMemory(
+        sandbox,
+        jobId,
+        this.opts.store.recap(jobId) ? [] : this.opts.store.listMemories(this.opts.city, owner, bot),
+        timeoutMs,
+        signal,
+        allowNet,
+        owner === this.opts.city && (bot === "pol" || bot === "content"),
+      );
     const previous = this.memoryWrites.get(jobId);
     const pending = previous ? previous.then(write, write) : write();
     this.memoryWrites.set(jobId, pending);
