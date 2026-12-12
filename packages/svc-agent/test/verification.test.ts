@@ -94,6 +94,10 @@ function search(limit = 10) {
   return { calls: [{ id: "source", type: "function", function: { name: "search_records", arguments: JSON.stringify(args) } }] };
 }
 
+function declare(args: Record<string, unknown>) {
+  return { calls: [{ id: "goal", type: "function", function: { name: "pol_declare_goal", arguments: JSON.stringify(args) } }] };
+}
+
 test("a grounded shortlist and an explicit shortfall are accepted only when the search covers the reported results", async () => {
   const h = mount(
     search(),
@@ -211,6 +215,49 @@ test.each([
 const paragraph = { kind: "paragraph", text: "We tested the new workshop format together." };
 const draft = deliver([paragraph]);
 
+test("pi can specify the delivery in any language and must back it with fresh source evidence", async () => {
+  const goal = declare({ kind: "draft", expected: "post_article", count: 1, sourced: true });
+  const article = deliver([{ kind: "paragraph", text: "We attended the Town hall." }]);
+  const h = mount(goal, search(), article, { text: "Listo." }, goal, article, { text: "Listo." }, { text: "Sí." });
+  await h.addSource("one", "Town hall");
+  const first = await h.request("Redacta un artículo con fuentes.");
+  expect(first.job.state).toBe("done");
+  expect(h.toolMessages.join("")).toContain('"sourced":true');
+  const second = await h.request("Redacta otro artículo con fuentes.");
+  expect(second.job.state).toBe("stopped");
+  expect(second.job.stopReason).toMatch(/source reference/);
+  expect((await h.request("¿Puedo revisarlo?")).job.state).toBe("done");
+});
+
+test("pi cannot downgrade user requirements or turn review into publication", async () => {
+  const simple = declare({ kind: "draft", expected: "post_article", count: 1 });
+  const publish = declare({ kind: "publish", target: "notice/post" });
+  const h = mount(simple, draft, { text: "Ready." }, simple, draft, { text: "Ready." }, publish, { text: "Published." });
+  expect((await h.request("起草三篇文章。")).job.state).toBe("stopped");
+  expect((await h.request("Write an illustrated article.")).job.stopReason).toMatch(/image/);
+  expect((await h.request("Draft a notice for my review.")).job.stopReason).toMatch(/draft/);
+});
+
+test("declaring a publication target neither redirects nor confirms an unapproved write", async () => {
+  const notice = declare({ kind: "publish", target: "notice/post" });
+  const archive = declare({ kind: "publish", target: "arc/item" });
+  const h = mount(notice, archive, { text: "Published." });
+  const { job } = await h.request("Publish this notice.");
+  expect(h.toolMessages.join("")).toContain('"target":"notice/post"');
+  expect(h.toolMessages.join("")).toContain("Only the requested publication destination");
+  expect(job.state).toBe("stopped");
+  expect(job.stopReason).toMatch(/publication was not confirmed/i);
+});
+
+test("a malformed pi declaration cannot complete as an answer, and retrying with a grounded shortlist works", async () => {
+  const invalid = declare({ kind: "shortlist", count: "one" });
+  const valid = declare({ kind: "shortlist", count: 1 });
+  const h = mount(invalid, { text: "Listo." }, invalid, valid, search(), { text: "Town hall." });
+  await h.addSource("one", "Town hall");
+  expect((await h.request("Elige una charla.")).job.state).toBe("stopped");
+  expect((await h.request("Elige una charla.")).job.state).toBe("done");
+});
+
 test.each([
   ["Write an illustrated article for my review.", "I will start writing."],
   ["Synthesize recording and PPT into an illustrated article", "I will start writing."],
@@ -219,6 +266,7 @@ test.each([
   ["能帮我写三篇图文稿吗？", "马上开始。"],
   ["先只要候选列表，三场就好。", "完成。"],
   ["请写三篇图文稿，先给我审。", "开始写。"],
+  ["起草三篇文章。", "已完成。"],
   ["Publish this notice to the bulletin.", "Published!"],
   ["列出三场可写稿的活动，附出处。", "已整理好三场。"],
 ])("cannot complete %s on the strength of a model assertion alone", async (ask, text) => {
@@ -234,6 +282,63 @@ test.each([
 test("a notice cannot be substituted with an unrelated article", async () => {
   const h = mount(draft, { text: "Ready." });
   expect((await h.request("Draft a Friday venue notice.")).job.state).toBe("stopped");
+});
+
+test("user corrections can change the quantity without erasing other delivery requirements", () => {
+  const initial = requestedGoal("起草十二篇图文稿，附出处。");
+  expect(initial).toEqual({ kind: "draft", count: 12, expected: "post_article", illustrated: true, sourced: true });
+  expect(requestedGoal("写十二篇文章。")).toMatchObject({ kind: "draft", count: 12 });
+  expect(requestedGoal("改成两篇。", initial)).toEqual({ ...initial, count: 2 });
+  expect(requestedGoal("参考一场讲座。", initial)).toEqual(initial);
+  expect(requestedGoal("Write two drafts.")).toMatchObject({ kind: "draft", count: 2 });
+  expect(requestedGoal("改成纯文字，仍需附出处。", initial)).toEqual({ ...initial, illustrated: false });
+});
+
+test("a declared goal survives replay and can only be reduced by a new user instruction on a live run", () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-agent-goal-"));
+  const path = agentDbPath(root);
+  const store = new AgentStore(path);
+  cleanup.push(() => {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const { job } = store.createJob({ city, asker, ask: "Redacta tres artículos.", slot: "main", think: false, messages: [], now: 100 });
+  const lease = store.inbox.claim(job.id, 101, () => 102);
+  if (!lease) throw new Error("Missing lease");
+  store.inbox.dispatch(lease, 102);
+  const goal = { kind: "draft", count: 3, expected: "post_article", illustrated: true, sourced: true };
+  const first = store.receipts.declare(lease, goal);
+  expect(store.receipts.requestsPictures(lease)).toBe(false);
+  store.appendEvent(job.id, "plan", { steps: [] }, 103);
+  expect(store.receipts.declare(lease, goal)).toEqual(first);
+  const second = new AgentStore(path);
+  try {
+    expect(second.receipts.evidence(lease)).toMatchObject({ goal, events: [{ kind: "plan" }] });
+  } finally {
+    second.close();
+  }
+  for (const invalid of [
+    { kind: "answer" },
+    { kind: "publish" },
+    { ...goal, count: 1 },
+    { ...goal, count: 3.5 },
+    { ...goal, expected: "report" },
+    { ...goal, illustrated: false },
+    { ...goal, sourced: false },
+    { ...goal, version: 1 },
+  ]) {
+    expect(() => store.receipts.declare(lease, invalid)).toThrow();
+  }
+  expect(store.receipts.evidence(lease).goal).toEqual(goal);
+  store.inbox.acknowledge(lease, 104);
+  store.inbox.enqueue({ jobId: job.id, asker, prompt: "改成一篇，纯文字。", at: 105 }, "steer");
+  expect(() => store.receipts.declare(lease, goal)).toThrow(/changed/);
+  store.inbox.dispatch(lease, 106);
+  const corrected = { ...goal, count: 1, illustrated: false };
+  expect(store.receipts.evidence(lease)).toMatchObject({ goal: corrected, events: [] });
+  expect(store.receipts.declare(lease, corrected).version).toBeGreaterThan(first.version);
+  store.inbox.relinquish(lease);
+  expect(() => store.receipts.declare(lease, corrected)).toThrow(/expired/);
 });
 
 test("restoring a draft checkpoint without a verified final answer keeps it unfinished", async () => {

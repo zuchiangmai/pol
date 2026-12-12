@@ -1,10 +1,11 @@
-import { ARCHIVE_READ, TOOL_PREVIEW_BYTES } from "./tool-results.ts";
+import { ARCHIVE_MCP_READ, ARCHIVE_READ, TOOL_PREVIEW_BYTES } from "./tool-results.ts";
 
 export const PI_OUTPUT_FILTER = String.raw`
 import { createInterface } from "node:readline";
 
 const archive = new Set();
 const read = ${ARCHIVE_READ};
+const mcpRead = ${ARCHIVE_MCP_READ};
 function evidence(event) {
   const content = event.result?.content;
   const text = Array.isArray(content) && content.length === 1 ? content[0]?.text : content;
@@ -24,19 +25,43 @@ function evidence(event) {
 }
 
 let last;
+let ended = false;
+const finals = new Map();
 let remaining = 128000;
 for await (let line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   let event;
   try { event = JSON.parse(line); } catch { continue; }
-  if (event?.type === "message_end" && event.message?.role === "assistant") last = event.message;
+  if (event?.type === "agent_start" || event?.type === "turn_start" || (event?.type === "message_end" && event.message?.role === "assistant")) {
+    finals.clear();
+    ended = false;
+    last = event.type === "message_end" ? event.message : undefined;
+  }
   if (event?.type === "agent_end" && Array.isArray(event.messages)) {
-    last = event.messages.findLast(m => m?.role === "assistant") ?? last;
+    ended = event.willRetry !== true;
+    last = ended ? event.messages.findLast(m => m?.role === "assistant") ?? last : undefined;
+  }
+  if (event?.type === "agent_settled") {
+    if (event.aborted) last = {role:"assistant",stopReason:"aborted"};
+    if (ended && last?.stopReason === "toolUse" && Array.isArray(last.content)) {
+      const calls = last.content.filter(c => c?.type === "toolCall");
+      if (calls.length && calls.every(c => finals.get(c.id)?.name === c.name)) {
+        last = {role:"assistant",stopReason:"stop",content:calls.map(c => finals.get(c.id).text).join("\n")};
+      }
+    }
   }
   if ((event?.type === "tool_execution_start" || event?.type === "tool_execution_end") &&
       typeof event.toolName === "string" && !event.toolName.startsWith("pol_")) {
     let max = 8192;
-    if (event.toolName === "bash" && typeof event.toolCallId === "string") {
-      if (event.type === "tool_execution_start" && read.test(event.args?.command)) {
+    if (event.type === "tool_execution_end" && event.result?.terminate === true && event.isError === false && typeof event.toolCallId === "string") {
+      const {details,content} = event.result;
+      const text = event.toolName === "structured_output" && details && typeof details === "object"
+        ? JSON.stringify(details)
+        : Array.isArray(content) ? content.filter(c => c?.type === "text").map(c => c.text).join("\n") : content;
+      if (typeof text === "string" && text.trim() && Buffer.byteLength(text) <= 128000) finals.set(event.toolCallId,{name:event.toolName,text});
+    }
+    const mcp = mcpRead.test(event.toolName);
+    if ((event.toolName === "bash" || mcp) && typeof event.toolCallId === "string") {
+      if (event.type === "tool_execution_start" && (mcp || read.test(event.args?.command))) {
         archive.add(event.toolCallId);
         max = 32768;
       }
@@ -47,6 +72,10 @@ for await (let line of createInterface({ input: process.stdin, crlfDelay: Infini
           max = 32768;
         }
       }
+    }
+    if (event.type === "tool_execution_end" && (event.toolName.startsWith("mcp__pol__") || event.toolName==="codemode") && max===8192) {
+      const {type,toolName,toolCallId,isError} = event;
+      line = JSON.stringify({type,toolName,toolCallId,isError,result:{content:isError?"Tool failed":"Result retained in Pi"}});
     }
     if (Buffer.byteLength(line) > max) {
       const { type, toolName, toolCallId, isError } = event;
@@ -71,9 +100,10 @@ if (last) {
 
 export const PI_TOOL_PREVIEW = `
   pi.on?.("tool_result", async (event, ctx) => {
-    if (event.toolName !== "bash" || event.isError || event.content?.length !== 1 || event.content[0].type !== "text") return;
+    const mcp = ${ARCHIVE_MCP_READ}.exec(event.toolName)?.[1];
+    if ((!mcp && event.toolName !== "bash") || event.isError || event.content?.length !== 1 || event.content[0].type !== "text") return;
     const cap = ${TOOL_PREVIEW_BYTES};
-    const read = ${ARCHIVE_READ}.exec(event.input?.command)?.[1];
+    const read = mcp ?? ${ARCHIVE_READ}.exec(event.input?.command)?.[1];
     const legacy = read === "list" || read === "search";
     let raw = event.content[0].text;
     let fullOutputPath = event.details?.fullOutputPath;

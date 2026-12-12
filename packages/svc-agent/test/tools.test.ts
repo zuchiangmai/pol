@@ -1,17 +1,18 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Services, Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, provider, ward } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, signRecord, type ValueMap } from "@pol/zu";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
 import { buildPolPiBridgeSource } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
-import { createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
+import { type AgentTool, createBuiltinTools, resolveWorkspacePath, ToolRegistry } from "../src/tools.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -120,20 +121,58 @@ const HOST_TOOLS = [
   "list_services",
   "web_search",
   "web_fetch",
-  "tool_search",
   "update_plan",
   "ask_owner",
   "inspect_deck",
   "transcribe_audio",
   "synthesize_deck_article",
   "draw_illustration",
+  "declare_goal",
   "deliver_draft",
   "publish_city_notice",
   "publish_city_archive",
   "propose_actions",
   "propose_draft",
+  "subagents",
 ];
 const BOT_TOOLS = ["memory_save", "memory_remove", "skill_save", "routine_save", "handoff_to_bot"];
+
+test("pi exposes the live host schemas only within the session profile, web, bot and pass gates", async () => {
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const plan = tools.get("update_plan");
+  if (!plan) throw new Error("Missing plan tool");
+  tools.register({ ...plan, description: "Host's version", parameters: { type: "object", properties: { revision: { type: "integer" } } } });
+  tools.register({ ...plan, name: "private_host_tool" });
+  type Spec = Pick<AgentTool, "name" | "description" | "parameters">;
+  const dir = mkdtempSync(join(tmpdir(), "pi-tool-schemas-"));
+  try {
+    const file = join(dir, "bridge.mjs");
+    const allowedTools = new Set(tools.list(true).map((tool) => tool.name));
+    allowedTools.delete("search_records");
+    writeFileSync(file, buildPolPiBridgeSource({ tools, allowedTools }));
+    const bridge: { default(pi: { registerTool(tool: Spec): void }): void } = await import(pathToFileURL(file).href);
+    const registered = new Map<string, Spec>();
+    const registerTool = (tool: Spec) => registered.set(tool.name, tool);
+    vi.stubEnv("POL_WEB", undefined).stubEnv("POL_BOT", undefined).stubEnv("POL_CAP_CID", undefined);
+    bridge.default({ registerTool });
+    for (const name of ["web_search", "web_fetch", "publish_city_notice", "publish_city_archive", ...BOT_TOOLS]) {
+      expect(registered.has(`pol_${name}`)).toBe(false);
+    }
+    vi.stubEnv("POL_WEB", "1").stubEnv("POL_BOT", "bot").stubEnv("POL_CAP_CID", "cap");
+    registered.clear();
+    bridge.default({ registerTool });
+    expect(registered.has("pol_private_host_tool")).toBe(false);
+    expect(registered.has("pol_search_records")).toBe(false);
+    for (const name of [...HOST_TOOLS, ...BOT_TOOLS].filter((name) => allowedTools.has(name))) {
+      const host = tools.get(name);
+      expect(registered.get(`pol_${name}`)).toMatchObject({ description: host?.description });
+      expect(registered.get(`pol_${name}`)?.parameters).toEqual(host?.parameters);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("every builtin host tool is bridged into pi, and /workspace path boundaries hold", () => {
   const cfg = Config({});
@@ -270,7 +309,7 @@ test("multi-turn pi job keeps one cloud computer across write, edit, bash, read,
   }
 }, 30_000);
 
-test("search_records cursor pagination, list_services permission filtering, and tool_search BM25 discovery", async () => {
+test("search_records paginates and list_services shows only available service calls", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-agent-discovery-"));
   const services = new Services();
 
@@ -393,11 +432,7 @@ test("search_records cursor pagination, list_services permission filtering, and 
     const firstCalls = (asArray(listedSvcs[0]?.calls) ?? []).map((c) => asObject(c)?.name);
     expect(firstCalls).toEqual(["text"]);
 
-    const toolSearch = h.tools.get("tool_search");
-    if (!toolSearch) throw new Error("missing tool_search");
-
-    const translateHits = asArray(asObject(await toolSearch.execute({ query: "translate target language" }, ctx))?.matches) ?? [];
-    expect(asObject(translateHits[0])?.name).toBe("translate.text");
+    expect(h.tools.get("tool_search")).toBeUndefined();
   } finally {
     await h.cleanup();
   }

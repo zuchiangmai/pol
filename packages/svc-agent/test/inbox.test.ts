@@ -41,6 +41,7 @@ function mount(
   const sandbox = vm.sandbox();
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
+  const userTurns: string[][] = [];
   const { provider, runner, gate } = agentProvider({
     city,
     config,
@@ -58,6 +59,7 @@ function mount(
       model: "inbox-v1",
       async chat(req) {
         const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        userTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
         prompts.push(prompt);
         return { model: "inbox-v1", tokens: 10, cut: false, text: `Done ${prompt}`, ...(await chat(prompt)) };
       },
@@ -74,8 +76,147 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, close };
+  return { provider, runner, store, meter, prompts, close, vm, gate, userTurns };
 }
+
+test("Pi steers at a tool boundary and waits for the final answer before a follow-up in the same run", async () => {
+  let job = "";
+  let turn = 0;
+  const h = mount(workspace(), () => {
+    if (turn++ === 0) {
+      h.runner.say(asker, job, "Change the title");
+      h.runner.say(asker, job, "/followup Summarize it");
+    }
+    if (turn < 4) {
+      return {
+        calls: [{ id: `read${turn}`, type: "function", function: { name: "ls", arguments: JSON.stringify({ path: `section${turn}` }) } }],
+      };
+    }
+    return {};
+  });
+  job = h.runner.start(asker, { ask: "Draft it" }).job;
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft it", "Change the title", "Change the title", "Change the title", "Summarize it"]);
+  expect(h.vm.piRuns).toHaveLength(1);
+  const saved = h.store.getJob(job);
+  expect(saved?.state).toBe("done");
+  expect(saved?.messages.filter((m) => m.role !== "system").map((m) => m.content)).toEqual([
+    "Draft it",
+    "Change the title",
+    "Done Change the title",
+    "Summarize it",
+    "Done Summarize it",
+  ]);
+});
+
+test("the gate only offers the active requester's input and an unconfirmed offer survives interruption", async () => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { ask: "First" });
+  const lease = h.store.inbox.claim(job, 100, () => 101);
+  if (!lease) throw new Error("Expected a run");
+  h.store.inbox.dispatch(lease, 101);
+  h.runner.say(asker, job, "/followup Deliver later");
+  const issue = (actor: string) =>
+    h.gate.issueToken({
+      lease,
+      jobId: job,
+      city,
+      asker: actor,
+      owner: asker,
+      slot: "main",
+      think: false,
+      stepCap: 5,
+      tokenCap: 10_000,
+      defaultStepTokens: 500,
+      stepsUsed: 1,
+      tokensUsed: 1,
+      previousReply: "Ready",
+      signal: new AbortController().signal,
+    });
+  const read = (token: string) =>
+    h.gate.handle(
+      new Request("https://gate/.well-known/pol-agent-gate/inputs", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+  const token = issue(asker);
+  expect(await (await read(issue(other))).json()).toEqual({ input: null });
+  const offered = await (await read(token)).json();
+  expect(offered).toMatchObject({ input: { prompt: "Deliver later", deliverAs: "followUp" } });
+  expect(await (await read(token)).json()).toEqual(offered);
+  expect(h.store.inbox.hasPending(lease)).toBe(true);
+  h.store.inbox.relinquish(lease);
+  expect((await read(token)).status).toBe(401);
+  h.close();
+  const next = mount(root);
+  next.runner.say(asker, job, "Resume");
+  await next.runner.drain();
+  expect(next.prompts).toEqual(["Resume\n\nDeliver later"]);
+});
+
+test("a new soul waits for the next Pi invocation and does not bypass queued work", async () => {
+  let job = "";
+  let once = true;
+  const h = mount(workspace(), () => {
+    if (once) {
+      once = false;
+      h.runner.say(asker, job, "New context", { soul: "Answer in French." });
+      h.runner.say(asker, job, "Include an example");
+    }
+    return {};
+  });
+  job = h.runner.start(asker, { ask: "Old context" }).job;
+  await h.runner.drain();
+  expect(h.vm.piRuns.map((run) => run.prompt)).toEqual(["Old context", "New context\n\nInclude an example"]);
+});
+
+test("a follow-up waiting behind tools does not enter Pi's history before owner approval", async () => {
+  let job = "";
+  let turn = 0;
+  const h = mount(workspace(), () => {
+    turn++;
+    if (turn === 1) {
+      h.runner.say(asker, job, "/followup Await signature");
+      return { calls: [{ id: "draft", type: "function", function: { name: "ls", arguments: "{}" } }] };
+    }
+    if (turn === 2) {
+      return { calls: [{ id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } }] };
+    }
+    return {};
+  });
+  job = h.runner.start(asker, { ask: "Write" }).job;
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("waiting_approval");
+  h.runner.approve(asker, { job, callId: "q", allow: true, input: "Blue" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(
+    h.userTurns
+      .at(-1)
+      ?.join("\n")
+      .match(/Await signature/g),
+  ).toHaveLength(1);
+});
+
+test("repeated text keeps separate queue positions even when the client resends its unchanged context", async () => {
+  const context = { soul: "Be brief", pluginSchemas: "{}" };
+  let job = "";
+  let once = true;
+  const h = mount(workspace(), () => {
+    if (once) {
+      once = false;
+      h.runner.say(asker, job, "Again", context);
+      h.runner.say(asker, job, "Again", context);
+    }
+    return {};
+  });
+  job = h.runner.start(asker, { ...context, ask: "Again" }).job;
+  await h.runner.drain();
+  expect(h.vm.piRuns).toHaveLength(1);
+  expect(h.userTurns.at(-1)).toEqual(["Again", "Again", "Again"]);
+});
 
 test("A, A, B, B on one bot executes only A and B, including after remount", async () => {
   const root = workspace();

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
+  AI_QUERYABLE_PLUGINS,
   type AiBilling,
   type AiBudget,
   type AiSlot,
@@ -14,17 +15,20 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
-import type { RunLease } from "./inbox.ts";
+import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS, stageBotMemory } from "./bot-skills.ts";
+import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
+import { PI_LIVE_INPUT } from "./pi-input.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
+import type { SubagentRequest } from "./subagents.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { searchIndex } from "./tool-results.ts";
-import { buildProposedDraft, checkToolDestinationFlow, type ToolRegistry, type ToolRunContext } from "./tools.ts";
+import { buildProposedDraft, checkToolDestinationFlow, createBuiltinTools, ToolRegistry, type ToolRunContext } from "./tools.ts";
 import { CITY_PUBLISH_TOOLS } from "./verification.ts";
 
 export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
@@ -40,17 +44,18 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "list_services",
   "web_search",
   "web_fetch",
-  "tool_search",
   "inspect_deck",
   "transcribe_audio",
   "synthesize_deck_article",
   "draw_illustration",
+  "declare_goal",
   "deliver_draft",
   "publish_city_notice",
   "publish_city_archive",
   "propose_actions",
-  "ask_owner",
   "propose_draft",
+  "ask_owner",
+  "subagents",
   "memory_save",
   "memory_remove",
   "skill_save",
@@ -59,6 +64,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
 ]);
 
 export interface GateRunSession {
+  onSubagents?: ToolRunContext["onSubagents"];
   readonly routine?: boolean;
   readonly jobId: string;
   readonly runKey?: string;
@@ -72,7 +78,6 @@ export interface GateRunSession {
   readonly passCredentialJson?: string;
   readonly bot?: string;
   readonly soul?: string;
-  readonly memoryMarkdown?: string;
   readonly plugins?: readonly string[];
   readonly pluginSchemas?: string;
   readonly allowedTools?: ReadonlySet<string>;
@@ -89,6 +94,9 @@ export interface GateRunSession {
   model?: string;
   interruption?: AgentInterruption;
   toolInterruption?: AgentInterruption;
+  offeredInput?: LiveInput;
+  previousReply?: string;
+  readonly onInput?: (prompt: string, reply?: string) => void;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -144,6 +152,7 @@ export interface AgentGateOptions {
 }
 
 interface TokenEntry {
+  readonly answerOnly?: (req: Request) => Promise<Response>;
   readonly tokenDigest: Buffer;
   readonly tokenLength: number;
   readonly session: GateRunSession;
@@ -362,6 +371,7 @@ function normalizeRestPath(reqUrl: string, rest?: string): string {
 
 export class AgentGate {
   private readonly opts: AgentGateOptions;
+  private readonly memoryWrites = new Map<string, Promise<boolean>>();
   private readonly tokens = new Map<string, TokenEntry>();
   private readonly now: () => number;
 
@@ -372,6 +382,30 @@ export class AgentGate {
 
   modelForSlot(slot: AiSlot): ModelTarget {
     return this.opts.modelForSlot?.(slot) ?? this.opts.hub?.aiChain(slot)[0] ?? { provider: "pol", model: "pol-routed" };
+  }
+
+  bridgeSource(session: GateRunSession): string {
+    return buildPolPiBridgeSource({ tools: this.opts.tools, ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}) });
+  }
+
+  async stageBotMemory(
+    sandbox: SandboxBackend,
+    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal">,
+    timeoutMs: number,
+    allowNet?: boolean,
+  ): Promise<boolean> {
+    const { jobId, owner, bot, signal } = session;
+    if (!bot) return false;
+    const write = () =>
+      stageBotMemory(sandbox, jobId, this.opts.store.listMemories(this.opts.city, owner, bot), timeoutMs, signal, allowNet);
+    const previous = this.memoryWrites.get(jobId);
+    const pending = previous ? previous.then(write, write) : write();
+    this.memoryWrites.set(jobId, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.memoryWrites.get(jobId) === pending) this.memoryWrites.delete(jobId);
+    }
   }
 
   checkBudget(asker: string): void {
@@ -408,10 +442,11 @@ export class AgentGate {
     return { used, usage: { ...usage, costMicros, costSource: usage.costSource ?? "configured" } };
   }
 
-  issueToken(session: GateRunSession): string {
+  issueToken(session: GateRunSession, answerOnly?: TokenEntry["answerOnly"]): string {
     const token = `pgt_${randomBytes(32).toString("base64url")}`;
     const entryId = randomUUID();
     this.tokens.set(entryId, {
+      ...(answerOnly ? { answerOnly } : {}),
       tokenDigest: createHash("sha256").update(token).digest(),
       tokenLength: token.length,
       session,
@@ -448,30 +483,35 @@ export class AgentGate {
     };
   }
 
-  private authenticate(req: Request): GateRunSession | undefined {
+  private authenticate(req: Request): TokenEntry | undefined {
     const candidate = extractBearer(req.headers.get("authorization"));
     if (!candidate) return undefined;
     const candidateDigest = createHash("sha256").update(candidate).digest();
-    let matched: GateRunSession | undefined;
+    let matched: TokenEntry | undefined;
     for (const entry of this.tokens.values()) {
       const digestEqual = timingSafeEqual(candidateDigest, entry.tokenDigest);
       if (digestEqual && candidate.length === entry.tokenLength) {
-        matched = entry.session;
+        matched = entry;
       }
     }
-    if (!matched || matched.signal.aborted) return undefined;
-    if (matched.lease && !this.opts.store.inbox.isCurrent(matched.lease)) return undefined;
+    if (!matched || matched.session.signal.aborted) return undefined;
+    if (matched.session.lease && !this.opts.store.inbox.isCurrent(matched.session.lease)) return undefined;
     return matched;
   }
 
   async handle(req: Request, rest?: string): Promise<Response> {
-    const session = this.authenticate(req);
-    if (!session) {
+    const token = this.authenticate(req);
+    if (!token) {
       return openAiError(401, "invalid or expired job gate token", "authentication_error");
     }
 
     const subpath = normalizeRestPath(req.url, rest);
+    const { session, answerOnly } = token;
     try {
+      if (answerOnly) {
+        if (req.method !== "POST" || subpath !== "v1/chat/completions") return openAiError(403, "Subagents cannot use tools.");
+        return await this.opts.store.inbox.withRun(session.lease, () => answerOnly(req));
+      }
       if (req.method === "GET" && subpath === "v1/models") {
         return jsonResponse(200, {
           object: "list",
@@ -481,12 +521,26 @@ export class AgentGate {
       if (req.method === "POST" && subpath === "v1/chat/completions") {
         return await this.opts.store.inbox.withRun(session.lease, () => this.handleChatCompletions(req, session));
       }
+      if (req.method === "POST" && subpath === "inputs") {
+        const ready =
+          !session.routine &&
+          !session.parkedApproval &&
+          !session.interruption &&
+          session.stepsUsed < session.stepCap &&
+          session.tokensUsed < session.tokenCap;
+        const input =
+          ready && session.lease?.jobId === session.jobId ? this.opts.store.inbox.nextLive(session.lease, session.asker) : undefined;
+        if (input?.deliverAs === "followUp" && session.previousReply === undefined) return jsonResponse(200, { input: null });
+        if (input) session.offeredInput = input;
+        return jsonResponse(200, { input: input ?? null });
+      }
       if (req.method === "POST" && subpath === "rpc") {
         return await this.opts.store.inbox.withRun(session.lease, () => this.handleRpc(req, session));
       }
       return openAiError(404, `unknown gate endpoint: ${subpath}`, "not_found_error");
     } catch (err) {
       if (err instanceof GateHttpError) return openAiError(err.status, err.message);
+      if (answerOnly) return openAiError(500, modelInterruption(err).message);
       if (subpath === "v1/chat/completions") {
         const failure = modelInterruption(err);
         session.interruption = failure;
@@ -566,6 +620,13 @@ export class AgentGate {
     const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget, session.defaultStepTokens));
     const think = session.think && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
 
+    const offered = session.offeredInput;
+    const latest = messages.at(-1);
+    if (offered && session.lease && latest?.role === "user" && latest.content === offered.prompt) {
+      this.opts.store.inbox.dispatchLive(session.lease, session.asker, offered);
+      delete session.offeredInput;
+      session.onInput?.(offered.prompt, session.previousReply);
+    }
     const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
     const commitAnswer = (answer: AgentChatAnswer) => {
       if (answer.cut) session.interruption = new AgentInterruption("output");
@@ -576,6 +637,8 @@ export class AgentGate {
       session.tokensUsed += used;
 
       const toolCalls = answer.cut ? [] : normalizeAnswerToolCalls(answer.calls);
+      if (!answer.cut && toolCalls.length === 0) session.previousReply = answer.text;
+      else delete session.previousReply;
       const now = this.now();
       this.opts.store.appendEvent(
         session.jobId,
@@ -802,6 +865,86 @@ export class AgentGate {
     });
   }
 
+  async delegate(opts: RunPiInSandboxOptions, batch: SubagentRequest, signal: AbortSignal) {
+    const { session, store } = opts;
+    const { recoverSubagents, runSubagents } = await import("./subagents.ts");
+    signal.throwIfAborted();
+    if (batch.mode === "recover") {
+      const path =
+        !session.routine && session.lease?.jobId === session.jobId ? store.previousWorkflow(session.lease, session.asker) : undefined;
+      if (!path) throw new Error("No interrupted reviews are available for this request.");
+      const results = await recoverSubagents(path, signal);
+      store.inbox.assertCurrent(session.lease);
+      return results;
+    }
+    const path = store.workflowPath(session.jobId, session.lease?.taskId ?? session.runKey ?? session.jobId, batch, session.lease);
+    const budget = Math.floor((session.tokenCap - session.tokensUsed) / (batch.tasks.length + 1));
+    return runSubagents(path, batch, signal, async (brief, active) => {
+      store.inbox.assertCurrent(session.lease);
+      if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
+      let text: string | undefined;
+      const token = this.issueToken(session, async (req) => {
+        this.revokeToken(token);
+        const body = await readJsonBody(req);
+        const messages = parseIncomingMessages(body.messages);
+        const available = Math.min(budget, session.tokenCap - session.tokensUsed) - Buffer.byteLength(JSON.stringify(messages));
+        if (available < 1) throw new AgentInterruption("turn_tokens");
+        if (!messages.length || asArray(body.tools)?.length || !body.stream) return openAiError(400, "Invalid subagent request.");
+        active.throwIfAborted();
+        store.inbox.assertCurrent(session.lease);
+        if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
+        this.checkBudget(session.asker);
+        session.stepsUsed++;
+        store.updateJob(session.jobId, { stepsUsed: session.stepsUsed, updatedAt: this.now() });
+        const answer = await this.opts.callModel(session.jobId, {
+          messages,
+          slot: session.slot,
+          think: false,
+          purpose: "tool",
+          maxTokens: Math.min(2048, session.defaultStepTokens, available),
+          user: createHash("sha256")
+            .update(session.city + session.asker)
+            .digest("hex")
+            .slice(0, 16),
+          onTextDelta: () => undefined,
+        });
+        const { used, usage } = this.recordUsage(session.asker, messages, answer);
+        session.tokensUsed += used;
+        store.inbox.assertCurrent(session.lease);
+        store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
+        if (answer.cut || answer.calls?.length || !answer.text.trim() || Buffer.byteLength(answer.text) > 32768 || used > budget)
+          throw new AgentInterruption("output");
+        text = answer.text.trim();
+        return buildOpenAiSseResponse({
+          id: `chatcmpl_${randomUUID()}`,
+          created: Math.floor(this.now() / 1000),
+          model: answer.model,
+          text,
+          toolCalls: [],
+          finishReason: "stop",
+          usage: openAiUsage(usage),
+        });
+      });
+      try {
+        const result = await opts.sandbox.exec({
+          language: "sh",
+          sessionId: session.jobId,
+          cwd: "/workspace",
+          signal: active,
+          timeoutMs: opts.timeoutMs,
+          maxOutputBytes: 32768,
+          ...(opts.allowNet === false ? { allowNet: false } : {}),
+          code: 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --provider pol-gate --model "$POL_MODEL" --no-tools --no-mcp --no-extensions --no-skills --no-context-files --no-prompt-templates --no-session --thinking off --system-prompt "Analyze the supplied brief independently. You cannot use tools, publish, approve, or deliver anything." -p "Brief: $POL_BRIEF"',
+          env: { POL_MODEL: this.modelForSlot(session.slot).model, POL_GATE_TOKEN: token, POL_BRIEF: brief },
+        });
+        if (result.timedOut || result.exitCode !== 0 || !text) throw new AgentInterruption("runtime");
+        return text;
+      } finally {
+        this.revokeToken(token);
+      }
+    });
+  }
+
   private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {
     const body = await readJsonBody(req);
     this.opts.store.inbox.assertCurrent();
@@ -828,6 +971,7 @@ export class AgentGate {
     const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
       billing: this.billing(session.jobId, "tool"),
+      ...(session.lease ? { lease: session.lease } : {}),
       publication: { kind: session.routine ? "routine" : "foreground", callId },
       city: session.city,
       ...(session.citySite !== undefined ? { citySite: session.citySite } : {}),
@@ -851,6 +995,7 @@ export class AgentGate {
       ...(session.onDeliverableAdded ? { onDeliverableAdded: session.onDeliverableAdded } : {}),
       ...(session.onMemoryChanged ? { onMemoryChanged: session.onMemoryChanged } : {}),
       ...(session.onHandoff ? { onHandoff: session.onHandoff } : {}),
+      ...(session.onSubagents ? { onSubagents: session.onSubagents } : {}),
       ...(this.opts.keepBlob ? { keepBlob: this.opts.keepBlob } : {}),
       ...(this.opts.drawIllustration ? { drawIllustration: this.opts.drawIllustration } : {}),
       attachments: this.opts.attachments ?? this.opts.tools.attachments,
@@ -983,8 +1128,26 @@ export class AgentGate {
   }
 }
 
-export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): string {
-  const forceWeb = opts?.web === true;
+export function buildPolPiBridgeSource(opts?: {
+  readonly tools?: ToolRegistry;
+  readonly allowedTools?: ReadonlySet<string>;
+  readonly web?: boolean;
+}): string {
+  const tools = opts?.tools ?? new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const registrations: string[] = [];
+  for (const name of ALLOWED_GATE_RPC_TOOLS) {
+    const tool = tools.get(name);
+    if (!tool || (opts?.allowedTools && !opts.allowedTools.has(name))) continue;
+    const conditions: string[] = [];
+    if (tool.requiresBot) conditions.push("process.env.POL_BOT");
+    if (CITY_PUBLISH_TOOLS.has(name)) conditions.push("process.env.POL_CAP_CID");
+    if ((name === "web_search" || name === "web_fetch") && !opts?.web) conditions.push("process.env.POL_WEB === '1'");
+    const guard = conditions.length ? `if (${conditions.join(" && ")}) ` : "";
+    const label = name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    registrations.push(
+      `  ${guard}pi.registerTool(makeTool('pol_${name}', ${JSON.stringify(label)}, ${JSON.stringify(tool.description)}, ${JSON.stringify(tool.parameters)}));`,
+    );
+  }
   return [
     "const GATE_URL = (process.env.POL_GATE_URL || '').replace(/\\/+$/, '');",
     "const GATE_TOKEN = process.env.POL_GATE_TOKEN || '';",
@@ -1005,6 +1168,7 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "  return {",
     "    name,",
     "    label,",
+    "    exposure: 'model-only',",
     "    description,",
     "    parameters,",
     "    async execute(arg0, arg1) {",
@@ -1012,128 +1176,15 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "      const params = typeof arg0 === 'string' ? (arg1 ?? {}) : (arg0 ?? {});",
     "      const out = await callGate(name, params, callId);",
     "      const text = typeof out === 'string' ? out : JSON.stringify(out);",
-    "      return { content: [{ type: 'text', text }], details: out?.parked ? out : undefined };",
+    "      return { content: [{ type: 'text', text }], ...(out?.parked ? { details: out, terminate: true } : {}) };",
     "    },",
     "  };",
     "}",
     "export default function polBridge(pi) {",
     "  if (typeof pi?.registerTool !== 'function') return;",
     PI_TOOL_PREVIEW,
-    "  pi.registerTool(makeTool('pol_update_plan', 'Update Plan', 'Update the live task step checklist.', {",
-    "    type: 'object', required: ['steps'], properties: {",
-    "      steps: { type: 'array', items: { type: 'object', required: ['title', 'status'], properties: {",
-    "        title: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'skipped'] }",
-    "      } } }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_search_records', 'Search City Records', 'Search public city and caller records. Archive matches and large pages return metadata. Read only selected records.', {",
-    "    type: 'object', properties: {",
-    "      type: { type: 'string' }, by: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer' }, cursor: { type: 'string' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_get_record', 'Get City Record', 'Read a single city record by author DID, type, and key.', {",
-    "    type: 'object', required: ['by', 'type', 'key'], properties: {",
-    "      by: { type: 'string' }, type: { type: 'string' }, key: { type: 'string' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
-    "    type: 'object', properties: { service: { type: 'string' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_tool_search', 'Search Tools and Services', 'Search active agent tools and host city services by keyword query.', {",
-    "    type: 'object', required: ['query'], properties: { query: { type: 'string' }, limit: { type: 'integer' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_inspect_deck', 'Inspect Presentation Deck', 'Extract slides, notes, and 16:9 visual slideCid blobs from a .pptx or .pdf deck.', {",
-    "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, title: { type: 'string' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_transcribe_audio', 'Transcribe Audio or Subtitles', 'Transcribe audio or parse subtitles into timestamped speech segments.', {",
-    "    type: 'object', properties: { path: { type: 'string' }, cid: { type: 'string' }, transcriptText: { type: 'string' }, lang: { type: 'string' }, mime: { type: 'string' } }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_synthesize_deck_article', 'Synthesize Deck Article', 'Align presentation slides with recorded speech and deliver an illustrated post_article.', {",
-    "    type: 'object', properties: {",
-    "      deckPath: { type: 'string' }, deckCid: { type: 'string' }, audioPath: { type: 'string' }, audioCid: { type: 'string' },",
-    "      transcriptPath: { type: 'string' }, transcriptText: { type: 'string' }, title: { type: 'string' },",
-    "      direction: { type: 'string' }, instructions: { type: 'string' }, lang: { type: 'string' }, deliver: { type: 'boolean' }, maxSlideImages: { type: 'integer' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_draw_illustration', 'Draw Illustration', 'Generate an illustration via city art provider and optionally stage into /workspace.', {",
-    "    type: 'object', required: ['prompt'], properties: {",
-    "      prompt: { type: 'string' }, aspect: { type: 'string' }, outputPath: { type: 'string' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_deliver_draft', 'Deliver Draft', 'Submit a structured deliverable and promote referenced /workspace files to host blobs.', {",
-    "    type: 'object', required: ['kind', 'title', 'summary', 'body'], properties: {",
-    "      kind: { type: 'string', enum: ['post_article', 'archive_batch', 'bulletin_notice', 'report'] },",
-    "      title: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' },",
-    "      files: { type: 'array', items: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, mime: { type: 'string' }, alt: { type: 'string' } } } }",
-    "    }",
-    "  }));",
-    "  if (process.env.POL_CAP_CID) {",
-    "    pi.registerTool(makeTool('pol_publish_city_notice', 'Publish City Notice', 'Publish a city-signed notice/post when authorized by this session cap/grant pass.', {",
-    "      type: 'object', required: ['text'], properties: {",
-    "        title: { type: 'string' }, text: { type: 'string' }, pinned: { type: 'boolean' }, key: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_publish_city_archive', 'Publish City Archive Item', 'Publish a city-signed arc/item when authorized by this session cap/grant pass.', {",
-    "      type: 'object', required: ['title'], properties: {",
-    "        title: { type: 'string' }, kind: { type: 'string', enum: ['note', 'link', 'quote'] }, text: { type: 'string' }, url: { type: 'string' }, about: { type: 'string' }, desc: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, key: { type: 'string' }",
-    "      }",
-    "    }));",
-    "  }",
-    "  pi.registerTool(makeTool('pol_propose_actions', 'Propose Plugin Actions', 'Propose structured device plugin command actions for local owner confirmation.', {",
-    "    type: 'object', required: ['title', 'summary', 'actions'], properties: {",
-    "      title: { type: 'string' }, summary: { type: 'string' },",
-    "      actions: { type: 'array', items: { type: 'object', required: ['app', 'command', 'args'], properties: {",
-    "        id: { type: 'string' }, app: { type: 'string' }, command: { type: 'string' }, label: { type: 'string' }, args: { type: 'object' }",
-    "      } } }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_propose_draft', 'Propose Draft Record', 'Propose a structured draft record for owner review and approval before writing or publishing.', {",
-    "    type: 'object', required: ['type', 'key', 'summary', 'body'], properties: {",
-    "      type: { type: 'string' }, key: { type: 'string' }, summary: { type: 'string' }, body: { type: 'object' }",
-    "    }",
-    "  }));",
-    "  pi.registerTool(makeTool('pol_ask_owner', 'Ask Owner', 'Pause the task and ask the owner a multiple-choice question.', {",
-    "    type: 'object', required: ['prompt', 'options'], properties: {",
-    "      prompt: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }",
-    "    }",
-    "  }));",
-    `  if (process.env.POL_WEB === '1'${forceWeb ? " || true" : ""}) {`,
-    "    pi.registerTool(makeTool('pol_web_search', 'Search Public Web', 'Search the public web and return ranked source citations.', {",
-    "      type: 'object', required: ['query'], properties: {",
-    "        query: { type: 'string' }, maxResults: { type: 'integer' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_web_fetch', 'Fetch Public Web Page', 'Fetch a public web page URL and extract readable text and citation metadata.', {",
-    "      type: 'object', required: ['url'], properties: {",
-    "        url: { type: 'string' }, maxChars: { type: 'integer' }",
-    "      }",
-    "    }));",
-    "  }",
-    "  if (process.env.POL_BOT) {",
-    "    pi.registerTool(makeTool('pol_memory_save', 'Save Bot Memory', 'Save or update a persistent bot memory entry.', {",
-    "      type: 'object', required: ['topic', 'text'], properties: {",
-    "        topic: { type: 'string' }, text: { type: 'string' }, id: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_memory_remove', 'Remove Bot Memory', 'Remove a persistent bot memory entry by id.', {",
-    "      type: 'object', required: ['id'], properties: { id: { type: 'string' } }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_skill_save', 'Save Reusable Skill', 'Save a workflow taught in conversation as a reusable Skill card.', {",
-    "      type: 'object', required: ['name', 'summary', 'steps'], properties: {",
-    "        name: { type: 'string' }, summary: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } }, id: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_routine_save', 'Save Automated Routine', 'Create or toggle a scheduled or event-driven Routine switch card.', {",
-    "      type: 'object', required: ['name', 'prompt'], properties: {",
-    "        name: { type: 'string' }, prompt: { type: 'string' }, schedule: { type: 'string' }, eventType: { type: 'string' }, timezone: { type: 'string' }, enabled: { type: 'boolean' }, id: { type: 'string' }",
-    "      }",
-    "    }));",
-    "    pi.registerTool(makeTool('pol_handoff_to_bot', 'Handoff to Bot', 'Hand off task context and optional workspace to another bot of the same owner.', {",
-    "      type: 'object', required: ['toBot', 'summary', 'ask'], properties: {",
-    "        toBot: { type: 'string' }, toRole: { type: 'string' }, summary: { type: 'string' }, ask: { type: 'string' }, includeWorkspace: { type: 'boolean' }",
-    "      }",
-    "    }));",
-    "  }",
+    PI_LIVE_INPUT,
+    ...registrations,
     "}",
   ].join("\n");
 }
@@ -1172,10 +1223,11 @@ function buildPiModelsJson(gateUrl: string, target: ModelTarget): string {
   );
 }
 
-function buildPiSettingsJson(think: boolean, target: ModelTarget): string {
+function buildPiSettingsJson(think: boolean, target: ModelTarget, search: boolean): string {
   return JSON.stringify(
     {
       defaultProvider: "pol-gate",
+      ...(search ? { defaultTools: ["+codemode", "+tool_search"] } : {}),
       defaultModel: target.model,
       defaultThinkingLevel: think && modelMetadata(target).reasoning !== false ? "high" : "off",
       retry: { enabled: false, provider: { maxRetries: 0 } },
@@ -1277,11 +1329,26 @@ function parsePiStdoutEvents(
 export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPiInSandboxResult> {
   const now = opts.now ?? Date.now;
   const target = opts.gate.modelForSlot(opts.session.slot);
+  const citySite =
+    opts.allowNet !== false && (opts.session.allowedTools?.has("search_records") ?? true) && opts.session.plugins?.length !== 0
+      ? opts.session.citySite?.trim()
+      : undefined;
+  const apps = AI_QUERYABLE_PLUGINS.filter((app) => !opts.session.plugins || opts.session.plugins.includes(app));
+  const pol =
+    citySite && apps.length
+      ? {
+          command: "pol",
+          args: ["mcp", "--city", citySite, "--apps", apps.join(","), "--pass", JSON.stringify({ allow: apps, effects: ["read"] })],
+          exposure: "deferred",
+          description: "Read public city data. Search by app and command in English, for example archive index or events list.",
+        }
+      : undefined;
+  const hasBotSkills = await opts.gate.stageBotMemory(opts.sandbox, opts.session, opts.timeoutMs, opts.allowNet);
   const bridgeFiles = [
     { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
       path: ".pol/pol-bridge.mjs",
-      bytes: new Uint8Array(Buffer.from(buildPolPiBridgeSource(), "utf8")),
+      bytes: new Uint8Array(Buffer.from(opts.gate.bridgeSource(opts.session), "utf8")),
     },
     {
       path: ".pol/SYSTEM.md",
@@ -1293,7 +1360,11 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     },
     {
       path: ".pol/agent-dir/settings.json",
-      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think, target), "utf8")),
+      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think, target, Boolean(pol)), "utf8")),
+    },
+    {
+      path: ".pol/agent-dir/mcp.json",
+      bytes: Buffer.from(JSON.stringify({ mcpServers: { pol } })),
     },
     ...(opts.session.pluginSchemas && opts.session.pluginSchemas.trim() !== ""
       ? [
@@ -1308,14 +1379,6 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
           {
             path: ".pol/SOUL.md",
             bytes: new Uint8Array(Buffer.from(opts.session.soul ?? "", "utf8")),
-          },
-        ]
-      : []),
-    ...(opts.session.memoryMarkdown !== undefined || opts.session.bot !== undefined
-      ? [
-          {
-            path: ".pol/MEMORY.md",
-            bytes: new Uint8Array(Buffer.from(opts.session.memoryMarkdown ?? "# Bot Memory\n\n(No saved memories yet.)\n", "utf8")),
           },
         ]
       : []),
@@ -1348,19 +1411,28 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
 
   const webAllowed =
     !opts.session.allowedTools || opts.session.allowedTools.has("web_search") || opts.session.allowedTools.has("web_fetch");
-  const citySite =
-    opts.allowNet !== false && (opts.session.allowedTools?.has("search_records") ?? true) && opts.session.plugins?.length !== 0
-      ? opts.session.citySite?.trim()
-      : undefined;
   opts.store.inbox.assertCurrent(opts.session.lease);
+  const children = new AbortController();
+  const signal = AbortSignal.any([opts.session.signal, children.signal, AbortSignal.timeout(Math.ceil(opts.timeoutMs))]);
+  let busy = false;
+  opts.session.onSubagents = async (batch) => {
+    if (busy) throw new Error("A subagent batch is already running.");
+    busy = true;
+    try {
+      return await opts.gate.delegate(opts, batch, signal);
+    } finally {
+      busy = false;
+    }
+  };
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const execRes = await opts.sandbox.exec({
       language: "sh",
       code: [
         "if ! command -v pi >/dev/null 2>&1; then exit 127; fi",
+        ...(opts.session.bot ? [] : [`${CLEAR_BOT_SKILLS} || exit 1`]),
         "mkdir -p ./.pi",
-        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
+        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""} -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
       ].join("\n"),
       timeoutMs: opts.timeoutMs,
       maxOutputBytes: 512_000,
@@ -1423,5 +1495,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     };
   } finally {
     opts.gate.revokeToken(jobToken);
+    delete opts.session.onSubagents;
+    children.abort();
   }
 }

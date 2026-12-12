@@ -83,6 +83,294 @@ function end(content: string, stopReason: string) {
   return `${JSON.stringify({ type: "message_end", message: { role: "assistant", content, stopReason } })}\n`;
 }
 
+test("Pi child requests can only complete their brief once and use the parent's budget without publishing a draft", async () => {
+  const calls: AgentChatRequest[] = [];
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 5000 }));
+  const { gate, session, store } = fixture(
+    async (req) => {
+      calls.push(req);
+      return { ...answer, text: "Reviewed" };
+    },
+    { tools },
+  );
+  const rpc = (token: string | undefined, route: string, value: unknown) =>
+    gate.handle(
+      new Request(gateUrl + route, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(value),
+      }),
+    );
+  const invoke = { tool: "pol_subagents", args: { mode: "parallel", tasks: ["outline", "review"] } };
+  const responses: number[] = [];
+  const results: unknown[] = [];
+  const requests: string[] = [];
+  const result = await runPiInSandbox({
+    gate,
+    gateUrl,
+    store,
+    session,
+    systemPrompt: "Test",
+    prompt: "Test",
+    timeoutMs: 8000,
+    sandbox: {
+      name: "fixture",
+      async stageFiles() {},
+      async exec({ env, code }) {
+        const token = env?.POL_GATE_TOKEN;
+        if (env?.POL_BRIEF) {
+          requests.push(code);
+          responses.push((await rpc(token, "/rpc", invoke)).status);
+          const input = { stream: true, messages: [{ role: "user", content: env.POL_BRIEF }] };
+          responses.push((await rpc(token, "/v1/chat/completions", input)).status);
+          responses.push((await rpc(token, "/v1/chat/completions", input)).status);
+          return { exitCode: 0, stdout: "Reviewed", stderr: "" };
+        }
+        for (let i = 0; i < 2; i++) results.push(await (await rpc(token, "/rpc", invoke)).json());
+        return { exitCode: 0, stdout: end("Done", "stop"), stderr: "" };
+      },
+    },
+  });
+  expect(result).toMatchObject({ text: "Done", tokensUsed: 250, stepsUsed: 2 });
+  expect(results[0]).toEqual({
+    ok: true,
+    result: [
+      { status: "completed", result: "Reviewed" },
+      { status: "completed", result: "Reviewed" },
+    ],
+  });
+  expect(results[1]).toEqual(results[0]);
+  expect(responses.sort()).toEqual([200, 200, 401, 401, 403, 403]);
+  expect(requests).toHaveLength(2);
+  for (const code of requests) {
+    expect(code).toContain("--no-tools --no-mcp --no-extensions --no-skills --no-context-files");
+    expect(code).toContain("--no-session");
+  }
+  for (const req of calls) {
+    expect(req.tools).toBeUndefined();
+    expect(req.purpose).toBe("tool");
+  }
+  expect(store.eventsAfter(session.jobId, 0).some((e) => e.kind === "assistant" || e.kind === "deliverable")).toBe(false);
+});
+
+test("A Pi child never spends the final step needed for the parent to answer", async () => {
+  const { gate, session, store } = fixture();
+  session.stepsUsed = session.stepCap - 1;
+  let launches = 0;
+  const opts = {
+    gate,
+    gateUrl,
+    store,
+    session,
+    systemPrompt: "",
+    prompt: "Test",
+    timeoutMs: 5000,
+    sandbox: {
+      name: "fixture",
+      async exec() {
+        launches++;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const results = await gate.delegate(opts, { mode: "parallel", tasks: ["review"] }, session.signal);
+  expect(launches).toBe(0);
+  expect(results).toEqual([{ status: "failed" }]);
+});
+
+function filterTrace(events: unknown[]) {
+  const filtered = spawnSync(process.execPath, ["--input-type=module", "-e", PI_OUTPUT_FILTER], {
+    input: events.map((event) => JSON.stringify(event)).join("\n"),
+    encoding: "utf8",
+  });
+  expect(filtered.status, filtered.stderr).toBe(0);
+  return filtered.stdout;
+}
+
+test("Pi accepts only a settled round in which every final tool call terminated successfully", async () => {
+  const { run } = fixture();
+  const call = { type: "toolCall", name: "structured_output", id: "final" };
+  const details = { headline: "A", summary: "An answer", actionItems: [] };
+  const message = { role: "assistant", stopReason: "toolUse", content: [call] };
+  const start = { type: "message_end", message };
+  const finish = {
+    type: "tool_execution_end",
+    toolCallId: call.id,
+    toolName: call.name,
+    isError: false,
+    result: { terminate: true, details, content: [{ type: "text", text: "Saved" }] },
+  };
+  const ended = { type: "agent_end", messages: [message], willRetry: false };
+  const settled = { type: "agent_settled", aborted: false };
+  expect(await run(filterTrace([start, finish, ended, settled]))).toMatchObject({ text: JSON.stringify(details) });
+  for (const events of [
+    [start, finish],
+    [start, { ...finish, toolCallId: "older" }, ended, settled],
+    [start, { ...finish, isError: true }, ended, settled],
+    [start, { ...finish, result: { ...finish.result, terminate: false } }, ended, settled],
+    [start, finish, { ...ended, willRetry: true }, settled],
+    [start, finish, { ...ended, messages: [{ ...message, content: [call, { ...call, id: "other" }] }] }, settled],
+    [start, finish, ended, settled, { type: "agent_start" }],
+    [start, finish, ended, settled, { type: "message_end", message: { role: "assistant", content: "", stopReason: "length" } }],
+  ])
+    expect((await run(filterTrace(events))).error).toBeTruthy();
+  expect((await run(filterTrace([start, finish, ended, { ...settled, aborted: true }]))).interruption?.kind).toBe("aborted");
+});
+
+test("Pi rewrites stale MCP configuration on every run and restricts app tools to public reads", async () => {
+  const { gate, store, session } = fixture();
+  const config = async (plugins: string[], records: boolean, allowNet = true) => {
+    const files = new Map<string, string>();
+    await runPiInSandbox({
+      gate,
+      store,
+      gateUrl,
+      session: {
+        ...session,
+        plugins,
+        allowedTools: new Set(records ? ["search_records"] : []),
+        citySite: "https://example.org",
+        pluginSchemas: '{"notes":{"create":{"effect":"read"}}}',
+      },
+      allowNet,
+      systemPrompt: "Test",
+      prompt: "Test",
+      timeoutMs: 5000,
+      sandbox: {
+        name: "test",
+        async stageFiles(_, staged) {
+          for (const file of staged) files.set(file.path, Buffer.from(file.bytes).toString());
+        },
+        async exec() {
+          return { exitCode: 0, stdout: end("ok", "stop"), stderr: "" };
+        },
+      },
+    });
+    return {
+      servers: JSON.parse(files.get(".pol/agent-dir/mcp.json") ?? "null")?.mcpServers,
+      settings: JSON.parse(files.get(".pol/agent-dir/settings.json") ?? "null"),
+    };
+  };
+  const { servers, settings } = await config(["notes", "archive", "post", "invalid,*"], true);
+  expect(servers?.pol).toMatchObject({ command: "pol", exposure: "deferred" });
+  expect(servers.pol.args).toContain("archive,post");
+  expect(JSON.parse(servers.pol.args[servers.pol.args.indexOf("--pass") + 1])).toEqual({ allow: ["archive", "post"], effects: ["read"] });
+  expect(settings.defaultTools).toEqual(expect.arrayContaining(["+codemode", "+tool_search"]));
+  expect((await config([], true)).servers).toEqual({});
+  expect((await config(["archive"], false)).servers).toEqual({});
+  expect((await config(["archive"], true, false)).servers).toEqual({});
+  expect((await config(["notes"], true)).servers).toEqual({});
+});
+
+test("Only a matched archive MCP call supplies shortlist evidence, without logging the passage", async () => {
+  const { run, session, store } = fixture();
+  const tool = { toolName: "mcp__pol__archive_index", toolCallId: "index-1" };
+  const data = {
+    count: 1,
+    snapshot: "snapshot",
+    syncing: false,
+    items: [{ ref: "ref-one", title: "An article", summary: "private passage" }],
+  };
+  const trace = filterTrace([
+    { type: "tool_execution_start", ...tool, args: { limit: 1 } },
+    {
+      type: "tool_execution_end",
+      ...tool,
+      isError: false,
+      result: { content: [{ type: "text", text: JSON.stringify({ ok: true, data }) }], structuredContent: { data } },
+    },
+    { type: "message_end", message: { role: "assistant", content: "ref-one", stopReason: "stop" } },
+  ]);
+  expect(trace).not.toContain("private passage");
+  await run(trace);
+  const events = store.eventsAfter(session.jobId, 0);
+  const verify = (rows: typeof events) =>
+    verifyDelivery({
+      text: "ref-one",
+      events: rows,
+      goal: { kind: "shortlist", count: 1 },
+      deliverables: [],
+      readable: () => false,
+      published: [],
+      pending: false,
+    });
+  expect(verify(events).ok).toBe(true);
+  expect(verify(events.filter((e) => e.kind !== "tool_call")).ok).toBe(false);
+});
+
+test("An explicit continuation reads the interrupted chain across a host restart without launching a child", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-workflow-restart-"));
+  const path = agentDbPath(dir);
+  let store = new AgentStore(path);
+  onTestFinished(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { job } = store.createJob({ city, asker, owner: city, ask: "Review this", slot: "writing", think: false, messages: [], now: 100 });
+  const first = store.inbox.claim(job.id, 101, () => 102);
+  if (!first) throw new Error("No initial lease");
+  store.inbox.dispatch(first, 102);
+  const batch = { mode: "chain" as const, tasks: ["Draft", "Review", "Summarize"] };
+  const controller = new AbortController();
+  const db = store.workflowPath(job.id, first.taskId, batch, first);
+  const { runSubagents } = await import("../src/subagents.ts");
+  await expect(
+    runSubagents(db, batch, controller.signal, async (brief) => {
+      if (brief === "Draft") return "First review";
+      controller.abort();
+      return "No receipt";
+    }),
+  ).rejects.toThrow();
+  store.close();
+  store = new AgentStore(path);
+  expect(store.recoverRunning(city, 1_000_000)).toEqual([job.id]);
+  store.inbox.enqueue({ jobId: job.id, asker, prompt: "Recover the reviews", at: 1_000_001 }, "say");
+  store.updateJob(job.id, { state: "queued", updatedAt: 1_000_001 });
+  const lease = store.inbox.claim(job.id, 1_000_002, () => 1_000_003);
+  if (!lease) throw new Error("No continuation lease");
+  expect(lease.taskId).not.toBe(first.taskId);
+  const { session, gate } = fixture(
+    async () => {
+      throw new Error("Unexpected model call");
+    },
+    { store },
+  );
+  let launches = 0;
+  const opts = {
+    gate,
+    gateUrl,
+    store,
+    session: { ...session, jobId: job.id, lease },
+    systemPrompt: "",
+    prompt: "Continue",
+    timeoutMs: 5000,
+    sandbox: {
+      name: "fixture",
+      async exec() {
+        launches++;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 5000 }));
+  const tool = tools.get("subagents");
+  if (!tool) throw new Error("No subagents tool");
+  const result = await tool.execute(
+    { mode: "recover" },
+    {
+      city,
+      asker,
+      jobId: job.id,
+      signal: session.signal,
+      onSubagents: (request) => gate.delegate(opts, request, session.signal),
+    },
+  );
+  expect(result).toEqual([{ status: "completed", result: "First review" }, { status: "aborted" }]);
+  expect(launches).toBe(0);
+  expect(store.previousWorkflow(lease, "someone-else")).toBeUndefined();
+  expect(() => store.previousWorkflow(first, asker)).toThrow(/expired/);
+});
+
 test("a successful process must still return a final assistant message", async () => {
   const { run } = fixture();
   expect((await run("")).error).toMatch(/final/i);

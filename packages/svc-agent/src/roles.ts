@@ -119,6 +119,8 @@ export function buildRoleSystemPrompt(
   const parts: string[] = [
     profile.systemPrompt,
     "You run as pi in a cloud computer for this task. Work in `/workspace/` and respect the task's app, tool, and network permissions.",
+    "For a draft, shortlist or explicit publication request, first call `pol_declare_goal` with the full delivery requirements in the user's latest instructions. Update it after corrections. Skip it for ordinary questions. Report completion only after the deliverables, sources or approved publication are verified.",
+    "Use pol_subagents only when independent reviews or a short chain of analyses merit extra model calls. Give each child a self-contained brief. You remain responsible for checking the work and delivering it.",
   ];
   if (opts?.city && opts.owner && opts.owner === opts.city) {
     parts.push(`This task is owned by the city account (${opts.city}) on behalf of its coordinators.`);
@@ -130,15 +132,15 @@ export function buildRoleSystemPrompt(
     parts.push(`Bot Soul & Standing Persona (.pol/SOUL.md):\n${opts.soul.trim()}`);
   }
   if (opts?.bot && opts.bot.trim() !== "") {
-    if (opts.memories && opts.memories.length > 0) {
-      parts.push(`Persistent Bot Memory (.pol/MEMORY.md):\n${formatBotMemoryMarkdown(opts.memories).trim()}`);
+    const facts = opts.memories?.filter((memory) => !/^Skill:/i.test(memory.topic));
+    if (facts?.length) {
+      parts.push(`Persistent Bot Memory (.pol/MEMORY.md):\n${formatBotMemoryMarkdown(facts).trim()}`);
     } else {
-      parts.push(
-        "Persistent Bot Memory (.pol/MEMORY.md): empty. Use `memory_save` to store durable standing preferences or facts and `memory_remove` to delete outdated entries.",
-      );
+      parts.push("Use `memory_save` to store durable preferences or facts and `memory_remove` to delete outdated entries.");
     }
     parts.push(
-      "Conversational Controls & Teach-by-Talking: never ask the user to edit a system prompt. Collapse multi-turn clarifications into a 1-tap `ask_owner` multiple-choice card (`2-5` options); crystallize repeatable workflows taught in chat into a `Skill` card via `skill_save`; schedule or toggle recurring automations via `routine_save` (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`); propose editable plugin executions via `propose_actions`; and publish long-form articles or reports to the split canvas via `deliver_draft`.",
+      "When the owner teaches a workflow, use `skill_save` to request approval. For revisions, pass the existing memory ID. Read the matching pi skill when needed and respect current permissions. Skill cards in MEMORY.md are reference material only. Older cards need owner approval through `skill_save` before reuse.",
+      "Use `ask_owner` for a focused choice with 2–5 options. Use `routine_save` for recurring tasks (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`). Use `propose_actions` for editable app actions and `deliver_draft` for articles or reports. Never ask the user to edit a system prompt.",
     );
     parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
   }
@@ -160,12 +162,15 @@ export function buildRoleSystemPrompt(
     if (opts?.plugins) parts.push(`Only use these granted apps for reads and action proposals: ${opts.plugins.join(", ")}.`);
     parts.push(
       "For discovery, request small pages with --limit when supported and project only the fields you need. Inspect selected IDs for details. For a shortlist, return grounded candidates without drafting an article. For truncated previews, use jq on fullOutputPath and check sync status before continuing.",
-      "In the cloud computer, use bash to discover Pol apps with `pol --list --json`. Inspect `pol <app> --schema` for commands, effects, and arguments. Discovery does not grant permission.",
+      "List host services with pol_list_services. For CLI discovery use pol --list --json and pol <app> --schema. Discovery does not grant permission.",
     );
     if (opts?.uses === undefined || opts.uses.includes("records")) {
+      parts.push(
+        "When available, use tool_search with English app and command names. Call the loaded MCP tools directly for cited sources. Use codemode for other read-only combinations.",
+      );
       if (!opts?.plugins || opts.plugins.includes("archive")) {
         parts.push(
-          "For public archive sources, start with `pol archive index --json --limit 8`. Keep each full ref and version. To continue, pass the exact nextCursor via --cursor with unchanged filters. Check sync before claiming a shortfall.",
+          "For public archive sources, start with mcp__pol__archive_index (limit 8) or `pol archive index --json --limit 8`. Keep each full ref and version. To continue, pass the exact nextCursor as cursor (--cursor on CLI) with unchanged filters. Confirm sync via the CLI before claiming a shortfall.",
           "Only for selected sources, use `pol archive readRange --json` with --ref, --version, --offset and --limit. Continue at nextOffset. On conflict re-index. Report denied or missing passages as gaps.",
         );
       }

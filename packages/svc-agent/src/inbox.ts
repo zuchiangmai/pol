@@ -25,6 +25,13 @@ interface Incoming extends StartReceipt {
   readonly asker: string;
   readonly prompt: string;
   readonly at: number;
+  readonly live?: boolean;
+}
+
+export interface LiveInput {
+  readonly seq: number;
+  readonly prompt: string;
+  readonly deliverAs: "steer" | "followUp";
 }
 
 interface Dispatch {
@@ -46,6 +53,7 @@ const SCHEMA = `
     task_id text not null,
     kind text not null,
     prompt text not null,
+    delivery text,
     call_id text,
     tool text,
     tool_input text,
@@ -66,6 +74,7 @@ const SCHEMA = `
     started_at integer not null,
     expires_at integer not null,
     saving integer not null default 0,
+    workflow_key text,
     finished_at integer,
     result text
   ) strict;
@@ -82,6 +91,12 @@ export class AgentInbox {
     this.db = db;
     this.store = store;
     db.exec(SCHEMA);
+    if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'delivery'").get()) {
+      db.exec("alter table agent_inputs add column delivery text");
+    }
+    if (!db.prepare("select 1 from pragma_table_info('agent_runs') where name = 'workflow_key'").get()) {
+      db.exec("alter table agent_runs add column workflow_key text");
+    }
   }
 
   receipt(city: string, asker: string, clientId: string, digest?: string): string | undefined {
@@ -96,7 +111,10 @@ export class AgentInbox {
   }
 
   enqueue(input: Incoming, kind: "start" | "say" | "steer" | "approval", approval?: Dispatch["approval"]): void {
-    const { jobId, asker, at, prompt } = input;
+    const { jobId, asker, at } = input;
+    const followUp = kind === "steer" ? /^\/followup\s+([\s\S]+)$/i.exec(input.prompt)?.[1] : undefined;
+    const prompt = followUp ?? input.prompt;
+    const delivery = kind === "steer" && input.live ? (followUp ? "followUp" : "steer") : null;
     const job = this.db.prepare("select city, task_id from agent_jobs where id = ?").get(jobId);
     if (!job) throw new SvcFailure("none", "No such agent job.");
     const fresh = kind === "start" || kind === "say";
@@ -120,8 +138,8 @@ export class AgentInbox {
     const decision = approval?.decision;
     this.db
       .prepare(`insert into agent_inputs
-      (city, asker, client_id, digest, job_id, task_id, kind, prompt, call_id, tool, tool_input, allowed, accepted_at)
-      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (city, asker, client_id, digest, job_id, task_id, kind, prompt, delivery, call_id, tool, tool_input, allowed, accepted_at)
+      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         String(job.city),
         asker,
@@ -131,6 +149,7 @@ export class AgentInbox {
         taskId,
         kind,
         prompt,
+        delivery,
         decision?.callId ?? null,
         decision?.tool ?? null,
         decision?.input ?? null,
@@ -188,10 +207,39 @@ export class AgentInbox {
     if (lease && !this.isCurrent(lease, at)) throw new SvcFailure("busy", "The job lease has expired.");
   }
 
+  nextLive(lease: RunLease, asker: string): LiveInput | undefined {
+    this.assertCurrent(lease);
+    const row = this.db
+      .prepare(`select i.seq, i.asker, i.delivery, i.prompt from agent_inputs i
+      join agent_runs r on r.job_id = i.job_id and r.task_id = i.task_id
+      where i.job_id = ? and i.task_id = ? and i.state = 'queued'
+        and r.generation = ? and r.payer = ? and r.saving = 0
+      order by i.seq limit 1`)
+      .get(lease.jobId, lease.taskId, lease.generation, asker);
+    if (!row || row.asker !== asker || (row.delivery !== "steer" && row.delivery !== "followUp")) return;
+    return { seq: Number(row.seq), prompt: String(row.prompt), deliverAs: row.delivery };
+  }
+
+  dispatchLive(lease: RunLease, asker: string, offered: LiveInput): void {
+    this.store.transaction(() => {
+      const input = this.nextLive(lease, asker);
+      if (!input || input.seq !== offered.seq || input.prompt !== offered.prompt) {
+        throw new SvcFailure("busy", "The queued message has changed.");
+      }
+      this.markDelivering(lease, lease.now(), [input.seq]);
+    });
+  }
+
+  private markDelivering(lease: RunLease, at: number, positions: readonly number[]): void {
+    const send = this.db.prepare("update agent_inputs set state = 'delivering', generation = ?, dispatched_at = ? where seq = ?");
+    for (const seq of positions) send.run(lease.generation, at, seq);
+    this.store.receipts.consume(lease);
+  }
+
   dispatch(lease: RunLease, at: number): Dispatch | undefined {
     return this.store.transaction(() => {
       this.assertCurrent(lease, at);
-      const { jobId, taskId, generation } = lease;
+      const { jobId, taskId } = lease;
       const rows = this.db
         .prepare(`select * from agent_inputs where job_id = ? and task_id = ? and state = 'queued'
         order by seq`)
@@ -199,9 +247,11 @@ export class AgentInbox {
       if (rows.length === 0) return undefined;
       const primary = rows.find((row) => row.kind !== "steer");
       const selected = primary && primary.kind !== "approval" ? rows.filter((row) => Number(row.seq) <= Number(primary.seq)) : rows;
-      const send = this.db.prepare("update agent_inputs set state = 'delivering', generation = ?, dispatched_at = ? where seq = ?");
-      for (const row of selected) send.run(generation, at, Number(row.seq));
-      this.store.receipts.consume(lease);
+      this.markDelivering(
+        lease,
+        at,
+        selected.map((row) => Number(row.seq)),
+      );
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
       const prompt = primary ? String(primary.prompt) : "";
       if (primary?.kind !== "approval") return { prompt, steers };

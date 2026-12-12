@@ -40,7 +40,7 @@ import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
-import { buildRoleSystemPrompt, canAccessJob, formatBotMemoryMarkdown, parseAgentRole, resolveJobOwner } from "./roles.ts";
+import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import type {
   AgentEventRow,
@@ -367,6 +367,14 @@ type ExecutingRun = ActiveRun & { readonly lease: RunLease };
 
 function isActiveTask(job: AgentJobRow): boolean {
   return job.state === "queued" || job.state === "running" || job.state === "waiting_approval";
+}
+
+function samePiContext(job: AgentJobRow, input?: SayJobOptions): boolean {
+  return (
+    !input?.attachments?.length &&
+    (input?.soul === undefined || (input.soul.trim() || undefined) === job.soul) &&
+    (input?.pluginSchemas === undefined || (input.pluginSchemas.trim() || undefined) === job.pluginSchemas)
+  );
 }
 
 export class AgentRunner {
@@ -816,7 +824,9 @@ export class AgentRunner {
         const now = this.now();
         const steering = isActiveTask(homeJob);
         if (!steering) this.assertCapacity(asker, homeJob.id);
-        this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, ...receipt }, steering ? "steer" : "start");
+        const live =
+          !bgTrigger && !input.tainted && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
+        this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, live, ...receipt }, steering ? "steer" : "start");
         const mergedJobTaint = intersectReaderScopes(homeJob.taint, initialTaint);
         if (mergedJobTaint.kind === "readers") {
           this.taint.hydrate(homeJob.id, mergedJobTaint);
@@ -1333,13 +1343,15 @@ export class AgentRunner {
 
     const snap = this.store.getCheckpointState(job.id, seq) ?? parseFallbackSnapshot(archiveBytes);
     const sandbox = this.getSandbox();
-    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
+    const privateMemory = job.bot && this.store.listMemories(this.city, job.owner, job.bot).some((memory) => memory.tainted);
+    const allowNet = privateMemory || this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
     if (snap?.workspaceArchive && sandbox?.importWorkspace) {
       await sandbox.importWorkspace(job.id, archiveBytes, this.readSandboxTimeoutMs(), undefined, allowNet);
       this.liveSandboxSessions.add(job.id);
     }
 
     const baseMessages = snap ? [...snap.messages] : [...job.messages];
+    if (job.bot) await this.refreshBotMemoryContext(job, baseMessages);
     const basePlan = snap ? [...snap.plan] : [...job.plan];
     const baseDeliverables = snap ? [...snap.deliverables] : [...job.deliverables];
     const followUpAsk = input.ask?.trim();
@@ -1516,7 +1528,7 @@ export class AgentRunner {
     const preparedAtts = this.prepareAttachments(asker, job.owner, opts?.attachments, blobsAllowed);
 
     const now = this.now();
-    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: text, at: now }, steering ? "steer" : "say");
+    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts) }, steering ? "steer" : "say");
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
     const memories = job.bot ? this.store.listMemories(this.city, job.owner, job.bot) : [];
     if (memories.some((m) => m.tainted)) {
@@ -1962,13 +1974,6 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(soulText ?? "", "utf8")),
       });
     }
-    if (job.bot !== undefined) {
-      const memories = this.store.listMemories(this.city, job.owner, job.bot);
-      overlayFiles.push({
-        path: ".pol/MEMORY.md",
-        bytes: new Uint8Array(Buffer.from(formatBotMemoryMarkdown(memories), "utf8")),
-      });
-    }
     if (job.owner === this.city && job.bot !== undefined) {
       const cityPass = this.store.getCityPass(this.city, job.bot);
       if (cityPass && verifyLiveCityPass(this.storage, this.city, cityPass, this.now()).active) {
@@ -2099,7 +2104,19 @@ export class AgentRunner {
     return true;
   }
 
-  private async refreshBotMemoryContext(job: AgentJobRow, messages: StoredMessage[], signal: AbortSignal): Promise<void> {
+  async refreshBotWorkspaces(owner: string, bot: string): Promise<void> {
+    for (const jobId of this.liveSandboxSessions) {
+      const job = this.store.getOwnedJob(this.city, owner, jobId);
+      if (job?.bot !== bot || job.state === "waiting_approval") continue;
+      await this.refreshBotMemoryContext(job, undefined, this.active.get(jobId)?.controller.signal);
+    }
+  }
+
+  private async refreshBotMemoryContext(
+    job: AgentJobRow,
+    messages?: StoredMessage[],
+    signal = new AbortController().signal,
+  ): Promise<void> {
     if (!job.bot) return;
     const memories = this.store.listMemories(this.city, job.owner, job.bot);
     if (memories.some((m) => m.tainted)) {
@@ -2114,42 +2131,33 @@ export class AgentRunner {
         updatedAt: this.now(),
       });
     }
-    const botHead = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
-    const soulText = job.soul ?? botHead?.soul;
-    const sandbox = this.getSandbox();
-    const refreshedSystem = buildRoleSystemPrompt(job.role, {
-      city: this.city,
-      owner: job.owner,
-      bot: job.bot,
-      ...(soulText !== undefined ? { soul: soulText } : {}),
-      memories,
-      ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
-      ...(job.uses !== undefined ? { uses: job.uses } : {}),
-      ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
-    });
-    if (messages[0]?.role === "system") {
+    if (messages?.[0]?.role === "system") {
+      const soulText = job.soul ?? this.store.getBotHead(this.city, job.owner, job.bot, job.asker)?.soul;
+      const refreshedSystem = buildRoleSystemPrompt(job.role, {
+        city: this.city,
+        owner: job.owner,
+        bot: job.bot,
+        ...(soulText !== undefined ? { soul: soulText } : {}),
+        memories,
+        ...(job.plugins !== undefined ? { plugins: job.plugins } : {}),
+        ...(job.uses !== undefined ? { uses: job.uses } : {}),
+        ...(job.pluginSchemas !== undefined ? { pluginSchemas: job.pluginSchemas } : {}),
+        attachmentPaths: this.attachments
+          .listFiles(job.id)
+          .filter((path) => !path.startsWith(".pol/"))
+          .map((path) => `/workspace/${path}`),
+      });
       messages[0] = { role: "system", content: refreshedSystem };
     }
+    const sandbox = this.getSandbox();
     if (sandbox && this.liveSandboxSessions.has(job.id)) {
-      const memFile: SandboxStagedFile = {
-        path: ".pol/MEMORY.md",
-        bytes: new Uint8Array(Buffer.from(formatBotMemoryMarkdown(memories), "utf8")),
-      };
       const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
-      if (sandbox.stageFiles) {
-        await sandbox.stageFiles(job.id, [memFile], this.readSandboxTimeoutMs(), signal, allowNet);
-      } else {
-        const b64 = Buffer.from(memFile.bytes).toString("base64");
-        await sandbox.exec({
-          language: "sh",
-          code: `mkdir -p "/workspace/.pol" && printf %s '${b64}' | base64 -d > "/workspace/.pol/MEMORY.md"`,
-          timeoutMs: this.readSandboxTimeoutMs(),
-          signal,
-          sessionId: job.id,
-          cwd: "/workspace",
-          ...(allowNet === false ? { allowNet: false } : {}),
-        });
-      }
+      await this.gate.stageBotMemory(
+        sandbox,
+        { jobId: job.id, owner: job.owner, bot: job.bot, signal },
+        this.readSandboxTimeoutMs(),
+        allowNet,
+      );
     }
   }
 
@@ -2242,6 +2250,7 @@ export class AgentRunner {
     return {
       city: this.city,
       billing: this.gate.billing(job.id, "tool"),
+      ...(run.lease ? { lease: run.lease } : {}),
       ...(citySite ? { citySite } : {}),
       asker: run.asker,
       owner: job.owner,
@@ -2390,7 +2399,6 @@ export class AgentRunner {
           ? this.store.getBotHead(this.city, currentPiJob.owner, currentPiJob.bot, currentPiJob.asker)
           : undefined;
         const soulText = currentPiJob.soul ?? botHead?.soul;
-        const memories = currentPiJob.bot ? this.store.listMemories(this.city, currentPiJob.owner, currentPiJob.bot) : [];
         const systemMsg = messages.find((m) => m.role === "system")?.content ?? buildRoleSystemPrompt(currentPiJob.role);
         const liveCityPass =
           currentPiJob.owner === this.city && currentPiJob.bot !== undefined
@@ -2416,7 +2424,6 @@ export class AgentRunner {
           ...(liveCityPass ? { passCredentialJson: formatAssistantCredentialJson(liveCityPass) } : {}),
           ...(currentPiJob.bot !== undefined ? { bot: currentPiJob.bot } : {}),
           ...(soulText !== undefined ? { soul: soulText } : {}),
-          ...(currentPiJob.bot !== undefined ? { memoryMarkdown: formatBotMemoryMarkdown(memories) } : {}),
           ...(currentPiJob.plugins !== undefined ? { plugins: currentPiJob.plugins } : {}),
           ...(currentPiJob.pluginSchemas !== undefined ? { pluginSchemas: currentPiJob.pluginSchemas } : {}),
           allowedTools: this.offeredTools(currentPiJob, run.lease),
@@ -2431,6 +2438,10 @@ export class AgentRunner {
           stepsUsed,
           tokensUsed,
           ...(model !== undefined ? { model } : {}),
+          onInput: (content, reply) => {
+            if (reply) messages.push({ role: "assistant", content: reply });
+            messages.push({ role: "user", content });
+          },
           onPlanUpdated: (steps) => {
             const at = this.now();
             this.store.updateJob(jobId, { plan: steps, updatedAt: at });

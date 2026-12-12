@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
-import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
+import type { AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
 import {
   type AiBilling,
@@ -23,6 +23,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
+import { botSkill, skillCard } from "./bot-skills.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -33,10 +34,12 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
+import type { SubagentRequest } from "./subagents.ts";
 import {
   assertCanFlowTo,
   canFlowTo,
@@ -49,7 +52,7 @@ import {
   type ReaderScope,
   SessionTaintTracker,
 } from "./taint.ts";
-import type { PublicationType } from "./verification.ts";
+import { DRAFT_KINDS, draftKind, type PublicationType } from "./verification.ts";
 
 export interface KeptBlobRef {
   readonly cid: string;
@@ -82,6 +85,7 @@ const MAX_TRACKED_WEB_RUNS = 4_096;
 
 export interface ToolRunContext {
   readonly billing?: AiBilling | undefined;
+  readonly lease?: RunLease;
   readonly publication?: PublicationAuthority;
   readonly city: string;
   readonly citySite?: string;
@@ -106,6 +110,7 @@ export interface ToolRunContext {
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
   readonly onMemoryChanged?: () => Promise<void> | void;
   readonly onHandoff?: (req: HandoffToolRequest) => Promise<HandoffToolResult>;
+  readonly onSubagents?: (batch: SubagentRequest) => Promise<unknown>;
   readonly keepBlob?: (bytes: Uint8Array, mime: string) => Promise<KeptBlobRef> | KeptBlobRef;
   readonly drawIllustration?: (req: IllustrationRequest) => Promise<IllustrationPicture>;
   readonly attachments?: HostAttachmentStore;
@@ -320,121 +325,6 @@ function decodeSearchCursor(raw: string): readonly [string, string, string] {
   return [arr[0], arr[1], arr[2]];
 }
 
-function tokenizeSearchText(text: string): string[] {
-  const normalized = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
-  const parts = normalized.split(/[^a-z0-9_]+/).filter((t) => t.length > 0);
-  const out: string[] = [];
-  for (const part of parts) {
-    out.push(part);
-    if (part.includes("_")) {
-      for (const sub of part.split("_")) {
-        if (sub.length > 0) out.push(sub);
-      }
-    }
-  }
-  return out;
-}
-
-function schemaText(schema: unknown): string {
-  const obj = asObject(schema);
-  if (!obj) return "";
-  const chunks: string[] = [];
-  if (typeof obj.description === "string") chunks.push(obj.description);
-  if (typeof obj.doc === "string") chunks.push(obj.doc);
-  const props = asObject(obj.properties) ?? asObject(obj.fields);
-  if (props) {
-    for (const [key, val] of Object.entries(props)) {
-      chunks.push(key);
-      chunks.push(schemaText(val));
-    }
-  }
-  return chunks.join(" ");
-}
-
-interface SearchableCapability {
-  readonly kind: "tool" | "service";
-  readonly name: string;
-  readonly service?: string;
-  readonly call?: string;
-  readonly description: string;
-  readonly parameters: unknown;
-  readonly tokens: readonly string[];
-}
-
-function rankCapabilities(items: readonly SearchableCapability[], rawQuery: string, limit: number): Array<Record<string, unknown>> {
-  const queryTokens = tokenizeSearchText(rawQuery);
-  if (queryTokens.length === 0) {
-    return [...items]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, limit)
-      .map((item) => ({
-        kind: item.kind,
-        name: item.name,
-        ...(item.service ? { service: item.service } : {}),
-        ...(item.call ? { call: item.call } : {}),
-        description: item.description,
-        parameters: item.parameters,
-        score: 1,
-      }));
-  }
-
-  const docCount = Math.max(1, items.length);
-  const avgDocLen = items.reduce((sum, d) => sum + Math.max(1, d.tokens.length), 0) / docCount;
-  const docFreq = new Map<string, number>();
-  for (const q of new Set(queryTokens)) {
-    let df = 0;
-    for (const item of items) {
-      if (item.tokens.some((tok) => tok === q || tok.startsWith(q) || tok.includes(q))) df++;
-    }
-    docFreq.set(q, df);
-  }
-
-  const k1 = 1.2;
-  const b = 0.75;
-  const scored: Array<{ readonly item: SearchableCapability; readonly score: number }> = [];
-
-  for (const item of items) {
-    const tfMap = new Map<string, number>();
-    for (const tok of item.tokens) {
-      tfMap.set(tok, (tfMap.get(tok) ?? 0) + 1);
-    }
-    const docLen = Math.max(1, item.tokens.length);
-    let score = 0;
-    for (const q of queryTokens) {
-      let tf = tfMap.get(q) ?? 0;
-      if (tf === 0) {
-        for (const [tok, count] of tfMap) {
-          if (tok.startsWith(q)) tf += count * 0.7;
-          else if (q.length >= 3 && tok.includes(q)) tf += count * 0.4;
-        }
-      }
-      if (tf <= 0) continue;
-      const df = docFreq.get(q) ?? 0;
-      const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
-      const numer = tf * (k1 + 1);
-      const denom = tf + k1 * (1 - b + b * (docLen / avgDocLen));
-      score += idf * (numer / denom);
-    }
-    if (item.name.toLowerCase() === rawQuery.trim().toLowerCase()) {
-      score += 5;
-    }
-    if (score > 0) {
-      scored.push({ item, score: Math.round(score * 1000) / 1000 });
-    }
-  }
-
-  scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
-  return scored.slice(0, limit).map(({ item, score }) => ({
-    kind: item.kind,
-    name: item.name,
-    ...(item.service ? { service: item.service } : {}),
-    ...(item.call ? { call: item.call } : {}),
-    description: item.description,
-    parameters: item.parameters,
-    score,
-  }));
-}
-
 const WORKSPACE_FS_PRELUDE = `
 const rootReal = fs.realpathSync(process.cwd());
 const ensureInsideRoot = (candidate) => {
@@ -474,12 +364,6 @@ const resolveForWrite = (rel) => {
 
 const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
 const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "skipped"]);
-const DELIVER_DRAFT_KINDS = new Set<Exclude<AgentDeliverableKind, "plugin_actions">>([
-  "post_article",
-  "archive_batch",
-  "bulletin_notice",
-  "report",
-]);
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
 
@@ -520,7 +404,6 @@ export function proposeActionsDestination(input: Record<string, unknown>, ctx: T
   return new Set([ownerDid]);
 }
 
-const boundRegistries = new WeakMap<AgentTool, ToolRegistry>();
 const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
 const boundAttachmentStores = new WeakMap<AgentTool, HostAttachmentStore>();
 
@@ -573,7 +456,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const attachments = opts.attachments ?? new HostAttachmentStore(storageRoot);
   const mintedBlobSizes = new Map<string, number>();
   const webCallsByRun = new Map<string, number>();
-  let builtinTools: readonly AgentTool[] = [];
 
   const consumeWebCallBudget = (ctx: ToolRunContext): void => {
     const key = (ctx.runKey ?? ctx.jobId).trim() || "default";
@@ -963,81 +845,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  const resolveActiveList = (ctx: ToolRunContext): readonly AgentTool[] => {
-    const includeBot = Boolean(ctx.bot && ctx.bot.trim() !== "");
-    const filterAllowed = (list: readonly AgentTool[]): readonly AgentTool[] =>
-      ctx.allowedTools ? list.filter((t) => ctx.allowedTools?.has(t.name)) : list;
-    const reg = boundRegistries.get(searchRecords);
-    if (reg) return filterAllowed(reg.list(includeBot));
-    return filterAllowed(builtinTools.filter((t) => includeBot || !t.requiresBot));
-  };
-
-  const toolSearch: AgentTool = {
-    name: "tool_search",
-    description: "Search active agent tools and host city services by keyword query.",
-    parameters: {
-      type: "object",
-      required: ["query"],
-      properties: {
-        query: { type: "string", description: "Keywords describing the capability or tool you need." },
-        limit: { type: "integer", description: "Maximum matches to return (1 to 50, default 8)." },
-      },
-    },
-    needsApproval: false,
-    async execute(input, ctx) {
-      const query = typeof input.query === "string" ? input.query : "";
-      const rawLimit = typeof input.limit === "number" && Number.isFinite(input.limit) ? Math.trunc(input.limit) : 8;
-      const limit = Math.max(1, Math.min(50, rawLimit));
-
-      const corpus: SearchableCapability[] = [];
-      for (const tool of resolveActiveList(ctx)) {
-        const nameTokens = tokenizeSearchText(tool.name);
-        const tokens = [
-          ...nameTokens,
-          ...nameTokens,
-          ...nameTokens,
-          ...tokenizeSearchText(tool.description),
-          ...tokenizeSearchText(schemaText(tool.parameters)),
-        ];
-        corpus.push({
-          kind: "tool",
-          name: tool.name,
-          description: tool.description,
-          parameters: tool.parameters,
-          tokens,
-        });
-      }
-
-      const services = opts.listServices ? opts.listServices(ctx.asker) : [];
-      for (const svc of services) {
-        if (svc.name === "agent") continue;
-        for (const call of svc.calls) {
-          const fullName = `${svc.name}.${call.name}`;
-          const nameTokens = [...tokenizeSearchText(svc.name), ...tokenizeSearchText(call.name)];
-          const desc = call.doc ?? svc.doc ?? "";
-          const tokens = [
-            ...nameTokens,
-            ...nameTokens,
-            ...nameTokens,
-            ...tokenizeSearchText(desc),
-            ...tokenizeSearchText(schemaText(call.args)),
-          ];
-          corpus.push({
-            kind: "service",
-            name: fullName,
-            service: svc.name,
-            call: call.name,
-            description: desc,
-            parameters: call.args ?? {},
-            tokens,
-          });
-        }
-      }
-
-      return { matches: rankCapabilities(corpus, query, limit) };
-    },
-  };
-
   const updatePlan: AgentTool = {
     name: "update_plan",
     description: "Update the live checklist of workflow steps shown on the task card.",
@@ -1179,6 +986,29 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const declareGoal: AgentTool = {
+    name: "declare_goal",
+    description:
+      "Record the user's requested delivery before working. For drafts give count, expected format, illustrated and sourced. For a shortlist give count. For publication give only the requested target. This never approves a write.",
+    parameters: {
+      type: "object",
+      required: ["kind"],
+      additionalProperties: false,
+      properties: {
+        kind: { type: "string", enum: ["draft", "shortlist", "publish"] },
+        count: { type: "integer", minimum: 1, description: "Number of distinct outputs requested." },
+        expected: { type: "string", enum: DRAFT_KINDS },
+        illustrated: { type: "boolean", description: "Every draft needs a readable image." },
+        sourced: { type: "boolean", description: "Every draft needs a verifiable archive reference." },
+        target: { type: "string", enum: ["notice/post", "arc/item"] },
+      },
+    },
+    async execute(input, ctx) {
+      if (!ctx.store || ctx.lease?.jobId !== ctx.jobId) throw new Error("A delivery goal requires an active task.");
+      return ctx.store.receipts.declare(ctx.lease, input);
+    },
+  };
+
   const deliverDraft: AgentTool = {
     name: "deliver_draft",
     description:
@@ -1189,7 +1019,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         kind: {
           type: "string",
-          enum: ["post_article", "archive_batch", "bulletin_notice", "report"],
+          enum: DRAFT_KINDS,
           description: "Structured deliverable kind.",
         },
         title: { type: "string", description: "Human-readable deliverable title." },
@@ -1220,10 +1050,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (rawKind === "plugin_actions") {
         throw new Error("plugin_actions deliverables must be created via propose_actions");
       }
-      if (!DELIVER_DRAFT_KINDS.has(rawKind as Exclude<AgentDeliverableKind, "plugin_actions">)) {
-        throw new Error(`deliver_draft kind must be one of ${[...DELIVER_DRAFT_KINDS].join(", ")}`);
-      }
-      const kind = rawKind as Exclude<AgentDeliverableKind, "plugin_actions">;
+      const kind = draftKind(rawKind);
+      if (!kind) throw new Error(`deliver_draft kind must be one of ${DRAFT_KINDS.join(", ")}`);
       const title = typeof input.title === "string" ? input.title.trim() : "";
       if (!title) throw new Error("deliver_draft requires a non-empty title");
       const summary = typeof input.summary === "string" && input.summary.trim() !== "" ? input.summary.trim() : title;
@@ -1598,8 +1426,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const skillSaveTool: AgentTool = {
     name: "skill_save",
-    description:
-      "Crystallize a workflow taught or refined in conversation into a named reusable Skill card stored in persistent bot memory (.pol/MEMORY.md).",
+    description: "Ask the owner to approve a reusable pi skill taught in this conversation. Use its memory ID to revise it.",
     requiresBot: true,
     parameters: {
       type: "object",
@@ -1615,32 +1442,23 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         id: { type: "string", description: "Optional existing Skill memory identifier to update." },
       },
     },
-    needsApproval: false,
+    needsApproval: true,
     async execute(input, ctx) {
       const bot = ctx.bot?.trim();
       if (!bot) throw new Error("skill_save requires an active persistent bot session");
+      if (ctx.publication?.kind !== "approved") throw new Error("skill_save requires owner approval");
       const store = ctx.store ?? opts.store;
       if (!store) throw new Error("agent store is not configured");
-      const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
-      if (!name) throw new Error("skill_save requires a non-empty name");
-      const summary = typeof input.summary === "string" ? input.summary.trim().slice(0, 240) : "";
-      if (!summary) throw new Error("skill_save requires a non-empty summary");
-      const rawSteps = asArray(input.steps) ?? [];
-      const steps = rawSteps
-        .filter((s): s is string => typeof s === "string" && s.trim() !== "")
-        .map((s) => s.trim().slice(0, 240))
-        .slice(0, 8);
-      if (steps.length === 0) throw new Error("skill_save requires at least one step");
+      const skill = botSkill(input);
       const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
       const taintedFlag = resolveScope(ctx).kind === "readers";
-      const serializedText = `${summary} | ${steps.map((s, idx) => `${idx + 1}. ${s}`).join(" · ")}`;
       const saved = store.saveMemory({
         city: ctx.city,
         owner: ctx.owner ?? ctx.asker,
         bot,
         ...(id ? { id } : {}),
-        topic: `Skill: ${name}`,
-        text: serializedText,
+        ...skillCard(skill),
+        skill,
         tainted: taintedFlag,
         now: readNow(ctx),
       });
@@ -1653,9 +1471,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         skill: {
           id: saved.id,
           bot: saved.bot,
-          name,
-          summary,
-          steps,
+          ...skill,
           tainted: saved.tainted,
           updatedAt: saved.updatedAt,
         },
@@ -1750,6 +1566,35 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
           updatedAt: saved.updatedAt,
         },
       };
+    },
+  };
+
+  const subagents: AgentTool = {
+    name: "subagents",
+    description:
+      "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. After an interruption, use recover without tasks to inspect the last batch before retrying. Verify results before delivery.",
+    parameters: {
+      type: "object",
+      required: ["mode"],
+      additionalProperties: false,
+      properties: {
+        mode: { type: "string", enum: ["parallel", "chain", "recover"] },
+        tasks: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 6000 } },
+      },
+    },
+    async execute({ mode, tasks }, ctx) {
+      if (!ctx.onSubagents) throw new Error("Subagents need an active Pi session.");
+      if (mode === "recover" && tasks === undefined) return ctx.onSubagents({ mode });
+      if (
+        (mode !== "parallel" && mode !== "chain") ||
+        !Array.isArray(tasks) ||
+        tasks.length < 1 ||
+        tasks.length > 3 ||
+        !tasks.every((t) => typeof t === "string" && t.trim() && t.length <= 6000 && !t.includes("\0"))
+      ) {
+        throw new Error("Expected parallel or chain and one to three short text briefs.");
+      }
+      return ctx.onSubagents({ mode, tasks: tasks.map((t) => t.trim()) });
     },
   };
 
@@ -2228,24 +2073,25 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
-  builtinTools = [
+  const builtinTools: readonly AgentTool[] = [
     searchRecords,
     getRecord,
     listServices,
     webSearchTool,
     webFetchTool,
-    toolSearch,
     updatePlan,
     askOwner,
     inspectDeckTool,
     transcribeAudioTool,
     synthesizeDeckArticleTool,
     drawIllustrationTool,
+    declareGoal,
     deliverDraft,
     publishCityNoticeTool,
     publishCityArchiveTool,
     proposeActionsTool,
     proposeDraft,
+    subagents,
     memorySaveTool,
     memoryRemoveTool,
     skillSaveTool,
@@ -2277,13 +2123,11 @@ export class ToolRegistry {
     this.attachments = discoveredAttachments ?? new HostAttachmentStore();
     for (const tool of initial) {
       this.tools.set(tool.name, tool);
-      boundRegistries.set(tool, this);
     }
   }
 
   register(tool: AgentTool): () => void {
     this.tools.set(tool.name, tool);
-    boundRegistries.set(tool, this);
     return () => {
       if (this.tools.get(tool.name) === tool) this.tools.delete(tool.name);
     };

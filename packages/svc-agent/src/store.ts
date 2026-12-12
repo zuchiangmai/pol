@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AgentDeliverableKind, AgentEventKind, AgentJobState, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
@@ -12,8 +12,9 @@ import {
   isAiCapabilityProfileId,
   SvcFailure,
 } from "@pol/svc-kit";
+import { type BotSkill, readBotSkill } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
-import { AgentInbox, inputDigest } from "./inbox.ts";
+import { AgentInbox, inputDigest, type RunLease } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
 import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
@@ -215,6 +216,7 @@ export interface UpsertBotHeadInput {
 }
 
 export interface AgentMemoryRow {
+  readonly skill?: BotSkill;
   readonly id: string;
   readonly city: string;
   readonly owner: string;
@@ -226,6 +228,7 @@ export interface AgentMemoryRow {
 }
 
 export interface SaveMemoryInput {
+  readonly skill?: BotSkill;
   readonly city: string;
   readonly owner: string;
   readonly bot: string;
@@ -408,6 +411,7 @@ const SCHEMA = `
     id         text not null,
     topic      text not null,
     text       text not null,
+    skill_json text,
     tainted    integer not null default 0,
     updated_at integer not null,
     primary key (city, owner_did, bot_id, id)
@@ -768,7 +772,9 @@ function rowToBotHead(row: Record<string, unknown>): AgentBotHeadRow {
 }
 
 function rowToMemory(row: Record<string, unknown>): AgentMemoryRow {
+  const skill = readBotSkill(row);
   return {
+    ...(skill ? { skill } : {}),
     id: String(row.id),
     city: String(row.city),
     owner: String(row.owner_did),
@@ -827,6 +833,39 @@ export function agentDbPath(root: string): string {
 }
 
 export class AgentStore {
+  private readonly workflows: string | undefined;
+
+  workflowPath(job: string, task: string, batch: unknown, lease?: RunLease): string {
+    if (!this.workflows) return ":memory:";
+    mkdirSync(this.workflows, { recursive: true, mode: 0o700 });
+    const key = inputDigest({ job, task, batch });
+    if (lease) {
+      this.inbox.assertCurrent(lease);
+      this.db
+        .prepare("update agent_runs set workflow_key = ? where generation = ? and job_id = ? and task_id = ? and finished_at is null")
+        .run(key, lease.generation, job, task);
+    }
+    return join(this.workflows, `${key}.sqlite`);
+  }
+
+  previousWorkflow(lease: RunLease, asker: string): string | undefined {
+    this.inbox.assertCurrent(lease);
+    if (!this.workflows) return;
+    const prior = this.db
+      .prepare(`select workflow_key,payer,result from agent_runs
+      where job_id = ? and generation < ? order by generation desc limit 1`)
+      .get(lease.jobId, lease.generation);
+    if (
+      prior?.payer !== asker ||
+      prior.result !== "interrupted" ||
+      typeof prior.workflow_key !== "string" ||
+      !/^[0-9a-f]{64}$/.test(prior.workflow_key)
+    )
+      return;
+    const path = join(this.workflows, `${prior.workflow_key}.sqlite`);
+    return existsSync(path) ? path : undefined;
+  }
+
   readonly manuscripts: ManuscriptStore;
   private readonly db: DatabaseSync;
   private readonly getByClientStmt: StatementSync;
@@ -847,12 +886,21 @@ export class AgentStore {
   private readonly getCkptStateStmt: StatementSync;
 
   constructor(dbPath: string) {
+    this.workflows = dbPath === ":memory:" ? undefined : join(dirname(dbPath), "agent", "workflows");
     if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     this.manuscripts = new ManuscriptStore(this.db);
+    if (
+      !this.db
+        .prepare("pragma table_info(agent_memories)")
+        .all()
+        .some((column) => column.name === "skill_json")
+    ) {
+      this.db.exec("alter table agent_memories add column skill_json text");
+    }
     const cols = this.db.prepare("pragma table_info(agent_jobs)").all() as Array<{ name?: unknown }>;
     const existingCols = new Set(cols.map((c) => (typeof c.name === "string" ? c.name : "")));
     for (const col of MIGRATION_COLUMNS) {
@@ -1418,15 +1466,26 @@ export class AgentStore {
 
       this.db
         .prepare(`
-          insert into agent_memories (city, owner_did, bot_id, id, topic, text, tainted, updated_at)
-          values (?, ?, ?, ?, ?, ?, ?, ?)
+          insert into agent_memories (city, owner_did, bot_id, id, topic, text, skill_json, tainted, updated_at)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?)
           on conflict(city, owner_did, bot_id, id) do update set
             topic = excluded.topic,
             text = excluded.text,
+            skill_json = excluded.skill_json,
             tainted = excluded.tainted,
             updated_at = excluded.updated_at
         `)
-        .run(input.city, input.owner, cleanBot, targetId, cleanTopic, cleanText, taintedFlag, now);
+        .run(
+          input.city,
+          input.owner,
+          cleanBot,
+          targetId,
+          cleanTopic,
+          cleanText,
+          input.skill ? JSON.stringify(input.skill) : null,
+          taintedFlag,
+          now,
+        );
 
       const allAfter = (
         this.db

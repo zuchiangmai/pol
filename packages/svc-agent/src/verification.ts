@@ -1,12 +1,24 @@
+import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import { inputDigest } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
-import { ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
+import { ARCHIVE_MCP_READ, ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
 
 export const CITY_PUBLISH_TOOLS: ReadonlySet<string> = new Set(["publish_city_notice", "publish_city_archive"]);
 
 export type PublicationType = "notice/post" | "arc/item";
+
+export const DRAFT_KINDS = [
+  "post_article",
+  "archive_batch",
+  "bulletin_notice",
+  "report",
+] as const satisfies readonly AgentDeliverableKind[];
+
+export function draftKind(value: unknown) {
+  return DRAFT_KINDS.find((kind) => kind === value);
+}
 
 export type Goal =
   | { readonly kind: "answer" }
@@ -14,7 +26,7 @@ export type Goal =
   | {
       readonly kind: "draft";
       readonly count: number;
-      readonly expected: "post_article" | "bulletin_notice" | "report" | undefined;
+      readonly expected: (typeof DRAFT_KINDS)[number] | undefined;
       readonly illustrated: boolean;
       readonly sourced: boolean;
     }
@@ -31,42 +43,82 @@ export type Verdict =
   | { readonly ok: true; readonly references: readonly string[] }
   | { readonly ok: false; readonly reason: string; readonly pending?: true };
 
-const counts = new Map([
-  ["one", 1],
-  ["two", 2],
-  ["three", 3],
-  ["four", 4],
-  ["five", 5],
-  ["six", 6],
-  ["seven", 7],
-  ["eight", 8],
-  ["nine", 9],
-  ["ten", 10],
-  ["一", 1],
-  ["二", 2],
-  ["两", 2],
-  ["三", 3],
-  ["四", 4],
-  ["五", 5],
-  ["六", 6],
-  ["七", 7],
-  ["八", 8],
-  ["九", 9],
-  ["十", 10],
-]);
+export function declaredGoal(input: Record<string, unknown>, current: Goal): Goal {
+  const { kind, count, expected, illustrated, sourced, target, ...extra } = input;
+  if (Object.keys(extra).length || (current.kind !== "answer" && current.kind !== kind)) {
+    throw new Error("Use the current task's delivery kind and fields.");
+  }
+  if (kind === "publish") {
+    if (
+      current.kind !== "publish" ||
+      (target !== "notice/post" && target !== "arc/item") ||
+      (current.target && current.target !== target)
+    ) {
+      throw new Error("Only the requested publication destination can be declared.");
+    }
+    if ([count, expected, illustrated, sourced].some((field) => field !== undefined))
+      throw new Error("Publication requires only a target.");
+    return { kind, target };
+  }
+  if (
+    target !== undefined ||
+    typeof count !== "number" ||
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    ("count" in current && count < current.count)
+  ) {
+    throw new Error("Declare the full requested number of items.");
+  }
+  if (kind === "shortlist" && expected === undefined && illustrated === undefined && sourced === undefined) return { kind, count };
+  const prior = current.kind === "draft" ? current : undefined;
+  const format = draftKind(expected);
+  if (
+    kind !== "draft" ||
+    !format ||
+    (prior?.expected && prior.expected !== format) ||
+    (illustrated !== undefined && typeof illustrated !== "boolean") ||
+    (sourced !== undefined && typeof sourced !== "boolean") ||
+    (prior?.illustrated && illustrated === false) ||
+    (prior?.sourced && sourced === false)
+  )
+    throw new Error("Keep the requested draft format, illustrations and source requirements.");
+  return {
+    kind,
+    count,
+    expected: format,
+    illustrated: illustrated ?? prior?.illustrated ?? false,
+    sourced: sourced ?? prior?.sourced ?? false,
+  };
+}
 
-function requestedCount(text: string, drafts = false): number {
+function quantity(raw: string): number {
+  if (/^\d+$/.test(raw)) return Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Number(raw)));
+  const english = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"].indexOf(raw);
+  if (english >= 0) return english + 1;
+  let total = 0;
+  let digit = 0;
+  for (const char of raw.replaceAll("两", "二")) {
+    const unit = char === "十" ? 10 : char === "百" ? 100 : char === "千" ? 1000 : 0;
+    if (unit) {
+      total += (digit || 1) * unit;
+      digit = 0;
+    } else digit = "零一二三四五六七八九".indexOf(char);
+  }
+  return Math.max(1, total + digit);
+}
+
+function requestedCount(text: string, kind: "draft" | "shortlist", previous: Goal): number {
   const quantities = text.matchAll(
-    /(?:\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:illustrated\s+)?(articles?|drafts?|essays?|reports?|talks?|events?|candidates?|sessions?)\b|(\d+|[一二两三四五六七八九十])\s*([篇场份个条]))/gu,
+    /(?:\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:illustrated\s+)?(articles?|drafts?|essays?|reports?|notices?|talks?|events?|candidates?|sessions?)\b|(\d+|[零一二两三四五六七八九十百千]+)\s*([篇场份个条]))/gu,
   );
   let count = 1;
   for (const match of quantities) {
     const raw = match[1] ?? match[3] ?? "";
     const noun = match[2] ?? match[4] ?? "";
-    count = counts.get(raw) ?? Math.max(1, Number(raw) || 1);
-    if (drafts === /^(?:article|draft|essay|report|篇|份)/.test(noun)) return count;
+    count = quantity(raw);
+    if ((kind === "draft") === /^(?:article|draft|essay|report|notice|篇|份)/.test(noun)) return count;
   }
-  return count;
+  return previous.kind === kind ? previous.count : count;
 }
 
 export function requestedGoal(input: string, previous: Goal = { kind: "answer" }): Goal {
@@ -84,7 +136,7 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
       text,
     );
   const asksForDraft =
-    /\b(?:then|and|to|,)\s+(?:write|draft|prepare|produce|create|turn)\b|(?:写成|整理成|生成|改成|写出|撰写|做成|写(?:一|两|[二三四五六七八九十\d])篇)/.test(
+    /\b(?:then|and|to|,)\s+(?:write|draft|prepare|produce|create|turn)\b|(?:写成|整理成|生成|改成|写出|起草|撰写|做成|写[零一二两三四五六七八九十百千\d]+篇)/.test(
       text,
     );
   if (
@@ -92,29 +144,34 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     (/\b(?:list|shortlist|find)\b.*\b(?:talks|candidates|events|sessions)\b|\b(?:candidate list|shortlist only)\b/.test(text) ||
       /(?:列出|列举|挑出|找出|筛选).*(?:场|候选|活动|演讲)|(?:只要|只给|提供).*(?:候选|列表|清单)/.test(text))
   ) {
-    return { kind: "shortlist", count: requestedCount(text) };
+    return { kind: "shortlist", count: requestedCount(text, "shortlist", previous) };
   }
   const textOnly =
     /\b(?:text[ -]only|no (?:images?|illustrations?|pictures?)|without (?:any )?(?:images?|illustrations?|pictures?)|(?:don['’]t|do not) (?:illustrate|(?:add|include) (?:images?|illustrations?|pictures?)))\b|(?:不要|不需要|不必|不用|不加|无需|别|不)(?:加|生成|附上?)?(?:配图|插图|图片)|纯文字?/.test(
       text,
     );
-  const illustrated = !textOnly && /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text);
+  const prior = previous.kind === "draft" ? previous : undefined;
+  const illustrated =
+    !textOnly &&
+    (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text));
   const article = /\b(?:articles?|essays?)\b|文章|图文稿/.test(text);
   const report = /\breports?\b|报告/.test(text);
-  const sourced = /\b(?:with sources|cite|citations|from the archive)\b|附出处|附来源|注明来源|档案馆/.test(text);
+  const sourced =
+    !/\b(?:no|without) (?:sources|citations)\b|(?:不用|无需|不要|不必)(?:附|注明)?(?:出处|来源)/.test(text) &&
+    (prior?.sourced || /\b(?:with sources|cite|citations|from the archive)\b|附出处|附来源|注明来源|档案馆/.test(text));
   if (
+    prior ||
     (/\b(?:write|prepare|create|draft|revise|turn|produce|synthesize|polish)\b/.test(text) &&
-      (article || notice || report || illustrated)) ||
-    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|整理|生成|改成|做).*(?:篇|文章|图文|草稿|稿件|报告|公告)|只要草稿|先给我审/.test(
+      (article || notice || report || illustrated || /\bdrafts\b/.test(text))) ||
+    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|起草|整理|生成|改成|做).*(?:篇|文章|图文|草稿|稿件|报告|公告|通知)|只要草稿|先给我审/.test(
       text,
     ) ||
     (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))
   ) {
-    const expected = article ? "post_article" : notice ? "bulletin_notice" : report ? "report" : undefined;
-    return { kind: "draft", count: requestedCount(text, true), expected, illustrated, sourced };
+    const expected = article ? "post_article" : notice ? "bulletin_notice" : report ? "report" : prior?.expected;
+    return { kind: "draft", count: requestedCount(text, "draft", previous), expected, illustrated, sourced };
   }
-  if (previous.kind === "draft")
-    return { ...previous, illustrated: !textOnly && (illustrated || previous.illustrated), sourced: sourced || previous.sourced };
+  if (previous.kind === "shortlist") return { ...previous, count: requestedCount(text, "shortlist", previous) };
   return previous;
 }
 
@@ -244,7 +301,7 @@ export function verifyDelivery(input: {
   if (!present(text)) return { ok: false, reason: "No final answer was delivered." };
   const ids = new Set<string>();
   const sources = new Map<string, string[]>();
-  const archiveCalls = new Map<string, { command: string; read: string }>();
+  const archiveCalls = new Map<string, { input: Record<string, unknown>; read: string; tool: string }>();
   const cursors = new Map<string, string>();
   let searched = false;
   let attemptedPublication = false;
@@ -258,14 +315,13 @@ export function verifyDelivery(input: {
     const data = objectFromJson(event.data);
     if (!data) continue;
     if (event.kind === "deliverable" && present(data.id)) ids.add(data.id);
-    if (event.kind === "tool_call" && data.tool === "bash" && present(data.callId)) {
-      const command = asObject(data.input)?.command;
-      if (present(command)) {
-        const read = ARCHIVE_READ.exec(command)?.[1];
-        if (read) {
-          archiveCalls.set(data.callId, { command, read });
-          if (read !== "readRange") searched = false;
-        }
+    if (event.kind === "tool_call" && present(data.tool) && present(data.callId)) {
+      const input = asObject(data.input);
+      const read =
+        data.tool === "bash" && present(input?.command) ? ARCHIVE_READ.exec(input.command)?.[1] : ARCHIVE_MCP_READ.exec(data.tool)?.[1];
+      if (read && input) {
+        archiveCalls.set(data.callId, { input, read, tool: data.tool });
+        if (read !== "readRange") searched = false;
       }
     }
     if (event.kind !== "tool_result") continue;
@@ -284,13 +340,14 @@ export function verifyDelivery(input: {
     if (!result || result.error || result.blocked) continue;
     if (data.tool === "get_record") sourceEvidence(result, sources);
     if (data.tool === "search_records") searched = sourceEvidence(result, sources);
-    if (data.tool === "bash" && present(data.callId) && present(result.output)) {
+    if (present(data.callId) && present(result.output)) {
       const call = archiveCalls.get(data.callId);
-      if (!call) continue;
+      if (!call || call.tool !== data.tool) continue;
+      archiveCalls.delete(data.callId);
       const output = objectFromJson(result.output);
       if (output?.ok !== true) continue;
       const complete = sourceEvidence(output, sources);
-      if (call.read === "index") searched = followsArchiveIndex(call.command, output, cursors) && complete;
+      if (call.read === "index") searched = followsArchiveIndex(call.input, output, cursors) && complete;
       else if (call.read !== "readRange") searched = complete;
     }
   }
@@ -298,6 +355,9 @@ export function verifyDelivery(input: {
     const confirmed = published.filter((item) => goal.kind !== "publish" || !goal.target || item.type === goal.target);
     if (!confirmed.length) return { ok: false, reason: "Publication was not confirmed. Check the destination before trying again." };
     return { ok: true, references: confirmed.map((item) => item.cid) };
+  }
+  if (goal.kind === "answer" && failures.has("declare_goal")) {
+    return missing("The requested delivery could not be confirmed.", "declare_goal");
   }
   const distinct = new Map<string, string>();
   for (const item of deliverables) {
