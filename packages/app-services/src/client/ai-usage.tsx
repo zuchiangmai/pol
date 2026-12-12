@@ -167,6 +167,7 @@ function unitsOf(t: T, entry: AiUsage["entries"][number]) {
   const n = Number(entry.units ?? 0);
   if (n <= 0) return;
   if (entry.purpose === "transcribe" || entry.purpose === "transcription") return t("Seconds · {n}", { n });
+  if (entry.purpose === "ai" && entry.service === "zutalk" && entry.reason === "migration") return t("Requests · {n}", { n });
   if (entry.purpose === "live") return t("Channel seconds · {n}", { n });
   if (entry.purpose === "image") return t("Images · {n}", { n });
   if (entry.purpose === "search") return t("Searches · {n}", { n });
@@ -174,6 +175,7 @@ function unitsOf(t: T, entry: AiUsage["entries"][number]) {
 
 function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; readonly t: T }) {
   const units = unitsOf(t, entry);
+  const imported = entry.reason === "migration";
   const overhead =
     Number(entry.requestBytes ?? 0) -
     [entry.messageBytes, entry.definitionBytes, entry.resultBytes, entry.imageBytes].reduce<number>(
@@ -197,12 +199,27 @@ function Charge({ entry, t }: { readonly entry: AiUsage["entries"][number]; read
     <li>
       <details>
         <summary>
-          {fmt.dateTime(Number(entry.at), { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} ·{" "}
-          {name(t, entry.purpose)} · {label} <b>{unknown ? t("Amount unknown") : dollars(entry.cost ?? entry.ceiling)}</b>
+          {imported
+            ? `${t("Imported Usage")} · ${name(t, entry.service)}`
+            : fmt.dateTime(Number(entry.at), {
+                month: "numeric",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                timeZone: "UTC",
+              })}{" "}
+          · {name(t, entry.purpose)} · {label} <b>{unknown ? t("Amount unknown") : dollars(entry.cost ?? entry.ceiling)}</b>
         </summary>
-        <span>
-          {[name(t, entry.service), entry.bot, entry.task && taskName(t, entry.task), stepName(t, entry.step)].filter(Boolean).join(" · ")}
-        </span>
+        {!imported ? (
+          <span>
+            {[name(t, entry.service), entry.bot, entry.task && taskName(t, entry.task), stepName(t, entry.step)]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        ) : null}
+        {imported && entry.state === "pending" && Number(entry.ceiling) > 0 ? (
+          <span>{t("Earlier usage is awaiting confirmation. This amount reduces your available budget.")}</span>
+        ) : null}
         {entry.taskRef ? <span>{t("Task reference {reference}", { reference: entry.taskRef })}</span> : null}
         {entry.estimatedCost !== undefined ? <span>{t("Estimate {amount}", { amount: dollars(entry.estimatedCost) })}</span> : null}
         {entry.reason === "fallback" ? (

@@ -102,6 +102,15 @@ test("a personal AI bill separates pending money and opens only the selected tas
     failed: false,
     estimated: false,
   };
+  const imported = {
+    at: Date.UTC(2000, 1, 29, 23, 59),
+    service: "zutalk",
+    task: "",
+    step: "",
+    reason: "migration",
+    estimated: false,
+    failed: false,
+  };
   const queries: object[] = [];
   await act(async () => {
     root.render(
@@ -119,7 +128,7 @@ test("a personal AI bill separates pending money and opens only the selected tas
           return {
             now: 1,
             renews: 2,
-            month: 24_001,
+            month: input.month ?? 24_001,
             monthSpent: 160_000,
             ...(input.task ? { taskTotal: { spent: 212_345, held: 0, pending: 0, unresolved: 1, attempts: 4 } } : {}),
             balance: { spent: 160_000, limit: 1_000_000, available: 440_000, held: 200_000, pending: 200_000, cityFull: true },
@@ -158,6 +167,13 @@ test("a personal AI bill separates pending money and opens only the selected tas
                     },
                     { ...waiting, id: "free", state: "void", ceiling: 500, cost: 0, failed: true },
                     { ...waiting, id: "missing", state: "pending", ceiling: 0 },
+                    ...(!input.task
+                      ? [
+                          { ...imported, id: "old", purpose: "transcription", state: "pending", ceiling: 100_800, units: 3600 },
+                          { ...imported, id: "unknown", purpose: "live", state: "pending", ceiling: 0, units: 60 },
+                          { ...imported, id: "translation", purpose: "ai", state: "settled", ceiling: 550, cost: 550, units: 12 },
+                        ]
+                      : []),
                   ]
                 : [],
           };
@@ -186,6 +202,7 @@ test("a personal AI bill separates pending money and opens only the selected tas
   expect(summaries?.[1]?.textContent).toContain(t("No Charge"));
   expect(summaries?.[2]?.textContent).toContain(t("Amount unknown"));
   expect(summaries?.[2]?.textContent).not.toContain("$0.00");
+  expect(summaries).toHaveLength(3);
   expect(pane?.textContent).toContain("content");
   expect(pane?.textContent).toContain("850");
   expect(pane?.textContent).toContain("18");
@@ -202,6 +219,23 @@ test("a personal AI bill separates pending money and opens only the selected tas
   await act(async () => previous.click());
   expect(queries.at(-1)).toEqual({ group: "detail", task: "article-1", month: 24_000 });
   expect(pane?.textContent).toContain("0.212345");
+  const breakdown = pane?.querySelector("select");
+  if (!breakdown) throw new Error("No monthly breakdown");
+  await act(async () => {
+    breakdown.value = "detail";
+    breakdown.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(queries.at(-1)).toEqual({ group: "detail", month: 24_000 });
+  const entries = pane?.querySelectorAll(".sv-ai-items > li > details");
+  const heading = entries?.[3]?.querySelector("summary")?.textContent;
+  expect(heading).toContain(t("Imported Usage"));
+  expect(heading).not.toContain("23:59");
+  expect(heading).toContain("ZuTalk");
+  const note = t("Earlier usage is awaiting confirmation. This amount reduces your available budget.");
+  expect(entries?.[3]?.textContent).toContain(note);
+  expect(entries?.[4]?.textContent).toContain(t("Amount unknown"));
+  expect(entries?.[4]?.textContent).not.toContain(note);
+  expect(entries?.[5]?.textContent).toContain(t("Requests · {n}", { n: 12 }));
 });
 
 test("its row in the side list says how many services have no source, and follows the table", () => {

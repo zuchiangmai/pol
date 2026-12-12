@@ -150,7 +150,7 @@ export function usage(quota: Quota, who: string | undefined, input: AiUsageQuery
       ceiling,
       estimated,
       failed,
-      ...(reason === "fallback" || reason === "retry" || reason === "compatibility" ? { reason } : {}),
+      ...(reason === "fallback" || reason === "retry" || reason === "compatibility" || reason === "migration" ? { reason } : {}),
       input,
       output,
       read,
@@ -225,9 +225,6 @@ function impact(
   const selfBefore = ai.balance(by, starts).limit;
   const selfAfter = ai.balance(by, starts, proposed).limit;
   const before = ai.setting(key, starts);
-  if (key === by && ((selfAfter ?? Infinity) > (selfBefore ?? Infinity) || (selfBefore === undefined && (after ?? 0) > 0))) {
-    throw new SvcFailure("deny", "Ask another coordinator to raise this budget.");
-  }
   const paused = new Set<string>();
   const overrides: string[] = [];
   const cityUsed = ai.totals(undefined, month).used;

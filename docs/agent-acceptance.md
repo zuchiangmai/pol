@@ -4,6 +4,10 @@ A person can use a city-owned Bot without spending the city's allowance. The aut
 
 In **Embassy → Quota → AI Budgets**, choose a person, role, or city, preview who would be affected and save a change for this month or next month. A role sets an allowance for each eligible member. A personal amount overrides it. Among several applicable roles the largest amount wins. Zero pauses spending. Clearing an override restores inheritance. Without an applicable amount the service limits still apply. A monthly allowance also leaves daily service, provider and execution limits in place.
 
+Coordinators can preview and save their own monthly amount. Temporary credit still requires another coordinator. When the first rule takes effect, the city account needs its own budget to continue paid work. The citywide ceiling covers all accounts, including the city itself.
+
+For a single account, the amount available is its effective allowance minus spending, reservations and positive amounts pending review, with a minimum of zero. An imported ZuTalk entry can represent an entire month of service. Under **AI Usage → Charges**, check the service, purpose and units. An imported transcription total can remain pending when individual receipts are missing. Compare it with provider records before treating it as settled spending.
+
 A requester can open **AI Usage** in service settings, open a task and inspect retries, images and other steps. Input size helps identify a large tool response. Bytes, model tokens, audio seconds and dollars are distinct units. An interrupted task can have a real cost. Inspect existing work before following up on an uncertain write.
 
 ## Reproduce the acceptance case

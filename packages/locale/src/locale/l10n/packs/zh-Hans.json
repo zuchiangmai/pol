@@ -1896,7 +1896,6 @@
   "1tez3u5qeak": "清除预算",
   "2aqlte12nf7": "请输入美元金额，最多保留六位小数。",
   "1ivhyo28wvj": "预算已保存。",
-  "0kqycdd0v1u": "请其他协调者提高这笔预算。",
   "1z2tkki792n": "无法保存预算。",
   "1jwbmh0ud0u": "无法预览预算。",
   "0whlmbcpodb": "无法载入临时赠额。",
@@ -1933,7 +1932,16 @@
   "1h4idlie1u1": "AI 支出",
   "1xx1f3cammb": "城邦已关闭。",
   "1mwi0uypjn4": "请其他协调者追加临时赠额。",
-  "0h81042anbn": "赠额超出可设置的金额范围。"
+  "0h81042anbn": "赠额超出可设置的金额范围。",
+  "2g0lnjugwaw": "历史用量",
+  "0c6amy0sidz": "ZuTalk",
+  "0jm6yoa3lps": "实时字幕",
+  "1jteugb6ib9": "图片分析",
+  "0nvc8kz6wr1": "预计可用 · {amount}",
+  "2gmyifeq3q3": "城邦账户将暂停付费，设置城邦预算后可恢复。",
+  "1gixltqsw5i": "待核对金额暂占预算，未计入已用。",
+  "0f87oem1ugw": "其中 {amount} 来自历史用量。",
+  "0f2os332m9d": "下方合计含个人和城邦账户。"
  },
  "health": {
   "06chrc7njl4": "PhysiMind",
@@ -6749,7 +6757,10 @@
   "1ah91aan6mt": "未成功的尝试花费 {amount}",
   "0vfjzd9g4ks": "本月暂无费用。",
   "1z8vwdg0chl": "首页",
-  "1qvg4iun1f9": "下一页"
+  "1qvg4iun1f9": "下一页",
+  "2g0lnjugwaw": "历史用量",
+  "2ch594d61ok": "历史用量尚待确认，金额暂占可用预算。",
+  "2c72dbqnjny": "请求次数 · {n}"
  },
  "pol-hall": {
   "0gcudn3ffs8": "这台设备上还没有安装应用。",
