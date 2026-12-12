@@ -1,4 +1,5 @@
 export * from "./address.ts";
+export * from "./ai-budget.ts";
 export * from "./catalog.ts";
 export * from "./model-metadata.ts";
 export { type ModelUsage, meterChat } from "./model-usage.ts";

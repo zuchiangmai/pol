@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { type Live, readLive } from "@pol/boot/config";
 import { QUOTA_GRANT_TYPE } from "@pol/contract/svc/quota";
+import { type AiAccounts, AiBudget } from "./ai-budget.ts";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
 
@@ -303,6 +304,10 @@ export class QuotaLedger {
     });
   }
 
+  aiBudget(accounts: AiAccounts, now: () => number, credits: (now: number) => readonly QuotaGrant[]) {
+    return new AiBudget({ db: this.db, accounts, now, credits });
+  }
+
   close(): void {
     if (this.db.isOpen) this.db.close();
   }
@@ -408,6 +413,7 @@ export interface PersonRow {
 }
 
 export interface QuotaOptions {
+  readonly ai?: AiAccounts;
   readonly ledger: QuotaLedger;
   readonly limits: LimitStore;
   /** Active and expired grants of pol/grant the host found, signed by coordinators. */
@@ -433,6 +439,7 @@ function checkSpec(spec: MeterSpec): void {
 
 /** The city's meters: registered by services, counted in one ledger, limited by code, coordinators and grants. */
 export class Quota {
+  readonly ai?: AiBudget;
   readonly ledger: QuotaLedger;
   private readonly limits: LimitStore;
   private readonly grantsOf: (now: number) => readonly QuotaGrant[];
@@ -449,6 +456,10 @@ export class Quota {
     this.residents = opts.residents ?? (() => new Set());
     this.oldBook = opts.oldBook;
     this.now = opts.now ?? Date.now;
+    if (opts.ai) {
+      this.ai = this.ledger.aiBudget(opts.ai, this.now, (now) => this.activeGrants(now));
+      this.register(this.ai.meter());
+    }
   }
 
   /** Registers a meter; the returned function takes it off the list again. Its counts stay in the ledger. */
@@ -469,7 +480,9 @@ export class Quota {
 
   /** Every registered meter, by service and id. */
   list(): Meter[] {
-    return [...this.meters.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return [...this.meters.values()]
+      .filter((meter) => meter.key !== "ai.spend" || !this.ai || this.ai.active())
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }
 
   get(key: string): Meter | undefined {
@@ -601,6 +614,7 @@ export class Quota {
   }
 
   private limitOf(m: Meter, person: string, grants: readonly QuotaGrant[]): number {
+    if (m.key === "ai.spend" && this.ai) return this.ai.balance(person).limit ?? Number.MAX_SAFE_INTEGER;
     return (
       (m.spec.source?.baseOf?.(person) ?? this.override(m.key).perPerson ?? readMeterNumber(m.spec.perPerson)) +
       this.grantedOf(

@@ -138,6 +138,14 @@ test("a pol/grant assigned to did:seat:<cid> transfers to the claimer after seat
 
   expect(meter.limit(CAROL)).toBe(600);
   expect(quota.city.person(CAROL)).toMatchObject({ resident: true });
-  expect(quota.city.person(CAROL).meters[0]).toMatchObject({ limit: 600, granted: 500 });
+  expect(quota.city.person(CAROL).meters.find((m) => m.key === meter.key)).toMatchObject({ limit: 600, granted: 500 });
+  const ai = quota.city.ai;
+  if (!ai) throw new Error("AI ledger not attached");
+  ai.configure({ key: "resident", amount: 400, by: ANA, revision: 0 });
+  ai.configure({ key: "coordinator", amount: 800, by: ANA, revision: 1 });
+  ai.configure({ key: CITY, amount: 250, by: ANA, revision: 2 });
+  expect(ai.balance(ANA)).toMatchObject({ source: "coordinator", limit: 800 });
+  expect(ai.balance(CAROL)).toMatchObject({ source: "resident", limit: 400 });
+  expect(ai.balance(CITY)).toMatchObject({ source: CITY, limit: 250 });
   expect(quota.city.person(CAROL).grants.map((g) => g.to)).toEqual([CAROL]);
 });
