@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
+  type AiBilling,
+  type AiBudget,
   type AiSlot,
   asArray,
   asObject,
@@ -8,6 +10,7 @@ import {
   type ModelUsage,
   meterChat,
   modelMetadata,
+  type RoutedChatMessage,
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
@@ -88,11 +91,32 @@ export interface GateRunSession {
   readonly onHandoff?: ToolRunContext["onHandoff"];
 }
 
+export function agentBilling(
+  opts: Pick<AgentGateOptions, "ledger" | "meter">,
+  payer: string,
+  purpose: string,
+  task: string,
+  step: string,
+): AiBilling | undefined {
+  if (!opts.ledger) return;
+  const price = opts.meter.spec.costMicrosPerUnit;
+  return {
+    ledger: opts.ledger,
+    payer,
+    service: "agent",
+    purpose,
+    task,
+    step,
+    ...(price !== undefined ? { microsPerMillionTokens: Math.round(readMeterNumber(price) * 1e6) } : {}),
+  };
+}
+
 export interface AgentGateOptions {
   readonly city: string;
   readonly store: AgentStore;
   readonly tools: ToolRegistry;
   readonly meter: Meter;
+  readonly ledger?: AiBudget | undefined;
   readonly modelForSlot?: (slot: AiSlot) => ModelTarget;
   readonly taint: SessionTaintTracker;
   readonly callModel: (jobId: string, req: AgentChatRequest) => Promise<AgentChatAnswer>;
@@ -155,10 +179,10 @@ function flattenContent(raw: unknown): string {
   return parts.join("\n");
 }
 
-function parseIncomingMessages(raw: unknown): StoredMessage[] {
+function parseIncomingMessages(raw: unknown): RoutedChatMessage[] {
   const arr = asArray(raw);
   if (!arr) return [];
-  const out: StoredMessage[] = [];
+  const out: RoutedChatMessage[] = [];
   for (const item of arr) {
     const obj = asObject(item);
     if (!obj || typeof obj.role !== "string") continue;
@@ -342,6 +366,23 @@ export class AgentGate {
 
   checkBudget(asker: string): void {
     this.opts.meter.check(asker, 1);
+    const ai = this.opts.ledger;
+    if (!ai) return;
+    const balance = ai.balance(asker);
+    if (balance.available === 0)
+      throw new SvcFailure(
+        "full",
+        asker === this.opts.city ? "The city's own AI budget is exhausted." : "Your monthly AI budget is exhausted.",
+      );
+    if (balance.total !== undefined && ai.totals(undefined, balance.month).used >= balance.total)
+      throw new SvcFailure("full", "The city-wide AI budget is exhausted.");
+  }
+
+  billing(jobId: string | undefined, purpose: string): AiBilling | undefined {
+    if (!this.opts.ledger) return;
+    const job = jobId ? this.opts.store.getJob(jobId) : undefined;
+    if (!job?.payer) throw new SvcFailure("deny", "The original request is missing its AI account.");
+    return agentBilling(this.opts, job.payer, purpose, job.taskId ?? job.id, String(job.stepsUsed + 1));
   }
 
   recordUsage(asker: string, messages: readonly StoredMessage[], answer: AgentChatAnswer) {
@@ -357,7 +398,7 @@ export class AgentGate {
     const used = usage.inputTokens + usage.outputTokens;
     const rate = this.opts.meter.spec.costMicrosPerUnit;
     const costMicros = usage.costMicros ?? Math.round(used * (rate === undefined ? 0 : readMeterNumber(rate)));
-    this.opts.meter.add(asker, used, costMicros);
+    this.opts.meter.add(asker, used, this.opts.ledger ? 0 : costMicros);
     return { used, usage: { ...usage, costMicros, costSource: usage.costSource ?? "configured" } };
   }
 
@@ -513,7 +554,7 @@ export class AgentGate {
     const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget, session.defaultStepTokens));
     const think = session.think && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
 
-    const userHash = createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16);
+    const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
     const commitAnswer = (answer: AgentChatAnswer) => {
       session.stepsUsed += 1;
       session.model = answer.model;
@@ -799,9 +840,10 @@ export class AgentGate {
         const ans = await this.opts.callModel(session.jobId, {
           messages: subReq.messages,
           slot: subReq.slot,
+          purpose: subReq.slot === "writing" ? "writing" : "tool",
           maxTokens: subReq.maxTokens,
           think: subReq.think,
-          user: createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16),
+          user: createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16),
           onTextDelta: () => undefined,
         });
         const { used } = this.recordUsage(session.asker, subReq.messages, ans);

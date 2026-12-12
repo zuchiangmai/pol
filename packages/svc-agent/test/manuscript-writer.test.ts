@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cleanManuscript, fromUtf8, isManuscript, transcriptBytes, utf8 } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, type Stat, staticKeys } from "@pol/host";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -845,13 +845,22 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(await fixture.start().writer.runOnce()).toBe(1);
   });
 
-  test.each(["city account", "city total", "after first section", "truncated"])(
+  test.each(["city account", "city total", "after first section", "truncated", "AI account"])(
     "agent provider gates and accounts for automated work with %s",
     async (scenario) => {
       const fixture = await lectureFixture();
       await fixture.setTranscript(fixture.segs.map((seg) => ({ ...seg, text: seg.text.repeat(90) })));
       const cfg = Config({ tokensPerDay: 1_000_000, cityTokensPerDay: scenario === "city account" ? 2_000_000 : 1_000_000 });
-      const quota = memoryQuota(fixture.now);
+      const quota =
+        scenario === "AI account"
+          ? new Quota({
+              ledger: new QuotaLedger(":memory:"),
+              limits: memoryLimits(),
+              now: fixture.now,
+              ai: { city: fixture.CITY, roles: () => [], aliases: () => new Map() },
+            })
+          : memoryQuota(fixture.now);
+      quota.ai?.configure({ key: fixture.CITY, amount: 0, by: fixture.RESIDENT, revision: 0 });
       onTestFinished(() => quota.ledger.close());
       const { meter } = quota.register(agentMeter(cfg));
       if (scenario === "city account") meter.add(fixture.CITY, 1_000_000);
@@ -868,6 +877,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         getSandbox: () => undefined,
         getPublicGateUrl: () => undefined,
         meter,
+        ...(quota.ai ? { ledger: quota.ai } : {}),
         completer: {
           model: "fixture",
           provider: "fixture",
@@ -886,10 +896,20 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         expect(await manuscripts.runOnce()).toBe(0);
         quota.reset(fixture.RESIDENT);
         quota.reset(fixture.CITY);
+        quota.ai?.configure({ key: fixture.CITY, amount: 10_000_000, by: fixture.RESIDENT, revision: 1 });
       }
       expect(await manuscripts.runOnce()).toBe(1);
       expect(calls).toEqual(scenario === "truncated" ? ["1", "1", "2", "3", "translation"] : ["1", "2", "3", "translation"]);
       expect(callers.every((did) => did === fixture.CITY)).toBe(true);
+      if (quota.ai) {
+        const rows = quota.ai.history(fixture.CITY).items;
+        expect(rows.map((x) => x.purpose)).toEqual(["translation", "writing", "writing", "writing"]);
+        expect(new Set(rows.map((x) => x.task)).size).toBe(1);
+        expect(rows[0]?.task).toBeTruthy();
+        expect(quota.ai.totals(fixture.RESIDENT).used).toBe(0);
+        expect(quota.ai.totals(fixture.CITY).spent).toBeGreaterThan(0);
+        expect(quota.overview().monthMicros).toBe(quota.ai.totals().spent);
+      }
       expect(meter.used(fixture.CITY)).toBe(scenario === "after first section" ? 500 : scenario === "truncated" ? 800 : 650);
       expect(fixture.articles()).toHaveLength(2);
     },

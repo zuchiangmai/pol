@@ -24,6 +24,8 @@ export type ManuscriptModel = (
   messages: readonly ManuscriptModelMessage[],
   maxTokens: number,
   purpose: Purpose,
+  task: string,
+  step: string,
 ) => Promise<{
   readonly text: string;
   readonly tokens: number;
@@ -245,6 +247,7 @@ export async function composeManuscript(params: {
   readonly claim: ManuscriptClaim;
   readonly ensureActive: () => void;
   readonly callModel: ManuscriptModel;
+  readonly task: string;
   readonly recipe: string;
   readonly header: string;
   readonly slideOutline: string;
@@ -269,9 +272,9 @@ export async function composeManuscript(params: {
     secondaryLang,
     existing,
   } = params;
-  const ask = async (messages: readonly ManuscriptModelMessage[], purpose: Purpose) => {
+  const ask = async (messages: readonly ManuscriptModelMessage[], purpose: Purpose, step: string) => {
     ensureActive();
-    const answer = await callModel(messages, MAX_TOKENS, purpose);
+    const answer = await callModel(messages, MAX_TOKENS, purpose, params.task, step);
     ensureActive();
     if (
       answer.cut ||
@@ -304,7 +307,7 @@ export async function composeManuscript(params: {
       { role: "system", content: system },
       { role: "user", content: prompt },
     ];
-    const draft = await ask(messages, purpose);
+    const draft = await ask(messages, purpose, checkpoint.stage);
     let article = compile(draft, previous, used);
     const problems = issues(article, limits, match, previous);
     if (problems.length) {
@@ -321,6 +324,7 @@ export async function composeManuscript(params: {
           },
         ],
         "repair",
+        checkpoint.stage,
       );
       article = compile(repaired, previous, used);
     }

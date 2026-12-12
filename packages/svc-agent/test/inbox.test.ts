@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
@@ -32,13 +32,14 @@ function mount(
   chat: (prompt: string) => Partial<AgentChatAnswer> | Promise<Partial<AgentChatAnswer>> = () => ({}),
   isCoordinator = () => true,
   isResident = () => true,
+  quota = memoryQuota(() => 10_000),
 ) {
   const storage = new Storage(root);
   const store = new AgentStore(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
   const sandbox = vm.sandbox();
   const config = Config({});
-  const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
+  const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
   const { provider, runner, gate } = agentProvider({
     city,
@@ -46,6 +47,7 @@ function mount(
     store,
     storage,
     meter,
+    ...(quota.ai ? { ledger: quota.ai } : {}),
     checkpoints: new LocalDiskCheckpointStore(root),
     tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
     getSandbox: () => sandbox,
@@ -286,4 +288,71 @@ test("uncertain outbound work is held for review after lease expiry, never autom
   expect(store.recoverRunning(city, 1_000_000)).toEqual([job.id]);
   expect(store.getJob(job.id)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/) });
   expect(store.inbox.claim(job.id, 1_000_001)).toBeUndefined();
+});
+
+test("personal work on a city bot bills the authenticated account once per accepted input", async () => {
+  const root = workspace();
+  const quota = new Quota({
+    ledger: new QuotaLedger(join(root, "quota.db")),
+    limits: memoryLimits(),
+    ai: { city, roles: () => ["coordinator"], aliases: () => new Map() },
+  });
+  cleanup.push(() => quota.ledger.close());
+  const ai = quota.ai;
+  if (!ai) throw new Error("Missing AI budget");
+  ai.configure({ key: "coordinator", amount: 1_000_000, revision: 0, by: city });
+  ai.configure({ key: city, amount: 0, revision: 1, by: asker });
+  const h = mount(root, undefined, undefined, undefined, quota);
+  const request = { ...home, id: "article-one", ask: "Summarize the talk", owner: city };
+  const first = h.runner.start(asker, request);
+  await h.runner.drain();
+  const repeat = h.runner.start(asker, request);
+  await h.runner.drain();
+  expect(repeat.job).toEqual(first.job);
+  expect(ai.totals(asker).spent).toBe(4);
+  expect(ai.totals(city).used).toBe(0);
+  expect(quota.overview().monthMicros).toBe(4);
+  const rows = ai.history(asker).items;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ service: "agent", purpose: "chat", source: "configured", task: expect.any(String) });
+  expect(rows[0]?.task).toBeTruthy();
+  h.runner.start(asker, { ...request, id: "next", ask: "What about the second talk?" });
+  await h.runner.drain();
+  expect(ai.history(asker).items[0]?.task).not.toBe(rows[0]?.task);
+  ai.configure({ key: asker, by: city, revision: 2, amount: 0 });
+  expect(() => h.runner.start(asker, { ...request, id: "stop" })).toThrow(/budget/i);
+  expect(h.prompts).toHaveLength(2);
+});
+
+test("Pi summaries and vision are charged separately to the same original task", async () => {
+  const root = workspace();
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city, roles: () => [], aliases: () => new Map() },
+  });
+  cleanup.push(() => quota.ledger.close());
+  const ai = quota.ai;
+  if (!ai) throw new Error("Missing budget");
+  const h = mount(root, undefined, undefined, undefined, quota);
+  const started = h.runner.start(asker, { ...home, owner: city, id: "original", ask: "List these sources" });
+  await h.runner.drain();
+  const request = { slot: "main" as const, maxTokens: 200, think: false, user: other };
+  await h.runner.callModelForJob(started.job, {
+    ...request,
+    messages: [
+      { role: "system", content: "You are a context summarization assistant. Summarize prior turns." },
+      { role: "user", content: "Past context" },
+    ],
+  });
+  await h.runner.callModelForJob(started.job, {
+    ...request,
+    messages: [{ role: "user", content: "Inspect slide", images: ["data:image/png;base64,eA=="] }],
+  });
+  const rows = ai.history(asker).items;
+  expect(rows.map((row) => row.purpose)).toEqual(["vision", "compression", "chat"]);
+  expect(new Set(rows.map((row) => row.task)).size).toBe(1);
+  expect(ai.totals(asker).spent).toBe(12);
+  expect(ai.totals(other).used).toBe(0);
+  expect(ai.totals(city).used).toBe(0);
 });

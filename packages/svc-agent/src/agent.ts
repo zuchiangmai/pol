@@ -6,6 +6,7 @@ import { description } from "@pol/contract/svc/agent";
 import type { Services, Storage } from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
+  type AiBudget,
   asArray,
   asObject,
   bearerProber,
@@ -28,6 +29,7 @@ import {
   provider,
   providerJson,
   resolveArtChain,
+  runChatAdapter,
   SvcFailure,
   timedFetch,
   type Who,
@@ -49,7 +51,7 @@ import {
   verifyLiveCityPass,
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
-import { AgentGate } from "./gate.ts";
+import { AgentGate, agentBilling } from "./gate.ts";
 import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { resolveJobOwner } from "./roles.ts";
@@ -161,6 +163,7 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
   const providerName = "DeepSeek";
   return {
     provider: providerName,
+    metersAttempts: true,
     get model() {
       return readLive(model);
     },
@@ -175,6 +178,7 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
         model: currentModel,
         key,
         req: {
+          ...(opts?.billing ? { billing: opts.billing } : {}),
           messages: req.messages,
           slot: req.slot,
           maxTokens: req.maxTokens,
@@ -266,6 +270,7 @@ export interface AgentProviderOptions {
   readonly completer: AgentCompleter;
   readonly hub?: CityServiceHub;
   readonly meter: Meter;
+  readonly ledger?: AiBudget | undefined;
   readonly getSandbox: () => SandboxBackend | undefined;
   readonly gate?: AgentGate;
   readonly getPublicGateUrl: () => string | undefined;
@@ -327,6 +332,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       store: opts.store,
       tools: opts.tools,
       meter: opts.meter,
+      ledger: opts.ledger,
       modelForSlot: (slot) =>
         opts.hub?.aiChain(slot)[0] ?? { provider: opts.completer.provider.toLowerCase(), model: opts.completer.model },
       taint,
@@ -410,14 +416,18 @@ export function agentProvider(opts: AgentProviderOptions): {
       const routed = opts.hub !== undefined && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0);
       return routed || opts.keys.key !== undefined;
     },
-    callModel: async (messages, maxTokens, _purpose) => {
-      opts.meter.check(opts.city);
+    callModel: async (messages, maxTokens, purpose, task, step) => {
+      gate.checkBudget(opts.city);
+      const billing = agentBilling(opts, opts.city, purpose, task, step);
       const request: AgentChatRequest = { messages, slot: "writing", maxTokens, think: false, user: opts.city };
+      const routedRequest = { ...request, ...(billing ? { billing } : {}) };
       const answer =
         opts.hub && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0)
-          ? await opts.hub.chat(request)
-          : await opts.completer.chat(request, opts.keys.need(opts.completer.provider));
-      if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens);
+          ? await opts.hub.chat(routedRequest)
+          : await runChatAdapter(opts.completer, routedRequest, (bill) =>
+              opts.completer.chat(request, opts.keys.need(opts.completer.provider), bill ? { billing: bill } : {}),
+            );
+      if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens, billing ? 0 : undefined);
       return answer;
     },
     is: opts.is,
@@ -1278,6 +1288,7 @@ export function apply(ctx: Context, config: Config): void {
     keys,
     hub,
     meter,
+    ledger: ctx.quota.city.ai,
     completer: openAiCompleter(config.base, config.model, config.timeoutMs),
     getSandbox,
     getPublicGateUrl: () => {
