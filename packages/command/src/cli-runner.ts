@@ -119,6 +119,7 @@ export const DEFAULT_CLI_IO: CliIo = {
 };
 
 const EXTRA_TOP_LEVEL_COMMANDS = [
+  "tui",
   "host-agent",
   "config",
   "resume",

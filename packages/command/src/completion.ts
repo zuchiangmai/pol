@@ -14,6 +14,7 @@ const DEFAULT_IO: CompletionCliIo = {
 };
 
 const BUILTIN_SUBCOMMANDS = [
+  { name: "tui", summary: "Open the interactive terminal" },
   { name: "host-agent", summary: "Drive host agent jobs over zu-svc" },
   { name: "config", summary: "Read or update persistent CLI user defaults" },
   { name: "resume", summary: "Approve and execute a pending command token" },
