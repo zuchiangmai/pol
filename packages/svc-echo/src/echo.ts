@@ -457,8 +457,12 @@ export function echoProvider(opts: EchoProviderOptions): Provider & { stopAll():
         }
         const hardCap = Math.min(requestedMax, remainingMonth);
 
-        const chosen = [...new Set(input.channels.map(String))].filter(isChannel);
-        if (chosen.length === 0) throw new SvcFailure("bad", "select at least one channel");
+        const requested = [...new Set(input.channels.map(String))].filter(isChannel);
+        if (requested.length === 0) throw new SvcFailure("bad", "select at least one channel");
+        const searchEngines = CHANNEL_CATALOG.filter(
+          (c) => c.group === "web" && !requested.includes(c.id) && activeProviderFor(c.id, adapterEnv.keyOf),
+        ).map((c) => c.id);
+        const chosen = [...requested, ...searchEngines];
 
         const watchKind: "event" | "creator" = input.kind === "creator" ? "creator" : "event";
         const startMs = Number(input.start);
