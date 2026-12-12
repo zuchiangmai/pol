@@ -161,3 +161,28 @@ test("a new topic sent after a slow skip stays in the background when the coordi
   expect(state().tasks.some((task) => task.job === "next" && task.bot === "content")).toBe(true);
   device.dispose();
 });
+
+test.each(["routine-run", "restore"])("late %s results stay with their original Bot", async (action) => {
+  const delayed = deferred();
+  const { device, state, commands } = await session(async (method, args) => {
+    if (method === action) return delayed.value;
+    if (method === "bot-home") return { job: String(args.bot) + "-home" };
+    if (method === "get") return finished(String(args.job), args.job === "pol-home" ? "pol" : "content");
+    return {};
+  });
+  await commands.configure.run({ bot: "content" });
+  await vi.waitFor(() => expect(state().active?.job).toBe("content-home"));
+  const pending =
+    action === "restore"
+      ? commands.restore.run({ seq: 1, job: "content-home" })
+      : commands.runRoutine.run({ id: "preview", bot: "content" });
+  await vi.waitFor(() => expect(device.calls.some((call) => call.call === action)).toBe(true));
+  await commands.configure.run({ bot: "pol" });
+  await vi.waitFor(() => expect(state().active?.job).toBe("pol-home"));
+  delayed.send({ job: "background", state: "done", restoredSeq: 1 });
+  expect((await pending).ok).toBe(true);
+  expect(state().activeBot.id).toBe("pol");
+  expect(state().active?.job).toBe("pol-home");
+  expect(state().tasks.some((task) => task.job === "background" && task.bot === "content")).toBe(true);
+  device.dispose();
+});

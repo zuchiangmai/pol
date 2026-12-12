@@ -337,6 +337,7 @@ export function createBrainOperations(deps: {
 
     const agent = ctx["svc.agent"];
     if (agent) {
+      const revision = deps.selectionRevision();
       updateLocal({ busy: true, clearError: true });
       try {
         const res = await agent.call("routine-run", {
@@ -345,7 +346,9 @@ export function createBrainOperations(deps: {
         });
         const job = typeof res.job === "string" && res.job.trim() ? res.job.trim() : undefined;
         if (!isDisposed() && job) {
-          updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city", activeRole: resolved.bot.role });
+          if (revision === deps.selectionRevision() && resolveBotAndOwner(resolved.bot.id).ok) {
+            updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city", activeRole: resolved.bot.role });
+          }
           await openTask(job, false);
         }
         return {
@@ -359,7 +362,7 @@ export function createBrainOperations(deps: {
         };
       } catch (err) {
         const msg = errorMessage(err);
-        if (!isDisposed()) updateLocal({ error: msg });
+        if (!isDisposed() && revision === deps.selectionRevision()) updateLocal({ error: msg });
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
       } finally {
         if (!isDisposed()) updateLocal({ busy: false });
@@ -442,7 +445,7 @@ export function createBrainOperations(deps: {
         };
       } catch (err) {
         const msg = errorMessage(err);
-        if (!isDisposed()) updateLocal({ error: msg });
+        if (!isDisposed() && revision === deps.selectionRevision()) updateLocal({ error: msg });
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
       } finally {
         if (!isDisposed()) updateLocal({ busy: false });

@@ -1464,6 +1464,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         error: { code: "not_found", retryable: false, messageKey: "No task or checkpoint matches that identifier." },
       };
     }
+    const revision = selectionRevision;
     updateLocal({ busy: true, clearError: true });
     try {
       const trimmedAsk = input.ask?.trim();
@@ -1474,13 +1475,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       });
       const restoredSeq = Number(res.restoredSeq);
       if (!disposed) {
-        updateLocal({ activeJobId: res.job });
-        await openTask(res.job, false);
+        const restored = await openTask(res.job, false);
+        if (!disposed && revision === selectionRevision && restored?.bot === state.getSnapshot().activeBot.id) {
+          updateLocal({ activeJobId: res.job });
+        }
       }
       return { ok: true, data: { job: res.job, restoredSeq, state: res.state } };
     } catch (err) {
       const msg = errorMessage(err);
-      if (!disposed) updateLocal({ error: msg });
+      if (!disposed && revision === selectionRevision) updateLocal({ error: msg });
       return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
     } finally {
       if (!disposed) updateLocal({ busy: false });
