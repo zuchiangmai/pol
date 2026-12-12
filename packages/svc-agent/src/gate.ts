@@ -13,7 +13,7 @@ import {
   SvcFailure,
 } from "@pol/svc-kit";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
-import { PI_OUTPUT_FILTER } from "./pi-output.ts";
+import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
@@ -946,6 +946,7 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "}",
     "export default function polBridge(pi) {",
     "  if (typeof pi?.registerTool !== 'function') return;",
+    PI_TOOL_PREVIEW,
     "  pi.registerTool(makeTool('pol_update_plan', 'Update Plan', 'Update the live task step checklist.', {",
     "    type: 'object', required: ['steps'], properties: {",
     "      steps: { type: 'array', items: { type: 'object', required: ['title', 'status'], properties: {",

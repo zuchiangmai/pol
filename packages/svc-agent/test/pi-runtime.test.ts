@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { memoryQuota } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config, coordinatorMeter } from "../src/agent.ts";
-import { AgentGate, type AgentGateOptions, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
+import { AgentGate, type AgentGateOptions, buildPolPiBridgeSource, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "../src/loop.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
@@ -211,4 +212,39 @@ test("coordinator allowance defaults to USD 100 per month and does not apply to 
   expect((await request()).status).toBe(403);
   expect(monthly.used(asker)).toBe(0);
   expect(quota.overview().monthMicros).toBe(49);
+});
+
+test("Pi bounds CLI JSON before it enters history and retains full data, cursor and sync status in the VM", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-cli-output-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const bridge = join(dir, "bridge.mjs");
+  writeFileSync(bridge, buildPolPiBridgeSource());
+  const plugin = await import(pathToFileURL(bridge).href);
+  type Hook = (event: unknown, ctx: { cwd: string }) => Promise<{ content: { text: string }[] } | undefined>;
+  const hooks = new Map<string, Hook>();
+  plugin.default({ registerTool() {}, on: (key: string, hook: Hook) => hooks.set(key, hook) });
+  const handle = hooks.get("tool_result");
+  if (!handle) throw new Error("missing tool_result handler");
+  const result = (text: string, details?: object) =>
+    handle({ toolName: "bash", input: { command: "pol archive list --json" }, content: [{ type: "text", text }], details }, { cwd: dir });
+  expect(await result('{"ok":true}')).toBeUndefined();
+  for (const bytes of [3200, 16000]) {
+    const blocks = Array.from({ length: 8 }, (_, i) => ({ title: `Talk ${i}`, ref: `ref-${i}`, body: "文".repeat(bytes) }));
+    const original = JSON.stringify({ ok: true, data: { count: 8, blocks, nextCursor: "8" }, sync: { settled: false, offline: true } });
+    const fullOutputPath = join(dir, "large.json");
+    writeFileSync(fullOutputPath, original);
+    const patch = bytes === 3200 ? await result(original) : await result(original.slice(-38000), { fullOutputPath });
+    const text = patch?.content[0]?.text ?? "";
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16384);
+    const parsed = JSON.parse(text);
+    expect(parsed).toMatchObject({
+      ok: true,
+      data: { count: 8, nextCursor: "8" },
+      sync: { settled: false, offline: true },
+      truncated: true,
+    });
+    expect(parsed.data.blocks.map((b: { ref: string }) => b.ref)).toEqual(blocks.map((b) => b.ref));
+    expect(readFileSync(parsed.fullOutputPath, "utf8")).toBe(original);
+    expect(text).not.toContain("文".repeat(400));
+  }
 });
