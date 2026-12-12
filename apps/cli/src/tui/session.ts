@@ -1,5 +1,6 @@
 import { type CliConfigKey, setCliConfigValue, unsetCliConfigValue } from "@pol/command/config-store";
 import type { AppSchemaEntry } from "@pol/command/format";
+import { hasMarketplaceStateOnDisk } from "@pol/command/service";
 import { loadCommandSchemas } from "../command.ts";
 import { AccountChanged, type Client, client, record, text } from "./client.ts";
 import { type Field, type Form, formFor, inputFor, maskInput, outputLines, restoreProvider } from "./forms.ts";
@@ -31,6 +32,7 @@ export class Session {
   private did: string | null = null;
   private schemas: readonly AppSchemaEntry[] = [];
   private plugin = "";
+  private loadingToday: AbortSignal | undefined;
   installed = false;
   readonly redraw: () => void;
   who = "";
@@ -56,6 +58,14 @@ export class Session {
 
   get plugins() {
     return this.schemas.filter((entry) => entry.installed);
+  }
+
+  get loadingHome() {
+    return this.inMenu && this.pending !== undefined && this.pending.signal === this.loadingToday;
+  }
+
+  get heading() {
+    return this.inMenu ? "home" : this.plugin || this.section.toLowerCase();
   }
 
   get menuLabels(): string[] {
@@ -225,12 +235,13 @@ export class Session {
       if (this.cli.device) this.cli = client(this.cli.device.options);
       await this.identify(signal);
       if (signal.aborted) return;
+      if (this.cli.device && hasMarketplaceStateOnDisk(this.cli.device.dir)) await this.refreshSchemas(signal);
+      if (signal.aborted) return;
+      this.loadingToday = signal;
       this.redraw();
       const page = await loadPage(this.cli, "Today", signal);
       if (signal.aborted) return;
       this.show(page);
-      this.redraw();
-      if (this.cli.device) await this.refreshSchemas(signal);
     });
   }
 
@@ -541,7 +552,7 @@ export class Session {
 
   async key(key: string, typed = "", step = 10) {
     if (this.prompt) return this.edit(key, typed);
-    if (this.pending && key !== "escape" && key !== "left") return;
+    if (this.pending && !this.loadingHome && key !== "escape" && key !== "left") return;
     const page = this.current.page;
     const down = key === "down" || key === "j";
     const up = key === "up" || key === "k";
@@ -551,7 +562,10 @@ export class Session {
       this.full = !this.full;
     } else if (key === "escape" || key === "left") {
       this.message = "";
-      if (this.inMenu) return;
+      if (this.inMenu) {
+        if (this.loadingHome) this.cancel();
+        return;
+      }
       this.cancel();
       if (this.current.filter) {
         this.current.filter = "";

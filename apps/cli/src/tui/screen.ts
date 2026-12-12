@@ -41,8 +41,9 @@ export function fit(str: string, size: number): string {
 export function wrap(str: string, size: number): string[] {
   const lines: string[] = [];
   for (const p of str.split(/\r?\n/)) {
-    let line = "";
-    let used = 0;
+    const indent = Math.min(p.match(/^ +/)?.[0].length ?? 0, Math.floor(size / 3));
+    let line = " ".repeat(indent);
+    let used = indent;
     for (const { segment } of graphemes.segment(clean(p))) {
       const n = cells(segment);
       if (used + n > size && line) {

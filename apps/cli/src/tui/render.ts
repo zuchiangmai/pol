@@ -9,7 +9,7 @@ function highlighted(row: string, selected: boolean, size: number): string {
 
 function menu(session: Session, cols: number, rows: number): string[] {
   const labels = session.menuLabels;
-  const height = rows >= labels.length + 7 ? labels.length + 2 : rows;
+  const height = rows >= labels.length + 8 ? labels.length + 2 : rows;
   const start = Math.max(0, session.menu - height + 3);
   const lines = labels
     .slice(start, start + height - 2)
@@ -76,7 +76,12 @@ function content(session: Session, cols: number, rows: number): string[] {
   const start = Math.max(0, Math.min(index - Math.floor(visible / 2), items.length - visible));
   for (const [i, row] of items.slice(start, start + visible).entries()) {
     const selected = !inMenu && i + start === index;
-    const meta = size >= 31 ? fit(row.meta, Math.min(18, Math.floor(size * 0.4))) : "";
+    const hasState = "action" in row || session.section === "Workshop" || session.section === "Settings";
+    const meta = hasState
+      ? fit(row.meta, Math.max(9, Math.floor(size * 0.56)))
+      : size >= 31
+        ? fit(row.meta, Math.min(18, Math.floor(size * 0.4)))
+        : "";
     const filler = size - 2 - width(meta);
     const name = fit(row.title, filler - (meta ? 2 : 0));
     lines.push(highlighted(pad(name, filler) + (selected ? meta : paint("muted", meta)), selected, size));
@@ -152,7 +157,7 @@ function dialog(s: Session, cols: number, rows: number): string[] {
 }
 
 function shortcuts(s: Session): string[] {
-  if (s.pending && s.prompt?.kind !== "login") return ["esc back", "ctrl+c quit"];
+  if (s.pending && !s.loadingHome && s.prompt?.kind !== "login") return ["esc back", "ctrl+c quit"];
   switch (s.prompt?.kind) {
     case "help":
       return ["↑↓ scroll", "esc back"];
@@ -205,8 +210,8 @@ export function draw(s: Session, columns: number, rows: number): string[] {
   const split = !s.full && cols >= 68;
   const inset = Math.min(30, Math.floor(cols * 0.31));
   const overlay = s.prompt && s.prompt.kind !== "filter";
-  const page = s.inMenu ? "home" : s.section.toLowerCase();
   const account = fit(`~${s.who || "guest"}`, Math.min(22, Math.floor(cols / 3)));
+  const page = fit(s.heading, Math.min(cols - width(account) - 9, Math.floor(cols / 3)));
   const badge = paint("badge", " pol ") + paint("page", ` • ${page}`);
   const site = fit(s.cli.label, cols - width(badge) - width(account) - 5);
   const header = pad(badge + (site ? `   ${paint("muted", site)}` : ""), cols - width(account)) + account;

@@ -4,11 +4,11 @@ import { join } from "node:path";
 const SETTLE_MS = 160;
 
 function version(path: string) {
-  const file = lstatSync(path, { throwIfNoEntry: false });
-  return file?.isFile() && file.size ? `${file.mtimeMs}:${file.size}` : "";
+  const file = lstatSync(path, { throwIfNoEntry: false, bigint: true });
+  return file?.isFile() && file.size ? `${file.ino}:${file.mtimeNs}:${file.size}` : "";
 }
 
-export type Change = "accounts" | "apps" | "defaults";
+type Change = "accounts" | "apps" | "defaults";
 
 export function observeDevice(dir: string, busy: () => boolean, notify: (changes: Set<Change>) => Promise<void>) {
   const files = new Map<string, Change>([
@@ -41,7 +41,7 @@ export function observeDevice(dir: string, busy: () => boolean, notify: (changes
       const changes = snapshot();
       if (changes.size) await notify(changes);
     } catch {
-      stop();
+      versions.clear();
     } finally {
       running = false;
     }
