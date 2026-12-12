@@ -24,7 +24,7 @@ The [Content case](../packages/svc-agent/test/acceptance/content.test.ts) uses t
 | Net personal cost in USD millionths | 44 | 36,154 | 36,198 |
 | City account cost | 0 | 0 | 0 |
 
-The fixture prices a text response at 22 millionths and an image at 12,000 millionths. It checks all 12 paid receipts. The [device case](../market/demos/test/content-acceptance.test.ts) covers review and adoption. These tests do not exercise a paid provider or a remote VM.
+The fixture prices a text response at 22 millionths and an image at 12,000 millionths. It uses provider-specific receipt fields and checks all 12 paid receipts under a peak tariff. The [device case](../market/demos/test/content-acceptance.test.ts) covers review and adoption. These tests do not exercise a paid provider or a remote VM.
 
 ## Check a UTC month
 
@@ -50,7 +50,7 @@ Supply a JSON array of unique provider and receipt pairs. Normalize to the same 
 | `cohort` | Agent tasks first accepted by this city during that month. Their costs follow them across months. A verified task needs a completed run and a passing check for the latest goal. Draft count uses that check's references. A second run includes approval continuations as well as retries. |
 | `supplier` | Each matching provider and receipt pair is compared once. `matchedDelta` is the supplier amount minus net ledger cost for matched pairs. Check both missing counts and the mismatch count even when the signed delta is zero. |
 
-Cost per verified task includes unsuccessful work in the numerator. Cost per draft uses the spend of tasks whose latest goal asks for drafts. The ratios stay null while the relevant cohort has unsettled attempts or no verified output. Timing is measured from acceptance, including human waits. The first-draft sample includes only verified drafts with a matching delivery event. Percentiles use the nearest rank. Scheduled writer costs appear in the calendar. Only work with a durable Agent input belongs to the task cohort.
+Cost per verified task includes unsuccessful work in the numerator. Cost per draft uses the spend of tasks whose latest goal asks for drafts. The ratios stay null while the relevant cohort has unsettled attempts or no verified output. Delivery time is measured from acceptance, including human waits. `approvalWaitMs` measures each answered approval from the preceding pause on that job and task to acceptance of its answer. Unanswered requests have no sample. The first-draft sample includes only verified drafts with a matching delivery event. Percentiles use the nearest rank. Scheduled writer costs appear in the calendar. Only work with a durable Agent input belongs to the task cohort.
 
 ## Investigate discrepancies
 
