@@ -2860,7 +2860,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                                   type="button"
                                   className="ps-primary-cta"
                                   disabled={!draftHasArticleContent(activeDraft)}
-                                  onClick={() => openDraftInZuPost(activeDraft)}
+                                  onClick={() => openDraftInZuPost(activeDraft, snap.drafts)}
                                 >
                                   <Send size={13.5} aria-hidden="true" />
                                   <span>{t("Open in ZuPost")}</span>
@@ -2981,7 +2981,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <div className="ps-paste-banner">
                           <div className="ps-paste-actions">
                             {hasZuPost ? (
-                              <button type="button" className="ps-primary-cta" onClick={() => openDraftInZuPost(activeDraft)}>
+                              <button type="button" className="ps-primary-cta" onClick={() => openDraftInZuPost(activeDraft, snap.drafts)}>
                                 <Send size={13.5} aria-hidden="true" />
                                 <span>{t("Open in ZuPost")}</span>
                               </button>

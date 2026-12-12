@@ -136,6 +136,8 @@ export interface RecordManualPublishInput {
 }
 
 export interface UpsertExternalReceiptInput {
+  readonly cityDid?: string;
+  readonly viewerDid?: string;
   readonly draftId?: string;
   readonly noteKey?: string;
   readonly platform: ReceiptChannel;
@@ -284,6 +286,7 @@ export const DEFAULT_MATERIAL_PREFS: MaterialPrefs = {
 export interface PostSnapshot {
   readonly now: number;
   readonly zoneMinutes: number;
+  readonly cityDid?: string;
   readonly me: string | null;
   readonly aiAvailable: boolean;
   readonly platforms: readonly PlatformStatus[];

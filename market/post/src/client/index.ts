@@ -390,6 +390,8 @@ export function apply(ctx: Context): void {
           readFile: async (cid) => (await cmds.readFile({ cid })).bytes,
           upsertReceipt: async (input) =>
             cmds.upsertReceipt({
+              ...(input.viewerDid !== undefined ? { viewerDid: input.viewerDid } : {}),
+              ...(input.cityDid !== undefined ? { cityDid: input.cityDid } : {}),
               ...(input.draftId ? { draftId: input.draftId } : {}),
               ...(input.noteKey ? { noteKey: input.noteKey } : {}),
               platform: input.platform,

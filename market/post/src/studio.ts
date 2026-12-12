@@ -49,6 +49,7 @@ import {
   normalizePolishedArticleDeliverable,
   threadSegmentsToArticle,
 } from "./article.ts";
+import { receiptContext, serializeReceiptWrites } from "./bridge-receipts.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
 import {
@@ -901,6 +902,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       return {
         now,
         zoneMinutes: ctx.clock.zone(now),
+        cityDid: city,
         me: me ?? null,
         aiAvailable: loc.aiAvailable,
         platforms: withShared(
@@ -2802,19 +2804,19 @@ export function postStudio(ctx: PostCtx): PostModel {
       return noteKey;
     },
 
-    async upsertExternalReceipt(input: UpsertExternalReceiptInput) {
-      await loaded;
+    upsertExternalReceipt: serializeReceiptWrites(async (input: UpsertExternalReceiptInput) => {
+      await Promise.all([loaded, localReady(notesSlice)]);
       if (!RECEIPT_CHANNEL_PATTERN.test(input.platform)) {
         throw refusal("Enter a valid channel identifier.");
       }
       const cleanedUrl = safeUrl(input.url);
       if (!cleanedUrl) throw refusal("Enter a valid https:// post URL.");
-      const city = ctx.city.now().did;
+      const { did: city, me } = ctx.city.now();
       if (!city) throw refusal("No city selected.");
-
+      const context = receiptContext(studio.getSnapshot(), input);
+      if (!context) throw refusal("This receipt belongs to a different viewer, city, or event.");
+      const { draft, existing, material, event: eventRef } = context;
       const now = ctx.clock.now();
-      const existing = input.noteKey ? notesSlice.getSnapshot().find((n) => n.key === input.noteKey) : undefined;
-      const draft = input.draftId ? localCell.getSnapshot().drafts.find((d) => d.id === input.draftId) : undefined;
       const noteKey = existing?.key ?? input.noteKey ?? newKey(now, (input.title ?? draft?.title ?? input.text ?? "post").slice(0, 16));
 
       const receiptId = cleanedUrl.split("/").filter(Boolean).at(-1)?.slice(0, 200) || noteKey;
@@ -2829,6 +2831,20 @@ export function postStudio(ctx: PostCtx): PostModel {
       const mergedReceipts = [...(existing?.receipts ?? [])].filter(
         (r) => !(r.platform === incomingReceipt.platform && r.url === incomingReceipt.url),
       );
+      if (mergedReceipts.length >= 30) throw refusal("This post has reached its receipt limit.");
+      if (
+        existing?.receipts.some(
+          (r) =>
+            r.platform === incomingReceipt.platform &&
+            r.url === incomingReceipt.url &&
+            r.handle === incomingReceipt.handle &&
+            r.owner === incomingReceipt.owner,
+        ) &&
+        existing.event === eventRef
+      ) {
+        if (input.archiveDraft && draft) await removeDraftLocal(draft.id);
+        return { noteKey, receiptCount: existing.receipts.length };
+      }
       mergedReceipts.push(incomingReceipt);
 
       const draftSegments = draft ? contentOf(draft) : [];
@@ -2840,6 +2856,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         input.text?.trim() ||
         (explicitSegments.length > 0 ? explicitSegments.join("\n\n").trim() : "") ||
         input.title?.trim() ||
+        existing?.segments.join("\n\n").trim() ||
+        material?.title.trim() ||
         (draft?.format === "article"
           ? articleToLongPostText(draft).text
           : draftSegments
@@ -2876,11 +2894,12 @@ export function postStudio(ctx: PostCtx): PostModel {
         ...new Set([
           ...(existing?.from ?? []),
           ...(draft?.from ?? []),
+          ...(material ? [material.ref] : []),
           ...(input.from ?? []),
           ...allMedia.map((m) => m.fromRef ?? "").filter(Boolean),
         ]),
       ].slice(0, 40);
-      const eventRef = existing?.event ?? input.event ?? draft?.event;
+      if (ctx.city.now().did !== city || ctx.city.now().me !== me) throw refusal("The viewer or city changed. Reopen Post and retry.");
 
       await Notes.put(ctx.store, {
         to: city,
@@ -2890,7 +2909,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           text: fallbackText.slice(0, 20_000),
           segments: noteSegments.length > 0 ? noteSegments : ["Post"],
           ...(allMedia.length > 0 ? { media: allMedia } : {}),
-          receipts: mergedReceipts.slice(0, 30),
+          receipts: mergedReceipts,
           ...(eventRef ? { event: eventRef } : {}),
           ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
         },
@@ -2900,7 +2919,7 @@ export function postStudio(ctx: PostCtx): PostModel {
         await removeDraftLocal(draft.id);
       }
       return { noteKey, receiptCount: mergedReceipts.length };
-    },
+    }),
 
     async readMaterialFile(cid) {
       const trimmed = cid.trim();

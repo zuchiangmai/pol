@@ -1450,6 +1450,8 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Append or update an external channel receipt on a unified post/note without deleting the active draft prematurely.",
       effect: "write",
       args: s.object({
+        viewerDid: s.optional(s.string(256)),
+        cityDid: s.optional(s.string(256)),
         draftId: s.optional(s.text(128)),
         noteKey: s.optional(s.string(200)),
         platform: s.string(32),
@@ -1471,6 +1473,8 @@ export function postCommands(ops: PostCommandOps) {
             return fail(new Error("External receipt upsert is unavailable."), "Update Post studio and retry post.upsertReceipt.");
           }
           const data = await ops.upsertExternalReceipt({
+            ...(args.viewerDid !== undefined ? { viewerDid: args.viewerDid } : {}),
+            ...(args.cityDid !== undefined ? { cityDid: args.cityDid } : {}),
             ...(args.draftId ? { draftId: args.draftId } : {}),
             ...(args.noteKey ? { noteKey: args.noteKey } : {}),
             platform: args.platform,
