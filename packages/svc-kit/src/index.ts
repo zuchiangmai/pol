@@ -2,7 +2,7 @@ export * from "./address.ts";
 export * from "./ai-budget.ts";
 export * from "./ai-execution.ts";
 export * from "./catalog.ts";
-export { chatReceipt } from "./chat-billing.ts";
+export { chatReceipt, runChatAdapter } from "./chat-billing.ts";
 export * from "./model-metadata.ts";
 export { type ModelUsage, meterChat } from "./model-usage.ts";
 export * from "./provider.ts";

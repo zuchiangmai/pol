@@ -4,12 +4,13 @@ import { description } from "@pol/contract/svc/ai";
 import type {} from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
+  type AiBilling,
+  type AiBudget,
   asArray,
   asFailure,
-  asObject,
   bearerProber,
   CityServiceHub,
-  int,
+  callOpenAiCompatible,
   isWho,
   type KeyState,
   type KeyStore,
@@ -20,14 +21,12 @@ import {
   operatedCity,
   type Prober,
   type Provider,
-  ProviderError,
   parseDeepSeekBalance,
   probeMsField,
   provider,
-  providerJson,
   Running,
+  runChatAdapter,
   SvcFailure,
-  timedFetch,
   type Who,
   watchKey,
   whoField,
@@ -101,59 +100,29 @@ export interface ChatAnswer {
 export interface Completer {
   readonly provider: string;
   readonly model: string;
-  chat(req: ChatRequest, key: string): Promise<ChatAnswer>;
+  readonly metersAttempts?: boolean;
+  chat(req: ChatRequest, key: string, billing?: AiBilling): Promise<ChatAnswer>;
 }
 
 export function deepseek(base: string, model: Live<string>, timeoutMs: Live<number>, fetcher: typeof fetch = fetch): Completer {
   const provider = "DeepSeek";
-  const post = async (body: Record<string, unknown>, key: string): Promise<unknown> => {
-    const res = await timedFetch(
-      provider,
-      fetcher,
-      `${base.replace(/\/$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-        body: JSON.stringify(body),
-      },
-      readLive(timeoutMs),
-    );
-    return providerJson(provider, res);
-  };
   return {
     provider,
+    metersAttempts: true,
     get model() {
       return readLive(model);
     },
-    async chat(req, key) {
-      const currentModel = readLive(model);
-      const body: Record<string, unknown> = {
-        model: currentModel,
-        messages: req.messages,
-        max_tokens: req.maxTokens,
-        user_id: req.user,
-        ...(req.json ? { response_format: { type: "json_object" } } : {}),
-        ...(req.tools ? { tools: req.tools, tool_choice: "auto" } : {}),
-      };
-      let answer: unknown;
-      try {
-        answer = await post(req.think ? body : { ...body, thinking: { type: "disabled" } }, key);
-      } catch (err) {
-        if (req.think || !(err instanceof ProviderError) || err.status !== 400) throw err;
-        answer = await post({ ...body, reasoning_effort: "low" }, key);
-      }
-      const choice = asObject(asArray(asObject(answer)?.choices)?.[0]);
-      const message = asObject(choice?.message);
-      if (!message) throw new ProviderError(provider, 502, "the answer has no message");
-      const rawCalls = asArray(message.tool_calls);
-      const calls = rawCalls && rawCalls.length > 0 ? rawCalls : undefined;
-      return {
-        text: typeof message.content === "string" ? message.content : "",
-        ...(calls ? { calls } : {}),
-        model: typeof asObject(answer)?.model === "string" ? String(asObject(answer)?.model) : currentModel,
-        tokens: int(asObject(asObject(answer)?.usage)?.total_tokens),
-        cut: choice?.finish_reason === "length",
-      };
+    chat(req, key, billing) {
+      return callOpenAiCompatible({
+        providerLabel: provider,
+        providerId: "deepseek",
+        baseUrl: base,
+        model: readLive(model),
+        key,
+        req: { ...req, ...(billing ? { billing } : {}) },
+        timeoutMs: readLive(timeoutMs),
+        fetcher,
+      });
     },
   };
 }
@@ -169,6 +138,7 @@ export interface AiOptions {
   completer: Completer;
   hub?: CityServiceHub;
   meter: Meter;
+  ledger?: AiBudget | undefined;
   is(asker: string | undefined, who: Who): boolean;
   store?: KeyStore;
   probe?: () => Promise<void>;
@@ -250,30 +220,31 @@ export function aiProvider(opts: AiOptions): Provider {
           opts.meter.check(asker, 1);
           const user = createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16);
           try {
+            if (opts.ledger && !asker) throw new SvcFailure("deny", "Sign in to use your AI allowance.");
+            const billing = opts.ledger
+              ? {
+                  ledger: opts.ledger,
+                  payer: asker,
+                  service: name,
+                  purpose: "chat",
+                  microsPerMillionTokens: readLive(config.microsPerMillionTokens),
+                }
+              : undefined;
+            const request: ChatRequest = {
+              messages,
+              json: input.json === true,
+              maxTokens: max,
+              think: input.think === true,
+              ...(tools ? { tools } : {}),
+              user,
+            };
+            const routedRequest = { ...request, ...(billing ? { billing } : {}) };
             const answer =
               routed && hub
-                ? await hub.chat({
-                    messages,
-                    slot: "main",
-                    json: input.json === true,
-                    maxTokens: max,
-                    think: input.think === true,
-                    ...(tools ? { tools } : {}),
-                    user,
-                  })
-                : await completer.chat(
-                    {
-                      messages,
-                      json: input.json === true,
-                      maxTokens: max,
-                      think: input.think === true,
-                      ...(tools ? { tools } : {}),
-                      user,
-                    },
-                    key,
-                  );
+                ? await hub.chat({ ...routedRequest, slot: "main" })
+                : await runChatAdapter(completer, routedRequest, (bill) => completer.chat(request, key, bill));
             if (!routed) keys.worked();
-            opts.meter.add(asker, answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text));
+            opts.meter.add(asker, answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text), billing ? 0 : undefined);
             return {
               text: answer.text,
               model: answer.model,
@@ -313,6 +284,7 @@ export function apply(ctx: Context, config: Config): void {
       keys,
       hub,
       meter,
+      ledger: ctx.quota.city.ai,
       completer: deepseek(config.base, config.model, config.timeoutMs),
       is: (asker, who) => isWho(ctx, city, asker, who),
       store,

@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SvcFailure } from "@pol/host";
 import { type AiOptions, aiMeter, aiProvider, type Completer, Config, deepseek, estimateTokens } from "@pol/svc-ai";
-import { fileKeys, KeyState, type KeyStore, memoryQuota, type Who } from "@pol/svc-kit";
-import { expect, test } from "vitest";
+import { fileKeys, KeyState, type KeyStore, memoryLimits, memoryQuota, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
+import { expect, onTestFinished, test } from "vitest";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ANA = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -248,4 +248,54 @@ test("an answer without a token count is counted at about four characters a toke
   expect(estimateTokens([{ role: "user", content: "hi" }], "x".repeat(38))).toBe(10);
   expect(meter.used(ANA)).toBe(10);
   expect(quota.overview().monthMicros).toBe(10);
+});
+
+function sharedAccount(amount: number) {
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city: CITY, roles: () => ["resident"], aliases: () => new Map() },
+  });
+  onTestFinished(() => quota.ledger.close());
+  const ledger = quota.ai;
+  if (!ledger) throw new Error("Missing AI account");
+  ledger.configure({ key: ANA, by: CITY, amount, revision: 0 });
+  const { meter } = quota.register(aiMeter(config()));
+  return { ledger, meter, quota };
+}
+
+test("the direct chat service and a bot share the same account without duplicating legacy charges", async () => {
+  const { ledger, meter, quota } = sharedAccount(40_000);
+  let sent = 0;
+  const fetcher: typeof fetch = async () => {
+    sent++;
+    expect(ledger.balance(ANA).held).toBeGreaterThan(0);
+    return Response.json({
+      id: "actual",
+      choices: [{ message: { content: "ok" } }],
+      usage: { prompt_tokens: 20, completion_tokens: 15, cost_usd: 0.0023 },
+    });
+  };
+  const service = provider({ ledger, meter, completer: deepseek("https://api.deepseek.com", "deepseek-flash", 1000, fetcher) });
+  const answer = await service.call("chat", hi, { asker: ANA, to: CITY });
+  expect(answer.tokens).toBe(35);
+  expect(ledger.balance(ANA).spent).toBe(2300);
+  expect(ledger.history(ANA).items[0]).toMatchObject({ service: "ai", purpose: "chat", source: "provider" });
+  expect(quota.overview().monthMicros).toBe(2300);
+  expect(ledger.balance(CITY).spent).toBe(0);
+  ledger.reserve({ id: "other", payer: ANA, service: "agent", purpose: "repair", provider: "mock", ceiling: 37_700 });
+  await expect(service.call("chat", hi, { asker: ANA, to: CITY })).rejects.toMatchObject({ word: "full" });
+  expect(sent).toBe(1);
+});
+
+test("a custom completer honors the budget before invocation and a configured tariff after", async () => {
+  const { ledger, meter, quota } = sharedAccount(50_000);
+  const custom = fake();
+  const service = provider({ ledger, meter, completer: custom }, { microsPerMillionTokens: 1_000_000 });
+  await service.call("chat", hi, { asker: ANA, to: CITY });
+  expect(ledger.balance(ANA).spent).toBe(7);
+  expect(quota.overview().monthMicros).toBe(7);
+  ledger.configure({ key: ANA, amount: 0, by: CITY, revision: 1 });
+  await expect(service.call("chat", hi, { asker: ANA, to: CITY })).rejects.toMatchObject({ word: "full" });
+  expect(custom.seen.length).toBe(1);
 });
