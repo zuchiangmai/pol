@@ -47,6 +47,7 @@ export interface AiReceipt {
 }
 
 type Row = Record<string, SQLOutputValue>;
+const PUBLIC_USAGE = "public-service";
 const MAX_MICROS = 1_000_000_000_000;
 const money = (value: number) => {
   if (!Number.isSafeInteger(value) || value < 0 || value > MAX_MICROS) throw new SvcFailure("bad", "Invalid amount in microdollars.");
@@ -247,13 +248,19 @@ export class AiBudget {
     if (!row) throw new SvcFailure("none", "Unknown AI call.");
     return row;
   }
+  servicePayer(asker: string) {
+    if (asker && asker !== PUBLIC_USAGE) return asker;
+    if (this.rules().length) throw new SvcFailure("deny", "Sign in to use your AI allowance.");
+    return PUBLIC_USAGE;
+  }
+
   reserve(call: AiAttempt) {
     return this.transaction(() => {
       if (!call.id || !call.payer || !call.service || !call.purpose) throw new SvcFailure("bad", "Missing AI call identity.");
       if (this.db.prepare("select 1 from ai_calls where id=?").get(call.id))
         throw new SvcFailure("busy", "The AI call has already been submitted.");
       const now = this.now();
-      const b = this.balance(call.payer, now);
+      const b = this.balance(this.servicePayer(call.payer), now);
       const amount = money(call.ceiling ?? 0);
       if (b.available !== undefined && (b.available === 0 || amount > b.available))
         throw new SvcFailure(
@@ -441,8 +448,8 @@ export class AiBudget {
         people: (now) =>
           new Set(
             this.db
-              .prepare("select payer from ai_months where month=? and payer<>''")
-              .all(monthOf(now))
+              .prepare("select payer from ai_months where month=? and payer<>'' and payer<>?")
+              .all(monthOf(now), PUBLIC_USAGE)
               .map((r) => this.canonical(String(r.payer))),
           ),
         spentMicros: (person, now) => this.totals(person, monthOf(now)).spent,

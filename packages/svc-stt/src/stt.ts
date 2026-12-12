@@ -483,7 +483,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
       async start(input, ctx) {
         const asker = ctx.asker ?? "";
         prune();
-        if (opts.ledger && !asker) throw new SvcFailure("deny", "Sign in to transcribe a recording.");
+        const payer = opts.ledger?.servicePayer(asker) ?? asker;
         const chain = routes();
         const activeTarget = chain[0];
         const key = activeTarget ? hub?.keyOf(activeTarget.provider) : keys.need(primary().provider);
@@ -522,8 +522,7 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
           : chain.length
             ? chain
             : [{ provider: "soniox", model: readLive(config.model) }];
-        const billing =
-          opts.ledger && billingAttempt({ ledger: opts.ledger, payer: asker, service: name, purpose: "transcribe", task: id });
+        const billing = opts.ledger && billingAttempt({ ledger: opts.ledger, payer, service: name, purpose: "transcribe", task: id });
         let trackSoniox = activeTarget === undefined || activeTarget.provider === "soniox";
         let reserved = 0;
         let seconds: number | undefined;

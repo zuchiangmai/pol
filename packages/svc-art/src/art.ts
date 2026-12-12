@@ -216,7 +216,14 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         resolution: readLive(config.resolution),
         microsPerImage: config.microsPerImage,
         billing: opts.ledger
-          ? { ledger: opts.ledger, payer: job.asker, service: name, purpose: "image", task: id, step: String(i + 1) }
+          ? {
+              ledger: opts.ledger,
+              payer: opts.ledger.servicePayer(job.asker),
+              service: name,
+              purpose: "image",
+              task: id,
+              step: String(i + 1),
+            }
           : undefined,
         onDispatch(target) {
           job.model = target.model;
@@ -262,7 +269,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
       },
       async start(input, ctx) {
         const asker = ctx.asker ?? "";
-        if (opts.ledger && !asker) throw new SvcFailure("deny", "Sign in to generate pictures.");
+        opts.ledger?.servicePayer(asker);
         prune();
         const activeTarget = routedTarget();
         const usesPrimaryOpenRouter = activeTarget === undefined || activeTarget.provider === "openrouter";
