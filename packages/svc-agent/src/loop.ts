@@ -369,6 +369,14 @@ function isActiveTask(job: AgentJobRow): boolean {
   return job.state === "queued" || job.state === "running" || job.state === "waiting_approval";
 }
 
+function samePiContext(job: AgentJobRow, input?: SayJobOptions): boolean {
+  return (
+    !input?.attachments?.length &&
+    (input?.soul === undefined || (input.soul.trim() || undefined) === job.soul) &&
+    (input?.pluginSchemas === undefined || (input.pluginSchemas.trim() || undefined) === job.pluginSchemas)
+  );
+}
+
 export class AgentRunner {
   private readonly city: string;
   private readonly store: AgentStore;
@@ -816,7 +824,9 @@ export class AgentRunner {
         const now = this.now();
         const steering = isActiveTask(homeJob);
         if (!steering) this.assertCapacity(asker, homeJob.id);
-        this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, ...receipt }, steering ? "steer" : "start");
+        const live =
+          !bgTrigger && !input.tainted && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
+        this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, live, ...receipt }, steering ? "steer" : "start");
         const mergedJobTaint = intersectReaderScopes(homeJob.taint, initialTaint);
         if (mergedJobTaint.kind === "readers") {
           this.taint.hydrate(homeJob.id, mergedJobTaint);
@@ -1516,7 +1526,7 @@ export class AgentRunner {
     const preparedAtts = this.prepareAttachments(asker, job.owner, opts?.attachments, blobsAllowed);
 
     const now = this.now();
-    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: text, at: now }, steering ? "steer" : "say");
+    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts) }, steering ? "steer" : "say");
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
     const memories = job.bot ? this.store.listMemories(this.city, job.owner, job.bot) : [];
     if (memories.some((m) => m.tainted)) {
@@ -2432,6 +2442,10 @@ export class AgentRunner {
           stepsUsed,
           tokensUsed,
           ...(model !== undefined ? { model } : {}),
+          onInput: (content, reply) => {
+            if (reply) messages.push({ role: "assistant", content: reply });
+            messages.push({ role: "user", content });
+          },
           onPlanUpdated: (steps) => {
             const at = this.now();
             this.store.updateJob(jobId, { plan: steps, updatedAt: at });

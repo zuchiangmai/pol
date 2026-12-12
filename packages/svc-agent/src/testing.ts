@@ -131,23 +131,34 @@ function parseRemoteCommand(inner: string): { readonly env: Record<string, strin
   return { env, code: script?.[1] ? Buffer.from(script[1], "base64").toString("utf8") : "" };
 }
 
-function bridgeTools(workspace: string, env: Readonly<Record<string, string>>): ToolSpec[] {
+function bridgeSession(workspace: string, env: Readonly<Record<string, string>>, gate: GateLike) {
   const source = readFileSync(join(workspace, ".pol", "pol-bridge.mjs"), "utf8").replace(
     "export default function polBridge(pi)",
     "return function polBridge(pi)",
   );
-  const factory = new Function("process", "fetch", source) as (
-    proc: { readonly env: Readonly<Record<string, string>> },
-    fetcher: unknown,
-  ) => (pi: { registerTool(tool: { name: string; description: string; parameters: unknown }): void }) => void;
-  const register = factory({ env }, undefined);
+  const factory = new Function("process", "fetch", source);
+  const register = factory({ env }, (url: string, init: RequestInit) => gate.handle(new Request(url, init)));
   const out: ToolSpec[] = [];
+  const queue: Record<"steer" | "followUp", string[]> = { steer: [], followUp: [] };
+  let turnEnd: ((event: unknown) => Promise<void>) | undefined;
   register({
-    registerTool(tool) {
+    registerTool(tool: { name: string; description: string; parameters: unknown }) {
       out.push({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } });
     },
+    on(name: string, handler: (event: unknown) => Promise<void>) {
+      if (name === "turn_end") turnEnd = handler;
+    },
+    sendUserMessage(text: string, opts: { deliverAs: "steer" | "followUp" }) {
+      queue[opts.deliverAs].push(text);
+    },
   });
-  return out;
+  return {
+    tools: out,
+    async nextInput(hasCalls: boolean) {
+      await turnEnd?.({ message: { stopReason: hasCalls ? "toolUse" : "stop" } });
+      return queue.steer.shift() ?? (hasCalls ? undefined : queue.followUp.shift());
+    },
+  };
 }
 
 function parseSse(raw: string): { readonly text: string; readonly calls: ToolCall[]; readonly error?: string } {
@@ -246,9 +257,9 @@ async function runFakePi(
         .map((l) => JSON.parse(l) as ChatMessage)
     : [];
   const fresh: ChatMessage[] = [{ role: "user", content: env.POL_PROMPT ?? "" }];
-  const bridge = bridgeTools(workspace, env);
-  const bridgeNames = new Set(bridge.map((t) => t.function.name));
-  const tools = [...PI_BUILTIN_TOOLS, ...bridge];
+  const bridge = bridgeSession(workspace, env, gate);
+  const bridgeNames = new Set(bridge.tools.map((t) => t.function.name));
+  const tools = [...PI_BUILTIN_TOOLS, ...bridge.tools];
   runs.push({ vm, prompt: env.POL_PROMPT ?? "", env, tools: tools.map((t) => t.function.name) });
   const lines: string[] = [];
   const emit = (ev: Record<string, unknown>): void => {
@@ -279,7 +290,6 @@ async function runFakePi(
     }
     fresh.push({ role: "assistant", content: parsed.text, ...(parsed.calls.length > 0 ? { tool_calls: parsed.calls } : {}) });
     emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: parsed.text }] } });
-    if (parsed.calls.length === 0) break;
     for (const call of parsed.calls) {
       const rawName = call.function.name;
       const bridged = bridgeNames.has(rawName) ? rawName : bridgeNames.has(`pol_${rawName}`) ? `pol_${rawName}` : undefined;
@@ -320,6 +330,9 @@ async function runFakePi(
       emit({ type: "tool_execution_end", toolCallId: call.id, toolName, result: { content: [{ type: "text", text }] }, isError });
       fresh.push({ role: "tool", tool_call_id: call.id, content: text });
     }
+    const next = await bridge.nextInput(parsed.calls.length > 0);
+    if (next) fresh.push({ role: "user", content: next });
+    else if (parsed.calls.length === 0) break;
   }
 
   mkdirSync(dirname(sessionFile), { recursive: true });

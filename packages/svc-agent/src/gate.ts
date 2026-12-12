@@ -14,9 +14,10 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
-import type { RunLease } from "./inbox.ts";
+import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
+import { PI_LIVE_INPUT } from "./pi-input.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
@@ -93,6 +94,9 @@ export interface GateRunSession {
   model?: string;
   interruption?: AgentInterruption;
   toolInterruption?: AgentInterruption;
+  offeredInput?: LiveInput;
+  previousReply?: string;
+  readonly onInput?: (prompt: string, reply?: string) => void;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -496,6 +500,19 @@ export class AgentGate {
       if (req.method === "POST" && subpath === "v1/chat/completions") {
         return await this.opts.store.inbox.withRun(session.lease, () => this.handleChatCompletions(req, session));
       }
+      if (req.method === "POST" && subpath === "inputs") {
+        const ready =
+          !session.routine &&
+          !session.parkedApproval &&
+          !session.interruption &&
+          session.stepsUsed < session.stepCap &&
+          session.tokensUsed < session.tokenCap;
+        const input =
+          ready && session.lease?.jobId === session.jobId ? this.opts.store.inbox.nextLive(session.lease, session.asker) : undefined;
+        if (input?.deliverAs === "followUp" && session.previousReply === undefined) return jsonResponse(200, { input: null });
+        if (input) session.offeredInput = input;
+        return jsonResponse(200, { input: input ?? null });
+      }
       if (req.method === "POST" && subpath === "rpc") {
         return await this.opts.store.inbox.withRun(session.lease, () => this.handleRpc(req, session));
       }
@@ -582,6 +599,13 @@ export class AgentGate {
     const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget, session.defaultStepTokens));
     const think = session.think && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
 
+    const offered = session.offeredInput;
+    const latest = messages.at(-1);
+    if (offered && session.lease && latest?.role === "user" && latest.content === offered.prompt) {
+      this.opts.store.inbox.dispatchLive(session.lease, session.asker, offered);
+      delete session.offeredInput;
+      session.onInput?.(offered.prompt, session.previousReply);
+    }
     const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
     const commitAnswer = (answer: AgentChatAnswer) => {
       if (answer.cut) session.interruption = new AgentInterruption("output");
@@ -592,6 +616,8 @@ export class AgentGate {
       session.tokensUsed += used;
 
       const toolCalls = answer.cut ? [] : normalizeAnswerToolCalls(answer.calls);
+      if (!answer.cut && toolCalls.length === 0) session.previousReply = answer.text;
+      else delete session.previousReply;
       const now = this.now();
       this.opts.store.appendEvent(
         session.jobId,
@@ -1126,6 +1152,7 @@ export function buildPolPiBridgeSource(opts?: {
     "export default function polBridge(pi) {",
     "  if (typeof pi?.registerTool !== 'function') return;",
     PI_TOOL_PREVIEW,
+    PI_LIVE_INPUT,
     ...registrations,
     "}",
   ].join("\n");

@@ -276,7 +276,8 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
     expect(final.state).toBe("done");
     expect(bashOutput.trim()).toBe("42");
     expect(seenUserMessages).toContain("Also mention units");
-    expect(h.vm.piRuns.map((r) => r.prompt)).toEqual(["Compute 6*7", "Also mention units"]);
+    expect(callCount).toBe(2);
+    expect(h.vm.piRuns.map((r) => r.prompt)).toEqual(["Compute 6*7"]);
 
     updateVolatile(h.cfg.enabled, createVolatile(false));
     await expect(h.provider.call("start", { ask: "Blocked while paused" }, { asker: ALICE, to: CITY })).rejects.toMatchObject({
