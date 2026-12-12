@@ -1,6 +1,7 @@
 import {
   type AppContext,
   cell,
+  cleanManuscript,
   derive,
   detectCameraContainer,
   extractCameraPhotoJpeg,
@@ -34,7 +35,7 @@ import {
   translationBytes,
   translationLang,
 } from "@pol/app-kit";
-import { type ArticleFile, articleBytes, cleanArticle, readArticle } from "./article.ts";
+import { type ArticleFile, articleBytes, readArticle } from "./article.ts";
 import { readCaptions } from "./captions.ts";
 import { archiveCommands } from "./commands.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
@@ -1289,10 +1290,10 @@ export function archiveOf(
       const lang = asked === "" ? "" : translationLang(asked);
       const may = canFlip(w, b, me()) || (!(b.articles?.has(lang) ?? false) && w.city.residents.includes(me()));
       if (!may) throw new Error(NO.mark);
-      const kept = cleanArticle(article, b.pages ?? 0);
+      const kept = cleanManuscript(article, b.pages ?? 0);
       if (!kept) throw new Error(NO.made);
-      const file = await files.keep(articleBytes({ lang, sections: kept.sections }), TAPE_FILE_TYPE);
-      articles.set(file.cid, { lang, sections: kept.sections });
+      const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
+      articles.set(file.cid, { lang, ...kept });
       await Articles.put(ctx.store, {
         key: `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`,
         to: to(),

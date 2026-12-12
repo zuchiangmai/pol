@@ -1,0 +1,268 @@
+/** Block role of a manuscript paragraph; absent means running prose. */
+export type ManuscriptKind = "sub" | "point" | "step" | "quote" | "figure" | "note";
+
+/** One timed block of an edited manuscript; `marks` are bold ranges over `text`, so `text` stays plain for older readers. */
+export interface ManuscriptPara {
+  readonly t: number;
+  readonly text: string;
+  readonly kind?: ManuscriptKind;
+  readonly marks?: readonly (readonly [number, number])[];
+  readonly cite?: string;
+  readonly slide?: number;
+}
+
+/** One titled chapter of an edited manuscript, anchored to a slide and a moment in the recording. */
+export interface ManuscriptSection {
+  readonly slide: number;
+  readonly t: number;
+  readonly title?: string;
+  readonly paragraphs: readonly ManuscriptPara[];
+}
+
+/** Edited article stored as the JSON body of an `arc/article` record. */
+export interface Manuscript {
+  readonly title?: string;
+  readonly lead?: string;
+  readonly sections: readonly ManuscriptSection[];
+}
+
+/** Bounds an edited manuscript is checked against before it is stored. */
+export interface ManuscriptBounds {
+  readonly pages: number;
+  readonly durMs: number;
+}
+
+const KINDS: ReadonlySet<string> = new Set<ManuscriptKind>(["sub", "point", "step", "quote", "figure", "note"]);
+const PARA_MAX = 4000;
+const HEADING_MAX = 200;
+
+const isMap = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+const isKind = (x: unknown): x is ManuscriptKind => typeof x === "string" && KINDS.has(x);
+const ms = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.round(x) : undefined);
+const line = (x: unknown, max: number): string => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const pageIn = (x: unknown, max: number): number => {
+  const page = Math.trunc(Number(x) || 0);
+  return page > 0 && page <= max ? page : 0;
+};
+
+function cleanMarks(raw: unknown, length: number): (readonly [number, number])[] {
+  const out: (readonly [number, number])[] = [];
+  let from = 0;
+  for (const m of Array.isArray(raw) ? raw : []) {
+    if (!Array.isArray(m)) continue;
+    const start = Math.trunc(Number(m[0]));
+    const end = Math.trunc(Number(m[1]));
+    if (!(start >= from && end > start && end <= length)) continue;
+    out.push([start, end]);
+    from = end;
+  }
+  return out;
+}
+
+function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara | undefined {
+  if (!isMap(raw)) return undefined;
+  const text = line(raw.text, PARA_MAX);
+  if (text === "") return undefined;
+  const kind = isKind(raw.kind) ? raw.kind : undefined;
+  const slide = kind === "figure" ? pageIn(raw.slide, maxSlide) : 0;
+  if (kind === "figure" && slide === 0) return undefined;
+  const marks = text === raw.text ? cleanMarks(raw.marks, text.length) : [];
+  const cite = kind === "quote" ? line(raw.cite, HEADING_MAX) : "";
+  return {
+    t: ms(raw.t) ?? at,
+    text,
+    ...(kind ? { kind } : {}),
+    ...(marks.length > 0 ? { marks } : {}),
+    ...(cite !== "" ? { cite } : {}),
+    ...(slide > 0 ? { slide } : {}),
+  };
+}
+
+/** Normalizes untrusted manuscript JSON, dropping unknown fields and out-of-range slides; `undefined` when nothing readable is left. */
+export function cleanManuscript(raw: unknown, maxSlide = Number.POSITIVE_INFINITY): Manuscript | undefined {
+  if (!isMap(raw) || !Array.isArray(raw.sections)) return undefined;
+  const sections: ManuscriptSection[] = [];
+  for (const sec of raw.sections) {
+    if (!isMap(sec)) continue;
+    const at = ms(sec.t) ?? 0;
+    const title = line(sec.title, HEADING_MAX);
+    const paragraphs: ManuscriptPara[] = [];
+    for (const p of Array.isArray(sec.paragraphs) ? sec.paragraphs : []) {
+      const para = cleanPara(p, at, maxSlide);
+      if (para) paragraphs.push(para);
+    }
+    if (paragraphs.length === 0) continue;
+    const t = title !== "" ? at : (paragraphs[0]?.t ?? at);
+    sections.push({ slide: pageIn(sec.slide, maxSlide), t, ...(title !== "" ? { title } : {}), paragraphs });
+  }
+  if (sections.length === 0) return undefined;
+  const title = line(raw.title, HEADING_MAX);
+  const lead = line(raw.lead, PARA_MAX);
+  return { ...(title !== "" ? { title } : {}), ...(lead !== "" ? { lead } : {}), sections };
+}
+
+/** Whether the article is an edited manuscript rather than a transcript laid out by slide. */
+export const isManuscript = (article: Manuscript): boolean =>
+  article.title !== undefined && article.sections.some((s) => s.title !== undefined);
+
+const CLOCK = String.raw`(\d{1,3}(?::\d{2}){1,2})`;
+const SECTION = new RegExp(String.raw`^##\s+(.+?)(?:\s+@${CLOCK})?(?:\s+#(\d+))?$`);
+const STAMP = new RegExp(String.raw`^\[${CLOCK}\]\s*`);
+const FIGURE = /^!\[(.*)\]\(slide:(\d+)\)$/;
+
+const clockMs = (clock: string): number => clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) * 1000;
+
+function clockOf(t: number): string {
+  const s = Math.floor(t / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function inline(raw: string): Pick<ManuscriptPara, "text" | "marks"> {
+  const marks: [number, number][] = [];
+  let text = "";
+  raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .split("**")
+    .forEach((piece, i) => {
+      if (i % 2 === 1 && piece !== "") marks.push([text.length, text.length + piece.length]);
+      text += piece;
+    });
+  return { text, ...(marks.length > 0 ? { marks } : {}) };
+}
+
+interface Draft {
+  title?: string;
+  lead: string[];
+  sections: { title: string; slide: number; t: number; paragraphs: ManuscriptPara[] }[];
+}
+
+function addBlock(sec: Draft["sections"][number], raw: string): void {
+  const at = sec.paragraphs.at(-1)?.t ?? sec.t;
+  const push = (kind: ManuscriptKind | undefined, body: string, extra: Pick<ManuscriptPara, "cite" | "slide"> = {}): void => {
+    const stamp = STAMP.exec(body);
+    const parts = inline(stamp ? body.slice(stamp[0].length) : body);
+    if (parts.text === "") return;
+    sec.paragraphs.push({ t: stamp?.[1] ? clockMs(stamp[1]) : at, ...parts, ...(kind ? { kind } : {}), ...extra });
+  };
+  const figure = FIGURE.exec(raw);
+  if (figure) {
+    push("figure", figure[1] ?? "", { slide: Number(figure[2]) });
+    return;
+  }
+  if (raw.startsWith("### ")) {
+    push("sub", raw.slice(4));
+    return;
+  }
+  if (raw.startsWith("- ")) {
+    push("point", raw.slice(2));
+    return;
+  }
+  const step = /^\d+\.\s+/.exec(raw);
+  if (step) {
+    push("step", raw.slice(step[0].length));
+    return;
+  }
+  if (raw.startsWith("> ")) {
+    const cite = /^>\s*[—–]\s*(.+)$/.exec(raw)?.[1];
+    const last = sec.paragraphs.at(-1);
+    if (cite && last?.kind === "quote") sec.paragraphs[sec.paragraphs.length - 1] = { ...last, cite: cite.trim() };
+    else push("quote", raw.slice(2));
+    return;
+  }
+  const note = /^\*([^*].*[^*])\*$/.exec(raw);
+  if (note) {
+    push("note", note[1] ?? "");
+    return;
+  }
+  push(undefined, raw);
+}
+
+/** Compiles the Markdown an editor writes (`## Title @12:30 #4`, `[12:40]` stamps, `![caption](slide:4)` figures) into a manuscript. */
+export function compileManuscript(markdown: string): Manuscript | undefined {
+  const draft: Draft = { lead: [], sections: [] };
+  for (const row of markdown.split(/\r?\n/)) {
+    const raw = row.trim();
+    if (raw === "") continue;
+    const head = SECTION.exec(raw);
+    if (head) {
+      const t = head[2] ? clockMs(head[2]) : (draft.sections.at(-1)?.paragraphs.at(-1)?.t ?? 0);
+      draft.sections.push({ title: inline(head[1] ?? "").text, slide: Number(head[3] ?? 0), t, paragraphs: [] });
+      continue;
+    }
+    const sec = draft.sections.at(-1);
+    if (sec) addBlock(sec, raw);
+    else if (raw.startsWith("# ")) draft.title = inline(raw.slice(2)).text;
+    else draft.lead.push(inline(raw).text);
+  }
+  return cleanManuscript({ title: draft.title, lead: draft.lead.join(" "), sections: draft.sections });
+}
+
+function bold(p: ManuscriptPara): string {
+  let out = "";
+  let at = 0;
+  for (const [start, end] of p.marks ?? []) {
+    out += `${p.text.slice(at, start)}**${p.text.slice(start, end)}**`;
+    at = end;
+  }
+  return out + p.text.slice(at);
+}
+
+function blockMarkdown(p: ManuscriptPara, step: number): string {
+  const stamp = `[${clockOf(p.t)}] `;
+  switch (p.kind) {
+    case "sub":
+      return `### ${bold(p)}`;
+    case "point":
+      return `- ${stamp}${bold(p)}`;
+    case "step":
+      return `${step}. ${stamp}${bold(p)}`;
+    case "quote":
+      return `> ${stamp}${bold(p)}${p.cite ? `\n> — ${p.cite}` : ""}`;
+    case "figure":
+      return `![${p.text}](slide:${p.slide ?? 0})`;
+    case "note":
+      return `*${p.text}*`;
+    default:
+      return `${stamp}${bold(p)}`;
+  }
+}
+
+/** Writes a manuscript back as the Markdown `compileManuscript` reads. */
+export function manuscriptMarkdown(article: Manuscript): string {
+  const rows: string[] = [];
+  if (article.title) rows.push(`# ${article.title}`);
+  if (article.lead) rows.push(article.lead);
+  for (const sec of article.sections) {
+    rows.push(`## ${sec.title ?? ""} @${clockOf(sec.t)}${sec.slide > 0 ? ` #${sec.slide}` : ""}`);
+    let step = 0;
+    for (const p of sec.paragraphs) {
+      step = p.kind === "step" ? step + 1 : 0;
+      rows.push(blockMarkdown(p, step));
+    }
+  }
+  return `${rows.join("\n\n")}\n`;
+}
+
+/** Lists what keeps a manuscript from being published, worded for the editor that has to correct it; empty when it may be stored. */
+export function manuscriptProblems(article: Manuscript | undefined, bounds: ManuscriptBounds): readonly string[] {
+  if (!article) return ["The article has no readable section. Start each section with a line such as `## Title @12:30 #4`."];
+  const out: string[] = [];
+  if (!article.title) out.push("The article has no title. Add one `# Title` line at the top.");
+  if (!article.lead) out.push("The article has no introduction. Add one short paragraph under the title.");
+  const figures = new Set<number>();
+  for (const [i, sec] of article.sections.entries()) {
+    const name = `Section ${i + 1}${sec.title ? ` (${sec.title})` : ""}`;
+    if (!sec.title) out.push(`${name} has no title.`);
+    if (sec.slide > bounds.pages) out.push(`${name} points to slide ${sec.slide}, but the deck has ${bounds.pages}.`);
+    for (const p of sec.paragraphs) {
+      if (p.t > bounds.durMs) out.push(`${name} has the time ${clockOf(p.t)}, after the recording ends at ${clockOf(bounds.durMs)}.`);
+      if (p.kind !== "figure" || p.slide === undefined) continue;
+      if (p.slide > bounds.pages) out.push(`${name} shows slide ${p.slide}, but the deck has ${bounds.pages}.`);
+      if (figures.has(p.slide)) out.push(`Slide ${p.slide} appears as a figure more than once.`);
+      figures.add(p.slide);
+    }
+    if (!sec.paragraphs.some((p) => p.kind !== "figure")) out.push(`${name} has no text.`);
+  }
+  return out;
+}

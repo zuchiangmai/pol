@@ -122,7 +122,6 @@ interface BlockProps {
     | "missing"
     | "openDeck"
     | "saveFlips"
-    | "saveArticle"
     | "translateTake"
     | "transcribeTake"
     | "importTranscript"

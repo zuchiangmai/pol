@@ -179,7 +179,7 @@ function parseOptionalEpoch(raw: unknown): number | undefined {
   return Math.trunc(raw);
 }
 
-function createStorageCityReader(
+export function createStorageCityReader(
   storage: Storage,
   asker: string,
   jobId: string,
@@ -325,7 +325,7 @@ async function evaluateUnit<S, V>(unit: Unit<S, V>, queryMany: (queries: readonl
   return unit.view(state);
 }
 
-async function loadFoldedCityView(
+export async function loadFoldedCityView(
   storage: Storage,
   reader: CityReader,
   cityDid: string,

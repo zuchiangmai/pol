@@ -4,22 +4,19 @@ import { applyLanguages, appWords } from "@pol/locale/words";
 import { describe, expect, test } from "vitest";
 import { sentenceBatches } from "../src/archive.ts";
 import {
-  articleRequests,
   buildAlignPayload,
   draftFlips,
   evenFlips,
   firstLang,
   formatDeckTranscriptText,
-  joinArticle,
   joins,
   paragraphs,
   parseAlignResult,
-  plainArticle,
   sections,
   trLines,
 } from "../src/client/lib/flip.ts";
 import { encodeWav16, prepareDeckAudioParts, splitWavBlob } from "../src/client/lib/tape.ts";
-import { idOf } from "../src/fold.ts";
+import { idOf, newerArticle } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel, ArcTape } from "../src/model.ts";
 import { driveArchive } from "./cmd-driver.ts";
@@ -531,12 +528,9 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     const exported = formatDeckTranscriptText(mockTape, grouped.secs, projected, "InfoFi Talk", "zh-Hans", appWords("archive"));
     expect(exported).toContain("=== 第 1 页 (0:00–0:03) ===");
     expect(exported).toContain("欢迎来到清迈");
-
-    const art = plainArticle(mockTape, grouped.secs, projected, "zh-Hans", joins(segs));
-    expect(art.sections.map((s) => s.slide)).toEqual([1, 2]);
   });
 
-  test("design service aligns page turns, and edits a transcript without titles, quotes or dropped slides", async () => {
+  test("design service aligns page turns", async () => {
     const asked: string[] = [];
     const ai: FakeService = async (_op, input) => {
       const { messages } = input as { messages: { role: string; content: string }[] };
@@ -578,46 +572,9 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
       { t: 0, page: 1 },
       { t: 15_000, page: 2 },
     ]);
-
-    const secs = [
-      { k: 0, n: 1, t0: 0, t1: 15_000, idx: [0], again: false },
-      { k: 1, n: 2, t0: 15_000, t1: 30_000, idx: [1], again: false },
-    ];
-    const lines = [
-      { t: 0, d: 3000, sp: "1", text: "Hello, um, hello everyone", tr: "", state: "ok" as const },
-      { t: 15_000, d: 3000, sp: "1", text: "So this is, this is the architecture", tr: "", state: "ok" as const },
-    ];
-    const reqs = articleRequests(secs, lines, "");
-    expect(reqs).toHaveLength(1);
-    const got = await api.design(reqs[0]);
-    expect(got).toEqual({ sections: [{ slide: 2, t: 15_000, paragraphs: [{ t: 15_000, text: "这是架构。" }] }] });
-    expect(asked.at(-1)).toContain("不改写");
-    expect(asked.at(-1)).toContain("【第 1 页】\n[0] Hello, um, hello everyone");
-
-    const tape: ArcTape = {
-      id: "t",
-      by: ALICE,
-      event: "",
-      at: 0,
-      dur: 30_000,
-      parts: [],
-      marks: [],
-      segs: lines.map(({ t, d, sp, text }) => ({ t, d, sp, text })),
-      names: new Map(),
-      langs: new Map(),
-      tr: "",
-      trText: [],
-    };
-    const joined = joinArticle(tape, secs, lines, "", joins(tape.segs), [
-      { sections: [{ slide: 2, t: 15_000, paragraphs: [{ t: 15_000, text: "这是架构。" }] }] },
-    ]);
-    expect(joined.sections).toEqual([
-      { slide: 1, t: 0, paragraphs: [{ t: 0, text: "Hello, um, hello everyone" }] },
-      { slide: 2, t: 15_000, paragraphs: [{ t: 15_000, text: "这是架构。" }] },
-    ]);
   });
 
-  test("a deck's edited transcript is kept for everyone: a member keeps the first, only those who set its page turns replace it", async () => {
+  test("a member keeps the first edited transcript, the city's own replaces it, and one without a title never does", async () => {
     const { device, api, read } = open({ me: ALICE });
     device.seed(HOST, {
       type: "arc/deck",
@@ -635,27 +592,45 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
     const deck = [...w.blocks.values()].find((b) => b.kind === "deck");
     if (!deck) throw new Error("expected deck block");
     expect(deck.may.flip).toBe(false);
-    const said = (text: string) => ({ sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text }] }] });
+    const draft = (text: string) => `# A clear title\n\nWhat the talk is about.\n\n## First point #1\n\n${text}\n`;
+    const kept = (lang = "") => w.blocks.get(deck.id)?.articles?.get(lang);
 
-    await api.saveArticle?.(deck.id, "", said("First edit."));
+    await expect(api.saveArticle?.(deck.id, "", "No title, no chapters.")).rejects.toThrow();
+    await expect(api.saveArticle?.(deck.id, "", "# T\n\nLead.\n\n## Chapter #9\n\nBody.")).rejects.toThrow();
+    await api.saveArticle?.(deck.id, "", draft("**First** edit."));
     w = await read();
-    expect(w.blocks.get(deck.id)?.articles?.get("")?.sections[0]?.paragraphs[0]?.text).toBe("First edit.");
-    await expect(api.saveArticle?.(deck.id, "", said("Mine instead."))).rejects.toThrow();
-    await api.saveArticle?.(deck.id, "zh", said("中文整理稿。"));
+    expect(kept()).toMatchObject({ title: "A clear title", lead: "What the talk is about." });
+    expect(kept()?.sections[0]).toMatchObject({
+      title: "First point",
+      slide: 1,
+      paragraphs: [{ t: 0, text: "First edit.", marks: [[0, 5]] }],
+    });
+    await expect(api.saveArticle?.(deck.id, "", draft("Mine instead."))).rejects.toThrow();
+    await api.saveArticle?.(deck.id, "zh", draft("中文整理稿。"));
     w = await read();
-    expect(w.blocks.get(deck.id)?.articles?.get("zh-Hans")?.sections[0]?.paragraphs[0]?.text).toBe("中文整理稿。");
-
-    device.as(COORD);
-    await api.saveArticle?.(deck.id, "", said("Edited again."));
-    w = await read();
-    expect(w.blocks.get(deck.id)?.articles?.get("")?.sections[0]?.paragraphs[0]?.text).toBe("Edited again.");
+    expect(kept("zh-Hans")?.sections[0]?.paragraphs[0]?.text).toBe("中文整理稿。");
 
     const first = device.records("arc/article")[0]?.body;
-    if (!first) throw new Error("expected Alice's record");
+    const second = device.records("arc/article")[1]?.body;
+    if (!first || !second) throw new Error("expected Alice's records");
+    device.as(COORD);
+    await api.saveArticle?.(deck.id, "", draft("Edited again."));
     device.seed(VISITOR, { type: "arc/article", key: "x", to: CITY, at: NOW + 1000, body: first });
     device.seed(ALICE, { type: "arc/article", key: "y", to: CITY, at: NOW + 2000, body: first });
     w = await read();
-    expect(w.blocks.get(deck.id)?.articles?.get("")?.sections[0]?.paragraphs[0]?.text).toBe("Edited again.");
+    expect(kept()?.sections[0]?.paragraphs[0]?.text).toBe("Edited again.");
+
+    device.seed(CITY, { type: "arc/article", key: "z", to: CITY, at: NOW + 3000, body: { ...second, lang: "" } });
+    w = await read();
+    expect(kept()?.sections[0]?.paragraphs[0]?.text).toBe("中文整理稿。");
+  });
+
+  test("an article stored before titles existed never replaces an edited transcript", () => {
+    const old = { sections: [{ slide: 1, t: 0, paragraphs: [{ t: 0, text: "As said." }] }] };
+    const edited = { title: "T", sections: [{ slide: 1, t: 0, title: "C", paragraphs: [{ t: 0, text: "Edited." }] }] };
+    expect(newerArticle(undefined, old)).toBe(old);
+    expect(newerArticle(old, edited)).toBe(edited);
+    expect(newerArticle(edited, old)).toBe(edited);
   });
 });
 

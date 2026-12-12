@@ -1,3 +1,4 @@
+import { isManuscript, type Manuscript } from "@pol/app-kit";
 import { lang as uiLang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
@@ -20,12 +21,10 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { cleanArticle } from "../article.ts";
-import type { ArcArticle, ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
+import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml } from "./lib/edited.ts";
 import {
-  articleRequests,
   buildAlignPayload,
   draftFlips,
   endonym,
@@ -33,16 +32,15 @@ import {
   firstLang,
   formatDeckTranscriptText,
   gapOf,
-  joinArticle,
   joins,
   paragraphs,
   parseAlignResult,
-  plainArticle,
   sections,
   TR_LANGS,
   trLines,
 } from "./lib/flip.ts";
 import { clock, locate, speaker, transcriptFileName, usePlayableAudioUrl } from "./lib/tape.ts";
+import { ManuscriptSheet, type SlideView } from "./manuscript.tsx";
 import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
 
@@ -59,11 +57,22 @@ const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home
 
 type TrPref = Pick<ArchiveProps, "usePref"> & Pick<ArchiveFace, "setPref">;
 
-export function useTranscriptLang(tp: ArcTape | undefined, face: TrPref): readonly [string, (code: string) => void] {
+export function useTranscriptLang(
+  tp: ArcTape | undefined,
+  face: TrPref,
+  extraLangs?: ReadonlyMap<string, unknown>,
+): readonly [string, (code: string) => void] {
   const chosen = face.usePref((p) => p.tr);
   const [picked, setPicked] = useState<{ readonly take: string; readonly code: string } | null>(null);
   const take = tp?.id ?? "";
-  const shown = picked && picked.take === take ? picked.code : tp ? firstLang(tp.langs, chosen, uiLang()) : "";
+  const kept = useMemo(() => {
+    const out = new Set<string>(tp?.langs.keys() ?? []);
+    for (const code of extraLangs?.keys() ?? []) {
+      if (code !== "") out.add(code);
+    }
+    return out;
+  }, [tp?.langs, extraLangs]);
+  const shown = picked && picked.take === take ? picked.code : kept.size > 0 ? firstLang(kept, chosen, uiLang()) : "";
   const choose = (code: string): void => {
     setPicked({ take, code });
     void face.setPref("tr", code).catch(() => undefined);
@@ -76,6 +85,7 @@ export function TranslateBar({
   tp,
   lang,
   onLang,
+  extraLangs,
   translateTake,
   toast,
   t,
@@ -84,6 +94,7 @@ export function TranslateBar({
   readonly tp: ArcTape;
   readonly lang: string;
   readonly onLang: (code: string) => void;
+  readonly extraLangs?: ReadonlyMap<string, unknown>;
   readonly translateTake?: ArchiveFace["translateTake"];
   readonly toast: ArchiveProps["toast"];
   readonly t: T;
@@ -92,7 +103,13 @@ export function TranslateBar({
   const [ask, setAsk] = useState<{ readonly lang: string; readonly rest: boolean } | null>(null);
   const [busy, setBusy] = useState<{ readonly lang: string; readonly done: number; readonly total: number } | null>(null);
   const stopper = useRef<AbortController | null>(null);
-  const existing = useMemo(() => [...tp.langs.keys()], [tp.langs]);
+  const existing = useMemo(() => {
+    const out = [...tp.langs.keys()];
+    for (const code of extraLangs?.keys() ?? []) {
+      if (code !== "" && !out.includes(code)) out.push(code);
+    }
+    return out;
+  }, [tp.langs, extraLangs]);
   const canAi = w.ai !== "" && !!translateTake && tp.segs.length > 0;
   const shownLangs = useMemo(() => {
     const out = [...existing];
@@ -244,16 +261,11 @@ export function DeckRead({
   readonly w: Archive;
   readonly title?: string;
   readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
-    Partial<
-      Pick<
-        ArchiveFace,
-        "design" | "saveArticle" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript"
-      >
-    > &
+    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript">> &
     TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
-  readonly Slide: (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
+  readonly Slide: SlideView;
   readonly t: T;
 }): ReactNode {
   const f = b.files?.[0];
@@ -327,7 +339,7 @@ export function DeckRead({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
-  const [trLang, setTrLang] = useTranscriptLang(tp, face);
+  const [trLang, setTrLang] = useTranscriptLang(tp, face, b.articles);
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
   const [draft, setDraft] = useState<readonly ArcFlip[]>([]);
@@ -337,7 +349,6 @@ export function DeckRead({
   const [mode, setMode] = useState<"sync" | "article">("sync");
   const [dlOpen, setDlOpen] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
-  const [composing, setComposing] = useState(false);
 
   const part = tp ? (tp.parts.find((p) => p.n === n) ?? tp.parts[0]) : undefined;
   const rawAudioUrl = useFile(part?.file ?? "", part?.mime || "audio/webm");
@@ -466,34 +477,12 @@ export function DeckRead({
     }
   };
 
-  const composeArticle = async (): Promise<void> => {
-    if (!face.design || !face.saveArticle || !tp || secs.length === 0 || composing) return;
-    setComposing(true);
-    try {
-      const answers: ArcArticle[] = [];
-      for (const req of articleRequests(secs, lines, trLang)) {
-        const got = cleanArticle(await face.design(req));
-        if (got) answers.push(got);
-      }
-      if (answers.length === 0) {
-        toast(t("Couldn’t generate. Try again."), true);
-        return;
-      }
-      await face.saveArticle(b.id, trLang, joinArticle(tp, secs, lines, trLang, seps, answers));
-      toast(t("Edited transcript generated."));
-    } catch (err) {
-      toast(said(err), true);
-    } finally {
-      setComposing(false);
-    }
-  };
-
-  const downloadArticle = async (art: ArcArticle): Promise<void> => {
+  const downloadArticle = async (art: Manuscript): Promise<void> => {
     if (!face.saveText) return;
     setDlOpen(false);
     const pics = new Map<number, string>();
     if (d && d.kind === "pdf" && !fail) {
-      for (const n of new Set(art.sections.map((s) => s.slide))) {
+      for (const n of new Set(art.sections.flatMap((s) => s.paragraphs.map((p) => p.slide ?? 0)))) {
         if (n <= 0 || n > d.count) continue;
         const canvas = document.createElement("canvas");
         try {
@@ -502,11 +491,7 @@ export function DeckRead({
         } catch {}
       }
     }
-    face.saveText(
-      articleHtml(deckTitle, trLang, art, pics, (n) => pageName(n, t)),
-      articleFileName(deckTitle),
-      "text/html;charset=utf-8",
-    );
+    face.saveText(articleHtml(deckTitle, articleLang, art, pics), articleFileName(art.title ?? deckTitle), "text/html;charset=utf-8");
   };
 
   const runAudioSave = (targetParts: NonNullable<typeof tp>["parts"], merged: boolean, partIndex?: number): void => {
@@ -552,22 +537,24 @@ export function DeckRead({
 
   const deckTitle = title || b.title || "slides";
   const canEditFlips = !!b.may.flip && !!face.saveFlips && !!tp && tp.segs.length > 0;
-  const canArticle = !!tp && tp.segs.length > 0 && secs.length > 0;
-  const canAi = w.ai !== "" && !!face.design;
+  const inLang = b.articles?.get(trLang);
+  const original = b.articles?.get("");
+  const article = inLang && isManuscript(inLang) ? inLang : original && isManuscript(original) ? original : inLang;
+  const articleLang = article === inLang ? trLang : "";
+  const canArticle = !!tp && tp.segs.length > 0 && (article !== undefined || (w.ai !== "" && !b.private));
   const hasSlideDl = !!(f && href);
   const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText);
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
-  const kept = b.articles?.get(trLang);
-  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl || (!!kept && !!face.saveText);
-  const canCompose = canAi && !!face.saveArticle && (kept === undefined || !!b.may.flip);
-  const article = useMemo(
-    () => (mode === "article" ? (kept ?? plainArticle(tp, secs, lines, trLang, seps)) : null),
-    [mode, kept, tp, secs, lines, trLang, seps],
-  );
+  const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl || (!!article && !!face.saveText);
   const nowPara = useMemo(
-    () => (article ? article.sections.flatMap((s) => s.paragraphs).reduce((k, p) => (p.t <= cur && p.t >= k ? p.t : k), -1) : -1),
+    () => (article?.sections ?? []).flatMap((x) => x.paragraphs).reduce((k, p) => (p.t <= cur && p.t >= k ? p.t : k), -1),
     [article, cur],
   );
+  const activeChapter = useMemo(() => {
+    const chapters = article?.sections ?? [];
+    const at = follow && nowPara >= 0 ? chapters.findIndex((x) => x.paragraphs.some((p) => p.t === nowPara)) : -1;
+    return Math.max(0, at >= 0 ? at : chapters.findIndex((x) => x.t === readT));
+  }, [article, follow, nowPara, readT]);
   const nowKey = mode === "article" ? `a${nowPara}` : `s${nowLine}`;
   const staged = secs.length > 0 && !fail;
   const stagePage = editing ? pickPage : (stage?.n ?? 0);
@@ -687,6 +674,13 @@ export function DeckRead({
       else readRefs.current.delete(at);
     };
 
+  const openChapter = (at: number): void => {
+    setFollow(false);
+    setReadT(at);
+    hush(quiet);
+    readRefs.current.get(at)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
   const holdNow = (el: HTMLElement | null): void => {
     nowRef.current = el;
   };
@@ -787,6 +781,7 @@ export function DeckRead({
                   aria-pressed={mode === "article"}
                   onClick={() => {
                     setEditing(false);
+                    if (full) exitFull();
                     setMode("article");
                   }}
                 >
@@ -796,9 +791,18 @@ export function DeckRead({
             ) : null}
             {tp ? <TakeText w={w} tp={tp} face={face} toast={toast} t={t} /> : null}
             {tp ? (
-              <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
+              <TranslateBar
+                w={w}
+                tp={tp}
+                lang={trLang}
+                onLang={setTrLang}
+                {...(b.articles ? { extraLangs: b.articles } : {})}
+                translateTake={face.translateTake}
+                toast={toast}
+                t={t}
+              />
             ) : null}
-            {staged ? (
+            {staged && mode === "sync" ? (
               <button
                 type="button"
                 className={`ar-dk-ic ar-dk-full${full ? " on" : ""}`}
@@ -829,11 +833,11 @@ export function DeckRead({
                       {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
                     </a>
                   ) : null}
-                  {kept && face.saveText ? (
-                    <button type="button" className="ar-dl-item" onClick={() => void downloadArticle(kept)}>
+                  {article && face.saveText ? (
+                    <button type="button" className="ar-dl-item" onClick={() => void downloadArticle(article)}>
                       <FileText size={14} aria-hidden="true" />
                       <span className="ar-dl-lbl">{t("Download edited transcript")}</span>
-                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : t("Original")}</span>
+                      <span className="ar-dl-sub">{articleLang ? endonym(articleLang) : t("Original")}</span>
                     </button>
                   ) : null}
                   {hasTextDl && tp && face.saveText ? (
@@ -991,13 +995,38 @@ export function DeckRead({
         </p>
       ) : null}
 
-      {!editing && effectiveFlip?.src === "auto" && secs.length > 0 ? (
+      {mode === "sync" && !editing && effectiveFlip?.src === "auto" && secs.length > 0 ? (
         <p className="ar-dk-guess" role="note">
           {t("Page turn times are estimated and may be inaccurate.")}
         </p>
       ) : null}
 
-      {secs.length > 0 ? (
+      {mode === "article" ? (
+        article ? (
+          <ManuscriptSheet
+            article={article}
+            title={deckTitle}
+            lang={articleLang}
+            note={trLang && articleLang !== trLang ? t("Not available in {lang}. This is the original.", { lang: endonym(trLang) }) : ""}
+            top={barH}
+            now={cur > from || playing ? nowPara : -1}
+            active={activeChapter}
+            d={fail ? null : d}
+            Slide={Slide}
+            pageName={(n) => pageName(n, t)}
+            onPlay={seek}
+            onOpen={openChapter}
+            sectionRef={readRef}
+            nowRef={holdNow}
+            t={t}
+          />
+        ) : (
+          <div className="ar-ms-wait" role="status">
+            <b>{t("The edited transcript isn’t ready yet")}</b>
+            <p>{t("It appears here once the city’s agent has written it.")}</p>
+          </div>
+        )
+      ) : secs.length > 0 ? (
         <div className={`ar-dk-stage${fail ? " bare" : ""}`}>
           {fail ? null : (
             <div className="ar-dk-pin" style={{ "--dk-top": `${barH + 12}px`, "--dk-ratio": String(ratio) } as CSSProperties}>
@@ -1048,112 +1077,64 @@ export function DeckRead({
             </div>
           )}
           <div className="ar-dk-flow">
-            {mode === "article" && article ? (
-              <>
-                {kept === undefined || canCompose ? (
-                  <div className="ar-art-top">
-                    {kept === undefined ? <p className="ar-dk-guess">{t("Not edited yet. This is the transcript as said.")}</p> : null}
-                    {canCompose ? (
-                      <button type="button" className="ar-dk-pill ar-art-ai" disabled={composing} onClick={() => void composeArticle()}>
-                        <Sparkles size={13} aria-hidden="true" />
-                        <span>{composing ? t("Generating…") : kept ? t("Generate again") : t("Generate edited transcript")}</span>
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {article.sections.map((sec) => (
-                  <article key={`${sec.slide}-${sec.t}`} className="ar-art-sec" ref={readRef(sec.t)} data-t={sec.t}>
-                    {sec.slide > 0 ? (
-                      <button
-                        type="button"
-                        className={`ar-dk-head${sec.slide === secs[nowSec]?.n ? " on" : ""}`}
-                        aria-label={t("Play from {page}", { page: pageName(sec.slide, t) })}
-                        onClick={() => seek(sec.t)}
-                      >
-                        {`${pageName(sec.slide, t)} · ${clock(sec.t)}`}
-                      </button>
-                    ) : null}
-                    {sec.paragraphs.map((p) => (
-                      <p
-                        key={`${p.t}-${p.text.slice(0, 24)}`}
-                        ref={p.t === nowPara ? holdNow : undefined}
-                        className={`ar-art-p${p.t === nowPara ? " now" : ""}`}
-                        lang={trLang || undefined}
-                      >
-                        <span>{p.text}</span>
-                        <button
-                          type="button"
-                          className="ar-art-t"
-                          aria-label={t("Play from {at}", { at: clock(p.t) })}
-                          onClick={() => seek(p.t)}
-                        >
-                          {`▶ ${clock(p.t)}`}
-                        </button>
-                      </p>
-                    ))}
-                  </article>
-                ))}
-              </>
-            ) : (
-              secs.map((sec, sIdx) => {
-                const paras = tp ? paragraphs(tp.segs, sec.idx) : [];
-                return (
-                  <section
-                    key={`${sec.k}-${sec.n}-${sec.t0}`}
-                    className={`ar-dk-sec${sIdx === nowSec ? " on" : ""}`}
-                    ref={readRef(sec.t0)}
-                    data-t={sec.t0}
+            {secs.map((sec, sIdx) => {
+              const paras = tp ? paragraphs(tp.segs, sec.idx) : [];
+              return (
+                <section
+                  key={`${sec.k}-${sec.n}-${sec.t0}`}
+                  className={`ar-dk-sec${sIdx === nowSec ? " on" : ""}`}
+                  ref={readRef(sec.t0)}
+                  data-t={sec.t0}
+                >
+                  <button
+                    type="button"
+                    className={`ar-dk-head${sIdx === nowSec ? " on" : ""}`}
+                    aria-label={t("Play from {page}", { page: pageName(sec.n, t) })}
+                    onClick={() => seek(sec.t0)}
                   >
-                    <button
-                      type="button"
-                      className={`ar-dk-head${sIdx === nowSec ? " on" : ""}`}
-                      aria-label={t("Play from {page}", { page: pageName(sec.n, t) })}
-                      onClick={() => seek(sec.t0)}
-                    >
-                      {`${pageName(sec.n, t)} · ${clock(sec.t0)}`}
-                      {sec.again ? <small className="ar-tag">{t("Revisited")}</small> : null}
-                    </button>
-                    {paras.length > 0 ? (
-                      paras.map((p) => (
-                        <p key={p.t} className="ar-dk-p">
-                          <span className="ar-dk-pt">{clock(p.t)}</span>
-                          <span className="ar-dk-pw">
-                            {p.list.map((segIdx, pos) => {
-                              const line = lines[segIdx];
-                              if (!line) return null;
-                              const isNow = segIdx === nowLine;
-                              const showText = trLang && line.state !== "none" ? line.tr : line.text;
-                              const sep =
-                                pos === 0 ? "" : trLang ? gapOf(lines[p.list[pos - 1] ?? 0]?.tr || "", showText) : (seps[segIdx] ?? " ");
-                              return (
-                                <span key={line.t}>
-                                  {sep}
-                                  <a
-                                    href={momentHref(line.t)}
-                                    draggable={false}
-                                    ref={isNow ? holdNow : undefined}
-                                    lang={trLang && line.state !== "none" ? trLang : undefined}
-                                    data-pin={editing ? pageName(pickPage, t) : undefined}
-                                    className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${(trLang && line.state === "none") || (editing && draftEnd > 0 && line.t >= draftEnd) ? " dim" : ""}`}
-                                    onClick={(e) => pick(e, line.t)}
-                                  >
-                                    {showText}
-                                  </a>
-                                </span>
-                              );
-                            })}
-                          </span>
-                        </p>
-                      ))
-                    ) : (
-                      <p className="ar-none-s">
-                        {tp ? t("No transcript lines for this slide.") : t("No transcript of a linked recording yet.")}
+                    {`${pageName(sec.n, t)} · ${clock(sec.t0)}`}
+                    {sec.again ? <small className="ar-tag">{t("Revisited")}</small> : null}
+                  </button>
+                  {paras.length > 0 ? (
+                    paras.map((p) => (
+                      <p key={p.t} className="ar-dk-p">
+                        <span className="ar-dk-pt">{clock(p.t)}</span>
+                        <span className="ar-dk-pw">
+                          {p.list.map((segIdx, pos) => {
+                            const line = lines[segIdx];
+                            if (!line) return null;
+                            const isNow = segIdx === nowLine;
+                            const showText = trLang && line.state !== "none" ? line.tr : line.text;
+                            const sep =
+                              pos === 0 ? "" : trLang ? gapOf(lines[p.list[pos - 1] ?? 0]?.tr || "", showText) : (seps[segIdx] ?? " ");
+                            return (
+                              <span key={line.t}>
+                                {sep}
+                                <a
+                                  href={momentHref(line.t)}
+                                  draggable={false}
+                                  ref={isNow ? holdNow : undefined}
+                                  lang={trLang && line.state !== "none" ? trLang : undefined}
+                                  data-pin={editing ? pageName(pickPage, t) : undefined}
+                                  className={`ar-dk-sent${isNow ? " now" : ""}${editing ? " edit" : ""}${(trLang && line.state === "none") || (editing && draftEnd > 0 && line.t >= draftEnd) ? " dim" : ""}`}
+                                  onClick={(e) => pick(e, line.t)}
+                                >
+                                  {showText}
+                                </a>
+                              </span>
+                            );
+                          })}
+                        </span>
                       </p>
-                    )}
-                  </section>
-                );
-              })
-            )}
+                    ))
+                  ) : (
+                    <p className="ar-none-s">
+                      {tp ? t("No transcript lines for this slide.") : t("No transcript of a linked recording yet.")}
+                    </p>
+                  )}
+                </section>
+              );
+            })}
           </div>
         </div>
       ) : fail ? null : (

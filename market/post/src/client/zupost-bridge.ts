@@ -438,6 +438,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       }
 
       const primaryArtRef = item.deck.articles.find((a) => a.lang === "") ?? item.deck.articles[0];
+      const primaryHydratedArt = primaryArtRef ? deckArticles?.get(primaryArtRef.cid) : undefined;
       const primaryLangKey = primaryArtRef ? primaryArtRef.lang.trim() || "original" : "";
       const deckSections = primaryLangKey ? deckArticlesByLang[primaryLangKey] : undefined;
       const hydratedText = deckSections ? deckSections.flatMap((s) => s.paragraphs).join("\n\n") : "";
@@ -448,12 +449,15 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
       const plainText = (hydratedText || item.fullText || item.excerpt || fallbackQuotes).trim();
       if (deckFiles.length === 0 && !plainText && item.deck.articles.length === 0 && (item.inlineQuotes?.length ?? 0) === 0) continue;
       const assetCids = deckFiles.map((f) => f.cid);
-      const lead = (deckSections?.[0]?.paragraphs[0] ?? item.excerpt ?? plainText.split("\n")[0] ?? "").slice(0, 220);
+      const lead = (primaryHydratedArt?.lead ?? deckSections?.[0]?.paragraphs[0] ?? item.excerpt ?? plainText.split("\n")[0] ?? "").slice(
+        0,
+        220,
+      );
       if (item.eventRef && !deckIdByEvent.has(item.eventRef)) deckIdByEvent.set(item.eventRef, item.ref);
       raw.push({
         id: item.ref,
         format: "article",
-        title: item.title,
+        title: primaryHydratedArt?.title || item.title,
         lead,
         plainText,
         ...(item.eventRef ? { eventId: item.eventRef } : {}),

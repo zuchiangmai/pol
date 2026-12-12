@@ -5,9 +5,11 @@ import {
   formatLiveReportSummary,
   type Happening,
   type Item,
+  isManuscript,
   type LivePackFile,
   type LiveReport,
   liveReportArchiveKey,
+  type Manuscript,
   type Material,
   type PostNoteItem,
   postNoteArchiveKey,
@@ -1113,8 +1115,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const file = r.articles?.get(a.body.file);
     if (b?.kind !== "deck" || b.archived || !file) continue;
     const lang = a.body.lang === "" ? "" : translationLang(a.body.lang);
-    const may = canFlip(w, b, a.by) || (!(b.articles?.has(lang) ?? false) && residents.has(a.by));
-    if (may) b.articles = new Map([...(b.articles ?? []), [lang, { sections: file.sections }]]);
+    const had = b.articles?.get(lang);
+    const may = a.by === city.did || canFlip(w, b, a.by) || (!had && residents.has(a.by));
+    if (may) b.articles = new Map([...(b.articles ?? []), [lang, newerArticle(had, file)]]);
   }
 
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };
@@ -1240,6 +1243,9 @@ export const mayRename = (w: World, b: ArcBlock, who: string): boolean =>
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
+
+export const newerArticle = (had: Manuscript | undefined, next: Manuscript): Manuscript =>
+  had && isManuscript(had) && !isManuscript(next) ? had : next;
 
 export function canFlip(w: World, b: ArcBlock, who: string): boolean {
   if (who === "" || b.kind !== "deck" || b.archived === true) return false;

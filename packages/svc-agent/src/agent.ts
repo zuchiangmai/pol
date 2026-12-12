@@ -51,6 +51,7 @@ import {
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { AgentGate } from "./gate.ts";
 import { type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
+import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
 import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
@@ -311,6 +312,7 @@ export function agentProvider(opts: AgentProviderOptions): {
   readonly runner: AgentRunner;
   readonly gate: AgentGate;
   readonly routines: RoutineScheduler;
+  readonly manuscripts: ManuscriptWriterScheduler;
 } {
   const taint = opts.taint ?? opts.tools.taint;
   const readNow = opts.now ?? Date.now;
@@ -393,6 +395,45 @@ export function agentProvider(opts: AgentProviderOptions): {
   });
   routines.startTimer();
   runner.onDispose(() => routines.dispose());
+
+  const manuscripts = new ManuscriptWriterScheduler({
+    city: opts.city,
+    ...(opts.storage ? { storage: opts.storage } : {}),
+    ...(opts.citySigner ? { citySigner: opts.citySigner } : {}),
+    ...(opts.keepBlob ? { keepBlob: opts.keepBlob } : {}),
+    hasModelBackend: () => {
+      if (!readLive(opts.config.enabled)) return false;
+      const routed = opts.hub !== undefined && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0);
+      return routed || opts.keys.key !== undefined;
+    },
+    callModel: async (messages, maxTokens) => {
+      if (opts.hub !== undefined && (opts.hub.aiChain("writing").length > 0 || opts.hub.aiChain("main").length > 0)) {
+        const answer = await opts.hub.chat({
+          messages,
+          slot: "writing",
+          ...(maxTokens !== undefined ? { maxTokens } : {}),
+        });
+        if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens);
+        return { text: answer.text, tokens: answer.tokens };
+      }
+      const key = opts.keys.need(opts.completer.provider);
+      const answer = await opts.completer.chat(
+        {
+          messages,
+          slot: "writing",
+          think: false,
+          user: opts.city,
+          maxTokens: maxTokens ?? 8192,
+        },
+        key,
+      );
+      if (answer.tokens > 0) opts.meter.add(opts.city, answer.tokens);
+      return { text: answer.text, tokens: answer.tokens };
+    },
+    is: opts.is,
+    now: readNow,
+  });
+  runner.onDispose(() => manuscripts.dispose());
 
   const requireAsker = (asker: string | undefined): string => {
     if (!asker) throw new SvcFailure("deny", "agent calls require an authenticated caller");
@@ -933,7 +974,7 @@ export function agentProvider(opts: AgentProviderOptions): {
     },
   );
 
-  return { provider: svc, runner, gate, routines };
+  return { provider: svc, runner, gate, routines, manuscripts };
 }
 
 export function summarizeCityServices(services: Services | undefined, city: string, asker: string): readonly ServiceSummary[] {
@@ -1229,6 +1270,7 @@ export function apply(ctx: Context, config: Config): void {
     provider: svc,
     runner,
     gate,
+    manuscripts,
   } = agentProvider({
     config: {
       ...config,
@@ -1263,6 +1305,13 @@ export function apply(ctx: Context, config: Config): void {
     now: storage.now,
   });
 
+  manuscripts.startTimer();
+  ctx.on("records/kept", (header) => {
+    if (header.to === city) {
+      manuscripts.notify(header.type);
+    }
+  });
+
   ctx.inject(["http"], (httpCtx) => {
     httpCtx.http.mount(gate.route());
   });
@@ -1279,4 +1328,4 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 export type { ValueMap };
-export { description };
+export { description, ManuscriptWriterScheduler };
