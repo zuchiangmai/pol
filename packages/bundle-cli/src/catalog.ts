@@ -302,7 +302,7 @@ export async function loadAppSchema(app: string): Promise<AppSchemaEntry | undef
   if (cached) return cached;
   const spec = SPEC_BY_APP.get(app);
   if (!spec) return undefined;
-  const [mod, { commandToolsJsonSchema }] = await Promise.all([spec.loadCommands(), import("@pol/contract/outcome")]);
+  const [mod, { buildToolSchemas }] = await Promise.all([spec.loadCommands(), import("@pol/command/args")]);
   const commands = await extractDescriptors(mod, spec.exportName);
   const entry: AppSchemaEntry = {
     app: spec.app,
@@ -310,7 +310,7 @@ export async function loadAppSchema(app: string): Promise<AppSchemaEntry | undef
     title: spec.title,
     summary: spec.summary,
     commands,
-    tools: commandToolsJsonSchema(spec.app, commands),
+    tools: buildToolSchemas(spec.app, commands),
   };
   SCHEMA_CACHE.set(app, entry);
   return entry;

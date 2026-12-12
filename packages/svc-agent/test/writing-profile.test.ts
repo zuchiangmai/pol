@@ -65,7 +65,14 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
                   {
                     id: "try_embassy",
                     type: "function",
-                    function: { name: "query_plugin", arguments: JSON.stringify({ plugin: "embassy" }) },
+                    function: {
+                      name: "propose_actions",
+                      arguments: JSON.stringify({
+                        title: "Outside grants",
+                        summary: "Check access",
+                        actions: [{ app: "embassy", command: "list", args: {} }],
+                      }),
+                    },
                   },
                 ],
               },
@@ -203,7 +210,7 @@ test("writing capability profile enforces Embassy standing, routes to writing sl
 
     const sentTools = (firstReq.body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
     expect(sentTools).toContain("pol_deliver_draft");
-    expect(sentTools).toContain("pol_query_plugin");
+    expect(sentTools).not.toContain("pol_query_plugin");
     expect(sentTools).not.toContain("pol_draw_illustration");
 
     const [workspace] = [...vm.vmDirs.values()].map((d) => d.workspace);

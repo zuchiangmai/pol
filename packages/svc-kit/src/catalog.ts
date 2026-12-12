@@ -19,7 +19,7 @@ export type AiSubCapability = "records" | "blobs" | "vision" | "web" | "art";
 /** Ordered catalog of atomic sub-capabilities governed by capability profiles. */
 export const AI_SUB_CAPABILITIES: readonly AiSubCapability[] = ["records", "blobs", "vision", "web", "art"];
 
-/** Semantic city plugin domains readable via `query_plugin`. */
+/** City app domains governed by Embassy capability profiles. */
 export type AiQueryablePlugin = "events" | "spaces" | "archive" | "bulletin" | "who" | "embassy" | "post" | "role" | "live";
 
 /** Ordered catalog of semantic city plugin domains. */

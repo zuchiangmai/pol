@@ -117,7 +117,6 @@ function makeFullHarness(
 const HOST_TOOLS = [
   "search_records",
   "get_record",
-  "query_plugin",
   "list_services",
   "web_search",
   "web_fetch",

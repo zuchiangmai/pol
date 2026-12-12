@@ -5,13 +5,11 @@ import { deflateRawSync, deflateSync } from "node:zlib";
 import { readDeckArticle, transcriptBytes } from "@pol/app-kit";
 import { Storage } from "@pol/host";
 import { asArray, asObject, CityServiceHub, KeyState, memoryQuota } from "@pol/svc-kit";
-import { bodyCid, Cid, encode, RAW, randomSecretKey, recordCid, secretKeySigner, signRecord, toHex, type ValueMap } from "@pol/zu";
+import { Cid, RAW, toHex } from "@pol/zu";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { HostAttachmentStore, inspectDeckFile, synthesizeDeckArticle, transcribeHostAudio } from "../src/deck-audio.ts";
-import { queryCityPlugin } from "../src/plugin-bridge.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
-import { SessionTaintTracker } from "../src/taint.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 
@@ -285,34 +283,6 @@ function readStoredHostBlob(root: string, rawCid: string): Uint8Array {
   return new Uint8Array(readFileSync(p));
 }
 
-async function putTestRecord(
-  storage: Storage,
-  by: string,
-  to: string,
-  type: string,
-  key: string,
-  body: ValueMap,
-  at: number,
-  blobs: readonly { readonly cid: Cid; readonly bytes: Uint8Array }[] = [],
-): Promise<Cid> {
-  const signer = secretKeySigner(randomSecretKey());
-  const bytes = encode(body);
-  const bCid = bodyCid(body);
-  const header = await signRecord({ by, to, type, key, at, prev: [], body: bCid }, signer);
-  const cid = recordCid(header);
-  const headerBytes = encode(header);
-  storage.write(() => {
-    storage.catalog.add(cid, headerBytes, header, false);
-    storage.catalog.putBody(by, bCid, bytes);
-    for (const b of blobs) {
-      const p = join(storage.root, "blobs", toHex(b.cid.digest.subarray(0, 1)), b.cid.toString());
-      mkdirSync(dirname(p), { recursive: true });
-      writeFileSync(p, b.bytes);
-    }
-  }, at);
-  return cid;
-}
-
 test("HostAttachmentStore stages, copies, prunes, deletes, and blocks path escapes on disk and in memory", () => {
   const dir = makeTempDir();
   for (const store of [new HostAttachmentStore(dir), new HostAttachmentStore()]) {
@@ -530,115 +500,6 @@ test("transcribeHostAudio parses subtitles with zero network calls and routes bi
   const oaRes = await transcribeHostAudio({ jobId: "job_audio", path: "inputs/session.m4a", attachments, hub: oaHub });
   expect(oaRes.source).toBe("openai");
   expect(oaRes.segments.length).toBe(2);
-});
-
-test("query_plugin(plugin: 'archive') includes tape/* and enriches decks with docCid, docMime, coverCid, take, and folded arc/article chapters", async () => {
-  const dir = makeTempDir();
-  const storage = new Storage(dir);
-  try {
-    const docBytes = buildSamplePdf();
-    const docCid = Cid.of(RAW, docBytes);
-    const coverCid = Cid.of(RAW, SAMPLE_PNG);
-    const articleBytes = utf8Bytes(
-      JSON.stringify({
-        lang: "en",
-        sections: [
-          {
-            slide: 1,
-            t: 0,
-            paragraphs: [{ t: 0, text: "Zero-knowledge rollups compress batch execution into succinct proofs." }],
-          },
-          {
-            slide: 2,
-            t: 45_000,
-            paragraphs: [{ t: 45_000, text: "Distributed GPU clusters generate block proofs in 1.2 seconds." }],
-          },
-        ],
-      }),
-    );
-    const articleCid = Cid.of(RAW, articleBytes);
-
-    await putTestRecord(
-      storage,
-      CURATOR,
-      CITY,
-      "tape/take",
-      "take_zk_1",
-      {
-        event: `${COORD}~ev_zk`,
-        title: "ZK Rollup Keynote Recording",
-        start: 1_700_000_000_000,
-        end: 1_700_000_120_000,
-        marks: [{ at: 46_000, text: "1.2s block proof milestone" }],
-      },
-      1_000,
-    );
-
-    await putTestRecord(
-      storage,
-      CURATOR,
-      CITY,
-      "arc/deck",
-      "deck_zk_1",
-      {
-        title: "ZK Rollup Architecture",
-        pages: 2,
-        files: [{ cid: docCid.toString(), type: "application/pdf", size: docBytes.byteLength, name: "zk.pdf" }],
-        cover: { cid: coverCid.toString(), type: "image/png", size: SAMPLE_PNG.byteLength, w: 1280, h: 720 },
-        take: `${CURATOR}~take_zk_1`,
-      },
-      2_000,
-      [
-        { cid: docCid, bytes: docBytes },
-        { cid: coverCid, bytes: SAMPLE_PNG },
-      ],
-    );
-
-    await putTestRecord(
-      storage,
-      CURATOR,
-      CITY,
-      "arc/article",
-      "art_zk_1",
-      {
-        deck: `${CURATOR}~deck_zk_1`,
-        lang: "en",
-        file: articleCid.toString(),
-        size: articleBytes.byteLength,
-      },
-      3_000,
-      [{ cid: articleCid, bytes: articleBytes }],
-    );
-
-    const res = await queryCityPlugin(
-      {
-        storage,
-        city: CITY,
-        asker: CURATOR,
-        owner: CURATOR,
-        jobId: "job_arc_query",
-        taint: new SessionTaintTracker(),
-        is: (_did, who) => who === "resident" || who === "curator",
-      },
-      { plugin: "archive" },
-    );
-
-    const decks = asArray(res.decks) ?? [];
-    expect(decks.length).toBe(1);
-    const deck = asObject(decks[0]);
-    expect(deck?.docCid).toBe(docCid.toString());
-    expect(deck?.docMime).toBe("application/pdf");
-    expect(deck?.coverCid).toBe(coverCid.toString());
-    expect(deck?.take).toBe(`${CURATOR}~take_zk_1`);
-    const chapters = asArray(deck?.chapters) ?? [];
-    expect(chapters.length).toBe(2);
-    expect(asObject(chapters[0])?.slide).toBe(1);
-    expect(asObject(chapters[1])?.slide).toBe(2);
-    expect(asObject(chapters[1])?.timeLabel).toBe("00:45");
-    expect(asObject(chapters[1])?.quote).toContain("1.2s block proof milestone");
-  } finally {
-    storage.close();
-  }
 });
 
 test("full 2-turn conversational workflow in the cloud computer: binary .pptx + .m4a -> inspect_deck -> ask_owner -> synthesize_deck_article -> post_article deliverable with bafkrei slide blobs", async () => {

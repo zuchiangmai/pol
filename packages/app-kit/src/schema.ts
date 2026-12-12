@@ -41,7 +41,7 @@ export const s = {
   boolean: (): Schema<boolean> => of((x) => typeof x === "boolean", { type: "boolean" }),
   bytes: (max = 10_000_000): Schema<Uint8Array> => of((x) => x instanceof Uint8Array && x.byteLength <= max, { type: "bytes" }),
   oneOf: <const L extends readonly string[]>(...values: L): Schema<L[number]> =>
-    of((x) => typeof x === "string" && values.includes(x), { type: "string" }),
+    of((x) => typeof x === "string" && values.includes(x), { type: "string", enum: [...new Set(values)] }),
   array: <T>(item: Schema<T>, max = 1000): Schema<readonly T[]> =>
     of(
       (x) => Array.isArray(x) && x.length <= max && x.every((i) => item.is(i)),

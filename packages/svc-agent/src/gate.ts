@@ -16,7 +16,6 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
   "update_plan",
   "search_records",
   "get_record",
-  "query_plugin",
   "list_services",
   "web_search",
   "web_fetch",
@@ -922,12 +921,6 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "      by: { type: 'string' }, type: { type: 'string' }, key: { type: 'string' }",
     "    }",
     "  }));",
-    "  pi.registerTool(makeTool('pol_query_plugin', 'Query City Plugin', 'Read folded semantic state from a granted city plugin.', {",
-    "    type: 'object', required: ['plugin'], properties: {",
-    "      plugin: { type: 'string', enum: ['events', 'spaces', 'archive', 'bulletin', 'who', 'embassy', 'post', 'role', 'live'] },",
-    "      query: { type: 'string' }, limit: { type: 'integer' }, fromMs: { type: 'integer' }, toMs: { type: 'integer' }",
-    "    }",
-    "  }));",
     "  pi.registerTool(makeTool('pol_list_services', 'List City Services', 'List host city services available to the caller.', {",
     "    type: 'object', properties: { service: { type: 'string' } }",
     "  }));",
@@ -1279,6 +1272,10 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
 
   const webAllowed =
     !opts.session.allowedTools || opts.session.allowedTools.has("web_search") || opts.session.allowedTools.has("web_fetch");
+  const citySite =
+    opts.allowNet !== false && (opts.session.allowedTools?.has("search_records") ?? true) && opts.session.plugins?.length !== 0
+      ? opts.session.citySite?.trim()
+      : undefined;
   const jobToken = opts.gate.issueToken(opts.session);
   try {
     const execRes = await opts.sandbox.exec({
@@ -1298,6 +1295,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
         POL_GATE_URL: opts.gateUrl.replace(/\/+$/, ""),
         POL_GATE_TOKEN: jobToken,
         POL_PROMPT: opts.prompt,
+        ...(citySite ? { POL_CITY: citySite } : { POL_LOCAL: "1" }),
         ...(opts.session.bot ? { POL_BOT: opts.session.bot } : {}),
         ...(webAllowed ? { POL_WEB: "1" } : {}),
         ...(opts.session.holder && opts.session.cap

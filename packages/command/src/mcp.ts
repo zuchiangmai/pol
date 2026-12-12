@@ -1112,7 +1112,7 @@ export class McpServerService extends Service {
       args = coerceJsonInput(baseArgs, spec.args);
     } catch (err) {
       if (err instanceof CliUsageError) {
-        return invalidToolError(undefined, err.message, `Provide valid base64url bytes matching ${appName}.${cmdName}.`);
+        return invalidToolError(undefined, err.message, `Provide valid arguments matching ${appName}.${cmdName}.`);
       }
       throw err;
     }

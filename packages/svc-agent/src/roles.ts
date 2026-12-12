@@ -1,5 +1,5 @@
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
-import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
+import { SvcFailure } from "@pol/svc-kit";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
@@ -20,7 +20,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     deliverableKinds: ["report", "post_article", "archive_batch", "bulletin_notice", "plugin_actions"],
     systemPrompt: [
       "You are a helpful cloud assistant for a Zu city user.",
-      "Use read-only tools (`query_plugin`, `search_records`, `get_record`, `list_services`) to gather facts from primary records.",
+      "Use read-only tools (`search_records`, `get_record`, `list_services`) to gather facts from primary records.",
       "For multi-step tasks, keep a concise live plan with `update_plan`.",
       "When requirements are genuinely ambiguous, ask the owner a focused multiple-choice question with `ask_owner`.",
       "When `.pptx`/`.pdf` slide decks or audio/subtitle recordings are staged under `/workspace/inputs/` or referenced by CID, use host tools (`inspect_deck`, `transcribe_audio`, `synthesize_deck_article`) directly without requiring a sandbox VM.",
@@ -36,7 +36,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     systemPrompt: [
       "You are the Editorial Lead for a Zu city resident or editorial team.",
       "Inspect any staged manuscripts, slide decks, or recordings under `/workspace/inputs/` and relevant city records, and outline your workflow with `update_plan`.",
-      'When `.pptx` or `.pdf` slide decks and audio/subtitle recordings are provided, inspect the deck structure first with `inspect_deck` (or reuse folded chapters from `query_plugin(plugin: "archive")` when already available), clarify editorial angle or target audience with the owner via `ask_owner` when helpful, and run `synthesize_deck_article` (or `transcribe_audio` + `deliver_draft`) on the host without requiring a sandbox VM.',
+      "When `.pptx` or `.pdf` slide decks and audio/subtitle recordings are provided, inspect the deck structure first with `inspect_deck`, clarify editorial angle or target audience with the owner via `ask_owner` when helpful, and run `synthesize_deck_article` (or `transcribe_audio` + `deliver_draft`) on the host without requiring a sandbox VM.",
       "Transform raw talk transcripts, slides, and notes into publication-ready third-person editorial articles: eliminate mic-check chatter, filler, and repeated slide headers; craft a sharp thesis title; ground dates, venues, series framing, archive links, and speaker `@handle` links in verified records; organize a numbered `01..NN` table of contents and thesis-led sections; format structured takeaways as clean rich HTML bullet lists (`<ul><li><strong>Key Term:</strong> explanation</li></ul>`) in `html` alongside plain `text`; curate only high-signal real stage photos and 3-4 diagram slides rather than dumping every slide; synthesize audience Q&A; and append a concise italic disclaimer (`<em>...</em>`) on health, medical, longevity, or financial topics.",
       "When `draw_illustration` or `/workspace/` sandbox tools are enabled for this job and visual generation is requested, you may generate diagrams or figures and list them in `files`.",
       'Submit the finished article via `synthesize_deck_article` or `deliver_draft` with `kind: "post_article"` and structured `body` `{ title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, mediaPath?, cid?, mime?, slide?, caption?, width? }] }`.',
@@ -81,89 +81,6 @@ export function parseAgentRole(raw: string | undefined): AgentRoleId {
 
 export function getRoleProfile(role: AgentRoleId): AgentRoleProfile {
   return AGENT_ROLE_PROFILES[role];
-}
-
-function summarizePluginSchemas(rawSchemas: string): string {
-  const trimmed = rawSchemas.trim();
-  if (!trimmed) return "";
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    const lines: string[] = [];
-    const pushCommand = (appName: string, cmdName: string, spec: Record<string, unknown>): void => {
-      const desc = typeof spec.description === "string" ? spec.description.trim() : typeof spec.doc === "string" ? spec.doc.trim() : "";
-      const argsObj = asObject(spec.args) ?? asObject(spec.parameters) ?? asObject(spec.input);
-      const propsObj = asObject(argsObj?.properties) ?? asObject(argsObj?.fields) ?? argsObj;
-      const argKeys = propsObj
-        ? Object.keys(propsObj).filter((k) => k !== "type" && k !== "required" && k !== "req" && k !== "description" && k !== "doc")
-        : [];
-      const argsHint = argKeys.length > 0 ? `{ ${argKeys.join(", ")} }` : "{}";
-      lines.push(`- ${appName}.${cmdName}(${argsHint})${desc ? `: ${desc}` : ""}`);
-    };
-
-    const arr = asArray(parsed);
-    if (arr) {
-      for (const entry of arr) {
-        const obj = asObject(entry);
-        if (!obj) continue;
-        const appName =
-          typeof obj.app === "string"
-            ? obj.app
-            : typeof obj.plugin === "string"
-              ? obj.plugin
-              : typeof obj.name === "string"
-                ? obj.name
-                : "";
-        if (!appName) continue;
-        const cmdArr = asArray(obj.commands);
-        const cmdMap = asObject(obj.commands);
-        if (cmdArr) {
-          for (const c of cmdArr) {
-            const cObj = asObject(c);
-            const cmdName = typeof cObj?.command === "string" ? cObj.command : typeof cObj?.name === "string" ? cObj.name : "";
-            if (cObj && cmdName) pushCommand(appName, cmdName, cObj);
-          }
-        } else if (cmdMap) {
-          for (const [cmdName, cVal] of Object.entries(cmdMap)) {
-            const cObj = asObject(cVal);
-            if (cObj) pushCommand(appName, cmdName, cObj);
-          }
-        } else if (typeof obj.command === "string") {
-          pushCommand(appName, obj.command, obj);
-        }
-      }
-    } else {
-      const rootMap = asObject(parsed);
-      if (rootMap) {
-        for (const [appName, appVal] of Object.entries(rootMap)) {
-          const appObj = asObject(appVal);
-          const appArr = asArray(appVal);
-          if (appArr) {
-            for (const c of appArr) {
-              const cObj = asObject(c);
-              const cmdName = typeof cObj?.command === "string" ? cObj.command : typeof cObj?.name === "string" ? cObj.name : "";
-              if (cObj && cmdName) pushCommand(appName, cmdName, cObj);
-            }
-          } else if (appObj) {
-            const nestedCommands = asObject(appObj.commands) ?? appObj;
-            for (const [cmdName, cVal] of Object.entries(nestedCommands)) {
-              const cObj = asObject(cVal);
-              if (cObj) pushCommand(appName, cmdName, cObj);
-            }
-          }
-        }
-      }
-    }
-
-    if (lines.length > 0 && trimmed.length <= 4_000) {
-      return `Granted plugin command schemas:\n${lines.join("\n")}\nRaw schema JSON:\n${trimmed}`;
-    }
-    if (lines.length > 0) {
-      return `Granted plugin command schemas:\n${lines.join("\n")}`;
-    }
-  } catch {
-    return `Granted plugin command schemas:\n${trimmed.slice(0, 8_000)}`;
-  }
-  return `Granted plugin command schemas:\n${trimmed.slice(0, 8_000)}`;
 }
 
 export interface BotPromptMemoryItem {
@@ -234,19 +151,28 @@ export function buildRoleSystemPrompt(
       );
     }
   }
-  if (opts?.plugins !== undefined) {
-    if (opts.plugins.length > 0) {
+  if (opts?.plugins?.length === 0) {
+    parts.push("No plugins are granted. Do not run app commands or propose actions.");
+  } else {
+    if (opts?.plugins) parts.push(`Only use these granted apps for reads and action proposals: ${opts.plugins.join(", ")}.`);
+    parts.push(
+      "In the cloud computer, use bash to discover Pol apps with `pol --list --json`. Inspect `pol <app> --schema` for commands, effects, and arguments. Discovery does not grant permission.",
+    );
+    if (opts?.uses === undefined || opts.uses.includes("records")) {
       parts.push(
-        `Granted plugins for semantic reads (\`query_plugin\`) and action proposals (\`propose_actions\`): ${opts.plugins.join(", ")}. Only query or propose commands for these granted plugins.`,
+        "If POL_CITY is set, use `pol <app> <command> --json` for public read commands. Prefer attached data for private reads. If POL_LOCAL=1 or the JSON shows sync.settled=false, report limited access instead of inferring an empty city.",
       );
     } else {
-      parts.push("No plugins are granted to this Demos bot; do not call `query_plugin` or `propose_actions`.");
+      parts.push("City record reads are disabled for this task.");
     }
+    if (opts?.pluginSchemas?.trim()) {
+      parts.push("Check `/workspace/.pol/plugins.json` for granted device commands, including apps only installed on the device.");
+    }
+    parts.push(
+      "Use `--dry-run` to validate arguments for changes. Submit device reads requiring an identity and changes through `pol_propose_actions` for owner approval. Never import owner keys into the VM.",
+    );
   }
-  if (opts?.pluginSchemas && opts.pluginSchemas.trim() !== "") {
-    parts.push(summarizePluginSchemas(opts.pluginSchemas));
-    parts.push("Full granted plugin command schemas are also staged in workspace at `/workspace/.pol/plugins.json`.");
-  }
+
   if (opts?.attachmentPaths && opts.attachmentPaths.length > 0) {
     parts.push(
       `Input attachments staged in workspace: ${opts.attachmentPaths.join(", ")}. Host tools (\`inspect_deck\`, \`transcribe_audio\`, \`synthesize_deck_article\`, \`deliver_draft\`) can read and promote these files directly even without a sandbox.`,

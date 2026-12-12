@@ -8,8 +8,9 @@ import { type CommandMap, defineCommands, s } from "@pol/app-kit";
 import { type App, boot } from "@pol/boot";
 import { type WorkerCommandDescriptor, WorkerSandbox } from "@pol/boot/sandbox";
 import { APP_ART, APP_ICONS, CATEGORIES, COLORS, outdated, RESERVED_NAMES, SHORT_NAME } from "@pol/contract/market";
-import { type CommandDescriptorMap, commandToolsJsonSchema, type MapFieldDescription } from "@pol/contract/outcome";
+import type { CommandDescriptorMap, MapFieldDescription } from "@pol/contract/outcome";
 import { Cid, descriptionProblem, type FieldDescription, type FieldType, type Value, type ValueMap, valueProblem } from "@pol/zu";
+import { buildToolSchemas } from "./args.ts";
 import { formatHumanData } from "./format.ts";
 
 export interface PluginCliIo {
@@ -1408,7 +1409,7 @@ function validateWorkerCommands(
       },
     };
     try {
-      const tools = commandToolsJsonSchema(pluginId, normalized);
+      const tools = buildToolSchemas(pluginId, normalized);
       if (tools[0]?.inputSchema.type !== "object") {
         errors.push(`Command "${cmdName}" args schema must compile to an object JSON Schema.`);
       }

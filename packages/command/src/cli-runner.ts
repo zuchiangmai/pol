@@ -4,13 +4,14 @@ import { dirname, resolve } from "node:path";
 import type { CommandProgressEvent } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import type { ActionErrorCode, ActionOutcome, CommandSpec, Prompt } from "@pol/contract/outcome";
-import { commandDescriptorOf, commandToolsJsonSchema } from "@pol/contract/outcome";
+import { commandDescriptorOf } from "@pol/contract/outcome";
 import type {} from "@pol/device";
 import type {} from "@pol/device/node-storage";
 import { bodyCid, Cid, type Value, type ValueMap, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import {
   assertNoControlChars,
+  buildToolSchemas,
   CliUsageError,
   coerceJsonInput,
   extractGlobalFlags,
@@ -31,7 +32,7 @@ import {
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import type { ScopedPass } from "./pass.ts";
 import { type CreatedApproval, consumeApprovalToken, createApprovalToken, type PendingApproval } from "./resume.ts";
-import { defaultDataDir, hasMarketplaceStateOnDisk, missingAppOutcome, missingCommandOutcome } from "./service.ts";
+import { defaultDataDir, hasMarketplaceStateOnDisk, missingAppOutcome, missingCommandOutcome, type RuntimeSyncResult } from "./service.ts";
 import { parseCursorFlag, type ShapingMeta, type ShapingOptions, shapeOutputData } from "./shaping.ts";
 import type { AppCatalogMeta, AppSchemaEntry, CommandCatalog } from "./types.ts";
 
@@ -436,7 +437,12 @@ function emitOutcome(
   outcome: ActionOutcome<unknown>,
   jsonMode: boolean,
   io: CliIo,
-  extra?: { readonly dryRun?: boolean; readonly approval?: CreatedApproval; readonly shaping?: ShapingOptions },
+  extra?: {
+    readonly dryRun?: boolean;
+    readonly approval?: CreatedApproval;
+    readonly shaping?: ShapingOptions;
+    readonly sync?: RuntimeSyncResult;
+  },
 ): number {
   let effectiveOutcome = outcome;
   let meta: ShapingMeta | undefined;
@@ -449,13 +455,16 @@ function emitOutcome(
     effectiveOutcome = { ok: true, data: shaped.data };
     meta = shaped.meta;
   }
+  const sync = extra?.sync;
+  const incomplete = sync && (!sync.settled || sync.offline);
   const payload =
-    extra?.dryRun || extra?.approval || meta
+    extra?.dryRun || extra?.approval || meta || incomplete
       ? {
           ...effectiveOutcome,
           ...(extra?.dryRun ? { dryRun: true } : {}),
           ...(extra?.approval ? { approval: extra.approval } : {}),
           ...(meta ? { meta } : {}),
+          ...(incomplete ? { sync } : {}),
         }
       : effectiveOutcome;
   if (jsonMode) {
@@ -1035,7 +1044,7 @@ export async function prepareCliCommand(
       if (!checked.ok) return { kind: "done", code: emitOutcome(checked, flags.json, io) };
     }
 
-    const tool = commandToolsJsonSchema(appName, { [cmdName]: staticDescriptor })[0];
+    const tool = buildToolSchemas(appName, { [cmdName]: staticDescriptor })[0];
     return {
       kind: "done",
       code: emitOutcome(
@@ -1173,9 +1182,7 @@ export class CliRunnerService extends Service {
         const checked = await enforcePass(pass, pending.app, pending.command, spec.effect, { store: this.ctx.get("store", false) });
         if (!checked.ok) return emitOutcome(checked, flags.json, io);
       }
-      if (spec.effect === "read" && !commands.local) {
-        await commands.settleReads({ signal });
-      }
+      const sync = spec.effect === "read" && !commands.local ? await commands.settleReads({ signal }) : undefined;
       const confirm = this.ctx.get("confirm", false);
       const restoreConfirm = confirm && warm ? confirm.setHandler(() => true) : undefined;
       try {
@@ -1200,7 +1207,7 @@ export class CliRunnerService extends Service {
                 ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
               }
             : undefined;
-        return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
+        return emitOutcome(outcome, flags.json, io, { ...(shaping ? { shaping } : {}), ...(sync ? { sync } : {}) });
       } finally {
         restoreConfirm?.();
       }
@@ -1266,9 +1273,7 @@ export class CliRunnerService extends Service {
         if (!checked.ok) return emitOutcome(checked, flags.json, io);
       }
 
-      if (spec.effect === "read" && !commands.local) {
-        await commands.settleReads({ signal });
-      }
+      const sync = spec.effect === "read" && !commands.local ? await commands.settleReads({ signal }) : undefined;
 
       const descriptor = commandDescriptorOf(spec);
       if (descriptor.confirm && !autoApprove) {
@@ -1391,7 +1396,7 @@ export class CliRunnerService extends Service {
                 ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
               }
             : undefined;
-        return emitOutcome(outcome, flags.json, io, shaping ? { shaping } : undefined);
+        return emitOutcome(outcome, flags.json, io, { ...(shaping ? { shaping } : {}), ...(sync ? { sync } : {}) });
       } finally {
         restoreConfirm?.();
       }

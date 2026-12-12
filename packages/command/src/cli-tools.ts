@@ -1,6 +1,7 @@
-import { type CommandMap, commandDescriptorsOf, commandToolsJsonSchema } from "@pol/contract/outcome";
+import { type CommandMap, commandDescriptorsOf } from "@pol/contract/outcome";
 import { type Context, Service } from "cordis";
 import { createHostAgentCommands, runAgentCli } from "./agent.ts";
+import { buildToolSchemas } from "./args.ts";
 import type {} from "./cli-runner.ts";
 import { createCompletionCommands, runCompletionCli } from "./completion.ts";
 import { createHostCommands, runHostCli } from "./host-ops.ts";
@@ -47,7 +48,7 @@ export function cliToolSchemaOf(entry: CliToolEntry): AppSchemaEntry | undefined
     title: entry.title ?? entry.name,
     summary: entry.summary,
     commands,
-    tools: commandToolsJsonSchema(entry.name, commands),
+    tools: buildToolSchemas(entry.name, commands),
   };
 }
 

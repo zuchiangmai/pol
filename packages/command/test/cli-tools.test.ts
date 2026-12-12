@@ -1,11 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { s } from "@pol/app-kit";
 import { type App, boot, compose, dump, type Layer } from "@pol/boot";
 import { buildCliModules } from "@pol/bundle-cli/modules";
 import { profiles } from "@pol/profiles";
 import type { Context } from "cordis";
 import { afterEach, describe, expect, test } from "vitest";
+import { buildToolSchemas, parseCommandFlags } from "../src/args.ts";
 import { type CliToolIo, CliToolsService } from "../src/cli-tools.ts";
 import { AGENT_SUBS, HOST_AGENT_SUBS, HOST_SUBS, PASS_SUBS, renderCompletion } from "../src/completion.ts";
 
@@ -34,6 +36,19 @@ function captureIo(): { readonly io: CliToolIo; readonly out: string[]; readonly
     },
   };
 }
+
+test("nested input and output choices follow the plugin schema", () => {
+  const mode = s.doc(s.oneOf("draft", "live"), "Publication mode");
+  const payload = s.object({ entries: s.array(s.object({ mode })) }).field;
+  const [tool] = buildToolSchemas("example", { publish: { doc: "Publish entries", effect: "write", args: payload, ret: payload } });
+  const field = { type: "string", description: "Publication mode", enum: ["draft", "live"] };
+  const expected = { properties: { entries: { items: { properties: { mode: field } } } } };
+  expect(tool?.inputSchema).toMatchObject(expected);
+  expect(tool?.outputSchema).toMatchObject(expected);
+  const input = { entries: [{ mode: "draft" }, { mode: "hidden" }] };
+  expect(() => parseCommandFlags([], payload, input)).toThrow('Field "entries[1].mode" expects one of "draft", "live"');
+  expect(parseCommandFlags(["--entries", '[{"mode":"live"}]'], payload)).toEqual({ entries: [{ mode: "live" }] });
+});
 
 describe("CliToolsService Cordis plugin", () => {
   const tempDirs: string[] = [];
