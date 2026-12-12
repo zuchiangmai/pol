@@ -80,6 +80,17 @@ import {
   SIDE_PRIORITY,
   setRoomFirst,
 } from "../lib/health/db/room.ts";
+import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
+import {
+  readNights,
+  rebuildAllSleep,
+  type SleepPage,
+  type SleepSource,
+  sleepPage,
+  sleepSources,
+  sleepStale,
+  sleepSummary,
+} from "../lib/health/db/sleep-night.ts";
 import type { Cursor } from "../lib/health/db/subset.ts";
 import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
 import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
@@ -90,6 +101,8 @@ import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
+import type { Night } from "../lib/health/score/sleep/night.ts";
+import type { Summary } from "../lib/health/score/sleep/summary.ts";
 
 export interface PlainFiles {
   path(name: string): string;
@@ -219,6 +232,7 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
     seedMetrics(db);
   }
   upgradeForMerge(db, env.now ?? Date.now());
+  if (sleepStale(db)) db.tx(() => rebuildAllSleep(db));
   return recoverCrashed(db, env);
 }
 
@@ -895,6 +909,29 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         if (m.ok) for (const w of m.value.withdrawn) out[w.sha256] = w.reason || (out[w.sha256] ?? "");
       }
       return out;
+    },
+
+    sleepNights(a: { from: string; to: string }): Night[] {
+      return readNights(db, a.from, a.to);
+    },
+
+    sleepSummary(a: { today: string; age: number | null }): { summary: Summary; sources: SleepSource[] } {
+      return { summary: sleepSummary(db, a.today, a.age), sources: sleepSources(db) };
+    },
+
+    sleepPage(a: { today: string; age: number | null; days: number }): SleepPage {
+      return sleepPage(db, a.today, a.age, a.days);
+    },
+
+    getSettings(a: { keys: string[] }): Record<string, SettingValue> {
+      return getSettings(db, a.keys);
+    },
+
+    setSettings(a: { values: Record<string, SettingValue> }): void {
+      db.tx(() => {
+        const at = nextAt(db, now());
+        for (const [key, value] of Object.entries(a.values)) setSetting(db, key, value, at);
+      });
     },
 
     libSubs(): LibSub[] {

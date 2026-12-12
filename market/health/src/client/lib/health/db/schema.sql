@@ -368,3 +368,65 @@ CREATE TABLE lib_sub (
   -- 引用：無    被引用：無
   picked TEXT
 ) STRICT, WITHOUT ROWID;
+
+-- ===================================================================
+-- 補丁 003（user_version 5）：通用設定與每晚睡眠。只新增表，不改既有的表、索引、視圖。
+-- 老庫由 merge.ts upgradeForMerge 的 user_version < 5 步驟建這兩張表（從本文件取同一段 DDL）並重算 sleep_night，新庫在這裡建。
+-- ===================================================================
+
+-- setting：跨設備同步的使用者設定，一個鍵一行（鍵在 setting.ts 登記；不認識的鍵照存、照轉發）。
+-- 隨備份與局域網同步。同步合併：at 大者勝；at 相同時有值勝過 NULL，再比值。
+CREATE TABLE setting (
+  -- 意圖：設定鍵（如 'sleep.source'），跨設備相同
+  -- 引用：無    被引用：無
+  key   TEXT    NOT NULL PRIMARY KEY,
+  -- 意圖：HLC 時間戳（nextAt 產生，與 correction.at 同一時鐘），每次修改都更新它
+  -- 引用：無    被引用：無（nextAt 讀取）
+  at    INTEGER NOT NULL,
+  -- 意圖：設定值；NULL = 恢復默認（保留這一行作墓碑）
+  -- 引用：sleep.source 為 JSON ["connector","external_id"] → source (connector, external_id) [JSON]    被引用：無
+  value ANY CHECK (typeof(value) IN ('integer','real','text','null'))
+) STRICT, WITHOUT ROWID;
+
+-- sleep_night：每個來源每晚一行的睡眠彙總，由 observation 派生（同 daily，不同步、不備份），選用哪個來源在讀取時決定。
+-- version 與程序的計算版本不同時整表重算。
+CREATE TABLE sleep_night (
+  -- 意圖：本地日 'YYYY-MM-DD'，按主睡眠的結束時刻
+  -- 引用：→ 由 observation.end_ms / tz_min 推出 [邏輯]    被引用：無
+  day        TEXT    NOT NULL,
+  -- 意圖：哪個來源的這一晚
+  -- 引用：→ source.id [邏輯]    被引用：無
+  source_id  INTEGER NOT NULL,
+  -- 意圖：staged = 有分期片段；total = 只有廠商總睡眠；bed = 只有在床時段
+  -- 引用：無    被引用：無
+  kind       TEXT    NOT NULL CHECK (kind IN ('staged','total','bed')),
+  -- 意圖：主睡眠開始、結束（毫秒）
+  -- 引用：→ 由 observation.start_ms / end_ms 推出 [邏輯]    被引用：無
+  start_ms   INTEGER NOT NULL,
+  end_ms     INTEGER NOT NULL,
+  -- 意圖：主睡眠結束時的時區偏移（分鐘）
+  -- 引用：→ observation.tz_min [邏輯]    被引用：無
+  tz_min     INTEGER NOT NULL,
+  -- 意圖：睡著的時長（毫秒）；NULL = 來源沒有給出
+  -- 引用：→ 由 observation 計算 [邏輯]    被引用：無
+  asleep_ms  INTEGER,
+  -- 意圖：在床時長（毫秒）
+  -- 引用：→ 由 observation 計算 [邏輯]    被引用：無
+  bed_ms     INTEGER NOT NULL,
+  -- 意圖：同一天其他睡眠（小睡）的總時長（毫秒）
+  -- 引用：→ 由 observation 計算 [邏輯]    被引用：無
+  nap_ms     INTEGER NOT NULL,
+  -- 意圖：小睡時段，JSON [[start, end, tz], …]；NULL = 沒有
+  -- 引用：無    被引用：無
+  naps       TEXT,
+  -- 意圖：分期時長，JSON {core, deep, rem, unspecified, awake}（毫秒）；NULL = 沒有分期
+  -- 引用：無    被引用：無
+  stages     TEXT,
+  -- 意圖：睡眠效率（%），來源給出或由睡著 / 在床算出；NULL = 無法得出
+  -- 引用：→ observation 'x:sleep_efficiency' [邏輯]    被引用：無
+  efficiency REAL,
+  -- 意圖：算出這一行的程序版本
+  -- 引用：無    被引用：無
+  version    INTEGER NOT NULL,
+  PRIMARY KEY (day, source_id)
+) STRICT, WITHOUT ROWID;

@@ -29,7 +29,7 @@ function starting<T>(c: Source<T>, start: () => void): Source<T> {
 }
 
 const isHealthPath = (pathname: string): boolean => /^\/health(?:\/|$)/.test(pathname);
-const isStaticHealthPath = (pathname: string): boolean => /^\/health\/(?:licenses|privacy)(?:\/|$)/.test(pathname);
+const isStaticHealthPath = (pathname: string): boolean => /^\/health\/(?:licenses|privacy|references)(?:\/|$)/.test(pathname);
 const isStandaloneDisplay = (): boolean =>
   (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
   (typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true);

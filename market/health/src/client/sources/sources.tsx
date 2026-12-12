@@ -10,7 +10,7 @@ import { Confirm, copier, MetricName, RowButton, TopBar, useSheetHost } from "..
 
 const t = domain("health");
 
-function sourceName(connector: string): string {
+export function sourceName(connector: string): string {
   switch (connector) {
     case "manual":
       return t("Manual");

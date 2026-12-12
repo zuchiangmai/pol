@@ -86,3 +86,21 @@ describe("the suggested next message", () => {
     expect(stopped.some((b) => b.type === "next")).toBe(false);
   });
 });
+
+describe("attached data", () => {
+  it("stays with the question for the model on later turns, while the question text stays short", () => {
+    const data = '<sleep range="2026-03-01..2026-03-30" source="oura" kind="total">\n| Metric | Value | Nights | Note |\n</sleep>';
+    const past = historyOf([
+      {
+        role: "user",
+        blocks: [
+          { type: "text", text: "Explain the sleep data for this period." },
+          { type: "data", label: "Sleep summary · 30 days", text: data },
+        ],
+      },
+      { role: "assistant", blocks: [{ type: "text", text: "Your sleep looks steady." }] },
+    ]);
+    expect(past[0]).toEqual({ role: "user", content: `Explain the sleep data for this period.\n\n${data}` });
+    expect(past[1]).toEqual({ role: "assistant", content: "Your sleep looks steady." });
+  });
+});

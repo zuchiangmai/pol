@@ -192,7 +192,7 @@ test("身份码 with no identity on the device asks the person to sign in, and o
   expect([...page.querySelectorAll("button")].some((b) => b.textContent === "去授权")).toBe(false);
 });
 
-test("AI and 更多 are tab pages and 记录 is not, and there is no 记录 page any more; 更多 lists 隐私说明 above 开源许可", async () => {
+test("AI and 更多 are tab pages and 记录 is not, and there is no 记录 page any more; 更多 lists 隐私说明, then 参考文献, above 开源许可", async () => {
   const { deps, went } = await openDeps();
   for (const sub of ["chat", "more"]) {
     const page = mount(<App deps={deps} sub={sub} />);
@@ -211,7 +211,8 @@ test("AI and 更多 are tab pages and 记录 is not, and there is no 记录 page
   if (!about) throw new Error("no 关于 group");
   const rows = [...about.querySelectorAll("button")].map((b) => b.textContent ?? "");
   expect(rows[0]).toMatch(/^隐私说明/);
-  expect(rows[1]).toMatch(/^开源许可/);
+  expect(rows[1]).toMatch(/^参考文献/);
+  expect(rows[2]).toMatch(/^开源许可/);
   act(() => (about.querySelector("button") as HTMLButtonElement).click());
   expect(went).toContain("health/privacy");
 });

@@ -51,6 +51,11 @@ export type HealthShell = HealthOs & {
   toast(text: string, bad?: boolean): void;
 };
 
+interface Draft {
+  text: string;
+  data?: { label: string; text: string };
+}
+
 export interface Deps {
   shell: HealthShell;
   db: Pick<DbClient, "rpc" | "status" | "subscribe" | "open" | "close" | "longOp" | "onProgress" | "pin" | "working" | "yieldTo">;
@@ -63,6 +68,7 @@ export interface Deps {
   inbox: Pick<Inbox, "pollOnce" | "state" | "subscribe">;
   chat: ChatRuns;
   report: { put(file: File): void; take(): File | null };
+  draft: { put(draft: Draft): void; take(): Draft | null };
   chatNew: { at(): Promise<number>; mark(): Promise<void> };
   seca: SecaSelf;
   fd: FdSelf;
@@ -313,6 +319,7 @@ export function createDeps(
     tz: (at) => -new Date(at).getTimezoneOffset(),
   });
   let held: File | null = null;
+  let draft: Draft | null = null;
   const nav = typeof navigator === "undefined" ? undefined : navigator;
   const standalone =
     (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
@@ -362,6 +369,16 @@ export function createDeps(
     shell: os,
     db,
     chat: createChatRuns(sinks.chat, () => Date.now()),
+    draft: {
+      put(next) {
+        draft = next;
+      },
+      take() {
+        const got = draft;
+        draft = null;
+        return got;
+      },
+    },
     report: {
       put(file) {
         held = file;

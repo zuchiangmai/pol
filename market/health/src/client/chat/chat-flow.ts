@@ -9,6 +9,7 @@ import { reportData } from "./chat-report.ts";
 export type Block =
   | { type: "text"; text: string }
   | { type: "file"; name: string; size: number }
+  | { type: "data"; label: string; text: string }
   | { type: "reasoning"; text: string }
   | { type: "tool_call"; name: string; args: string }
   | { type: "tool_result"; name: string; ok: boolean; rows: number; held?: true }
@@ -197,6 +198,8 @@ export function historyOf(rows: readonly Past[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   for (const r of rows.slice(-20)) {
     let text = textOf(r.blocks).replace(CITE, "").trim().slice(0, 8000);
+    const data = r.blocks.find((b): b is Extract<Block, { type: "data" }> => b.type === "data");
+    if (data) text = `${text}\n\n${data.text}`.trim();
     const rep = r.blocks.find((b): b is Extract<Block, { type: "report" }> => b.type === "report");
     if (rep) {
       const saved = (r.uid ? reports.get(r.uid) : undefined) ?? reports.get(rep.sha);

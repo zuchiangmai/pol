@@ -2,6 +2,8 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
+import { SleepCard } from "./board/sleep-card.tsx";
+import { SleepDetail } from "./board/sleep-page.tsx";
 import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
@@ -19,14 +21,14 @@ import { watchTests } from "./devices/self-watch.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
+import { CategoryCard, DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
-import { type DbShut, dbView } from "./model.ts";
+import { type DbShut, dbView, groupLatest } from "./model.ts";
 import { More } from "./more.tsx";
 import { copier, SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
@@ -34,6 +36,7 @@ import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
 import { Progress, progressOf } from "./progress.tsx";
 import { EditRecord } from "./record.tsx";
+import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
 import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
 import { liveStayOf, RoomCard, RoomIntro, RoomNotices, usePastStays, useRoom } from "./room/room-self.tsx";
@@ -295,6 +298,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub.startsWith("chat/") ||
     sub.startsWith("sources/") ||
     sub.startsWith("sleep-room/history") ||
+    sub === "sleep" ||
     device !== null ||
     secaDevice !== null;
   if (needsDb && view !== "opening" && view !== "ready") {
@@ -333,7 +337,32 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   else if (onWhoopPage) page = <WhoopReturn deps={deps} ready={ready} done={whoopDone} back={toMore} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={whoopDone} back={toMore} />;
-  else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
+  else if (sub === "sleep") {
+    const sleepRows = groupLatest(rows ?? []).find((g) => g.category === "sleep")?.rows ?? [];
+    page = (
+      <>
+        <SleepDetail
+          deps={deps}
+          back={up}
+          go={go}
+          metrics={
+            sleepRows.length ? (
+              <CategoryCard
+                category="sleep"
+                rows={sleepRows}
+                report={undefined}
+                copy={copier(deps)}
+                go={go}
+                nameOf={nameOf}
+                open={setEditing}
+              />
+            ) : null
+          }
+        />
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+      </>
+    );
+  } else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
   else if (sub === "sleep-room/history")
     page = (
       <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go(`health/s/${navRoom.room}`) : up} go={go} />
@@ -355,6 +384,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
   else if (sub === "privacy") page = <Privacy back={toMore} />;
+  else if (sub === "references") page = <References back={toMore} />;
   else if (sub === "stats") page = <StatsPage deps={deps} back={toMore} />;
   else if (sub === "ai") page = <AiSettings deps={deps} db={ready} back={toMore} />;
   else if (sub === "ai/trust") page = <AiTrust deps={deps} back={() => shell.go("health/ai")} />;
@@ -434,6 +464,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           room={<RoomNotices deps={deps} room={room} />}
           roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
           roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
+          sleep={ready ? <SleepCard deps={deps} go={go} stamp={version} /> : undefined}
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>

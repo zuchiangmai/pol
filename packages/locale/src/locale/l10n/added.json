@@ -5915,6 +5915,384 @@
     },
     {
       "s": "Downloaded “{name}”"
+    },
+    {
+      "s": "Very regular"
+    },
+    {
+      "s": "Fairly regular"
+    },
+    {
+      "s": "Irregular"
+    },
+    {
+      "s": "Very irregular"
+    },
+    {
+      "s": "Goal {min}–{max} h"
+    },
+    {
+      "s": "Recommended {min}–{max} h"
+    },
+    {
+      "s": "Naps: {n, number} min a day"
+    },
+    {
+      "s": "This source records time in bed, not time asleep."
+    },
+    {
+      "s": "Last 7 nights averaged {n, number} min less than usual"
+    },
+    {
+      "s": "Last 7 nights averaged {n, number} min more than usual"
+    },
+    {
+      "s": "Sleep regularity index {n, number} ({d, number} days)"
+    },
+    {
+      "s": "Bedtime varies by ±{n, number} min · {band}"
+    },
+    {
+      "s": "7 days"
+    },
+    {
+      "s": "30 days"
+    },
+    {
+      "s": "90 days"
+    },
+    {
+      "s": "Deep"
+    },
+    {
+      "s": "Light"
+    },
+    {
+      "s": "REM"
+    },
+    {
+      "s": "Awake"
+    },
+    {
+      "s": "Period"
+    },
+    {
+      "s": "Shaded band: goal {min}–{max} h"
+    },
+    {
+      "s": "Average asleep"
+    },
+    {
+      "s": "Average in bed"
+    },
+    {
+      "s": "Timing"
+    },
+    {
+      "s": "Each line is one night, 18:00 to 18:00"
+    },
+    {
+      "s": "Regularity"
+    },
+    {
+      "s": "Needs sleep on at least 5 of the last 14 days."
+    },
+    {
+      "s": "On free days, the middle of sleep is {n, number} min later than on workdays"
+    },
+    {
+      "s": "On free days, the middle of sleep is {n, number} min earlier than on workdays"
+    },
+    {
+      "s": "Social jetlag, last 28 days, corrected for catch-up sleep"
+    },
+    {
+      "s": "Social jetlag needs 3 workday nights and 2 free-day nights in the last 28 days."
+    },
+    {
+      "s": "Stages"
+    },
+    {
+      "s": "Average of {n, number} nights"
+    },
+    {
+      "s": "Sleep stages"
+    },
+    {
+      "s": "Efficiency"
+    },
+    {
+      "s": "Time asleep as a share of time in bed"
+    },
+    {
+      "s": "Night physiology"
+    },
+    {
+      "s": "HRV (RMSSD), during sleep"
+    },
+    {
+      "s": "{n, number} ms"
+    },
+    {
+      "s": "HRV (SDNN), all day"
+    },
+    {
+      "s": "Lowest heart rate during sleep"
+    },
+    {
+      "s": "{n, number} bpm"
+    },
+    {
+      "s": "Breathing rate during sleep"
+    },
+    {
+      "s": "{n, number} /min"
+    },
+    {
+      "s": "RMSSD and SDNN measure different things and can’t be compared."
+    },
+    {
+      "s": "Brand scores"
+    },
+    {
+      "s": "Brand algorithms, not public"
+    },
+    {
+      "s": "Workdays"
+    },
+    {
+      "s": "Explain the sleep data for this period."
+    },
+    {
+      "s": "Bedtime and wake time for each night"
+    },
+    {
+      "s": "On free days and workdays, the middle of sleep is at about the same time"
+    },
+    {
+      "s": "WHOOP sleep performance"
+    },
+    {
+      "s": "WHOOP sleep consistency"
+    },
+    {
+      "s": "Sleep quality score"
+    },
+    {
+      "s": "Sleep over the last {n, number} nights"
+    },
+    {
+      "s": "Highlighted nights began more than 3 hours away from the usual bedtime."
+    },
+    {
+      "s": "Overall sleep score"
+    },
+    {
+      "s": "Key numbers"
+    },
+    {
+      "s": "{n, number} nights with data"
+    },
+    {
+      "s": "Sleep regularity index"
+    },
+    {
+      "s": "Bedtime variability"
+    },
+    {
+      "s": "min"
+    },
+    {
+      "s": "Usual bedtime and wake time"
+    },
+    {
+      "s": "Used to compare sleep on workdays and free days."
+    },
+    {
+      "s": "Sleep summary · {range}"
+    },
+    {
+      "s": "Remove the attached data"
+    },
+    {
+      "s": "Sleep settings"
+    },
+    {
+      "s": "{n, plural, one {Needs # more night of data} other {Needs # more nights of data}}"
+    },
+    {
+      "s": "What is {name}?"
+    },
+    {
+      "s": "{n, number}%"
+    },
+    {
+      "s": "RMSSD is how much the time between heartbeats changes from one beat to the next, measured during sleep. It mainly reflects the body’s rest-and-recover activity. Compare it with your own usual range: a drop over several nights can come with stress, illness, alcohol or hard training."
+    },
+    {
+      "s": "SDNN is the overall spread of the time between heartbeats across the day. It reflects both the stress and the recovery sides of the nervous system. Compare it only with your own earlier SDNN, not with RMSSD or with other people."
+    },
+    {
+      "s": "Breaths per minute while asleep. It usually stays within a narrow range of your own from night to night. A rise of a few breaths per minute above your usual can come with illness or fever."
+    },
+    {
+      "s": "Asleep"
+    },
+    {
+      "s": "In bed"
+    },
+    {
+      "s": "Efficiency {n, number}%"
+    },
+    {
+      "s": "No sleep recorded"
+    },
+    {
+      "s": "Sleep duration, regularity, social jetlag and night heart rate measures on the sleep page are based on these studies."
+    },
+    {
+      "s": "Recommended sleep duration by age"
+    },
+    {
+      "s": "Measuring sleep regularity"
+    },
+    {
+      "s": "Social jetlag"
+    },
+    {
+      "s": "Heart rate variability (RMSSD, SDNN)"
+    },
+    {
+      "s": "References"
+    },
+    {
+      "s": "In bed, latest night"
+    },
+    {
+      "s": "Asleep, latest night"
+    },
+    {
+      "s": "{n, number} min"
+    },
+    {
+      "s": "Efficiency, latest night"
+    },
+    {
+      "s": "Same as the previous {period}"
+    },
+    {
+      "s": "{change} more than the previous {period}"
+    },
+    {
+      "s": "{change} less than the previous {period}"
+    },
+    {
+      "s": "Each day, with the average for this period as a dashed line"
+    },
+    {
+      "s": "{h, number} hr {m, number} min"
+    },
+    {
+      "s": "Stages and regularity"
+    },
+    {
+      "s": "High score"
+    },
+    {
+      "s": "Medium score"
+    },
+    {
+      "s": "Low score"
+    },
+    {
+      "s": "{n, number}/{max, number}"
+    },
+    {
+      "s": "Sleep score {n, number} out of 100"
+    },
+    {
+      "s": "How is the sleep score worked out?"
+    },
+    {
+      "s": "Bedtime"
+    },
+    {
+      "s": "On time"
+    },
+    {
+      "s": "{n, number} min late"
+    },
+    {
+      "s": "{n, number} min early"
+    },
+    {
+      "s": "Against your usual bedtime"
+    },
+    {
+      "s": "Sleep score"
+    },
+    {
+      "s": "The score covers the latest night: time asleep against your sleep goal, or 7–9 hours if your age isn’t set (50 points); sleep efficiency as recorded by the source (25 points, full at 85% or more); and how close bedtime was to your usual time over the last 4 weeks (25 points, full within 30 minutes). Parts without data are left out. It isn’t a medical assessment."
+    },
+    {
+      "s": "Same as average"
+    },
+    {
+      "s": "{change} above average"
+    },
+    {
+      "s": "{change} below average"
+    },
+    {
+      "s": "100 means sleeping and waking at the same times every day"
+    },
+    {
+      "s": "Enter both hours, or leave both empty."
+    },
+    {
+      "s": "Sleep goal"
+    },
+    {
+      "s": "Time asleep to aim for each night."
+    },
+    {
+      "s": "Your own goal"
+    },
+    {
+      "s": "Recommended for your age: {from}–{to} hours"
+    },
+    {
+      "s": "Add your birth date to see the recommendation for your age."
+    },
+    {
+      "s": "Use the recommendation for your age"
+    },
+    {
+      "s": "Goal from, in hours"
+    },
+    {
+      "s": "Goal to, in hours"
+    },
+    {
+      "s": "hours"
+    },
+    {
+      "s": "Enter hours from 1 to 24, with the smaller number first."
+    },
+    {
+      "s": "Free days: {days}"
+    },
+    {
+      "s": "No free days"
+    },
+    {
+      "s": "{n, plural, one {Analyze the last day of sleep} other {Analyze the last # days of sleep}}"
+    },
+    {
+      "s": "No recommendation for your age. Enter your own goal."
+    },
+    {
+      "s": "Clear the goal"
     }
   ],
   "hall": [

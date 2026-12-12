@@ -76,7 +76,7 @@ const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
 
 const unitText = (u: string): string => (u === "/min" ? t("/min") : u);
 
-function Duration({ ms }: { ms: number }) {
+export function Duration({ ms }: { ms: number }) {
   const total = Math.round(ms / 60_000);
   const h = Math.floor(total / 60);
   const parts = (n: number, unit: "hour" | "minute") =>
@@ -214,6 +214,7 @@ interface HomeProps {
   keepStart?: boolean;
   room?: ReactNode;
   roomPast?: ReactNode;
+  sleep?: ReactNode;
   roomLive?: ReactNode;
 }
 
@@ -303,6 +304,7 @@ export function Home(p: HomeProps) {
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
   const empty = view === "ready" && !!p.rows && !groups.length && !scans.length && !p.roomPast;
   const cards = useMasonry();
+  const sleepFirst = !!p.sleep && groups.some((g) => g.category === "sleep");
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   return (
     <div className="h-page h-dash">
@@ -392,24 +394,27 @@ export function Home(p: HomeProps) {
 
       {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive) ? (
         <div className="h-cards" ref={cards}>
+          {sleepFirst ? p.sleep : null}
           {p.roomLive}
-          {groups.map((g) => (
-            <CategoryCard
-              key={g.category}
-              category={g.category}
-              rows={g.rows}
-              report={g.category === "body" ? scans[0] : undefined}
-              fd={g.category === "force" ? latestFd : undefined}
-              ride={g.category === "bike" ? latestRide : undefined}
-              dynamo={g.category === "force" ? latestDyn : undefined}
-              lab={g.category === "lab" ? (lab ?? undefined) : undefined}
-              upload={g.category === "lab" ? p.upload : undefined}
-              copy={p.copy}
-              go={p.go}
-              nameOf={p.nameOf}
-              open={p.open}
-            />
-          ))}
+          {groups.map((g) =>
+            g.category === "sleep" && sleepFirst ? null : (
+              <CategoryCard
+                key={g.category}
+                category={g.category}
+                rows={g.rows}
+                report={g.category === "body" ? scans[0] : undefined}
+                fd={g.category === "force" ? latestFd : undefined}
+                ride={g.category === "bike" ? latestRide : undefined}
+                dynamo={g.category === "force" ? latestDyn : undefined}
+                lab={g.category === "lab" ? (lab ?? undefined) : undefined}
+                upload={g.category === "lab" ? p.upload : undefined}
+                copy={p.copy}
+                go={p.go}
+                nameOf={p.nameOf}
+                open={p.open}
+              />
+            ),
+          )}
           {p.roomPast}
         </div>
       ) : null}
@@ -489,7 +494,7 @@ function UploadLab({ upload }: { upload: (file: File) => void }) {
   );
 }
 
-function CategoryCard({
+export function CategoryCard({
   category,
   rows,
   report,
