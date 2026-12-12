@@ -1,4 +1,4 @@
-import { nonEmptyEnv, parseEnvBoolean, readCliConfig, resolveConfigDataDir } from "@pol/command/config-store";
+import { type CliConfig, resolveCliDefaults } from "@pol/command/config-store";
 import { readSavedCity } from "@pol/command/service";
 import { runCommandCli } from "../command.ts";
 
@@ -20,21 +20,28 @@ export type Progress = (event: Data) => void;
 export type Reply = { data: Data; status: "offline" | "partial" | "" };
 export type Options = { city?: string | undefined; dir?: string | undefined; local?: boolean | undefined };
 
-export function client(options: Options) {
-  const dir = resolveConfigDataDir(options.dir);
-  const config = readCliConfig(dir);
+export class AccountChanged extends Error {}
+
+export type Client = {
+  label: string;
+  local: boolean;
+  host: string | undefined;
+  device?: { dir: string; city?: string; config: CliConfig; options: Options };
+  call(args: string[], signal?: AbortSignal, progress?: Progress, expectedDid?: string | null): Promise<Reply>;
+};
+
+export function client(options: Options): Client {
+  const { dir, city: preferred, local, config } = resolveCliDefaults(options);
   const saved = readSavedCity(dir);
-  const city = options.city ?? nonEmptyEnv(process.env.POL_CITY) ?? config.city ?? saved?.origin ?? saved?.did;
-  const local = options.local ?? parseEnvBoolean(process.env.POL_LOCAL) ?? config.local ?? false;
+  const city = preferred ?? saved?.origin ?? saved?.did;
   const url = city && /^https?:\/\//.test(city) ? new URL(city) : undefined;
   if (city !== undefined && ((!url && !city.startsWith("did:")) || url?.username || url?.password)) {
     throw new Error("Use a city URL or DID.");
   }
   const flags = ["--json", "--dir", dir];
   if (city) flags.push("--city", city);
-  if (local) flags.push("--local");
 
-  async function call(args: string[], signal?: AbortSignal, progress?: Progress): Promise<Reply> {
+  async function call(args: string[], signal?: AbortSignal, progress?: Progress, expectedDid?: string | null): Promise<Reply> {
     let out = "";
     const io = {
       isTTY: false,
@@ -47,17 +54,22 @@ export function client(options: Options) {
         if (event.event === "progress") progress(event);
       },
     };
-    const code = await runCommandCli([...args, ...flags], io, signal ? { signal } : {});
+    const mode = args.includes("--local") || args.includes("--no-local") ? [] : [local ? "--local" : "--no-local"];
+    const code = await runCommandCli([...args, ...flags, ...mode], io, {
+      ...(signal ? { signal } : {}),
+      ...(expectedDid !== undefined ? { expectedDid } : {}),
+    });
     if (signal?.aborted) throw new Error("Cancelled.");
     const result = record(out ? JSON.parse(out) : undefined);
     if (code !== 0 || result.ok !== true) {
-      throw new Error(text(record(result.error).messageKey) || "Couldn’t open this page.");
+      const error = record(result.error);
+      if (error.code === "conflict" && error.field === "expectedDid") throw new AccountChanged();
+      throw new Error(text(error.messageKey) || "Couldn’t open this page.");
     }
     const sync = record(result.sync);
     return { data: record(result.data), status: sync.offline === true ? "offline" : sync.settled === false ? "partial" : "" };
   }
 
-  return { call, local, host: url?.origin, label: url?.host ?? (city === saved?.did ? saved?.label : city) ?? "This device" };
+  const label = url?.host ?? (city === saved?.did ? saved?.label : city) ?? "This device";
+  return { call, local, host: url?.origin, label, device: { dir, config, options, ...(city ? { city } : {}) } };
 }
-
-export type Client = ReturnType<typeof client>;

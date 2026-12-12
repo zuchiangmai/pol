@@ -1,15 +1,35 @@
-import { APP_CATALOG, loadAppSchema } from "@pol/bundle-cli/catalog";
+import { type CliConfigKey, CONFIG_KEYS } from "@pol/command/config-store";
 import { type AppSchemaEntry, formatCommandHelp } from "@pol/command/format";
+import { loadCommandSchemas } from "../command.ts";
 import { type Client, type Data, type Reply, record, text } from "./client.ts";
+import type { Command, Form } from "./forms.ts";
 
-export const sections = ["Today", "Events", "Archive", "Notices", "Spaces", "Notes", "Passport", "Commands"] as const;
+export const sections = [
+  "Today",
+  "Events",
+  "Archive",
+  "Notices",
+  "Spaces",
+  "Notes",
+  "Passport",
+  "Workshop",
+  "Commands",
+  "Settings",
+  "Accounts",
+] as const;
 export type Section = (typeof sections)[number];
 export type Period = "upcoming" | "past" | "all";
 export const searchFields: Partial<Record<Section, string>> = { Events: "query", Archive: "query", Notices: "search", Spaces: "q" };
-export type Item = { title: string; meta: string; open: (signal: AbortSignal) => Promise<Page> };
+export type Action =
+  | { kind: "signIn" }
+  | { kind: "switch"; did: string; active: boolean }
+  | { kind: "setting"; key: CliConfigKey }
+  | { kind: "manage"; name: string; app: string; label: string };
+export type Item = { title: string; meta: string } & ({ open: (signal: AbortSignal) => Promise<Page> } | { action: Action });
 export type Page =
+  | Form
   | { kind: "list"; title: string; items: Item[]; next?: string; info?: string; stats?: string[]; status?: Reply["status"] }
-  | { kind: "detail"; title: string; lines: string[]; status?: Reply["status"] };
+  | { kind: "detail"; title: string; lines: string[]; status?: Reply["status"]; command?: Command };
 
 function rows(value: unknown): Data[] {
   return Array.isArray(value) ? value.map(record) : [];
@@ -81,30 +101,70 @@ function material(cli: Client, block: Data): Item {
   };
 }
 
-function commands(entry: AppSchemaEntry): Page {
+export function commands(entry: AppSchemaEntry): Page {
   return {
     kind: "list",
     title: entry.title,
-    items: Object.entries(entry.commands).map(([name, command]) =>
-      item(`pol ${entry.app} ${name}`, command.effect, formatCommandHelp(entry, name, command)),
-    ),
+    info: `${entry.app} · ${entry.summary}`,
+    items: Object.entries(entry.commands).map(([name, spec]) => ({
+      title: `pol ${entry.app} ${name}`,
+      meta: spec.confirm ? "confirm" : spec.effect,
+      open: async () => ({
+        kind: "detail",
+        title: `pol ${entry.app} ${name}`,
+        lines: [spec.doc, formatCommandHelp(entry, name, spec, { compact: true })],
+        command: { app: entry.app, name, spec, ...(entry.installed ? { appId: entry.installed.id } : {}) },
+      }),
+    })),
   };
 }
 
-async function catalog(): Promise<Page> {
-  const { loadAllCliToolSchemas } = await import("@pol/command/cli-tools");
-  const tools = loadAllCliToolSchemas();
-  const items: Item[] = APP_CATALOG.map((app) => ({
-    title: app.title,
-    meta: app.app,
+function commandItem(entry: AppSchemaEntry): Item {
+  return { title: entry.title || entry.app, meta: entry.app, open: async () => commands(entry) };
+}
+
+function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Page {
+  const names = { city: "City", host: "Host", local: "Local Mode", daemon: "Daemon" };
+  const items: Item[] = CONFIG_KEYS.map((key) => {
+    const value = cli.device?.config[key];
+    const meta = typeof value === "boolean" ? (value ? "On" : "Off") : (value ?? "Default");
+    return { title: names[key], meta, action: { kind: "setting", key } };
+  });
+  const services = schemas.find(({ app }) => app === "services");
+  if (services) items.push({ ...commandItem(services), title: "Services" });
+  return { kind: "list", title: "Settings", info: "CLI Defaults", items };
+}
+
+function workshopItem(app: Data, installed: boolean, schemas: readonly AppSchemaEntry[]): Item {
+  const id = text(app.id);
+  const name = text(app.name);
+  const title = text(app.title) || name;
+  const version = text(app.version);
+  const enabled = app.enabled !== false;
+  const meta = app.waitingVersion ? "Review update" : !enabled ? "Disabled" : installed || app.installed ? "Installed" : version;
+  return {
+    title,
+    meta,
     async open() {
-      const entry = await loadAppSchema(app.app);
-      if (!entry) throw new Error("Couldn’t load commands.");
-      return commands(entry);
+      const items: Item[] = [];
+      const manage = (label: string, action: string) => {
+        items.push({ title: label, meta: version, action: { kind: "manage", name: action, app: id, label: title } });
+      };
+      if (installed || app.installed) {
+        const target = schemas.find(
+          (entry) => entry.installed?.id === id || (app.publisher === "pol" && !entry.installed && entry.app === name),
+        );
+        if (target && enabled && !app.waitingVersion) items.push({ ...commandItem(target), title: "Open" });
+        if (installed) {
+          manage(enabled ? "Disable" : "Enable", enabled ? "disable" : "enable");
+          manage("Update", "update");
+          manage("Remove", "remove");
+        }
+      } else manage("Install", "install");
+      items.push(item("About", name, text(app.summary), text(app.publisher), id, text(app.error)));
+      return { kind: "list", title, info: text(app.summary) || name, items };
     },
-  }));
-  for (const tool of tools) items.push({ title: tool.title, meta: tool.app, open: async () => commands(tool) });
-  return { kind: "list", title: "Commands", items };
+  };
 }
 
 function notice(n: Data): Item {
@@ -116,7 +176,13 @@ export async function loadPage(
   cli: Client,
   section: Section,
   signal: AbortSignal,
-  { period = "upcoming", cursor = "", query = "" }: { period?: Period; cursor?: string; query?: string } = {},
+  {
+    period = "upcoming",
+    cursor = "",
+    query = "",
+    schemas,
+    installed = false,
+  }: { period?: Period; cursor?: string; query?: string; schemas?: readonly AppSchemaEntry[]; installed?: boolean } = {},
 ): Promise<Page> {
   const page = ["--limit", "80", ...(cursor ? ["--cursor", cursor] : [])];
   const field = searchFields[section];
@@ -202,7 +268,32 @@ export async function loadPage(
         text(record(reply.data.holder).name),
       );
     }
+    case "Accounts": {
+      const reply = await get(["identity", "accounts", "--local", "--no-daemon", ...page]);
+      const accounts: Item[] = rows(reply.data.accounts).map((a) => {
+        const did = text(a.did);
+        const name = text(a.handle) || text(a.name) || "Account";
+        return {
+          title: `${name} · ${did.slice(-8)}`,
+          meta: a.active ? "Active" : "Switch",
+          action: { kind: "switch", did, active: a.active === true },
+        };
+      });
+      if (!cli.local && cli.host) accounts.push({ title: "Add Account", meta: "Sign In", action: { kind: "signIn" } });
+      return list(reply, accounts);
+    }
+    case "Workshop": {
+      const reply = await get(["workshop", installed ? "installed" : "list", ...page]);
+      const entries = schemas ?? (await loadCommandSchemas(cli.device));
+      return list(
+        reply,
+        rows(reply.data.apps).map((app) => workshopItem(app, installed, entries)),
+        installed ? "Installed" : "Available",
+      );
+    }
+    case "Settings":
+      return settings(cli, schemas ?? (await loadCommandSchemas(cli.device)));
     case "Commands":
-      return catalog();
+      return { kind: "list", title: "Commands", items: (schemas ?? (await loadCommandSchemas(cli.device))).map(commandItem) };
   }
 }

@@ -21,7 +21,9 @@ import { encodeHeld } from "@pol/contract/identity";
 import { appId, LISTING_TYPE, listingBody } from "@pol/contract/market";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { client } from "../src/tui/client.ts";
+import { Session } from "../src/tui/session.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
@@ -572,6 +574,72 @@ test("end-to-end: init, build, check, install built plugin in isolated data dir,
     data: { count: 0, items: [] },
   });
 }, 30_000);
+
+test("a Workshop plugin installs, runs and disappears when disabled without editing the terminal", async () => {
+  const dir = join(workDir, "device");
+  const project = join(workDir, "sample");
+  initPluginProject({ id: "demo-poll", dir: project });
+  const bundle = await buildPluginProject({ dir: project });
+  mkdirSync(dir, { recursive: true });
+  const { cityDid } = await seedCityWithBuiltPlugin(dir, "demo-poll", readFileSync(bundle.outFile, "utf8"), {
+    keys: { types: ["demo-poll/item"] },
+  });
+  const cli = client({ dir, local: true, city: cityDid });
+  const s = new Session(cli, () => {});
+  const hasPlugin = () => s.menuLabels.some((label) => label.includes("Demo Poll"));
+  const menu = async (name: string) => {
+    if (!s.inMenu) await s.key("tab");
+    s.menu = s.menuLabels.findIndex((label) => label.includes(name));
+    expect(s.menu, name).toBeGreaterThanOrEqual(0);
+    await s.key("return");
+  };
+  const open = async (name: string) => {
+    s.current.selection = s.items.findIndex((item) => item.title.includes(name));
+    expect(s.current.selection, name).toBeGreaterThanOrEqual(0);
+    await s.key("return");
+  };
+  await s.start();
+  expect(hasPlugin()).toBe(false);
+  await menu("Workshop");
+  await open("Demo Poll");
+  await open("Install");
+  expect(s.prompt?.kind).toBe("confirm");
+  await s.key("y");
+  expect(hasPlugin()).toBe(true);
+  await menu("Demo Poll");
+  await open("demo-poll create");
+  await s.key("return");
+  await s.key("return");
+  await s.key("", "A terminal vote");
+  await s.key("return");
+  await s.key("x");
+  await s.key("y");
+  expect((await cli.call(["demo-poll", "list"])).data.items).toMatchObject([{ text: "A terminal vote" }]);
+  await menu("Commands");
+  await open("Demo Poll");
+  await open("demo-poll status");
+  await s.key("return");
+  expect(s.current.page).toMatchObject({ kind: "detail", lines: expect.arrayContaining([expect.stringContaining('"count": 1')]) });
+  await s.key("tab");
+  onTestFinished(s.observe());
+  await cli.call(["workshop", "disable", "--app", "demo-poll"]);
+  await vi.waitFor(() => expect(hasPlugin()).toBe(false), { timeout: 8000 });
+  await menu("Commands");
+  expect(s.items.some((item) => item.meta === "demo-poll")).toBe(false);
+  await cli.call(["workshop", "enable", "--app", "demo-poll"]);
+  await vi.waitFor(() => expect(hasPlugin()).toBe(true), { timeout: 8000 });
+  expect(s.items.some((item) => item.meta === "demo-poll")).toBe(true);
+  await menu("Workshop");
+  await s.key("i");
+  await cli.call(["workshop", "disable", "--app", "demo-poll"]);
+  await vi.waitFor(
+    () => {
+      expect(s.items.find((item) => item.title === "Demo Poll")?.meta).toBe("Disabled");
+      expect(hasPlugin()).toBe(false);
+    },
+    { timeout: 8000 },
+  );
+}, 45000);
 
 test("help text and shell completions advertise pol plugin init|build|check", async () => {
   expect(formatMainHelp(APP_CATALOG)).toContain("pol plugin <init|build|check> [options]");

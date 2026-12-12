@@ -565,6 +565,7 @@ export class CommandService extends Service {
   private readonly fallbackIdemStore = createMemoryIdempotencyStore();
   private readonly inFlightIdem = new Map<string, Promise<void>>();
   private readonly listingSummaries = new Map<string, string>();
+  private persistedRoster: string | undefined;
   private readonly handleResolver: (handle: string) => string | undefined;
 
   constructor(ctx: Context, config: CommandServiceConfig) {
@@ -627,7 +628,8 @@ export class CommandService extends Service {
       const appsService = this.ctx.get("apps", false) as AppsService | undefined;
       if (appsService && isRegularFile(cliAppsPath)) {
         try {
-          appsService.hydrateRoster(readFileSync(cliAppsPath, "utf8"));
+          this.persistedRoster = readFileSync(cliAppsPath, "utf8");
+          appsService.hydrateRoster(this.persistedRoster);
         } catch {}
       }
 
@@ -798,7 +800,10 @@ export class CommandService extends Service {
     const hasChoices = Object.keys(currentApps.choices()).length > 0;
     if (!hasThirdParty && !hasChoices && !isRegularFile(cliAppsPath)) return;
     try {
-      writePrivateTextFile(cliAppsPath, currentApps.serializeRoster());
+      const next = currentApps.serializeRoster();
+      if (next === this.persistedRoster) return;
+      writePrivateTextFile(cliAppsPath, next);
+      this.persistedRoster = next;
     } catch {}
   }
 
@@ -1256,6 +1261,7 @@ export class CommandService extends Service {
       this.lastKnownDescriptors.set(tp.id, descriptors);
       dynamicEntries.push({
         app: exposedApp,
+        installed: { id: tp.id, version: tp.version },
         group: "market",
         title: tp.title,
         summary: this.listingSummaries.get(tp.id) ?? `${tp.title} (${tp.version})`,

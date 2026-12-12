@@ -1,3 +1,4 @@
+import { displayValue, type Form } from "./forms.ts";
 import { fit, footer, pad, paint, panel, width, wrap } from "./screen.ts";
 import type { Session } from "./session.ts";
 
@@ -12,11 +13,33 @@ function menu(session: Session, cols: number, rows: number): string[] {
   const start = Math.max(0, session.menu - height + 3);
   const lines = labels
     .slice(start, start + height - 2)
-    .map((label, i) => highlighted(label, session.inMenu && start + i === session.menu, cols - 4));
+    .map((label, i) => highlighted(fit(label, cols - 6), session.inMenu && start + i === session.menu, cols - 4));
   const body = panel("menu", cols, height, lines, session.inMenu ? "menu" : "box");
   if (height === rows) return body;
   const info = session.stats.map((line, i) => paint(i === 0 ? "page" : "bold", fit(line, cols - 4)));
   return [...body, ...panel("city", cols, rows - height, info)];
+}
+
+function formContent(form: Form, index: number, cols: number, rows: number): string[] {
+  const size = cols - 4;
+  const field = form.fields[index];
+  const action = form.command.spec.effect === "write" ? "Review" : "Run";
+  const height = rows - 4;
+  const first = Math.max(0, Math.min(index - Math.floor(height / 2), form.fields.length + 1 - height));
+  const lines = [paint("page", fit(form.command.spec.doc, size))];
+  for (let i = first; i < first + height; i++) {
+    const f = form.fields[i];
+    if (f) {
+      const name = fit(f.name + (f.required ? " *" : ""), Math.floor(size * 0.45));
+      const value = fit(displayValue(f), size - width(name) - 4);
+      lines.push(highlighted(pad(name, size - width(value) - 2) + value, i === index, size));
+    } else if (i === form.fields.length) {
+      lines.push(highlighted(action, i === index, size));
+    } else lines.push("");
+  }
+  const hint = field ? [field.type, field.hint].filter(Boolean).join(" · ") : form.title;
+  lines.push(paint("muted", fit(hint, size)));
+  return panel(form.title, cols, rows, lines, "menu");
 }
 
 function content(session: Session, cols: number, rows: number): string[] {
@@ -26,6 +49,7 @@ function content(session: Session, cols: number, rows: number): string[] {
   const height = rows - 2;
   const title = page.title.toLowerCase();
   const tone = inMenu ? "box" : "menu";
+  if (page.kind === "form") return formContent(page, current.selection, cols, rows);
   if (page.kind === "detail") {
     const [first, ...details] = page.lines;
     const lines = [
@@ -71,7 +95,7 @@ function dialog(s: Session, cols: number, rows: number): string[] {
   if (!prompt || prompt.kind === "filter") return [];
   const show = (title: string, lines: string[], tail = false) => {
     const wrapped = lines.flatMap((line) => wrap(line, size));
-    if (prompt.kind === "help" || prompt.kind === "login") {
+    if ("scroll" in prompt) {
       prompt.scroll = Math.min(prompt.scroll, Math.max(0, wrapped.length - rows + 2));
       return panel(title, cols, rows, wrapped.slice(prompt.scroll), "menu");
     }
@@ -89,10 +113,26 @@ function dialog(s: Session, cols: number, rows: number): string[] {
         "[   ]         Previous or next page",
         "t             Upcoming, past, all",
         "n             New note",
+        "i             Available or installed apps",
+        "x             Run or review a command",
+        "Backspace     Clear a field or reset a default",
         "r             Refresh",
         "v             Split or single view",
         "q   Ctrl+C    Quit",
       ]);
+    case "setting":
+      return show(prompt.key, [prompt.key === "city" ? "City URL or DID" : "Host URL", "", `${prompt.input}▏`], true);
+    case "field":
+      return show(
+        prompt.field.name,
+        [prompt.field.hint || prompt.field.type, "", `${prompt.field.masked ? "•".repeat(prompt.input.length) : prompt.input}▏`],
+        true,
+      );
+    case "confirm": {
+      const { form, label } = prompt;
+      const lines = form.fields.filter((f) => f.value !== undefined).map((f) => `${f.name}  ${displayValue(f)}`);
+      return show("review", [form.title, label || form.command.spec.doc, "", s.who || "Guest", s.cli.label, "", ...lines]);
+    }
     case "logout":
       return show("account", ["Sign out on this device?", "", s.who]);
     case "login":
@@ -112,13 +152,18 @@ function dialog(s: Session, cols: number, rows: number): string[] {
 }
 
 function shortcuts(s: Session): string[] {
+  if (s.pending && s.prompt?.kind !== "login") return ["esc back", "ctrl+c quit"];
   switch (s.prompt?.kind) {
     case "help":
       return ["↑↓ scroll", "esc back"];
     case "filter":
       return ["enter search", "esc cancel"];
     case "note":
+    case "field":
+    case "setting":
       return ["enter save", "esc cancel"];
+    case "confirm":
+      return ["y confirm", "esc cancel", "↑↓ scroll"];
     case "login":
       return s.prompt.link && process.platform === "darwin"
         ? [s.prompt.copied ? "c copied" : "c copy link", "esc cancel", "↑↓ scroll"]
@@ -129,12 +174,26 @@ function shortcuts(s: Session): string[] {
       return ["enter passport", "esc close"];
   }
   if (s.inMenu) return ["↑↓ move", "enter open", "r refresh", "? keys", "q quit", "v view"];
-  if (s.current.page.kind === "detail") return ["↑↓ scroll", "esc back", "? keys", "q quit"];
+  const page = s.current.page;
+  if (page.kind === "form")
+    return ["enter edit", page.command.spec.effect === "write" ? "x review" : "x run", "↑↓ move", "esc back", "backspace clear"];
+  if (page.kind === "detail") {
+    const open =
+      page.command &&
+      (Object.keys(page.command.spec.args.fields ?? {}).length
+        ? "enter options"
+        : page.command.spec.effect === "write"
+          ? "enter review"
+          : "enter run");
+    return [...(open ? [open] : []), "↑↓ scroll", "esc back", "? keys", "q quit"];
+  }
   const result = ["↑↓ move", "enter open", "esc back"];
   if (s.section === "Notes") result.push("n new");
   if (s.section === "Events") result.push("t period");
+  if (!s.history.length && s.section === "Workshop") result.push(s.installed ? "i available" : "i installed");
+  if (!s.history.length && s.section === "Settings") result.push("backspace reset");
   if (s.cursors.length > 1) result.push("[ prev");
-  if (s.current.page.next) result.push("] next");
+  if (page.next) result.push("] next");
   result.push("/ search", "? keys", "q quit");
   return result;
 }
@@ -157,10 +216,10 @@ export function draw(s: Session, columns: number, rows: number): string[] {
     const main = content(s, cols - inset - 1, height);
     body = menu(s, inset, height).map((line, i) => `${line} ${main[i]}`);
   } else body = s.inMenu ? menu(s, cols, height) : content(s, cols, height);
-  const status = s.current.page.status;
+  const status = s.current.page.kind === "form" ? "" : s.current.page.status;
   const notice = s.message
     ? paint("error", fit(s.message, cols))
-    : s.pending && !overlay
+    : s.pending && s.prompt?.kind !== "login"
       ? paint("page", "Loading…")
       : status === "partial"
         ? paint("menu", "Sync incomplete · r refresh")

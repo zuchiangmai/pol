@@ -235,7 +235,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "",
     "Usage:",
     "  pol <app> <command> [options]",
-    "  pol tui [--city <did-or-url>] [--dir <path>] [--local]",
+    "  pol tui [--city <did-or-url>] [--dir <path>] [--local | --no-local]",
     "  pol <app> --help",
     "  pol <app> <command> --help",
     "  pol --list [--json]",
@@ -318,7 +318,12 @@ function fieldValueHint(desc: FieldDescription): string {
   }
 }
 
-export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descriptor: CommandDescriptor): string {
+export function formatCommandHelp(
+  entry: AppSchemaEntry,
+  cmdName: string,
+  descriptor: CommandDescriptor,
+  options?: { compact?: boolean },
+): string {
   const fields = descriptor.args.fields ?? {};
   const required = new Set(descriptor.args.req ?? []);
   const optionEntries = Object.entries(fields).map(([name, desc]) => {
@@ -339,19 +344,21 @@ export function formatCommandHelp(entry: AppSchemaEntry, cmdName: string, descri
       : ["  (none)"];
   const effectLabel = descriptor.confirm ? `${descriptor.effect} (requires confirmation)` : descriptor.effect;
   const lines = [
-    `${entry.app} ${cmdName} — ${descriptor.doc}`,
-    "",
+    ...(options?.compact ? [] : [`${entry.app} ${cmdName} — ${descriptor.doc}`, ""]),
     `Effect: ${effectLabel}`,
     `Usage: pol ${entry.app} ${cmdName} [options]`,
     "",
     "Options:",
     ...optionRows,
-    "",
-    "Global Options:",
-    descriptor.effect === "read"
-      ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --yes  --help"
-      : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --idempotency-key <key>  --yes  --help",
   ];
+  if (!options?.compact)
+    lines.push(
+      "",
+      "Global Options:",
+      descriptor.effect === "read"
+        ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --yes  --help"
+        : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --idempotency-key <key>  --yes  --help",
+    );
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {
     const errWidth = errs.reduce((max, [code]) => Math.max(max, code.length), 0);
