@@ -1,4 +1,4 @@
-import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, localReady } from "@pol/app-kit";
+import { type ActionOutcome, type AppCommandSummary, cell, deriveKept, hashCommandInput, localReady } from "@pol/app-kit";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt } from "./adopt.ts";
 import { cleanBotIdList, cleanPluginsList, defaultIconForRole, hexId, mergeCityBots, projectDockSidebarBots, slugBotId } from "./bots.ts";
 import { createBrainOperations } from "./brain.ts";
@@ -74,6 +74,7 @@ export type { DemosCtx };
 const NON_WEB_USES = ["records", "blobs", "vision", "art"] as const;
 const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art"] as const;
 const CONNECTORS_STORE_TYPE = "demos/connectors";
+const MAX_PENDING_STARTS_ITEMS = 128;
 
 interface LocalDemosState {
   readonly hydrated: boolean;
@@ -184,6 +185,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let disposed = false;
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
+  const pendingStarts = new Map<string, string>();
 
   const bumpJobPollGen = (jobId: string): number => {
     const next = (pollGenByJob.get(jobId) ?? 0) + 1;
@@ -364,6 +366,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const nextLocalReceipts = new Map(cur.localReceipts);
     for (const row of localReceiptRows) {
+      if (row.key.startsWith("start.") && typeof row.value.requestId === "string") {
+        pendingStarts.set(row.key, row.value.requestId);
+        continue;
+      }
       const parsed = parseStoredLocalReceipt(row.key, row.value);
       if (parsed && !nextLocalReceipts.has(parsed.key)) {
         nextLocalReceipts.set(parsed.key, parsed);
@@ -948,9 +954,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     updateLocal({ busy: true, activeBotId: botId, scope: "city", activeRole: role, clearError: true });
     try {
-      const clientId = options.idempotencyKey ?? `dm_${hexId(ctx.random.bytes(6))}`;
-      const started = await agent.call("start", {
-        id: clientId,
+      const request = {
         bot: botId,
         ...(trimmedSoul !== "" ? { soul: trimmedSoul } : {}),
         continueBot: continueBotFlag,
@@ -973,7 +977,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           : {}),
         ...(options.fromJob !== undefined ? { fromJob: options.fromJob } : {}),
         ...(options.fromCheckpoint !== undefined ? { fromCheckpoint: options.fromCheckpoint } : {}),
-      });
+      };
+      const receiptKey = options.idempotencyKey ? undefined : `start.${hashCommandInput({ me: auth.me, request })}`;
+      const retryId = receiptKey ? pendingStarts.get(receiptKey) : undefined;
+      const id = options.idempotencyKey ?? retryId ?? `dm_${hexId(ctx.random.bytes(16))}`;
+      if (receiptKey) {
+        if (!retryId && pendingStarts.size >= MAX_PENDING_STARTS_ITEMS) {
+          throw new Error("Retry a pending request before sending more messages.");
+        }
+        pendingStarts.set(receiptKey, id);
+        await ctx.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, { requestId: id });
+      }
+      if (disposed) throw new Error("Assistant was unloaded.");
+      const started = await agent.call("start", { id, ...request });
+      if (receiptKey && pendingStarts.get(receiptKey) === id) {
+        pendingStarts.delete(receiptKey);
+        await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
+      }
       if (disposed) {
         return {
           ok: false,

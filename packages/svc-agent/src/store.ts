@@ -13,6 +13,7 @@ import {
   SvcFailure,
 } from "@pol/svc-kit";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { AgentInbox, inputDigest } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
 import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
@@ -74,6 +75,7 @@ export interface AgentJobRow {
   readonly city: string;
   readonly asker: string;
   readonly owner: string;
+  readonly payer: string;
   readonly holder?: string;
   readonly cap?: string;
   readonly role: AgentRoleId;
@@ -120,6 +122,7 @@ export interface CreateJobInput {
   readonly city: string;
   readonly asker: string;
   readonly owner?: string;
+  readonly digest?: string;
   readonly holder?: string;
   readonly cap?: string;
   readonly role?: AgentRoleId;
@@ -311,6 +314,8 @@ const SCHEMA = `
     city              text not null,
     asker             text not null,
     owner_did         text,
+    payer_did         text,
+    task_id           text,
     holder_did        text,
     cap_cid           text,
     role_id           text,
@@ -381,6 +386,17 @@ const SCHEMA = `
   ) strict;
   create index if not exists agent_bot_heads_owner on agent_bot_heads(city, owner_did, updated_at desc);
 
+  create table if not exists agent_bot_sessions (
+    city text not null,
+    asker text not null,
+    bot_id text not null,
+    home_job_id text,
+    latest_ckpt_job_id text,
+    latest_ckpt_seq integer,
+    latest_ckpt_bytes integer,
+    primary key(city, asker, bot_id)
+  ) strict;
+
   create table if not exists agent_memories (
     city       text not null,
     owner_did  text not null,
@@ -438,6 +454,8 @@ const SCHEMA = `
 const MIGRATION_COLUMNS = [
   "taint_json",
   "owner_did",
+  "payer_did",
+  "task_id",
   "holder_did",
   "cap_cid",
   "role_id",
@@ -664,6 +682,7 @@ function rowToJob(row: Record<string, unknown>): AgentJobRow {
     city: String(row.city),
     asker,
     owner,
+    payer: typeof row.payer_did === "string" ? row.payer_did : asker,
     ...(holder !== undefined ? { holder } : {}),
     ...(cap !== undefined ? { cap } : {}),
     role: parseRoleOrGeneral(row.role_id),
@@ -817,7 +836,7 @@ export class AgentStore {
   private readonly maxSeqStmt: StatementSync;
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
-  private readonly recoverStmt: StatementSync;
+  readonly inbox: AgentInbox;
   private readonly saveCkptStateStmt: StatementSync;
   private readonly getCkptStateStmt: StatementSync;
 
@@ -867,7 +886,7 @@ export class AgentStore {
     this.eventsAfterStmt = this.db.prepare(
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
-    this.recoverStmt = this.db.prepare("select id from agent_jobs where city = ? and state in ('queued', 'running')");
+    this.inbox = new AgentInbox(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
       "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
     );
@@ -875,10 +894,11 @@ export class AgentStore {
   }
 
   createJob(input: CreateJobInput): { readonly job: AgentJobRow; readonly created: boolean } {
-    return this.tx(() => {
+    return this.transaction(() => {
+      const digest = input.digest ?? inputDigest({ ask: input.ask, bot: input.bot, owner: input.owner ?? input.asker });
       if (input.clientId !== undefined) {
-        const existing = this.getByClientStmt.get(input.city, input.asker, input.clientId) as Record<string, unknown> | undefined;
-        if (existing) return { job: rowToJob(existing), created: false };
+        const existing = this.findJobByClientId(input.city, input.asker, input.clientId, digest);
+        if (existing) return { job: existing, created: false };
       }
       const id = `ag_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       const ownerDid = input.owner?.trim() || input.asker;
@@ -935,13 +955,26 @@ export class AgentStore {
         }),
         input.now,
       );
+      this.inbox.enqueue(
+        {
+          jobId: id,
+          asker: input.asker,
+          prompt: input.ask,
+          at: input.now,
+          digest,
+          ...(input.clientId !== undefined ? { clientId: input.clientId } : {}),
+        },
+        "start",
+      );
       const created = this.getByIdStmt.get(id) as Record<string, unknown>;
       return { job: rowToJob(created), created: true };
     });
   }
 
-  findJobByClientId(city: string, asker: string, clientId: string): AgentJobRow | undefined {
+  findJobByClientId(city: string, asker: string, clientId: string, digest?: string): AgentJobRow | undefined {
     if (!this.db.isOpen) return undefined;
+    const jobId = this.inbox.receipt(city, asker, clientId, digest);
+    if (jobId) return this.getJobInCity(city, jobId);
     const row = this.getByClientStmt.get(city, asker, clientId) as Record<string, unknown> | undefined;
     return row ? rowToJob(row) : undefined;
   }
@@ -973,7 +1006,7 @@ export class AgentStore {
 
   setJobTaint(id: string, scope: ReaderScope): ReaderScope {
     if (!this.db.isOpen) return scope;
-    return this.tx(() => {
+    return this.transaction(() => {
       const existing = this.getJobTaint(id);
       const merged = intersectReaderScopes(existing, scope);
       const serialized = merged.kind === "public" ? null : serializeReaderScope(merged);
@@ -1032,7 +1065,7 @@ export class AgentStore {
 
   appendEvent(jobId: string, kind: AgentEventKind, payload: unknown, at: number): AgentEventRow {
     if (!this.db.isOpen) return { seq: 0, kind, data: JSON.stringify(payload), at };
-    return this.tx(() => {
+    return this.transaction(() => {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
       this.insertEventStmt.run(jobId, seq, kind, data, at);
@@ -1158,32 +1191,33 @@ export class AgentStore {
       args.push(JSON.stringify(patch.messages));
     }
     args.push(id);
-    this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args);
+    this.transaction(() => this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args));
   }
 
   recoverRunning(city: string, at: number): string[] {
-    return this.tx(() => {
-      const rows = this.recoverStmt.all(city) as Array<{ id: string }>;
-      const recovered: string[] = [];
-      for (const row of rows) {
-        const id = String(row.id);
-        this.updateJob(id, { state: "failed", error: "host restarted", updatedAt: at });
-        const seq = Number((this.maxSeqStmt.get(id) as { m?: number } | undefined)?.m ?? 0) + 1;
-        this.insertEventStmt.run(id, seq, "error", JSON.stringify({ error: "host restarted" }), at);
-        recovered.push(id);
-      }
-      return recovered;
-    });
+    return this.transaction(() => this.inbox.recover(city, at));
   }
 
-  getBotHead(city: string, ownerDid: string, botId: string): AgentBotHeadRow | undefined {
+  getBotHead(city: string, ownerDid: string, botId: string, asker?: string): AgentBotHeadRow | undefined {
     if (!this.db.isOpen) return undefined;
     const cleanBot = botId.trim();
     if (!cleanBot) return undefined;
     const row = this.db
       .prepare("select * from agent_bot_heads where city = ? and owner_did = ? and bot_id = ?")
       .get(city, ownerDid, cleanBot) as Record<string, unknown> | undefined;
-    return row ? rowToBotHead(row) : undefined;
+    if (!row) return undefined;
+    if (ownerDid === city && asker !== undefined) {
+      const session = this.db
+        .prepare("select * from agent_bot_sessions where city = ? and asker = ? and bot_id = ?")
+        .get(city, asker, cleanBot);
+      if (session) return rowToBotHead({ ...row, ...session });
+      const home = typeof row.home_job_id === "string" ? this.getJob(row.home_job_id) : undefined;
+      if (home?.asker !== asker) return undefined;
+      if (row.latest_ckpt_job_id !== row.home_job_id) {
+        return rowToBotHead({ ...row, latest_ckpt_job_id: null, latest_ckpt_seq: null, latest_ckpt_bytes: null });
+      }
+    }
+    return rowToBotHead(row);
   }
 
   listBotHeads(city: string, ownerDid: string): AgentBotHeadRow[] {
@@ -1218,7 +1252,7 @@ export class AgentStore {
   upsertBotHead(input: UpsertBotHeadInput): AgentBotHeadRow {
     const cleanBot = input.bot.trim();
     if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
-    return this.tx(() => {
+    return this.transaction(() => {
       const existing = this.getBotHead(input.city, input.owner, cleanBot);
       const homeJobId = input.homeJobId === undefined ? (existing?.homeJobId ?? null) : input.homeJobId ? input.homeJobId.trim() : null;
       const soul = input.soul === undefined ? (existing?.soul ?? null) : input.soul && input.soul.trim() !== "" ? input.soul.trim() : null;
@@ -1285,6 +1319,28 @@ export class AgentStore {
           updatedAt,
         );
 
+      if (input.owner === input.city && (input.homeJobId || input.latestCkptJobId)) {
+        const job = this.getJob(input.homeJobId || input.latestCkptJobId || "");
+        if (job) {
+          this.db
+            .prepare(`insert into agent_bot_sessions(city, asker, bot_id, home_job_id, latest_ckpt_job_id, latest_ckpt_seq, latest_ckpt_bytes)
+            values (?, ?, ?, ?, ?, ?, ?)
+            on conflict(city, asker, bot_id) do update set
+              home_job_id = coalesce(excluded.home_job_id, agent_bot_sessions.home_job_id),
+              latest_ckpt_job_id = coalesce(excluded.latest_ckpt_job_id, agent_bot_sessions.latest_ckpt_job_id),
+              latest_ckpt_seq = coalesce(excluded.latest_ckpt_seq, agent_bot_sessions.latest_ckpt_seq),
+              latest_ckpt_bytes = coalesce(excluded.latest_ckpt_bytes, agent_bot_sessions.latest_ckpt_bytes)`)
+            .run(
+              input.city,
+              job.asker,
+              cleanBot,
+              input.homeJobId ?? null,
+              input.latestCkptJobId ?? null,
+              input.latestCkptSeq ?? null,
+              input.latestCkptBytes ?? null,
+            );
+        }
+      }
       const saved = this.getBotHead(input.city, input.owner, cleanBot);
       if (!saved) throw new Error("failed to persist agent_bot_heads entry");
       return saved;
@@ -1324,7 +1380,7 @@ export class AgentStore {
     const explicitId = input.id?.trim() || undefined;
     const now = Math.trunc(input.now);
 
-    return this.tx(() => {
+    return this.transaction(() => {
       const existingRows = this.db
         .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? order by updated_at asc, rowid asc")
         .all(input.city, input.owner, cleanBot) as Record<string, unknown>[];
@@ -1450,7 +1506,7 @@ export class AgentStore {
         ? JSON.stringify([...new Set(input.plugins.map((p) => p.trim().toLowerCase()).filter((p) => p !== ""))])
         : null;
 
-    return this.tx(() => {
+    return this.transaction(() => {
       let existing: AgentRoutineRow | undefined;
       if (explicitId) {
         const anyExisting = this.db.prepare("select * from agent_routines where id = ?").get(explicitId) as
@@ -1569,7 +1625,7 @@ export class AgentStore {
     const now = Math.trunc(input.now);
     const canJson = JSON.stringify([...input.can]);
     const endMs = input.end !== undefined ? Math.trunc(input.end) : null;
-    return this.tx(() => {
+    return this.transaction(() => {
       const existing = this.getCityPass(input.city, cleanBot);
       const createdAt = existing ? existing.createdAt : now;
       this.db
@@ -1629,9 +1685,11 @@ export class AgentStore {
     if (this.db.isOpen) this.db.close();
   }
 
-  private tx<T>(work: () => T): T {
+  transaction<T>(work: () => T): T {
+    if (this.db.isTransaction) return work();
     this.db.exec("begin immediate");
     try {
+      this.inbox.assertCurrent();
       const out = work();
       this.db.exec("commit");
       return out;

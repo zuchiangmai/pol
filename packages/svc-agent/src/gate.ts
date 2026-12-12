@@ -11,6 +11,7 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
+import type { RunLease } from "./inbox.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -52,6 +53,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
 export interface GateRunSession {
   readonly jobId: string;
   readonly runKey?: string;
+  readonly lease?: RunLease;
   readonly city: string;
   readonly citySite?: string;
   readonly asker: string;
@@ -411,6 +413,7 @@ export class AgentGate {
       }
     }
     if (!matched || matched.signal.aborted) return undefined;
+    if (matched.lease && !this.opts.store.inbox.isCurrent(matched.lease)) return undefined;
     return matched;
   }
 
@@ -429,10 +432,10 @@ export class AgentGate {
         });
       }
       if (req.method === "POST" && subpath === "v1/chat/completions") {
-        return await this.handleChatCompletions(req, session);
+        return await this.opts.store.inbox.withRun(session.lease, () => this.handleChatCompletions(req, session));
       }
       if (req.method === "POST" && subpath === "rpc") {
-        return await this.handleRpc(req, session);
+        return await this.opts.store.inbox.withRun(session.lease, () => this.handleRpc(req, session));
       }
       return openAiError(404, `unknown gate endpoint: ${subpath}`, "not_found_error");
     } catch (err) {
@@ -448,6 +451,7 @@ export class AgentGate {
 
   private async handleChatCompletions(req: Request, session: GateRunSession): Promise<Response> {
     const body = await readJsonBody(req);
+    this.opts.store.inbox.assertCurrent();
     const stream = body.stream === true;
     const nowEpochSec = Math.floor(this.now() / 1000);
     const completionId = `chatcmpl_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -743,6 +747,7 @@ export class AgentGate {
 
   private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {
     const body = await readJsonBody(req);
+    this.opts.store.inbox.assertCurrent();
     const rawTool = typeof body.tool === "string" ? body.tool.trim() : "";
     const canonical = rawTool.startsWith("pol_") ? rawTool.slice(4) : rawTool;
     if (!canonical || !ALLOWED_GATE_RPC_TOOLS.has(canonical)) {
@@ -1319,6 +1324,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       };
     }
 
+    opts.store.inbox.assertCurrent(opts.session.lease);
     const parsed = parsePiStdoutEvents(execRes.stdout, opts.store, opts.session.jobId, now);
     if (opts.session.parkedApproval) {
       return {

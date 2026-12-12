@@ -5,6 +5,7 @@ import {
   type CommandEffect,
   type CommandEnv,
   defineCommands,
+  hashCommandInput,
   type IdempotencyEntry,
   type IdempotencyStore,
   type Schema,
@@ -413,7 +414,14 @@ function paginateByKey<T>(
 
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const idempotency = memoryIdempotencyStore();
-  const dispatchCache = new Map<string, ActionOutcome<DispatchResult>>();
+  const dispatchCache = new Map<
+    string,
+    {
+      readonly request: string;
+      readonly files: string;
+      readonly outcome: ActionOutcome<DispatchResult>;
+    }
+  >();
   const ensureCoordinator = (): ActionOutcome<never> | undefined => {
     const snap = ops.snapshot();
     if (!snap.canManageCity || !snap.city) return coordinatorForbiddenOutcome();
@@ -1143,9 +1151,23 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           };
         }
         const idemKey = args.idempotencyKey?.trim();
+        const { me, city } = ops.snapshot();
+        const request = idemKey ? hashCommandInput({ ...args, ask, attachments: undefined, me, city }) : "";
+        const files = idemKey && args.attachments ? hashCommandInput({ files: args.attachments }) : "";
         if (idemKey) {
           const cached = dispatchCache.get(idemKey);
-          if (cached?.ok) return cached;
+          if (cached) {
+            if (cached.request === request && (!args.attachments || cached.files === files)) return cached.outcome;
+            return {
+              ok: false,
+              error: {
+                code: "invalid",
+                field: "idempotencyKey",
+                retryable: false,
+                messageKey: "This request ID has already been used for a different task.",
+              },
+            };
+          }
         }
         const outcome = await ops.dispatch({
           ask,
@@ -1165,7 +1187,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             const oldest = dispatchCache.keys().next().value;
             if (oldest !== undefined) dispatchCache.delete(oldest);
           }
-          dispatchCache.set(idemKey, outcome);
+          dispatchCache.set(idemKey, { request, files, outcome });
         }
         return outcome;
       },
