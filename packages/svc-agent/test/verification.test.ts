@@ -318,3 +318,12 @@ test.each([
   expect(job.stopReason).toMatch(/draft|article|image|file/i);
   expect(h.meter.used(asker)).toBe(20);
 });
+
+test("a failed plugin only explains an interruption when the requested delivery is missing", async () => {
+  const badTool = { calls: [{ id: "bad", type: "function", function: { name: "deliver_draft", arguments: "{}" } }] };
+  const failure = await mount(badTool, { text: "Done." }).request("Write an article.");
+  expect(failure.job.state).toBe("stopped");
+  expect(failure.job.stopReason).toMatch(/draft.*tool.*try again/i);
+  const repaired = await mount(badTool, draft, { text: "Done." }).request("Write an article.");
+  expect(repaired.job.state).toBe("done");
+});

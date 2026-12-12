@@ -48,6 +48,7 @@ import {
 } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { AgentGate, agentBilling } from "./gate.ts";
+import { describeStop } from "./interruption.ts";
 import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { resolveJobOwner } from "./roles.ts";
@@ -519,7 +520,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(draftText !== undefined ? { draftText } : {}),
           pollMs,
           tainted: isTainted,
-          ...(job.stopReason !== undefined ? { stopReason: job.stopReason } : {}),
+          ...(job.stopReason !== undefined ? { stopReason: describeStop(job.stopReason) } : {}),
           ...(job.bot !== undefined ? { unread: botHead?.unread ?? 0 } : {}),
           ...(job.error !== undefined ? { error: job.error } : {}),
           ...(job.pending

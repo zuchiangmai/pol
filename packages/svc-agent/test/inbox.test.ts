@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
+import { KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger } from "@pol/svc-kit";
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
@@ -33,12 +33,12 @@ function mount(
   isCoordinator = () => true,
   isResident = () => true,
   quota = memoryQuota(() => 10_000),
+  config = Config({}),
 ) {
   const storage = new Storage(root);
   const store = new AgentStore(agentDbPath(root));
   const vm = createPiVm(join(root, "vm"));
   const sandbox = vm.sandbox();
-  const config = Config({});
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
   const { provider, runner, gate } = agentProvider({
@@ -358,4 +358,185 @@ test("Pi summaries and vision are charged separately to the same original task",
   expect(ai.totals(asker).spent).toBe(12);
   expect(ai.totals(other).used).toBe(0);
   expect(ai.totals(city).used).toBe(0);
+});
+
+function accounts(root: string) {
+  const quota = new Quota({
+    ledger: new QuotaLedger(join(root, "accounts.db")),
+    limits: memoryLimits(),
+    ai: { city, roles: () => ["resident"], aliases: () => new Map() },
+  });
+  cleanup.push(() => quota.ledger.close());
+  const ai = quota.ai;
+  if (!ai) throw new Error("Missing AI budget");
+  const set = (key: string, amount: number) => ai.configure({ by: city, key, amount, revision: ai.revision() });
+  return { quota, ai, set };
+}
+
+test("the daily service limits remain independent of a positive monthly balance", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 1_000_000);
+  const h = mount(root, undefined, undefined, undefined, quota);
+  const start = () => h.runner.start(asker, { ...home, ask: "Work" });
+  h.meter.add(asker, h.meter.limit(asker), 0);
+  expect(start).toThrow(/your daily assistant limit.*midnight UTC/i);
+  expect(ai.balance(asker).available).toBe(1_000_000);
+  quota.reset(asker, h.meter.key);
+  quota.setLimit(h.meter.key, { perCity: 10 });
+  h.meter.add(other, 10, 0);
+  expect(start).toThrow(/city.wide daily assistant limit.*midnight UTC/i);
+  quota.setLimit(h.meter.key, { perPerson: 0 });
+  expect(start).toThrow(/daily assistant.*paused.*coordinator/i);
+  expect(h.prompts).toEqual([]);
+  expect(ai.history(asker).items).toEqual([]);
+});
+
+test("held and unsettled spending, a paused account and a city-wide budget each give a specific next step", () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  const h = mount(root, undefined, undefined, undefined, quota);
+  const start = () => h.runner.start(asker, { ...home, owner: city, ask: "Work" });
+  set(asker, 0);
+  expect(start).toThrow(/your.*AI budget.*paused.*coordinator/i);
+  set(asker, 100);
+  const id = ai.reserve({ id: "other-call", payer: asker, service: "art", purpose: "image", provider: "Mock", ceiling: 100 });
+  expect(start).toThrow(/reserved.*wait/i);
+  ai.pending(id);
+  expect(start).toThrow(/billing check.*coordinator/i);
+  set(asker, 1_000_000);
+  set("total", 100);
+  expect(start).toThrow(/city.wide.*billing check.*coordinator/i);
+  set("total", 0);
+  expect(start).toThrow(/city.wide.*paused.*coordinator/i);
+  expect(h.prompts).toEqual([]);
+});
+
+test("a request too large to reserve stays stopped after a top-up and a remount until a new message", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 1);
+  const h = mount(root, undefined, undefined, undefined, quota);
+  const request = { ...home, id: "too-large", owner: city, ask: "Work" };
+  const { job } = h.runner.start(asker, request);
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/remaining.*AI budget.*smaller/i) });
+  expect(ai.balance(asker).available).toBe(1);
+  expect(h.prompts).toEqual([]);
+  h.close();
+  set(asker, 1_000_000);
+  const again = mount(root, undefined, undefined, undefined, accounts(root).quota);
+  await again.runner.drain();
+  expect(again.runner.start(asker, request)).toMatchObject({ job, state: "stopped" });
+  await again.runner.drain();
+  expect(again.prompts).toEqual([]);
+  expect(ai.history(asker).items).toEqual([]);
+  again.runner.say(asker, job, "Next section");
+  await again.runner.drain();
+  expect(again.prompts).toEqual(["Next section"]);
+  expect(ai.history(asker).items).toHaveLength(1);
+  expect(again.store.getJob(job)?.state).toBe("done");
+  expect(again.store.getJob(job)?.stopReason).toBeUndefined();
+  expect(again.store.getJob(job)?.error).toBeUndefined();
+});
+
+test("an exhausted monthly account never replays a paid step when the payer adds funds", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 1_000_000);
+  const h = mount(
+    root,
+    (prompt) => {
+      if (prompt !== "Look up") return {};
+      set(asker, 4);
+      return { calls: [{ id: "one", type: "function", function: { name: "list_services", arguments: "{}" } }] };
+    },
+    undefined,
+    undefined,
+    quota,
+  );
+  const request = { ...home, owner: city, id: "paid", ask: "Look up" };
+  const { job } = h.runner.start(asker, request);
+  await h.runner.drain();
+  expect(ai.balance(asker).spent).toBe(4);
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/your monthly AI budget.*next month/i) });
+  expect(() => h.runner.say(asker, job, "Continue")).toThrow(/monthly AI budget/i);
+  expect(h.runner.start(asker, request)).toMatchObject({ state: "stopped" });
+  set(asker, 1_000_000);
+  expect(h.runner.start(asker, request)).toMatchObject({ state: "stopped" });
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Look up"]);
+  const next = h.runner.start(asker, { ...request, id: "followup", ask: "Continue" });
+  expect(next.job).toBe(job);
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Look up", "Continue"]);
+  expect(ai.balance(asker).spent).toBe(8);
+  expect(h.store.getJob(job)?.state).toBe("done");
+});
+
+test.each([
+  [400, "Context length exceeded", "stopped", /conversation.*shorter/i],
+  [402, "insufficient credit", "failed", /provider.*coordinator/i],
+  [403, "key denied", "failed", /access.*service.*coordinator/i],
+  [503, "timed out", "failed", /AI service.*try again later/i],
+] as const)("a provider status of %s gives a safe next step without disclosing the response", async (status, detail, state, hint) => {
+  const h = mount(workspace(), () => {
+    throw new ProviderError("Sensitive", status, `${detail} PRIVATE payload`);
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Review" });
+  await h.runner.drain();
+  const view = await h.provider.call("get", { job }, { asker, to: city });
+  expect(view.state).toBe(state);
+  expect(view.stopReason ?? view.error).toMatch(hint);
+  expect(JSON.stringify(view)).not.toMatch(/Sensitive|PRIVATE|personal budget|token limit/);
+  expect(h.prompts).toHaveLength(1);
+});
+
+test("a non-provider timeout does not masquerade as the agent's turn timer", async () => {
+  const h = mount(workspace(), () => {
+    throw new Error("Mock timed out with response PRIVATE");
+  });
+  const { job } = h.runner.start(asker, { ...home, ask: "Review" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/AI service.*try again later/i) });
+  expect(JSON.stringify(h.store.eventsAfter(job, 0))).not.toContain("PRIVATE");
+});
+
+test("an unpriced request stops before sending, and an explicitly cut response cannot count as delivered", async () => {
+  const root = workspace();
+  const { quota, ai, set } = accounts(root);
+  set(asker, 1_000_000);
+  const h = mount(root, undefined, undefined, undefined, quota, Config({ microsPerMillionTokens: 0 }));
+  const first = h.runner.start(asker, { ...home, ask: "Review" });
+  await h.runner.drain();
+  expect(h.store.getJob(first.job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/cost.*unknown.*coordinator/i) });
+  expect(h.prompts).toEqual([]);
+  expect(ai.history(asker).items).toEqual([]);
+  h.close();
+  const again = mount(root, () => ({ cut: true, text: "First part" }), undefined, undefined, accounts(root).quota);
+  again.runner.say(asker, first.job, "First section");
+  await again.runner.drain();
+  expect(again.store.getJob(first.job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/output limit.*next part/i) });
+  expect(again.store.eventsAfter(first.job, 0).some((event) => event.kind === "done")).toBe(false);
+  expect(again.store.eventsAfter(first.job, 0).some((event) => event.kind === "assistant" && event.data.includes("First part"))).toBe(true);
+  expect(ai.history(asker).items).toHaveLength(1);
+});
+
+test("a daily interruption during a paid tool loop does not claim the account was exhausted", async () => {
+  const root = workspace();
+  const { quota, set, ai } = accounts(root);
+  set(asker, 1_000_000);
+  const h = mount(
+    root,
+    () => ({ calls: [{ id: "one", type: "function", function: { name: "list_services", arguments: "{}" } }] }),
+    undefined,
+    undefined,
+    quota,
+  );
+  quota.setLimit(h.meter.key, { perPerson: 10 });
+  const { job } = h.runner.start(asker, { ...home, ask: "Find material" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/daily assistant.*midnight UTC/i) });
+  expect(ai.balance(asker).available).toBe(999_996);
+  expect(h.prompts).toHaveLength(1);
 });

@@ -212,7 +212,7 @@ test("an interrupted attempt stays accountable, blocks an unaffordable follow-up
     );
   await expect(send()).rejects.toBeInstanceOf(ProviderError);
   expect(ai.balance(payer)).toMatchObject({ held: 0, pending: 80, available: 20 });
-  await expect(send()).rejects.toMatchObject({ word: "full" });
+  await expect(send()).rejects.toMatchObject({ word: "full", issue: { kind: "budget", scope: "personal", status: "pending" } });
   expect(sent).toBe(1);
   const attempt = ai.history(payer).items[0];
   if (!attempt) throw new Error("Missing attempt");
@@ -329,4 +329,19 @@ test("each provider attempt measures the payload without sending or retaining it
   }
   expect(JSON.stringify(items)).not.toContain(result);
   expect(ai.totals(payer).spent).toBe(12);
+});
+
+test("a denied preflight preserves the responsible budget or missing quote through the billing adapter", async () => {
+  const { ai, billing } = fixture(100);
+  const execute = vi.fn(async () => "ok");
+  const reserve = (ceiling?: number, who = payer) =>
+    runBillable({ ...billing, payer: who }, { provider: "Mock", ceiling }, execute, () => undefined);
+  await expect(reserve()).rejects.toMatchObject({ word: "busy", issue: { kind: "price" } });
+  await expect(reserve(101)).rejects.toMatchObject({ word: "full", issue: { kind: "budget", scope: "personal", status: "insufficient" } });
+  ai.configure({ key: city, amount: 0, revision: ai.revision(), by: payer });
+  await expect(reserve(1, city)).rejects.toMatchObject({ word: "full", issue: { kind: "budget", scope: "city", status: "paused" } });
+  ai.configure({ key: "total", amount: 50, revision: ai.revision(), by: city });
+  await expect(reserve(51)).rejects.toMatchObject({ word: "full", issue: { kind: "budget", scope: "total", status: "insufficient" } });
+  expect(execute).not.toHaveBeenCalled();
+  expect(ai.history(payer).items).toEqual([]);
 });

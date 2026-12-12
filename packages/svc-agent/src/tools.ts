@@ -33,6 +33,7 @@ import {
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import { AgentInterruption } from "./interruption.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -578,7 +579,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     const key = (ctx.runKey ?? ctx.jobId).trim() || "default";
     const used = webCallsByRun.get(key) ?? 0;
     if (used >= MAX_WEB_CALLS_PER_RUN) {
-      throw new Error(`outbound web call limit (${MAX_WEB_CALLS_PER_RUN}) reached for this run`);
+      throw new AgentInterruption("turn_web");
     }
     webCallsByRun.delete(key);
     while (webCallsByRun.size >= MAX_TRACKED_WEB_RUNS) {

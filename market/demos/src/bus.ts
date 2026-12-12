@@ -35,7 +35,37 @@ export function isAgentStateUnconfigured(res: unknown): boolean {
   return res.key === "missing" || res.key === "invalid" || res.key === "empty";
 }
 
+const limitMessages = new Set([
+  "Your daily assistant access is paused. Contact a coordinator.",
+  "Daily assistant access is paused city-wide. Contact a coordinator.",
+  "Your daily assistant limit has been reached. Try again after midnight UTC.",
+  "The city-wide daily assistant limit has been reached. Try again after midnight UTC.",
+  "Your monthly AI budget is paused. Contact a coordinator to restore access.",
+  "Your monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying.",
+  "Your monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again.",
+  "Your monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds.",
+  "The city's own monthly AI budget is paused. Contact a coordinator to restore access.",
+  "The city's own monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying.",
+  "The city's own monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again.",
+  "The city's own monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds.",
+  "The city-wide monthly AI budget is paused. Contact a coordinator to restore access.",
+  "The city-wide monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying.",
+  "The city-wide monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again.",
+  "The city-wide monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds.",
+  "The estimate exceeds your remaining monthly AI budget. Ask for a smaller part or contact a coordinator.",
+  "The estimate exceeds the city's remaining AI budget. Ask for a smaller part or contact a coordinator.",
+  "The estimate exceeds the remaining city-wide AI budget. Ask for a smaller part or contact a coordinator.",
+]);
+
+export function agentLimitMessage(err: unknown): string | undefined {
+  if (!isPlainRecord(err) || err.service !== "agent" || err.word !== "full" || typeof err.detail !== "string") return;
+  const match = /^agent\/([\w-]+) answered 429: (.+)$/.exec(err.detail);
+  if (match?.[1] === err.call && match?.[2] && limitMessages.has(match[2])) return match[2];
+}
+
 export function errorMessage(err: unknown): string {
+  const limit = agentLimitMessage(err);
+  if (limit) return limit;
   if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
     const reason = err.detail.replace(/^agent\/\w+ answered 503: /, "");
     if (cloudSetupIssue(reason)) return reason;

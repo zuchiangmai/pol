@@ -15,6 +15,7 @@ import {
   SvcFailure,
 } from "@pol/svc-kit";
 import type { RunLease } from "./inbox.ts";
+import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import { PublicationApproval } from "./receipts.ts";
@@ -85,6 +86,8 @@ export interface GateRunSession {
   stepsUsed: number;
   tokensUsed: number;
   model?: string;
+  interruption?: AgentInterruption;
+  toolInterruption?: AgentInterruption;
   parkedApproval?: {
     readonly pending: PendingApproval;
     readonly question?: OwnerQuestion;
@@ -371,17 +374,12 @@ export class AgentGate {
   }
 
   checkBudget(asker: string): void {
-    this.opts.meter.check(asker, 1);
-    const ai = this.opts.ledger;
-    if (!ai) return;
-    const balance = ai.balance(asker);
-    if (balance.available === 0)
-      throw new SvcFailure(
-        "full",
-        asker === this.opts.city ? "The city's own AI budget is exhausted." : "Your monthly AI budget is exhausted.",
-      );
-    if (balance.total !== undefined && ai.totals(undefined, balance.month).used >= balance.total)
-      throw new SvcFailure("full", "The city-wide AI budget is exhausted.");
+    try {
+      this.opts.meter.check(asker, 1);
+      this.opts.ledger?.check(asker);
+    } catch (error) {
+      throw serviceInterruption(error) ?? error;
+    }
   }
 
   billing(jobId: string | undefined, purpose: string): AiBilling | undefined {
@@ -487,13 +485,16 @@ export class AgentGate {
       }
       return openAiError(404, `unknown gate endpoint: ${subpath}`, "not_found_error");
     } catch (err) {
-      if (err instanceof SvcFailure && err.word === "full") return openAiError(403, err.message, "insufficient_quota");
-      if (err instanceof SvcFailure && err.word === "big") return openAiError(400, err.message, "context_length_exceeded");
-      if (err instanceof GateHttpError) {
-        return openAiError(err.status, err.message);
+      if (err instanceof GateHttpError) return openAiError(err.status, err.message);
+      if (subpath === "v1/chat/completions") {
+        const failure = modelInterruption(err);
+        session.interruption = failure;
+        if (failure.kind === "turn_steps" || failure.kind === "turn_tokens") return openAiError(403, failure.message, "agent_limit_error");
+        if (failure.kind === "context") return openAiError(400, "Context length exceeded.", "context_length_exceeded");
+        if (failure.state === "stopped") return openAiError(403, failure.message, "insufficient_quota");
+        return openAiError(500, failure.message, "server_error");
       }
-      const message = err instanceof Error ? err.message : String(err);
-      return openAiError(500, message, "server_error");
+      return openAiError(500, (serviceInterruption(err) ?? new AgentInterruption("tool")).message, "server_error");
     }
   }
 
@@ -534,17 +535,9 @@ export class AgentGate {
       });
     }
 
-    if (session.stepsUsed >= session.stepCap) {
-      return openAiError(403, "job step limit reached", "agent_limit_error");
-    }
-    if (session.tokensUsed >= session.tokenCap) {
-      return openAiError(403, "job token limit reached", "agent_limit_error");
-    }
-    try {
-      this.checkBudget(session.asker);
-    } catch (err) {
-      return openAiError(403, err instanceof Error ? err.message : "quota exceeded", "insufficient_quota");
-    }
+    if (session.stepsUsed >= session.stepCap) throw new AgentInterruption("turn_steps");
+    if (session.tokensUsed >= session.tokenCap) throw new AgentInterruption("turn_tokens");
+    this.checkBudget(session.asker);
 
     const messages = parseIncomingMessages(body.messages);
     if (messages.length === 0) {
@@ -563,12 +556,14 @@ export class AgentGate {
 
     const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
     const commitAnswer = (answer: AgentChatAnswer) => {
+      if (answer.cut) session.interruption = new AgentInterruption("output");
+      else delete session.interruption;
       session.stepsUsed += 1;
       session.model = answer.model;
       const { used, usage } = this.recordUsage(session.asker, messages, answer);
       session.tokensUsed += used;
 
-      const toolCalls = normalizeAnswerToolCalls(answer.calls);
+      const toolCalls = answer.cut ? [] : normalizeAnswerToolCalls(answer.calls);
       const now = this.now();
       this.opts.store.appendEvent(
         session.jobId,
@@ -591,7 +586,7 @@ export class AgentGate {
         updatedAt: now,
       });
       this.opts.clearLiveDraft?.(session.jobId);
-      const finishReason: "stop" | "tool_calls" | "length" = toolCalls.length > 0 ? "tool_calls" : answer.cut ? "length" : "stop";
+      const finishReason: "stop" | "tool_calls" | "length" = answer.cut ? "length" : toolCalls.length > 0 ? "tool_calls" : "stop";
       return { usage: openAiUsage(usage), toolCalls, finishReason };
     };
 
@@ -763,7 +758,8 @@ export class AgentGate {
           rejectFirst(err);
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
+        session.interruption = modelInterruption(err);
+        const { message } = session.interruption;
         streamController?.enqueue(
           encoder.encode(`data: ${JSON.stringify({ error: { message, type: "server_error" } })}\n\ndata: [DONE]\n\n`),
         );
@@ -950,6 +946,8 @@ export class AgentGate {
         this.opts.store.appendEvent(session.jobId, "approval_req", pending, this.now());
         return jsonResponse(200, { ok: true, parked: true, status: "waiting_approval", callId: result.callId });
       }
+      if (asObject(result)?.error) session.toolInterruption = new AgentInterruption("tool");
+      else delete session.toolInterruption;
       this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result }, this.now());
       return jsonResponse(200, { ok: true, result });
     } catch (err) {
@@ -963,8 +961,10 @@ export class AgentGate {
         this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: blocked }, this.now());
         return jsonResponse(200, { ok: false, ...blocked });
       }
-      const message = err instanceof Error ? err.message : String(err);
-      const errPayload = { error: message };
+      const interruption = toolInterruption(canonical, err);
+      session.toolInterruption = interruption ?? new AgentInterruption("tool");
+      const message = interruption?.message ?? (err instanceof Error ? err.message : session.toolInterruption.message);
+      const errPayload = { error: message, ...(interruption ? { interruption: interruption.kind } : {}) };
       this.opts.store.appendEvent(session.jobId, "tool_result", { callId, tool: canonical, result: errPayload }, this.now());
       return jsonResponse(200, { ok: false, error: message });
     }
@@ -1199,6 +1199,7 @@ export interface RunPiInSandboxResult {
     readonly question?: OwnerQuestion;
   };
   readonly missingPiBinary?: boolean;
+  readonly interruption?: AgentInterruption;
   readonly error?: string;
 }
 
@@ -1209,9 +1210,10 @@ function parsePiStdoutEvents(
   now: () => number,
 ): {
   readonly text: string;
-  readonly error?: string;
+  readonly interruption?: AgentInterruption;
 } {
   let last: Record<string, unknown> | undefined;
+  let toolFailed = false;
 
   for (const rawLine of stdout.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
@@ -1233,6 +1235,7 @@ function parsePiStdoutEvents(
 
     if (ev.type === "tool_execution_end" && typeof ev.toolName === "string" && !ev.toolName.startsWith("pol_")) {
       const callId = typeof ev.toolCallId === "string" ? ev.toolCallId : `pi_${randomUUID().slice(0, 8)}`;
+      toolFailed = ev.isError === true;
       const resObj = asObject(ev.result);
       const summary = resObj ? flattenContent(resObj.content) || resObj : ev.result;
       store.appendEvent(
@@ -1250,16 +1253,12 @@ function parsePiStdoutEvents(
     }
   }
 
-  if (/\n\[truncated \d+ chars\]\s*$/.test(stdout)) return { text: "", error: "The pi output was truncated before delivery." };
-  if (last?.stopReason === "error" || last?.stopReason === "aborted") {
-    return {
-      text: "",
-      error: typeof last.errorMessage === "string" && last.errorMessage.trim() ? last.errorMessage : `pi ${last.stopReason}`,
-    };
-  }
-  if (last?.stopReason === "length") return { text: "", error: "The model reached its output limit before delivery." };
+  if (/\n\[truncated \d+ chars\]\s*$/.test(stdout)) return { text: "", interruption: new AgentInterruption("truncated") };
+  if (last?.stopReason === "aborted") return { text: "", interruption: new AgentInterruption("aborted") };
+  if (last?.stopReason === "length") return { text: "", interruption: new AgentInterruption("output") };
   const text = flattenContent(last?.content).trim();
-  if (!text || (last?.stopReason && last.stopReason !== "stop")) return { text: "", error: "No final assistant response was delivered." };
+  if (!text || (last?.stopReason && last.stopReason !== "stop"))
+    return { text: "", interruption: new AgentInterruption(toolFailed ? "tool" : "incomplete") };
   return { text };
 }
 
@@ -1398,32 +1397,17 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       };
     }
 
-    if (execRes.timedOut) {
-      return {
-        text: parsed.text,
-        stepsUsed: opts.session.stepsUsed,
-        tokensUsed: opts.session.tokensUsed,
-        ...(opts.session.model ? { model: opts.session.model } : {}),
-        error: execRes.stderr.trim() || `in-VM pi timed out after ${opts.timeoutMs}ms`,
-      };
-    }
-
-    if (execRes.exitCode !== 0) {
-      return {
-        text: "",
-        stepsUsed: opts.session.stepsUsed,
-        tokensUsed: opts.session.tokensUsed,
-        ...(opts.session.model ? { model: opts.session.model } : {}),
-        error: execRes.stderr.trim() || parsed.error || `in-VM pi exited with code ${execRes.exitCode}`,
-      };
-    }
-
+    let failure = opts.session.interruption;
+    if (execRes.timedOut) failure ??= new AgentInterruption("turn_time");
+    if (parsed.interruption?.kind === "incomplete") failure ??= opts.session.toolInterruption;
+    failure ??= parsed.interruption;
+    if (execRes.exitCode !== 0) failure ??= new AgentInterruption("runtime");
     return {
-      text: parsed.text,
+      text: failure ? "" : parsed.text,
       stepsUsed: opts.session.stepsUsed,
       tokensUsed: opts.session.tokensUsed,
       ...(opts.session.model ? { model: opts.session.model } : {}),
-      ...(parsed.error ? { error: parsed.error } : {}),
+      ...(failure ? { interruption: failure, error: failure.message } : {}),
     };
   } finally {
     opts.gate.revokeToken(jobToken);

@@ -680,6 +680,7 @@ test("publication review shows the destination and complete content and a partia
 test("cloud setup errors point to Embassy, while cloud computer failures keep the retry action", async () => {
   await applyLanguages(["en"]);
   let problem = "The assistant needs a cloud computer: this city has no exe.dev key.";
+  let refusal: "busy" | "full" = "busy";
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
@@ -689,7 +690,8 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
       agent: async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
-        if (call === "start") throw failure("busy", `agent/start answered 503: ${problem}`, "agent", "start");
+        if (call === "start")
+          throw failure(refusal, `agent/start answered ${refusal === "full" ? 429 : 503}: ${problem}`, "agent", "start");
         if (call === "get")
           return {
             job: String(input.job),
@@ -735,6 +737,13 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   await vi.waitFor(() => expect(banner()).toBeNull());
   expect(box.textContent).not.toContain(problem);
   expect(box.textContent).toContain(failure("busy").message);
+  refusal = "full";
+  problem = "Your daily assistant limit has been reached. Try again after midnight UTC.";
+  await applyLanguages(["zh-Hans"]);
+  await model.commands.dispatch.run({ ask: "Continue" });
+  await vi.waitFor(() => expect(box.querySelector(".dm-alert")?.textContent).toContain("今日助手用量已达上限"));
+  expect(banner()).toBeNull();
+  await applyLanguages(["en"]);
   problem = "The assistant's cloud computer has no pi agent installed.";
   await model.commands.open.run({ job: "missing-pi" });
   const failed = () => box.querySelector('[data-status="failed"]');
@@ -746,7 +755,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   device.dispose();
 });
 
-test("renders Failed and Stopped status cards with Retry, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
+test("offers Retry for a failed start and a follow-up for paid work, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
   await applyLanguages(["en"]);
 
   let modePhase: "failed" | "stopped" | "question" | "tool_pending" | "done" = "failed";
@@ -823,7 +832,8 @@ test("renders Failed and Stopped status cards with Retry, routes waiting_approva
               checkpoints: [{ seq: 2, label: "Drafted outline", createdAt: NOW, bytes: 4096 }],
               events: [
                 { seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' },
-                { seq: 2, kind: "stopped", at: NOW + 30, data: JSON.stringify({ reason: "step limit reached" }) },
+                { seq: 2, kind: "user", at: NOW + 20, data: JSON.stringify({ text: "Check the second item" }) },
+                { seq: 3, kind: "stopped", at: NOW + 30, data: JSON.stringify({ reason: "step limit reached" }) },
               ],
             };
           }
@@ -950,10 +960,19 @@ test("renders Failed and Stopped status cards with Retry, routes waiting_approva
   expect(box.textContent).toContain("Stopped");
   expect(box.textContent).toContain("step limit reached");
 
-  const retryStoppedBtn = box.querySelector('[data-status="stopped"] button') as HTMLButtonElement;
-  retryStoppedBtn.click();
+  const followUp = box.querySelector<HTMLButtonElement>('[data-status="stopped"] button');
+  expect(followUp?.textContent).toBe("Follow Up");
+  followUp?.click();
+  const resumed = box.querySelector(".dm-capsule-input");
+  if (!(resumed instanceof HTMLTextAreaElement)) throw new Error("Missing composer");
+  await vi.waitFor(() => expect(document.activeElement).toBe(resumed));
+  expect(startPayloads).toHaveLength(2);
+  setTextarea(resumed, "Finish the second item");
+  resumed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(startPayloads).toHaveLength(3));
-  expect(startPayloads[2]?.fromCheckpoint).toBe(2);
+  expect(startPayloads[2]?.ask).toBe("Finish the second item");
+  expect(startPayloads[2]?.continueBot).toBe(true);
+  expect(startPayloads[2]?.fromCheckpoint).toBeUndefined();
 
   await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
   const composerWhileQuestion = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;

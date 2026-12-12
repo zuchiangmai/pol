@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { memoryQuota } from "@pol/svc-kit";
+import { memoryQuota, ProviderError } from "@pol/svc-kit";
 import { expect, onTestFinished, test } from "vitest";
 import { agentMeter, Config } from "../src/agent.ts";
 import { AgentGate, type AgentGateOptions, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
@@ -11,7 +11,7 @@ import { PI_OUTPUT_FILTER } from "../src/pi-output.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiToolResultHook } from "../src/testing.ts";
-import { ToolRegistry } from "../src/tools.ts";
+import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { verifyDelivery } from "../src/verification.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
@@ -65,7 +65,7 @@ function fixture(
         body: JSON.stringify({ messages: [{ role: "user", content: "Write" }], ...body }),
       }),
     );
-  const run = (stdout: string, exitCode = 0, stageFiles?: SandboxBackend["stageFiles"]) =>
+  const run = (stdout: string, exitCode = 0, stageFiles?: SandboxBackend["stageFiles"], timedOut = false) =>
     runPiInSandbox({
       gate,
       gateUrl,
@@ -74,9 +74,9 @@ function fixture(
       systemPrompt: "Write",
       prompt: "Write",
       timeoutMs: 5000,
-      sandbox: { name: "test", stageFiles: stageFiles ?? (async () => {}), exec: async () => ({ stdout, stderr: "", exitCode }) },
+      sandbox: { name: "test", stageFiles: stageFiles ?? (async () => {}), exec: async () => ({ stdout, stderr: "", exitCode, timedOut }) },
     });
-  return { session, request, run, store, meter };
+  return { session, request, run, store, meter, gate };
 }
 
 function end(content: string, stopReason: string) {
@@ -324,4 +324,90 @@ test("a 500-source Pi trace preserves archive evidence without returning selecte
   expect(filtered.stdout).not.toContain("SELECTED");
   const pages = events.filter((row) => row.kind === "tool_result").map((row) => JSON.parse(JSON.parse(row.data).result.output));
   expect(pages.flatMap((page) => page.data.items?.map((item: { ref: string }) => item.ref) ?? [])).toEqual(refs);
+});
+
+test("the host retains the failure when a provider stream breaks and a Pi error omits the reason", async () => {
+  let retry = false;
+  const { request, session, run } = fixture(async (req) => {
+    if (retry) return answer;
+    req.onDelta?.("partial");
+    throw new ProviderError("Private", 402, "confidential response");
+  });
+  const response = await request({ stream: true });
+  const wire = await response.text();
+  expect(wire).not.toMatch(/Private|confidential/);
+  expect(session.interruption).toMatchObject({ kind: "provider_payment", message: expect.stringMatching(/provider.*coordinator/i) });
+  expect(await run(end("", "error"), 1)).toMatchObject({ interruption: { kind: "provider_payment" } });
+  retry = true;
+  expect((await request()).status).toBe(200);
+  expect(session.interruption).toBeUndefined();
+  expect((await run(end("Good", "stop"))).text).toBe("Good");
+});
+
+test("only a missing final response following a failed tool identifies that interruption as a plugin failure", async () => {
+  const { run } = fixture();
+  const bad = `${JSON.stringify({
+    type: "tool_execution_end",
+    toolName: "bash",
+    toolCallId: "bad",
+    isError: true,
+    result: { content: "private tool error" },
+  })}\n`;
+  expect(await run(bad + end("", "toolUse"))).toMatchObject({
+    interruption: { kind: "tool", message: expect.stringMatching(/tool.*try again/i) },
+  });
+  expect((await run(bad + end("Done", "stop"))).text).toBe("Done");
+  expect(await run(bad + end("Partial", "length"))).toMatchObject({ interruption: { kind: "output" } });
+});
+
+test("only the sandbox timeout flag marks the turn as out of time", async () => {
+  const { run } = fixture();
+  expect(await run(end("Partial", "stop"), 1, undefined, true)).toMatchObject({ text: "", interruption: { kind: "turn_time" } });
+  expect(await run(end("timed out", "error"), 1)).toMatchObject({ text: "", interruption: { kind: "incomplete" } });
+});
+
+test.each([
+  [new Error("private vendor response"), "tool"],
+  [new ProviderError("private provider", 402, "private vendor response"), "provider_payment"],
+] as const)("paid plugin errors are safe on the RPC wire and in the task log", async (error, kind) => {
+  const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 4000 }));
+  const { gate, session, store, run } = fixture(undefined, {
+    tools,
+    drawIllustration: async () => {
+      throw error;
+    },
+  });
+  const reply = await gate.handle(
+    new Request(`${gateUrl}/rpc`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${gate.issueToken(session)}`, "content-type": "application/json" },
+      body: JSON.stringify({ tool: "draw_illustration", args: { prompt: "A hill" } }),
+    }),
+  );
+  expect(await reply.text()).not.toContain("private");
+  expect(JSON.stringify(store.eventsAfter(session.jobId, 0))).not.toContain("private");
+  expect(await run(end("", "toolUse"))).toMatchObject({ interruption: { kind } });
+  expect((await run(end("Recovered", "stop"))).text).toBe("Recovered");
+});
+
+test.each(["plain", "buffered", "incremental"])("%s cut replies never expose an executable tool call", async (mode) => {
+  const { session, request, run, store } = fixture(async (req) => {
+    if (mode === "incremental") req.onDelta?.("Partial draft");
+    return {
+      ...answer,
+      text: "Partial draft",
+      cut: true,
+      calls: [
+        { id: "cut", type: "function", function: { name: "publish_city_notice", arguments: JSON.stringify({ text: "Do not publish" }) } },
+      ],
+    };
+  });
+  const wire = await (await request({ stream: mode !== "plain" })).text();
+  expect(wire).toContain('"finish_reason":"length"');
+  expect(wire).not.toMatch(/tool_calls|publish_city_notice|Do not publish/);
+  expect(session.tokensUsed).toBe(answer.tokens);
+  const events = store.eventsAfter(session.jobId, 0);
+  expect(events.map((event) => event.kind)).toEqual(["user", "assistant"]);
+  expect(events.at(-1)?.data).toContain('"calls":0');
+  expect(await run(end("Partial draft", "stop"))).toMatchObject({ text: "", interruption: { kind: "output" } });
 });

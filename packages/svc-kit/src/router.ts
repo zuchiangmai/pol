@@ -37,6 +37,7 @@ import {
   balanceOf,
   bearerProber,
   cityKeys,
+  contextRejected,
   KeyProbe,
   type KeyReport,
   KeyState,
@@ -80,21 +81,12 @@ export interface RoutedChatRequest {
   readonly onDelta?: (delta: string) => void;
 }
 
-function contextRejected(err: unknown): boolean {
-  return (
-    err instanceof ProviderError &&
-    (err.status === 413 ||
-      (err.status === 400 &&
-        /context[_ ](?:window|length)|too many (?:input )?tokens|prompt is too long|input is too long/i.test(err.said)))
-  );
-}
-
 function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequest) {
   const preferred = req.turnRoutes?.get(slot);
   const size = req.turnRoutes ? Math.ceil(Buffer.byteLength(JSON.stringify([req.messages, req.tools])) / 3) : 0;
   const vision = req.messages.some((m) => m.images?.length);
   const targets = vision ? chain.filter((t) => modelMetadata(t).input?.includes("image")) : chain;
-  if (!targets.length) throw new SvcFailure("busy", "No configured route accepts images.");
+  if (!targets.length) throw new SvcFailure("busy", "No configured route accepts images.", { kind: "images" });
   const candidates = targets.map((target) => {
     const capabilities = modelMetadata(target);
     const window = capabilities.contextWindow;
@@ -113,7 +105,7 @@ function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequ
   });
   if (!req.turnRoutes) return candidates;
   const fits = candidates.filter((item) => !item.tooSmall);
-  if (!fits.length) throw new SvcFailure("big", "Context length exceeded.");
+  if (!fits.length) throw new SvcFailure("big", "Context length exceeded.", { kind: "context" });
   return fits.sort((a, b) => a.priority - b.priority).slice(0, 3);
 }
 
@@ -810,9 +802,10 @@ export class CityServiceHub {
         throw new SvcFailure(
           "busy",
           standing === "invalid" ? `this city's ${label} key was refused` : `this city's ${label} account has no balance`,
+          standing === "invalid" ? { kind: "provider_setup" } : { kind: "provider", status: 402 },
         );
       }
-      throw new SvcFailure("busy", "no AI provider key is configured for this city");
+      throw new SvcFailure("busy", "no AI provider key is configured for this city", { kind: "provider_setup" });
     }
 
     let lastErr: unknown;
@@ -827,7 +820,7 @@ export class CityServiceHub {
         const routed = lastErr && request.billing ? { ...request, billing: billingAttempt(request.billing, "fallback") } : request;
         const answer = await this.invokeTarget(target, isolateStream ? { ...routed, onDelta: () => {} } : routed, key);
         if (req.turnRoutes && !answer.text.trim() && !answer.calls?.length && !answer.cut) {
-          lastErr = new SvcFailure("busy", "The model returned no answer.");
+          lastErr = new SvcFailure("busy", "The model returned no answer.", { kind: "empty_answer" });
           continue;
         }
         state?.worked();
@@ -844,7 +837,7 @@ export class CityServiceHub {
         throw asFailure(err);
       }
     }
-    if (req.turnRoutes && contextRejected(lastErr)) throw new SvcFailure("big", "Context length exceeded.");
+    if (req.turnRoutes && contextRejected(lastErr)) throw new SvcFailure("big", "Context length exceeded.", { kind: "context" });
     throw asFailure(lastErr);
   }
 

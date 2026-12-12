@@ -43,8 +43,9 @@ export async function runBillable<T>(
   try {
     ledger.reserve({ ...call, ...quote, id });
   } catch (e) {
-    if (e instanceof SvcFailure && (e.word === "full" || e.word === "busy")) throw new AiPreflightError(e.word, e.message);
-    throw new SvcFailure("busy", "AI spending could not be reserved. Try again later.");
+    if (e instanceof SvcFailure && (e.word === "full" || e.word === "busy"))
+      throw new AiPreflightError(e.word, e.message, e.issue ?? { kind: "reservation" });
+    throw new SvcFailure("busy", "AI spending could not be reserved. Try again later.", { kind: "reservation" });
   }
   function apply(payment?: AiReceipt) {
     try {
@@ -54,9 +55,9 @@ export async function runBillable<T>(
       try {
         ledger.pending(id);
       } catch {
-        throw new SvcFailure("busy", "The AI ledger is unavailable. Your request has been reserved.");
+        throw new SvcFailure("busy", "The AI ledger is unavailable. Your request has been reserved.", { kind: "settlement" });
       }
-      throw new SvcFailure("busy", "This AI request is waiting for a billing check.");
+      throw new SvcFailure("busy", "This AI request is waiting for a billing check.", { kind: "settlement" });
     }
   }
   let result: T;

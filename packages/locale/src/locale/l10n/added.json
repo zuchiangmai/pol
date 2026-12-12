@@ -18014,6 +18014,153 @@
     },
     {
       "s": "Check the model and cloud computer in Embassy."
+    },
+    {
+      "s": "Follow Up"
+    },
+    {
+      "s": "Your daily assistant access is paused. Contact a coordinator."
+    },
+    {
+      "s": "Daily assistant access is paused city-wide. Contact a coordinator."
+    },
+    {
+      "s": "Your daily assistant limit has been reached. Try again after midnight UTC."
+    },
+    {
+      "s": "The city-wide daily assistant limit has been reached. Try again after midnight UTC."
+    },
+    {
+      "s": "The estimate exceeds your remaining monthly AI budget. Ask for a smaller part or contact a coordinator."
+    },
+    {
+      "s": "The estimate exceeds the city's remaining AI budget. Ask for a smaller part or contact a coordinator."
+    },
+    {
+      "s": "The estimate exceeds the remaining city-wide AI budget. Ask for a smaller part or contact a coordinator."
+    },
+    {
+      "s": "The cost of this request is unknown. Ask a coordinator to check AI pricing."
+    },
+    {
+      "s": "The assistant could not reserve the cost of this request. Try again later."
+    },
+    {
+      "s": "A charge needs a billing check. Contact a coordinator before retrying."
+    },
+    {
+      "s": "This turn reached its step limit. Send a new message with the next step."
+    },
+    {
+      "s": "This turn reached its processing limit. Send a new message with the next part to work on."
+    },
+    {
+      "s": "The assistant reached a processing limit. Send a new message with the next part to work on."
+    },
+    {
+      "s": "This turn reached its outbound web call limit. Send a new message with the next source to check."
+    },
+    {
+      "s": "This turn reached its time limit. Send a new message with a smaller step."
+    },
+    {
+      "s": "This conversation is too long to process at once. Ask about a shorter section or start from an earlier checkpoint."
+    },
+    {
+      "s": "The reply reached its output limit. Ask for a shorter section or the next part."
+    },
+    {
+      "s": "The response was truncated before delivery. Ask for a shorter section."
+    },
+    {
+      "s": "The assistant cannot read images right now. Send the text or contact a coordinator."
+    },
+    {
+      "s": "The city needs access to the AI service. Ask a coordinator to check the connection."
+    },
+    {
+      "s": "The city's AI provider account needs funds. Contact a coordinator."
+    },
+    {
+      "s": "The AI service is busy. Try again later."
+    },
+    {
+      "s": "The AI service could not complete this request. Try again later."
+    },
+    {
+      "s": "The AI service returned no answer. Try again later."
+    },
+    {
+      "s": "A tool failed. Check its inputs and access, then try again."
+    },
+    {
+      "s": "The assistant aborted the response. Review the latest work before trying again."
+    },
+    {
+      "s": "The assistant returned no final answer. Review the latest work before trying again."
+    },
+    {
+      "s": "The assistant exited before finishing. Review the latest work before trying again."
+    },
+    {
+      "s": "The requested drafts have not all been delivered."
+    },
+    {
+      "s": "An illustrated draft is missing its image."
+    },
+    {
+      "s": "A draft is missing its source reference."
+    },
+    {
+      "s": "The requested list is missing verifiable sources."
+    },
+    {
+      "s": "Check access to the requested material before continuing."
+    },
+    {
+      "s": "step limit reached"
+    },
+    {
+      "s": "token limit reached"
+    },
+    {
+      "s": "wall time limit reached"
+    },
+    {
+      "s": "Your monthly AI budget is paused. Contact a coordinator to restore access."
+    },
+    {
+      "s": "Your monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying."
+    },
+    {
+      "s": "Your monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again."
+    },
+    {
+      "s": "Your monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds."
+    },
+    {
+      "s": "The city's own monthly AI budget is paused. Contact a coordinator to restore access."
+    },
+    {
+      "s": "The city's own monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying."
+    },
+    {
+      "s": "The city's own monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again."
+    },
+    {
+      "s": "The city's own monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds."
+    },
+    {
+      "s": "The city-wide monthly AI budget is paused. Contact a coordinator to restore access."
+    },
+    {
+      "s": "The city-wide monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying."
+    },
+    {
+      "s": "The city-wide monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again."
+    },
+    {
+      "s": "The city-wide monthly AI budget is used up. Try again next month (UTC) or ask a coordinator for more funds."
     }
   ]
 }

@@ -159,7 +159,7 @@ export class KeyState {
 
   /** The key, or a `busy` failure that says none is configured. */
   need(provider: string): string {
-    if (this.key === undefined) throw new SvcFailure("busy", `no ${provider} key is configured for this city`);
+    if (this.key === undefined) throw new SvcFailure("busy", `no ${provider} key is configured for this city`, { kind: "provider_setup" });
     return this.key;
   }
 
@@ -583,20 +583,31 @@ export function asFailure(err: unknown, keys?: KeyState): SvcFailure {
   return failure;
 }
 
+export function contextRejected(err: unknown): boolean {
+  return (
+    err instanceof ProviderError &&
+    (err.status === 413 ||
+      (err.status === 400 &&
+        /context[_ ](?:window|length)|too many (?:input )?tokens|prompt is too long|input is too long/i.test(err.said)))
+  );
+}
+
 function providerFailure(err: ProviderError): SvcFailure {
+  const issue = contextRejected(err) ? ({ kind: "context" } as const) : ({ kind: "provider", status: err.status } as const);
+  const fail = (message: string) => new SvcFailure("busy", message, issue);
   const p = err.provider;
   switch (err.status) {
     case 0:
-      return new SvcFailure("busy", `cannot reach ${p}`);
+      return fail(`cannot reach ${p}`);
     case 401:
     case 403:
-      return new SvcFailure("busy", `${p} refused this city's key (${err.status})`);
+      return fail(`${p} refused this city's key (${err.status})`);
     case 402:
-      return new SvcFailure("busy", `this city's ${p} account has no balance (402)`);
+      return fail(`this city's ${p} account has no balance (402)`);
     case 429:
-      return new SvcFailure("busy", `${p} is busy (429); try again later`);
+      return fail(`${p} is busy (429); try again later`);
     default:
-      return new SvcFailure("busy", `${p} failed (${err.status})`);
+      return fail(`${p} failed (${err.status})`);
   }
 }
 

@@ -78,6 +78,13 @@ function readTotals(row: Row | undefined) {
     pending = Number(row?.pending ?? 0);
   return { spent, held, pending, used: spent + held + pending };
 }
+function budgetStatus(totals: ReturnType<typeof readTotals>, limit: number, amount: number) {
+  if (limit === 0) return "paused";
+  if (totals.spent >= limit) return "exhausted";
+  if (Math.max(1, amount) > limit - totals.spent) return "insufficient";
+  return totals.pending > 0 ? "pending" : "held";
+}
+
 function summary(row: Row) {
   return {
     id: String(row.id),
@@ -337,23 +344,38 @@ export class AiBudget {
     return PUBLIC_USAGE;
   }
 
+  check(person: string, amount = 0, now = this.now()) {
+    const b = this.balance(this.servicePayer(person), now);
+    if (b.limit !== undefined && b.used + Math.max(1, amount) > b.limit) {
+      const city = b.payer === this.city;
+      throw new SvcFailure("full", city ? "The city's own AI budget is exhausted." : "This request exceeds the available AI budget.", {
+        kind: "budget",
+        scope: city ? "city" : "personal",
+        status: budgetStatus(b, b.limit, amount),
+      });
+    }
+    if (b.total !== undefined) {
+      const totals = this.totals(undefined, b.month);
+      if (totals.used + Math.max(1, amount) > b.total)
+        throw new SvcFailure("full", "This request exceeds the city-wide AI budget.", {
+          kind: "budget",
+          scope: "total",
+          status: budgetStatus(totals, b.total, amount),
+        });
+    }
+    return b;
+  }
+
   reserve(call: AiAttempt) {
     return this.transaction(() => {
       if (!call.id || !call.payer || !call.service || !call.purpose) throw new SvcFailure("bad", "Missing AI call identity.");
       if (this.db.prepare("select 1 from ai_calls where id=?").get(call.id))
         throw new SvcFailure("busy", "The AI call has already been submitted.");
       const now = this.now();
-      const b = this.balance(this.servicePayer(call.payer), now);
       const amount = money(call.ceiling ?? 0);
-      if (b.available !== undefined && (b.available === 0 || amount > b.available))
-        throw new SvcFailure(
-          "full",
-          b.payer === this.city ? "The city's own AI budget is exhausted." : "This request exceeds the available AI budget.",
-        );
-      if (b.total !== undefined && this.totals(undefined, b.month).used + Math.max(1, amount) > b.total)
-        throw new SvcFailure("full", "This request exceeds the city-wide AI budget.");
+      const b = this.check(call.payer, amount, now);
       if ((b.limit !== undefined || b.total !== undefined) && call.ceiling === undefined)
-        throw new SvcFailure("busy", "No price is available for this AI request.");
+        throw new SvcFailure("busy", "No price is available for this AI request.", { kind: "price" });
       this.db
         .prepare(`insert into ai_calls(id,payer,month,at,service,purpose,task,step,bundle,reason,provider,model,price,rule,revision,ceiling,state)
       values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'held')`)

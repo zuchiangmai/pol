@@ -365,6 +365,10 @@ test("a writing bot can finish a large task and reuse an exhausted home job with
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 5, tokens: 340_100 });
     h.store.updateJob(job, { state: "stopped", stopReason: "token limit reached", tokensUsed: 496_610, updatedAt: 10_000 });
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+      state: "stopped",
+      stopReason: expect.stringMatching(/processing limit.*new message/i),
+    });
     const again = await h.provider.call("start", { ...bot, ask: "Revise the draft", slot: "main", think: true }, ctx);
     expect(again.job).toBe(job);
     await h.runner.drain();
@@ -420,7 +424,7 @@ test("an explicit token limit applies to each turn, including writing, and survi
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
       state: "stopped",
       tokens: 1_400,
-      stopReason: "token limit reached",
+      stopReason: expect.stringMatching(/processing limit.*new message/i),
     });
     await h.provider.call("say", { job, text: "Try again" }, ctx);
     await h.runner.drain();
@@ -445,7 +449,11 @@ test("steering shares the current step allowance while a checkpoint follow-up st
     await h.provider.call("say", { job, text: "Follow up" }, ctx);
     await h.provider.call("say", { job, text: "Also check this" }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "stopped", stopReason: "step limit reached", steps: 2 });
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+      state: "stopped",
+      stopReason: expect.stringMatching(/step limit.*new message/i),
+      steps: 2,
+    });
     await h.provider.call("restore", { job, seq: 1, ask: "Try another way" }, ctx);
     await h.runner.drain();
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "done", steps: 3, tokens: 600 });
@@ -484,7 +492,11 @@ test("an approval pause excludes owner wait time but does not reset the active t
     expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "waiting_approval", steps: 2 });
     await h.provider.call("approve", { job, callId: "confirm_2", allow: true }, ctx);
     await h.runner.drain();
-    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({ state: "stopped", stopReason: "wall time limit reached", steps: 2 });
+    expect(await h.provider.call("get", { job }, ctx)).toMatchObject({
+      state: "stopped",
+      stopReason: expect.stringMatching(/time limit.*new message/i),
+      steps: 2,
+    });
   } finally {
     h.cleanup();
   }

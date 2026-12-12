@@ -3,6 +3,7 @@ import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseSto
 import { cleanBotIdList, cleanPluginsList, defaultIconForRole, hexId, mergeCityBots, projectDockSidebarBots, slugBotId } from "./bots.ts";
 import { createBrainOperations } from "./brain.ts";
 import {
+  agentLimitMessage,
   collectGrantedPluginSchemasFromBus,
   coordinatorForbiddenOutcome,
   type DemosCtx,
@@ -989,11 +990,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         await ctx.data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, { requestId: id });
       }
       if (disposed) throw new Error("Assistant was unloaded.");
-      const started = await agent.call("start", { id, ...request });
-      if (receiptKey && pendingStarts.get(receiptKey) === id) {
+      const clearPending = async () => {
+        if (!receiptKey || pendingStarts.get(receiptKey) !== id) return;
         pendingStarts.delete(receiptKey);
         await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
-      }
+      };
+      const started = await agent.call("start", { id, ...request }).catch(async (err: unknown) => {
+        if (!retryId && agentLimitMessage(err)) await clearPending();
+        throw err;
+      });
+      await clearPending();
       if (disposed) {
         return {
           ok: false,
@@ -1059,7 +1065,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       return {
         ok: false,
-        error: { code: "external_failed", retryable: true, messageKey: msg },
+        error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg },
       };
     } finally {
       if (!disposed) updateLocal({ busy: false });
@@ -1187,7 +1193,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     } catch (err) {
       const msg = errorMessage(err);
       if (!disposed) updateLocal({ error: msg });
-      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+      return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
@@ -1278,7 +1284,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     } catch (err) {
       const msg = errorMessage(err);
       if (!disposed) updateLocal({ error: msg });
-      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+      return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
@@ -1371,7 +1377,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     } catch (err) {
       const msg = errorMessage(err);
       if (!disposed) updateLocal({ error: msg });
-      return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+      return { ok: false, error: { code: "external_failed", retryable: !agentLimitMessage(err), messageKey: msg } };
     } finally {
       if (!disposed) updateLocal({ busy: false });
     }
