@@ -9,7 +9,7 @@ import { StateFile } from "./state-file.ts";
 /** A numeric knob that may be fixed, held in a `Volatile` box, or computed dynamically. */
 export type MeterNumber = Live<number> | (() => number);
 
-function readMeterNumber(value: MeterNumber): number {
+export function readMeterNumber(value: MeterNumber): number {
   return typeof value === "function" ? value() : readLive(value);
 }
 
@@ -183,6 +183,11 @@ export function memoryLimits(): LimitStore {
 }
 
 const CITY_ROW = "";
+
+/** City total for a ledger-backed meter, independent of any one person's limit. */
+export function cityMeterUsed(meter: Meter): number {
+  return meter.used(CITY_ROW);
+}
 
 /**
  * One city's quota ledger in SQLite: the count of the current window of each meter and person, and a rollup of

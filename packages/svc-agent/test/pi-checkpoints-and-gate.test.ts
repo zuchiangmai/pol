@@ -814,6 +814,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     `fs.writeFileSync(${JSON.stringify(tokenAuditFile)}, process.env.POL_GATE_TOKEN || '', 'utf8');`,
     "process.stdout.write(JSON.stringify({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'ls' } }) + '\\n');",
     "process.stdout.write(JSON.stringify({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [{ type: 'text', text: 'figure.svg' }] } }) + '\\n');",
+    "process.stdout.write(JSON.stringify({ type: 'message_update', partial: 'x'.repeat(750000) }) + '\\n');",
     "process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Completed inside MIT pi.' }] } }) + '\\n');",
   ].join("\n");
   const piBinPath = join(fakeBin, "pi");
