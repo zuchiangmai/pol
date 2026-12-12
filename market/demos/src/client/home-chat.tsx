@@ -8,7 +8,6 @@ import { CONTENT_RECORDING_PPT_STARTER, starterPromptsForBot } from "../bots.ts"
 import {
   type AdoptTarget,
   agentToneOf,
-  blobUrlOf,
   cloudSetupIssue,
   type DemosDeliverable,
   type DemosPluginActionItem,
@@ -24,6 +23,7 @@ import {
   previewDeliverable,
 } from "../model.ts";
 import { type DemosHomeTurn, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
+import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -82,6 +82,7 @@ function extractEnumChoices(fieldDesc: FieldDescription | undefined): readonly s
 }
 
 function DeliverableAttachmentCard({
+  useFile,
   job,
   deliverable,
   receipts,
@@ -102,6 +103,7 @@ function DeliverableAttachmentCard({
   readonly busy: boolean;
   readonly adopt: DemosFace["adopt"];
   readonly onOpenCanvas: () => void;
+  readonly useFile: DemosProps["useFile"];
   readonly go: DemosProps["go"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
@@ -148,12 +150,7 @@ function DeliverableAttachmentCard({
     <article className="dm-att-card" data-deliverable-id={deliverable.id}>
       {firstImage ? (
         <figure className="dm-att-thumb dm-att-hero">
-          <img
-            className="dm-img dm-att-hero-img"
-            src={blobUrlOf(firstImage.cid)}
-            alt={firstImage.alt ?? deliverable.title}
-            loading="lazy"
-          />
+          <ArticleImage className="dm-img dm-att-hero-img" blob={firstImage} alt={firstImage.alt ?? deliverable.title} useFile={useFile} />
         </figure>
       ) : null}
 
@@ -514,6 +511,7 @@ function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: DemosUiState;
@@ -536,6 +534,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  useFile,
   snap,
   activeForCurrentBot,
   ui,
@@ -1296,6 +1295,7 @@ export function HomeChatStage({
                   }
                   return (
                     <DeliverableAttachmentCard
+                      useFile={useFile}
                       key={turn.id}
                       job={activeForCurrentBot.job}
                       deliverable={turn.deliverable}

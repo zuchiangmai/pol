@@ -3,13 +3,13 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { type ReactNode, useState } from "react";
 import {
   type AdoptTarget,
-  blobUrlOf,
   type DemosDeliverable,
   type DemosReceipt,
   deliverableToCleanArticleText,
   deliverableToMarkdown,
   previewDeliverable,
 } from "../model.ts";
+import { ArticleImage } from "./article-image.tsx";
 import { Markdown, RichHtmlBlocks } from "./markdown.tsx";
 import {
   adoptNavButtonOf,
@@ -22,6 +22,7 @@ import {
 } from "./shared.ts";
 
 interface PaperCanvasProps {
+  readonly useFile: DemosProps["useFile"];
   readonly job: string;
   readonly deliverable: DemosDeliverable;
   readonly deliverables: readonly DemosDeliverable[];
@@ -39,6 +40,7 @@ interface PaperCanvasProps {
 }
 
 export function PaperCanvasPane({
+  useFile,
   job,
   deliverable,
   deliverables,
@@ -183,11 +185,11 @@ export function PaperCanvasPane({
                 if (block.kind === "image" && block.blob) {
                   return (
                     <figure key={block.id} className="dm-figure dm-slide-figure">
-                      <img
+                      <ArticleImage
                         className="dm-img dm-slide-img"
-                        src={blobUrlOf(block.blob.cid)}
+                        blob={block.blob}
                         alt={block.caption ?? block.blob.alt ?? preview.title}
-                        loading="lazy"
+                        useFile={useFile}
                       />
                       {block.caption ? <figcaption className="dm-caption">{block.caption}</figcaption> : null}
                     </figure>

@@ -825,7 +825,7 @@ function parsePluginChoices(raw: unknown): readonly DemosPluginActionChoice[] {
 }
 
 export function blobUrlOf(cid: string): string {
-  return `/.well-known/zu-blob/${encodeURIComponent(cid)}`;
+  return `/.well-known/rasl/${encodeURIComponent(cid)}`;
 }
 
 export function deliverableToCleanArticleText(d: DemosDeliverable): string {

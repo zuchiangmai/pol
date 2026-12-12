@@ -10,6 +10,7 @@ import {
   type DemosModel,
   type DemosTaskDetail,
   deliverableToCleanArticleText,
+  deliverableToMarkdown,
   previewDeliverable,
 } from "../src/model.ts";
 import { computeAdaptivePollDelayMs } from "../src/storage.ts";
@@ -197,6 +198,7 @@ describe("Stage-1 Assistant positioning: default Pol & Content agents, clean man
     expect(manuscript).not.toContain("bafkreislide1svg");
     expect(manuscript).not.toContain("/.well-known/zu-blob/");
     expect(manuscript).not.toContain("Slide 1: City DID Architecture");
+    expect(deliverableToMarkdown(deliverable)).toContain("![Slide 1: City DID Architecture](/.well-known/rasl/bafkreislide1svg)");
   });
 
   test("blocks non-coordinators from seeing bots/tasks or running any operational command with code forbidden", async () => {

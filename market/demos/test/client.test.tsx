@@ -34,6 +34,13 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+function expectNoModelControls(box: HTMLElement): void {
+  const labels = [...box.querySelectorAll("button, input, select, option, [role=combobox], [role=switch], [role=menuitem]")].map((el) =>
+    [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("name")].join(" "),
+  );
+  expect(labels.join("\n")).not.toMatch(/\b(model|provider|reasoning|thinking|deepseek)\b|模型|推理|思考|供应商/iu);
+}
+
 function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada", city = "did:zu:city"): void {
   device.seed(city, {
     type: "city/role",
@@ -377,6 +384,11 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   await activeRoot.use(locale);
   const frame = await framed(activeRoot);
   await activeRoot.use(client);
+  const released: string[] = [];
+  let available = false;
+  activeRoot.provide("files", {
+    show: async (cid: string, type: string) => (available ? { url: `blob:${cid}:${type}`, release: () => released.push(cid) } : undefined),
+  });
   expect(hasMainEntry(activeRoot, "demos")).toBe(false);
 
   const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
@@ -397,6 +409,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.querySelector(".dm-welcome")).toBeNull();
   expect(box.textContent).not.toContain("Personal Agents");
   expect(box.textContent).toContain("What city task should I handle first?");
+  expectNoModelControls(box);
   expect(box.textContent).toContain("Check today’s events, room conflicts, and pending notices");
 
   const newBotBtn = box.querySelector('.dm-dock [aria-label="New Bot"]') as HTMLButtonElement;
@@ -413,6 +426,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   contentTile.click();
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')?.getAttribute("aria-current")).toBe("true"));
   await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
+  expectNoModelControls(box);
 
   await model.commands.saveBot.run({
     id: "content",
@@ -460,6 +474,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(capturedStartInput?.owner).toBe("did:zu:city");
   expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
   expect(box.textContent).toContain("Which editorial angle should we take?");
+  expectNoModelControls(box);
 
   const angleOption = [...box.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Deep-Dive Civic Essay"),
@@ -470,8 +485,12 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.textContent).toContain("Editorial angle: Deep-Dive Civic Essay");
   expect(box.textContent).toContain("2 sections");
   expect(box.textContent).toContain("2 slides");
-  const cardHeroImg = box.querySelector(".dm-att-card img.dm-img") as HTMLImageElement | null;
-  expect(cardHeroImg?.getAttribute("src")).toBe("/.well-known/zu-blob/bafkreislide01svgcid");
+  expect(box.querySelector(".dm-att-card img.dm-img")).toBeNull();
+  expect(box.querySelector('.dm-att-card [role="img"]')?.getAttribute("aria-label")).toBe("Autonomous City Workflows in Zuzalu");
+  available = true;
+  activeRoot.emit("files/changed", "bafkreislide01svgcid");
+  const svgUrl = "blob:bafkreislide01svgcid:image/svg+xml";
+  await vi.waitFor(() => expect(box.querySelector(".dm-att-card img.dm-img")?.getAttribute("src")).toBe(svgUrl));
 
   const openArticleBtn = [...box.querySelectorAll(".dm-att-card button")].find(
     (b) => b.textContent === "Open Article",
@@ -485,6 +504,12 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(illustratedBtn.getAttribute("aria-pressed")).toBe("true");
   expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("false");
   expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(2);
+  const slides = () => [...box.querySelectorAll(".dm-paper-doc img.dm-img")];
+  await vi.waitFor(() => expect(slides().map((el) => el.getAttribute("src"))).toEqual([svgUrl, "blob:bafkreislide02pngcid:image/png"]));
+  slides()[1]?.dispatchEvent(new Event("error"));
+  await vi.waitFor(() =>
+    expect(box.querySelector('.dm-paper-doc [role="img"]')?.getAttribute("aria-label")).toBe("Slide 6: Timestamped Deck Synthesis"),
+  );
 
   manuscriptBtn.click();
   await vi.waitFor(() => expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("true"));
@@ -537,9 +562,13 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.textContent).toContain("打开文章");
   expect(box.textContent).toContain("存入发布草稿");
   expect(box.textContent).toContain("在发布中打开");
+  expectNoModelControls(box);
 
   await app.dispose();
   await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(false));
+  await activeRoot.fiber.dispose();
+  root = undefined;
+  expect(released.sort()).toEqual(["bafkreislide01svgcid", "bafkreislide02pngcid"]);
   device.dispose();
 });
 
@@ -921,6 +950,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   plusBtn.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
   expect(box.textContent).toContain("Include Local Plugin Data");
+  expectNoModelControls(box);
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Include Local Plugin Data"),
   ) as HTMLButtonElement;

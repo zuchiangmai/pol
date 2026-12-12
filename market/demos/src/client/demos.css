@@ -2083,6 +2083,17 @@
   height: 100%;
 }
 
+.dm-canvas-pane .dm-drawer-top {
+  height: auto;
+  min-height: 50px;
+  padding-block: 8px;
+  flex-wrap: wrap;
+}
+
+.dm-canvas-pane .dm-drawer-top .dm-acts:last-child {
+  margin-left: auto;
+}
+
 .dm-canvas-tabs {
   padding: 0 14px 8px;
   display: flex;
@@ -3099,6 +3110,12 @@
 
   .dm-turn-actions {
     opacity: 1;
+  }
+
+  .dm-canvas-pane .dm-drawer-top button,
+  .dm-canvas-tabs button {
+    min-height: var(--ui-control-h);
+    min-width: var(--ui-control-h);
   }
 
   .dm-schema-fields {
