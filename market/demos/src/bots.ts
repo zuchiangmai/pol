@@ -286,10 +286,13 @@ export function projectBotRoster(
   return { bots, deletedBots, managedBotIds };
 }
 
+export function hasOpenTask(state?: string) {
+  return state === "running" || state === "queued" || state === "waiting_approval";
+}
+
 export function botRemovalBlock(snap: DemosSnapshot, id: string): string | undefined {
-  const active = (state?: string) => state === "running" || state === "queued" || state === "waiting_approval";
   const status = snap.botStatuses[id];
-  if (snap.busy || active(status?.state) || snap.tasks.some((task) => task.bot === id && active(task.state))) {
+  if (snap.busy || hasOpenTask(status?.state) || snap.tasks.some((task) => task.bot === id && hasOpenTask(task.state))) {
     return "Finish or stop the current task first.";
   }
   const routines = snap.routines.filter((routine) => routine.bot === id);

@@ -29,7 +29,7 @@ function finished(job: string, bot: string): ValueMap {
   };
 }
 
-async function session(agent: FakeService) {
+async function session(agent: FakeService, jobs: ValueMap[] = []) {
   const device = start(demosApp, {
     me: ME,
     city: CITY,
@@ -37,7 +37,7 @@ async function session(agent: FakeService) {
     services: {
       agent: async (method, args) => {
         if (method === "state") return { key: "ok" };
-        if (method === "list") return { jobs: [] };
+        if (method === "list") return { jobs };
         if (method === "bots-status") return { bots: [] };
         if (method === "pass-list") return { passes: [] };
         if (method === "bot-home" && !args.markRead) return {};
@@ -166,7 +166,7 @@ test.each(["routine-run", "restore"])("late %s results stay with their original 
   const delayed = deferred();
   const { device, state, commands } = await session(async (method, args) => {
     if (method === action) return delayed.value;
-    if (method === "bot-home") return { job: String(args.bot) + "-home" };
+    if (method === "bot-home") return { job: `${String(args.bot)}-home` };
     if (method === "get") return finished(String(args.job), args.job === "pol-home" ? "pol" : "content");
     return {};
   });
@@ -184,5 +184,31 @@ test.each(["routine-run", "restore"])("late %s results stay with their original 
   expect(state().activeBot.id).toBe("pol");
   expect(state().active?.job).toBe("pol-home");
   expect(state().tasks.some((task) => task.job === "background" && task.bot === "content")).toBe(true);
+  device.dispose();
+});
+
+test("a pending home task on another device takes precedence over a completed local task, including during hydration", async () => {
+  const fetched = deferred();
+  const old = { ...finished("old", "content"), ask: "Earlier", createdAt: 100, updatedAt: 200 };
+  const { device, state, commands } = await session(
+    async (method, args) => {
+      if (method === "bot-home" && args.bot === "content")
+        return { bot: "content", owner: CITY, job: "remote", state: "waiting_approval", updatedAt: 800 };
+      if (method === "get") return args.job === "remote" ? fetched.value : old;
+      return {};
+    },
+    [old],
+  );
+  await commands.configure.run({ bot: "content" });
+  await vi.waitFor(() => expect(state().botStatuses.content?.job).toBe("remote"));
+  expect(state().botStatuses.content?.state).toBe("waiting_approval");
+  expect((await commands.saveBot.run({ id: "content", name: "Content", remove: true, deviceOnly: true, dryRun: true })).ok).toBe(false);
+  fetched.send({
+    ...finished("remote", "content"),
+    state: "waiting_approval",
+    question: { callId: "style", prompt: "Choose", options: ["Brief", "Full"] },
+  });
+  await vi.waitFor(() => expect(state().active?.job).toBe("remote"));
+  expect(state().active?.question?.callId).toBe("style");
   device.dispose();
 });

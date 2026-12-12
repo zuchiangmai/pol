@@ -5,6 +5,7 @@ import {
   cleanBotIdList,
   cleanPluginsList,
   defaultIconForRole,
+  hasOpenTask,
   hexId,
   projectBotRoster,
   projectDockSidebarBots,
@@ -358,7 +359,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         nextMap.set(item.job, item);
       }
     }
-    updateLocal({ byJob: nextMap });
+    const status = cur.botStatuses.get(task.bot);
+    const updatedStatus =
+      status?.job === task.job
+        ? new Map(cur.botStatuses).set(task.bot, { ...status, state: task.state, updatedAt: task.updatedAt })
+        : undefined;
+    updateLocal({ byJob: nextMap, ...(updatedStatus ? { botStatuses: updatedStatus } : {}) });
     if (persist) {
       await ctx.data.write(TASKS_STORE_TYPE, task.job, serializeTask(task)).catch(() => {});
     }
@@ -522,6 +528,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const remoteStatus = local.botStatuses.get(bot.id);
           const botJobs = visibleDetails.filter((t) => t.bot === bot.id);
           const latestJob = botJobs[0];
+          const useRemote =
+            remoteStatus?.job &&
+            !local.deletedJobs.has(remoteStatus.job) &&
+            (hasOpenTask(remoteStatus.state) ||
+              !latestJob ||
+              (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
+          const head = useRemote ? remoteStatus : latestJob;
+          const summary = useRemote
+            ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
+            : latestJob?.text || latestJob?.ask;
+
           const botMemories = [...local.memories.values()].filter((m) => m.bot === bot.id);
           const memCount = botMemories.length;
           const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id).length;
@@ -529,19 +546,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           statusRecord[bot.id] = {
             bot: bot.id,
             owner: remoteStatus?.owner || cityDid,
-            ...(remoteStatus?.job ? { job: remoteStatus.job } : latestJob ? { job: latestJob.job } : {}),
-            ...(latestJob?.state ? { state: latestJob.state } : remoteStatus?.state ? { state: remoteStatus.state } : {}),
+            ...(head?.job ? { job: head.job } : {}),
+            ...(head?.state ? { state: head.state } : {}),
             ...(tainted ? { tainted: true } : {}),
             unread: remoteStatus?.unread ?? 0,
             memoryCount: Math.max(remoteStatus?.memoryCount ?? 0, memCount),
             routineCount: Math.max(remoteStatus?.routineCount ?? 0, routCount),
-            ...(remoteStatus?.lastSummary
-              ? { lastSummary: remoteStatus.lastSummary }
-              : latestJob?.text
-                ? { lastSummary: latestJob.text.slice(0, 180) }
-                : latestJob
-                  ? { lastSummary: latestJob.ask.slice(0, 180) }
-                  : {}),
+            ...(summary ? { lastSummary: summary.slice(0, 180) } : {}),
             ...(remoteStatus?.workspaceSeq !== undefined ? { workspaceSeq: remoteStatus.workspaceSeq } : {}),
             ...(remoteStatus?.workspaceBytes !== undefined ? { workspaceBytes: remoteStatus.workspaceBytes } : {}),
             updatedAt: Math.max(remoteStatus?.updatedAt ?? 0, latestJob?.updatedAt ?? 0),
@@ -1820,7 +1831,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const syncSelection = async (): Promise<void> => {
         const remoteHomeJob = await syncBotBrain(botId, true, current);
-        if (!current() || input.clearActive || !remoteHomeJob || nextActiveJobId !== undefined) return;
+        if (!current() || input.clearActive || !remoteHomeJob || nextActiveJobId === remoteHomeJob) return;
+        if (nextActiveJobId && state.getSnapshot().botStatuses[botId]?.job !== remoteHomeJob) return;
         const home = await openTask(remoteHomeJob, false, current);
         if (current() && home?.bot === botId && home.owner === auth.cityDid) {
           updateLocal({ activeJobId: home.job });
