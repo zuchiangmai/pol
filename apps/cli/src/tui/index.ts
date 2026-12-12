@@ -5,9 +5,9 @@ import { client } from "./client.ts";
 import { draw } from "./render.ts";
 import { Session } from "./session.ts";
 
-const usage = `Usage: pol tui [--city <did-or-url>] [--dir <path>] [--local]
+const usage = `Usage: pol tui [--city <did-or-url>] [--dir <path>] [--local | --no-local]
 
-Browse your city, sign in, and open personal notes in the terminal.
+Browse your city, switch accounts, manage defaults, and run plugin commands.
 Use ↑ ↓ to move, Enter to open, Esc to go back, ? for keys, and q to quit.`;
 
 export async function runTui(args: string[]): Promise<number> {
@@ -28,6 +28,7 @@ export async function runTui(args: string[]): Promise<number> {
   try {
     const { values } = parseArgs({
       args,
+      allowNegative: true,
       options: {
         help: { type: "boolean", short: "h" },
         dir: { type: "string" },
@@ -50,6 +51,7 @@ export async function runTui(args: string[]): Promise<number> {
   }
   return new Promise<number>((resolve) => {
     let paste: string | undefined;
+    let unwatch: (() => void) | undefined;
     const wasRaw = stdin.isRaw;
     const resize = () => {
       last = [];
@@ -59,6 +61,7 @@ export async function runTui(args: string[]): Promise<number> {
     const stop = () => {
       if (done) return;
       done = true;
+      unwatch?.();
       session.cancel();
       stdin.off("keypress", keypress);
       stdout.off("resize", resize);
@@ -84,7 +87,7 @@ export async function runTui(args: string[]): Promise<number> {
         }
         const input = paste.replace(/\p{Cc}+/gu, " ");
         paste = undefined;
-        if (session.prompt?.kind === "note" || session.prompt?.kind === "filter") void session.key("", input).then(redraw);
+        if (session.prompt && "input" in session.prompt) void session.key("", input).then(redraw);
         return;
       }
       if ((key.ctrl && (name === "c" || name === "d")) || (str === "q" && !session.prompt)) return stop();
@@ -109,6 +112,8 @@ export async function runTui(args: string[]): Promise<number> {
     process.on("SIGTERM", stop);
     stdin.resume();
     stdout.write("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[2J");
-    void session.start().catch(stop);
+    void session.start().then(() => {
+      if (!done) unwatch = session.observe();
+    }, stop);
   });
 }

@@ -582,8 +582,26 @@ Third-party workshop plugin for Pol (\`${id}\`).
 \`\`\`sh
 pol plugin build
 pol plugin check --json
+\`\`\`
+
+When ready to publish, check the active account and city before confirming.
+
+\`\`\`sh
 pol push publish --name ${id} --title "${title}" --version 0.1.0 --code "$(cat dist/plugin.js)"
 \`\`\`
+
+## Terminal and MCP
+
+Run \`pol tui\`, open **Workshop**, and install **${title}**. The enabled
+plugin appears under **Commands** and as **+ ${title}** in the menu.
+Open a command to see its help. Press Enter for options, then \`x\` to run
+or review. Confirm a write with \`y\`. Press \`i\` in Workshop to manage it.
+
+Export commands from \`commands(ctx)\` using \`defineCommands\` in
+\`src/index.ts\`. Each command’s description, argument types and effect
+drive the help, fields and confirmation in the terminal. No separate TUI
+registration is needed. After installation, inspect \`pol ${id} --schema\`
+or start \`pol mcp --apps ${id}\` and request \`tools/list\`.
 
 ## Commands
 

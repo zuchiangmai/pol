@@ -1,6 +1,8 @@
+import { randomSecretKey } from "@pol/zu";
 import { Context } from "cordis";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { EnvError, parseDotenv, VariableStore } from "../src/index.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { EnvError, identityOf, KeyService, parseDotenv, VariableStore } from "../src/index.ts";
+import { FakeIndexedDb } from "./fake-idb.ts";
 
 let device: Context;
 let sent: { url: string; authorization: string | null }[];
@@ -91,4 +93,29 @@ test("a plugin cannot use a variable it was not granted, or one that is missing"
     as("github-sync", (ctx) => ctx.env.fetch("https://api.notion.com/v1/users", { headers: { authorization: "Bearer {{NOTION_TOKEN}}" } })),
   ).rejects.toThrow(/missing variable NOTION_TOKEN/);
   expect(sent).toEqual([]);
+});
+
+test("a browser without OPFS restores local service variables from its existing IndexedDB keyring", async () => {
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  const owner = identityOf("did:zu:first", randomSecretKey());
+  const other = identityOf("did:zu:second", randomSecretKey());
+  const fresh = new Context();
+  try {
+    await device.use(KeyService, { sensitive: [] });
+    device.keys.load(owner);
+    await device.env.update(() => device.env.set("DEMO_KEY", "local-fixture"));
+    device.keys.load(other);
+    await device.env.syncFromDisk();
+    expect(device.env.list()).toEqual([]);
+    await device.fiber.dispose();
+    await fresh.use(KeyService, { sensitive: [] });
+    await fresh.use(VariableStore);
+    fresh.keys.load(owner);
+    await fresh.env.syncFromDisk();
+    expect(fresh.env.list()).toMatchObject([{ name: "DEMO_KEY", secret: true }]);
+    expect(fresh.env.read("DEMO_KEY")).toBeUndefined();
+  } finally {
+    await fresh.fiber.dispose();
+    vi.unstubAllGlobals();
+  }
 });

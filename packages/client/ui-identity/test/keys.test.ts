@@ -411,6 +411,8 @@ test("keysHere over KeyringKv persists multiple accounts in DRISL, activeAccount
 
   await keys.save(alice);
   await keys.save(bob, false);
+  await kv.put(`services:${alice.did}`, new Uint8Array([1]));
+  await kv.put(`services:${bob.did}`, new Uint8Array([2]));
   expect(batches).toBe(2);
   expect((await keys.load())?.did).toBe("did:zu:alice");
   expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:alice", "did:zu:bob"]);
@@ -431,6 +433,8 @@ test("keysHere over KeyringKv persists multiple accounts in DRISL, activeAccount
   expect(await keys.load()).toBeUndefined();
   expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:bob", "did:zu:alice"]);
   await keys.forget("did:zu:alice");
+  expect(await kv.get(`services:${alice.did}`)).toBeUndefined();
+  expect(await kv.get(`services:${bob.did}`)).toEqual(new Uint8Array([2]));
   expect((await keys.list()).map((h) => h.did)).toEqual(["did:zu:bob"]);
 
   const recordDirs = new Set(["pol-records_3adid_3azu_3aalice", "pol-records_3adid_3azu_3abob"]);

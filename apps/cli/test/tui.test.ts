@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { expect, onTestFinished, test } from "vitest";
-import type { Client } from "../src/tui/client.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import type { Client, Reply } from "../src/tui/client.ts";
 import { draw } from "../src/tui/render.ts";
 import { width } from "../src/tui/screen.ts";
 import { Session } from "../src/tui/session.ts";
@@ -53,6 +53,26 @@ test("offline TUI reads and writes with the same local CLI identity", async () =
 function demo(call: Client["call"]): Session {
   return new Session({ call, label: "city.example", host: "https://city.example", local: false }, () => {});
 }
+
+test("the local account menu works before Today finishes and ignores a late reply", async () => {
+  let finish: (() => void) | undefined;
+  const s = demo(async ([app]) => {
+    if (app === "identity") return { data: { accounts: [] }, status: "" };
+    return new Promise<Reply>((resolve) => {
+      finish = () => resolve({ data: { events: [{ title: "Late event" }] }, status: "" });
+    });
+  });
+  const starting = s.start();
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  await s.key("end");
+  await s.key("up");
+  await s.key("return");
+  finish?.();
+  await starting;
+  expect(s.section).toBe("Accounts");
+  expect(s.items.at(-1)?.title).toBe("Add Account");
+  expect(draw(s, 90, 22).join("")).not.toContain("Late event");
+});
 
 test("searches across pages, carries the query forward, and returns to the same event", async () => {
   const seen: string[][] = [];

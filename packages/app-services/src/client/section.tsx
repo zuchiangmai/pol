@@ -206,6 +206,7 @@ function Pane({
   const loose = useServices((s) => s.loose);
   const social = useServices((s) => s.social);
   const personalAi = useServices((s) => s.personalAi);
+  const usingPersonal = list.some((row) => row.name === "ai" && row.chosen === "personal-ai");
   const [importOpen, setImportOpen] = useState(false);
   const [personalAiOpen, setPersonalAiOpen] = useState(false);
   const [catFilter, setCatFilter] = useState("");
@@ -316,12 +317,12 @@ function Pane({
       <p className="hl-foot">{t("Keys and variables imported here stay on this device and are never synced to a server.")}</p>
 
       <ImportSheet open={importOpen} onOpenChange={setImportOpen} importEnv={importEnv} toast={toast} t={t} />
-      {configurePersonalAi ? (
+      {configurePersonalAi && personalAiOpen ? (
         <PersonalAiSheet
-          open={personalAiOpen}
+          key={JSON.stringify([personalAi, usingPersonal])}
           onOpenChange={setPersonalAiOpen}
           current={personalAi}
-          usingPersonal={list.some((row) => row.name === "ai" && row.chosen === "personal-ai")}
+          usingPersonal={usingPersonal}
           configurePersonalAi={configurePersonalAi}
           {...(clearPersonalAi ? { clearPersonalAi } : {})}
           toast={toast}
@@ -740,7 +741,6 @@ const PERSONAL_AI_PRESETS: readonly { readonly id: string; readonly label: strin
 ];
 
 function PersonalAiSheet({
-  open,
   onOpenChange,
   current,
   usingPersonal = false,
@@ -749,7 +749,6 @@ function PersonalAiSheet({
   toast,
   t,
 }: {
-  readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly current: PersonalAiConfig | undefined;
   readonly usingPersonal?: boolean;
@@ -814,7 +813,7 @@ function PersonalAiSheet({
 
   return (
     <Sheet
-      open={open}
+      open
       onOpenChange={(next) => {
         if (!next && !busy) onOpenChange(false);
       }}

@@ -264,6 +264,16 @@ export function readCliConfig(dataDir: string): CliConfig {
   };
 }
 
+export function resolveCliDefaults(
+  options: { readonly dir?: string | undefined; readonly city?: string | undefined; readonly local?: boolean | undefined } = {},
+): { dir: string; config: CliConfig; city?: string; local: boolean } {
+  const dir = resolveConfigDataDir(options.dir);
+  const config = readCliConfig(dir);
+  const city = nonEmptyEnv(options.city) ?? nonEmptyEnv(process.env.POL_CITY) ?? config.city;
+  const local = options.local ?? parseEnvBoolean(process.env.POL_LOCAL) ?? config.local ?? false;
+  return { dir, config, ...(city !== undefined ? { city } : {}), local };
+}
+
 function serializeConfig(config: CliConfig): string {
   const ordered: Record<string, string | boolean> = {};
   if (config.city !== undefined) ordered.city = config.city;

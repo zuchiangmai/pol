@@ -11,6 +11,8 @@ export const about = {
 };
 export const inject = ["services", "env"];
 
-export function apply(ctx: Context): void {
-  ctx.provide("model.services", servicesModel(ctx));
+export async function apply(ctx: Context): Promise<void> {
+  const model = servicesModel(ctx);
+  await ctx.env.syncFromDisk().catch(() => undefined);
+  ctx.provide("model.services", model);
 }

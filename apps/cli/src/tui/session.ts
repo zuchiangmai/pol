@@ -1,10 +1,19 @@
-import { type Client, record, text } from "./client.ts";
-import { type Item, loadPage, type Page, type Period, type Section, searchFields, sections } from "./pages.ts";
+import { type CliConfigKey, setCliConfigValue, unsetCliConfigValue } from "@pol/command/config-store";
+import type { AppSchemaEntry } from "@pol/command/format";
+import { hasMarketplaceStateOnDisk } from "@pol/command/service";
+import { loadCommandSchemas } from "../command.ts";
+import { AccountChanged, type Client, client, record, text } from "./client.ts";
+import { type Field, type Form, formFor, inputFor, maskInput, outputLines, restoreProvider } from "./forms.ts";
+import { observeDevice } from "./observe.ts";
+import { type Action, commands, type Item, loadPage, type Page, type Period, type Section, searchFields, sections } from "./pages.ts";
 import { clean } from "./screen.ts";
 
 type View = { page: Page; selection: number; filter: string };
 type Prompt =
   | { kind: "note" | "filter"; input: string }
+  | { kind: "setting"; input: string; key: CliConfigKey }
+  | { kind: "field"; input: string; field: Field }
+  | { kind: "confirm"; form: Form; scroll: number; label?: string }
   | { kind: "login"; link: string; check: string; scroll: number; copied?: boolean }
   | { kind: "logout" }
   | { kind: "signed"; check: string }
@@ -19,7 +28,12 @@ function placeholder(title: string): View {
 }
 
 export class Session {
-  readonly cli: Client;
+  cli: Client;
+  private did: string | null = null;
+  private schemas: readonly AppSchemaEntry[] = [];
+  private pluginId = "";
+  private loadingToday: AbortSignal | undefined;
+  installed = false;
   readonly redraw: () => void;
   who = "";
   menu = 0;
@@ -42,8 +56,27 @@ export class Session {
     this.redraw = redraw;
   }
 
+  get plugins() {
+    return this.schemas.filter((entry) => entry.installed);
+  }
+
+  get loadingHome() {
+    return this.inMenu && this.pending !== undefined && this.pending.signal === this.loadingToday;
+  }
+
+  get heading() {
+    if (this.inMenu) return "home";
+    return this.plugins.find((entry) => entry.installed?.id === this.pluginId)?.app ?? this.section.toLowerCase();
+  }
+
   get menuLabels(): string[] {
-    return [...sections, this.who ? "Sign Out" : "Sign In"];
+    return [...sections, ...this.plugins.map((entry) => `+ ${entry.title || entry.app}`), this.who ? "Sign Out" : "Sign In"];
+  }
+
+  private get scoped(): Client {
+    const cli = this.cli;
+    const did = this.did;
+    return { ...cli, call: (args, signal, progress) => cli.call(args, signal, progress, did) };
   }
 
   get items(): Item[] {
@@ -68,8 +101,16 @@ export class Session {
       await work(controller.signal);
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (this.prompt?.kind === "login" || this.prompt?.kind === "logout") this.prompt = undefined;
-        this.message = error instanceof Error ? clean(error.message) : "Couldn’t load data.";
+        if (error instanceof AccountChanged) {
+          await this.start();
+          this.message = "Account changed. Check the active account and try again.";
+          this.redraw();
+          return;
+        }
+        const message = error instanceof Error ? error.message : "Couldn’t load data.";
+        const fields = this.current.page.kind === "form" ? this.current.page.fields : [];
+        this.message = clean(maskInput(message, fields));
+        if (this.prompt?.kind === "login" || this.prompt?.kind === "logout" || this.prompt?.kind === "confirm") this.prompt = undefined;
       }
     } finally {
       if (controller === this.pending) {
@@ -79,23 +120,137 @@ export class Session {
     }
   }
 
-  async start() {
+  observe() {
+    const dir = this.cli.device?.dir;
+    if (!dir) return () => {};
+    const controller = new AbortController();
+    const { signal } = controller;
+    const stop = observeDevice(
+      dir,
+      () => Boolean(this.pending),
+      async (changes) => {
+        const cli = this.cli;
+        if (changes.has("accounts")) {
+          const { data } = await cli.call(["identity", "whoami", "--local", "--no-daemon"], signal);
+          if (signal.aborted || cli !== this.cli) return;
+          if ((text(record(data.active).did) || null) !== this.did) {
+            await this.start();
+            this.message = "Account changed.";
+            this.redraw();
+            return;
+          }
+        }
+        if (changes.has("defaults") && cli.device) {
+          const next = client(cli.device.options);
+          if (JSON.stringify(next.device?.config) !== JSON.stringify(cli.device.config)) {
+            await this.start();
+            return;
+          }
+        }
+        if (changes.has("apps")) {
+          const previous = this.plugins;
+          await this.refreshSchemas(signal);
+          if (signal.aborted || cli !== this.cli) return;
+          const id =
+            this.pluginId ||
+            [...this.history, this.current].map(({ page }) => (page.kind === "list" ? page.appId : page.command?.appId)).find(Boolean);
+          const version = (entries: readonly AppSchemaEntry[]) => entries.find((entry) => entry.installed?.id === id)?.installed?.version;
+          if (id && version(previous) !== version(this.plugins)) {
+            this.prompt = undefined;
+            this.inMenu = true;
+            this.history = [];
+            this.current = placeholder(this.section);
+            this.pluginId = "";
+            this.message = "Apps changed. Choose an app.";
+          }
+          if (!this.pending && !this.pluginId && (this.section === "Workshop" || this.section === "Commands")) {
+            const root = this.history[0] ?? this.current;
+            const selected = root.page.kind === "list" ? root.page.items[root.selection] : undefined;
+            const scoped = this.scoped;
+            const next = await loadPage(
+              { ...cli, call: (args, signal) => scoped.call([...args, "--local"], signal) },
+              this.section,
+              signal,
+              {
+                schemas: this.schemas,
+                installed: this.installed,
+                cursor: this.cursors.at(-1) ?? "",
+              },
+            );
+            if (signal.aborted || root !== (this.history[0] ?? this.current)) return;
+            root.page = next;
+            if (next.kind === "list" && !root.filter)
+              root.selection = Math.max(
+                0,
+                next.items.findIndex((item) => item.title === selected?.title),
+              );
+          }
+          this.redraw();
+        }
+      },
+    );
+    return () => {
+      controller.abort();
+      stop();
+    };
+  }
+
+  private async refreshSchemas(signal?: AbortSignal) {
+    const cli = this.cli;
+    const schemas = await loadCommandSchemas(this.cli.device);
+    if (signal?.aborted || cli !== this.cli) return;
+    const selected = this.plugins[this.menu - sections.length]?.installed?.id;
+    const last = this.menu === this.menuLabels.length - 1;
+    this.schemas = schemas;
+    if (last) this.menu = this.menuLabels.length - 1;
+    if (selected) {
+      const index = this.plugins.findIndex((entry) => entry.installed?.id === selected);
+      this.menu = index < 0 ? sections.indexOf("Commands") : sections.length + index;
+    }
+  }
+
+  private reset() {
+    this.who = "";
+    this.did = null;
+    this.schemas = [];
+    this.stats = [];
+    this.history = [];
+    this.prompt = undefined;
+    this.current = placeholder("Today");
+    this.section = "Today";
+    this.pluginId = "";
+    this.installed = false;
+    this.menu = 0;
+    this.inMenu = true;
     this.loaded = false;
     this.query = "";
     this.cursors = [""];
+  }
+
+  async start() {
+    this.reset();
     await this.request(async (signal) => {
-      const result = await this.cli.call(["identity", "whoami", "--local", "--no-daemon"], signal);
+      if (this.cli.device) this.cli = client(this.cli.device.options);
+      await this.identify(signal);
       if (signal.aborted) return;
-      this.identify(result.data.active);
+      if (this.cli.device && hasMarketplaceStateOnDisk(this.cli.device.dir)) await this.refreshSchemas(signal);
+      if (signal.aborted) return;
+      this.loadingToday = signal;
       this.redraw();
       const page = await loadPage(this.cli, "Today", signal);
-      if (!signal.aborted) this.show(page);
+      if (signal.aborted) return;
+      this.show(page);
     });
   }
 
-  private identify(active: unknown) {
-    const account = record(active);
-    this.who = text(account.nickname) || text(account.handle) || text(account.name) || (account.did ? "Signed In" : "");
+  private async identify(signal: AbortSignal) {
+    const { data } = await this.cli.call(["identity", "whoami", "--local", "--no-daemon"], signal);
+    if (signal.aborted) return;
+    const active = record(data.active);
+    const next = text(active.did) || null;
+    if (this.did !== next) this.reset();
+    this.did = next;
+    this.who = text(active.nickname) || text(active.handle) || text(active.name) || next?.slice(-8) || "";
   }
 
   private show(page: Page) {
@@ -104,43 +259,204 @@ export class Session {
     this.loaded = true;
   }
 
-  private async load(section: Section, cursors = [""], period: Period = "upcoming", query = "") {
-    this.inMenu = false;
+  private async load(section: Section, cursors = [""], period: Period = "upcoming", query = "", pluginId = "", refresh = false) {
     this.history = [];
-    this.section = section;
     this.current = placeholder(section);
     this.loaded = false;
-    this.cursors = cursors;
-    this.period = period;
-    this.query = query;
+    this.inMenu = false;
     await this.request(async (signal) => {
-      const page = await loadPage(this.cli, section, signal, { period, query, cursor: cursors.at(-1) ?? "" });
+      if (refresh && this.cli.device) {
+        this.cli = client(this.cli.device.options);
+        await this.identify(signal);
+        if (signal.aborted) return;
+        this.stats = [];
+      }
+      this.inMenu = false;
+      this.section = section;
+      this.pluginId = pluginId;
+      this.cursors = cursors;
+      this.period = period;
+      this.query = query;
+      if (section === "Commands" || section === "Workshop" || section === "Settings" || refresh) {
+        await this.refreshSchemas(signal);
+        if (signal.aborted) return;
+      }
+      if (pluginId) {
+        const target = this.plugins.find((app) => app.installed?.id === pluginId);
+        if (!target) throw new Error("This app is unavailable. Open Workshop.");
+        this.show(commands(target));
+        return;
+      }
+      const cli =
+        section === "Notes" || section === "Passport" || section === "Accounts" || section === "Workshop" ? this.scoped : this.cli;
+      const page = await loadPage(cli, section, signal, {
+        period,
+        query,
+        cursor: cursors.at(-1) ?? "",
+        schemas: this.schemas,
+        installed: this.installed,
+      });
       if (!signal.aborted) this.show(page);
     });
   }
 
   private async open() {
     if (this.inMenu) {
+      if (this.loadingHome) this.cancel();
       const section = sections[this.menu];
+      const plugin = this.plugins[this.menu - sections.length];
+      if (plugin?.installed) return this.load("Commands", [""], "upcoming", "", plugin.installed.id);
       if (!section) return this.account();
-      if (section === this.section && this.loaded && !this.message && !this.pending) {
+      if (section === "Today" && this.section === "Today" && this.loaded && !this.history.length && !this.message) {
         this.inMenu = false;
         return;
       }
+      if (section === "Workshop") this.installed = false;
       return this.load(section);
     }
-    const selected = this.items[this.current.selection];
-    if (!selected || this.pending) return;
+    const { page, selection } = this.current;
+    if (page.kind === "detail" && page.command) {
+      const { app, name, spec } = page.command;
+      if (app === "identity" && name === "receiveLogin") return this.account(true);
+      if (app === "services" && !this.did && spec.effect === "write") {
+        this.message = "Sign in to save service settings on this device.";
+        return;
+      }
+      const form = formFor(page.command);
+      if (!form.fields.length) return this.submit(form);
+      if (app === "services" && name === "configurePersonalAi") {
+        return this.request(async (signal) => {
+          const { data } = await this.scoped.call(["services", "status", "--local"], signal);
+          if (signal.aborted) return;
+          restoreProvider(form, data);
+          this.history.push(this.current);
+          this.show(form);
+        });
+      }
+      this.history.push(this.current);
+      this.show(form);
+      return;
+    }
+    if (page.kind === "form") {
+      const field = page.fields[selection];
+      if (!field) return this.submit(page);
+      if (field.choices.length) {
+        const index = field.value === undefined ? -1 : field.choices.indexOf(field.value);
+        field.value = field.choices[(index + 1) % field.choices.length] ?? "";
+      } else {
+        this.prompt = { kind: "field", field, input: field.value ?? "" };
+      }
+      this.message = "";
+      return;
+    }
+    const selected = this.items[selection];
+    if (!selected) return;
+    if ("action" in selected) return this.act(selected.action);
     await this.request(async (signal) => {
-      const page = await selected.open(signal);
+      const next = await selected.open(signal);
       if (signal.aborted) return;
       this.history.push(this.current);
-      this.show(page);
+      this.show(next);
     });
   }
 
-  private async account() {
-    if (this.who) {
+  private async act(action: Action) {
+    switch (action.kind) {
+      case "switch":
+        if (action.active) return;
+        return this.request(async (signal) => {
+          await this.scoped.call(["identity", "unlock", "--did", action.did, "--local", "--no-daemon"], signal);
+          if (!signal.aborted) await this.start();
+        });
+      case "signIn":
+        return this.account(true);
+      case "setting": {
+        const key = action.key;
+        const value = this.cli.device?.config[key];
+        if (key === "local" || key === "daemon") return this.configure(key, String(!value));
+        this.prompt = { kind: "setting", key, input: text(value) };
+        return;
+      }
+      case "manage": {
+        const spec = this.schemas.find((entry) => entry.app === "workshop")?.commands[action.name];
+        if (!spec) return;
+        const form = formFor({ app: "workshop", name: action.name, spec });
+        const field = form.fields.find((f) => f.name === "app");
+        if (!field) return;
+        field.value = action.app;
+        this.prompt = { kind: "confirm", form, scroll: 0, label: action.label };
+      }
+    }
+  }
+
+  private configure(key: CliConfigKey, value?: string) {
+    const device = this.cli.device;
+    if (!device) return;
+    try {
+      if (value) {
+        if (key === "city" || key === "host") {
+          if (/^https?:\/\//i.test(value)) {
+            const url = new URL(value);
+            if (url.username || url.password) throw new Error("Enter a URL without credentials.");
+          }
+        }
+        setCliConfigValue(device.dir, key, value);
+      } else unsetCliConfigValue(device.dir, key);
+      this.cli = client(device.options);
+      this.stats = [];
+      this.prompt = undefined;
+      const index = this.current.selection;
+      return this.load("Settings").then(() => {
+        this.current.selection = index;
+        const effective = key === "local" ? this.cli.local : key === "city" ? this.cli.device?.city : undefined;
+        this.message = effective !== undefined && value && String(effective) !== value ? "Default saved. A launch option is active." : "";
+      });
+    } catch (error) {
+      this.message = error instanceof Error ? clean(error.message) : "Check this setting.";
+    }
+  }
+
+  private async submit(form: Form, approved = false) {
+    const { app, name, spec } = form.command;
+    let args: string;
+    try {
+      args = JSON.stringify(inputFor(form.fields));
+    } catch (error) {
+      this.message = error instanceof Error ? error.message : "Check the fields.";
+      return;
+    }
+    if (!approved && (spec.effect === "write" || spec.confirm)) {
+      this.message = "";
+      this.prompt = { kind: "confirm", form, scroll: 0 };
+      return;
+    }
+    const managing = this.prompt?.kind === "confirm" && this.prompt.label !== undefined;
+    await this.request(async (signal) => {
+      const flags = approved && spec.confirm ? ["--yes"] : [];
+      const result = await this.scoped.call([form.command.appId ?? app, name, "--input", args, ...flags], signal);
+      if (signal.aborted) return;
+      this.prompt = undefined;
+      if (app === "identity" && spec.effect === "write") {
+        await this.start();
+        return;
+      }
+      if (managing) {
+        await this.load("Workshop");
+        return;
+      }
+      if (app === "workshop" && spec.effect === "write") {
+        await this.refreshSchemas(signal);
+        if (signal.aborted) return;
+      }
+      const lines = outputLines(result.data, form.fields);
+      for (const field of form.fields) if (field.masked) delete field.value;
+      this.history.push(this.current);
+      this.show({ kind: "detail", title: form.title, lines, status: result.status });
+    });
+  }
+
+  private async account(add = false) {
+    if (!add && this.who) {
       this.prompt = { kind: "logout" };
       return;
     }
@@ -152,85 +468,90 @@ export class Session {
     const prompt: Prompt = { kind: "login", link: "", check: "", scroll: 0 };
     this.prompt = prompt;
     await this.request(async (signal) => {
-      const result = await this.cli.call(["identity", "receiveLogin", "--host", host, "--no-daemon"], signal, (event) => {
+      const result = await this.scoped.call(["identity", "receiveLogin", "--host", host, "--no-daemon"], signal, (event) => {
         if (signal.aborted) return;
         if (event.type === "login_code") prompt.link = text(event.url);
         if (event.type === "login_check") prompt.check = text(event.checkNumber);
         this.redraw();
       });
       if (signal.aborted) return;
-      this.identify(result.data.active);
+      this.reset();
+      const active = record(result.data.active);
+      this.did = text(active.did) || null;
+      this.who = text(active.nickname) || text(active.handle) || text(active.name) || this.did?.slice(-8) || "";
       this.prompt = { kind: "signed", check: prompt.check };
-      this.loaded = false;
-      this.current = placeholder("Today");
-      this.history = [];
-      this.section = "Today";
-      this.inMenu = true;
     });
   }
 
   private async edit(key: string, typed: string) {
     const prompt = this.prompt;
     if (!prompt) return;
-    if (prompt.kind === "login" || prompt.kind === "help") {
+    if ("scroll" in prompt) {
       if (key === "down" || key === "j") prompt.scroll++;
       if (key === "up" || key === "k") prompt.scroll = Math.max(0, prompt.scroll - 1);
     }
-    if (this.pending && (prompt.kind === "logout" || prompt.kind === "note")) return;
+    if (this.pending && prompt.kind !== "login" && prompt.kind !== "help") return;
     if (key === "escape" || (key === "return" && (prompt.kind === "help" || prompt.kind === "signed"))) {
       if (prompt.kind === "login") this.cancel();
       this.prompt = undefined;
       this.message = "";
       if (prompt.kind === "signed") {
-        this.menu = key === "return" ? sections.indexOf("Passport") : 0;
-        if (key === "return") return this.load("Passport");
-        return this.start();
+        await this.start();
+        if (key === "return") {
+          this.menu = sections.indexOf("Passport");
+          return this.load("Passport");
+        }
       }
       return;
     }
-    if (prompt.kind === "logout" && key === "y" && !this.pending) {
-      await this.request(async (signal) => {
-        await this.cli.call(["identity", "signOut", "--no-daemon"], signal);
-        if (signal.aborted) return;
-        this.prompt = undefined;
-        this.who = "";
-        this.menu = 0;
-        this.history = [];
-        this.current = placeholder("Today");
-        this.section = "Today";
-        this.inMenu = true;
+    if (prompt.kind === "logout" && key === "y") {
+      return this.request(async (signal) => {
+        await this.scoped.call(["identity", "signOut", "--local", "--no-daemon"], signal);
+        if (!signal.aborted) await this.start();
       });
-      if (!this.who) await this.start();
-      return;
     }
-    if (prompt.kind !== "filter" && prompt.kind !== "note") return;
+    if (prompt.kind === "confirm" && key === "y") return this.submit(prompt.form, true);
+    if (!("input" in prompt)) return;
     if (key === "return") {
+      if (prompt.kind === "setting") return this.configure(prompt.key, prompt.input.trim());
+      if (prompt.kind === "field") {
+        prompt.field.value = prompt.input;
+        this.prompt = undefined;
+        this.current.selection++;
+        return;
+      }
       if (prompt.kind === "filter") {
         this.prompt = undefined;
         if (searchFields[this.section]) return this.load(this.section, [""], this.period, prompt.input.trim());
         this.current.filter = prompt.input;
         this.current.selection = 0;
-      } else if (prompt.input.trim() && !this.pending) {
+      } else if (prompt.input.trim()) {
         await this.request(async (signal) => {
-          const reply = await this.cli.call(
+          const reply = await this.scoped.call(
             ["notes", "write", "--local", "--input", JSON.stringify({ text: prompt.input.trim() })],
             signal,
           );
           if (signal.aborted) return;
           if (!reply.data.written) throw new Error("Couldn’t save the note.");
           this.prompt = undefined;
+          await this.load("Notes");
         });
-        if (!this.prompt) await this.load("Notes");
       }
     } else if (key === "backspace") {
       prompt.input = Array.from(prompt.input).slice(0, -1).join("");
-    } else if (typed && prompt.input.length + typed.length <= (prompt.kind === "note" ? 20000 : 200)) {
+    } else if (typed) {
+      if (prompt.input.length + typed.length > (prompt.kind === "filter" ? 200 : 20000)) {
+        this.message = "Text is too long.";
+        return;
+      }
       prompt.input += typed;
+      this.message = "";
     }
   }
 
   async key(key: string, typed = "", step = 10) {
     if (this.prompt) return this.edit(key, typed);
+    if (this.pending && !this.loadingHome && key !== "escape" && key !== "left") return;
     const page = this.current.page;
     const down = key === "down" || key === "j";
     const up = key === "up" || key === "k";
@@ -240,7 +561,10 @@ export class Session {
       this.full = !this.full;
     } else if (key === "escape" || key === "left") {
       this.message = "";
-      if (this.inMenu) return;
+      if (this.inMenu) {
+        if (this.loadingHome) this.cancel();
+        return;
+      }
       this.cancel();
       if (this.current.filter) {
         this.current.filter = "";
@@ -256,22 +580,40 @@ export class Session {
       await this.open();
     } else if (key === "tab") {
       this.inMenu = true;
+      if (page.kind === "form") {
+        this.history = [];
+        this.current = placeholder(this.section);
+      }
     } else if (key === "r" && !this.pending) {
       if (this.inMenu) {
-        this.current = placeholder("Today");
-        this.section = "Today";
-        this.history = [];
+        const menu = this.menu;
+        const plugin = this.plugins[menu - sections.length]?.installed?.id;
         await this.start();
-      } else if (!this.history.length) await this.load(this.section, this.cursors, this.period, this.query);
+        if (plugin) {
+          const index = this.plugins.findIndex((item) => item.installed?.id === plugin);
+          this.menu = index >= 0 ? sections.length + index : sections.indexOf("Commands");
+        } else this.menu = Math.min(menu, this.menuLabels.length - 1);
+      } else if (!this.history.length) await this.load(this.section, this.cursors, this.period, this.query, this.pluginId, true);
     } else if (this.inMenu) {
       if (down || up) this.menu = (this.menu + (down ? 1 : -1) + this.menuLabels.length) % this.menuLabels.length;
       if (key === "home") this.menu = 0;
       if (key === "end") this.menu = this.menuLabels.length - 1;
     } else if (down || up || key === "pagedown" || key === "pageup" || key === "home" || key === "end") {
-      const max = page.kind === "list" ? this.items.length - 1 : Number.MAX_SAFE_INTEGER;
+      const max = page.kind === "list" ? this.items.length - 1 : page.kind === "form" ? page.fields.length : Number.MAX_SAFE_INTEGER;
       const delta = down ? 1 : up ? -1 : key === "pagedown" ? step : key === "pageup" ? -step : key === "home" ? -max : max;
       this.current.selection = Math.max(0, Math.min(max, this.current.selection + delta));
+    } else if (page.kind === "form") {
+      const field = page.fields[this.current.selection];
+      if (key === "backspace" && field) delete field.value;
+      if (key === "x") return this.submit(page);
     } else if (page.kind === "list" && !this.pending) {
+      const selected = this.items[this.current.selection];
+      if (key === "backspace" && selected && "action" in selected && selected.action.kind === "setting")
+        return this.configure(selected.action.key);
+      if (this.section === "Workshop" && !this.history.length && key === "i") {
+        this.installed = !this.installed;
+        return this.load("Workshop");
+      }
       if (key === "/") this.prompt = { kind: "filter", input: this.query || this.current.filter };
       if (this.history.length) return;
       if (key === "n" && this.section === "Notes") {

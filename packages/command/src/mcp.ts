@@ -94,11 +94,12 @@ interface ToolCallExecutionContext {
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 
 /** Usage text for `pol mcp`. */
-export const MCP_USAGE = `Usage: pol mcp [--dir <path>] [--city <did-or-url>] [--local] [--pass <token-or-file>] [--apps <a,b,c>] [--compact]
+export const MCP_USAGE = `Usage: pol mcp [--dir <path>] [--city <did-or-url>] [--local | --no-local] [--pass <token-or-file>] [--apps <a,b,c>] [--compact]
 
 Start the stdio Model Context Protocol (MCP) server exposing Pol apps as tools.
 
 Options:
+  --no-local      Override saved local mode for this session
   --apps <a,b,c>  Expose only the listed comma-separated apps
   --compact       Expose 3 progressive meta-tools (pol.apps, pol.describe, pol.call)`;
 

@@ -334,6 +334,7 @@ test("importing text with zero valid variables keeps the Sheet open with an inli
 
 test("personal AI BYOK sheet saves device-local endpoint and shows domain badges", async () => {
   const calls: string[] = [];
+  const table = cell(TABLE);
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -347,7 +348,7 @@ test("personal AI BYOK sheet saves device-local endpoint and shows domain badges
       <ServicesSection
         {...kit}
         {...PANE}
-        useServices={hookOf(cell(TABLE))}
+        useServices={hookOf(table)}
         choose={async () => {}}
         setKey={async () => {}}
         deleteKey={async () => {}}
@@ -366,4 +367,11 @@ test("personal AI BYOK sheet saves device-local endpoint and shows domain badges
   await act(async () => form.requestSubmit());
   expect(calls).toHaveLength(1);
   expect(calls[0]).toContain("http://127.0.0.1:11434/v1");
+  const personalAi = { label: "Device sample", model: "test-model", baseUrl: "https://provider.invalid/v1", hasKey: true };
+  act(() => table.set({ ...TABLE, personalAi }));
+  act(() => (box.querySelector("[data-personal-ai]") as HTMLButtonElement).click());
+  const values = () => [...document.querySelectorAll<HTMLInputElement>(".sv-byok-form input")].map((input) => input.value);
+  expect(values().slice(0, 4)).toEqual([personalAi.label, personalAi.baseUrl, personalAi.model, ""]);
+  act(() => table.set(TABLE));
+  expect(values()).not.toContain(personalAi.baseUrl);
 });

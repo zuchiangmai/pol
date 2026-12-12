@@ -145,6 +145,11 @@ function isRegularFile(path: string): boolean {
   return Boolean(st && !st.isSymbolicLink() && st.isFile());
 }
 
+function rosterStamp(path: string) {
+  const stat = lstatSync(path, { throwIfNoEntry: false, bigint: true });
+  return stat?.isFile() ? `${stat.ino}:${stat.mtimeNs}:${stat.size}` : "";
+}
+
 export function readSavedCity(dataDir: string): ResolvedCityInfo | undefined {
   const file = join(dataDir, "cli-city.json");
   const st = lstatSync(file, { throwIfNoEntry: false });
@@ -565,6 +570,8 @@ export class CommandService extends Service {
   private readonly fallbackIdemStore = createMemoryIdempotencyStore();
   private readonly inFlightIdem = new Map<string, Promise<void>>();
   private readonly listingSummaries = new Map<string, string>();
+  private persistedRoster: string | undefined;
+  private rosterStamp = "";
   private readonly handleResolver: (handle: string) => string | undefined;
 
   constructor(ctx: Context, config: CommandServiceConfig) {
@@ -623,13 +630,8 @@ export class CommandService extends Service {
       }
       if (this.disposed) return;
 
-      const cliAppsPath = join(this.dataDir, CLI_APPS_FILE);
       const appsService = this.ctx.get("apps", false) as AppsService | undefined;
-      if (appsService && isRegularFile(cliAppsPath)) {
-        try {
-          appsService.hydrateRoster(readFileSync(cliAppsPath, "utf8"));
-        } catch {}
-      }
+      await this.refreshCliApps();
 
       const cityInfo = await resolveCityOption(this.config.city, this.dataDir, this.local, { useEnv: false });
       this.remoteOrigin = cityInfo.origin;
@@ -790,6 +792,36 @@ export class CommandService extends Service {
     return isPlainRecord(linkCfg) && typeof linkCfg.origin === "string" && linkCfg.origin.trim() !== "";
   }
 
+  private async refreshCliApps(): Promise<void> {
+    const apps = this.ctx.get("apps", false) as AppsService | undefined;
+    if (!apps) return;
+    const path = join(this.dataDir, CLI_APPS_FILE);
+    const stamp = rosterStamp(path);
+    if (stamp === this.rosterStamp) return;
+    const text = stamp ? readFileSync(path, "utf8") : undefined;
+    if (text === this.persistedRoster) {
+      this.rosterStamp = stamp;
+      return;
+    }
+    const previous = apps.installedThirdPartyApps();
+    try {
+      apps.hydrateRoster(text ?? "{}");
+    } catch {
+      if (!this.initializing) throw new Error("Couldn’t read installed apps. Try again.");
+      return;
+    }
+    this.persistedRoster = text;
+    this.rosterStamp = stamp;
+    this.activated.clear();
+    const current = new Map(apps.installedThirdPartyApps().map((app) => [app.id, app]));
+    for (const before of previous) {
+      const after = current.get(before.id);
+      if (after?.enabled && !after.waiting && after.listing === before.listing && after.code === before.code) continue;
+      this.lastKnownDescriptors.delete(before.id);
+      await apps.unmountWorker(before.id);
+    }
+  }
+
   private persistCliApps(): void {
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!currentApps) return;
@@ -798,7 +830,11 @@ export class CommandService extends Service {
     const hasChoices = Object.keys(currentApps.choices()).length > 0;
     if (!hasThirdParty && !hasChoices && !isRegularFile(cliAppsPath)) return;
     try {
-      writePrivateTextFile(cliAppsPath, currentApps.serializeRoster());
+      const next = currentApps.serializeRoster();
+      if (next === this.persistedRoster || this.rosterStamp !== rosterStamp(cliAppsPath)) return;
+      writePrivateTextFile(cliAppsPath, next);
+      this.rosterStamp = rosterStamp(cliAppsPath);
+      this.persistedRoster = next;
     } catch {}
   }
 
@@ -1022,6 +1058,7 @@ export class CommandService extends Service {
   }
 
   async commandsOf(appName: string): Promise<CommandMap | undefined> {
+    await this.refreshCliApps();
     const cliToolCmds = this.ctx.get("cliTools", false)?.get(appName)?.commands;
     if (cliToolCmds) return cliToolCmds;
 
@@ -1138,6 +1175,10 @@ export class CommandService extends Service {
     const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
     const identity = getUntyped<IdentityMirror>(this.ctx, "identity");
     await identity?.syncFromDisk?.().catch(() => undefined);
+    await this.ctx
+      .get("env", false)
+      ?.syncFromDisk()
+      .catch(() => undefined);
     if (caughtUp > 0) {
       if (this.resolvedCityDid !== "") {
         await this.ctx
@@ -1204,6 +1245,7 @@ export class CommandService extends Service {
   }
 
   async schemas(): Promise<readonly AppSchemaEntry[]> {
+    await this.refreshCliApps();
     const catalog = this.ctx.get("commandCatalog", false);
     const catalogBase = catalog ? await catalog.loadAllAppSchemas() : [];
     const cliTools = this.ctx.get("cliTools", false);
@@ -1256,6 +1298,7 @@ export class CommandService extends Service {
       this.lastKnownDescriptors.set(tp.id, descriptors);
       dynamicEntries.push({
         app: exposedApp,
+        installed: { id: tp.id, version: tp.version },
         group: "market",
         title: tp.title,
         summary: this.listingSummaries.get(tp.id) ?? `${tp.title} (${tp.version})`,

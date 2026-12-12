@@ -3,7 +3,7 @@ import { type AiUsage, type AiUsageQuery, aiResult } from "@pol/contract/svc/quo
 import type { PersonalAiInput, ServiceRow, Services } from "./model.ts";
 
 interface ServicesCommandOps {
-  snapshot(): Services;
+  snapshot(): Services | Promise<Services>;
   aiUsage?(input: AiUsageQuery): Promise<AiUsage>;
   choose(service: string, source: string | undefined): Promise<void>;
   setKey(name: string, value: string): Promise<void>;
@@ -140,7 +140,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
         },
         nextStep: "Open the city’s Services settings to check availability.",
         async run(input) {
-          if (!ops.aiUsage || !ops.snapshot().rows.some((row) => row.name === "quota" && row.active)) {
+          if (!ops.aiUsage || !(await ops.snapshot()).rows.some((row) => row.name === "quota" && row.active)) {
             return { ok: true, data: { offered: false } };
           }
           return { ok: true, data: { offered: true, usage: await ops.aiUsage(input) } };
@@ -162,7 +162,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
           nextCursor: opt(str()),
         }),
         async run({ limit, cursor }) {
-          const snap = ops.snapshot();
+          const snap = await ops.snapshot();
           const raw = cursor?.trim() ?? "";
           if (limit === undefined && raw === "") {
             return { ok: true as const, data: snap };
@@ -207,7 +207,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
           nextCursor: opt(str()),
         }),
         async run({ service, limit, cursor }) {
-          const all = ops.snapshot().rows;
+          const all = (await ops.snapshot()).rows;
           const q = service?.trim();
           const filtered = q ? all.filter((r) => r.name === q) : all;
           const page = paginateRows(filtered, { limit, cursor });
@@ -297,7 +297,18 @@ export function servicesCommands(ops: ServicesCommandOps) {
           if (!fn) return refused("unavailable", "The city doesn’t offer this.", undefined, "Unsupported.");
           const baseUrl = args.baseUrl.trim();
           const model = args.model.trim();
-          if (!URL.canParse(baseUrl)) return refused("invalid", "Enter a valid http:// or https:// address.", "baseUrl", "Pass valid URL.");
+          const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
+          if (!url || !["http:", "https:"].includes(url.protocol)) {
+            return refused("invalid", "Enter a valid http:// or https:// address.", "baseUrl", "Pass a valid URL.");
+          }
+          if (url.username || url.password || url.search || url.hash) {
+            return refused(
+              "invalid",
+              "Enter an HTTP or HTTPS base URL without credentials, query, or fragment.",
+              "baseUrl",
+              "Pass the endpoint URL and API key separately.",
+            );
+          }
           if (!model) return refused("invalid", "Enter a model name.", "model", "Pass model.");
           await fn(args);
           return { ok: true as const, data: { configured: true, baseUrl, model } };

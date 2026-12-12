@@ -6,12 +6,39 @@ import { expect, test, vi } from "vitest";
 import * as postApp from "../src/index.ts";
 import { postMaterialsUnit } from "../src/materials.ts";
 import type { PostModel } from "../src/model.ts";
+import type { PostCtx } from "../src/studio.ts";
 import { Notes, postNotesUnit } from "../src/units.ts";
 import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 10, 25, 4, 0, 0);
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
+
+test("a short-lived command runtime can unload Post while the initial draft is being saved", async () => {
+  let closeStore: (() => void) | undefined;
+  const device = start(
+    {
+      ...postApp,
+      apply(ctx: PostCtx) {
+        vi.spyOn(ctx.data, "write").mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              closeStore = () => reject(new Error("database is not open"));
+            }),
+        );
+        postApp.apply(ctx);
+      },
+    },
+    { me: ADA, now: NOW },
+  );
+  const studio = drivePost(device.model<PostModel>("post"));
+  await vi.waitFor(() => expect(closeStore).toBeDefined());
+  const refresh = studio.refreshConnections();
+  device.dispose();
+  closeStore?.();
+  await expect(refresh).resolves.toBeUndefined();
+  expect(studio.sources.studio.getSnapshot().drafts).toHaveLength(0);
+});
 
 test("postNotesUnit folds records deterministically in any arrival order and ignores unrelated records", async () => {
   const device = start(postApp, { me: ADA, now: NOW });

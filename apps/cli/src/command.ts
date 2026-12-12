@@ -6,6 +6,7 @@ import {
   DEFAULT_CLI_IO,
   parseResumePreflight,
   prepareCliCommand,
+  resolveAllSchemas,
   runSchemaWithCatalog,
 } from "@pol/command/cli-runner";
 import { stringifyJson } from "@pol/command/json-codec";
@@ -46,6 +47,10 @@ const STATIC_SCHEMA_RESOLVER: CliSchemaResolver = {
     }
   },
 };
+
+export function loadCommandSchemas(options?: { dir: string; city?: string }) {
+  return options ? resolveAllSchemas(STATIC_SCHEMA_RESOLVER, options) : STATIC_SCHEMA_RESOLVER.loadAllAppSchemas();
+}
 
 export async function runSchemaCli(argv: readonly string[], io: CliIo = DEFAULT_CLI_IO): Promise<number> {
   return runSchemaWithCatalog(argv, STATIC_SCHEMA_RESOLVER, io);
@@ -106,16 +111,18 @@ export async function runResumeCli(
 export async function runCommandCli(
   argv: readonly string[],
   io: CliIo = DEFAULT_CLI_IO,
-  options?: { readonly warmRuntime?: CommandRuntime; readonly signal?: AbortSignal },
+  options?: { readonly warmRuntime?: CommandRuntime; readonly signal?: AbortSignal; readonly expectedDid?: string | null },
 ): Promise<number> {
+  const account = options?.expectedDid !== undefined ? { expectedDid: options.expectedDid } : {};
   if (options?.warmRuntime) {
     return options.warmRuntime.app.ctx.cliRunner.runCommand(argv, io, {
+      ...account,
       ...(options.signal ? { signal: options.signal } : {}),
       warm: true,
     });
   }
 
-  const prepared = await prepareCliCommand(argv, STATIC_SCHEMA_RESOLVER, io);
+  const prepared = await prepareCliCommand(argv, STATIC_SCHEMA_RESOLVER, io, account);
   if (prepared.kind === "done") return prepared.code;
 
   if (prepared.pass?.brokerToken !== undefined) {
