@@ -17976,6 +17976,12 @@
   ],
   "demos": [
     {
+      "s": "Retry a pending request before sending more messages."
+    },
+    {
+      "s": "Assistant was unloaded."
+    },
+    {
       "s": "助手",
       "ctx": "manifest.name",
       "en": "Assistant"

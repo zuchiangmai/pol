@@ -34,6 +34,7 @@ import { type CheckpointRecord, type CheckpointStore, DEFAULT_CHECKPOINT_KEEP_CO
 import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
+import { inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { buildRoleSystemPrompt, canAccessJob, formatBotMemoryMarkdown, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import type {
@@ -92,6 +93,7 @@ export interface AgentCompleter {
 export type LlmCompleter = AgentCompleter;
 
 export interface LoopLimits {
+  readonly who?: Live<Who>;
   readonly enabled: Live<boolean>;
   readonly defaultSlot: Live<string>;
   readonly running: Live<number>;
@@ -215,7 +217,7 @@ interface ActiveRun {
   readonly asker: string;
   readonly owner: string;
   readonly controller: AbortController;
-  readonly steers: string[];
+  lease?: RunLease;
   readonly backgroundHooks: Array<{
     readonly bot?: string;
     readonly incrementUnreadOnDone?: boolean;
@@ -336,6 +338,12 @@ function isReachablePublicHttpsGate(urlRaw: string | undefined): urlRaw is strin
   }
 }
 
+type ExecutingRun = ActiveRun & { readonly lease: RunLease };
+
+function isActiveTask(job: AgentJobRow): boolean {
+  return job.state === "queued" || job.state === "running" || job.state === "waiting_approval";
+}
+
 export class AgentRunner {
   private readonly city: string;
   private readonly store: AgentStore;
@@ -407,6 +415,35 @@ export class AgentRunner {
     });
     if (opts.onJobClosed) this.onJobClosed = opts.onJobClosed;
     this.now = opts.now ?? Date.now;
+    this.recover();
+    const ticker = setInterval(() => {
+      for (const [jobId, run] of this.active) {
+        if (!run.stopped && run.lease && !this.store.inbox.renew(run.lease)) {
+          run.stopped = true;
+          run.controller.abort(new Error("The job lease has expired."));
+          this.gate.revokeJob(jobId);
+        }
+      }
+      this.recover();
+    }, LEASE_MS / 3);
+    ticker.unref();
+    this.onDispose(() => clearInterval(ticker));
+  }
+
+  private recover(): void {
+    if (this.disposed || !readLive(this.limits.enabled)) return;
+    this.store.recoverRunning(this.city, this.now());
+    for (const jobId of this.store.inbox.queued(this.city, readLive(this.limits.running))) {
+      if (this.active.has(jobId)) continue;
+      const job = this.store.getJobInCity(this.city, jobId);
+      if (!job) continue;
+      try {
+        this.assertCapacity(job.payer);
+      } catch {
+        continue;
+      }
+      this.schedule(jobId, job.payer, job.owner);
+    }
   }
 
   getSessionTaint(jobId: string): ReaderScope {
@@ -432,10 +469,7 @@ export class AgentRunner {
   }
 
   async waitForJob(jobId: string): Promise<void> {
-    const run = this.active.get(jobId);
-    if (run) {
-      await run.promise;
-    }
+    while (this.active.has(jobId)) await this.active.get(jobId)?.promise;
   }
 
   isReady(): boolean {
@@ -561,8 +595,11 @@ export class AgentRunner {
     readonly role: AgentRoleId;
     readonly profile?: AiCapabilityProfileId;
   } {
+    return this.store.transaction(() => this.acceptStart(asker, input, bgTrigger));
+  }
+
+  private acceptStart(asker: string, input: StartJobInput, bgTrigger?: BackgroundBotTrigger): ReturnType<AgentRunner["start"]> {
     this.assertEnabled();
-    this.cloudComputer();
     const ask = input.ask.trim();
     if (!ask) throw new SvcFailure("bad", "give a non-empty prompt in ask");
     const explicitProfileId = parseCapabilityProfile(input.profile);
@@ -632,9 +669,13 @@ export class AgentRunner {
     const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
+    const digest = inputDigest({ ...input, id: undefined, ask, owner });
+    const receipt = { digest, ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}) };
     if (cleanClientId !== undefined) {
-      const existing = this.store.findJobByClientId(this.city, asker, cleanClientId);
+      const existing = this.store.findJobByClientId(this.city, asker, cleanClientId, digest);
       if (existing) {
+        this.requireAccessible(asker, existing.id);
+        if (existing.owner !== owner || existing.bot !== bot) throw new SvcFailure("bad", "Request ID conflict.");
         return {
           job: existing.id,
           state: existing.state,
@@ -646,6 +687,7 @@ export class AgentRunner {
       }
     }
 
+    this.cloudComputer();
     this.gate.checkBudget(asker);
     const slot = parseSlot(input.slot ?? resolvedProfile?.slot ?? readLive(this.limits.defaultSlot));
     const think = input.think !== undefined ? input.think === true : (resolvedProfile?.think ?? false);
@@ -653,7 +695,7 @@ export class AgentRunner {
     const defaultProfileSteps = resolvedProfile ? Math.min(maxStepsLimit, resolvedProfile.budget.maxSteps) : undefined;
     const maxSteps = input.maxSteps === undefined ? defaultProfileSteps : Math.max(1, Math.min(maxStepsLimit, Math.trunc(input.maxSteps)));
 
-    const botHead = bot ? this.store.getBotHead(this.city, owner, bot) : undefined;
+    const botHead = bot ? this.store.getBotHead(this.city, owner, bot, asker) : undefined;
     const memories = bot ? this.store.listMemories(this.city, owner, bot) : [];
     const explicitSoul = input.soul !== undefined ? input.soul.trim() || undefined : undefined;
     const effectiveSoul = input.soul !== undefined ? explicitSoul : botHead?.soul;
@@ -678,6 +720,7 @@ export class AgentRunner {
 
     if (input.fromJob !== undefined && input.fromJob.trim() !== "") {
       const srcJob = this.requireAccessible(asker, input.fromJob.trim());
+      if (srcJob.owner === this.city && srcJob.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
       branchedFromJobId = srcJob.id;
       const targetSeq =
         input.fromCheckpoint !== undefined ? Math.trunc(input.fromCheckpoint) : srcJob.checkpoints[srcJob.checkpoints.length - 1]?.seq;
@@ -738,10 +781,10 @@ export class AgentRunner {
     if (bot && input.continueBot === true && (!input.fromJob || input.fromJob.trim() === "") && botHead?.homeJobId) {
       const homeJob = this.store.getOwnedJob(this.city, owner, botHead.homeJobId);
       if (homeJob) {
-        if (homeJob.state === "waiting_approval") {
-          throw new SvcFailure("bad", "job is waiting for approval; approve or stop it first");
-        }
         const now = this.now();
+        const steering = isActiveTask(homeJob);
+        if (!steering) this.assertCapacity(asker, homeJob.id);
+        this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, ...receipt }, steering ? "steer" : "start");
         const mergedJobTaint = intersectReaderScopes(homeJob.taint, initialTaint);
         if (mergedJobTaint.kind === "readers") {
           this.taint.hydrate(homeJob.id, mergedJobTaint);
@@ -791,10 +834,10 @@ export class AgentRunner {
         });
 
         const activeRun = this.active.get(homeJob.id);
-        if (activeRun && !activeRun.stopped && (homeJob.state === "running" || homeJob.state === "queued")) {
+        if (steering) {
           if (bgTrigger) {
             this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
-            activeRun.backgroundHooks.push({
+            activeRun?.backgroundHooks.push({
               bot,
               ...(bgTrigger.incrementUnreadOnDone ? { incrementUnreadOnDone: true } : {}),
               ...(bgTrigger.onComplete ? { onComplete: bgTrigger.onComplete } : {}),
@@ -825,11 +868,10 @@ export class AgentRunner {
               updatedAt: now,
             });
           }
-          activeRun.steers.push(ask);
           this.store.appendEvent(homeJob.id, "steer", { text: ask, bot }, now);
           return {
             job: homeJob.id,
-            state: homeJob.state,
+            state: this.store.inbox.saving(homeJob.id) ? "queued" : homeJob.state,
             bot,
             owner: homeJob.owner,
             role: nextRole,
@@ -837,7 +879,6 @@ export class AgentRunner {
           };
         }
 
-        this.assertCapacity(owner, homeJob.id);
         const priorWithoutSystem = homeJob.messages.filter((m, idx) => !(idx === 0 && m.role === "system"));
         const nextMessages: StoredMessage[] = [
           { role: "system", content: refreshedSystem },
@@ -888,7 +929,6 @@ export class AgentRunner {
           now,
         );
         this.schedule(homeJob.id, asker, owner, {
-          piPrompt: ask,
           ...(bgTrigger
             ? {
                 backgroundHook: {
@@ -946,6 +986,7 @@ export class AgentRunner {
       { role: "user", content: ask },
     ];
 
+    this.assertCapacity(asker);
     const createdAt = this.now();
     const { job, created } = this.store.createJob({
       city: this.city,
@@ -960,7 +1001,7 @@ export class AgentRunner {
       ...(effectiveSoul !== undefined ? { soul: effectiveSoul } : {}),
       ...(plugins !== undefined ? { plugins } : {}),
       ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
-      ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
+      ...receipt,
       ask,
       slot,
       think,
@@ -995,14 +1036,6 @@ export class AgentRunner {
       }
       if (bgTrigger) {
         this.store.appendEvent(job.id, bgTrigger.kind, bgTrigger.eventPayload, createdAt);
-      }
-      try {
-        this.assertCapacity(owner, job.id);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        this.store.updateJob(job.id, { state: "failed", error: message, updatedAt: this.now() });
-        this.store.appendEvent(job.id, "error", { error: message }, this.now());
-        throw err;
       }
       if (branchedFromJobId) {
         this.attachments.copyJobFiles(branchedFromJobId, job.id);
@@ -1114,18 +1147,19 @@ export class AgentRunner {
       if (!candidate || !canAccessJob(this.city, asker, candidate.owner, this.isCoordinator)) {
         throw new SvcFailure("none", `no agent job ${explicitJobId}`);
       }
+      if (candidate.owner === this.city && candidate.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
       if (candidate.owner !== owner) {
         throw new SvcFailure("deny", "cannot hand off across different owners");
       }
       srcJob = candidate;
     } else {
-      const fromHead = this.store.getBotHead(this.city, owner, fromBot);
+      const fromHead = this.store.getBotHead(this.city, owner, fromBot, asker);
       if (fromHead?.homeJobId) {
         srcJob = this.store.getOwnedJob(this.city, owner, fromHead.homeJobId);
       }
     }
 
-    const fromHead = this.store.getBotHead(this.city, owner, fromBot);
+    const fromHead = this.store.getBotHead(this.city, owner, fromBot, asker);
     let sourceTaint: ReaderScope = fromHead?.taint ?? PUBLIC_SCOPE;
     if (srcJob) {
       sourceTaint = intersectReaderScopes(sourceTaint, intersectReaderScopes(srcJob.taint, this.taint.current(srcJob.id)));
@@ -1240,8 +1274,9 @@ export class AgentRunner {
   ): Promise<{ readonly job: string; readonly state: AgentJobState; readonly restoredSeq: number }> {
     this.assertEnabled();
     const job = this.requireAccessible(asker, input.job);
+    if (job.owner === this.city && job.asker !== asker) throw new SvcFailure("deny", "Choose one of your own sessions.");
     const active = this.active.get(job.id);
-    if ((active && !active.stopped) || job.state === "running") {
+    if ((active && !active.stopped) || isActiveTask(job)) {
       throw new SvcFailure("busy", "stop the running job before restoring a checkpoint");
     }
     const seq = Math.trunc(input.seq);
@@ -1278,25 +1313,30 @@ export class AgentRunner {
       if (followUpAsk.length > maxChars) {
         throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
       }
-      this.assertCapacity(job.owner);
+      this.assertCapacity(asker);
       this.gate.checkBudget(asker);
       const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
-      this.store.updateJob(job.id, {
-        state: "queued",
-        beginTurn: true,
-        text: null,
-        stopReason: null,
-        error: null,
-        pending: null,
-        question: null,
-        plan: basePlan,
-        deliverables: baseDeliverables,
-        messages: nextMessages,
-        updatedAt: now,
+      this.store.transaction(() => {
+        const current = this.requireAccessible(asker, job.id);
+        if (isActiveTask(current) || current.updatedAt !== job.updatedAt) throw new SvcFailure("busy", "Job changed during restore.");
+        this.store.inbox.enqueue({ jobId: job.id, asker, prompt: followUpAsk, at: now }, "say");
+        this.store.updateJob(job.id, {
+          state: "queued",
+          beginTurn: true,
+          text: null,
+          stopReason: null,
+          error: null,
+          pending: null,
+          question: null,
+          plan: basePlan,
+          deliverables: baseDeliverables,
+          messages: nextMessages,
+          updatedAt: now,
+        });
+        this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
+        this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
       });
-      this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
-      this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
-      this.schedule(job.id, asker, job.owner, { piPrompt: followUpAsk });
+      this.schedule(job.id, asker, job.owner);
       return { job: job.id, state: "queued", restoredSeq: seq };
     }
 
@@ -1317,6 +1357,10 @@ export class AgentRunner {
   }
 
   approve(asker: string, input: ApproveJobInput): { readonly job: string; readonly state: AgentJobState } {
+    return this.store.transaction(() => this.acceptApproval(asker, input));
+  }
+
+  private acceptApproval(asker: string, input: ApproveJobInput): ReturnType<AgentRunner["approve"]> {
     this.assertEnabled();
     const job = this.requireAccessible(asker, input.job);
     if (job.state !== "waiting_approval" || !job.pending) {
@@ -1373,8 +1417,9 @@ export class AgentRunner {
       patchedInput = input.input;
     }
 
-    this.assertCapacity(job.owner);
-    this.gate.checkBudget(asker);
+    this.requireAccessible(job.payer, job.id);
+    this.assertCapacity(job.payer, job.id);
+    this.gate.checkBudget(job.payer);
 
     const decision: PendingApproval = {
       ...job.pending,
@@ -1399,26 +1444,34 @@ export class AgentRunner {
           ? `Owner answered your question: ${extractedAnswer ?? "Approved"}`
           : "Owner declined the question; proceed with the safest default."
         : undefined;
-    this.schedule(job.id, asker, job.owner, {
-      decision,
-      allow: input.allow,
-      ...(resumePiPrompt ? { piPrompt: resumePiPrompt } : {}),
-    });
+    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: resumePiPrompt ?? "", at: now }, "approval", { decision, allow: input.allow });
+    this.schedule(job.id, job.payer, job.owner);
     return { job: job.id, state: "queued" };
   }
 
   say(asker: string, jobId: string, rawText: string, opts?: SayJobOptions): { readonly job: string; readonly state: AgentJobState } {
+    return this.store.transaction(() => this.acceptSay(asker, jobId, rawText, opts));
+  }
+
+  private acceptSay(asker: string, jobId: string, rawText: string, opts?: SayJobOptions): ReturnType<AgentRunner["say"]> {
+    this.assertEnabled();
     const text = rawText.trim();
     if (!text) throw new SvcFailure("bad", "give non-empty text");
+    if (text.length > readLive(this.limits.maxChars)) throw new SvcFailure("big", "Message too long.");
     const job = this.requireAccessible(asker, jobId);
-    if (job.state === "waiting_approval") {
-      throw new SvcFailure("bad", "job is waiting for approval; approve or stop it first");
+    const steering = isActiveTask(job);
+    if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
+    if (!steering) {
+      this.cloudComputer();
+      this.assertCapacity(asker, job.id);
+      this.gate.checkBudget(asker);
     }
 
     const blobsAllowed = job.uses === undefined || job.uses.includes("blobs");
     const preparedAtts = this.prepareAttachments(asker, job.owner, opts?.attachments, blobsAllowed);
 
     const now = this.now();
+    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: text, at: now }, steering ? "steer" : "say");
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
     const memories = job.bot ? this.store.listMemories(this.city, job.owner, job.bot) : [];
     if (memories.some((m) => m.tainted)) {
@@ -1455,8 +1508,7 @@ export class AgentRunner {
       ]),
     ];
 
-    const active = this.active.get(job.id);
-    if (active && !active.stopped && (job.state === "running" || job.state === "queued")) {
+    if (steering) {
       if (preparedAtts.stagedFiles.length > 0) {
         const prev = this.pendingBootstraps.get(job.id);
         this.pendingBootstraps.set(job.id, {
@@ -1471,7 +1523,6 @@ export class AgentRunner {
           updatedAt: now,
         });
       }
-      active.steers.push(text);
       this.store.appendEvent(
         job.id,
         "steer",
@@ -1481,15 +1532,10 @@ export class AgentRunner {
         },
         now,
       );
-      return { job: job.id, state: job.state };
+      return { job: job.id, state: this.store.inbox.saving(job.id) ? "queued" : job.state };
     }
 
-    this.assertEnabled();
-    this.cloudComputer();
-    this.assertCapacity(job.owner, job.id);
-    this.gate.checkBudget(asker);
-
-    const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot) : undefined;
+    const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot, job.asker) : undefined;
     const effectiveSoul = opts?.soul !== undefined ? explicitSoul : (job.soul ?? botHead?.soul);
     const effectiveSchemas = opts?.pluginSchemas !== undefined ? cleanSchemas : job.pluginSchemas;
 
@@ -1536,11 +1582,15 @@ export class AgentRunner {
       messages: nextMessages,
       updatedAt: now,
     });
-    this.schedule(job.id, asker, job.owner, { piPrompt: text });
+    this.schedule(job.id, asker, job.owner);
     return { job: job.id, state: "queued" };
   }
 
   stop(asker: string, jobId: string): { readonly job: string; readonly state: AgentJobState } {
+    return this.store.transaction(() => this.cancel(asker, jobId));
+  }
+
+  private cancel(asker: string, jobId: string): ReturnType<AgentRunner["stop"]> {
     const job = this.requireAccessible(asker, jobId);
     const active = this.active.get(job.id);
     if (active) {
@@ -1550,6 +1600,7 @@ export class AgentRunner {
     this.gate.revokeJob(job.id);
     this.releaseJobSession(job.id);
     if (job.state === "done" || job.state === "stopped" || job.state === "failed") {
+      if (job.state !== "done") this.store.inbox.finish(job.id, "cancelled", this.now());
       return { job: job.id, state: job.state };
     }
     const now = this.now();
@@ -1560,12 +1611,13 @@ export class AgentRunner {
       question: null,
       updatedAt: now,
     });
+    this.store.inbox.finish(job.id, "cancelled", now);
     this.store.appendEvent(job.id, "stopped", { reason: "stopped by user" }, now);
     return { job: job.id, state: "stopped" };
   }
 
   async drain(): Promise<void> {
-    await Promise.allSettled([...this.active.values()].map((run) => run.promise));
+    while (this.active.size) await Promise.allSettled([...this.active.values()].map((run) => run.promise));
   }
 
   onDispose(cb: () => void): void {
@@ -1584,6 +1636,7 @@ export class AgentRunner {
     }
     for (const [jobId, run] of this.active) {
       run.stopped = true;
+      if (run.lease) this.store.inbox.relinquish(run.lease);
       run.controller.abort(new Error("host shutting down"));
       this.gate.revokeJob(jobId);
     }
@@ -1609,7 +1662,7 @@ export class AgentRunner {
     if (!readLive(this.limits.enabled)) throw new SvcFailure("busy", "agent service is paused by operator");
   }
 
-  private assertCapacity(owner: string, excludeJobId?: string): void {
+  private assertCapacity(asker: string, excludeJobId?: string): void {
     const maxTotal = readLive(this.limits.running);
     const maxPerPerson = readLive(this.limits.maxPerPerson);
     let total = 0;
@@ -1617,7 +1670,7 @@ export class AgentRunner {
     for (const [id, run] of this.active) {
       if (run.stopped || id === excludeJobId) continue;
       total++;
-      if (run.owner === owner) mine++;
+      if (run.asker === asker) mine++;
     }
     if (total >= maxTotal || mine >= maxPerPerson) {
       throw new SvcFailure("busy", "too many agent jobs running; wait for one to finish");
@@ -1637,9 +1690,6 @@ export class AgentRunner {
     asker: string,
     owner: string,
     resume?: {
-      readonly decision?: PendingApproval;
-      readonly allow?: boolean;
-      readonly piPrompt?: string;
       readonly backgroundHook?: {
         readonly bot?: string;
         readonly incrementUnreadOnDone?: boolean;
@@ -1654,7 +1704,6 @@ export class AgentRunner {
       asker,
       owner,
       controller,
-      steers: [],
       backgroundHooks: resume?.backgroundHook ? [resume.backgroundHook] : [],
       stopped: false,
       promise: Promise.resolve(),
@@ -1662,7 +1711,15 @@ export class AgentRunner {
     const previous = this.active.get(jobId);
     this.active.set(jobId, run);
     run.promise = (previous?.promise ?? Promise.resolve())
-      .then(() => this.runLoop(jobId, run, resume))
+      .then(() =>
+        this.store.inbox.withRun(undefined, () => {
+          if (this.disposed || run.stopped || this.active.get(jobId) !== run) return;
+          const lease = this.store.inbox.claim(jobId, this.now(), this.now);
+          if (!lease) return;
+          const executing = Object.assign(run, { lease });
+          return this.store.inbox.withRun(lease, () => this.runLoop(jobId, executing));
+        }),
+      )
       .finally(() => {
         if (this.active.get(jobId) === run) this.active.delete(jobId);
       });
@@ -1672,18 +1729,20 @@ export class AgentRunner {
     if (run.backgroundHooks.length === 0) return;
     const hooks = run.backgroundHooks.splice(0, run.backgroundHooks.length);
     const now = this.now();
-    for (const hook of hooks) {
-      if (hook.bot && hook.incrementUnreadOnDone && (state === "done" || state === "waiting_approval")) {
-        this.store.upsertBotHead({
-          city: this.city,
-          owner: run.owner,
-          bot: hook.bot,
-          unreadDelta: 1,
-          updatedAt: now,
-        });
+    this.store.inbox.withRun(undefined, () => {
+      for (const hook of hooks) {
+        if (hook.bot && hook.incrementUnreadOnDone && (state === "done" || state === "waiting_approval")) {
+          this.store.upsertBotHead({
+            city: this.city,
+            owner: run.owner,
+            bot: hook.bot,
+            unreadDelta: 1,
+            updatedAt: now,
+          });
+        }
+        hook.onComplete?.(jobId, state);
       }
-      hook.onComplete?.(jobId, state);
-    }
+    });
   }
 
   private async saveJobCheckpoint(
@@ -1723,42 +1782,49 @@ export class AgentRunner {
     }
 
     const now = this.now();
-    const record = this.checkpoints.save(this.city, current.owner, jobId, label, archiveBytes, now);
-    this.store.saveCheckpointState(jobId, record.seq, {
-      messages,
-      plan: current.plan,
-      deliverables: current.deliverables,
-      ...(text !== undefined ? { text } : {}),
-      workspaceArchive,
-    });
-    const botHead = current.bot ? this.store.getBotHead(this.city, current.owner, current.bot) : undefined;
-    const protectedSeq = workspaceArchive ? record.seq : botHead?.latestCkptJobId === jobId ? botHead.latestCkptSeq : undefined;
-    const keptCheckpoints = this.checkpoints.prune(this.city, current.owner, jobId, DEFAULT_CHECKPOINT_KEEP_COUNT, protectedSeq);
-    this.store.pruneCheckpointStates(
-      jobId,
-      keptCheckpoints.map((c) => c.seq),
-    );
-    this.store.updateJob(jobId, { checkpoints: keptCheckpoints, updatedAt: now });
-    this.store.appendEvent(jobId, "checkpoint", { seq: record.seq, label: record.label, bytes: record.bytes, sha256: record.sha256 }, now);
-    if (current.bot) {
-      const mergedTaint = intersectReaderScopes(current.taint, this.taint.current(jobId));
-      this.store.upsertBotHead({
-        city: this.city,
-        owner: current.owner,
-        bot: current.bot,
-        ...(workspaceArchive
-          ? {
-              latestCkptJobId: jobId,
-              latestCkptSeq: record.seq,
-              latestCkptBytes: record.bytes,
-            }
-          : {}),
-        taint: mergedTaint,
-        ...(text !== undefined && text.trim() !== "" ? { lastSummary: text.trim().slice(0, 280) } : {}),
-        updatedAt: now,
+    return this.store.transaction(() => {
+      const record = this.checkpoints.save(this.city, current.owner, jobId, label, archiveBytes, now);
+      this.store.saveCheckpointState(jobId, record.seq, {
+        messages,
+        plan: current.plan,
+        deliverables: current.deliverables,
+        ...(text !== undefined ? { text } : {}),
+        workspaceArchive,
       });
-    }
-    return record;
+      const botHead = current.bot ? this.store.getBotHead(this.city, current.owner, current.bot, current.asker) : undefined;
+      const protectedSeq = workspaceArchive ? record.seq : botHead?.latestCkptJobId === jobId ? botHead.latestCkptSeq : undefined;
+      const keptCheckpoints = this.checkpoints.prune(this.city, current.owner, jobId, DEFAULT_CHECKPOINT_KEEP_COUNT, protectedSeq);
+      this.store.pruneCheckpointStates(
+        jobId,
+        keptCheckpoints.map((c) => c.seq),
+      );
+      this.store.updateJob(jobId, { checkpoints: keptCheckpoints, updatedAt: now });
+      this.store.appendEvent(
+        jobId,
+        "checkpoint",
+        { seq: record.seq, label: record.label, bytes: record.bytes, sha256: record.sha256 },
+        now,
+      );
+      if (current.bot) {
+        const mergedTaint = intersectReaderScopes(current.taint, this.taint.current(jobId));
+        this.store.upsertBotHead({
+          city: this.city,
+          owner: current.owner,
+          bot: current.bot,
+          ...(workspaceArchive
+            ? {
+                latestCkptJobId: jobId,
+                latestCkptSeq: record.seq,
+                latestCkptBytes: record.bytes,
+              }
+            : {}),
+          taint: mergedTaint,
+          ...(text !== undefined && text.trim() !== "" ? { lastSummary: text.trim().slice(0, 280) } : {}),
+          updatedAt: now,
+        });
+      }
+      return record;
+    });
   }
 
   private async prepareWorkspaceSession(job: AgentJobRow, signal: AbortSignal): Promise<void> {
@@ -1813,7 +1879,7 @@ export class AgentRunner {
         }
       }
       if (!baseArchive && job.bot) {
-        const head = this.store.getBotHead(this.city, job.owner, job.bot);
+        const head = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
         if (head?.latestCkptJobId && head.latestCkptSeq) {
           const snap = this.store.getCheckpointState(head.latestCkptJobId, head.latestCkptSeq);
           if (snap?.workspaceArchive) {
@@ -1828,13 +1894,20 @@ export class AgentRunner {
     }
 
     const overlayFiles: SandboxStagedFile[] = [...(bootstrap?.stagedFiles ?? [])];
+    if (!bootstrap && this.attachments.hasDiskBacking) {
+      for (const path of this.attachments.listFiles(job.id)) {
+        if (path.startsWith(".pol/")) continue;
+        const bytes = this.attachments.readFile(job.id, path);
+        if (bytes) overlayFiles.push({ path, bytes });
+      }
+    }
     if (job.pluginSchemas !== undefined && !overlayFiles.some((f) => f.path === ".pol/plugins.json")) {
       overlayFiles.push({
         path: ".pol/plugins.json",
         bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
       });
     }
-    const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot) : undefined;
+    const botHead = job.bot ? this.store.getBotHead(this.city, job.owner, job.bot, job.asker) : undefined;
     const soulText = job.soul ?? botHead?.soul;
     if (job.bot !== undefined || soulText !== undefined) {
       overlayFiles.push({
@@ -1865,7 +1938,7 @@ export class AgentRunner {
 
   private async parkJobForApproval(
     jobId: string,
-    run: ActiveRun,
+    run: ExecutingRun,
     paused: PendingApproval,
     messages: readonly StoredMessage[],
     stepsUsed: number,
@@ -1880,56 +1953,67 @@ export class AgentRunner {
       this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
       return;
     }
-    this.store.updateJob(jobId, {
-      state: "waiting_approval",
-      ...(model !== undefined ? { model } : {}),
-      stepsUsed,
-      tokensUsed,
-      turnElapsedMs,
-      pending: paused,
-      question: question ?? null,
-      messages,
-      updatedAt: this.now(),
-    });
     await this.saveJobCheckpoint(jobId, `Paused: ${paused.tool}`, messages, undefined, signal);
     if (this.liveSandboxSessions.has(jobId)) {
       await this.getSandbox()
         ?.pauseSession?.(jobId)
         .catch(() => undefined);
     }
+    const now = this.now();
+    this.store.transaction(() => {
+      this.store.inbox.acknowledge(run.lease, now);
+      this.store.updateJob(jobId, {
+        state: "waiting_approval",
+        ...(model !== undefined ? { model } : {}),
+        stepsUsed,
+        tokensUsed,
+        turnElapsedMs,
+        pending: paused,
+        question: question ?? null,
+        messages,
+        updatedAt: now,
+      });
+      this.store.inbox.finish(jobId, "waiting_approval", now);
+    });
     this.notifyBackgroundHooks(jobId, run, "waiting_approval");
   }
 
   private async completeJobDone(
     jobId: string,
-    run: ActiveRun,
+    run: ExecutingRun,
     text: string,
     messages: readonly StoredMessage[],
     stepsUsed: number,
     tokensUsed: number,
     model: string | undefined,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.clearLiveDraft(jobId);
-    if (run.stopped || this.disposed) {
-      this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
-      return;
-    }
-    const now = this.now();
-    this.store.updateJob(jobId, {
-      state: "done",
-      ...(model !== undefined ? { model } : {}),
-      stepsUsed,
-      tokensUsed,
-      text,
-      stopReason: null,
-      pending: null,
-      question: null,
-      messages,
-      updatedAt: now,
-    });
+    const saving = this.store.inbox.beginSave(run.lease);
     await this.saveJobCheckpoint(jobId, "Turn complete", messages, text, signal);
-    this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, this.now());
+    const now = this.now();
+    const outcome = this.store.transaction(() => {
+      this.store.inbox.acknowledge(run.lease, now);
+      const pending = this.store.inbox.hasPending(run.lease);
+      this.store.updateJob(jobId, {
+        ...(model !== undefined ? { model } : {}),
+        stepsUsed,
+        tokensUsed,
+        messages,
+        updatedAt: now,
+        ...(!pending ? { state: "done", text, stopReason: null, pending: null, question: null } : {}),
+      });
+      if (pending && !saving) return "continue";
+      this.store.inbox.finish(jobId, "done", now);
+      if (pending) {
+        this.store.inbox.queueNextTurn(run.lease, now);
+        return "queued";
+      }
+      this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed }, now);
+      return "done";
+    });
+    if (outcome === "continue") return false;
+    if (outcome === "queued") this.schedule(jobId, run.asker, run.owner);
     if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
       await this.getSandbox()
@@ -1937,6 +2021,7 @@ export class AgentRunner {
         .catch(() => undefined);
     }
     this.notifyBackgroundHooks(jobId, run, "done");
+    return true;
   }
 
   private async refreshBotMemoryContext(job: AgentJobRow, messages: StoredMessage[], signal: AbortSignal): Promise<void> {
@@ -1954,7 +2039,7 @@ export class AgentRunner {
         updatedAt: this.now(),
       });
     }
-    const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
+    const botHead = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
     const soulText = job.soul ?? botHead?.soul;
     const sandbox = this.getSandbox();
     const refreshedSystem = buildRoleSystemPrompt(job.role, {
@@ -2141,27 +2226,16 @@ export class AgentRunner {
     };
   }
 
-  private async runLoop(
-    jobId: string,
-    run: ActiveRun,
-    resume?: {
-      readonly decision?: PendingApproval;
-      readonly allow?: boolean;
-      readonly piPrompt?: string;
-    },
-  ): Promise<void> {
+  private async runLoop(jobId: string, run: ExecutingRun): Promise<void> {
     let job = this.store.getJob(jobId);
-    if (!job) return;
-    if (run.stopped || this.disposed || job.state === "stopped") return;
-
+    if (!job || run.stopped || this.disposed || job.state !== "running") return;
     const startedAt = this.now();
-    this.store.updateJob(jobId, { state: "running", stopReason: null, updatedAt: startedAt });
     const messages: StoredMessage[] = [...job.messages];
     if (job.taint.kind === "readers") {
       this.taint.hydrate(jobId, job.taint);
     }
     if (job.bot) {
-      const botHead = this.store.getBotHead(this.city, job.owner, job.bot);
+      const botHead = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
       if (botHead?.taint.kind === "readers") {
         this.taint.hydrate(jobId, botHead.taint);
       }
@@ -2178,6 +2252,10 @@ export class AgentRunner {
     let model = job.model;
 
     try {
+      this.requireAccessible(job.payer, jobId);
+      if (job.payer !== this.city && this.limits.who && this.isFn && !this.isFn(job.payer, readLive(this.limits.who))) {
+        throw new SvcFailure("deny", "The original requester no longer has access to the assistant.");
+      }
       const { sandbox, gateUrl } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       await this.prepareWorkspaceSession(job, run.controller.signal);
@@ -2198,21 +2276,23 @@ export class AgentRunner {
           .map((t) => t.name),
       );
 
-      let initialPiPrompt: string;
-      if (resume?.piPrompt) {
-        initialPiPrompt = resume.piPrompt;
-      } else if (resume?.decision && resume.decision.tool !== "ask_owner") {
-        initialPiPrompt = await this.executeApprovedPiTool(job, run, messages, resume.decision, resume.allow === true);
-        messages.push({ role: "user", content: initialPiPrompt });
-      } else {
-        initialPiPrompt = [...messages].reverse().find((m) => m.role === "user")?.content ?? job.ask;
-      }
-
-      let nextPiPrompt = initialPiPrompt;
       while (true) {
         const currentPiJob: AgentJobRow = job;
         await this.flushMidRunBootstrapFiles(currentPiJob, run.controller.signal);
-        const botHead = currentPiJob.bot ? this.store.getBotHead(this.city, currentPiJob.owner, currentPiJob.bot) : undefined;
+        const input = this.store.inbox.dispatch(run.lease, this.now());
+        if (!input) throw new SvcFailure("busy", "No pending input for this job.");
+        const { approval, steers } = input;
+        let prompt = input.prompt;
+        if (approval && approval.decision.tool !== "ask_owner") {
+          prompt = await this.executeApprovedPiTool(job, run, messages, approval.decision, approval.allow);
+        }
+        if (approval) messages.push({ role: "user", content: prompt });
+        for (const content of steers) messages.push({ role: "user", content });
+        const nextPiPrompt = [prompt, ...steers].filter(Boolean).join("\n\n");
+        this.store.inbox.assertCurrent();
+        const botHead = currentPiJob.bot
+          ? this.store.getBotHead(this.city, currentPiJob.owner, currentPiJob.bot, currentPiJob.asker)
+          : undefined;
         const soulText = currentPiJob.soul ?? botHead?.soul;
         const memories = currentPiJob.bot ? this.store.listMemories(this.city, currentPiJob.owner, currentPiJob.bot) : [];
         const systemMsg = messages.find((m) => m.role === "system")?.content ?? buildRoleSystemPrompt(currentPiJob.role);
@@ -2228,6 +2308,7 @@ export class AgentRunner {
 
         const gateSession: GateRunSession = {
           jobId,
+          lease: run.lease,
           runKey: run.runKey,
           city: this.city,
           ...(citySite ? { citySite } : {}),
@@ -2308,6 +2389,7 @@ export class AgentRunner {
           now: this.now,
         });
 
+        this.store.inbox.assertCurrent();
         if (piRes.missingPiBinary) {
           throw new SvcFailure("busy", "The assistant's cloud computer has no pi agent installed.");
         }
@@ -2349,46 +2431,32 @@ export class AgentRunner {
         }
 
         messages.push({ role: "assistant", content: piRes.text });
-        if (run.steers.length > 0 && !run.stopped && !this.disposed) {
-          const drained = run.steers.splice(0, run.steers.length);
-          for (const steer of drained) {
-            messages.push({ role: "user", content: steer });
-          }
-          this.store.updateJob(jobId, {
-            ...(model !== undefined ? { model } : {}),
-            stepsUsed,
-            tokensUsed,
-            messages,
-            updatedAt: this.now(),
-          });
-          job = this.store.getJob(jobId) ?? currentPiJob;
-          nextPiPrompt = drained.join("\n\n");
-          continue;
-        }
-
-        await this.completeJobDone(jobId, run, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal);
-        return;
+        if (await this.completeJobDone(jobId, run, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
+        job = this.store.getJob(jobId) ?? currentPiJob;
       }
     } catch (err) {
-      if (this.active.get(jobId) !== run) return;
+      if (this.active.get(jobId) !== run || !this.store.inbox.isCurrent(run.lease)) return;
       if (run.stopped || this.disposed) {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
         return;
       }
       const failure = this.normalizeRunFailure(err);
       const now = this.now();
-      this.store.updateJob(jobId, {
-        state: "failed",
-        ...(model !== undefined ? { model } : {}),
-        stepsUsed,
-        tokensUsed,
-        error: failure.message,
-        pending: null,
-        question: null,
-        messages,
-        updatedAt: now,
+      this.store.transaction(() => {
+        this.store.updateJob(jobId, {
+          state: "failed",
+          ...(model !== undefined ? { model } : {}),
+          stepsUsed,
+          tokensUsed,
+          error: failure.message,
+          pending: null,
+          question: null,
+          messages,
+          updatedAt: now,
+        });
+        this.store.appendEvent(jobId, "error", { word: failure.word, error: failure.message }, now);
+        this.store.inbox.finish(jobId, "interrupted", now);
       });
-      this.store.appendEvent(jobId, "error", { word: failure.word, error: failure.message }, now);
       this.releaseJobSession(jobId);
       this.notifyBackgroundHooks(jobId, run, "failed");
     }
@@ -2455,18 +2523,21 @@ export class AgentRunner {
       return;
     }
     const now = this.now();
-    this.store.updateJob(jobId, {
-      state: "stopped",
-      stopReason: reason,
-      ...(model !== undefined ? { model } : {}),
-      stepsUsed,
-      tokensUsed,
-      pending: null,
-      question: null,
-      messages,
-      updatedAt: now,
+    this.store.transaction(() => {
+      this.store.updateJob(jobId, {
+        state: "stopped",
+        stopReason: reason,
+        ...(model !== undefined ? { model } : {}),
+        stepsUsed,
+        tokensUsed,
+        pending: null,
+        question: null,
+        messages,
+        updatedAt: now,
+      });
+      this.store.appendEvent(jobId, "stopped", { reason }, now);
+      this.store.inbox.finish(jobId, "interrupted", now);
     });
-    this.store.appendEvent(jobId, "stopped", { reason }, now);
     this.releaseJobSession(jobId);
     this.notifyBackgroundHooks(jobId, run, "stopped");
   }

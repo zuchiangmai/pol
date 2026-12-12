@@ -31,7 +31,7 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
       city: CITY,
       asker: ALICE,
       clientId: "req-1",
-      ask: "Different prompt ignored on idempotent retry",
+      ask: "Summarize city events",
       slot: "main",
       think: false,
       messages: [],
@@ -39,6 +39,18 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
     });
     expect(dup.created).toBe(false);
     expect(dup.job.id).toBe(first.job.id);
+    expect(() =>
+      store.createJob({
+        city: CITY,
+        asker: ALICE,
+        clientId: "req-1",
+        ask: "Changed prompt",
+        slot: "main",
+        think: false,
+        messages: [],
+        now: 1_011,
+      }),
+    ).toThrow(/conflict/i);
 
     expect(store.getOwnedJob(CITY, BOB, first.job.id)).toBeUndefined();
     expect(store.listOwnedJobs(CITY, BOB, 10)).toEqual([]);
@@ -66,8 +78,9 @@ test("AgentStore coexists in host.sqlite, deduplicates by clientId, isolates own
     store.updateJob(first.job.id, { state: "running", updatedAt: 1_050 });
     const recovered = store.recoverRunning(CITY, 2_000);
     expect(recovered).toEqual([first.job.id]);
-    expect(store.getJob(first.job.id)?.state).toBe("failed");
-    expect(store.getJob(first.job.id)?.error).toBe("host restarted");
+    expect(store.getJob(first.job.id)?.state).toBe("stopped");
+    expect(store.getJob(first.job.id)?.stopReason).toContain("review");
+    expect(store.eventsAfter(first.job.id, 2).map((e) => e.kind)).toEqual(["stopped"]);
     expect(store.getJob(paused.job.id)?.state).toBe("waiting_approval");
     expect(store.getJob(paused.job.id)?.pending?.callId).toBe("c1");
   } finally {
