@@ -610,7 +610,9 @@ export function postStudio(ctx: PostCtx): PostModel {
     }
   };
 
-  const loaded = loadLocal();
+  const loaded = loadLocal().catch((error: unknown) => {
+    if (alive) throw error;
+  });
   let reading: Promise<void> = Promise.resolve();
 
   const readQueues = async (): Promise<Map<SocialPlatform, ReadJob[]>> => {
@@ -818,6 +820,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const readBack = async (): Promise<void> => {
     await loaded;
+    if (!alive) return;
     const jobsBy = await readQueues();
     if (!alive || jobsBy.size === 0) return;
     const view = ctx.city.now();
