@@ -295,6 +295,14 @@ test.each(AGENT_ROLE_IDS)("the %s role runs in a cloud computer even when no app
   expect(restricted).toContain("No plugins are granted");
   expect(restricted).not.toContain("pol --list");
   expect(buildRoleSystemPrompt(role, { plugins: ["spaces"] })).toContain("pol --list --json");
+  expect(buildRoleSystemPrompt(role, { plugins: ["spaces"] })).not.toContain("pol archive");
+  expect(buildRoleSystemPrompt(role, { plugins: ["archive"], uses: ["web"] })).not.toContain("pol archive");
+  const prompt = buildRoleSystemPrompt(role, { plugins: ["archive"], uses: ["records"] });
+  expect(prompt).toContain("pol archive index --json");
+  expect(prompt).toContain("--cursor");
+  expect(prompt).toContain("pol archive readRange --json");
+  expect(prompt).toContain("--version");
+  expect(prompt).toContain("--offset");
 });
 
 test.each(["create", "init", "network"])("a cloud computer %s failure hides provider details in the job and events", async (phase) => {

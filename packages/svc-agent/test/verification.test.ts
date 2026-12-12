@@ -7,7 +7,7 @@ import { bodyCid, Cid, encode, RAW, randomSecretKey, recordCid, secretKeySigner,
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer } from "../src/loop.ts";
-import { AgentStore, agentDbPath } from "../src/store.ts";
+import { type AgentEventRow, AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
 import { verifyDelivery } from "../src/verification.ts";
@@ -27,6 +27,7 @@ function mount(...responses: Partial<AgentChatAnswer>[]) {
   const vm = createPiVm(join(root, "vm"));
   const sandbox = vm.sandbox();
   const config = Config({});
+  const toolMessages: string[] = [];
   const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
   const { runner, gate } = agentProvider({
     city,
@@ -41,7 +42,8 @@ function mount(...responses: Partial<AgentChatAnswer>[]) {
     completer: {
       provider: "Mock",
       model: "verification",
-      async chat() {
+      async chat(req) {
+        toolMessages.push(...req.messages.filter((m) => m.role === "tool").map((m) => m.content));
         const next = responses.shift();
         if (!next) throw new Error("Unexpected model call");
         return { model: "verification", tokens: 10, cut: false, text: "", ...next };
@@ -61,8 +63,9 @@ function mount(...responses: Partial<AgentChatAnswer>[]) {
     runner,
     store,
     meter,
-    async addSource(key: string, title: string) {
-      const body = { title };
+    toolMessages,
+    async addSource(key: string, title: string, text = "") {
+      const body = { title, text };
       const cid = bodyCid(body);
       const header = await signRecord(
         { by: asker, to: city, type: "arc/item", key, at: 1000, prev: [], body: cid },
@@ -135,6 +138,74 @@ test("a source required in a draft must refer to an actual result", async () => 
   expect((await h.request("Write an article with sources.")).job.state).toBe("stopped");
   expect((await h.request("Write an article with sources.")).job.state).toBe("done");
   expect(h.meter.used(asker)).toBe(60);
+});
+
+test("archive discovery does not copy unselected record bodies into Pi or task events", async () => {
+  const h = mount(search(), { text: "Town hall." });
+  await h.addSource("one", "Town hall", "NOT_SELECTED".repeat(4000));
+  const { job, events } = await h.request("Shortlist only. Find one candidate from the archive.");
+  expect(job.state).toBe("done");
+  const result = events.find((row) => row.kind === "tool_result");
+  expect(result?.data).toContain("Town hall");
+  expect(result?.data.includes("NOT_SELECTED")).toBe(false);
+  expect(h.toolMessages.length).toBeGreaterThan(0);
+  expect(h.toolMessages.join("").includes("NOT_SELECTED")).toBe(false);
+});
+
+test.each([
+  ["complete", true],
+  ["wrong cursor", false],
+  ["missing first page", false],
+  ["changed snapshot", false],
+  ["partial preview", false],
+  ["sync in progress", false],
+  ["missing items", false],
+  ["local first page", false],
+  ["missing reference", false],
+] as const)("archive shortfalls require consecutive complete pages (%s)", (scenario, expected) => {
+  const events: AgentEventRow[] = [];
+  const page = (cursor: string, data: object, truncated = false) => {
+    const callId = `p${events.length}`;
+    const local = scenario === "local first page" ? " --local" : "";
+    const command = `pol archive index --json${local}${cursor ? ` --cursor '${cursor}'` : ""}`;
+    const sync = !cursor && !local ? { settled: true } : undefined;
+    const output = JSON.stringify({ ok: true, data, truncated, sync });
+    events.push(
+      { kind: "tool_call", seq: events.length + 1, at: 10, data: JSON.stringify({ tool: "bash", callId, input: { command } }) },
+      { kind: "tool_result", seq: events.length + 2, at: 11, data: JSON.stringify({ tool: "bash", callId, result: { output } }) },
+    );
+  };
+  if (scenario !== "missing first page")
+    page("", {
+      snapshot: "one",
+      items: [{ ref: scenario === "missing reference" ? undefined : "talk~one", title: "Seed swap" }],
+      count: 1,
+      hasMore: true,
+      nextCursor: "one:talk~one",
+      syncing: scenario === "sync in progress",
+    });
+  page(
+    scenario === "wrong cursor" ? "one:talk~skipped" : "one:talk~one",
+    {
+      snapshot: scenario === "changed snapshot" ? "two" : "one",
+      items: [{ ref: "talk~two", title: "Town hall" }],
+      count: scenario === "missing items" ? 2 : 1,
+      hasMore: false,
+    },
+    scenario === "partial preview",
+  );
+  const text = scenario === "missing first page" ? "Only Town hall." : "Only Seed swap and Town hall.";
+  expect(
+    verifyDelivery({
+      goal: { kind: "shortlist", count: 3 },
+      text,
+      events,
+      deliverables: [],
+      readable: () => false,
+      published: [],
+      pending: false,
+    }).ok,
+  ).toBe(expected);
 });
 
 const paragraph = { kind: "paragraph", text: "We tested the new workshop format together." };
