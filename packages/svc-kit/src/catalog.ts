@@ -200,7 +200,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       writing: ["gpt-5.4", "gpt-4.1"],
       fast: ["gpt-4.1-mini", "gpt-5.4-mini"],
       vision: ["gpt-5.4", "gpt-4.1"],
-      art: ["gpt-image-1"],
+      art: ["gpt-image-2.5-flare"],
       stt: ["gpt-4o-mini-transcribe", "whisper-1"],
     },
     fields: singleKeyField("openai", "OPENAI_API_KEY"),
@@ -923,7 +923,7 @@ export function resolveArtChain(routes: CityRoutes, hasKey: (provider: string) =
   const candidates: ModelTarget[] = [
     routes.art,
     { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
-    { provider: "openai", model: "gpt-image-1" },
+    { provider: "openai", model: "gpt-image-2.5-flare" },
   ];
   const seen = new Set<string>();
   const out: ModelTarget[] = [];

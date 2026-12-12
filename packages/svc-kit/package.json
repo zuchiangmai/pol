@@ -12,6 +12,7 @@
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "mediabunny": "1.65.2"
   }
 }

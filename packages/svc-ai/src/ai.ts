@@ -220,11 +220,10 @@ export function aiProvider(opts: AiOptions): Provider {
           opts.meter.check(asker, 1);
           const user = createHash("sha256").update(`${city}${asker}`).digest("hex").slice(0, 16);
           try {
-            if (opts.ledger && !asker) throw new SvcFailure("deny", "Sign in to use your AI allowance.");
             const billing = opts.ledger
               ? {
                   ledger: opts.ledger,
-                  payer: asker,
+                  payer: opts.ledger.servicePayer(asker),
                   service: name,
                   purpose: "chat",
                   microsPerMillionTokens: readLive(config.microsPerMillionTokens),

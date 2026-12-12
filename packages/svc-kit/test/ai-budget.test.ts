@@ -186,3 +186,17 @@ test("the spending meter becomes visible on first policy or use, across host con
   ai.reserve(attempt("a"));
   expect(live.list().map((m) => m.key)).toEqual(["ai.spend"]);
 });
+
+test("legacy public services can report guest costs only until a budget takes effect", () => {
+  const { a, ai, attempt, set } = fixture();
+  const guest = ai.servicePayer("");
+  ai.reserve(attempt("public-job", guest));
+  ai.settle("public-job", { source: "provider", cost: 30 });
+  expect(ai.totals().spent).toBe(30);
+  expect(ai.totals(city).used).toBe(0);
+  expect(a.people().find((row) => row.did === guest)).toBeUndefined();
+  set("coordinator", 1_000_000);
+  expect(() => ai.servicePayer("")).toThrow(/sign in/i);
+  expect(() => ai.reserve(attempt("after-policy", guest))).toThrow(/sign in/i);
+  expect(ai.servicePayer(first)).toBe(first);
+});

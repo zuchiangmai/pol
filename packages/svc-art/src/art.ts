@@ -4,12 +4,18 @@ import { description } from "@pol/contract/svc/art";
 import type {} from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
-  asArray,
+  type AiBudget,
   asFailure,
   asObject,
   balanceOf,
   bearerProber,
   CityServiceHub,
+  drawCityImage,
+  fetchImage,
+  type GeneratedImage,
+  type ImageDriver,
+  type ImageRequest,
+  imageType,
   isWho,
   type KeyState,
   type KeyStore,
@@ -23,10 +29,9 @@ import {
   ProviderError,
   probeMsField,
   provider,
-  providerJson,
   resolveArtChain,
   SvcFailure,
-  timedFetch,
+  startMedia,
   type Who,
   watchKey,
   whoField,
@@ -48,6 +53,7 @@ export interface Config {
   readonly keyEnv: string;
   readonly who: Volatile<Who>;
   readonly perDay: Volatile<number>;
+  readonly microsPerImage: Volatile<number>;
   readonly cityPerDay: Volatile<number>;
   readonly maxPictures: Volatile<number>;
   readonly running: Volatile<number>;
@@ -74,6 +80,7 @@ export const Config = fields<Config>({
   keyEnv: field.string("OPENROUTER_API_KEY"),
   who: field.volatile(whoField("resident")),
   perDay: field.volatile(field.integer(0, 10_000, 12)),
+  microsPerImage: field.volatile(field.integer(0, 1_000_000_000, 0)),
   cityPerDay: field.volatile(field.integer(0, 100_000, 80)),
   maxPictures: field.volatile(field.integer(1, 10, 4)),
   running: field.volatile(field.integer(1, 100, 2)),
@@ -85,30 +92,10 @@ export const Config = fields<Config>({
   probeMs: field.volatile(probeMsField()),
 });
 
-export interface Picture {
-  bytes: Uint8Array;
-  mime: string;
-}
-
-export interface DrawRequest {
-  prompt: string;
-  aspect: string;
-  user: string;
-}
-
-export interface Illustrator {
-  readonly provider: string;
-  readonly model: string;
-  draw(req: DrawRequest, key: string): Promise<Picture>;
-}
-
-export function imageType(bytes: Uint8Array): string | undefined {
-  const at = (i: number, ...b: number[]) => b.every((x, j) => bytes[i + j] === x);
-  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
-  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
-  return undefined;
-}
+export type Picture = GeneratedImage;
+export type DrawRequest = ImageRequest;
+export type Illustrator = ImageDriver;
+export { imageType };
 
 export function openrouter(
   base: string,
@@ -119,44 +106,25 @@ export function openrouter(
   const fetcher = opts.fetcher ?? fetch;
   return {
     provider,
+    base,
+    get resolution() {
+      return readLive(opts.resolution);
+    },
     get model() {
       return readLive(model);
     },
-    async draw(req, key) {
-      const currentModel = readLive(model);
-      const maxBytes = readLive(opts.maxBytes);
-      const res = await timedFetch(
-        provider,
+    async draw(request, key, report) {
+      return fetchImage({
+        target: { provider: "openrouter", model: readLive(model) },
+        base,
+        request,
+        key,
+        report,
         fetcher,
-        `${base.replace(/\/$/, "")}/images`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-          body: JSON.stringify({
-            model: currentModel,
-            prompt: req.prompt,
-            n: 1,
-            aspect_ratio: req.aspect,
-            resolution: readLive(opts.resolution),
-            response_format: "b64_json",
-            user: req.user,
-          }),
-        },
-        readLive(opts.timeoutMs),
-      );
-      const declared = Number(res.headers.get("content-length") ?? "0");
-      if (declared > maxBytes * 1.4 + 65_536) {
-        await res.body?.cancel().catch(() => undefined);
-        throw new ProviderError(provider, 502, "the picture is larger than the host keeps");
-      }
-      const first = asObject(asArray(asObject(await providerJson(provider, res))?.data)?.[0]);
-      const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
-      if (b64 === "") throw new ProviderError(provider, 502, "the answer has no picture");
-      if (b64.length > Math.ceil(maxBytes / 3) * 4 + 4) throw new ProviderError(provider, 502, "the picture is larger than the host keeps");
-      const bytes = new Uint8Array(Buffer.from(b64, "base64"));
-      const mime = imageType(bytes);
-      if (!mime) throw new ProviderError(provider, 502, "the answer is not a PNG, JPEG or WebP picture");
-      return { bytes, mime };
+        resolution: readLive(opts.resolution),
+        timeoutMs: readLive(opts.timeoutMs),
+        maxBytes: readLive(opts.maxBytes),
+      });
     },
   };
 }
@@ -179,6 +147,8 @@ export interface Drawn {
 
 interface Job {
   asker: string;
+  model: string;
+  provider: string;
   done: boolean;
   pictures: Drawn[];
   failed?: string;
@@ -191,7 +161,8 @@ export interface ArtOptions {
   keys: KeyState;
   hub?: CityServiceHub;
   meter: Meter;
-  illustrator: Illustrator;
+  illustrator?: Illustrator;
+  ledger?: AiBudget | undefined;
   keep(picture: Picture): Promise<Cid>;
   is(asker: string | undefined, who: Who): boolean;
   now?: () => number;
@@ -218,7 +189,9 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
   const now = opts.now ?? Date.now;
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
-  const routedTarget = () => (hub ? resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] : undefined);
+  const routedTarget = () => hub && resolveArtChain(hub.routes(), (p) => (p === "openrouter" || p === "openai") && hub.hasUsableKey(p))[0];
+  const model = () => illustrator?.model ?? routedTarget()?.model ?? readLive(config.model);
+  const label = () => illustrator?.provider ?? (routedTarget()?.provider === "openai" ? "OpenAI" : "OpenRouter");
   const hasArtKey = (): boolean => keys.key !== undefined || routedTarget() !== undefined;
 
   const prune = () => {
@@ -228,13 +201,40 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
   const runningFor = (asker: string) => [...jobs.values()].some((j) => j.asker === asker && !j.done);
   const running = () => [...jobs.values()].filter((j) => !j.done).length;
 
-  const round = async (job: Job, req: DrawRequest, n: number, key: string, trackOpenRouterKey: boolean): Promise<void> => {
+  const round = async (args: { job: Job; id: string; request: DrawRequest; n: number; key: string; dispatch: () => void }) => {
+    const { job, id, request, n, key, dispatch } = args;
     for (let i = 0; i < n; i++) {
-      const picture = await illustrator.draw(req, key);
-      if (picture.bytes.length > readLive(config.maxBytes)) throw new ProviderError(illustrator.provider, 502, "the picture is too large");
+      const picture = await drawCityImage({
+        hub,
+        request,
+        driver: illustrator,
+        ...(illustrator ? { key } : keys.key ? { key: keys.key } : {}),
+        model: readLive(config.model),
+        timeoutMs: readLive(config.timeoutMs),
+        base: config.base,
+        maxBytes: readLive(config.maxBytes),
+        resolution: readLive(config.resolution),
+        microsPerImage: config.microsPerImage,
+        billing: opts.ledger
+          ? {
+              ledger: opts.ledger,
+              payer: opts.ledger.servicePayer(job.asker),
+              service: name,
+              purpose: "image",
+              task: id,
+              step: String(i + 1),
+            }
+          : undefined,
+        onDispatch(target) {
+          job.model = target.model;
+          job.provider = target.provider;
+          dispatch();
+        },
+      });
+      if (picture.bytes.length > readLive(config.maxBytes)) throw new ProviderError(label(), 502, "the picture is too large");
       const mime = imageType(picture.bytes);
-      if (!mime) throw new ProviderError(illustrator.provider, 502, "not a PNG, JPEG or WebP picture");
-      if (trackOpenRouterKey) keys.worked();
+      if (!mime) throw new ProviderError(label(), 502, "not a PNG, JPEG or WebP picture");
+      if (job.provider === "openrouter") keys.worked();
       job.pictures.push({ ref: await opts.keep({ bytes: picture.bytes, mime }), mime, size: picture.bytes.length });
     }
   };
@@ -247,9 +247,9 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         keys,
         store: opts.store,
         get provider() {
-          return illustrator.provider;
+          return label();
         },
-        model: () => illustrator.model,
+        model,
         is,
         ...(opts.probe ? { probe: opts.probe } : {}),
         ...(opts.noted ? { noted: opts.noted } : {}),
@@ -264,16 +264,17 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
           drawn: job.pictures.length,
           pictures: job.pictures.map((p) => ({ ...p })),
           ...(job.failed !== undefined ? { failed: job.failed } : {}),
-          ...(job.done ? { model: illustrator.model, at: job.at } : {}),
+          ...(job.done ? { model: job.model, at: job.at } : {}),
         };
       },
       async start(input, ctx) {
         const asker = ctx.asker ?? "";
+        opts.ledger?.servicePayer(asker);
         prune();
         const activeTarget = routedTarget();
         const usesPrimaryOpenRouter = activeTarget === undefined || activeTarget.provider === "openrouter";
-        const key = activeTarget !== undefined ? (hub?.keyOf(activeTarget.provider) ?? "") : keys.need(illustrator.provider);
-        if (key === "") throw new SvcFailure("busy", `no key for ${illustrator.provider}`);
+        const key = activeTarget !== undefined ? (hub?.keyOf(activeTarget.provider) ?? "") : keys.need(label());
+        if (key === "") throw new SvcFailure("busy", `no key for ${label()}`);
         if (usesPrimaryOpenRouter) {
           const standing = keys.get().key;
           if (standing === "invalid" || standing === "empty") {
@@ -298,17 +299,18 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         opts.meter.take(asker, n);
 
         const id = randomBytes(12).toString("hex");
-        const job: Job = { asker, done: false, pictures: [], at: now() };
+        const job: Job = { asker, done: false, model: model(), provider: "", pictures: [], at: now() };
         jobs.set(id, job);
         const user = createHash("sha256").update(`${opts.city}${asker}`).digest("hex").slice(0, 16);
-        const task = round(job, { prompt, aspect, user }, n, key, usesPrimaryOpenRouter)
+        const { started, result } = startMedia((dispatch) => round({ job, id, request: { prompt, aspect, user }, n, key, dispatch }));
+        const task = result
           .catch((err: unknown) => {
             opts.meter.giveBack(asker, n - job.pictures.length);
             if (err instanceof ProviderError && err.status === 403) {
-              job.failed = `${illustrator.provider} would not draw this prompt with this model (403)`;
+              job.failed = `${err.provider} would not draw this prompt with this model (403)`;
               return;
             }
-            job.failed = asFailure(err, usesPrimaryOpenRouter ? keys : undefined).message;
+            job.failed = asFailure(err, job.provider === "openrouter" ? keys : undefined).message;
           })
           .finally(() => {
             job.done = true;
@@ -316,6 +318,13 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
             work.delete(task);
           });
         work.add(task);
+        try {
+          await started;
+        } catch (err) {
+          await task;
+          jobs.delete(id);
+          throw asFailure(err);
+        }
         return { job: id };
       },
     },
@@ -361,49 +370,6 @@ export function apply(ctx: Context, config: Config): void {
   }, "art sweep");
   const hub = new CityServiceHub({ root, city, timeoutMs: config.timeoutMs });
   hub.bindContext(ctx);
-  const dynamicIllustrator: Illustrator = {
-    get provider() {
-      const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().art;
-      return target.provider === "openai" ? "OpenAI" : "OpenRouter";
-    },
-    get model() {
-      const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().art;
-      return target.model || readLive(config.model);
-    },
-    async draw(req, fallbackKey) {
-      const target = resolveArtChain(hub.routes(), (p) => hub.hasUsableKey(p))[0];
-      if (target?.provider === "openai") {
-        const key = hub.keyOf("openai");
-        if (key) {
-          const res = await timedFetch(
-            "OpenAI",
-            fetch,
-            "https://api.openai.com/v1/images/generations",
-            {
-              method: "POST",
-              headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-              body: JSON.stringify({ model: target.model, prompt: req.prompt, n: 1, response_format: "b64_json", user: req.user }),
-            },
-            readLive(config.timeoutMs),
-          );
-          const first = asObject(asArray(asObject(await providerJson("OpenAI", res))?.data)?.[0]);
-          const b64 = typeof first?.b64_json === "string" ? first.b64_json : "";
-          if (!b64) throw new ProviderError("OpenAI", 502, "the answer has no picture");
-          const bytes = new Uint8Array(Buffer.from(b64, "base64"));
-          const mime = imageType(bytes);
-          if (!mime) throw new ProviderError("OpenAI", 502, "the answer is not a PNG, JPEG or WebP picture");
-          return { bytes, mime };
-        }
-      }
-      const model = target?.provider === "openrouter" ? target.model : config.model;
-      const key = hub.keyOf("openrouter") ?? fallbackKey;
-      return openrouter(config.base, model, {
-        resolution: config.resolution,
-        timeoutMs: config.timeoutMs,
-        maxBytes: config.maxBytes,
-      }).draw(req, key);
-    },
-  };
   ctx.svc.provide(
     city,
     artProvider({
@@ -411,7 +377,7 @@ export function apply(ctx: Context, config: Config): void {
       city,
       keys,
       hub,
-      illustrator: dynamicIllustrator,
+      ledger: ctx.quota.city.ai,
       keep: async (picture) => drawn.put(picture.bytes, Date.now()),
       meter,
       is: (asker, who) => isWho(ctx, city, asker, who),

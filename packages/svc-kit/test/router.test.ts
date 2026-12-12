@@ -67,6 +67,16 @@ describe("Provider catalog & Hermes auto-chain routing", () => {
     expect(artChain).toEqual([{ provider: "openrouter", model: "google/gemini-2.5-flash-image" }]);
   });
 
+  test("image routing uses a supported OpenAI default and respects a saved choice", () => {
+    const hasKey = (p: string) => p === "openai";
+    const routes = defaultCityRoutes();
+    const target = { provider: "openai", model: "gpt-image-2.5-flare" };
+    expect(resolveArtChain(routes, hasKey)).toEqual([target]);
+    expect(PROVIDER_CATALOG.find((p) => p.id === "openai")?.models?.art?.[0]).toBe(target.model);
+    const art = { provider: "openai", model: "gpt-image-1" };
+    expect(resolveArtChain({ ...routes, art }, hasKey)).toEqual([art, target]);
+  });
+
   test("vision slot skips text-only DeepSeek main target and falls through to multimodal provider", () => {
     const routes = defaultCityRoutes();
     const hasKey = (p: string) => p === "deepseek" || p === "gemini";

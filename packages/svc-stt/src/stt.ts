@@ -6,10 +6,13 @@ import { description } from "@pol/contract/svc/stt";
 import type {} from "@pol/host";
 import type {} from "@pol/host/quota";
 import {
+  type AiBudget,
+  type AudioInput,
   asArray,
   asFailure,
   asObject,
   bearerProber,
+  billingAttempt,
   CityServiceHub,
   int,
   isWho,
@@ -19,6 +22,7 @@ import {
   keyWards,
   type Meter,
   type MeterSpec,
+  type ModelTarget,
   operatedCity,
   type Prober,
   type Provider,
@@ -26,9 +30,14 @@ import {
   probeMsField,
   provider,
   providerJson,
+  type ReportTranscription,
   resolveSttChain,
+  retryMedia,
+  runTranscription,
   SvcFailure,
+  startMedia,
   timedFetch,
+  transcriptionJson,
   type Who,
   watchKey,
   whoField,
@@ -88,17 +97,19 @@ export interface Audio {
 }
 
 export interface HeldAudio extends Audio {
+  readonly source?: AudioInput;
   close(): Promise<void>;
 }
 
 export function audioOf(bytes: Uint8Array): HeldAudio {
-  return { size: bytes.length, stream: () => new Blob([bytes.slice()]).stream(), close: async () => {} };
+  return { size: bytes.length, source: bytes, stream: () => new Blob([bytes.slice()]).stream(), close: async () => {} };
 }
 
 export function fileAudio(held: { readonly size: number; readonly file: FileHandle }): HeldAudio {
   let closed = false;
   return {
     size: held.size,
+    source: held,
     stream: () => Readable.toWeb(held.file.createReadStream({ autoClose: false, start: 0 })) as ReadableStream<Uint8Array>,
     async close() {
       if (closed) return;
@@ -111,7 +122,7 @@ export function fileAudio(held: { readonly size: number; readonly file: FileHand
 export interface Transcriber {
   readonly provider: string;
   readonly model: string;
-  transcribe(audio: Audio, mime: string, langs: readonly string[], key: string): Promise<Token[]>;
+  transcribe(audio: Audio, mime: string, langs: readonly string[], key: string, report?: ReportTranscription): Promise<Token[]>;
 }
 
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
@@ -163,7 +174,8 @@ export function soniox(
     get model() {
       return readLive(model);
     },
-    async transcribe(audio, mime, langs, key) {
+    async transcribe(audio, mime, langs, key, report) {
+      const currentModel = readLive(model);
       const form = multipartFile(audio, mime);
       const upload: RequestInit & { duplex: "half" } = {
         method: "POST",
@@ -177,7 +189,7 @@ export function soniox(
       let jobId = "";
       try {
         const created = asObject(
-          await providerJson(
+          await transcriptionJson(
             provider,
             await timedFetch(
               provider,
@@ -187,7 +199,7 @@ export function soniox(
                 method: "POST",
                 headers: { ...auth(key), "content-type": "application/json" },
                 body: JSON.stringify({
-                  model: readLive(model),
+                  model: currentModel,
                   file_id: fileId,
                   language_hints: langs,
                   enable_speaker_diarization: true,
@@ -195,6 +207,7 @@ export function soniox(
               },
               30_000,
             ),
+            report,
           ),
         );
         jobId = String(created?.id ?? "");
@@ -207,8 +220,14 @@ export function soniox(
               await timedFetch(provider, fetcher, url(`/v1/transcriptions/${jobId}`), { headers: auth(key) }, 30_000),
             ),
           );
-          if (job?.status === "completed") break;
-          if (job?.status === "error") throw new ProviderError(provider, 502, String(job.error_message ?? "the transcription failed"));
+          if (job?.status === "completed") {
+            report?.(job, jobId);
+            break;
+          }
+          if (job?.status === "failed" || job?.status === "error") {
+            report?.(job, jobId);
+            throw new ProviderError(provider, 502, String(job.error_message ?? "the transcription failed"));
+          }
           if (Date.now() - started > readLive(opts.waitMs)) throw new ProviderError(provider, 504, "the transcription took too long");
           await sleep(readLive(opts.pollMs));
         }
@@ -314,7 +333,7 @@ export function whisper(
     get model() {
       return readLive(model);
     },
-    async transcribe(audio, mime, langs, key) {
+    async transcribe(audio, mime, langs, key, report) {
       const currentModel = readLive(model);
       const wantsVerbose = currentModel.startsWith("whisper-");
       const fields: Record<string, string> = {
@@ -334,7 +353,7 @@ export function whisper(
         duplex: "half",
       };
       const answer = asObject(
-        await providerJson(providerName, await timedFetch(providerName, fetcher, endpoint, req, readLive(opts.waitMs))),
+        await transcriptionJson(providerName, await timedFetch(providerName, fetcher, endpoint, req, readLive(opts.waitMs)), report),
       );
       const rawSegments = asArray(answer?.segments);
       if (rawSegments && rawSegments.length > 0) {
@@ -376,7 +395,8 @@ export interface SttOptions {
   config: LiveFields<Config>;
   keys: KeyState;
   hub?: CityServiceHub;
-  transcriber: Transcriber;
+  transcriber?: Transcriber;
+  ledger?: AiBudget | undefined;
   open(cid: Cid): Promise<HeldAudio | undefined>;
   meter: Meter;
   is(asker: string | undefined, who: Who): boolean;
@@ -417,8 +437,16 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
   const now = opts.now ?? Date.now;
   const jobs = new Map<string, Job>();
   const work = new Set<Promise<void>>();
-  const routedTarget = () => (hub ? resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] : undefined);
-  const hasSttKey = (): boolean => keys.key !== undefined || routedTarget() !== undefined;
+  const routes = () => (hub ? resolveSttChain(hub.routes(), (p) => ["soniox", "groq", "openai"].includes(p) && hub.hasUsableKey(p)) : []);
+  const hasSttKey = (): boolean => keys.key !== undefined || routes().length > 0;
+  const driver = (target: ModelTarget): Transcriber => {
+    if (transcriber) return transcriber;
+    const transport = { waitMs: config.waitMs, fetcher: hub?.fetcher ?? fetch };
+    if (target.provider === "openai") return whisper("OpenAI", "https://api.openai.com/v1", target.model, transport);
+    if (target.provider === "groq") return whisper("Groq", "https://api.groq.com/openai/v1", target.model, transport);
+    return soniox(config.base, target.model, { ...transport, pollMs: config.pollMs });
+  };
+  const primary = () => driver(routes()[0] ?? { provider: "soniox", model: readLive(config.model) });
 
   const prune = () => {
     const keepMs = readLive(config.keepMs);
@@ -435,9 +463,9 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         keys,
         store: opts.store,
         get provider() {
-          return transcriber.provider;
+          return primary().provider;
         },
-        model: () => transcriber.model,
+        model: () => primary().model,
         is,
         ...(opts.probe ? { probe: opts.probe } : {}),
         ...(opts.noted ? { noted: opts.noted } : {}),
@@ -455,10 +483,11 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
       async start(input, ctx) {
         const asker = ctx.asker ?? "";
         prune();
-        const activeTarget = routedTarget();
-        const usesPrimarySoniox = activeTarget === undefined || activeTarget.provider === "soniox";
-        const key = activeTarget !== undefined ? (hub?.keyOf(activeTarget.provider) ?? "") : keys.need(transcriber.provider);
-        if (key === "") throw new SvcFailure("busy", `no key for ${transcriber.provider}`);
+        const payer = opts.ledger?.servicePayer(asker) ?? asker;
+        const chain = routes();
+        const activeTarget = chain[0];
+        const key = activeTarget ? hub?.keyOf(activeTarget.provider) : keys.need(primary().provider);
+        if (!key) throw new SvcFailure("busy", "Transcription is unavailable.");
         const ref = input.ref instanceof Cid ? input.ref : undefined;
         const bytes = ref === undefined && input.audio instanceof Uint8Array ? input.audio : undefined;
         if (ref === undefined && bytes === undefined) throw new SvcFailure("bad", "give ref or audio");
@@ -488,18 +517,62 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
         const sent = audio;
         const langs = typeof input.lang === "string" && input.lang !== "" ? [input.lang] : readLive(config.langs);
         const mime = typeof input.mime === "string" && input.mime !== "" ? input.mime : "application/octet-stream";
-        const task = transcriber
-          .transcribe(sent, mime, langs, key)
-          .then(
-            (tokens) => {
-              if (usesPrimarySoniox) keys.worked();
-              job.tokens = tokens;
-              opts.meter.add(asker, secondsOf(tokens, readLive(config.untimedSeconds)));
-            },
-            (err: unknown) => {
-              job.failed = asFailure(err, usesPrimarySoniox ? keys : undefined).message;
-            },
-          )
+        const candidates = transcriber
+          ? [{ provider: transcriber.provider.toLowerCase(), model: transcriber.model }]
+          : chain.length
+            ? chain
+            : [{ provider: "soniox", model: readLive(config.model) }];
+        const billing = opts.ledger && billingAttempt({ ledger: opts.ledger, payer, service: name, purpose: "transcribe", task: id });
+        let trackSoniox = activeTarget === undefined || activeTarget.provider === "soniox";
+        let reserved = 0;
+        let seconds: number | undefined;
+        const { started, result } = startMedia(async (dispatch) => {
+          let last: unknown;
+          for (const target of candidates) {
+            const targetKey = transcriber || !activeTarget ? key : hub?.keyOf(target.provider);
+            if (!targetKey) continue;
+            const current = driver(target);
+            if (!transcriber) trackSoniox = target.provider === "soniox";
+            try {
+              return await runTranscription({
+                target,
+                billing: billing && last ? billingAttempt(billing, "fallback") : billing,
+                audio: sent.source,
+                microsPerSecond: readLive(config.microsPerSecond),
+                check(units) {
+                  opts.meter.take(asker, units, 0);
+                  reserved = units;
+                },
+                execute(report) {
+                  dispatch();
+                  return current.transcribe(sent, mime, langs, targetKey, report);
+                },
+                durationMs: (tokens) => tokens.reduce((max, token) => Math.max(max, token.end), 0),
+                onSeconds: (units) => {
+                  seconds = units;
+                },
+              });
+            } catch (err) {
+              if (reserved) opts.meter.giveBack(asker, reserved, 0);
+              reserved = 0;
+              seconds = undefined;
+              if (!retryMedia(err)) throw err;
+              last = err;
+            }
+          }
+          throw last ?? new SvcFailure("busy", "Transcription is unavailable.");
+        });
+        const task = result
+          .then((tokens) => {
+            if (trackSoniox) keys.worked();
+            const used = seconds ?? secondsOf(tokens, readLive(config.untimedSeconds));
+            if (reserved > used) opts.meter.giveBack(asker, reserved - used, 0);
+            else opts.meter.add(asker, used - reserved, billing ? 0 : undefined);
+            job.tokens = tokens;
+          })
+          .catch((err: unknown) => {
+            job.failed = asFailure(err, trackSoniox ? keys : undefined).message;
+          })
           .finally(async () => {
             await sent.close().catch(() => {});
             job.done = true;
@@ -507,6 +580,13 @@ export function sttProvider(opts: SttOptions): Provider & { idle(): Promise<void
             work.delete(task);
           });
         work.add(task);
+        try {
+          await started;
+        } catch (err) {
+          await task;
+          jobs.delete(id);
+          throw asFailure(err);
+        }
         return { job: id };
       },
     },
@@ -534,41 +614,13 @@ export function apply(ctx: Context, config: Config): void {
   });
   const hub = new CityServiceHub({ root, city });
   hub.bindContext(ctx);
-  const dynamicTranscriber: Transcriber = {
-    get provider() {
-      const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
-      return target.provider === "groq" ? "Groq" : target.provider === "openai" ? "OpenAI" : "Soniox";
-    },
-    get model() {
-      const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
-      return target.model || readLive(config.model);
-    },
-    async transcribe(audio, mime, langs, fallbackKey) {
-      const target = resolveSttChain(hub.routes(), (p) => hub.hasUsableKey(p))[0] ?? hub.routes().stt;
-      if (target.provider === "openai") {
-        const key = hub.keyOf("openai") ?? fallbackKey;
-        return whisper("OpenAI", "https://api.openai.com/v1", target.model || "gpt-4o-mini-transcribe", {
-          waitMs: config.waitMs,
-        }).transcribe(audio, mime, langs, key);
-      }
-      if (target.provider === "groq") {
-        const key = hub.keyOf("groq") ?? fallbackKey;
-        return whisper("Groq", "https://api.groq.com/openai/v1", target.model || "whisper-large-v3-turbo", {
-          waitMs: config.waitMs,
-        }).transcribe(audio, mime, langs, key);
-      }
-      const model = target.provider === "soniox" ? target.model : config.model;
-      const key = hub.keyOf("soniox") ?? fallbackKey;
-      return soniox(config.base, model, { waitMs: config.waitMs, pollMs: config.pollMs }).transcribe(audio, mime, langs, key);
-    },
-  };
   ctx.svc.provide(
     city,
     sttProvider({
       config,
       keys,
       hub,
-      transcriber: dynamicTranscriber,
+      ledger: ctx.quota.city.ai,
       async open(cid) {
         const held = await ctx.records.openBlob(cid);
         return held && fileAudio(held);
