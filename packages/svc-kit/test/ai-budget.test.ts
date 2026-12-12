@@ -176,3 +176,13 @@ test("usage can be attributed to task and purpose, retaining an uncertain attemp
   expect(ai.totals(first)).toMatchObject({ spent: 100_000, pending: 400_000 });
   expect(() => ai.reserve({ ...attempt("no-price"), ceiling: undefined })).toThrow(/price/i);
 });
+
+test("the spending meter becomes visible on first policy or use, across host connections", () => {
+  const { a, b, set } = fixture();
+  expect(a.list()).toHaveLength(0);
+  set("resident", 1000);
+  expect(b.list().map((m) => m.key)).toEqual(["ai.spend"]);
+  const { ai, attempt, b: live } = fixture();
+  ai.reserve(attempt("a"));
+  expect(live.list().map((m) => m.key)).toEqual(["ai.spend"]);
+});

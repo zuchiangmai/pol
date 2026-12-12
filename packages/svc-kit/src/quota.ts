@@ -480,7 +480,9 @@ export class Quota {
 
   /** Every registered meter, by service and id. */
   list(): Meter[] {
-    return [...this.meters.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return [...this.meters.values()]
+      .filter((meter) => meter.key !== "ai.spend" || !this.ai || this.ai.active())
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }
 
   get(key: string): Meter | undefined {

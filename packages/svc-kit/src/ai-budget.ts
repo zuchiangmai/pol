@@ -143,6 +143,10 @@ export class AiBudget {
     return [who, ...Array.from(this.accounts.aliases(), ([alias, canonical]) => (canonical === who ? alias : "")).filter(Boolean)];
   }
 
+  active() {
+    return !!this.db.prepare("select 1 from ai_rules union all select 1 from ai_months limit 1").get();
+  }
+
   revision() {
     return Number(this.db.prepare("select coalesce(max(seq),0) as rev from ai_rules").get()?.rev);
   }
