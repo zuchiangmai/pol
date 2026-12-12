@@ -35,7 +35,28 @@ export function isAgentStateUnconfigured(res: unknown): boolean {
   return res.key === "missing" || res.key === "invalid" || res.key === "empty";
 }
 
+const limitMessages = new Set([
+  "Your daily assistant access is paused. Contact a coordinator.",
+  "Daily assistant access is paused city-wide. Contact a coordinator.",
+  "Your daily assistant limit has been reached. Try again after midnight UTC.",
+  "The city-wide daily assistant limit has been reached. Try again after midnight UTC.",
+  ...["Your monthly AI budget", "The city's own monthly AI budget", "The city-wide monthly AI budget"].flatMap((account) => [
+    `${account} is paused. Contact a coordinator to restore access.`,
+    `${account} includes a charge awaiting a billing check. Contact a coordinator before retrying.`,
+    `${account} has funds reserved for other requests. Wait for them to finish, then try again.`,
+    `${account} is used up. Try again next month (UTC) or ask a coordinator for more funds.`,
+  ]),
+]);
+
+export function agentLimitMessage(err: unknown): string | undefined {
+  if (!isPlainRecord(err) || err.service !== "agent" || err.word !== "full" || typeof err.detail !== "string") return;
+  const match = /^agent\/([\w-]+) answered 429: (.+)$/.exec(err.detail);
+  if (match?.[1] === err.call && match?.[2] && limitMessages.has(match[2])) return match[2];
+}
+
 export function errorMessage(err: unknown): string {
+  const limit = agentLimitMessage(err);
+  if (limit) return limit;
   if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
     const reason = err.detail.replace(/^agent\/\w+ answered 503: /, "");
     if (cloudSetupIssue(reason)) return reason;

@@ -596,7 +596,15 @@ export function HomeChatStage({
       return t("The cloud computer needs pi. Contact a coordinator.");
     }
     if (message === "Couldn’t start the cloud computer. Try again.") return t("Couldn’t start the cloud computer. Try again.");
-    return message;
+    for (const prefix of [
+      "The requested drafts have not all been delivered.",
+      "An illustrated draft is missing its image.",
+      "A draft is missing its source reference.",
+      "The requested list is missing verifiable sources.",
+    ]) {
+      if (message.startsWith(`${prefix} `)) return `${t(prefix)} ${t(message.slice(prefix.length + 1))}`;
+    }
+    return t(message);
   };
   const currentError = snap.error ?? activeErrorText;
   const showSetupBanner =
@@ -617,8 +625,18 @@ export function HomeChatStage({
     return found ? botTitleOf(found, t) : botId;
   };
 
+  const followUp =
+    activeForCurrentBot?.state === "stopped" ||
+    (activeForCurrentBot?.state === "failed" && (activeForCurrentBot.steps > 0 || activeForCurrentBot.tokens > 0)) ||
+    turns.filter((turn) => turn.kind === "user").length > 1;
+  const retryLabel = followUp ? t("Follow Up") : t("Retry");
+
   const onRetryActive = async (): Promise<void> => {
     if (!activeForCurrentBot || snap.busy || snap.mode === "none") return;
+    if (followUp) {
+      composerInputRef.current?.focus();
+      return;
+    }
     const latestCheckpoint = snap.mode === "agent" ? activeForCurrentBot.checkpoints.at(-1) : undefined;
     const res = await dispatch({
       ask: activeForCurrentBot.ask,
@@ -1242,7 +1260,7 @@ export function HomeChatStage({
                             disabled={snap.busy || snap.mode === "none"}
                             onClick={() => void onRetryActive()}
                           >
-                            {t("Retry")}
+                            {retryLabel}
                           </button>
                           {otherBots.length > 0 ? (
                             <button type="button" className="dm-hover-act" onClick={() => uiActions.openHandoff(otherBots[0]?.id ?? "")}>
@@ -1308,7 +1326,7 @@ export function HomeChatStage({
                       </span>
                     </div>
                     <p className="dm-article-p" dir="auto">
-                      {turn.status === "failed" ? taskErrorText(turn.message || t("Task failed.")) : turn.message || t("Task stopped.")}
+                      {turn.message ? taskErrorText(turn.message) : turn.status === "failed" ? t("Task failed.") : t("Task stopped.")}
                     </p>
                     {!snap.cityClosed ? (
                       <div className="dm-acts">
@@ -1318,7 +1336,7 @@ export function HomeChatStage({
                           disabled={snap.busy || snap.mode === "none"}
                           onClick={() => void onRetryActive()}
                         >
-                          {t("Retry")}
+                          {retryLabel}
                         </Button>
                       </div>
                     ) : null}

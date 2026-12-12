@@ -161,7 +161,10 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     expect(hub.hasUsableKey("deepseek")).toBe(false);
     expect(hub.hasConfiguredKey("deepseek")).toBe(true);
     expect(hub.aiChain("main")).toEqual([]);
-    await expect(hub.chat({ messages: [{ role: "user", content: "Retry" }] })).rejects.toThrow(/no balance/i);
+    await expect(hub.chat({ messages: [{ role: "user", content: "Retry" }] })).rejects.toMatchObject({
+      message: expect.stringMatching(/no balance/i),
+      issue: { kind: "provider", status: 402 },
+    });
     expect(calls.some((u) => u.includes("openrouter.ai"))).toBe(false);
   });
 
@@ -887,7 +890,7 @@ describe("automatic agent model selection", () => {
     expect(seen.map((v) => v.model)).toEqual([primary.model, backup.model, backup.model, primary.model, backup.model]);
     expect(seen[1]).toMatchObject({ max_tokens: 32768, provider: { zdr: true } });
     hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [] } });
-    await expect(hub.chat(req)).rejects.toThrow(/429/);
+    await expect(hub.chat(req)).rejects.toMatchObject({ message: expect.stringMatching(/429/), issue: { kind: "provider", status: 429 } });
     expect(seen.at(-1)?.model).toBe(primary.model);
   });
 
@@ -917,7 +920,11 @@ describe("automatic agent model selection", () => {
     expect((await hub.chat({ messages, turnRoutes: new Map() })).text).toBe("Done");
     expect(calls).toEqual([primary.model, backup.model]);
     hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, fallbacks: [] } });
-    await expect(hub.chat({ messages, turnRoutes: new Map() })).rejects.toMatchObject({ word: "big", message: "Context length exceeded." });
+    await expect(hub.chat({ messages, turnRoutes: new Map() })).rejects.toMatchObject({
+      word: "big",
+      message: "Context length exceeded.",
+      issue: { kind: "context" },
+    });
   });
 
   test("partial text from a broken stream never enters the next answer", async () => {

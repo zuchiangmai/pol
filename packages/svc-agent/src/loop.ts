@@ -38,6 +38,7 @@ import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.t
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
+import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { buildRoleSystemPrompt, canAccessJob, formatBotMemoryMarkdown, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import type {
@@ -2196,7 +2197,10 @@ export class AgentRunner {
           taintSources: [...err.sources],
         };
       } else {
-        result = { error: err instanceof Error ? err.message : String(err) };
+        const interruption = toolInterruption(decision.tool, err);
+        result = interruption
+          ? { error: interruption.message, interruption: interruption.kind }
+          : { error: err instanceof Error ? err.message : "The tool failed." };
       }
     }
     this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result }, this.now());
@@ -2450,8 +2454,7 @@ export class AgentRunner {
         this.liveSandboxSessions.add(jobId);
         const remainingMs = readLive(this.limits.wallTimeMs) - elapsedMs();
         if (remainingMs <= 0) {
-          this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, "wall time limit reached");
-          return;
+          throw new AgentInterruption("turn_time");
         }
         const piRes = await runPiInSandbox({
           gate: this.gate,
@@ -2491,21 +2494,7 @@ export class AgentRunner {
           return;
         }
 
-        if (piRes.error) {
-          if (stepsUsed >= stepCap && piRes.error.includes("job step limit reached")) {
-            this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, "step limit reached");
-            return;
-          }
-          if (tokensUsed >= tokenCap && piRes.error.includes("job token limit reached")) {
-            this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, "token limit reached");
-            return;
-          }
-          if (piRes.error.includes("timed out")) {
-            this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, "wall time limit reached");
-            return;
-          }
-          throw new SvcFailure("busy", piRes.error);
-        }
+        if (piRes.interruption) throw piRes.interruption;
 
         messages.push({ role: "assistant", content: piRes.text });
         if (await this.completeJobDone(jobId, run, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
@@ -2518,6 +2507,10 @@ export class AgentRunner {
         return;
       }
       const failure = this.normalizeRunFailure(err);
+      if (failure instanceof AgentInterruption && failure.state === "stopped") {
+        this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, failure);
+        return;
+      }
       const now = this.now();
       this.store.transaction(() => {
         this.store.updateJob(jobId, {
@@ -2531,7 +2524,12 @@ export class AgentRunner {
           messages,
           updatedAt: now,
         });
-        this.store.appendEvent(jobId, "error", { word: failure.word, error: failure.message }, now);
+        this.store.appendEvent(
+          jobId,
+          "error",
+          { word: failure.word, error: failure.message, ...(failure instanceof AgentInterruption ? { kind: failure.kind } : {}) },
+          now,
+        );
         this.store.inbox.finish(jobId, "interrupted", now);
       });
       this.releaseJobSession(jobId);
@@ -2592,8 +2590,9 @@ export class AgentRunner {
     stepsUsed: number,
     tokensUsed: number,
     model: string | undefined,
-    reason: string,
+    interruption: string | AgentInterruption,
   ): void {
+    const reason = typeof interruption === "string" ? interruption : interruption.message;
     const existing = this.store.getJob(jobId);
     if (this.active.get(jobId) !== run || existing?.state === "stopped") {
       this.notifyBackgroundHooks(jobId, run, "stopped");
@@ -2612,7 +2611,12 @@ export class AgentRunner {
         messages,
         updatedAt: now,
       });
-      this.store.appendEvent(jobId, "stopped", { reason }, now);
+      this.store.appendEvent(
+        jobId,
+        "stopped",
+        { reason, ...(interruption instanceof AgentInterruption ? { kind: interruption.kind } : {}) },
+        now,
+      );
       this.store.inbox.finish(jobId, "interrupted", now);
     });
     this.releaseJobSession(jobId);

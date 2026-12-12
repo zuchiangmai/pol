@@ -705,11 +705,21 @@ export class Quota {
         const now = self.now();
         const win = windowOf(spec.window, now);
         const used = source ? source.used(person, now) : self.ledger.used(key, person, win);
-        if (used + n > meter.limit(person)) throw new SvcFailure("full", "the allowance for this period is used up; try again later");
+        const limit = meter.limit(person);
+        if (used + n > limit)
+          throw new SvcFailure("full", "the allowance for this period is used up; try again later", {
+            kind: "service_limit",
+            scope: "personal",
+            paused: limit === 0,
+          });
         const cap = cityLimit();
         const cityUsed = source ? source.cityUsed(now) : self.ledger.used(key, CITY_ROW, win);
         if (cap !== undefined && cityUsed + n > cap)
-          throw new SvcFailure("full", "the city's allowance for this period is used up; try again later");
+          throw new SvcFailure("full", "the city's allowance for this period is used up; try again later", {
+            kind: "service_limit",
+            scope: "total",
+            paused: cap === 0,
+          });
       },
       take(person, n = 1, costMicros) {
         counted("take");

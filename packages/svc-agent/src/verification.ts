@@ -1,5 +1,6 @@
 import { asArray, asObject } from "@pol/svc-kit";
 import { inputDigest } from "./inbox.ts";
+import { AgentInterruption } from "./interruption.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 import { ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
 
@@ -230,6 +231,11 @@ export function verifyDelivery(input: {
   const cursors = new Map<string, string>();
   let searched = false;
   let attemptedPublication = false;
+  const failures = new Map<string, string>();
+  const missing = (reason: string, ...tools: string[]): Verdict => {
+    const hint = tools.map((tool) => failures.get(tool)).find(Boolean);
+    return { ok: false, reason: hint ? `${reason} ${hint}` : reason };
+  };
   for (const event of events) {
     if (event.kind !== "deliverable" && event.kind !== "tool_result" && event.kind !== "tool_call") continue;
     const data = objectFromJson(event.data);
@@ -247,8 +253,17 @@ export function verifyDelivery(input: {
     }
     if (event.kind !== "tool_result") continue;
     if (present(data.tool) && CITY_PUBLISH_TOOLS.has(data.tool)) attemptedPublication = true;
-    if (goal.kind !== "shortlist" && !(goal.kind === "draft" && goal.sourced)) continue;
     const result = asObject(data.result);
+    if (present(data.tool)) {
+      if (result?.blocked || result?.denied) failures.set(data.tool, "Check access to the requested material before continuing.");
+      else if (result?.error)
+        failures.set(
+          data.tool,
+          present(result.interruption) && present(result.error) ? result.error : new AgentInterruption("tool").message,
+        );
+      else failures.delete(data.tool);
+    }
+    if (goal.kind !== "shortlist" && !(goal.kind === "draft" && goal.sourced)) continue;
     if (!result || result.error || result.blocked) continue;
     if (data.tool === "get_record") sourceEvidence(result, sources);
     if (data.tool === "search_records") searched = sourceEvidence(result, sources);
@@ -275,15 +290,21 @@ export function verifyDelivery(input: {
     if (goal.kind === "draft") {
       if (goal.expected && item.kind !== goal.expected) continue;
       if (item.kind === "plugin_actions") continue;
-      if (goal.illustrated && !draft.illustrated) return { ok: false, reason: "An illustrated draft is missing its image." };
+      if (goal.illustrated && !draft.illustrated) return missing("An illustrated draft is missing its image.", "draw_illustration");
       if (goal.sourced && matchingSources(sources, item.body).length === 0) {
-        return { ok: false, reason: "A draft is missing its source reference." };
+        return missing("A draft is missing its source reference.", "get_record", "search_records");
       }
     }
     distinct.set(draft.digest, item.id);
   }
   if (goal.kind === "draft" && distinct.size < goal.count) {
-    return { ok: false, reason: "The requested drafts have not all been delivered." };
+    return missing(
+      "The requested drafts have not all been delivered.",
+      "deliver_draft",
+      "synthesize_deck_article",
+      "transcribe_audio",
+      "draw_illustration",
+    );
   }
   if (goal.kind === "shortlist") {
     const matches = matchingSources(sources, text);
@@ -292,7 +313,7 @@ export function verifyDelivery(input: {
         ? /\b(?:no matching|no results|none found|didn['’]t find any)\b|没有|未找到|未发现|无符合/i.test(text)
         : /\b(?:only|fewer|less than)\b|不足|只有|仅有|仅找到/i.test(text);
     if (matches.length < goal.count && !(searched && matches.length === sources.size && explained)) {
-      return { ok: false, reason: "The requested list is missing verifiable sources." };
+      return missing("The requested list is missing verifiable sources.", "get_record", "search_records");
     }
     return { ok: true, references: matches.map(([ref]) => ref) };
   }

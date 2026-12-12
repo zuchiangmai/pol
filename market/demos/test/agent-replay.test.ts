@@ -1,6 +1,7 @@
-import { start } from "@pol/app-kit/testing";
+import { failure, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
+import { errorMessage } from "../src/bus.ts";
 import * as app from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 
@@ -87,5 +88,94 @@ test("a local success receipt cannot mask a different request with the same expl
     expect(starts).toEqual(["1"]);
   } finally {
     client.dispose();
+  }
+});
+
+test("only a known host limit can replace the generic service message", () => {
+  const daily = "Your daily assistant limit has been reached. Try again after midnight UTC.";
+  const monthly = "Your monthly AI budget is paused. Contact a coordinator to restore access.";
+  for (const [call, msg] of [
+    ["say", daily],
+    ["start", monthly],
+    ["approve", monthly],
+    ["restore", daily],
+  ] as const) {
+    expect(errorMessage(failure("full", `agent/${call} answered 429: ${msg}`, "agent", call))).toBe(msg);
+  }
+  for (const detail of [
+    `agent/start answered 429: ${daily} private details`,
+    "agent/start answered 429: private response",
+    "agent/start answered 503: private response",
+  ]) {
+    const denied = failure("full", detail, "agent", "start");
+    expect(errorMessage(denied)).toBe(denied.message);
+  }
+});
+
+test("a confirmed preflight refusal releases the pending slot before a new message after a top-up", async () => {
+  const rows = new Map<string, Map<string, ValueMap>>();
+  const starts: string[] = [];
+  const blocked = device(rows, starts);
+  const daily = "Your daily assistant limit has been reached. Try again after midnight UTC.";
+  blocked.serve("agent", async (call, input) => {
+    if (call === "start") {
+      starts.push(String(input.id));
+      throw failure("full", `agent/start answered 429: ${daily}`, "agent", "start");
+    }
+    if (call === "list") return { jobs: [] };
+    return {};
+  });
+  await blocked.settle();
+  const dispatch = blocked.model<DemosModel>("demos").commands.dispatch;
+  expect(await dispatch.run({ ask: "A", bot: "content" })).toMatchObject({ ok: false, error: { messageKey: daily, retryable: false } });
+  expect([...rows.values()].flatMap((table) => [...table.keys()].filter((key) => key.startsWith("start.")))).toEqual([]);
+  blocked.dispose();
+  const restored = device(rows, starts);
+  try {
+    await restored.settle();
+    expect(starts).toHaveLength(1);
+    const newMessage = restored.model<DemosModel>("demos").commands.dispatch;
+    expect((await newMessage.run({ ask: "B", bot: "content" })).ok).toBe(true);
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).not.toBe(starts[1]);
+  } finally {
+    restored.dispose();
+  }
+});
+
+test("a later limit refusal cannot erase an earlier request with an uncertain receipt", async () => {
+  const rows = new Map<string, Map<string, ValueMap>>();
+  const starts: string[] = [];
+  const request = { ask: "A", bot: "content" };
+  const disconnected = device(rows, starts, true);
+  await disconnected.settle();
+  await disconnected.model<DemosModel>("demos").commands.dispatch.run(request);
+  disconnected.dispose();
+  const retry = device(rows, starts);
+  retry.serve("agent", async (call, input) => {
+    if (call === "start") {
+      starts.push(String(input.id));
+      throw failure(
+        "full",
+        "agent/start answered 429: Your monthly AI budget is paused. Contact a coordinator to restore access.",
+        "agent",
+        "start",
+      );
+    }
+    if (call === "list") return { jobs: [] };
+    return {};
+  });
+  await retry.settle();
+  await retry.model<DemosModel>("demos").commands.dispatch.run(request);
+  retry.dispose();
+  const restored = device(rows, starts);
+  try {
+    await restored.settle();
+    expect(starts).toHaveLength(2);
+    expect((await restored.model<DemosModel>("demos").commands.dispatch.run(request)).ok).toBe(true);
+    expect(starts).toHaveLength(3);
+    expect(new Set(starts).size).toBe(1);
+  } finally {
+    restored.dispose();
   }
 });

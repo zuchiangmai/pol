@@ -1179,7 +1179,8 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     await runner.drain();
     const view429 = await provider.call("get", { job: String(failed429.job) }, { asker: ALICE, to: CITY });
     expect(view429.state).toBe("failed");
-    expect(view429.error).toContain("DeepSeek is busy (429)");
+    expect(view429.error).toMatch(/AI service is busy.*try again later/i);
+    expect(view429.error).not.toContain("DeepSeek");
 
     brokenSandboxMode = "ok";
     mode = "loop_forever";
@@ -1187,7 +1188,7 @@ test("6) preserves actionable sandbox Error.message, populates stopReason across
     await runner.drain();
     const stepView = await provider.call("get", { job: String(stepStopped.job) }, { asker: ALICE, to: CITY });
     expect(stepView.state).toBe("stopped");
-    expect(stepView.stopReason).toBe("step limit reached");
+    expect(stepView.stopReason).toMatch(/step limit.*new message/i);
 
     mode = "hang_for_user_stop";
     const userStopped = await provider.call("start", { ask: "User cancels me" }, { asker: ALICE, to: CITY });

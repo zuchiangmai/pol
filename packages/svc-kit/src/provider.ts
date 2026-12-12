@@ -1,13 +1,25 @@
 import { type Live, readLive } from "@pol/boot/config";
 import type { Args, CallName, Description, Ret, TypedDescription, ValueMap } from "@pol/zu";
 
+export type ServiceIssue =
+  | {
+      readonly kind: "budget";
+      readonly scope: "personal" | "city" | "total";
+      readonly status: "paused" | "held" | "pending" | "exhausted" | "insufficient";
+    }
+  | { readonly kind: "provider"; readonly status: number }
+  | { readonly kind: "service_limit"; readonly scope: "personal" | "total"; readonly paused: boolean }
+  | { readonly kind: "price" | "reservation" | "settlement" | "context" | "images" | "provider_setup" | "empty_answer" };
+
 /** A failure with a word: one of svc.md's common words, or one of the call's own `errs`. */
 export class SvcFailure extends Error {
   override name = "SvcFailure";
   readonly word: string;
-  constructor(word: string, text?: string) {
+  readonly issue?: ServiceIssue;
+  constructor(word: string, text?: string, issue?: ServiceIssue) {
     super(text ?? word);
     this.word = word;
+    if (issue) this.issue = issue;
   }
 }
 
