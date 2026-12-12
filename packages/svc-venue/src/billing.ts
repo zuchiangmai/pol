@@ -82,7 +82,8 @@ export async function venueChat(
     .digest("hex");
   const previous = work.store.getChatAnswer(work.task, step);
   if (previous !== undefined) return { text: previous };
-  const { text } = await hub.chat({ ...request, billing: venueAttempt(work, purpose, step) });
+  const { text, cut } = await hub.chat({ ...request, billing: venueAttempt(work, purpose, step) });
+  if (cut || !text.trim()) throw new Error("The venue response was incomplete.");
   work.store.saveChatAnswer(work.task, step, text);
   return { text };
 }

@@ -324,3 +324,22 @@ test("a lost answer blocks duplicate work across restarts while an explicit refu
     { state: "void", cost: 0 },
   ]);
 });
+
+test("a truncated translation cannot be cached or delivered even when it contains valid JSON", async () => {
+  const { ai, composer, work, responses, restart, requests } = venueChatFixture();
+  responses.push(
+    Response.json({
+      id: "cut-1",
+      choices: [{ message: { content: JSON.stringify({ segs: [{ t: 0, text: "Partial translation" }] }) }, finish_reason: "length" }],
+      usage: { prompt_tokens: 12, completion_tokens: 6, cost_usd: 0.000021 },
+    }),
+  );
+  const reply = await composer.translate(transcript, "ja", { work });
+  expect(reply[0]?.text).toBe("Private sample");
+  const [row] = ai.history(payer).items;
+  expect(row).toMatchObject({ cost: 21, failed: true });
+  expect(work.store.getChatAnswer(work.task, row?.step ?? "")).toBeUndefined();
+  const next = await composer.translate(transcript, "ja", { work: restart() });
+  expect(next[0]?.text).toBe("Private sample");
+  expect(requests).toHaveLength(1);
+});
