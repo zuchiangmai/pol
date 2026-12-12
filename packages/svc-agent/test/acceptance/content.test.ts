@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { blobSize, Storage } from "@pol/host";
 import { asArray, asObject, CityServiceHub, defaultCityRoutes, KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { bodyCid, Cid, encode, RAW, randomSecretKey, recordCid, secretKeySigner, signRecord } from "@pol/zu";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../../src/checkpoints.ts";
 import { AgentStore, agentDbPath } from "../../src/store.ts";
@@ -62,6 +62,11 @@ function plan(step: number) {
 }
 
 test("a city bot finishes three personal drafts after a fallback, a remount and a month boundary, with one bill per attempt", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.UTC(2026, 11, 28, 2));
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const root = mkdtempSync(join(tmpdir(), "pol-content-"));
   const path = join(root, "quota.sqlite");
   const agent = agentDbPath(root);
@@ -118,7 +123,11 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
       return Response.json({
         id,
         choices: [{ message: { role: "assistant", ...message }, finish_reason: calls.length ? "tool_calls" : "stop" }],
-        usage: { prompt_tokens: 101, completion_tokens: 12, cost: 0.000022 },
+        usage: {
+          prompt_tokens: 101,
+          completion_tokens: 12,
+          ...(body?.model === "deepseek-flash" ? { cost_usd: 0.000022 } : { cost: 0.000022 }),
+        },
       });
     },
   });
@@ -186,7 +195,14 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
   if (typeof callId !== "string") throw new Error("Missing question.");
   const december = { city, month: "2026-12", quota: path, agent, now: time, invoice: invoice.slice() };
   const pending = audit(december);
-  expect(pending.cohort).toMatchObject({ accepted: 1, verified: 0, costPerVerified: null, attempts: 3, net: 44 });
+  expect(pending.cohort).toMatchObject({
+    approvalWaitMs: { n: 0, p50: null, p95: null },
+    accepted: 1,
+    verified: 0,
+    costPerVerified: null,
+    attempts: 3,
+    net: 44,
+  });
   expect(pending.calendar).toMatchObject({ fallbacks: 1, accountMismatches: 0, net: 44 });
   expect(pending.supplier).toEqual({ matched: 2, missingOnInvoice: 0, missingInLedger: 0, mismatched: 0, matchedDelta: 0 });
   time = Date.UTC(2027, 0, 1);
@@ -220,6 +236,7 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
     verified: 1,
     resumed: 1,
     resumedVerified: 1,
+    approvalWaitMs: { n: 1, p50: expect.any(Number), p95: expect.any(Number) },
     attempts: 13,
     net: 36198,
     costPerVerified: 36198,
@@ -228,9 +245,12 @@ test("a city bot finishes three personal drafts after a fallback, a remount and 
     firstDraftMs: { n: 1 },
     finishedMs: { n: 1 },
   });
+  expect(finished.cohort.approvalWaitMs.p50).toBeGreaterThan(59_000);
+  expect(finished.cohort.approvalWaitMs.p95).toBeLessThan(61_000);
   const january = audit({ ...december, month: "2027-01", now: time, invoice: invoice.slice(2) });
-  expect(january.calendar).toMatchObject({ attempts: 10, accountMismatches: 0, net: 36154 });
+  expect(january.calendar).toMatchObject({ attempts: 10, accountMismatches: 0, net: 36154, estimated: 0 });
   expect(january.cohort.accepted).toBe(0);
+  expect(january.cohort.approvalWaitMs.n).toBe(0);
   expect(january.breakdown).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ purpose: "image", attempts: 3, net: 36000 }),

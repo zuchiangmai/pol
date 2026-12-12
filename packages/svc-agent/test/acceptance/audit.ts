@@ -166,7 +166,16 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     select count(*) attempts,coalesce(sum(net),0) net,
      count(*) filter(where state in ('pending','held')) unresolved
     from charges where task in (select value from json_each(?))`);
-  const totals = costs.get(JSON.stringify(ids));
+  const cohortIds = JSON.stringify(ids);
+  const waits = host
+    .prepare(`
+    select a.accepted_at-max(r.finished_at) delay from agent_inputs a
+    join agent_runs r on r.job_id=a.job_id and r.task_id=a.task_id and r.result='waiting_approval'
+      and r.finished_at<=a.accepted_at and (a.generation is null or r.generation<a.generation)
+    where a.kind='approval' and a.task_id in (select value from json_each(?))
+    group by a.seq`)
+    .all(cohortIds);
+  const totals = costs.get(cohortIds);
   const writing = costs.get(JSON.stringify(draftIds));
   if (!totals || !writing) throw new Error("Missing task cost aggregate.");
   return {
@@ -184,6 +193,7 @@ function cohort(host: DatabaseSync, db: DatabaseSync, city: string, start: numbe
     costPerDraft: drafts && writing.unresolved === 0 ? Number(writing.net) / drafts : null,
     firstDraftMs: quantiles(first),
     finishedMs: quantiles(finished),
+    approvalWaitMs: quantiles(waits.map((r) => Number(r.delay))),
   };
 }
 
