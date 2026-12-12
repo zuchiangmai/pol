@@ -31,7 +31,7 @@ export class Session {
   cli: Client;
   private did: string | null = null;
   private schemas: readonly AppSchemaEntry[] = [];
-  private plugin = "";
+  private pluginId = "";
   private loadingToday: AbortSignal | undefined;
   installed = false;
   readonly redraw: () => void;
@@ -65,7 +65,8 @@ export class Session {
   }
 
   get heading() {
-    return this.inMenu ? "home" : this.plugin || this.section.toLowerCase();
+    if (this.inMenu) return "home";
+    return this.plugins.find((entry) => entry.installed?.id === this.pluginId)?.app ?? this.section.toLowerCase();
   }
 
   get menuLabels(): string[] {
@@ -150,22 +151,19 @@ export class Session {
           const previous = this.plugins;
           await this.refreshSchemas(signal);
           if (signal.aborted || cli !== this.cli) return;
-          const page = this.current.page;
-          const invoked = page.kind === "list" ? undefined : page.command?.appId;
-          const selected = previous.find((entry) => entry.app === this.plugin || entry.installed?.id === invoked);
-          const changed =
-            selected &&
-            !this.plugins.some(
-              (entry) => entry.installed?.id === selected.installed?.id && entry.installed?.version === selected.installed?.version,
-            );
-          if (changed) {
+          const id =
+            this.pluginId ||
+            [...this.history, this.current].map(({ page }) => (page.kind === "list" ? page.appId : page.command?.appId)).find(Boolean);
+          const version = (entries: readonly AppSchemaEntry[]) => entries.find((entry) => entry.installed?.id === id)?.installed?.version;
+          if (id && version(previous) !== version(this.plugins)) {
             this.prompt = undefined;
             this.inMenu = true;
             this.history = [];
-            this.current = placeholder("Commands");
-            this.plugin = "";
+            this.current = placeholder(this.section);
+            this.pluginId = "";
             this.message = "Apps changed. Choose an app.";
-          } else if (!this.pending && !this.plugin && (this.section === "Workshop" || this.section === "Commands")) {
+          }
+          if (!this.pending && !this.pluginId && (this.section === "Workshop" || this.section === "Commands")) {
             const root = this.history[0] ?? this.current;
             const selected = root.page.kind === "list" ? root.page.items[root.selection] : undefined;
             const scoped = this.scoped;
@@ -201,12 +199,12 @@ export class Session {
     const cli = this.cli;
     const schemas = await loadCommandSchemas(this.cli.device);
     if (signal?.aborted || cli !== this.cli) return;
-    const selected = this.plugins[this.menu - sections.length]?.app;
+    const selected = this.plugins[this.menu - sections.length]?.installed?.id;
     const last = this.menu === this.menuLabels.length - 1;
     this.schemas = schemas;
     if (last) this.menu = this.menuLabels.length - 1;
     if (selected) {
-      const index = this.plugins.findIndex((entry) => entry.app === selected);
+      const index = this.plugins.findIndex((entry) => entry.installed?.id === selected);
       this.menu = index < 0 ? sections.indexOf("Commands") : sections.length + index;
     }
   }
@@ -220,7 +218,7 @@ export class Session {
     this.prompt = undefined;
     this.current = placeholder("Today");
     this.section = "Today";
-    this.plugin = "";
+    this.pluginId = "";
     this.installed = false;
     this.menu = 0;
     this.inMenu = true;
@@ -261,7 +259,7 @@ export class Session {
     this.loaded = true;
   }
 
-  private async load(section: Section, cursors = [""], period: Period = "upcoming", query = "", plugin = "", refresh = false) {
+  private async load(section: Section, cursors = [""], period: Period = "upcoming", query = "", pluginId = "", refresh = false) {
     this.history = [];
     this.current = placeholder(section);
     this.loaded = false;
@@ -275,7 +273,7 @@ export class Session {
       }
       this.inMenu = false;
       this.section = section;
-      this.plugin = plugin;
+      this.pluginId = pluginId;
       this.cursors = cursors;
       this.period = period;
       this.query = query;
@@ -283,8 +281,8 @@ export class Session {
         await this.refreshSchemas(signal);
         if (signal.aborted) return;
       }
-      if (plugin) {
-        const target = this.plugins.find((app) => app.app === plugin);
+      if (pluginId) {
+        const target = this.plugins.find((app) => app.installed?.id === pluginId);
         if (!target) throw new Error("This app is unavailable. Open Workshop.");
         this.show(commands(target));
         return;
@@ -304,9 +302,10 @@ export class Session {
 
   private async open() {
     if (this.inMenu) {
+      if (this.loadingHome) this.cancel();
       const section = sections[this.menu];
       const plugin = this.plugins[this.menu - sections.length];
-      if (plugin) return this.load("Commands", [""], "upcoming", "", plugin.app);
+      if (plugin?.installed) return this.load("Commands", [""], "upcoming", "", plugin.installed.id);
       if (!section) return this.account();
       if (section === "Today" && this.section === "Today" && this.loaded && !this.history.length && !this.message) {
         this.inMenu = false;
@@ -588,13 +587,13 @@ export class Session {
     } else if (key === "r" && !this.pending) {
       if (this.inMenu) {
         const menu = this.menu;
-        const plugin = this.plugins[menu - sections.length]?.app;
+        const plugin = this.plugins[menu - sections.length]?.installed?.id;
         await this.start();
         if (plugin) {
-          const index = this.plugins.findIndex((item) => item.app === plugin);
+          const index = this.plugins.findIndex((item) => item.installed?.id === plugin);
           this.menu = index >= 0 ? sections.length + index : sections.indexOf("Commands");
         } else this.menu = Math.min(menu, this.menuLabels.length - 1);
-      } else if (!this.history.length) await this.load(this.section, this.cursors, this.period, this.query, this.plugin, true);
+      } else if (!this.history.length) await this.load(this.section, this.cursors, this.period, this.query, this.pluginId, true);
     } else if (this.inMenu) {
       if (down || up) this.menu = (this.menu + (down ? 1 : -1) + this.menuLabels.length) % this.menuLabels.length;
       if (key === "home") this.menu = 0;

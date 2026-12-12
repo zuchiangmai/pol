@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { Client, Reply } from "../src/tui/client.ts";
 import { draw } from "../src/tui/render.ts";
 import { width } from "../src/tui/screen.ts";
@@ -55,19 +55,19 @@ function demo(call: Client["call"]): Session {
 }
 
 test("the local account menu works before Today finishes and ignores a late reply", async () => {
-  const today = Promise.withResolvers<Reply>();
-  const requested = Promise.withResolvers<void>();
+  let finish: (() => void) | undefined;
   const s = demo(async ([app]) => {
     if (app === "identity") return { data: { accounts: [] }, status: "" };
-    requested.resolve();
-    return today.promise;
+    return new Promise<Reply>((resolve) => {
+      finish = () => resolve({ data: { events: [{ title: "Late event" }] }, status: "" });
+    });
   });
   const starting = s.start();
-  await requested.promise;
+  await vi.waitFor(() => expect(finish).toBeDefined());
   await s.key("end");
   await s.key("up");
   await s.key("return");
-  today.resolve({ data: { events: [{ title: "Late event" }] }, status: "" });
+  finish?.();
   await starting;
   expect(s.section).toBe("Accounts");
   expect(s.items.at(-1)?.title).toBe("Add Account");

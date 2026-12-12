@@ -28,7 +28,7 @@ export type Action =
 export type Item = { title: string; meta: string } & ({ open: (signal: AbortSignal) => Promise<Page> } | { action: Action });
 export type Page =
   | Form
-  | { kind: "list"; title: string; items: Item[]; next?: string; info?: string; stats?: string[]; status?: Reply["status"] }
+  | { kind: "list"; title: string; items: Item[]; appId?: string; next?: string; info?: string; stats?: string[]; status?: Reply["status"] }
   | { kind: "detail"; title: string; lines: string[]; status?: Reply["status"]; command?: Command };
 
 function rows(value: unknown): Data[] {
@@ -107,6 +107,7 @@ export function commands(entry: AppSchemaEntry): Page {
   return {
     kind: "list",
     title: entry.title,
+    ...(entry.installed ? { appId: entry.installed.id } : {}),
     info: `${entry.app} · ${entry.summary}`,
     items: Object.entries(entry.commands).map(([name, spec]) => {
       const command = `${entry.app} ${name}`;
@@ -173,7 +174,7 @@ function workshopItem(app: Data, installed: boolean, schemas: readonly AppSchema
         }
       } else manage("Install", "install");
       items.push(item("About", name, text(app.summary), text(app.publisher), id, text(app.error)));
-      return { kind: "list", title, info: text(app.summary) || name, items };
+      return { kind: "list", title, info: text(app.summary) || name, appId: id, items };
     },
   };
 }

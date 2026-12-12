@@ -627,19 +627,27 @@ test("a Workshop plugin installs, runs and disappears when disabled without edit
   await open("demo-poll status");
   await s.key("return");
   expect(s.current.page).toMatchObject({ kind: "detail", lines: expect.arrayContaining([expect.stringContaining('"count": 1')]) });
-  await s.key("tab");
+  await s.key("escape");
+  await s.key("escape");
+  expect(s.items.some((item) => item.title === "pol demo-poll create")).toBe(true);
   onTestFinished(s.observe());
   await cli.call(["workshop", "disable", "--app", "demo-poll"]);
   expect(await (await mcp.commandsOf("demo-poll"))?.status?.run({})).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(await available()).toBe(false);
   await vi.waitFor(() => expect(hasPlugin()).toBe(false), { timeout: 8000 });
+  expect(s.items.some((item) => item.title === "pol demo-poll create")).toBe(false);
   await menu("Commands");
   expect(s.items.some((item) => item.meta === "demo-poll")).toBe(false);
   await cli.call(["workshop", "enable", "--app", "demo-poll"]);
   expect(await available()).toBe(true);
   expect(await (await mcp.commandsOf("demo-poll"))?.status?.run({})).toMatchObject({ ok: true });
-  await vi.waitFor(() => expect(hasPlugin()).toBe(true), { timeout: 8000 });
-  expect(s.items.some((item) => item.meta === "demo-poll")).toBe(true);
+  await vi.waitFor(
+    () => {
+      expect(hasPlugin()).toBe(true);
+      expect(s.items.some((item) => item.meta === "demo-poll")).toBe(true);
+    },
+    { timeout: 8000 },
+  );
   await menu("Workshop");
   await s.key("i");
   await cli.call(["workshop", "disable", "--app", "demo-poll"]);
