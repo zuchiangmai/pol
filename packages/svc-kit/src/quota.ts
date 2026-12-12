@@ -9,7 +9,7 @@ import { StateFile } from "./state-file.ts";
 /** A numeric knob that may be fixed, held in a `Volatile` box, or computed dynamically. */
 export type MeterNumber = Live<number> | (() => number);
 
-function readMeterNumber(value: MeterNumber): number {
+export function readMeterNumber(value: MeterNumber): number {
   return typeof value === "function" ? value() : readLive(value);
 }
 

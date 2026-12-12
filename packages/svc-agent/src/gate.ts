@@ -1,6 +1,18 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { type AiSlot, asArray, asObject, type Meter } from "@pol/svc-kit";
+import {
+  type AiSlot,
+  asArray,
+  asObject,
+  type Meter,
+  type ModelTarget,
+  type ModelUsage,
+  meterChat,
+  modelMetadata,
+  readMeterNumber,
+  SvcFailure,
+} from "@pol/svc-kit";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
+import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanStepItem, StoredMessage } from "./store.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
@@ -79,6 +91,7 @@ export interface AgentGateOptions {
   readonly store: AgentStore;
   readonly tools: ToolRegistry;
   readonly meter: Meter;
+  readonly modelForSlot?: (slot: AiSlot) => ModelTarget;
   readonly taint: SessionTaintTracker;
   readonly callModel: (jobId: string, req: AgentChatRequest) => Promise<AgentChatAnswer>;
   readonly setLiveDraft?: (jobId: string, text: string) => void;
@@ -148,11 +161,20 @@ function parseIncomingMessages(raw: unknown): StoredMessage[] {
     const obj = asObject(item);
     if (!obj || typeof obj.role !== "string") continue;
     const content = flattenContent(obj.content);
+    const images = (asArray(obj.content) ?? []).flatMap((item) => {
+      const block = asObject(item);
+      if (block?.type !== "image_url") return [];
+      const url = asObject(block.image_url)?.url;
+      if (typeof url !== "string" || !/^data:image\/(png|jpeg|gif|webp);base64,[a-zA-Z0-9+/]+=*$/.test(url))
+        throw new GateHttpError(400, "Images must be supplied as inline data.");
+      return [url];
+    });
     const toolCalls = asArray(obj.tool_calls);
     const toolCallId = typeof obj.tool_call_id === "string" ? obj.tool_call_id : undefined;
     out.push({
       role: obj.role,
       content,
+      ...(images.length ? { images } : {}),
       ...(toolCalls && toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
       ...(toolCallId !== undefined ? { tool_call_id: toolCallId } : {}),
     });
@@ -188,10 +210,18 @@ function normalizeAnswerToolCalls(rawCalls: readonly unknown[] | undefined): Arr
   return out;
 }
 
-function estimateTokens(messages: readonly StoredMessage[], text: string): number {
-  let chars = text.length;
-  for (const m of messages) chars += m.content.length;
-  return Math.max(1, Math.ceil(chars / 4));
+function openAiUsage(
+  usage?: Pick<ModelUsage, "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "reasoningTokens">,
+) {
+  const prompt = usage?.inputTokens ?? 0;
+  const completion = usage?.outputTokens ?? 0;
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    ...(usage?.reasoningTokens !== undefined ? { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } } : {}),
+    total_tokens: prompt + completion,
+    prompt_tokens_details: { cached_tokens: usage?.cacheReadTokens ?? 0, cache_write_tokens: usage?.cacheWriteTokens ?? 0 },
+  };
 }
 
 function buildOpenAiSseResponse(opts: {
@@ -201,7 +231,7 @@ function buildOpenAiSseResponse(opts: {
   readonly text: string;
   readonly toolCalls: ReturnType<typeof normalizeAnswerToolCalls>;
   readonly finishReason: "stop" | "tool_calls" | "length";
-  readonly usedTokens: number;
+  readonly usage: ReturnType<typeof openAiUsage>;
 }): Response {
   const frames: string[] = [];
   const pushChunk = (delta: Record<string, unknown>, finishReason: string | null, includeUsage = false): void => {
@@ -217,15 +247,7 @@ function buildOpenAiSseResponse(opts: {
           finish_reason: finishReason,
         },
       ],
-      ...(includeUsage
-        ? {
-            usage: {
-              prompt_tokens: 0,
-              completion_tokens: opts.usedTokens,
-              total_tokens: opts.usedTokens,
-            },
-          }
-        : {}),
+      ...(includeUsage ? { usage: opts.usage } : {}),
     };
     frames.push(`data: ${JSON.stringify(payload)}\n\n`);
   };
@@ -312,6 +334,31 @@ export class AgentGate {
     this.now = opts.now ?? Date.now;
   }
 
+  modelForSlot(slot: AiSlot): ModelTarget {
+    return this.opts.modelForSlot?.(slot) ?? this.opts.hub?.aiChain(slot)[0] ?? { provider: "pol", model: "pol-routed" };
+  }
+
+  checkBudget(asker: string): void {
+    this.opts.meter.check(asker, 1);
+  }
+
+  recordUsage(asker: string, messages: readonly StoredMessage[], answer: AgentChatAnswer) {
+    const usage =
+      answer.usage ??
+      meterChat(
+        { provider: "", model: answer.model },
+        { messages, maxTokens: 0 },
+        answer.text,
+        answer.calls,
+        answer.tokens > 0 ? { total_tokens: answer.tokens } : {},
+      ).usage;
+    const used = usage.inputTokens + usage.outputTokens;
+    const rate = this.opts.meter.spec.costMicrosPerUnit;
+    const costMicros = usage.costMicros ?? Math.round(used * (rate === undefined ? 0 : readMeterNumber(rate)));
+    this.opts.meter.add(asker, used, costMicros);
+    return { used, usage: { ...usage, costMicros, costSource: usage.costSource ?? "configured" } };
+  }
+
   issueToken(session: GateRunSession): string {
     const token = `pgt_${randomBytes(32).toString("base64url")}`;
     const entryId = randomUUID();
@@ -378,7 +425,7 @@ export class AgentGate {
       if (req.method === "GET" && subpath === "v1/models") {
         return jsonResponse(200, {
           object: "list",
-          data: [{ id: "pol-routed", object: "model", created: 0, owned_by: "pol" }],
+          data: [{ id: this.modelForSlot(session.slot).model, object: "model", created: 0, owned_by: "pol" }],
         });
       }
       if (req.method === "POST" && subpath === "v1/chat/completions") {
@@ -389,6 +436,8 @@ export class AgentGate {
       }
       return openAiError(404, `unknown gate endpoint: ${subpath}`, "not_found_error");
     } catch (err) {
+      if (err instanceof SvcFailure && err.word === "full") return openAiError(403, err.message, "insufficient_quota");
+      if (err instanceof SvcFailure && err.word === "big") return openAiError(400, err.message, "context_length_exceeded");
       if (err instanceof GateHttpError) {
         return openAiError(err.status, err.message);
       }
@@ -414,7 +463,7 @@ export class AgentGate {
           text: parkedText,
           toolCalls: [],
           finishReason: "stop",
-          usedTokens: 0,
+          usage: openAiUsage(),
         });
       }
       return jsonResponse(200, {
@@ -434,15 +483,15 @@ export class AgentGate {
     }
 
     if (session.stepsUsed >= session.stepCap) {
-      return openAiError(429, "job step limit reached", "rate_limit_error");
+      return openAiError(403, "job step limit reached", "agent_limit_error");
     }
     if (session.tokensUsed >= session.tokenCap) {
-      return openAiError(429, "job token limit reached", "rate_limit_error");
+      return openAiError(403, "job token limit reached", "agent_limit_error");
     }
     try {
-      this.opts.meter.check(session.owner, 1);
+      this.checkBudget(session.asker);
     } catch (err) {
-      return openAiError(429, err instanceof Error ? err.message : "quota exceeded", "rate_limit_error");
+      return openAiError(403, err instanceof Error ? err.message : "quota exceeded", "insufficient_quota");
     }
 
     const messages = parseIncomingMessages(body.messages);
@@ -457,21 +506,15 @@ export class AgentGate {
           ? Math.trunc(body.max_tokens)
           : session.defaultStepTokens;
     const remainingBudget = Math.max(1, session.tokenCap - session.tokensUsed);
-    const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget));
-    const think =
-      typeof body.reasoning_effort === "string"
-        ? body.reasoning_effort !== "none"
-        : asObject(body.thinking)?.type === "disabled"
-          ? false
-          : session.think;
+    const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget, session.defaultStepTokens));
+    const think = session.think && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
 
     const userHash = createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16);
     const commitAnswer = (answer: AgentChatAnswer) => {
       session.stepsUsed += 1;
       session.model = answer.model;
-      const used = answer.tokens > 0 ? answer.tokens : estimateTokens(messages, answer.text);
+      const { used, usage } = this.recordUsage(session.asker, messages, answer);
       session.tokensUsed += used;
-      this.opts.meter.add(session.owner, used);
 
       const toolCalls = normalizeAnswerToolCalls(answer.calls);
       const now = this.now();
@@ -483,6 +526,7 @@ export class AgentGate {
           text: answer.text,
           model: answer.model,
           tokens: used,
+          usage,
           calls: toolCalls.length,
         },
         now,
@@ -495,7 +539,7 @@ export class AgentGate {
       });
       this.opts.clearLiveDraft?.(session.jobId);
       const finishReason: "stop" | "tool_calls" | "length" = toolCalls.length > 0 ? "tool_calls" : answer.cut ? "length" : "stop";
-      return { used, toolCalls, finishReason };
+      return { usage: openAiUsage(usage), toolCalls, finishReason };
     };
 
     if (!stream) {
@@ -513,7 +557,7 @@ export class AgentGate {
         this.opts.clearLiveDraft?.(session.jobId);
         throw err;
       }
-      const { used, toolCalls, finishReason } = commitAnswer(answer);
+      const { usage, toolCalls, finishReason } = commitAnswer(answer);
       return jsonResponse(200, {
         id: completionId,
         object: "chat.completion",
@@ -530,11 +574,7 @@ export class AgentGate {
             finish_reason: finishReason,
           },
         ],
-        usage: {
-          prompt_tokens: 0,
-          completion_tokens: used,
-          total_tokens: used,
-        },
+        usage,
       });
     }
 
@@ -570,7 +610,7 @@ export class AgentGate {
       }
     };
 
-    const enqueueChunk = (delta: Record<string, unknown>, finishReason: string | null, usedTokens?: number): void => {
+    const enqueueChunk = (delta: Record<string, unknown>, finishReason: string | null, usage?: ReturnType<typeof openAiUsage>): void => {
       const payload: Record<string, unknown> = {
         id: completionId,
         object: "chat.completion.chunk",
@@ -583,15 +623,7 @@ export class AgentGate {
             finish_reason: finishReason,
           },
         ],
-        ...(usedTokens !== undefined
-          ? {
-              usage: {
-                prompt_tokens: 0,
-                completion_tokens: usedTokens,
-                total_tokens: usedTokens,
-              },
-            }
-          : {}),
+        ...(usage ? { usage } : {}),
       };
       streamController?.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
     };
@@ -649,7 +681,7 @@ export class AgentGate {
           return;
         }
         chunkModel = answer.model;
-        const { used, toolCalls, finishReason } = commitAnswer(answer);
+        const { usage, toolCalls, finishReason } = commitAnswer(answer);
         if (toolCalls.length > 0) {
           enqueueChunk(
             {
@@ -666,7 +698,7 @@ export class AgentGate {
             null,
           );
         }
-        enqueueChunk({}, finishReason, used);
+        enqueueChunk({}, finishReason, usage);
         streamController?.enqueue(encoder.encode("data: [DONE]\n\n"));
         streamController?.close();
       })
@@ -687,7 +719,7 @@ export class AgentGate {
 
     const first = await firstActivity;
     if (first.mode === "completed") {
-      const { used, toolCalls, finishReason } = commitAnswer(first.answer);
+      const { usage, toolCalls, finishReason } = commitAnswer(first.answer);
       return buildOpenAiSseResponse({
         id: completionId,
         created: nowEpochSec,
@@ -695,7 +727,7 @@ export class AgentGate {
         text: first.answer.text,
         toolCalls,
         finishReason,
-        usedTokens: used,
+        usage,
       });
     }
 
@@ -758,6 +790,7 @@ export class AgentGate {
       attachments: this.opts.attachments ?? this.opts.tools.attachments,
       ...(this.opts.transcribeAudio ? { transcribeAudio: this.opts.transcribeAudio } : {}),
       callModel: async (subReq) => {
+        this.checkBudget(session.asker);
         const ans = await this.opts.callModel(session.jobId, {
           messages: subReq.messages,
           slot: subReq.slot,
@@ -766,10 +799,13 @@ export class AgentGate {
           user: createHash("sha256").update(`${session.city}${session.owner}`).digest("hex").slice(0, 16),
           onTextDelta: () => undefined,
         });
+        const { used } = this.recordUsage(session.asker, subReq.messages, ans);
+        session.tokensUsed += used;
+        this.opts.store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
         return {
           text: ans.text,
           model: ans.model,
-          tokens: ans.tokens,
+          tokens: used,
         };
       },
       now: this.now,
@@ -898,12 +934,13 @@ export function buildPolPiBridgeSource(opts?: { readonly web?: boolean }): strin
     "      const params = typeof arg0 === 'string' ? (arg1 ?? {}) : (arg0 ?? {});",
     "      const out = await callGate(name, params, callId);",
     "      const text = typeof out === 'string' ? out : JSON.stringify(out);",
-    "      return { content: [{ type: 'text', text }], details: out };",
+    "      return { content: [{ type: 'text', text }], details: out?.parked ? out : undefined };",
     "    },",
     "  };",
     "}",
     "export default function polBridge(pi) {",
     "  if (typeof pi?.registerTool !== 'function') return;",
+    PI_TOOL_PREVIEW,
     "  pi.registerTool(makeTool('pol_update_plan', 'Update Plan', 'Update the live task step checklist.', {",
     "    type: 'object', required: ['steps'], properties: {",
     "      steps: { type: 'array', items: { type: 'object', required: ['title', 'status'], properties: {",
@@ -1029,7 +1066,7 @@ function isToolOfferedToSession(tool: unknown, session: GateRunSession): boolean
   return session.allowedTools.has(name.slice(4));
 }
 
-function buildPiModelsJson(gateUrl: string): string {
+function buildPiModelsJson(gateUrl: string, target: ModelTarget): string {
   return JSON.stringify(
     {
       providers: {
@@ -1039,21 +1076,13 @@ function buildPiModelsJson(gateUrl: string): string {
           apiKey: "$POL_GATE_TOKEN",
           models: [
             {
-              id: "pol-routed",
-              name: "Pol Routed Model",
-              reasoning: true,
+              id: target.model,
+              name: target.model,
               input: ["text"],
-              contextWindow: 128_000,
-              maxTokens: 32_768,
+              ...modelMetadata(target),
               compat: {
                 supportsStore: false,
                 maxTokensField: "max_tokens",
-              },
-              cost: {
-                input: 0,
-                output: 0,
-                cacheRead: 0,
-                cacheWrite: 0,
               },
             },
           ],
@@ -1065,12 +1094,13 @@ function buildPiModelsJson(gateUrl: string): string {
   );
 }
 
-function buildPiSettingsJson(think: boolean): string {
+function buildPiSettingsJson(think: boolean, target: ModelTarget): string {
   return JSON.stringify(
     {
       defaultProvider: "pol-gate",
-      defaultModel: "pol-routed",
-      defaultThinkingLevel: think ? "high" : "low",
+      defaultModel: target.model,
+      defaultThinkingLevel: think && modelMetadata(target).reasoning !== false ? "high" : "off",
+      retry: { enabled: false, provider: { maxRetries: 0 } },
       defaultProjectTrust: "always",
       quietStartup: true,
       enableInstallTelemetry: false,
@@ -1115,9 +1145,7 @@ function parsePiStdoutEvents(
   readonly text: string;
   readonly error?: string;
 } {
-  let lastAssistantText = "";
-  let streamedText = "";
-  let errorMessage: string | undefined;
+  let last: Record<string, unknown> | undefined;
 
   for (const rawLine of stdout.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
@@ -1151,58 +1179,29 @@ function parsePiStdoutEvents(
     }
 
     if (ev.type === "message_end") {
-      const msg = asObject(ev.message);
-      if (msg?.role === "assistant") {
-        const text = flattenContent(msg.content).trim();
-        if (text) lastAssistantText = text;
-        if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
-          errorMessage = msg.errorMessage;
-        } else {
-          errorMessage = undefined;
-        }
-      }
-      continue;
-    }
-
-    if (ev.type === "message_update") {
-      const sub = asObject(ev.assistantMessageEvent);
-      if (sub?.type === "text_delta" && typeof sub.delta === "string") {
-        streamedText += sub.delta;
-      } else if (sub?.type === "text_end" && typeof sub.content === "string") {
-        streamedText = sub.content;
-      } else if (sub?.type === "error" && typeof sub.error === "string") {
-        errorMessage = sub.error;
-      }
-      continue;
-    }
-
-    if (ev.type === "agent_end" && Array.isArray(ev.messages)) {
-      for (let i = ev.messages.length - 1; i >= 0; i--) {
-        const msg = asObject(ev.messages[i]);
-        if (msg?.role === "assistant") {
-          const text = flattenContent(msg.content).trim();
-          if (text) {
-            lastAssistantText = text;
-            break;
-          }
-          if (msg.stopReason === "error" && typeof msg.errorMessage === "string") {
-            errorMessage = msg.errorMessage;
-          }
-        }
-      }
+      const message = asObject(ev.message);
+      if (message?.role === "assistant") last = message;
     }
   }
 
-  const finalText = (lastAssistantText || streamedText).trim();
-  return {
-    text: finalText,
-    ...(errorMessage ? { error: errorMessage } : {}),
-  };
+  if (/\n\[truncated \d+ chars\]\s*$/.test(stdout)) return { text: "", error: "The pi output was truncated before delivery." };
+  if (last?.stopReason === "error" || last?.stopReason === "aborted") {
+    return {
+      text: "",
+      error: typeof last.errorMessage === "string" && last.errorMessage.trim() ? last.errorMessage : `pi ${last.stopReason}`,
+    };
+  }
+  if (last?.stopReason === "length") return { text: "", error: "The model reached its output limit before delivery." };
+  const text = flattenContent(last?.content).trim();
+  if (!text || (last?.stopReason && last.stopReason !== "stop")) return { text: "", error: "No final assistant response was delivered." };
+  return { text };
 }
 
 export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPiInSandboxResult> {
   const now = opts.now ?? Date.now;
+  const target = opts.gate.modelForSlot(opts.session.slot);
   const bridgeFiles = [
+    { path: ".pol/pi-output.mjs", bytes: new Uint8Array(Buffer.from(PI_OUTPUT_FILTER, "utf8")) },
     {
       path: ".pol/pol-bridge.mjs",
       bytes: new Uint8Array(Buffer.from(buildPolPiBridgeSource(), "utf8")),
@@ -1213,11 +1212,11 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     },
     {
       path: ".pol/agent-dir/models.json",
-      bytes: new Uint8Array(Buffer.from(buildPiModelsJson(opts.gateUrl), "utf8")),
+      bytes: new Uint8Array(Buffer.from(buildPiModelsJson(opts.gateUrl, target), "utf8")),
     },
     {
       path: ".pol/agent-dir/settings.json",
-      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think), "utf8")),
+      bytes: new Uint8Array(Buffer.from(buildPiSettingsJson(opts.session.think, target), "utf8")),
     },
     ...(opts.session.pluginSchemas && opts.session.pluginSchemas.trim() !== ""
       ? [
@@ -1283,7 +1282,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       code: [
         "if ! command -v pi >/dev/null 2>&1; then exit 127; fi",
         "mkdir -p ./.pi",
-        'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model pol-routed --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT"',
+        `exec bash -o pipefail -c 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --mode json --provider pol-gate --model "$POL_MODEL" --append-system-prompt ./.pol/SYSTEM.md --session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills -p "$POL_PROMPT" | node ./.pol/pi-output.mjs'`,
       ].join("\n"),
       timeoutMs: opts.timeoutMs,
       maxOutputBytes: 512_000,
@@ -1296,6 +1295,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
         POL_GATE_TOKEN: jobToken,
         POL_PROMPT: opts.prompt,
         ...(citySite ? { POL_CITY: citySite } : { POL_LOCAL: "1" }),
+        POL_MODEL: target.model,
         ...(opts.session.bot ? { POL_BOT: opts.session.bot } : {}),
         ...(webAllowed ? { POL_WEB: "1" } : {}),
         ...(opts.session.holder && opts.session.cap
@@ -1310,7 +1310,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       },
     });
 
-    if (execRes.exitCode === 127 && opts.session.stepsUsed === 0) {
+    if (execRes.exitCode === 127) {
       return {
         text: "",
         stepsUsed: opts.session.stepsUsed,
@@ -1340,13 +1340,13 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
       };
     }
 
-    if (execRes.exitCode !== 0 && !parsed.text) {
+    if (execRes.exitCode !== 0) {
       return {
         text: "",
         stepsUsed: opts.session.stepsUsed,
         tokensUsed: opts.session.tokensUsed,
         ...(opts.session.model ? { model: opts.session.model } : {}),
-        error: parsed.error ?? (execRes.stderr.trim() || `in-VM pi exited with code ${execRes.exitCode}`),
+        error: execRes.stderr.trim() || parsed.error || `in-VM pi exited with code ${execRes.exitCode}`,
       };
     }
 

@@ -144,7 +144,7 @@ export const Config = fields<Config>({
   running: field.volatile(field.integer(1, 256, 8)),
   maxPerPerson: field.volatile(field.integer(1, 32, 4)),
   maxSteps: field.volatile(field.integer(1, 100, 36)),
-  maxTokensPerJob: field.volatile(field.integer(1_000, 2_000_000, 240_000)),
+  maxTokensPerJob: field.volatile(field.integer(0, 2_000_000, 0)),
   defaultStepTokens: field.volatile(field.integer(256, 64_000, 8_000)),
   maxChars: field.volatile(field.integer(2_000, 10_000_000, 160_000)),
   wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
@@ -191,6 +191,7 @@ export function openAiCompleter(base: string, model: Live<string>, timeoutMs: Li
         ...(answer.calls && answer.calls.length > 0 ? { calls: answer.calls } : {}),
         model: answer.model,
         tokens: answer.tokens,
+        ...(answer.usage ? { usage: answer.usage } : {}),
         cut: answer.cut,
       };
     },
@@ -326,6 +327,8 @@ export function agentProvider(opts: AgentProviderOptions): {
       store: opts.store,
       tools: opts.tools,
       meter: opts.meter,
+      modelForSlot: (slot) =>
+        opts.hub?.aiChain(slot)[0] ?? { provider: opts.completer.provider.toLowerCase(), model: opts.completer.model },
       taint,
       callModel: (jobId, req) => {
         if (!runnerRef) throw new Error("agent runner is not initialized");
@@ -366,7 +369,6 @@ export function agentProvider(opts: AgentProviderOptions): {
     keys: opts.keys,
     completer: opts.completer,
     ...(opts.hub ? { hub: opts.hub } : {}),
-    meter: opts.meter,
     getSandbox: opts.getSandbox,
     gate,
     getPublicGateUrl: opts.getPublicGateUrl,

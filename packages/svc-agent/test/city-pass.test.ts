@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deliver, Storage as HostStorage, resolveSvcPass, type Stat, type Storage, staticKeys } from "@pol/host";
-import { isWho, KeyState, type Meter, type Who } from "@pol/svc-kit";
+import { isWho, KeyState, memoryQuota, type Who } from "@pol/svc-kit";
 import {
   bodyCid,
   CAP_GRANT_TYPE,
@@ -22,6 +22,7 @@ import {
 } from "@pol/zu";
 import { afterEach, describe, expect, test } from "vitest";
 import { parsePass } from "../../command/src/pass.ts";
+import { agentMeter } from "../src/agent.ts";
 import { AgentStore, agentProvider, type CityRecordSigner, Config, createBuiltinTools, ToolRegistry } from "../src/index.ts";
 import { createPiVm } from "../src/testing.ts";
 
@@ -138,10 +139,7 @@ describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi too
     const scriptedReplies: Array<(req: { messages: readonly { content: string }[] }) => { text: string; calls?: unknown[] }> = [];
 
     const keys = new KeyState("sk-test");
-    const meter = {
-      check() {},
-      add() {},
-    } as unknown as Meter;
+    const { meter } = memoryQuota(now).register(agentMeter(cfg));
 
     const { provider, runner, gate } = agentProvider({
       config: cfg,
