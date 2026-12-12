@@ -458,3 +458,86 @@ test("role-only Demos dispatches auto-map to Embassy's 4 AI profiles, preserve d
     storage.close();
   }
 });
+
+test("writing offers pictures on demand, respecting the current task, city and available routes", async () => {
+  const dir = makeTempDir();
+  const storage = new Storage(dir);
+  const store = new AgentStore(agentDbPath(dir));
+  const config = Config({});
+  const vm = createPiVm(join(dir, "vms"));
+  const sandbox = vm.sandbox();
+  const offered: string[][] = [];
+  const env = { OPENROUTER_API_KEY: "fixture", DEEPSEEK_API_KEY: "test" };
+  const hub = new CityServiceHub({
+    root: dir,
+    city: CITY,
+    env,
+    fetcher: async (_url, init) => {
+      const req: { tools: { function: { name: string } }[] } = JSON.parse(String(init?.body));
+      offered.push(req.tools.map((tool) => tool.function.name));
+      return Response.json({
+        choices: [{ message: { content: "I'll prepare a draft." }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 17, completion_tokens: 9 },
+      });
+    },
+  });
+  const defaults = { ...hub.routes(), ai: { main: { provider: "deepseek", model: "deepseek-flash" }, fallbacks: [] } };
+  hub.saveRoutes(defaults);
+  const { runner, gate } = agentProvider({
+    city: CITY,
+    storage,
+    store,
+    config,
+    hub,
+    meter: memoryQuota(() => 500_000).register(agentMeter(config)).meter,
+    tools: new ToolRegistry(
+      createBuiltinTools({ storage, store, hub, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+    ),
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    keys: new KeyState("test"),
+    completer: {
+      provider: "Test",
+      model: "unused",
+      async chat() {
+        throw new Error("Use city routes.");
+      },
+    },
+    is: () => true,
+  });
+  vm.attach(gate);
+  async function start(ask: string, uses?: string[]) {
+    const before = offered.length;
+    const started = runner.start(COORD, {
+      id: "run-" + before,
+      bot: "content",
+      continueBot: true,
+      role: "editor",
+      owner: CITY,
+      ask,
+      ...(uses ? { uses } : {}),
+    });
+    await runner.drain();
+    expect(offered.length).toBe(before + 1);
+    return { job: started.job, draw: offered.at(-1)?.includes("pol_draw_illustration") };
+  }
+  try {
+    const first = await start("Draft an article about a garden.");
+    expect(first.draw).toBe(false);
+    const next = await start("从最近的演讲里选三场，写成图文稿，附出处，先给我审");
+    expect(next).toEqual({ job: first.job, draw: true });
+    expect((await start("Draft an illustrated article for review.", ["records", "blobs"])).draw).toBe(false);
+    expect((await start("写一篇文章，不要配图。")).draw).toBe(false);
+    expect((await start("Draft an illustrated article for review.")).draw).toBe(true);
+    hub.saveRoutes({ ...defaults, profiles: { writing: { capabilities: ["records", "blobs", "vision"] } } });
+    expect((await start("写一篇图文稿。", ["records", "art"])).draw).toBe(false);
+    hub.saveRoutes(defaults);
+    expect((await start("写一篇图文稿。")).draw).toBe(true);
+    env.OPENROUTER_API_KEY = "";
+    expect((await start("写一篇图文稿。")).draw).toBe(false);
+  } finally {
+    runner.dispose();
+    store.close();
+    storage.close();
+  }
+});

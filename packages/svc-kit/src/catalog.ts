@@ -707,7 +707,7 @@ export const AI_CAPABILITY_PROFILES: Readonly<Record<AiCapabilityProfileId, AiCa
     defaultThink: true,
     defaultWho: "resident",
     defaultUses: {
-      capabilities: ["records", "blobs", "vision", "web"],
+      capabilities: ["records", "blobs", "vision", "web", "art"],
       maxCapabilities: ["records", "blobs", "vision", "web", "art"],
       plugins: ["events", "archive", "who", "post"],
       maxPlugins: ["events", "archive", "who", "post", "bulletin", "live"],

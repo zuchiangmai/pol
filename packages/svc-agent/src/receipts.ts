@@ -109,6 +109,11 @@ export class AgentReceipts {
     return { goal, after: Number(row?.after_seq ?? 0), version: Number(row?.version ?? 0) };
   }
 
+  requestsPictures({ taskId }: RunLease): boolean {
+    const { goal } = this.latest(taskId);
+    return goal.kind === "draft" && goal.illustrated;
+  }
+
   consume({ jobId, taskId }: RunLease): void {
     const previous = this.latest(taskId);
     const inputs = this.db

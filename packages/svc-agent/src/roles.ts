@@ -145,7 +145,7 @@ export function buildRoleSystemPrompt(
   if (opts?.uses !== undefined) {
     parts.push(
       opts.uses.length > 0
-        ? `Enabled atomic sub-capabilities for this run: ${opts.uses.join(", ")}. Do not attempt tools outside these capabilities.`
+        ? `This task allows ${opts.uses.join(", ")}. Use only tools offered for the current request.`
         : "No external sub-capabilities are enabled for this run; operate strictly on the prompt text and deliver your draft.",
     );
     if (opts.uses.includes("web")) {
