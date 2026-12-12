@@ -125,6 +125,7 @@ type UnitService = "image" | "transcription" | "search";
 type UnitPrice = (provider: string) => number | undefined;
 
 export class AiBudget {
+  private readonly runningIds = new Set<string>();
   private readonly prices = new Map<UnitService, UnitPrice>();
 
   bindPrice(kind: UnitService, read: UnitPrice) {
@@ -176,6 +177,7 @@ export class AiBudget {
    create table if not exists ai_observed(id text primary key references ai_calls(id), receipt text, estimate integer) strict;
    create index if not exists ai_month_rule on ai_calls(month,rule);
    create index if not exists ai_task on ai_calls(payer,task,seq desc);
+   create index if not exists ai_route_task on ai_calls(service,purpose,provider,task) where task<>'';
    create index if not exists ai_page on ai_calls(payer,month,seq desc);
    create index if not exists ai_unresolved on ai_calls(state,at) where state in ('held','pending');
    create table if not exists ai_changes(ref text primary key, id text not null references ai_calls(id), delta integer not null, actor text not null, at integer not null) strict;
@@ -418,6 +420,17 @@ export class AiBudget {
     });
   }
 
+  async runReserved<T>(id: string, execute: (accepted: (receipt: string) => void) => Promise<T>): Promise<T> {
+    this.runningIds.add(id);
+    try {
+      return await execute((receipt) => {
+        this.db.prepare("insert or ignore into ai_observed(id,receipt) values(?,?)").run(id, receipt);
+      });
+    } finally {
+      this.runningIds.delete(id);
+    }
+  }
+
   private defer(row: Row, usage?: AiReceipt) {
     if (row.state !== "held") return;
     const id = String(row.id);
@@ -435,7 +448,9 @@ export class AiBudget {
         id,
       );
     if (usage)
-      this.db.prepare("insert into ai_observed(id,receipt,estimate) values(?,?,?)").run(id, usage.receipt ?? null, money(usage.cost));
+      this.db
+        .prepare("insert into ai_observed(id,receipt,estimate) values(?,?,?) on conflict(id) do update set estimate=excluded.estimate")
+        .run(id, usage.receipt ?? null, money(usage.cost));
     this.add(Number(row.month), String(row.payer), 0, -Number(row.ceiling), Number(row.ceiling));
   }
 
@@ -447,22 +462,34 @@ export class AiBudget {
     const cutoff = at - 15 * 60_000;
     if (!this.db.prepare("select 1 from ai_calls where state='held' and at<=? limit 1").get(cutoff)) return 0;
     return this.transaction(() => {
-      const rows = this.db.prepare("select * from ai_calls where state='held' and at<=? order by at limit 500").all(cutoff);
+      const rows = this.db
+        .prepare("select * from ai_calls where state='held' and at<=? and id not in (select value from json_each(?)) order by at limit 500")
+        .all(cutoff, JSON.stringify([...this.runningIds]));
       for (const row of rows) this.defer(row);
       return rows.length;
     });
   }
 
-  unresolved(after = 0, limit = 100) {
+  unresolved(after = 0, limit = 100, scope?: { service: string; purpose: string; provider: string; since: number; until: number }) {
     const now = this.now();
+    const filter = scope
+      ? `and c.service=? and c.purpose=? and c.provider=? and c.at between ? and ? and c.task<>''
+      and not exists(select 1 from ai_calls d where d.task<>'' and d.service=c.service and d.purpose=c.purpose
+        and d.provider=c.provider and d.task=c.task and d.seq<>c.seq)`
+      : "";
     return this.db
       .prepare(
-        "select c.seq,c.id,c.at,c.month,c.provider,c.model,c.ceiling,c.price,o.receipt,o.estimate from ai_calls c left join ai_observed o on c.id=o.id where c.state='pending' and c.seq>? order by c.seq limit ?",
+        `select c.seq,c.id,c.at,c.month,c.task,c.provider,c.model,c.ceiling,c.price,o.receipt,o.estimate from ai_calls c left join ai_observed o on c.id=o.id where c.state='pending' and c.seq>? ${filter} order by c.seq limit ?`,
       )
-      .all(after, Math.max(1, Math.min(500, Math.floor(limit))))
+      .all(
+        after,
+        ...(scope ? [scope.service, scope.purpose, scope.provider, scope.since, scope.until] : []),
+        Math.max(1, Math.min(500, Math.floor(limit))),
+      )
       .map((row) => ({
         seq: Number(row.seq),
         id: String(row.id),
+        task: String(row.task),
         at: Number(row.at),
         month: Number(row.month),
         provider: String(row.provider),
@@ -605,12 +632,15 @@ export class AiBudget {
     });
   }
 
-  history(person: string, opts: { limit?: number; before?: number | undefined; month?: number; task?: string } = {}) {
+  history(
+    person: string,
+    opts: { limit?: number; before?: number | undefined; month?: number; task?: string; pendingImports?: boolean } = {},
+  ) {
     const limit = Math.max(1, Math.min(100, Math.trunc(opts.limit ?? 25)));
     const where = opts.task === undefined ? "month=?" : opts.month === undefined ? "task=?" : "task=? and month=?";
     const rows = this.db
       .prepare(
-        `select *, (select estimate from ai_observed where id=ai_calls.id) as estimate from ai_calls left join ai_inputs on call_id=ai_calls.id where payer in(select value from json_each(?)) and ${where} and seq<? order by seq desc limit ?`,
+        `select *, (select estimate from ai_observed where id=ai_calls.id) as estimate from ai_calls left join ai_inputs on call_id=ai_calls.id where payer in(select value from json_each(?)) and ${where} ${opts.pendingImports ? "and state='pending' and reason='migration'" : ""} and seq<? order by seq desc limit ?`,
       )
       .all(
         JSON.stringify(this.ids(person)),

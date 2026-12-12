@@ -309,7 +309,6 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
     const duration = ms ? ms / 1000 : positive(data?.duration);
     nativeSeconds = positive(raw?.seconds) ?? (completed ? duration : undefined) ?? nativeSeconds;
     usage = { ...usage, ...usageOf(answer, id) };
-    if (provider === "soniox" && data?.id && !data.error) accepted = true;
   };
   function receipt(fallback?: number): AiReceipt | undefined {
     const seconds = nativeSeconds ?? fallback;
@@ -323,9 +322,16 @@ export async function runTranscription<T>(opts: TranscriptionOptions<T>): Promis
   return runBillable(
     opts.billing,
     quote,
-    async () => {
+    async (record) => {
       try {
-        return await opts.execute(report);
+        return await opts.execute((answer, id) => {
+          report(answer, id);
+          const data = asObject(answer);
+          if (provider === "soniox" && !accepted && data?.id && !data.error) {
+            accepted = true;
+            if (usage.receipt) record(usage.receipt);
+          }
+        });
       } catch (err) {
         if (err instanceof ChargedFailure) throw err;
         const payment = receipt();

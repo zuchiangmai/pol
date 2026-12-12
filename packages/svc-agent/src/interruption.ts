@@ -5,7 +5,7 @@ const reasons = {
   budget: ["full", "stopped", "The monthly AI budget is unavailable. Contact a coordinator."],
   price: ["busy", "stopped", "The cost of this request is unknown. Ask a coordinator to check AI pricing."],
   reservation: ["busy", "stopped", "The assistant could not reserve the cost of this request. Try again later."],
-  settlement: ["busy", "stopped", "A charge needs a billing check. Contact a coordinator before retrying."],
+  settlement: ["busy", "stopped", "A charge is unconfirmed. Wait before retrying."],
   no_progress: ["busy", "stopped", "The same tool kept returning the same result. Try a different source or give a new instruction."],
   turn_steps: ["full", "stopped", "This turn reached its step limit. Send a new message with the next step."],
   turn_web: ["full", "stopped", "This turn reached its outbound web call limit. Send a new message with the next source to check."],
@@ -65,7 +65,7 @@ function budgetMessage({ scope, status }: Extract<ServiceIssue, { kind: "budget"
     case "paused":
       return `${account} is paused. Contact a coordinator to restore access.`;
     case "pending":
-      return `${account} includes a charge awaiting a billing check. Contact a coordinator before retrying.`;
+      return `${account} has funds set aside for unconfirmed usage. Try again later.`;
     case "held":
       return `${account} has funds reserved for other requests. Wait for them to finish, then try again.`;
     case "exhausted":

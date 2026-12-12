@@ -36,6 +36,7 @@ import {
   zutalkLedger,
   zutalkProvider,
 } from "./provider.ts";
+import { usageReview } from "./usage-review.ts";
 
 export type {
   ActiveGrantPurse,
@@ -532,6 +533,20 @@ export function apply(ctx: Context, config: Config): void {
       warn: (msg) => logger.warn(msg),
     }),
   );
+
+  const budget = ctx.quota.city.ai;
+  if (budget) {
+    ctx.effect(
+      () =>
+        usageReview({
+          budget,
+          base: config.sonioxBase,
+          key: () => (readLive(config.pauseBilling) ? undefined : (hub.keyOf("soniox") ?? sttKeys.key)),
+          warn: (message) => logger.warn(message),
+        }).start(),
+      "zutalk.usage",
+    );
+  }
 
   if (config.server !== "") {
     const deliveredStore = fileDeliveredStore(join(root, "zutalk"), city);

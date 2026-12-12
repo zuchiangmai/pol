@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { asObject, CityServiceHub, defaultCityRoutes, KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord } from "@pol/zu";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Config, moneySource, zutalkLedger, zutalkProvider } from "../src/index.ts";
+import { usageReview } from "../src/usage-review.ts";
 
 const city = "did:zu:cityaaaaaaaaaaaaaaaaaaaa";
 const payer = "did:zu:residaaaaaaaaaaaaaaaaaaa";
@@ -657,4 +658,341 @@ test("rolling back the only paid window closes even a session with a zero-second
   ledger.rollbackClaim(original.session, original.claimToken);
   expect(ledger.extendLive(reconnect)).toEqual({ ok: false, reason: "gone" });
   expect(ledger.balance(request).residentFree).toBe(request.residentMonthlyMicros);
+});
+
+test("a long recording keeps its reservation while the provider is still answering", async () => {
+  const f = fixture();
+  f.limit(100);
+  let recovered = -1;
+  const { svc } = f.start(
+    speech(() => {
+      f.tick(16 * 60_000);
+      recovered = f.ai.recover();
+    }),
+  );
+  await svc.call("upload", { chunk: wave(2), done: true }, ctx);
+  await svc.idle();
+  expect(recovered).toBe(0);
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 12, held: 0, pending: 0 });
+});
+
+test("an accepted transcription retains its provider ID when polling loses the response", async () => {
+  const f = fixture();
+  f.limit(100);
+  const { svc } = f.start(speech(() => {}, "lost"));
+  const { job } = await svc.call("upload", { chunk: wave(2), done: true }, ctx);
+  await svc.idle();
+  expect(f.ai.unresolved()).toMatchObject([{ task: job, receipt: "request", ceiling: 56 }]);
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 0, pending: 56, held: 0 });
+});
+
+const reference = "e1e53888-eeb1-4ac0-88e8-ece15cadabc4";
+const asyncTask = "aa1122334455667788990011";
+const soniox = "https://api.soniox.com";
+function pendingRecording(f: ReturnType<typeof fixture>, task = asyncTask, id = "pending", who = payer) {
+  f.ai.reserve({
+    id,
+    payer: who,
+    service: "zutalk",
+    purpose: "transcription",
+    provider: "soniox",
+    task,
+    model: "stt-async-v6",
+    ceiling: 56,
+  });
+  f.ai.pending(id);
+  return {
+    client_reference_id: `zutalk-${task}`,
+    uuid: reference,
+    request_scope: "api",
+    model: "stt-async-v6",
+    start_time: new Date(f.now()).toISOString(),
+    end_time: new Date(f.now() + 1000).toISOString(),
+    input_audio_duration_ms: 1500,
+    cost_usd: "0.0000125000",
+  };
+}
+
+function review(f: ReturnType<typeof fixture>, fetcher: typeof fetch, base = soniox) {
+  return usageReview({
+    budget: f.ai,
+    now: f.now,
+    base,
+    key: () => "test-stt",
+    fetcher,
+    warn: (m) => f.warnings.push(m),
+  });
+}
+
+test("the last page confirms one lost recording against the original month, with no duplicate or second allowance debit", async () => {
+  const f = fixture();
+  const first = pendingRecording(f, asyncTask, "template");
+  f.ai.settle("template", { cost: 0, source: "waived" });
+  const { svc, money } = f.start(speech(() => {}, "timed-out"));
+  const { job } = await svc.call("upload", { chunk: wave(2), done: true }, ctx);
+  await svc.idle();
+  const original = f.now();
+  const month = f.ai.balance(payer).month;
+  f.tick(day);
+  const pages: string[] = [];
+  const check = review(f, async (input, init) => {
+    const url = new URL(String(input));
+    expect(url.origin + url.pathname).toBe(`${soniox}/v1/usage-logs`);
+    expect(url.toString()).not.toContain(String(job));
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-stt");
+    expect(init?.redirect).toBe("error");
+    const cursor = url.searchParams.get("cursor") ?? "";
+    pages.push(cursor);
+    return Response.json(
+      cursor === ""
+        ? { usage_logs: [first], next_page_cursor: "next" }
+        : {
+            usage_logs: [{ ...first, uuid: "8e85e3d2-9dde-42a2-bc20-89f682958ce5", client_reference_id: `zutalk-${String(job)}` }],
+            next_page_cursor: null,
+          },
+    );
+  });
+  await check.run();
+  await check.run();
+  expect(f.warnings).toEqual([]);
+  expect(pages).toEqual(["", "next"]);
+  expect(f.ai.history(payer, { month, task: String(job) }).items).toMatchObject([
+    { state: "settled", cost: 13, units: 2, source: "reconciled" },
+  ]);
+  expect(f.ai.totals(payer, month)).toEqual({ spent: 13, held: 0, pending: 0, used: 13 });
+  expect(f.ai.totals(undefined, month).used).toBe(13);
+  expect(f.ai.balance(payer).used).toBe(0);
+  expect(money.used(payer, original)).toBe(56);
+});
+
+test("legacy monthly totals, other services and unrecognized endpoints never trigger a usage request", async () => {
+  const f = fixture();
+  f.ai.carryService("zutalk", f.now(), [{ id: "old", payer, amount: 56, units: 2, purpose: "transcription", state: "pending" }]);
+  f.ai.reserve({ id: "other", payer, service: "agent", purpose: "transcription", provider: "soniox", task: asyncTask, ceiling: 12 });
+  f.ai.pending("other");
+  f.tick(1_800_000);
+  let calls = 0;
+  const fetcher = async () => {
+    calls++;
+    return Response.json({ usage_logs: [] });
+  };
+  await review(f, fetcher).run();
+  pendingRecording(f);
+  f.tick(1_800_000);
+  await review(f, fetcher, "https://speech.test").run();
+  expect(calls).toBe(0);
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 0, pending: 124 });
+});
+
+test.each([
+  "duplicate",
+  "different job",
+  "wrong model",
+  "wrong clock",
+  "unknown scope",
+  "missing cost",
+  "bad decimal",
+  "missing duration",
+  "unfinished page",
+  "bad cursor",
+  "over reserve",
+  "no receipt",
+  "another user",
+])("inconclusive evidence leaves the original reserve intact (%s)", async (reason) => {
+  const f = fixture();
+  const row = pendingRecording(f);
+  if (reason === "another user") pendingRecording(f, asyncTask, "other", city);
+  f.tick(1_800_000);
+  const check = review(f, async (input) => {
+    const next = new URL(String(input)).searchParams.has("cursor");
+    if (next && reason === "unfinished page") return new Response(null, { status: 503 });
+    const copy: Record<string, unknown> = { ...row };
+    if (reason === "different job") copy.client_reference_id = `zutalk-${"0".repeat(24)}`;
+    if (reason === "wrong model") copy.model = "stt-rt-v4";
+    if (reason === "wrong clock") copy.start_time = new Date(f.now() - day).toISOString();
+    if (reason === "unknown scope") copy.request_scope = "playground";
+    if (reason === "missing cost") delete copy.cost_usd;
+    if (reason === "bad decimal") copy.cost_usd = "1e-5";
+    if (reason === "missing duration") delete copy.input_audio_duration_ms;
+    if (reason === "over reserve") copy.cost_usd = "1.0000000000";
+    if (reason === "no receipt") delete copy.uuid;
+    if (next && reason === "duplicate") copy.uuid = "59b27daf-2f86-4218-a422-b26c3f281ee1";
+    return Response.json({
+      usage_logs: [copy],
+      next_page_cursor: (!next && ["duplicate", "unfinished page"].includes(reason)) || reason === "bad cursor" ? "page-two" : null,
+    });
+  });
+  await check.run();
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 0, pending: 56 });
+  expect(f.warnings.join(" ")).not.toContain(asyncTask);
+});
+
+test("recent work is checked immediately even with an older backlog, and absence never cancels a request", async () => {
+  const f = fixture();
+  f.tick(2 * day);
+  pendingRecording(f, "0".repeat(24), "oldest");
+  f.tick(4 * day);
+  pendingRecording(f, "1".repeat(24), "older");
+  f.tick(4 * day);
+  const current = pendingRecording(f);
+  f.tick(15 * 60_000);
+  const windows: number[] = [];
+  const check = review(f, async (input) => {
+    const begin = Date.parse(new URL(String(input)).searchParams.get("start_time") ?? "");
+    windows.push(begin);
+    return Response.json({ usage_logs: begin > f.now() - day ? [current] : [] });
+  });
+  await check.run();
+  expect(f.ai.balance(payer)).toMatchObject({ spent: 13, pending: 112 });
+  await check.run();
+  await check.run();
+  expect(windows).toHaveLength(3);
+  expect(windows[0]).toBeGreaterThan(f.now() - day);
+  expect(f.ai.unresolved()).toHaveLength(2);
+});
+
+test("unloading the plugin cancels an active read, ignores late evidence, and stops subsequent checks", async () => {
+  const f = fixture();
+  const row = pendingRecording(f);
+  f.tick(15 * 60_000);
+  vi.useFakeTimers();
+  try {
+    let calls = 0;
+    let signal: AbortSignal | undefined;
+    const wait = deferred<Response>();
+    const check = review(f, async (_url, init) => {
+      calls++;
+      signal = init?.signal ?? undefined;
+      return wait.promise;
+    });
+    const dispose = check.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls).toBe(1);
+    dispose();
+    expect(signal?.aborted).toBe(true);
+    wait.resolve(Response.json({ usage_logs: [row] }));
+    await vi.advanceTimersByTimeAsync(2 * day);
+    expect(calls).toBe(1);
+    expect(f.ai.balance(payer)).toMatchObject({ pending: 56, spent: 0 });
+    expect(f.warnings).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a restart can recover the accepted ID, reject a mismatched receipt, and safely apply the right one", async () => {
+  const f = fixture();
+  const job = {
+    id: "crash",
+    service: "zutalk",
+    purpose: "transcription",
+    provider: "soniox",
+    model: "stt-async-v6",
+    task: asyncTask,
+    ceiling: 56,
+    payer,
+  };
+  f.ai.reserve(job);
+  await f.ai.runReserved(job.id, async (accepted) => {
+    accepted(reference);
+  });
+  const db = new QuotaLedger(join(f.root, "quota.sqlite"));
+  cleanups.push(() => db.close());
+  const second = new Quota({
+    ledger: db,
+    limits: memoryLimits(),
+    now: f.now,
+    ai: { city, roles: () => ["resident"], aliases: () => new Map() },
+  });
+  const budget = second.ai;
+  if (!budget) throw new Error("missing AI ledger");
+  const start = f.now();
+  f.tick(16 * 60_000);
+  expect(budget.recover()).toBe(1);
+  expect(budget.unresolved()).toMatchObject([{ receipt: reference, task: asyncTask }]);
+  const row = {
+    client_reference_id: `zutalk-${asyncTask}`,
+    uuid: "70adcc7b-5411-4774-896f-3440954d3e26",
+    request_scope: "api",
+    model: job.model,
+    start_time: new Date(start).toISOString(),
+    end_time: new Date(start + 15_000).toISOString(),
+    input_audio_duration_ms: 1100,
+    cost_usd: "0.0000214900",
+  };
+  const check = usageReview({
+    budget,
+    now: f.now,
+    base: soniox,
+    key: () => "test",
+    warn: (w) => f.warnings.push(w),
+    fetcher: async () => Response.json({ usage_logs: [row] }),
+  });
+  await check.run();
+  expect(f.ai.balance(payer)).toMatchObject({ pending: 56, spent: 0 });
+  row.uuid = reference;
+  await check.run();
+  expect(f.ai.balance(payer)).toMatchObject({ pending: 0, spent: 21 });
+  expect(f.warnings).toEqual([]);
+});
+
+test("a key change or a competing settlement during the read never overwrites a charge", async () => {
+  const f = fixture();
+  const row = pendingRecording(f);
+  f.tick(15 * 60_000);
+  let key = "before";
+  const check = usageReview({
+    budget: f.ai,
+    now: f.now,
+    base: soniox,
+    key: () => key,
+    warn: (m) => f.warnings.push(m),
+    fetcher: async () => {
+      if (key === "before") key = "after";
+      else f.ai.settle("pending", { cost: 22, source: "provider", receipt: reference });
+      return Response.json({ usage_logs: [row] });
+    },
+  });
+  await check.run();
+  expect(f.ai.balance(payer)).toMatchObject({ pending: 56, spent: 0 });
+  await check.run();
+  expect(f.ai.balance(payer)).toMatchObject({ pending: 0, spent: 22 });
+  expect(f.warnings).toEqual([]);
+});
+
+test("the timer retries a temporary outage without user action and stops reading after settlement", async () => {
+  const f = fixture();
+  const row = pendingRecording(f);
+  f.tick(1_800_000);
+  vi.useFakeTimers();
+  let calls = 0;
+  const dispose = review(f, async () => {
+    calls++;
+    if (calls === 1) return new Response(null, { status: 429 });
+    return Response.json({ usage_logs: [row], next_page_cursor: null });
+  }).start();
+  try {
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.ai.totals(payer)).toMatchObject({ pending: 56, spent: 0 });
+    await vi.advanceTimersByTimeAsync(2 * 15 * 60_000);
+    expect(calls).toBe(2);
+    expect(f.ai.totals(payer)).toMatchObject({ pending: 0, spent: 13 });
+    expect(f.warnings).toHaveLength(1);
+  } finally {
+    dispose();
+    vi.useRealTimers();
+  }
+});
+
+test("one receipt cannot settle two different recordings", async () => {
+  const f = fixture();
+  const a = pendingRecording(f);
+  const b = pendingRecording(f, "3".repeat(24), "other");
+  f.tick(1_800_000);
+  await review(f, async () => Response.json({ usage_logs: [a, b] })).run();
+  expect(f.ai.balance(payer)).toMatchObject({ pending: 112, spent: 0 });
+  f.ai.settle("pending", { source: "provider", cost: 13, receipt: reference });
+  await review(f, async () => Response.json({ usage_logs: [b] })).run();
+  expect(f.ai.balance(payer)).toMatchObject({ pending: 56, spent: 13 });
+  expect(f.warnings).toHaveLength(1);
 });

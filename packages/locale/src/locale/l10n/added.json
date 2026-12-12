@@ -18424,7 +18424,7 @@
       "s": "The assistant could not reserve the cost of this request. Try again later."
     },
     {
-      "s": "A charge needs a billing check. Contact a coordinator before retrying."
+      "s": "A charge is unconfirmed. Wait before retrying."
     },
     {
       "s": "The same tool kept returning the same result. Try a different source or give a new instruction."
@@ -18511,7 +18511,7 @@
       "s": "Your monthly AI budget is paused. Contact a coordinator to restore access."
     },
     {
-      "s": "Your monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying."
+      "s": "Your monthly AI budget has funds set aside for unconfirmed usage. Try again later."
     },
     {
       "s": "Your monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again."
@@ -18523,7 +18523,7 @@
       "s": "The city's own monthly AI budget is paused. Contact a coordinator to restore access."
     },
     {
-      "s": "The city's own monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying."
+      "s": "The city's own monthly AI budget has funds set aside for unconfirmed usage. Try again later."
     },
     {
       "s": "The city's own monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again."
@@ -18535,7 +18535,7 @@
       "s": "The city-wide monthly AI budget is paused. Contact a coordinator to restore access."
     },
     {
-      "s": "The city-wide monthly AI budget includes a charge awaiting a billing check. Contact a coordinator before retrying."
+      "s": "The city-wide monthly AI budget has funds set aside for unconfirmed usage. Try again later."
     },
     {
       "s": "The city-wide monthly AI budget has funds reserved for other requests. Wait for them to finish, then try again."

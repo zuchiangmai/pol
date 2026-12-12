@@ -34,10 +34,10 @@ function refused(err: unknown): AiReceipt | undefined {
 export async function runBillable<T>(
   billing: AiBilling | undefined,
   quote: AiQuote,
-  execute: () => Promise<T>,
+  execute: (accepted: (receipt: string) => void) => Promise<T>,
   receipt: (value: T) => AiReceipt | undefined,
 ): Promise<T> {
-  if (!billing) return execute();
+  if (!billing) return execute(() => {});
   const { ledger, microsPerMillionTokens: _, ...call } = billing;
   const id = randomUUID();
   try {
@@ -62,7 +62,7 @@ export async function runBillable<T>(
   }
   let result: T;
   try {
-    result = await execute();
+    result = await ledger.runReserved(id, execute);
   } catch (e) {
     apply(refused(e));
     throw e;
