@@ -345,7 +345,7 @@ export function apply(ctx: Context): void {
   const setSyncCity = async (did: string): Promise<void> => {
     const pod = ctx.get("pod");
     if (!pod) throw new Error(NO_POD);
-    const list = ctx.get("places")?.list() ?? [];
+    const list = bookmarks(did || undefined).list();
     if (did === "") {
       if (list.some(isSyncCandidate)) throw new Error(NOT_RESIDENT_SYNC);
       await pod.setAnchor("");
@@ -419,20 +419,36 @@ export function apply(ctx: Context): void {
     },
   };
 
+  const bookmarks = (did?: string) => {
+    const places = ctx.get("places");
+    if (!places) throw new Error(NO_POD);
+    if (did !== undefined && !places.get(did)) {
+      throw Object.assign(new Error("City not found."), { word: "none", nextStep: "Run pol hall cities." });
+    }
+    if (ctx.get("nodeStorage", false) && !ctx.get("keys")?.seals()) {
+      throw Object.assign(new Error("Sign in first."), { word: "auth", nextStep: "Run pol identity accounts and unlock an account." });
+    }
+    return places;
+  };
+  const syncBookmarks = async (mode: "read" | "write") => {
+    if (!ctx.get("nodeStorage", false) || !me()) return;
+    const pod = ctx.get("pod");
+    if (!pod) throw new Error(NO_POD);
+    await pod.syncPlaces(mode);
+  };
   const quiet = async (did: string, on: boolean): Promise<void> => {
-    ctx.get("places")?.note(did, { quiet: on });
+    bookmarks(did).note(did, { quiet: on });
+    await syncBookmarks("write");
     refreshEnv();
   };
   const addCity = async (input: HallAddCityInput): Promise<void> => {
-    ctx.get("places")?.note(input.did, {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.handle !== undefined ? { handle: input.handle } : {}),
-      ...(input.host !== undefined ? { host: input.host } : {}),
-    });
+    bookmarks().add(input);
+    await syncBookmarks("write");
     refreshEnv();
   };
   const forgetCity = async (did: string): Promise<{ readonly removed: boolean }> => {
-    const removed = ctx.get("places")?.remove(did) ?? false;
+    const removed = bookmarks(did).remove(did);
+    if (removed) await syncBookmarks("write");
     refreshEnv();
     return { removed };
   };
@@ -450,6 +466,7 @@ export function apply(ctx: Context): void {
   };
 
   const ready = async (): Promise<void> => {
+    await syncBookmarks("read");
     if (!woken) {
       woken = true;
       follow?.();

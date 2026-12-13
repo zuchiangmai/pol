@@ -1,5 +1,6 @@
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
 import { KeyService, ProjectionService, RecordClient } from "@pol/device";
+import { PlacesService } from "@pol/places";
 import PodService from "@pol/pod";
 import { bodyCid, fromHex, secretKeySigner, signRecord } from "@pol/zu";
 import { Context } from "cordis";
@@ -26,43 +27,22 @@ async function setup() {
   await ctx.use(RecordClient, { directory: "http://directory.test", dev: false, keep: "memory", name: "test" });
   await ctx.use(ProjectionService);
 
+  await ctx.use(PlacesService, {
+    key: "",
+    home: "",
+    current: "",
+    directory: "https://directory.test",
+    dev: false,
+    background: false,
+    findMs: 0,
+    lostMs: 0,
+  });
+  ctx.places.add({ did: CITY_A, name: "ZuChiangMai", handle: "zuchiangmai.com", standing: "resident", host: "https://city.test" });
+  ctx.places.add({ did: CITY_B, name: "Creek", handle: "creek.example", standing: "resident", host: "https://creek.example" });
   await ctx.use(PodService, { anchor: CITY_A });
-
-  const placesMap = new Map<
-    string,
-    {
-      did: string;
-      name?: string;
-      handle?: string;
-      host?: string;
-      standing?: "resident" | "visitor";
-      own: boolean;
-      shown: boolean;
-      quiet?: boolean;
-      closed?: number;
-    }
-  >([
-    [CITY_A, { did: CITY_A, name: "ZuChiangMai", handle: "zuchiangmai.com", standing: "resident", own: true, shown: true }],
-    [CITY_B, { did: CITY_B, name: "Creek", handle: "creek.example", standing: "resident", own: false, shown: false }],
-  ]);
-
-  ctx.provide("places");
-  ctx.set("places", {
-    list: () => [...placesMap.values()],
-    get: (did: string) => placesMap.get(did),
-    cityOf: () => undefined,
-    syncOf: () => undefined,
-    setAnchor: () => {},
-    note: (did: string, patch: Record<string, unknown>) => {
-      const prev = placesMap.get(did) ?? { did, own: false, shown: false };
-      placesMap.set(did, { ...prev, ...patch });
-    },
-    remove: (did: string) => placesMap.delete(did),
-  } as never);
-
   await ctx.use(hall);
   const model = ctx.get("model.hall") as HallModel;
-  return { ctx, model, placesMap, getAnchor: () => ctx.get("pod")?.anchor() ?? "" };
+  return { ctx, model, places: ctx.places, getAnchor: () => ctx.get("pod")?.anchor() ?? "" };
 }
 
 test("hall commands pass checkCommandSchemas and checkCommandsOffline with a dead host", async () => {
@@ -71,8 +51,23 @@ test("hall commands pass checkCommandSchemas and checkCommandsOffline with a dea
   expect(await checkCommandsOffline("hall", model.commands)).toEqual([]);
 });
 
+test("city bookmarks reject malformed identifiers, handles and hosts without changing Places", async () => {
+  const { model, places } = await setup();
+  const did = "did:web:new.example";
+  for (const [field, value] of [
+    ["did", "did:zu:short"],
+    ["handle", "not a domain"],
+    ["host", "invalid"],
+    ["host", "https://example.org/path"],
+    ["host", "http://example.org"],
+  ] as const) {
+    expect(await model.commands.addCity.run({ did, [field]: value })).toMatchObject({ ok: false, error: { code: "invalid", field } });
+  }
+  expect(places.list().map((c) => c.did)).toEqual([CITY_A, CITY_B]);
+});
+
 test("hall commands list cities, switch sync city, add/quiet/forget/export/remove cities, and return nextStep on errors", async () => {
-  const { model, placesMap, getAnchor } = await setup();
+  const { model, places, getAnchor } = await setup();
 
   const listRes = await model.commands.cities.run({});
   expect(listRes.ok).toBe(true);
@@ -89,9 +84,9 @@ test("hall commands list cities, switch sync city, add/quiet/forget/export/remov
   expect(switched).toEqual({ ok: true, data: { syncCity: CITY_B } });
   expect(getAnchor()).toBe(CITY_B);
 
-  const added = await model.commands.addCity.run({ did: "did:zu:newcity", name: "New City" });
-  expect(added).toEqual({ ok: true, data: { did: "did:zu:newcity" } });
-  expect(placesMap.has("did:zu:newcity")).toBe(true);
+  const added = await model.commands.addCity.run({ did: "did:web:new.example", name: "New City" });
+  expect(added).toEqual({ ok: true, data: { did: "did:web:new.example" } });
+  expect(places.get("did:web:new.example")?.name).toBe("New City");
 
   const badAdd = await model.commands.addCity.run({ did: "not-a-did" });
   expect(badAdd.ok).toBe(false);
@@ -103,8 +98,8 @@ test("hall commands list cities, switch sync city, add/quiet/forget/export/remov
   const muted = await model.commands.quiet.run({ city: CITY_B, on: true });
   expect(muted).toEqual({ ok: true, data: { city: CITY_B, quiet: true } });
 
-  const forgot = await model.commands.forgetCity.run({ city: "did:zu:newcity" });
-  expect(forgot).toEqual({ ok: true, data: { city: "did:zu:newcity", removed: true } });
+  const forgot = await model.commands.forgetCity.run({ city: "did:web:new.example" });
+  expect(forgot).toEqual({ ok: true, data: { city: "did:web:new.example", removed: true } });
 
   const openRemove = await model.commands.removeCity.run({ city: CITY_A });
   expect(openRemove.ok).toBe(false);
@@ -118,7 +113,7 @@ test("hall commands list cities, switch sync city, add/quiet/forget/export/remov
     });
   }
 
-  placesMap.set(CITY_A, { ...(placesMap.get(CITY_A) as NonNullable<ReturnType<typeof placesMap.get>>), closed: 1700000000000 });
+  places.note(CITY_A, { closed: 1700000000000 });
   const exported = await model.commands.exportCity.run({ city: CITY_A });
   expect(exported.ok).toBe(true);
   if (exported.ok) {

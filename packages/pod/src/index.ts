@@ -398,6 +398,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     const onIdentityLoaded = (did: string, force = false): void => {
       if (!did || (!force && this.s.bootedIdentity === did)) return;
       if (this.s.bootedIdentity !== did) {
+        this.clearSessionPlaces();
         this.s.pulledAnchorSync = undefined;
         this.s.localAnchorAt = 0;
         this.s.lastObservedPlaces = {};
@@ -435,6 +436,7 @@ export class PodService extends Service implements AppFacing, AppPod {
     });
 
     ctx.on("keys/unloaded", () => {
+      this.clearSessionPlaces();
       this.s.bootedIdentity = undefined;
       this.s.pulledAnchorSync = undefined;
       this.s.localAnchorAt = 0;
@@ -1203,20 +1205,57 @@ export class PodService extends Service implements AppFacing, AppPod {
     }
   }
 
-  private async settlePlaces(): Promise<void> {
+  private clearSessionPlaces(): void {
+    if (!this.s.bootedIdentity || !this.home.get("nodeStorage", false)) return;
+    this.s.owner = undefined;
+    this.s.anchor = "";
+    this.s.unanchored = false;
+    this.s.pendingAnchor = undefined;
+    this.s.localChoices = {};
+    this.s.lastObservedPlaces = {};
+    this.s.seededPlaces = false;
+    this.s.signedPlaces = undefined;
+    this.s.refusedPlacesAtOnce = false;
+    this.s.adoptingPlaces = true;
+    try {
+      this.home.get("places")?.resetSession();
+    } finally {
+      this.s.adoptingPlaces = false;
+    }
+  }
+
+  syncPlaces(mode: "read" | "write"): Promise<void> {
+    const owner = this.me();
+    const done = this.s.settlingPlaces.then(async () => {
+      if (owner !== this.me()) throw new Error("Account changed. Try again.");
+      await this.settlePlaces(mode);
+      if (owner !== this.me()) throw new Error("Account changed. Try again.");
+    });
+    this.s.settlingPlaces = done.catch((err: unknown) => this.home.logger("pod").debug(err));
+    return done;
+  }
+
+  private async settlePlaces(mode: "auto" | "read" | "write" = "auto"): Promise<void> {
     if (this.s.stopped) return;
     const keys = this.home.get("keys");
     const store = this.home.get("store");
     const places = this.home.get("places") as PlacesService | undefined;
     const did = keys?.did();
-    if (!did || !keys?.seals() || !store || !places || typeof places.list !== "function") return;
-    if (!places.shown && !places.own && this.s.anchor === "" && !this.s.unanchored) return;
+    if (!did || !keys?.seals() || !store || !places || typeof places.list !== "function") {
+      if (mode === "write") throw new Error("Unable to save city settings. Unlock your account and try again.");
+      return;
+    }
+    if (mode === "auto" && !places.shown && !places.own && this.s.anchor === "" && !this.s.unanchored) return;
 
     this.s.owner ??= did;
-    if (did !== this.s.owner) return;
+    if (did !== this.s.owner) {
+      if (mode !== "auto") throw new Error("Account changed. Try again.");
+      return;
+    }
 
     const slot = store.sealed(PLACES_SLOT);
     const versions = await slot.read({ localOnly: true });
+    if (did !== this.me() || this.s.stopped) return;
     const { state: folded, anchorAt: foldedAnchorAt } = foldPlacesVersionsWithMeta(versions);
     const foldedAnchorClosed = folded.anchor !== undefined && folded.anchor !== "" && places.get?.(folded.anchor)?.closed !== undefined;
 
@@ -1295,6 +1334,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       }
     }
     this.s.seededPlaces = true;
+    if (mode === "read") return;
     this.captureLocalPlaces();
     const mergedCities = mergePodPlaceChoices(folded.cities, this.s.localChoices);
     this.s.localChoices = mergedCities;
@@ -1323,10 +1363,12 @@ export class PodService extends Service implements AppFacing, AppPod {
       !currentAnchorSync.hasSynced({ by: did, type: SEALED_TYPE })
     ) {
       syncMovedAnchor();
+      if (mode === "write") throw new Error("Wait for the first city sync to finish and try again.");
       return;
     }
 
     if (
+      mode === "auto" &&
       whole === this.s.signedPlaces &&
       (this.s.refusedPlacesAtOnce || ((await slot.refused({ localOnly: true })) ?? "stale") !== "stale")
     ) {
@@ -1342,7 +1384,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       syncMovedAnchor();
     } catch (err) {
       const word = (err as { word?: unknown } | null)?.word;
-      if (err instanceof Error && err.message.includes("may not sign")) {
+      if (mode === "auto" && err instanceof Error && err.message.includes("may not sign")) {
         this.s.pendingAnchor = undefined;
         return;
       }

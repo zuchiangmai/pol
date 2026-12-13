@@ -168,7 +168,7 @@ test("parseCommandFlags supports zero-ambiguity positional shorthand and rejects
 
 test("positional shorthand executes real notes, bulletin, and identity commands end-to-end", () => {
   const dataDir = join(dir, "pos-data");
-  const cityDid = "did:zu:city00000000000000000001";
+  const cityDid = "did:zu:cityaaaaaaaaaaaaaaaaaaaa";
 
   const ambiguousCreate = runPol(dir, ["identity", "create", "Alice", "--local", "--json", "--dir", dataDir]);
   expect(ambiguousCreate.status).toBe(2);
@@ -216,7 +216,9 @@ test("positional shorthand executes real notes, bulletin, and identity commands 
 
   const addedCity = runPol(dir, ["hall", "addCity", cityDid, "--name", "Chiang Mai", "--local", "--json", "--dir", dataDir]);
   expect(addedCity.status, addedCity.stderr).toBe(0);
-  expect((JSON.parse(addedCity.stdout) as { ok: boolean }).ok).toBe(true);
+  expect(JSON.parse(addedCity.stdout)).toMatchObject({ ok: true, data: { did: cityDid } });
+  const cities = runPol(dir, ["hall", "cities", ...opts]);
+  expect(JSON.parse(cities.stdout)).toMatchObject({ ok: true, data: { cities: [{ did: cityDid }] } });
 
   const postedDry = runPol(dir, [
     "bulletin",
