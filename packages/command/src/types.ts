@@ -14,6 +14,7 @@ export interface AppCatalogMeta {
 export interface AppSchemaEntry extends AppCatalogMeta {
   readonly installed?: { readonly id: string; readonly version: string };
   readonly commands: CommandDescriptorMap;
+  readonly settings?: readonly string[];
   readonly tools: readonly CommandToolJsonSchema[];
 }
 

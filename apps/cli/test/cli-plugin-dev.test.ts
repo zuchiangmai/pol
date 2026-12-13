@@ -588,6 +588,23 @@ test("a Workshop plugin installs, runs and disappears when disabled without edit
   const dir = join(workDir, "device");
   const project = join(workDir, "sample");
   initPluginProject({ id: "demo-poll", dir: project });
+  const source = join(project, "src/index.ts");
+  writeFileSync(
+    source,
+    readFileSync(source, "utf8").replace(
+      "    status: {",
+      `    settings: {
+      doc: "Read the current poll settings.",
+      effect: "read",
+      args: s.object({}),
+      ret: s.object({ votes: s.boolean() }),
+      async run() {
+        return { ok: true, data: { votes: true } };
+      }
+    },
+    status: {`,
+    ),
+  );
   const bundle = await buildPluginProject({ dir: project });
   mkdirSync(dir, { recursive: true });
   const { cityDid } = await seedCityWithBuiltPlugin(dir, "demo-poll", readFileSync(bundle.outFile, "utf8"), {
@@ -621,6 +638,15 @@ test("a Workshop plugin installs, runs and disappears when disabled without edit
   expect(hasPlugin(), s.message).toBe(true);
   expect(await available()).toBe(true);
   expect(await (await mcp.commandsOf("demo-poll"))?.status?.run({})).toMatchObject({ ok: true });
+  expect((await mcp.schemas()).find((entry) => entry.app === "demo-poll")).toMatchObject({ settings: ["settings"] });
+  const schema = runPol(["demo-poll", "--schema", "--dir", dir, "--city", cityDid, "--local"]);
+  expect(JSON.parse(schema.stdout)).toMatchObject({ settings: ["settings"] });
+  await menu("Settings");
+  await open("Demo Poll");
+  expect(s.items.map((item) => item.title)).toEqual(["pol demo-poll settings"]);
+  await open("demo-poll settings");
+  await s.key("return");
+  expect(s.current.page).toMatchObject({ kind: "detail", lines: expect.arrayContaining([expect.stringContaining('"votes": true')]) });
   await menu("Demo Poll");
   await open("demo-poll create");
   await s.key("return");
@@ -645,6 +671,8 @@ test("a Workshop plugin installs, runs and disappears when disabled without edit
   await vi.waitFor(() => expect(hasPlugin()).toBe(false), { timeout: 8000 });
   expect(s.items.some((item) => item.title === "pol demo-poll create")).toBe(false);
   await menu("Commands");
+  expect(s.items.some((item) => item.meta === "demo-poll")).toBe(false);
+  await menu("Settings");
   expect(s.items.some((item) => item.meta === "demo-poll")).toBe(false);
   await cli.call(["workshop", "enable", "--app", "demo-poll"]);
   expect(await available()).toBe(true);

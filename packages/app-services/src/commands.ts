@@ -121,6 +121,18 @@ function paginateRows(
   return { rows, nextCursor };
 }
 
+export const settingsCommands = [
+  "status",
+  "list",
+  "choose",
+  "configurePersonalAi",
+  "clearPersonalAi",
+  "aiUsage",
+  "setKey",
+  "importEnv",
+  "deleteKey",
+] as const satisfies readonly (keyof ReturnType<typeof servicesCommands>)[];
+
 export function servicesCommands(ops: ServicesCommandOps) {
   return defineCommands<Args, Ret>(
     {

@@ -141,7 +141,7 @@ function buildBuiltinCliToolEntries(ctx?: Context): readonly CliToolEntry[] {
       title: "CLI Defaults",
       summary: "Manage saved CLI defaults for this device directory",
       deviceOnly: true,
-      commands: createConfigCommands(getDataDir),
+      commands: createConfigCommands(getDataDir, () => ctx?.get("keys", false)?.did() ?? null),
       run: (argv, io) => runRegistered("config", argv, io),
     },
   ];

@@ -1,4 +1,5 @@
 import type { AppCatalogMeta, AppSchemaEntry } from "@pol/command";
+import { settingsMetadata } from "@pol/command/catalog-format";
 import type { CommandDescriptorMap } from "@pol/contract/outcome";
 
 export type { AppCatalogMeta, AppSchemaEntry };
@@ -310,6 +311,7 @@ export async function loadAppSchema(app: string): Promise<AppSchemaEntry | undef
     title: spec.title,
     summary: spec.summary,
     commands,
+    ...settingsMetadata(commands, Reflect.get(mod, "settingsCommands")),
     tools: buildToolSchemas(spec.app, commands),
   };
   SCHEMA_CACHE.set(app, entry);

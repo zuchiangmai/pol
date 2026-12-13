@@ -357,6 +357,10 @@ function multiPageWindow(
   };
 }
 
+export const settingsCommands = ["accounts", "setSlotTimes", "updateMaterialPrefs"] as const satisfies readonly (keyof ReturnType<
+  typeof postCommands
+>)[];
+
 export function postCommands(ops: PostCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>, classify?: ErrorMapper): Promise<ActionOutcome<T>> => {
     try {

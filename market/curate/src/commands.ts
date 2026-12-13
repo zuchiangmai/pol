@@ -246,6 +246,10 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...args: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+export const settingsCommands = ["setAllowVisitors", "setFormOpen", "setHosts"] as const satisfies readonly (keyof ReturnType<
+  typeof curateCommands
+>)[];
+
 export function curateCommands(ops: CurateCommandOps) {
   const defs = {
     inbox: cmd({

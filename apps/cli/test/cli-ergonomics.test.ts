@@ -414,6 +414,22 @@ test("pol config set/get/list/unset enforces 0700/0600 permissions, symlink reje
   }
 });
 
+test("scoped CLI discovery only lists the allowed apps, settings, and tools", () => {
+  const pass = JSON.stringify({ type: "cap/grant", allow: ["services.status"] });
+  const scoped = (...args: string[]) => runPol(dir, [...args, "--dir", dir, "--pass", pass, "--local"]);
+  const entry = { app: "services", settings: ["status"], tools: [{ name: "services.status" }] };
+  expect(JSON.parse(scoped("services", "--schema").stdout)).toMatchObject(entry);
+  expect(JSON.parse(scoped("--schema").stdout)).toMatchObject({ apps: [entry] });
+  expect(JSON.parse(scoped("--list", "--json").stdout)).toMatchObject({ apps: [{ app: "services" }] });
+  const help = scoped("services", "--help");
+  expect(help.stdout).toContain("status");
+  expect(help.stdout).not.toContain("setKey");
+  expect(scoped("hall", "--schema").status).not.toBe(0);
+  const invalid = runPol(dir, ["--schema", "--pass=invalid", "--dir", dir]);
+  expect(invalid.status).not.toBe(0);
+  expect(JSON.parse(invalid.stdout)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+}, 30_000);
+
 test("pol config accepts typed input, preserves positional arguments and previews writes without changing saved defaults", () => {
   const state = join(dir, "settings");
   const config = (...args: string[]) => {

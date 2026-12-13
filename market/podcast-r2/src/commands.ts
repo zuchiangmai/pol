@@ -88,6 +88,8 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+export const settingsCommands = ["status", "configure"] as const satisfies readonly (keyof ReturnType<typeof podcastR2Commands>)[];
+
 export function podcastR2Commands(ops: PodcastR2CommandOps) {
   const defs = {
     status: cmd({

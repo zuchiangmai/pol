@@ -414,6 +414,8 @@ function paginateItems<T>(
   return { items, nextCursor: token !== "" ? token : String(end) };
 }
 
+export const settingsCommands = ["status", "setAuto", "setRule"] as const satisfies readonly (keyof ReturnType<typeof solaCommands>)[];
+
 export function solaCommands(ops: SolaCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
     try {
