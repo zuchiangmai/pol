@@ -30,7 +30,7 @@ const lab = (value: number, unit = "mg/dL", ago = 30) => ({ value, unit, at: NOW
 const PROFILE: Profile = { birth: "1976-06", gender: "Male" };
 
 function record(over: Partial<CvdRecord> = {}): CvdRecord {
-  return {
+  const r: Omit<CvdRecord, "lipids"> & Partial<Pick<CvdRecord, "lipids">> = {
     panel: true,
     region: "DE",
     north: null,
@@ -57,6 +57,8 @@ function record(over: Partial<CvdRecord> = {}): CvdRecord {
     vo2max: null,
     ...over,
   };
+  const { tc, hdl } = r.labs;
+  return { ...r, lipids: over.lipids !== undefined ? over.lipids : tc && hdl ? { tc, hdl } : null };
 }
 
 async function draw(node: React.ReactNode) {
@@ -134,26 +136,8 @@ describe("dashboard card", () => {
 describe("questionnaire", () => {
   it("asks only what the chosen model and the gate use", () => {
     expect(shownQuestions({ region: "DE" }, "male", 50)).toEqual(["known", "fh", "diabetes", "ckd", "lipidMed", "smoking"]);
-    expect(shownQuestions({ region: "US" }, "female", 50)).toEqual([
-      "known",
-      "fh",
-      "pregnant",
-      "diabetes",
-      "ckd",
-      "bpMed",
-      "lipidMed",
-      "smoking",
-    ]);
-    expect(shownQuestions({ region: "CN" }, "male", 50)).toEqual([
-      "chinese",
-      "known",
-      "fh",
-      "diabetes",
-      "ckd",
-      "bpMed",
-      "lipidMed",
-      "smoking",
-    ]);
+    expect(shownQuestions({ region: "US" }, "female", 50)).toEqual(["known", "fh", "pregnant", "diabetes", "bpMed", "lipidMed", "smoking"]);
+    expect(shownQuestions({ region: "CN" }, "male", 50)).toEqual(["chinese", "known", "fh", "diabetes", "bpMed", "lipidMed", "smoking"]);
     expect(shownQuestions({ region: "CN", chinese: "yes" }, "male", 50)).toEqual([
       "chinese",
       "north",
@@ -182,6 +166,7 @@ describe("questionnaire", () => {
     if (!opt) throw new Error(`${legend} / ${label}`);
     await act(async () => opt.click());
   };
+  const legendOf = (host: HTMLElement, i: number) => host.querySelectorAll("fieldset legend")[i]?.textContent ?? "";
   const choose = async (host: HTMLElement, value: string) => {
     const sel = [...host.querySelectorAll<HTMLLabelElement>(".h-field")]
       .find((l) => l.textContent?.startsWith("Country or region"))
@@ -201,6 +186,20 @@ describe("questionnaire", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(host.querySelectorAll("fieldset[aria-invalid=true]").length).toBe(6);
     expect(host.textContent).toContain("Choose an answer. “Not sure” is fine.");
+  });
+
+  it("starts with no country and keeps focus where the person answers", async () => {
+    const host = await draw(<SurveyView record={blank} profile={PROFILE} now={NOW} saving={false} failed={false} onSave={vi.fn()} />);
+    const country = [...host.querySelectorAll<HTMLLabelElement>(".h-field")]
+      .find((l) => l.textContent?.startsWith("Country or region"))
+      ?.querySelector("select");
+    expect(country?.value).toBe("");
+    await choose(host, "FR");
+    await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")?.click());
+    const second = host.querySelectorAll("fieldset")[1]?.querySelector("input");
+    second?.focus();
+    await pick(host, legendOf(host, 1), "No");
+    expect(document.activeElement).toBe(second);
   });
 
   it("saves answers, residence and the panel together", async () => {

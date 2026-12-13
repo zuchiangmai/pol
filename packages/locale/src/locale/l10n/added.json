@@ -6456,9 +6456,6 @@
       "s": "Your lipoprotein(a) result is in the range guidelines treat as raised."
     },
     {
-      "s": "Your home blood pressure averaged 135/85 or more over the last readings."
-    },
-    {
       "s": "A recent cholesterol or HbA1c result was marked high on the lab report."
     },
     {
@@ -6745,6 +6742,12 @@
     },
     {
       "s": "Self-reported"
+    },
+    {
+      "s": "Blood pressure"
+    },
+    {
+      "s": "Your recent blood pressure readings averaged 135/85 or more."
     }
   ],
   "hall": [

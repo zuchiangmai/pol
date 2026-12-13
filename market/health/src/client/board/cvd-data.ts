@@ -8,6 +8,8 @@ import { RELEASE } from "../lib/health/score/cvd/registry.ts";
 import { ageOf, type Profile } from "../profile.ts";
 import { useToday } from "./sleep-today.ts";
 
+const BP_QUIET = 90 * 86_400_000;
+
 export interface CvdView {
   record: CvdRecord;
   profile: Profile;
@@ -30,6 +32,7 @@ function factsOf(r: CvdRecord, p: Profile, now: number): Facts {
     bp: r.bp,
     waist: r.waist,
     labs: r.labs,
+    lipids: r.lipids,
     restingHr: r.restingHr,
     hrv: r.hrv,
     vo2max: r.vo2max,
@@ -40,7 +43,7 @@ export function viewOf(record: CvdRecord, profile: Profile, now: number): CvdVie
   const facts = factsOf(record, profile, now);
   const live = nudges(facts, now).filter((n) => {
     const d = record.dismissed[n.why];
-    return d === null || d < n.at;
+    return d === null || d + (n.why === "bp" ? BP_QUIET : 0) < n.at;
   });
   return {
     record,

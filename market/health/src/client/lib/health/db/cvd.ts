@@ -4,9 +4,11 @@ import { getSettings, type SettingValue, setSetting } from "./setting.ts";
 import { begin, finish, HealthDbError, write } from "./write.ts";
 
 const DAY = 86_400_000;
+const MINUTE = 60_000;
 const YEAR = 365.25 * DAY;
 const ANSWER_MAX_AGE = YEAR;
 const PREGNANCY_MAX_AGE = 300 * DAY;
+const LAB_WINDOW = 5 * YEAR;
 const MG_PER_MMOL = 38.6654;
 const TG_MG_PER_MMOL = 88.57;
 
@@ -91,6 +93,36 @@ function printed(r: Row): Pick<Measure, "flag" | "cmp"> {
   }
 }
 
+function recent(db: Db, codes: readonly (readonly [string, number])[], since: number): Measure[] {
+  const out: Measure[] = [];
+  for (const [code, factor] of codes)
+    for (const r of db.all<Row>(
+      `${ROWS} AND o.start_ms >= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC, s.priority`,
+      [code, since],
+    )) {
+      const m = {
+        value: Number(r.value) * factor,
+        unit: factor === 1 ? r.unit : "mg/dL",
+        at: Number(r.start_ms),
+        source: r.source,
+        connector: r.connector,
+        ...printed(r),
+      };
+      if (!m.cmp) out.push(m);
+    }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+function lipidPair(db: Db, now: number): { tc: Measure; hdl: Measure } | null {
+  const since = now - LAB_WINDOW;
+  const hdls = recent(db, LABS.hdl, since);
+  for (const tc of recent(db, LABS.tc, since)) {
+    const hdl = hdls.find((h) => Math.abs(h.at - tc.at) <= DAY);
+    if (hdl) return { tc, hdl };
+  }
+  return null;
+}
+
 function latest(db: Db, codes: readonly (readonly [string, number])[]): Measure | null {
   let best: Measure | null = null;
   for (const [code, factor] of codes) {
@@ -124,6 +156,16 @@ function mean(db: Db, code: string, from: number, to: number): Measure | null {
   };
 }
 
+function once(rows: Row[]): Row[] {
+  const out: Row[] = [];
+  for (const r of rows) {
+    const prev = out.at(-1);
+    if (prev && Number(r.start_ms) - Number(prev.start_ms) <= MINUTE) continue;
+    out.push(r);
+  }
+  return out;
+}
+
 function bpWindow(db: Db, now: number): BpWindow | null {
   const last = db.all<Row>(`${ROWS} AND typeof(o.value) IN ('integer', 'real') AND o.start_ms <= ? ORDER BY o.start_ms DESC LIMIT 1`, [
     "loinc:8480-6",
@@ -132,11 +174,18 @@ function bpWindow(db: Db, now: number): BpWindow | null {
   if (!last) return null;
   const to = Number(last.start_ms);
   const from = to - 7 * DAY;
-  const rows = db.all<Row>(
-    `${ROWS} AND o.start_ms > ? AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms`,
-    ["loinc:8480-6", from, to],
+  const rows = once(
+    db.all<Row>(
+      `${ROWS} AND o.start_ms > ? AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms, s.priority`,
+      ["loinc:8480-6", from, to],
+    ),
   );
-  const dia = mean(db, "loinc:8462-4", from + 1, to);
+  const dias = once(
+    db.all<Row>(
+      `${ROWS} AND o.start_ms > ? AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms, s.priority`,
+      ["loinc:8462-4", from, to],
+    ),
+  );
   const days = new Set(rows.map((r) => Math.floor((Number(r.start_ms) + Number(r.tz_min) * 60_000) / DAY))).size;
   const sources = [...new Set(rows.map((r) => r.source))];
   return {
@@ -146,7 +195,7 @@ function bpWindow(db: Db, now: number): BpWindow | null {
     from: Number(rows[0]?.start_ms ?? to),
     source: sources.join(", "),
     connector: rows.every((r) => r.connector === last.connector) ? last.connector : "",
-    dbp: dia ? dia.value : null,
+    dbp: dias.length ? dias.reduce((a, r) => a + Number(r.value), 0) / dias.length : null,
     n: rows.length,
     days,
   };
@@ -181,6 +230,7 @@ export interface CvdRecord {
   bp: BpWindow | null;
   waist: Measure | null;
   labs: Partial<Record<LabKey, Measure>>;
+  lipids: { tc: Measure; hdl: Measure } | null;
   restingHr: Measure | null;
   hrv: Measure | null;
   vo2max: Measure | null;
@@ -217,6 +267,7 @@ export function cvdRecord(db: Db, now: number): CvdRecord {
     bp: bpWindow(db, now),
     waist: latest(db, [["x:waist_circumference", 1]]),
     labs,
+    lipids: lipidPair(db, now),
     restingHr: mean(db, "loinc:40443-4", month, now),
     hrv: mean(db, "x:hrv_rmssd", month, now) ?? mean(db, "x:hrv", month, now),
     vo2max: latest(db, [["x:vo2_max", 1]]),

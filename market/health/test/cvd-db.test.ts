@@ -110,6 +110,35 @@ describe("cvd record", () => {
     expect(bp?.days).toBe(3);
   });
 
+  it("counts a blood pressure reading once when two sources hold it", () => {
+    const db = device();
+    const at = T - DAY;
+    put(db, LAB, [
+      { metric: "loinc:8480-6", start_ms: at, tz_min: 0, value: 150 },
+      { metric: "loinc:8462-4", start_ms: at, tz_min: 0, value: 95 },
+    ]);
+    put(db, WATCH, [
+      { metric: "loinc:8480-6", start_ms: at + 30_000, tz_min: 0, value: 150 },
+      { metric: "loinc:8462-4", start_ms: at + 30_000, tz_min: 0, value: 95 },
+      { metric: "loinc:8480-6", start_ms: T - 2 * DAY, tz_min: 0, value: 120 },
+      { metric: "loinc:8462-4", start_ms: T - 2 * DAY, tz_min: 0, value: 75 },
+    ]);
+    expect(cvdRecord(db, T).bp).toMatchObject({ value: 135, dbp: 85, n: 2 });
+  });
+
+  it("pairs the newest total and HDL cholesterol from the same draw, skipping later single or bounded results", () => {
+    const db = device();
+    put(db, LAB, [
+      { metric: "loinc:2093-3", start_ms: T - 30 * DAY, tz_min: 0, value: 220 },
+      { metric: "loinc:2085-9", start_ms: T - 30 * DAY, tz_min: 0, value: 50 },
+      { metric: "loinc:2093-3", start_ms: T - 2 * DAY, tz_min: 0, value: 230 },
+      { metric: "loinc:2085-9", start_ms: T - DAY, tz_min: 0, value: 45, detail: { comparator: "<" } },
+    ]);
+    const r = cvdRecord(db, T);
+    expect(r.labs.tc?.value).toBe(230);
+    expect(r.lipids).toMatchObject({ tc: { value: 220, at: T - 30 * DAY }, hdl: { value: 50, at: T - 30 * DAY } });
+  });
+
   it("averages resting heart rate and HRV over 30 days", () => {
     const db = device();
     put(db, WATCH, [

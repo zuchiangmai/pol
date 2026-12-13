@@ -122,8 +122,9 @@ export function CvdCard({ deps, go, stamp }: { deps: Pick<Deps, "db" | "profile"
   const { view, reload } = useCvd(deps, stamp);
   if (!view) return null;
   const dismiss = () => {
-    const values: Record<string, number> = { "cvd.nudge.add": view.now };
-    for (const n of view.nudges) values[`cvd.nudge.${n}`] = view.now;
+    const at = Math.max(Date.now(), view.now);
+    const values: Record<string, number> = { "cvd.nudge.add": at };
+    for (const n of view.nudges) values[`cvd.nudge.${n}`] = at;
     void deps.db.rpc.setSettings({ values }).then(reload, reload);
   };
   return <CvdCardView view={view} go={go} dismiss={dismiss} showRisk={RELEASE.risk} />;

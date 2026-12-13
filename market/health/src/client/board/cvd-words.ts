@@ -189,7 +189,7 @@ export function nudgeText(n: Nudge): string {
     case "lpa":
       return t("Your lipoprotein(a) result is in the range guidelines treat as raised.");
     case "bp":
-      return t("Your home blood pressure averaged 135/85 or more over the last readings.");
+      return t("Your recent blood pressure readings averaged 135/85 or more.");
     default:
       return t("A recent cholesterol or HbA1c result was marked high on the lab report.");
   }

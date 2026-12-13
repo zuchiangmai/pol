@@ -55,6 +55,7 @@ export interface Facts {
   bp: BpWindow | null;
   waist: Measure | null;
   labs: Partial<Record<LabKey, Measure>>;
+  lipids: { tc: Measure; hdl: Measure } | null;
   restingHr: Measure | null;
   hrv: Measure | null;
   vo2max: Measure | null;

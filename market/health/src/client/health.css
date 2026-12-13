@@ -823,8 +823,9 @@
   .h-cvq > .ui-button { align-self: stretch; min-block-size: 48px; }
   .h-cq-h { margin: 0; font-size: 15px; font-weight: 600; }
   .h-cq { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; min-inline-size: 0; }
-  .h-cq + .h-cq, .h-field + .h-cq { padding-block-start: 12px; border-block-start: 1px solid var(--h-line); }
-  .h-cq legend { padding: 0; margin-block-end: 4px; font-size: 15px; font-weight: 500; line-height: 1.4; }
+  .h-cq + .h-cq, .h-field + .h-cq { margin-block-start: 12px; }
+  .h-cq .h-help { margin: -4px 0 0; }
+  .h-cq legend { float: inline-start; inline-size: 100%; padding: 0; font-size: 15px; font-weight: 500; line-height: 1.4; }
   .h-cq-opts { display: flex; flex-wrap: wrap; gap: 8px; }
   .h-cq-opt { position: relative; display: inline-flex; align-items: center; min-block-size: 44px; padding: 0 16px; border-radius: 999px; background: var(--h-inset); font-size: 15px; cursor: pointer; }
   .h-cq-opt input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }

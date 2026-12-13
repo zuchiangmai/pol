@@ -122,15 +122,6 @@ function itemOf(q: Question): Item {
   }
 }
 
-function guessRegion(): string {
-  try {
-    const r = new Intl.Locale(typeof navigator === "undefined" ? lang() : navigator.language).maximize().region;
-    return r && COUNTRIES.includes(r) ? r : "";
-  } catch {
-    return "";
-  }
-}
-
 function draftOf(r: CvdRecord): Draft {
   const d: Draft = {};
   if (r.region) d.region = r.region;
@@ -173,15 +164,9 @@ export function SurveyView({
   failed: boolean;
   onSave: (r: SurveyResult) => void;
 }) {
-  const [d, setD] = useState<Draft>(() => {
-    const x = draftOf(record);
-    if (!x.region) {
-      const g = guessRegion();
-      if (g) x.region = g;
-    }
-    return x;
-  });
+  const [d, setD] = useState<Draft>(() => draftOf(record));
   const [errs, setErrs] = useState<Set<string>>(new Set());
+  const [tries, setTries] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
   const sexP = profile.gender ?? d.sex;
@@ -207,10 +192,10 @@ export function SurveyView({
   };
 
   useEffect(() => {
-    if (!errs.size) return;
+    if (!tries) return;
     const first = form.current?.querySelector<HTMLElement>("[aria-invalid='true']");
     (first?.matches("fieldset") ? first.querySelector<HTMLElement>("input, select") : first)?.focus();
-  }, [errs]);
+  }, [tries]);
 
   const submit = () => {
     const bad = new Set<string>();
@@ -218,10 +203,13 @@ export function SurveyView({
     if (!profile.birth && !(d.year && d.month)) bad.add("birth");
     if (!d.region) bad.add("region");
     for (const q of shown) if (!d[q]) bad.add(q);
-    const w = d.waist?.trim() ? Number(d.waist) : undefined;
+    const w = askWaist && d.waist?.trim() ? Number(d.waist) : undefined;
     if (w !== undefined && !(w >= 50 && w <= 200)) bad.add("waist");
     setErrs(bad);
-    if (bad.size) return;
+    if (bad.size) {
+      setTries((n) => n + 1);
+      return;
+    }
     const answers: Record<string, string> = {};
     for (const q of shown) if (q !== "chinese" && q !== "north" && q !== "urban" && q !== "region") answers[q] = d[q] as string;
     const settings: Record<string, string> = { "board.panel.cvd": "on", "cvd.region": d.region as string };
@@ -247,10 +235,14 @@ export function SurveyView({
       key={it.q}
       className="h-cq"
       aria-invalid={errs.has(it.q) || undefined}
-      aria-describedby={errs.has(it.q) ? `${id}-${it.q}-e` : undefined}
+      aria-describedby={[it.hint ? `${id}-${it.q}-h` : "", errs.has(it.q) ? `${id}-${it.q}-e` : ""].filter(Boolean).join(" ") || undefined}
     >
       <legend>{it.title}</legend>
-      {it.hint ? <p className="h-help">{it.hint}</p> : null}
+      {it.hint ? (
+        <p className="h-help" id={`${id}-${it.q}-h`}>
+          {it.hint}
+        </p>
+      ) : null}
       <div className="h-cq-opts">
         {it.opts.map(([v, label]) => (
           <label key={v} className="h-cq-opt">
@@ -391,7 +383,7 @@ export function SurveyView({
       ) : null}
 
       {failed ? (
-        <p className="h-warn" data-tone="bad">
+        <p className="h-warn" data-tone="bad" role="alert">
           {t("Couldn't save it on this device.")}
         </p>
       ) : null}

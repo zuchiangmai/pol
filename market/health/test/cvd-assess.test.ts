@@ -15,8 +15,11 @@ const m = (value: number, unit: string, ago = 30, extra: Partial<Measure> = {}):
   ...extra,
 });
 
+const pairOf = (l: Facts["labs"]): Facts["lipids"] =>
+  l.tc && l.hdl && !l.tc.cmp && !l.hdl.cmp && Math.abs(l.tc.at - l.hdl.at) <= DAY ? { tc: l.tc, hdl: l.hdl } : null;
+
 function facts(over: Partial<Facts> = {}): Facts {
-  return {
+  const f: Omit<Facts, "lipids"> & Partial<Pick<Facts, "lipids">> = {
     sex: "male",
     age: 50,
     region: "DE",
@@ -42,6 +45,7 @@ function facts(over: Partial<Facts> = {}): Facts {
     vo2max: null,
     ...over,
   };
+  return { ...f, lipids: over.lipids !== undefined ? over.lipids : pairOf(f.labs) };
 }
 
 describe("model choice", () => {
@@ -166,6 +170,26 @@ describe("assess", () => {
     expect(assess(cmp, NOW, R)).toMatchObject({ why: "missing", inputs: ["egfr"] });
     const split = facts({ labs: { tc: m(240, "mg/dL", 30), hdl: m(54, "mg/dL", 60) } });
     expect(assess(split, NOW, R)).toMatchObject({ why: "missing", inputs: ["hdl"] });
+  });
+
+  it("routes out on bounded results that are past a guideline line", () => {
+    const ldl = facts({ region: "US", labs: { ...facts().labs, ldl: m(250, "mg/dL", 30, { cmp: ">" }), egfr: m(90, "") } });
+    expect(assess(ldl, NOW, R)).toEqual({ kind: "group", why: "ldl" });
+    const low = facts({ labs: { ...facts().labs, egfr: m(60, "", 30, { cmp: "<" }) } });
+    expect(assess(low, NOW, R)).toEqual({ kind: "group", why: "egfr" });
+    const notLow = facts({ labs: { ...facts().labs, egfr: m(90, "", 30, { cmp: ">" }) } });
+    expect(assess(notLow, NOW, R).kind).toBe("risk");
+  });
+
+  it("puts a higher-risk group ahead of unsure answers, and doesn't ask PREVENT about kidney disease", () => {
+    const unsure = { ...facts().answers, smoking: "unsure" as const };
+    expect(assess(facts({ answers: unsure, labs: { ...facts().labs, ldl: m(200, "mg/dL") } }), NOW, R)).toEqual({
+      kind: "group",
+      why: "ldl",
+    });
+    expect(assess(facts({ answers: { ...unsure, ckd: "yes" } }), NOW, R)).toEqual({ kind: "group", why: "ckd" });
+    const us = facts({ region: "US", answers: { ...facts().answers, ckd: "unsure" }, labs: { ...facts().labs, egfr: m(90, "") } });
+    expect(assess(us, NOW, R).kind).toBe("risk");
   });
 
   it("lists missing or stale measurements", () => {

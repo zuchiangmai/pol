@@ -24,6 +24,16 @@ const TG_MG_PER_MMOL = 88.57;
 export const guideOf = (region: string | null): Guide => (region === "CN" ? "cn" : region && ESC_REGION.has(region) ? "esc" : "other");
 
 const mmol = (g: Guide) => g !== "other";
+const LINE_EPS = 1e-9;
+
+const lpaLine = (mass: boolean, g: Guide): number | null => (mass ? (g === "cn" ? 30 : 50) : g === "cn" ? null : g === "esc" ? 105 : 125);
+
+function lpaOf(f: Facts): { m: Measure; mass: boolean } | null {
+  const a = f.labs.lpaMass ?? null;
+  const b = f.labs.lpaMol ?? null;
+  if (a && (!b || a.at >= b.at)) return { m: a, mass: true };
+  return b ? { m: b, mass: false } : null;
+}
 
 function lipid(m: Measure, g: Guide, per: number, lines: Partial<Record<Guide, [number | null, number]>>) {
   const shownMmol = mmol(g);
@@ -32,7 +42,7 @@ function lipid(m: Measure, g: Guide, per: number, lines: Partial<Record<Guide, [
   if (!l) return { value, unit: shownMmol ? "mmol/L" : "mg/dL", level: null, line: null };
   const [near, over] = l;
   const v = m.value / per;
-  const level: Level = v >= over ? "over" : near !== null && v >= near ? "near" : "ok";
+  const level: Level = v >= over - LINE_EPS ? "over" : near !== null && v >= near - LINE_EPS ? "near" : "ok";
   return {
     value,
     unit: shownMmol ? "mmol/L" : "mg/dL",
@@ -64,9 +74,10 @@ export function labRows(f: Facts, now: number): { rows: LabRow[]; missing: Tile[
     push("ldl", ldl, lipid(ldl, g, MG_PER_MMOL, { cn: [3.4, 4.1], esc: [null, 4.9], other: [160 / MG_PER_MMOL, 190 / MG_PER_MMOL] }));
   else missing.push("ldl");
 
-  const tc = recent(L.tc, now);
-  const hdl = recent(L.hdl, now);
-  if (tc && hdl && Math.abs(tc.at - hdl.at) <= 7 * 86_400_000) {
+  const pair = f.lipids;
+  const tc = pair ? recent(pair.tc, now) : null;
+  const hdl = pair ? recent(pair.hdl, now) : null;
+  if (tc && hdl) {
     const nonHdl = { ...tc, value: tc.value - hdl.value };
     push("nonHdl", nonHdl, lipid(nonHdl, g, MG_PER_MMOL, { cn: [4.1, 4.9], other: [null, 190 / MG_PER_MMOL] }));
   } else missing.push("nonHdl");
@@ -75,12 +86,10 @@ export function labRows(f: Facts, now: number): { rows: LabRow[]; missing: Tile[
   if (tg) push("tg", tg, lipid(tg, g, TG_MG_PER_MMOL, { cn: [1.7, 2.3], esc: [null, 1.7], other: [null, 175 / TG_MG_PER_MMOL] }));
   else missing.push("tg");
 
-  const lpaM = L.lpaMass ?? null;
-  const lpaN = L.lpaMol ?? null;
-  const lpa = lpaM && (!lpaN || lpaM.at >= lpaN.at) ? lpaM : lpaN;
-  if (lpa) {
-    const mass = lpa === lpaM;
-    const over = mass ? (g === "cn" ? 30 : 50) : g === "cn" ? null : g === "esc" ? 105 : 125;
+  const lp = lpaOf(f);
+  if (lp) {
+    const { m: lpa, mass } = lp;
+    const over = lpaLine(mass, g);
     push("lpa", lpa, {
       value: lpa.value,
       unit: mass ? "mg/dL" : "nmol/L",
@@ -133,10 +142,9 @@ const FLAG_LABS: readonly LabKey[] = ["tc", "ldl", "tg", "apob", "hba1c"];
 
 export function nudges(f: Facts, now: number): { why: Nudge; at: number }[] {
   const out: { why: Nudge; at: number }[] = [];
-  const m = f.labs.lpaMass;
-  const n = f.labs.lpaMol;
-  const lpa = [m && m.value >= 50 ? m : null, n && n.value >= 125 ? n : null].filter((x): x is Measure => !!x);
-  if (lpa.length) out.push({ why: "lpa", at: Math.max(...lpa.map((x) => x.at)) });
+  const lp = lpaOf(f);
+  const line = lp && lpaLine(lp.mass, guideOf(f.region));
+  if (lp && line !== null && !lp.m.cmp && lp.m.value >= line) out.push({ why: "lpa", at: lp.m.at });
   const bp = f.bp;
   if (bp && now - bp.at <= 30 * 86_400_000 && bp.days >= 3 && (bp.value >= 135 || (bp.dbp ?? 0) >= 85)) out.push({ why: "bp", at: bp.at });
   const flagged = FLAG_LABS.map((k) => f.labs[k]).filter((x): x is Measure => !!x && x.flag === "H" && now - x.at <= 365 * 86_400_000);

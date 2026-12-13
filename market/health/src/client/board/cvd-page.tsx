@@ -168,7 +168,7 @@ export function CvdPageView({
         <RiskLine result={result} showRisk={showRisk} />
         {risk && showRisk ? <p className="h-help">{outcomeLabel(risk.model)}</p> : null}
         {risk && showRisk && risk.band ? <p className="h-note">{bandNote(risk.model)}</p> : null}
-        {risk?.flags.map((f) => (
+        {(showRisk ? (risk?.flags ?? []) : []).map((f) => (
           <p key={f} className="h-cvd-msg">
             {flagText(f)}
           </p>
@@ -178,7 +178,7 @@ export function CvdPageView({
             {t("Uses {model} because you live in {place}.", { model: modelName(model), place: countryName(record.region) })}
           </p>
         ) : null}
-        {risk ? (
+        {risk && showRisk ? (
           <ul className="h-cvd-list" aria-label={t("Used in the estimate")}>
             {risk.used.map((u) => (
               <li key={u.key} className="h-cvd-row">
@@ -242,7 +242,7 @@ export function CvdPageView({
           <ul className="h-cvd-list">
             {bp
               ? monitorRow(
-                  t("Home blood pressure"),
+                  t("Blood pressure"),
                   bp,
                   `${num(bp.value, 0)}/${bp.dbp === null ? "–" : num(bp.dbp, 0)} mmHg`,
                   [

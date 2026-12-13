@@ -52,8 +52,22 @@ const DIABETES_AGE_CN = 40;
 const fresh = <M extends Measure>(m: M | null | undefined, now: number, max = LAB_MAX_AGE): M | null =>
   m && !m.cmp && now - m.at <= max && m.at <= now + DAY ? m : null;
 
+const dated = (m: Measure | null | undefined, now: number): Measure | null =>
+  m && now - m.at <= LAB_MAX_AGE && m.at <= now + DAY ? m : null;
+
+function atLeast(m: Measure | null, line: number, strict = false): boolean {
+  if (!m) return false;
+  if (!m.cmp) return strict ? m.value > line : m.value >= line;
+  return (m.cmp === ">" || m.cmp === ">=") && m.value >= line;
+}
+
+function below(m: Measure | null, line: number): boolean {
+  if (!m) return false;
+  if (!m.cmp) return m.value < line;
+  return (m.cmp === "<" && m.value <= line) || (m.cmp === "<=" && m.value < line);
+}
+
 export const WAIST_MAX_AGE = 2 * YEAR;
-const SAME_DRAW = DAY;
 
 export function modelFor(f: Pick<Facts, "region" | "chinese" | "age">): ModelId | null {
   if (!f.region) return null;
@@ -67,11 +81,11 @@ export function modelFor(f: Pick<Facts, "region" | "chinese" | "age">): ModelId 
 }
 
 export function needs(model: ModelId, sex: "male" | "female"): Question[] {
-  const base: Question[] = ["known", "fh", "smoking", "diabetes", "lipidMed", "ckd"];
+  const base: Question[] = ["known", "fh", "smoking", "diabetes", "lipidMed"];
   if (sex === "female") base.push("pregnant");
-  if (model === "chinaPar") return [...base, "bpMed", "north", ...(sex === "male" ? (["urban", "family"] as const) : [])];
+  if (model === "chinaPar") return [...base, "ckd", "bpMed", "north", ...(sex === "male" ? (["urban", "family"] as const) : [])];
   if (model === "prevent") return [...base, "bpMed"];
-  return base;
+  return [...base, "ckd"];
 }
 
 function answerOf(f: Facts, q: Question): string | null {
@@ -115,28 +129,31 @@ export function assess(f: Facts, now: number, release: Release): Assessment {
   if (a.known === "yes") return { kind: "group", why: "known" };
   if (a.fh === "yes") return { kind: "group", why: "fh" };
   if (f.sex === "female" && a.pregnant === "yes") return { kind: "group", why: "pregnant" };
+  if (atLeast(dated(f.labs.ldl, now), LDL_GROUP_MGDL)) return { kind: "group", why: "ldl" };
   if (f.region === null || (f.region === "CN" && f.chinese === null))
     return { kind: "none", model: null, why: "unanswered", questions: [f.region === null ? "region" : "chinese"] };
   if (f.region === "XX") return { kind: "none", model: null, why: "unsure", questions: ["region"] };
   const model = modelFor(f);
   if (!model) return { kind: "none", model: null, why: "unsure", questions: ["chinese"] };
+
+  const tcLatest = dated(f.labs.tc, now);
+  if (model === "chinaPar" && atLeast(tcLatest, CN_TC_GROUP_MGDL)) return { kind: "group", why: "tc" };
+  if ((model === "score2" || model === "score2op") && atLeast(tcLatest, ESC_TC_GROUP_MGDL, true)) return { kind: "group", why: "tc" };
+  const egfr = egfrOf(f, now);
+  if (model !== "prevent") {
+    if (a.ckd === "yes") return { kind: "group", why: "ckd" };
+    const raw = dated(f.labs.egfr, now);
+    const cr = fresh(f.labs.creatinine, now);
+    const low = raw?.cmp && (!cr || raw.at >= cr.at) ? below(raw, 60) : egfr !== null && egfr.value < 60;
+    if (low) return { kind: "group", why: "egfr" };
+  }
+  if (model === "chinaPar" && a.diabetes === "yes" && f.age >= DIABETES_AGE_CN) return { kind: "group", why: "cnDiabetes" };
+
   const asked = needs(model, f.sex);
   const unanswered = asked.filter((q) => answerOf(f, q) === null);
   if (unanswered.length) return { kind: "none", model, why: "unanswered", questions: unanswered };
   const unsure = asked.filter((q) => answerOf(f, q) === "unsure");
   if (unsure.length) return { kind: "none", model, why: "unsure", questions: unsure };
-
-  const ldl = fresh(f.labs.ldl, now);
-  if (ldl && ldl.value >= LDL_GROUP_MGDL) return { kind: "group", why: "ldl" };
-  const tcM = fresh(f.labs.tc, now);
-  if (model === "chinaPar" && tcM && tcM.value >= CN_TC_GROUP_MGDL) return { kind: "group", why: "tc" };
-  if ((model === "score2" || model === "score2op") && tcM && tcM.value > ESC_TC_GROUP_MGDL) return { kind: "group", why: "tc" };
-  const egfr = egfrOf(f, now);
-  if (model !== "prevent") {
-    if (a.ckd === "yes") return { kind: "group", why: "ckd" };
-    if (egfr && egfr.value < 60) return { kind: "group", why: "egfr" };
-  }
-  if (model === "chinaPar" && a.diabetes === "yes" && f.age >= DIABETES_AGE_CN) return { kind: "group", why: "cnDiabetes" };
   if ((model === "score2" || model === "score2op") && a.diabetes === "yes") return { kind: "none", model, why: "scoreDiabetes" };
   if (model === "score2op" && !release.older) return { kind: "none", model, why: "older" };
 
@@ -145,12 +162,12 @@ export function assess(f: Facts, now: number, release: Release): Assessment {
   if (!inRange(f.age, ageRange)) return { kind: "none", model, why: "age", min: ageRange[0], max: ageRange[1] };
 
   const bp = fresh(f.bp, now, BP_MAX_AGE);
-  const hdlAny = fresh(f.labs.hdl, now);
-  const hdlM = hdlAny && tcM && Math.abs(hdlAny.at - tcM.at) <= SAME_DRAW ? hdlAny : null;
+  const tcM = fresh(f.lipids?.tc, now);
+  const hdlM = tcM ? fresh(f.lipids?.hdl, now) : null;
   const waist = model === "chinaPar" ? fresh(f.waist, now, WAIST_MAX_AGE) : null;
   const missing: InputKey[] = [];
   if (!bp) missing.push("sbp");
-  if (!tcM) missing.push("tc");
+  if (!tcM && !fresh(f.labs.tc, now)) missing.push("tc");
   if (!hdlM) missing.push("hdl");
   if (model === "chinaPar" && !waist) missing.push("waist");
   if (model === "prevent" && !egfr) missing.push("egfr");
