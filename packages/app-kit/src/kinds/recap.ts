@@ -76,6 +76,7 @@ const RecapBlock = s.object({
 export const RecapEdition = s.object({
   edition: s.oneOf("story", "manuscript"),
   verbatim: s.optional(s.boolean()),
+  cueTimes: s.optional(s.array(s.int(), 24_000)),
   slideCount: s.optional(s.int()),
   lead: s.optional(s.string(1000)),
   blocks: s.array(RecapBlock, 360),

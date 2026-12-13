@@ -20,7 +20,7 @@ type Publication =
   | { kind: "closed" }
   | { kind: "review"; lang: string; error?: string }
   | { kind: "adding"; lang: string }
-  | { kind: "added"; href: string };
+  | { kind: "added"; href: string; syncing: boolean };
 
 function articleLanguage(article: Article) {
   const body = article.blocks
@@ -40,7 +40,8 @@ function articleRoute(href: string, lang: string) {
 export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, go, t }: Props) {
   const [state, set] = useState<Publication>({ kind: "closed" });
   const pending = useRef(false);
-  if (state.kind === "added") return <Button onClick={() => go(state.href)}>{t("Open Archive")}</Button>;
+  if (state.kind === "added")
+    return <Button onClick={() => go(state.href)}>{state.syncing ? t("View on this device") : t("Open Archive")}</Button>;
 
   const publish = async () => {
     if (state.kind !== "review" || busy || pending.current) return;
@@ -53,7 +54,7 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
       if (!result.ok) {
         set({ kind: "review", lang, error: outcomeErrorMessage(result, fallback) });
       } else if (result.data.lang === lang && articleRoute(result.data.href, lang)) {
-        set({ kind: "added", href: result.data.href });
+        set({ kind: "added", href: result.data.href, syncing: result.data.pending });
       } else {
         set({ kind: "review", lang, error: fallback });
       }
@@ -77,7 +78,7 @@ export function ArchiveRecap({ job, deliverableId, article, archiveRecap, busy, 
         <Sheet
           open
           title={t("Add to Archive")}
-          description={t("The article, slides, and recording will be public.")}
+          description={t("The article, slides, photos, recording, and transcript will be public.")}
           closeLabel={t("Close")}
           closable={!adding}
           onOpenChange={close}

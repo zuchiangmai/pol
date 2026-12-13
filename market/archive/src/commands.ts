@@ -32,8 +32,19 @@ import {
   translationLang,
   utf8,
 } from "@pol/app-kit";
+import { readingTape } from "./article.ts";
 import { legacyCityPair, manuscriptKeys, manuscriptLang, manuscriptStatus } from "./article-languages.ts";
 import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
+import {
+  type Composition,
+  type CompositionResult,
+  composeChanged,
+  composeConflict,
+  composeInvalid,
+  composeMismatch,
+  composeMissing,
+  compositionArgs,
+} from "./composition.ts";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { PREVIEW_PAGES } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
@@ -78,12 +89,13 @@ interface ArchiveCommandOps {
     target?:
       | "index"
       | { readonly deck: string; readonly lang: string }
-      | { readonly take: string; readonly lang: string }
+      | { readonly take: string; readonly lang: string; readonly articleRef?: string }
       | { readonly link: string },
   ): Promise<Archive>;
   setPref(key: "space" | "tidy" | "tr", value: string | boolean): Promise<void>;
   newChannel(title: string, set?: boolean, owner?: string): Promise<string>;
   addItem(chanId: string, item: ArcNewItem, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
+  composeArticle(input: Composition): Promise<CompositionResult>;
   addDeck(chanId: string, deck: ArchiveDeckInput, priv?: boolean, sharer?: ArcSharer | null): Promise<string>;
   connect(chanId: string, targetId: string, on: boolean): Promise<void>;
   autoCollect(chanId: string, events: readonly string[], tags: readonly string[]): Promise<void>;
@@ -226,6 +238,8 @@ const FORBIDDEN_MESSAGES = new Set<string>([
 const NOT_FOUND_MESSAGES = new Set<string>(["Item not found"]);
 
 const INVALID_MESSAGES = new Set<string>([
+  composeMissing,
+  composeInvalid,
   "Write something first.",
   "Enter a name.",
   "Enter a valid link, like https://example.com.",
@@ -241,6 +255,9 @@ const INVALID_MESSAGES = new Set<string>([
 ]);
 
 const CONFLICT_MESSAGES = new Set<string>([
+  composeChanged,
+  composeConflict,
+  composeMismatch,
   "This recording already has a transcript.",
   "The recording changed. Try again.",
   "There’s no previous transcript on this device.",
@@ -628,7 +645,7 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
         part === "article"
           ? { deck: b.ref, lang: key }
           : part === "transcript"
-            ? { take: b.take, lang }
+            ? { take: b.take, lang, ...(b.kind === "deck" ? { articleRef: b.ref } : {}) }
             : { link: b.linkCache?.file ?? "" };
       const fresh = await ops.readArchive(source);
       const current = fresh.blocks.get(b.id);
@@ -652,7 +669,7 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
           text = manuscriptMarkdown(manuscript);
         }
       } else if (part === "transcript") {
-        const tape = fresh.tapes.get(current.take);
+        const tape = readingTape(current, fresh.tapes.get(current.take));
         if (!tape?.segs.length || (lang && !tape.langs.has(lang))) return missing();
         const segs = tape.segs.filter((seg) => seg.t >= (fromMs ?? 0) && (toMs === undefined || seg.t < toMs));
         if (!segs.length) return notFound("fromMs", retry, "No transcript segments in this interval.");
@@ -1300,6 +1317,57 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           },
         ),
     }),
+    composeArticle: cmd({
+      doc: "Create or reuse a public slide transcript from an event’s existing recording and presentation. Optionally add one edited article. A conflicting edition needs review. If pending, the device is still syncing.",
+      effect: "write",
+      confirm: true,
+      args: compositionArgs,
+      ret: s.object({
+        id: s.string(),
+        code: s.string(),
+        channelId: s.string(),
+        href: s.string(),
+        created: s.boolean(),
+        pending: s.boolean(),
+        articleCreated: s.boolean(),
+        lang: s.string(),
+        sections: s.int(),
+      }),
+      errs: {
+        invalid: "Check sources, language and timestamps.",
+        forbidden: "You can’t add items here.",
+        conflict: "An existing article or changed source needs review.",
+        not_found: "Item not found",
+      },
+      run: (args) =>
+        withChannel(args.channel, "Choose an event in Archive.", "Review current event materials and retry.", async (chan, snap) => {
+          const slides = resolveBlock(args.slides, snap);
+          const recording =
+            resolveBlock(args.recording, snap) ??
+            [...snap.blocks.values()].find((b) => b.kind === "audio" && b.take === args.recording && b.event === chan.id);
+          const cover = args.cover ? resolveBlock(args.cover, snap) : undefined;
+          if (!slides || !recording || (args.cover && !cover))
+            return notFound("slides", "Select the public recording, slides and any photos again.", composeMissing);
+          const article = args.markdown !== undefined ? compileManuscript(args.markdown) : undefined;
+          if (args.markdown !== undefined && !article)
+            return invalid("markdown", composeInvalid, "Use the Markdown from archive.saveArticle.");
+          const result = await ops.composeArticle({
+            channel: chan.id,
+            slides: slides.id,
+            recording: recording.id,
+            ...(args.title ? { title: args.title } : {}),
+            ...(cover ? { cover: cover.id } : {}),
+            ...(args.lang !== undefined ? { lang: args.lang } : {}),
+            ...(article ? { article } : {}),
+            ...(args.captions ? { captions: args.captions } : {}),
+            ...(args.expect ? { expect: args.expect } : {}),
+          });
+          const after = await ops.readArchive("index");
+          const code = shortCodeOfId(result.id, blockCodeMap(after));
+          const href = `/archive/b/${code}${result.lang ? `?article=${result.lang}` : ""}`;
+          return { ok: true, data: { ...result, code, channelId: chan.id, href } };
+        }),
+    }),
     addDeck: cmd({
       doc: "Create a slide deck block (PDF, PPTX, PPT, or Keynote file with optional audio and page turns).",
       effect: "write",
@@ -1924,7 +1992,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           const takeId = block?.take || id.trim();
           if (block?.may.see === false || restrictedRecordings(snap).has(takeId)) return cannotRead("id");
           const language = translationLang(lang?.trim() ?? "");
-          const fresh = await ops.readArchive({ take: takeId, lang: language });
+          const fresh = await ops.readArchive({
+            take: takeId,
+            lang: language,
+            ...(block?.kind === "deck" ? { articleRef: block.ref } : {}),
+          });
           const current = block && fresh.blocks.get(block.id);
           if (
             fresh.me !== snap.me ||
@@ -1933,7 +2005,8 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             (block && (!current?.may.see || current.take !== block.take))
           )
             return cannotRead("id");
-          const tape = fresh.tapes.get(takeId);
+          const original = fresh.tapes.get(takeId);
+          const tape = current ? readingTape(current, original) : original;
           if (!tape) return notFound("id", "Run archive.list --kind audio to inspect recordings with transcripts.");
           const fmt = format ?? "txt";
           const exported = formatTranscriptExport(tape, current?.title || "transcript", fmt, language);

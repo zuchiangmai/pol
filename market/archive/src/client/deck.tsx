@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { readingTape } from "../article.ts";
 import type { ArcFlip, ArcFlipSet, Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml } from "./lib/edited.ts";
@@ -83,7 +84,8 @@ export function DeckRead({
   readonly t: T;
 }): ReactNode {
   const f = b.files?.[0];
-  const tp = b.take ? w.tapes.get(b.take) : undefined;
+  const original = b.take ? w.tapes.get(b.take) : undefined;
+  const tp = useMemo(() => readingTape(b, original), [b, original]);
   const [d, setD] = useState<Deck | null>(null);
   const [fail, setFail] = useState<"" | "absent" | "bad">("");
   const [tries, setTries] = useState(0);

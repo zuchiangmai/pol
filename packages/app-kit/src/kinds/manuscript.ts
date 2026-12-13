@@ -9,6 +9,7 @@ export interface ManuscriptPara {
   readonly marks?: readonly (readonly [number, number])[];
   readonly cite?: string;
   readonly slide?: number;
+  readonly photo?: string;
 }
 
 /** One titled chapter of an edited manuscript, anchored to a slide and a moment in the recording. */
@@ -65,7 +66,8 @@ function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara |
   if (text === "") return undefined;
   const kind = isKind(raw.kind) ? raw.kind : undefined;
   const slide = kind === "figure" ? pageIn(raw.slide, maxSlide) : 0;
-  if (kind === "figure" && slide === 0) return undefined;
+  const photo = kind === "figure" && !slide && typeof raw.photo === "string" && /^[a-f0-9]{64}$/.test(raw.photo) ? raw.photo : undefined;
+  if (kind === "figure" && slide === 0 && !photo) return undefined;
   const marks = text === raw.text ? cleanMarks(raw.marks, text.length) : [];
   const cite = kind === "quote" ? line(raw.cite, HEADING_MAX) : "";
   return {
@@ -75,6 +77,7 @@ function cleanPara(raw: unknown, at: number, maxSlide: number): ManuscriptPara |
     ...(marks.length > 0 ? { marks } : {}),
     ...(cite !== "" ? { cite } : {}),
     ...(slide > 0 ? { slide } : {}),
+    ...(photo ? { photo } : {}),
   };
 }
 
@@ -108,7 +111,7 @@ export const isManuscript = (article: Manuscript): boolean =>
 const CLOCK = String.raw`(\d{1,3}(?::\d{2}){1,2})`;
 const SECTION = new RegExp(String.raw`^##\s+(.+?)(?:\s+@${CLOCK})?(?:\s+#(\d+))?$`);
 const STAMP = new RegExp(String.raw`^\[${CLOCK}\]\s*`);
-const FIGURE = /^!\[(.*)\]\(slide:(\d+)\)$/;
+const FIGURE = /^!\[(.*)\]\((?:slide:(\d+)|photo:([a-f0-9]{64}))\)$/;
 
 const clockMs = (clock: string): number => clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) * 1000;
 
@@ -139,7 +142,7 @@ interface Draft {
 
 function addBlock(sec: Draft["sections"][number], raw: string): void {
   const at = sec.paragraphs.at(-1)?.t ?? sec.t;
-  const push = (kind: ManuscriptKind | undefined, body: string, extra: Pick<ManuscriptPara, "cite" | "slide"> = {}): void => {
+  const push = (kind: ManuscriptKind | undefined, body: string, extra: Pick<ManuscriptPara, "cite" | "slide" | "photo"> = {}): void => {
     const stamp = STAMP.exec(body);
     const parts = inline(stamp ? body.slice(stamp[0].length) : body);
     if (parts.text === "") return;
@@ -147,7 +150,7 @@ function addBlock(sec: Draft["sections"][number], raw: string): void {
   };
   const figure = FIGURE.exec(raw);
   if (figure) {
-    push("figure", figure[1] ?? "", { slide: Number(figure[2]) });
+    push("figure", figure[1] ?? "", figure[3] ? { photo: figure[3] } : { slide: Number(figure[2]) });
     return;
   }
   if (raw.startsWith("### ")) {
@@ -208,7 +211,7 @@ function bold(p: ManuscriptPara): string {
   return out + p.text.slice(at);
 }
 
-function blockMarkdown(p: ManuscriptPara, step: number): string {
+function blockMarkdown(p: ManuscriptPara, step: number, previous: number): string {
   const stamp = `[${clockOf(p.t)}] `;
   switch (p.kind) {
     case "sub":
@@ -219,8 +222,10 @@ function blockMarkdown(p: ManuscriptPara, step: number): string {
       return `${step}. ${stamp}${bold(p)}`;
     case "quote":
       return `> ${stamp}${bold(p)}${p.cite ? `\n> — ${p.cite}` : ""}`;
-    case "figure":
-      return `![${p.text}](slide:${p.slide ?? 0})`;
+    case "figure": {
+      const caption = (p.t === previous && !STAMP.test(p.text) ? "" : stamp) + bold(p);
+      return p.photo ? `![${caption}](photo:${p.photo})` : `![${caption}](slide:${p.slide ?? 0})`;
+    }
     case "note":
       return `*${p.text}*`;
     default:
@@ -236,9 +241,11 @@ export function manuscriptMarkdown(article: Manuscript): string {
   for (const sec of article.sections) {
     rows.push(`## ${sec.title ?? ""} @${clockOf(sec.t)}${sec.slide > 0 ? ` #${sec.slide}` : ""}`);
     let step = 0;
+    let previous = sec.t;
     for (const p of sec.paragraphs) {
       step = p.kind === "step" ? step + 1 : 0;
-      rows.push(blockMarkdown(p, step));
+      rows.push(blockMarkdown(p, step, previous));
+      previous = p.t;
     }
   }
   return `${rows.join("\n\n")}\n`;

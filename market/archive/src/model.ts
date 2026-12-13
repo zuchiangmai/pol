@@ -1,4 +1,5 @@
-import type { ArchiveTextKind, CityView, CreatorCredits, LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
+import type { ArchiveTextKind, CityView, CreatorCredits, LivePackFile, LiveReportViewSummary, Source } from "@pol/app-kit";
+import type { LinkedArticle } from "./article.ts";
 import type { Catalog, TidyRequest } from "./catalog.ts";
 import type { ArchiveCommands } from "./commands.ts";
 
@@ -127,7 +128,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly files?: readonly ArcFile[];
   readonly pages?: number;
   readonly flip?: ArcFlipSet;
-  readonly articles?: ReadonlyMap<string, Manuscript>;
+  readonly articles?: ReadonlyMap<string, LinkedArticle>;
   readonly articleCredits?: ReadonlyMap<string, ArticleCredits>;
   readonly from: readonly string[];
   readonly sourceArticles?: ReadonlyMap<number, { readonly ref: string; readonly lang: string }>;
@@ -302,6 +303,7 @@ export interface ArcTapeSeg {
 
 export interface ArcTape {
   readonly id: string;
+  readonly source?: string;
   readonly revision?: string;
   readonly by: string;
   readonly event: string;

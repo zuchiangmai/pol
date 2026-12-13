@@ -142,6 +142,7 @@ const archived = {
   href: "/archive/b/garden?article=zh-Hans",
   created: true,
   articleCreated: true,
+  pending: false,
   sections: 2,
   lang: "zh-Hans",
 };
@@ -199,7 +200,7 @@ test("only the story offers public addition, confirms its language, submits once
     expect(paper.button("Add to Archive")).toBeDefined();
     paper.button("Add to Archive")?.click();
     await vi.waitFor(() => expect(dialog()?.textContent).toContain(story.title));
-    expect(dialog()?.textContent).toContain("The article, slides, and recording will be public.");
+    expect(dialog()?.textContent).toContain("The article, slides, photos, recording, and transcript will be public.");
     expect(dialog()?.querySelector("select")?.value).toBe("en");
     action("Cancel")?.click();
     await vi.waitFor(() => expect(dialog()).toBeNull());

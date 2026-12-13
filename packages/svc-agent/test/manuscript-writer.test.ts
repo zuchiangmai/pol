@@ -1375,12 +1375,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               };
             if (calls !== 3 && calls !== 6) return answer;
             const draft = (edition: string, title: string, blocks: object[]) =>
-              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, blocks } });
+              run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, lead: "A new approach.", blocks } });
             return {
               ...answer,
               calls: [
                 draft("story", "The approach", [
-                  { kind: "paragraph", text: "The speaker introduced an approach to scaling." },
+                  { kind: "paragraph", text: "The speaker introduced an approach to scaling.", timeLabel: "0:01" },
                   { kind: "image", asset: 1, caption: "The venue" },
                   { kind: "image", asset: 2, caption: "The opening slide" },
                 ]),

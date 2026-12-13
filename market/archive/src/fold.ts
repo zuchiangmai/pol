@@ -255,6 +255,7 @@ export function tapesOf(
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);
     const tape: ArcTape = {
       id: ref,
+      source: take.cid,
       revision: addedTrs.length === 0 ? take.cid : sha256([take.cid, ...addedTrs.map((tr) => tr.cid)].join(":")),
       by: take.by,
       event: here(b.event),
@@ -1175,8 +1176,11 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (update) b.revision = sha256(`${b.revision}:${update.cid}`);
     const credits = update?.credits ?? archiveCreditsOf(a.body);
     b.articleCredits = new Map([...(b.articleCredits ?? []), [lang, { by: a.by, key: a.key, lang, ...credits }]]);
-    if (file) b.articles = new Map([...(b.articles ?? []), [lang, file]]);
-    else if (had) {
+    if (file) {
+      const { supplement, ...text } = file;
+      const content = supplement && (a.by === city.did || canFlip(w, b, a.by)) ? file : text;
+      b.articles = new Map([...(b.articles ?? []), [lang, content]]);
+    } else if (had) {
       const loaded = new Map(b.articles);
       loaded.delete(lang);
       b.articles = loaded;

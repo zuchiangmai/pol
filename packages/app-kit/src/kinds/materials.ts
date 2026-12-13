@@ -694,7 +694,7 @@ export function readDeckArticle(bytes: Uint8Array): DeckArticleContent | undefin
     }
     if (paragraphs.length === 0) continue;
     sections.push({
-      slide: slide >= 0 ? slide : 0,
+      slide: Math.max(slide, 0),
       t: secTitle !== "" ? at : (paragraphs[0]?.t ?? at),
       ...(secTitle !== "" ? { title: secTitle } : {}),
       paragraphs,
