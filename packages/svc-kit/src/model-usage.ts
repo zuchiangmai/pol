@@ -39,11 +39,15 @@ export function useHighDetail({ provider, model }: ModelTarget): boolean {
 }
 
 function imageTokenAllowance({ provider, model }: ModelTarget, reserve: boolean): number | undefined {
-  // Estimate the high-detail patch budget at 1.2 tokens per patch. Provider usage takes precedence.
-  // https://developers.openai.com/api/docs/guides/images-vision
-  if (useHighDetail({ provider, model })) return 2_500 * 1.2;
-  // https://huggingface.co/zai-org/GLM-4.6V-Flash/blob/main/preprocessor_config.json
-  if (provider === "zhipu" && model === "glm-4.6v-flash") return 9_633_792 / (14 * 2) ** 2;
+  if (useHighDetail({ provider, model })) {
+    const highDetailPatches = 2_500;
+    return highDetailPatches * 1.2;
+  }
+  if (provider === "zhipu" && model === "glm-4.6v-flash") {
+    const maxPixels = 9_633_792;
+    const mergedPatchSide = 14 * 2;
+    return maxPixels / mergedPatchSide ** 2;
+  }
   const name = provider === "openrouter" ? model : `${provider}/${model}`;
   if (/^(?:google|gemini)\/gemini-4-(neon|hydrogen)$/.test(name)) return reserve ? 2_240 : 1_120;
   if (provider === "deepseek" && modelMetadata({ provider, model }).input?.includes("image")) return 1_024;
