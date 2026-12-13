@@ -102,6 +102,7 @@ import "./post.css";
 import { copyImageSourceToClipboard, copyRichClipboard, copyText, downloadTextFile } from "./cards.ts";
 import { type CropApplyScope, type CropRequest, type CropResult, CropSheet } from "./crop-sheet.tsx";
 import { extractDeckAssetsForDraft } from "./deck-slides.ts";
+import { LinkEvent } from "./link-event.tsx";
 import { SourceLoupe } from "./loupe.tsx";
 import { SendResults } from "./results.tsx";
 import { type EventDraftMode, postRouteOf } from "./route.ts";
@@ -2389,6 +2390,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         <button
                           type="button"
                           className="ps-link-inline"
+                          disabled={closed || busy}
                           onClick={() => {
                             const { event: _, ...withoutEvent } = activeDraft;
                             commitDraft(withoutEvent, t("Unlinked event"));
@@ -2397,7 +2399,15 @@ export function PostPage(props: PostPageProps): ReactNode {
                           {t("Unlink")}
                         </button>
                       </span>
-                    ) : null}
+                    ) : (
+                      <LinkEvent
+                        key={activeDraft.id}
+                        events={eventChannels}
+                        disabled={closed || busy}
+                        onPick={(event) => commitDraft({ ...activeDraft, event })}
+                        t={t}
+                      />
+                    )}
 
                     {editingTagOpen ? (
                       <form

@@ -131,7 +131,7 @@ export function apply(ctx: Context): void {
         tag: draft.tag,
         pinned: draft.pinned,
         ...(draft.scheduledAt !== undefined ? { scheduledAt: draft.scheduledAt } : {}),
-        ...(draft.event !== undefined ? { event: draft.event } : {}),
+        event: draft.event ?? "",
         ...(draft.from !== undefined ? { from: draft.from } : {}),
         ...(draft.outcomes !== undefined ? { outcomes: draft.outcomes } : {}),
         ...(draft.submitted !== undefined ? { submitted: draft.submitted } : {}),

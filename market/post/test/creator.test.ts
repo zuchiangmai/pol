@@ -24,6 +24,11 @@ test("draft and receipt edits preserve explicit credits, event and sources while
     const draft = await unwrapOutcome(cmds.show.run({ id }));
     expect(draft).toMatchObject({ creator, creditText, event, from });
     expect(hydrateDraft(storedDraft(cleanDraft(draft, now)))).toMatchObject({ creator, creditText, event, from });
+    await unwrapOutcome(cmds.update.run({ id, event: "" }));
+    const unlinked = await unwrapOutcome(cmds.show.run({ id }));
+    expect(unlinked).not.toHaveProperty("event");
+    expect(unlinked).toMatchObject({ from, creator, creditText });
+    await unwrapOutcome(cmds.update.run({ id, event }));
     const link = { platform: "x", url: "https://post.example/story/1" };
     const { noteKey } = await unwrapOutcome(cmds.upsertReceipt.run({ draftId: id, ...link, archiveDraft: true }));
     await dev.settle();

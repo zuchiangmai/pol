@@ -159,6 +159,10 @@ test("the agenda leads on the calendar and public page and a speaker who hosts k
   expect(line).toContain("Speaker");
   expect(line).toContain("Guest artist");
   expect(line).not.toContain("Desk");
+  const compact = await open("", events, { ...details, pref: { view: "compact" } });
+  expect(compact.box.querySelector(".ev-card.compact .ev-performers")?.textContent).toContain("Guest artist");
+  const form = await open(`${READING}/feedback`, events, details);
+  expect(form.box.querySelector(".ev-form-meta")?.textContent).toContain("Guest artist");
   const page = await open(READING, events, details);
   const speakers = page.box.querySelector(".ev-pub > .ev-performers");
   expect(links(speakers)).toEqual(["/@speaker"]);

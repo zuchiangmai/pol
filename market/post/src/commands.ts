@@ -43,7 +43,7 @@ import { creditsOf, relationsOf } from "./model.ts";
 
 const relationFields = {
   ...creatorFields,
-  event: s.optional(s.doc(s.string(600), "Reference to the event linked to this post")),
+  event: s.optional(s.doc(s.string(600), "Reference to the event linked to this post. On update, pass an empty string to unlink.")),
   from: s.optional(s.doc(s.array(s.string(600), 40), "Up to 40 source material references")),
 };
 

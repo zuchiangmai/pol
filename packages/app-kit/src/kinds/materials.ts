@@ -138,6 +138,7 @@ export interface BuildDeckChaptersInput {
 export interface MaterialChannel {
   readonly id: string;
   readonly kind: "event" | "topic";
+  readonly public?: boolean;
   readonly title: string;
   readonly at: number;
   readonly tz?: string;
@@ -1003,6 +1004,7 @@ export function archiveMaterialsUnit(
             channels.push({
               id: ev.ref,
               kind: "event",
+              ...(ev.binned || ev.body.scope === "link" || ev.body.scope === "polis" ? { public: false } : {}),
               title: ev.body.title,
               at: ev.body.start,
               ...(ev.body.tz ? { tz: ev.body.tz } : {}),

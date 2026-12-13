@@ -375,6 +375,31 @@ async function draw(
   };
 }
 
+test("linking and unlinking an event keeps speakers and publishing credits independent", async () => {
+  const event = "did:web:host.example~walk";
+  const { box, root, savedDrafts } = await draw([], {
+    ...SAMPLE,
+    channels: [
+      { id: event, kind: "event", title: "Listening walk", at: NOW },
+      { id: "did:web:host.example~hidden", kind: "event", title: "Unlisted event", at: NOW, public: false },
+    ],
+  });
+  try {
+    const trigger = box.querySelector<HTMLButtonElement>(".ps-link-event");
+    expect(trigger).toBeTruthy();
+    await act(async () => trigger?.click());
+    const items = [...document.querySelectorAll<HTMLButtonElement>(".ui-combo-item")];
+    expect(items.map((e) => e.textContent)).toEqual([expect.stringContaining("Listening walk")]);
+    await act(async () => items[0]?.click());
+    expect(savedDrafts.at(-1)?.event).toBe(event);
+    expect(savedDrafts.at(-1)?.creator).toBeUndefined();
+    await act(async () => box.querySelector<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")?.click());
+    expect(savedDrafts.at(-1)?.event).toBeUndefined();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test("post Studio write screen matches kept HTML, shows single primary Publish CTA, and publishes cleanly", async () => {
   const { box, root, published } = await draw();
   checkOrWriteScreen("write", lines(box.innerHTML));
