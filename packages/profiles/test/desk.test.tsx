@@ -242,6 +242,66 @@ test("with no network: an app installed gets its tile, what its model says follo
   expect([...box.querySelectorAll("#desk-classic .grid .tile > span")].map((s) => s.textContent)).toEqual(["护照", "布告栏", "添加应用"]);
 }, 30_000);
 
+test("a delayed widget module cannot revive a disabled theme", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  let started = false;
+  let release = () => {};
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let mounts = 0;
+  const modules = {
+    ...MODULES,
+    "@pol/ui-widgets/client": async () => {
+      started = true;
+      await ready;
+      return {
+        name: "widget-probe",
+        apply() {
+          mounts++;
+        },
+      };
+    },
+  };
+  page = await boot(profiles.page, [layer(await silentHost())], { modules });
+  const { ctx } = page;
+  try {
+    ctx.theme.setDeveloperMode(true);
+    await vi.waitFor(() => expect(started).toBe(true));
+    ctx.theme.setDeveloperMode(false);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mounts).toBe(0);
+    ctx.theme.setDeveloperMode(true);
+    await vi.waitFor(() => expect(mounts).toBe(1));
+  } finally {
+    ctx.theme.setDeveloperMode(false);
+  }
+}, 30_000);
+
+test("the page tree mounts and releases developer themes without a web bootstrap callback", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
+  const { ctx } = page;
+  const ids = () => ctx.theme.themes().map((entry) => entry.id);
+  try {
+    expect(ids()).toEqual(["pol.classic"]);
+    ctx.theme.setDeveloperMode(true);
+    ctx.theme.setDeveloperMode(false);
+    ctx.theme.setDeveloperMode(true);
+    await vi.waitFor(() => expect(ids()).toEqual(["pol.pages", "pol.classic", "pol.now"]), { timeout: 5000 });
+    expect(ctx.theme.choose("pol.pages")).toBe(true);
+    ctx.theme.setDeveloperMode(false);
+    await vi.waitFor(() => expect(ids()).toEqual(["pol.classic"]));
+    expect(ctx.theme.chosen()).toBe("pol.classic");
+    expect(ctx.theme.choose("pol.pages")).toBe(false);
+    ctx.theme.setDeveloperMode(true);
+    await vi.waitFor(() => expect(ids()).toEqual(["pol.pages", "pol.classic", "pol.now"]));
+  } finally {
+    ctx.theme.setDeveloperMode(false);
+  }
+}, 30_000);
+
 test("developer themes keep the classic desk by default and switch to Cards only when chosen", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
   page = await boot(profiles.page, [devThemesBundle, layer(await silentHost())], {

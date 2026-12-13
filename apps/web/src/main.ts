@@ -1,5 +1,5 @@
-import { type App, boot, type PolLoader } from "@pol/boot";
-import { cachedCityLabel, devThemesBundle, isHealthStandalonePath } from "@pol/bundle-page";
+import { type App, boot } from "@pol/boot";
+import { cachedCityLabel, isHealthStandalonePath } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
 import { setBootProgress } from "@pol/landing";
 import { domain } from "@pol/locale/words";
@@ -166,7 +166,6 @@ const bootCityPage = async (): Promise<App> => {
   const [
     { deviceModules },
     { pageModules },
-    { readDeveloperMode },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
@@ -176,7 +175,6 @@ const bootCityPage = async (): Promise<App> => {
     Promise.all([
       import("@pol/bundle-device/modules"),
       import("@pol/bundle-page/modules"),
-      import("@pol/ui-theme"),
       import("@pol/ui-city"),
       import("@pol/ui-city/start"),
       import("@pol/ui-identity/start"),
@@ -185,7 +183,6 @@ const bootCityPage = async (): Promise<App> => {
     ]),
   );
   quietBoot = markQuietBoot;
-  const devMode = readDeveloperMode(storage);
 
   const lastSeen = (): Running | undefined => {
     try {
@@ -273,7 +270,6 @@ const bootCityPage = async (): Promise<App> => {
     const device = await boot(
       profiles.page,
       [
-        ...(devMode ? [devThemesBundle] : []),
         {
           source: "page",
           patches: [
@@ -329,8 +325,6 @@ const bootCityPage = async (): Promise<App> => {
               }
             : {}),
           ...pageModules,
-          "@pol/ui-widgets/client": () =>
-            import("@pol/bundle-page/preview-modules").then((m) => m.previewModules["@pol/ui-widgets/client"]()),
         }),
       },
     );
@@ -352,24 +346,6 @@ const bootCityPage = async (): Promise<App> => {
         });
       }
     }
-    let devSync = Promise.resolve();
-    const syncDevThemes = (on: boolean): void => {
-      devSync = devSync
-        .then(async () => {
-          const loader = device.ctx.get("loader") as PolLoader | undefined;
-          if (!loader) return;
-          const hasWidgets = Boolean(loader.store["ui-widgets"]);
-          if (on && !hasWidgets) {
-            await loader.create({ id: "ui-widgets", name: "@pol/ui-widgets/client" });
-          } else if (!on && hasWidgets) {
-            await loader.remove("ui-widgets");
-          }
-        })
-        .catch((err) => {
-          device.ctx.logger("pol.page").warn(err);
-        });
-    };
-    device.ctx.on("theme/dev-mode", syncDevThemes);
     return device;
   } catch (err) {
     if (!keyringAdopted && bootKeyring) await bootKeyring.closeAsync();
