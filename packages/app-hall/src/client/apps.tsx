@@ -7,7 +7,8 @@ import { Icon } from "@pol/ui-kit/figures";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
 import { type HallApp, HOME } from "../model.ts";
-import type { HallProps, Say } from "./kit.ts";
+import { type HallProps, type Say, tHall } from "./kit.ts";
+import { section } from "./section.tsx";
 
 const decoded = (part: string): string => {
   try {
@@ -354,3 +355,25 @@ function AppDetail({
     </div>
   );
 }
+
+export const plugin = section({
+  id: "apps",
+  order: 30,
+  label: () => tHall("Apps"),
+  color: "#C8643C",
+  icon: (
+    <>
+      <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" />
+      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
+      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
+    </>
+  ),
+  Pane: Apps,
+  Peek({ useHall, useApps, words }) {
+    const rows = useHall((h) => h.apps);
+    const apps = useApps((a) => a.length);
+    const n = rows.filter((a) => a.error !== undefined || a.waiting !== undefined).length;
+    return n > 0 ? words["pol-hall"]("{n} to review", { n }) : tHall("{n}", { n: rows.length || apps });
+  },
+});

@@ -10,9 +10,10 @@ import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
-import { type HallFace, SAID } from "../src/client/kit.ts";
+import { SAID } from "../src/client/kit.ts";
 import { hallCommands } from "../src/index.ts";
 import { type Hall, type HallModel, type HallSectionOwner, OFFLINE } from "../src/model.ts";
+import { builtins } from "./hall-frame.tsx";
 import * as data from "./screens/data.ts";
 
 vi.hoisted(() => {
@@ -84,7 +85,9 @@ const SECTION = {
   name: "test-section",
   inject: ["slots"],
   apply(ctx: Context) {
-    ctx.slots.inject("hall.section", () => ctx.slots.register({ name: "hall.section", id: "test", order: 20 }, Section));
+    ctx.slots.inject("hall.section", () =>
+      ctx.slots.register({ name: "hall.section", id: "services", label: "Services", order: 20 }, Section),
+    );
   },
 };
 
@@ -97,6 +100,7 @@ async function up(model: HallModel) {
   await root.use(locale);
   const frame = await framed(root);
   await root.use(client);
+  for (const plugin of builtins) await root.use(plugin);
   const provider = root.use({ name: "app-hall", apply: (ctx: Context) => void ctx.provide("model.hall", model) });
   await provider;
   return { frame, provider };
@@ -146,6 +150,41 @@ test("a section another plugin puts into hall.section is drawn in the side list 
   await vi.waitFor(() => expect(box.querySelector(".test-row")).toBeNull());
 });
 
+test("a late Hall slot owns its address and title while mounted, including a nested deep link", async () => {
+  const { frame } = await up(modelOf().model);
+  const { box } = frame;
+  frame.open("app-hall", "palette/ink");
+  const title = () => box.querySelector(".hl-head h2")?.textContent;
+  await vi.waitFor(() => expect(title()).toBe(domain("hall")("Identity")));
+  const palette = root.use({
+    name: "palette",
+    inject: ["slots"],
+    apply(ctx: Context) {
+      ctx.slots.inject("hall.section", () =>
+        ctx.slots.register(
+          { name: "hall.section", id: "palette", order: 15, label: () => "Palette" },
+          ({ place, section, sub, home }: HallSectionOwner) => {
+            if (place === "nav")
+              return (
+                <a className="hl-item palette" href={`${home}/palette`}>
+                  Palette
+                </a>
+              );
+            return section === "palette" ? <p className="ink">{sub}</p> : null;
+          },
+        ),
+      );
+    },
+  });
+  await palette;
+  await vi.waitFor(() => expect(title()).toBe("Palette"));
+  expect(box.querySelector(".palette")?.getAttribute("href")).toBe("/settings/hall/palette");
+  expect(box.querySelector(".hl-sec.on .ink")?.textContent).toBe("ink");
+  await palette.dispose();
+  await vi.waitFor(() => expect(title()).toBe(domain("hall")("Identity")));
+  expect(box.querySelector(".palette, .ink")).toBeNull();
+});
+
 test("what an action throws is said in the person's words: 找回 with the host out of reach", async () => {
   const { frame } = await up(modelOf().model);
   const { box } = frame;
@@ -167,10 +206,7 @@ test("what an action throws is said in the person's words: 找回 with the host 
 test("the page's languages are its own: what can be picked, and the text still to translate of a language, from every source sentence", async () => {
   await up(modelOf().model);
   await vi.waitFor(() => expect(ours()).toBe(true));
-  const face = root.slots
-    .entriesOfSlot("main")
-    .find((e) => e.options.key === "app-hall")
-    ?.inject?.() as unknown as HallFace;
+  const face = root.hallClient;
   const languages = face.hooks.languages.getSnapshot();
   expect(languages.cur).toBe("en");
   expect(languages.here).toBe("en");

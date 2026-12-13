@@ -1,7 +1,8 @@
 import { Icon } from "@pol/ui-kit/figures";
 import type { Sketch, SketchBox } from "@pol/ui-theme";
 import type { ReactNode } from "react";
-import { type HallProps, savePreference } from "./kit.ts";
+import { type HallProps, savePreference, tHall } from "./kit.ts";
+import { section } from "./section.tsx";
 
 export function ThemesPane({ useThemes, chooseTheme, t, toast }: HallProps): ReactNode {
   const list = useThemes((themes) => themes.list);
@@ -61,3 +62,18 @@ function Drawn({ sketch, on }: { readonly sketch: Sketch | undefined; readonly o
     </svg>
   );
 }
+
+export const plugin = section({
+  id: "theme",
+  order: 3,
+  label: () => tHall("Theme"),
+  color: "#1F6F6B",
+  icon: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" />
+    </>
+  ),
+  Pane: ThemesPane,
+  visible: ({ devMode, list }) => devMode === true && list.length > 1,
+});

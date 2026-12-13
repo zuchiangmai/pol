@@ -17,10 +17,12 @@ function PendingServicesEntry(props: ServicesProps & { readonly onNeed?: () => v
   return createElement(SectionSkeleton, { label: props.t("Services") });
 }
 
-export const inject = ["slots", "model.services"];
+export const inject = ["slots", "locale", "model.services"];
 
 export function apply(ctx: Context): void {
   const model = ctx["model.services"];
+  const tServices = ctx.locale.bind("pol-services");
+  const label = () => tServices("Services");
   const cmds = bindUnwrappedCommands(model.commands, "pol-services");
   const face = (): ServicesFace => ({
     hooks: model.sources,
@@ -61,9 +63,9 @@ export function apply(ctx: Context): void {
     offSlot?.();
     offSlot = undefined;
     offSlot = loaded
-      ? ctx.slots.register({ name: "hall.section", id: "services", order: 10, locale: "pol-services", inject: face }, loaded)
+      ? ctx.slots.register({ name: "hall.section", id: "services", order: 10, label, locale: "pol-services", inject: face }, loaded)
       : ctx.slots.register(
-          { name: "hall.section", id: "services", order: 10, locale: "pol-services", inject: () => ({ ...face(), onNeed }) },
+          { name: "hall.section", id: "services", order: 10, label, locale: "pol-services", inject: () => ({ ...face(), onNeed }) },
           PendingServicesEntry,
         );
   };

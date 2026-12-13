@@ -8,7 +8,7 @@ import { bindUnwrappedCommands, fmt } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ThemeService } from "@pol/ui-theme";
 import type { Context } from "cordis";
-import type { Dump, HallFace, Kept, LangRow, Languages, Say, Themes } from "./kit.ts";
+import type { Dump, HallFace, Kept, LangRow, Languages, Say, ShellFace, Themes } from "./kit.ts";
 import { HallPage } from "./page.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.hall"];
@@ -23,7 +23,31 @@ function hallSub(at: PanelInfo): string {
   return first === "hall" ? decodedRest(rest.join("/")) : "";
 }
 
-const PLACES = { "hall.section": { kind: "list", scope: "root" } } as const;
+const PLACES = {
+  "hall.section": { kind: "list", scope: "root" },
+  "hall.controls": { kind: "list", scope: "root" },
+} as const;
+
+function sectionsOf(ctx: Context) {
+  const sections = cell<ReadonlyMap<string, string>>(new Map());
+  const read = () => {
+    const titles = new Map<string, string>();
+    for (const {
+      options: { id, label },
+    } of ctx.slots.entriesOfSlot("hall.section")) {
+      if (!id || !label || id.includes("/")) continue;
+      titles.set(id, typeof label === "function" ? label() : label);
+    }
+    sections.set(titles);
+  };
+  ctx.slots.inject("hall.section", () => {
+    const off = ctx.slots.subscribe("hall.section", read);
+    read();
+    return off;
+  });
+  ctx.on("locale/change", read);
+  return sections;
+}
 
 function languagesNow(): Languages {
   const { cur, list, auto } = languages.choices();
@@ -240,8 +264,10 @@ export function apply(ctx: Context): void {
     exportPack,
     copy,
   };
+  ctx.provide("hallClient", face);
+  const shell: ShellFace = { words, hooks: { sections: sectionsOf(ctx) } };
   ctx.slots.inject("main", () =>
-    ctx.slots.register({ name: "main", key: "app-hall", locale: "hall", children: PLACES, inject: () => face }, HallPage),
+    ctx.slots.register({ name: "main", key: "app-hall", locale: "hall", children: PLACES, inject: () => shell }, HallPage),
   );
   const tHall = domain("hall");
   ctx.layout.page({

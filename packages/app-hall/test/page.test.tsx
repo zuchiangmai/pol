@@ -16,7 +16,7 @@ vi.hoisted(() => {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { HallPage } = await import("../src/client/page.tsx");
+const { HallFrame } = await import("./hall-frame.tsx");
 
 let mounted: Root | undefined;
 afterEach(async () => {
@@ -136,8 +136,7 @@ async function draw(
     useFile: (cid: string) => (cid ? `blob:${cid}` : undefined),
     toast: (text, bad) => void said.push([text, bad === true]),
   });
-  const renderSlot = ((name: string, owner: HallSectionOwner): ReactNode => {
-    expect(name).toBe("hall.section");
+  const companion = (owner: HallSectionOwner): ReactNode => {
     places.push(owner);
     return owner.place === "nav" ? (
       <a className="hl-item" href="/settings/hall/services">
@@ -146,13 +145,13 @@ async function draw(
     ) : (
       <p className="from-place">{owner.section}</p>
     );
-  }) as HallProps["renderSlot"];
+  };
   const box = document.createElement("div");
   document.body.append(box);
   mounted = createRoot(box);
   await act(async () =>
     mounted?.render(
-      <HallPage
+      <HallFrame
         {...kit}
         {...face}
         sub={sub}
@@ -160,7 +159,7 @@ async function draw(
         useLanguages={hookOf(LANGUAGES)}
         useKept={hookOf(kept)}
         useThemes={hookOf(themes)}
-        renderSlot={renderSlot}
+        companion={companion}
         t={domain("hall")}
       />,
     ),

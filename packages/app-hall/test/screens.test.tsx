@@ -21,7 +21,7 @@ vi.hoisted(() => {
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { HallPage } = await import("../src/client/page.tsx");
+const { HallFrame } = await import("./hall-frame.tsx");
 
 const DIR = join(import.meta.dirname, "screens");
 
@@ -115,7 +115,7 @@ async function open({
   mounted = createRoot(box);
   await act(async () =>
     mounted?.render(
-      <HallPage
+      <HallFrame
         {...kit}
         {...face}
         sub={sub}
@@ -123,7 +123,6 @@ async function open({
         useLanguages={hookOf(LANGUAGES)}
         useKept={hookOf({ persisted: null, can: false })}
         useThemes={hookOf({ list: [], chosen: "" })}
-        renderSlot={() => null}
         t={domain("hall")}
       />,
     ),
