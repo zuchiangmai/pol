@@ -235,13 +235,14 @@ test("a standalone live/report folds onto its event without remote pack reads un
 
 test("生成纪要 combines the event's tape/take transcript and live/report discussion on a shared timeline with dual provenance", async () => {
   const designPayloads: Record<string, unknown>[] = [];
+  const minutes = "一、先稳住周三固定共学（10:00 林夏）\n二、二楼工位接龙认领";
   const device = start(archive, {
     me: HOST,
     residents: [HOST, ADA, BOB, COORD],
     now: NOW,
     services: {
       ai: async () => ({
-        text: JSON.stringify({ title: "周三夜话合流纪要", text: "一、先稳住周三固定共学（10:00 林夏）\n二、二楼工位接龙认领" }),
+        text: JSON.stringify({ title: "周三夜话合流纪要", text: minutes }),
         model: "m",
         tokens: 40,
         cut: false,
@@ -383,8 +384,9 @@ test("生成纪要 combines the event's tape/take transcript and live/report dis
   const items = device.records("arc/item");
   expect(items).toHaveLength(1);
   expect(items[0]?.body).toMatchObject({
-    kind: "note",
+    kind: "text",
     title: "周三夜话合流纪要",
+    text: minutes,
     event: EVENT_REF,
     from: expect.arrayContaining([reportSynthRef, `${HOST}~tape-take1`]),
   });
