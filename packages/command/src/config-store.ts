@@ -55,6 +55,7 @@ const CONFIG_SUB_USAGE: Readonly<Record<string, string>> = {
   set: `Usage: pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--json]
 
 Persist a default CLI setting in config.json with 0600 permissions.
+daemon true prefers a running process. Start it with pol daemon start.
 readTimeoutMs ${READ_TIMEOUT_HINT}`,
   get: `Usage: pol config get <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
 

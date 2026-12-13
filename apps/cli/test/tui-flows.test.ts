@@ -100,6 +100,41 @@ test("a running terminal clears stale content on external account changes before
   expect((await cli.call(["notes", "list"])).data.notes).toEqual([]);
 }, 30000);
 
+test("Settings explains daemon startup without starting a process", async () => {
+  const { session, dir } = device();
+  await session.start();
+  await visit(session, "Settings");
+  await select(session, "Daemon");
+  expect(readCliConfig(dir)).toMatchObject({ daemon: true });
+  expect(session.items.find((row) => row.title === "Daemon Status")?.meta).toBe("Stopped");
+  await select(session, "Daemon Status");
+  const page = session.current.page;
+  if (page.kind !== "detail") throw new Error("Expected daemon instructions");
+  expect(page.lines.join(" ")).toContain("pol daemon start --local");
+  expect(page.lines.join(" ")).toContain("--dir");
+  for (const cols of [36, 80, 125]) {
+    const screen = draw(session, cols, 18);
+    expect(screen.every((line) => width(line) <= cols)).toBe(true);
+  }
+}, 30000);
+
+test("Settings distinguishes the saved daemon preference from a shell override", async () => {
+  vi.stubEnv("POL_DAEMON", "0");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { session, dir } = device();
+  await session.start();
+  await visit(session, "Settings");
+  await select(session, "Daemon");
+  expect(readCliConfig(dir).daemon).toBe(true);
+  expect(draw(session, 128, 25).join(" ")).toContain("toggle");
+  expect(session.items.find((row) => row.title === "Daemon")?.meta).toBe("On · Env Off");
+  await session.key("backspace");
+  expect(readCliConfig(dir).daemon).toBeUndefined();
+  expect(session.items.find((row) => row.title === "Daemon")?.meta).toBe("Default · Env Off");
+}, 30000);
+
 test("terminal defaults can be set, reopened and reset without changing a launch override", async () => {
   const { session: s, dir } = device();
   await s.start();

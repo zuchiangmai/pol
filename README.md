@@ -71,6 +71,33 @@ npm run verify    # biome, tsc, entrypoints, UI rules, dep graph, commits, marke
 
 ## Terminal
 
+### Keep the CLI on your path
+
+From a checkout with dependencies installed, build and install a standalone
+copy. Choose a new output filename and use a writable npm prefix on your path.
+
+```sh
+npm run build:cli
+npm run pack:cli -- --skip-build --tarball ./pol-cli.tgz
+npm install --global ./pol-cli.tgz
+pol --version
+pol --list
+```
+
+Rebuild and reinstall the package to update that copy. For a development
+checkout on macOS or Linux, you can link the launcher instead. From the
+repository root, with `~/.local/bin` on your path and the name `pol` free, run
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/apps/cli/bin/pol.mjs" "$HOME/.local/bin/pol"
+pol --version
+```
+
+To try the CLI in one shell session, see [Enable shell completion](#enable-shell-completion).
+
+### Open the terminal interface
+
 Run `npm run -s pol -- tui --city https://zuchiangmai.com` in a terminal.
 With the CLI on your path, use `pol tui`. It uses the same city, data directory
 and account as other Pol commands. Use `--local` to work offline.
@@ -114,6 +141,29 @@ Write and outbox timeouts stay unchanged.
 personal AI settings and keys for that account. They stay encrypted on this
 device. Changing the endpoint origin requires a new key or an empty key to
 remove the old one.
+
+### Reuse a process for repeated reads
+
+Start a daemon and use matching directory, city and local mode settings.
+This example reads local data only.
+
+```sh
+pol daemon start --local
+pol daemon status
+pol notes list --local --daemon --json
+pol daemon stop
+```
+
+**Settings → Daemon** or `pol config set daemon true` tells future CLI
+commands to prefer a matching process. Start and stop it explicitly.
+**Daemon Status** shows the process state when you open Settings. Press
+`r` to refresh it. If your shell sets `POL_DAEMON`, the Daemon row shows
+that override beside the saved preference. A running daemon exits after
+10 idle minutes by default.
+
+Regular commands run directly when no daemon matches. Use `--no-daemon`
+for a single direct call or `pol config unset daemon` to reset the preference.
+Interactive prompts and account-specific checks can also run directly.
 
 ### Use a command in a script
 

@@ -150,17 +150,39 @@ function buildStandaloneReadme(): string {
 
 Standalone CLI and MCP server for the Pol local-first city platform.
 
-## Quickstart
+## Get started
+
+Install a local build named pol-cli.tgz to keep the pol command on your path.
+For a one-time look at a published build, run \`npx ${PACKAGE_NAME} --help\`.
 
 \`\`\`sh
-npx ${PACKAGE_NAME} --help
+npm install --global ./pol-cli.tgz
+pol --version
 pol --list
-pol identity create --name alice --local
-pol notes write --text "Hello" --local
-pol notes list --local
-pol mcp
-pol host status --dir ./data
+pol identity whoami --local
+pol tui --local
 \`\`\`
+
+Press q to exit the terminal interface. To connect a city, run
+\`pol tui --city <url>\` with your city's address and choose Sign In.
+Use Accounts to switch identities and Settings to save defaults.
+
+## Reuse a local process
+
+\`\`\`sh
+pol daemon start --local
+pol daemon status
+pol notes list --local --daemon --json
+pol daemon stop
+\`\`\`
+
+Use the same directory, city and local mode for each command.
+Run \`pol config set daemon true\` to prefer an existing daemon.
+
+## Connect an MCP client
+
+Use \`pol mcp --local\` as the stdio server command for offline access.
+Use \`pol mcp --help\` for city and app filters.
 
 ## Requirements
 

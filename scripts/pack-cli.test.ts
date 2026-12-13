@@ -95,7 +95,11 @@ test("packCli stages a clean standalone package, creates a release tarball, and 
 
   const readme = readFileSync(join(stageDir, "README.md"), "utf8");
   expect(readme).toContain("npx @zuchiangmai/pol --help");
+  expect(readme).toContain("npm install --global");
+  expect(readme).toContain("pol tui --local");
   expect(readme).toContain("pol --list");
+  expect(readme).toContain("pol daemon start --local");
+  expect(readme).toContain("pol daemon stop");
   expect(readme).toContain("pol mcp");
 
   const extractRoot = makeTempDir("pol-standalone-run-");
