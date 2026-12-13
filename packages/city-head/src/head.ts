@@ -103,25 +103,28 @@ const HEAD_END = /<\/head>/i;
 const LINK = /<link\b[^>]*>/gi;
 const ATTR = (name: string): RegExp => new RegExp(`(\\s)${name}\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+)`, "i");
 
-function isIconLink(tag: string): boolean {
+function linkRels(tag: string): string[] {
   const rel = /\srel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
   const value = rel?.[1] ?? rel?.[2] ?? rel?.[3] ?? "";
-  return value.toLowerCase().split(/\s+/).includes("icon");
+  return value.toLowerCase().split(/\s+/);
 }
 
 function withIcon(page: string, icon: NonNullable<Head["icon"]>): string {
   const end = HEAD_END.exec(page)?.index ?? 0;
-  for (const link of page.matchAll(LINK)) {
-    if (link.index >= end) break;
-    if (!isIconLink(link[0])) continue;
+  const version = /\?v=([a-f0-9]{16})$/.exec(icon.href)?.[1];
+  let pointed = false;
+  const head = page.slice(0, end).replace(LINK, (link) => {
+    const rels = linkRels(link);
+    if (version && rels.includes("apple-touch-icon")) {
+      return link.replace(/(\shref\s*=\s*["']?)\/icon-180\.png(?=["'\s>])/i, `$1/icon-180.png?v=${version}`);
+    }
+    if (pointed || !rels.includes("icon")) return link;
+    pointed = true;
     const attrs = `href="${escapeHtml(icon.href)}" type="${icon.type}"`;
-    const typeless = link[0].replace(ATTR("type"), "");
-    const pointed = ATTR("href").test(typeless)
-      ? typeless.replace(ATTR("href"), `$1${attrs}`)
-      : typeless.replace(/^<link\b/i, `<link ${attrs}`);
-    return page.slice(0, link.index) + pointed + page.slice(link.index + link[0].length);
-  }
-  return page;
+    const typeless = link.replace(ATTR("type"), "");
+    return ATTR("href").test(typeless) ? typeless.replace(ATTR("href"), `$1${attrs}`) : typeless.replace(/^<link\b/i, `<link ${attrs}`);
+  });
+  return head + page.slice(end);
 }
 
 export function hasHead(page: string): boolean {
