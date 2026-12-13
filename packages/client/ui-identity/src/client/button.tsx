@@ -4,6 +4,7 @@ import { PersonAvatar } from "@pol/ui-kit/figures";
 import type { Context } from "cordis";
 import type { ReactNode } from "react";
 import type { Say } from "./page.tsx";
+import "./button.css";
 
 interface ButtonFace {
   readonly kernel: Say;

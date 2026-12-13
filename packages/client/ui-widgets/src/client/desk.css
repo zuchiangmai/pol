@@ -101,20 +101,20 @@
   margin-inline-start: auto;
 }
 
-#desk .login-btn,
-#desk .signup-btn {
-  height: 44px;
-}
-
-@media (max-width: 420px) {
-  #desk .top:has(.login-btn) :is(.login-btn, .signup-btn) {
-    padding-inline: 12px;
-    font-size: 15px;
+@media (max-width: 520px) {
+  #desk .top:has(.login-btn) {
+    flex-wrap: wrap;
   }
   #desk .top:has(.login-btn) .city-btn {
+    flex: 1 1 176px;
+    justify-content: start;
     font-size: 17px;
-    column-gap: 8px;
-    padding-inline: 4px;
+    column-gap: var(--ui-space-2);
+    padding-inline: var(--ui-space-1);
+  }
+  #desk .top:has(.login-btn) .me-slot {
+    flex: 1 0 auto;
+    max-width: 100%;
   }
 }
 

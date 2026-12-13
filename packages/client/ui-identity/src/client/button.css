@@ -1,0 +1,12 @@
+@media (max-width: 520px) {
+  .ui-button:is(.login-btn, .signup-btn) {
+    flex: auto;
+    min-width: 0;
+    min-height: var(--ui-control-h);
+    height: auto;
+    padding: var(--ui-space-2) var(--ui-space-3);
+    font-size: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
