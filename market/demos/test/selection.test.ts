@@ -118,6 +118,31 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands };
 }
 
+test("a failed send on a replaced service cannot open setup on a healthy connection", async () => {
+  const delayed = deferred();
+  const { device, state, commands } = await session(async (method) => {
+    if (method !== "start") return {};
+    await delayed.value;
+    throw new Error("no provider key is configured");
+  });
+  try {
+    const attempt = commands.dispatch.run({ bot: "pol", ask: "Keep this draft" });
+    await vi.waitFor(() => expect(device.calls.some(({ call }) => call === "start")).toBe(true));
+    device.serve("agent", async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }));
+    await device.settle();
+    delayed.send({});
+    const result = await attempt;
+    expect(result.ok).toBe(false);
+    expect(state().connection).toBe("ready");
+    expect(state().error).toBeUndefined();
+    expect(state().busy).toBe(false);
+    expect(!result.ok && result.error.messageKey).toBe("Couldn’t send message. Try again.");
+    expect(device.calls.filter(({ call }) => call === "start")).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a delayed Bot home cannot override a fresh visit to the same Bot", async () => {
   const old = deferred();
   let hits = 0;

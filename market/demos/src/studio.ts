@@ -1238,10 +1238,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         },
       };
     } catch (err) {
-      const msg = errorMessage(err);
-      if (!disposed) {
+      const current = check === agentCheck;
+      const msg = current ? errorMessage(err) : "Couldn’t send message. Try again.";
+      if (!disposed && current) {
         updateLocal({
-          ...(check === agentCheck && isMissingAiKeyText(msg) ? { connection: "setup" } : {}),
+          ...(isMissingAiKeyText(msg) ? { connection: "setup" } : {}),
           ...(state.getSnapshot().activeBot.id === botId ? { error: msg } : {}),
         });
       }

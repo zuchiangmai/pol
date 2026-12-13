@@ -267,7 +267,7 @@ export function adoptNavButtonOf(target: AdoptTarget, t: DemosTranslator): { rea
 
 export function outcomeErrorMessage(res: { readonly error: { readonly messageKey: string } }, fallback: string): string {
   const msg = res.error.messageKey.trim();
-  return msg !== "" ? msg : fallback;
+  return msg && msg !== "Couldn’t send message. Try again." ? msg : fallback;
 }
 
 export function formatBytes(bytes: number): string {
