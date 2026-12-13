@@ -25,11 +25,17 @@ export type NotesStore = Pick<RecordClient, "query" | "write" | "remove" | "refu
   readonly want?: RecordClient["want"];
 };
 
-export async function writeNote(store: Pick<NotesStore, "write">, type: string, city: string, text: string): Promise<boolean> {
+export type NoteWrite = { readonly written: true; readonly key: string } | { readonly written: false; readonly key?: never };
+
+async function saveNote(store: Pick<NotesStore, "write">, type: string, city: string, text: string): Promise<NoteWrite> {
   const content = text.trim();
-  if (content === "") return false;
-  await store.write({ type, key: randomKey(), to: city, body: { text: content } });
-  return true;
+  if (content === "") return { written: false };
+  const { key } = await store.write({ type, key: randomKey(), to: city, body: { text: content } });
+  return { written: true, key };
+}
+
+export async function writeNote(store: Pick<NotesStore, "write">, type: string, city: string, text: string): Promise<boolean> {
+  return (await saveNote(store, type, city, text)).written;
 }
 
 export async function removeNote(
@@ -270,12 +276,12 @@ export function notesModel(env: NotesEnv): NotesModel & { stop(): void } {
     await load();
     return notes.getSnapshot().list;
   };
-  const write = async (text: string): Promise<{ readonly written: boolean }> => {
+  const write = async (text: string): Promise<NoteWrite> => {
     if (!store || env.who() === undefined) throw new Error("Sign in first.");
     woken = true;
-    const written = await writeNote(store, NOTE_TYPE, resolveCity(), text);
+    const result = await saveNote(store, NOTE_TYPE, resolveCity(), text);
     await load();
-    return { written };
+    return result;
   };
   const remove = async (key: string): Promise<{ readonly removed: boolean }> => {
     const by = store ? env.who() : undefined;

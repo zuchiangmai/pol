@@ -248,14 +248,14 @@ test("warm --daemon and POL_DAEMON=1 execute identity -> notes -> shaping -> pas
       wrote.io,
     ),
   ).toBe(0);
-  expect(JSON.parse(wrote.out[0] ?? "{}")).toEqual({ ok: true, data: { written: true } });
+  expect(JSON.parse(wrote.out[0] ?? "{}")).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
   const envBackup = process.env.POL_DAEMON;
   process.env.POL_DAEMON = "1";
   try {
     const wroteStdin = captureIo({ readStdin: () => JSON.stringify({ text: "Second warm note" }) });
     expect(await runCommandCli(["notes", "write", "--input", "-", "--local", "--json", "--dir", warmDir], wroteStdin.io)).toBe(0);
-    expect(JSON.parse(wroteStdin.out[0] ?? "{}")).toEqual({ ok: true, data: { written: true } });
+    expect(JSON.parse(wroteStdin.out[0] ?? "{}")).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
   } finally {
     if (envBackup === undefined) delete process.env.POL_DAEMON;
     else process.env.POL_DAEMON = envBackup;
@@ -452,7 +452,7 @@ test("daemon serializes concurrent warm requests safely without SQLite contentio
   );
   for (const res of writes) {
     expect(res.code).toBe(0);
-    expect(JSON.parse(res.out)).toEqual({ ok: true, data: { written: true } });
+    expect(JSON.parse(res.out)).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
   }
 
   const listCap = captureIo();

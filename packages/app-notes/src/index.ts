@@ -13,6 +13,7 @@ export {
   type NotesEnv,
   type NotesModel,
   type NotesStore,
+  type NoteWrite,
   notesModel,
   notesUnit,
   readNotes,

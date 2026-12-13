@@ -406,7 +406,9 @@ describe("@pol/app-identity commands", () => {
       if (!alice.ok) return;
       expect(dev.ctx.keys.did()).toBe(alice.data.did);
 
-      expect(await notesCmds.write.run({ text: "alice private note" })).toEqual({ ok: true, data: { written: true } });
+      const saved = await notesCmds.write.run({ text: "alice private note" });
+      expect(saved).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
+      if (!saved.ok || !saved.data.written) throw new Error("Missing note key");
       const aliceNotes = await notesCmds.list.run({});
       expect(aliceNotes.ok).toBe(true);
       if (aliceNotes.ok) expect(aliceNotes.data.notes.map((n) => n.text)).toEqual(["alice private note"]);
@@ -426,7 +428,11 @@ describe("@pol/app-identity commands", () => {
       if (!bob.ok) return;
       expect(dev.ctx.keys.did()).toBe(bob.data.did);
       expect(await notesCmds.list.run({})).toEqual({ ok: true, data: { notes: [] } });
-      expect(await notesCmds.write.run({ text: "bob private note" })).toEqual({ ok: true, data: { written: true } });
+      expect(await notesCmds.get.run({ key: saved.data.key })).toMatchObject({ ok: false, error: { code: "not_found" } });
+      expect(await notesCmds.write.run({ text: "bob private note" })).toEqual({
+        ok: true,
+        data: { written: true, key: expect.any(String) },
+      });
 
       expect(await idCmds.removeAccount.run({ did: alice.data.did, force: true })).toEqual({
         ok: true,

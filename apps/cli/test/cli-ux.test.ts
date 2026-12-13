@@ -263,11 +263,11 @@ test("notes write --idempotency-key deduplicates retries and rejects mismatched 
 
   const first = runPol(["notes", "write", "--text", "hi", "--local", "--idempotency-key", "k1", "--json", "--dir", dir]);
   expect(first.status, first.stderr).toBe(0);
-  expect(JSON.parse(first.stdout)).toEqual({ ok: true, data: { written: true } });
+  expect(JSON.parse(first.stdout)).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
   const replay = runPol(["notes", "write", "--text", "hi", "--local", "--idempotency-key", "k1", "--json", "--dir", dir]);
   expect(replay.status, replay.stderr).toBe(0);
-  expect(JSON.parse(replay.stdout)).toEqual({ ok: true, data: { written: true } });
+  expect(JSON.parse(replay.stdout)).toEqual(JSON.parse(first.stdout));
 
   const conflict = runPol(["notes", "write", "--text", "different", "--local", "--idempotency-key", "k1", "--json", "--dir", dir]);
   expect(conflict.status).toBe(1);

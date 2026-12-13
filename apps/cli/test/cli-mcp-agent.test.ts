@@ -504,7 +504,7 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
       group: "system",
       title: "Notes",
       summary: "Personal signed notes stored on this device",
-      commandCount: 3,
+      commandCount: 4,
     });
 
     const schemaRead = await fullClient.request<{
@@ -520,8 +520,8 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
     };
     expect(notesSchema.app).toBe("notes");
     expect(notesSchema.title).toBe("Notes");
-    expect(Object.keys(notesSchema.commands).sort()).toEqual(["list", "remove", "write"]);
-    expect(notesSchema.tools.map((t) => t.name).sort()).toEqual(["notes.list", "notes.remove", "notes.write"]);
+    expect(Object.keys(notesSchema.commands).sort()).toEqual(["get", "list", "remove", "write"]);
+    expect(notesSchema.tools.map((t) => t.name).sort()).toEqual(["notes.get", "notes.list", "notes.remove", "notes.write"]);
 
     for (const badUri of ["pol://schema/unknown-app", "pol://unknown", ""]) {
       const errRes = await fullClient.request("resources/read", { uri: badUri });
@@ -548,7 +548,7 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
       apps: { app: string; commandCount: number }[];
     };
     expect(appsPayload.apps).toEqual([
-      { app: "notes", group: "system", title: "Notes", summary: "Personal signed notes stored on this device", commandCount: 1 },
+      { app: "notes", group: "system", title: "Notes", summary: "Personal signed notes stored on this device", commandCount: 2 },
     ]);
 
     const notesRead = await scopedClient.request<{
@@ -558,8 +558,8 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
       commands: Record<string, unknown>;
       tools: { name: string }[];
     };
-    expect(Object.keys(notesSchema.commands)).toEqual(["list"]);
-    expect(notesSchema.tools.map((t) => t.name)).toEqual(["notes.list"]);
+    expect(Object.keys(notesSchema.commands).sort()).toEqual(["get", "list"]);
+    expect(notesSchema.tools.map((t) => t.name).sort()).toEqual(["notes.get", "notes.list"]);
 
     const deniedSchemaRead = await scopedClient.request("resources/read", { uri: "pol://schema/bulletin" });
     expect(deniedSchemaRead.error?.code).toBe(-32602);

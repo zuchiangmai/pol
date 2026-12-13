@@ -794,11 +794,11 @@ test("MCP tools advertise _idempotencyKey on write tools and deduplicate or reje
 
   const first = await sendCall(3, "notes.write", { text: "hi", _idempotencyKey: "mcp-k1" });
   expect(first.result.isError).toBe(false);
-  expect(first.result.structuredContent).toEqual({ ok: true, data: { written: true } });
+  expect(first.result.structuredContent).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
   const replay = await sendCall(4, "notes.write", { text: "hi", idempotencyKey: "mcp-k1" });
   expect(replay.result.isError).toBe(false);
-  expect(replay.result.structuredContent).toEqual({ ok: true, data: { written: true } });
+  expect(replay.result.structuredContent).toEqual(first.result.structuredContent);
 
   const conflict = await sendCall(5, "notes.write", { text: "changed", _idempotencyKey: "mcp-k1" });
   expect(conflict.result.isError).toBe(true);
@@ -811,6 +811,14 @@ test("MCP tools advertise _idempotencyKey on write tools and deduplicate or reje
   const listed = await sendCall(7, "notes.list", {});
   expect(listed.result.isError).toBe(false);
   expect((listed.result.structuredContent.data as { notes: unknown[] }).notes).toHaveLength(1);
+
+  const key = first.result.structuredContent.data?.key;
+  const byKey = await sendCall(8, "notes.get", { key });
+  expect(byKey.result.structuredContent).toMatchObject({ ok: true, data: { note: { key, text: "hi" } } });
+  const pending = await sendCall(9, "notes.remove", { key });
+  expect(pending.result.structuredContent).toMatchObject({ ok: false, error: { code: "needs_approval" } });
+  const filtered = await sendCall(10, "notes.list", { query: "HI" });
+  expect(filtered.result.structuredContent).toEqual(listed.result.structuredContent);
 
   stdin.end();
   expect(await serverPromise).toBe(0);
