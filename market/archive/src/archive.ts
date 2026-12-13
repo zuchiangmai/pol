@@ -444,16 +444,34 @@ export function archiveOf(
     }
   };
 
-  const readLinkCacheFiles = async (cids: readonly string[], remote: boolean): Promise<boolean> => {
+  const readBytes = (cid: string) => files.read(cid).catch(() => undefined);
+  const backgroundReads = new Map<string, ReturnType<typeof readBytes>>();
+  const waitingReads: (() => void)[] = [];
+  let activeReads = 0;
+  let disposed = false;
+  const readInBackground = (cid: string) => {
+    const existing = backgroundReads.get(cid);
+    if (existing) return existing;
+    const task = (async () => {
+      if (activeReads === 2) await new Promise<void>((resume) => waitingReads.push(resume));
+      else activeReads++;
+      return disposed ? undefined : readBytes(cid);
+    })().finally(() => {
+      backgroundReads.delete(cid);
+      const resume = waitingReads.shift();
+      if (resume) resume();
+      else activeReads--;
+    });
+    backgroundReads.set(cid, task);
+    return task;
+  };
+
+  const readLinkCacheFiles = async (cids: readonly string[], read = readBytes): Promise<boolean> => {
     const wanted = [...new Set(cids.filter((cid) => cid !== "" && !linkCaches.has(cid)))];
     let loaded = false;
     await Promise.all(
       wanted.map(async (cid) => {
-        if (!remote) {
-          const st = await files.state(cid).catch(() => "absent");
-          if (st === "absent") return;
-        }
-        const bytes = await files.read(cid).catch(() => undefined);
+        const bytes = await read(cid);
         if (bytes === undefined) return;
         await breath();
         const parsed = parseLinkCacheBytes(bytes);
@@ -471,16 +489,12 @@ export function archiveOf(
     readonly waiting: ReadonlySet<string>;
     readonly revision: number;
   }>({ waiting: new Set(), revision: 0 });
-  const readReportFiles = async (reports: readonly LiveReport[], remote: boolean): Promise<boolean> => {
+  const readReportFiles = async (reports: readonly LiveReport[], read = readBytes): Promise<boolean> => {
     const cids = [...new Set(reports.map((r) => r.body.pack.file).filter((cid) => cid !== "" && !packs.has(cid)))];
     let loaded = false;
     await Promise.all(
       cids.map(async (cid) => {
-        if (!remote) {
-          const st = await files.state(cid).catch(() => "absent");
-          if (st === "absent") return;
-        }
-        const bytes = await files.read(cid).catch(() => undefined);
+        const bytes = await read(cid);
         if (bytes === undefined) return;
         await breath();
         const pack = readLivePack(bytes);
@@ -492,7 +506,7 @@ export function archiveOf(
     );
     return loaded;
   };
-  const readTapeFiles = async (takes: readonly Take[], trs: ArchiveSlice["trs"], remote: boolean, lang?: string): Promise<boolean> => {
+  const readTapeFiles = async (takes: readonly Take[], trs: ArchiveSlice["trs"], read = readBytes, lang?: string): Promise<boolean> => {
     const wanted: { cid: string; kind: "text" | "translation" }[] = [];
     const seen = new Set<string>();
     const want = (cid: string, kind: "text" | "translation"): void => {
@@ -513,11 +527,7 @@ export function archiveOf(
     let loaded = false;
     await Promise.all(
       wanted.map(async ({ cid, kind }) => {
-        if (!remote) {
-          const st = await files.state(cid).catch(() => "absent");
-          if (st === "absent") return;
-        }
-        const bytes = await files.read(cid).catch(() => undefined);
+        const bytes = await read(cid);
         if (bytes === undefined) return;
         await breath();
         if (kind === "text") {
@@ -538,13 +548,12 @@ export function archiveOf(
     return loaded;
   };
 
-  const readArticleFiles = async (arts: ArchiveSlice["arts"], remote: boolean): Promise<boolean> => {
+  const readArticleFiles = async (arts: ArchiveSlice["arts"], read = readBytes): Promise<boolean> => {
     const cids = [...new Set(arts.map((a) => a.body.file).filter((cid) => cid !== "" && !articles.has(cid)))];
     let loaded = false;
     await Promise.all(
       cids.map(async (cid) => {
-        if (!remote && (await files.state(cid).catch(() => "absent")) === "absent") return;
-        const bytes = await files.read(cid).catch(() => undefined);
+        const bytes = await read(cid);
         if (bytes === undefined) return;
         await breath();
         const file = readArticle(bytes);
@@ -558,16 +567,17 @@ export function archiveOf(
   };
 
   let generation = 0;
-  const syncFiles = async (remoteArticles = true): Promise<void> => {
+  const syncFiles = async (remoteArticles = true, read = readBytes): Promise<void> => {
     const run = ++generation;
     const data: ArchiveSlice = slice.getSnapshot();
+    const local = async (cid: string) => ((await files.state(cid).catch(() => "absent")) === "absent" ? undefined : read(cid));
     const [loadedTape, loadedReport, loadedArticle, loadedLinkCache] = await Promise.all([
-      readTapeFiles(data.takes, data.trs, false),
-      readReportFiles(data.reports, false),
-      readArticleFiles(data.arts, remoteArticles),
+      readTapeFiles(data.takes, data.trs, local),
+      readReportFiles(data.reports, local),
+      readArticleFiles(data.arts, remoteArticles ? read : local),
       readLinkCacheFiles(
         data.edits.map((e) => e.body.cache?.file ?? "").filter((cid) => cid !== ""),
-        false,
+        local,
       ),
     ]);
     const who = ctx.city.source.getSnapshot().me ?? "";
@@ -728,7 +738,7 @@ export function archiveOf(
   };
 
   let viewers = 0;
-  const triggerSync = (): void => void syncFiles(viewers > 0).catch(() => undefined);
+  const triggerSync = (): void => void syncFiles(viewers > 0, readInBackground).catch(() => undefined);
   const archiveSource: ArchiveModel["sources"]["archive"] = {
     getSnapshot: () => archive.getSnapshot(),
     subscribe(listener) {
@@ -744,7 +754,13 @@ export function archiveOf(
     },
   };
   const stopRecords = slice.subscribe(triggerSync);
-  ctx.effect(() => stopRecords, "archive.world");
+  ctx.effect(
+    () => () => {
+      disposed = true;
+      stopRecords();
+    },
+    "archive.world",
+  );
   ctx.effect(
     () =>
       files.watch((cid) => {
@@ -839,7 +855,7 @@ export function archiveOf(
   };
   const previousText = async (take: Take): Promise<TranscriptFile | undefined> => {
     if (!take.body.text) return;
-    await readTapeFiles([take], [], true);
+    await readTapeFiles([take], []);
     currentTake(take);
     const file = transcripts.get(take.body.text.file);
     if (!file || take.body.translations?.some((tr) => !translations.has(tr.file))) throw new Error(STT.unreadable);
@@ -1105,7 +1121,7 @@ export function archiveOf(
         .edits.map((e) => e.body.cache?.file ?? "")
         .filter((cid) => cid !== "");
     if (targetCids.length === 0) return;
-    if (await readLinkCacheFiles(targetCids, true)) {
+    if (await readLinkCacheFiles(targetCids)) {
       const prev = fileExtras.getSnapshot();
       fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
     }
@@ -1291,8 +1307,8 @@ export function archiveOf(
     const all = data.takes;
     const wanted = takeIds === undefined ? all : all.filter((t) => takeIds.includes(`${t.by}~${t.key}`));
     const [tape, article] = await Promise.all([
-      wanted.length > 0 ? readTapeFiles(wanted, data.trs, true) : Promise.resolve(false),
-      readArticleFiles(data.arts, true),
+      wanted.length > 0 ? readTapeFiles(wanted, data.trs) : Promise.resolve(false),
+      readArticleFiles(data.arts),
     ]);
     if (tape || article) {
       const prev = fileExtras.getSnapshot();
@@ -1304,7 +1320,7 @@ export function archiveOf(
     const all = slice.getSnapshot().reports;
     const wanted = reportIds === undefined ? all : all.filter((r) => reportIds.includes(`${r.by}~${r.key}`));
     if (wanted.length === 0) return;
-    if (await readReportFiles(wanted, true)) {
+    if (await readReportFiles(wanted)) {
       const prev = fileExtras.getSnapshot();
       fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
     }
@@ -1321,12 +1337,12 @@ export function archiveOf(
         const matching = data.arts.filter(
           (a) => data.v02.here(a.body.deck) === target.deck && translationLang(a.body.lang) === target.lang,
         );
-        loaded = await readArticleFiles(matching, true);
+        loaded = await readArticleFiles(matching);
       } else if ("take" in target) {
         const matching = data.takes.filter((t) => `${t.by}~${t.key}` === target.take);
-        loaded = await readTapeFiles(matching, data.trs, true, target.lang);
+        loaded = await readTapeFiles(matching, data.trs, readBytes, target.lang);
       } else {
-        loaded = await readLinkCacheFiles([target.link], true);
+        loaded = await readLinkCacheFiles([target.link]);
       }
       if (loaded) {
         const prev = fileExtras.getSnapshot();

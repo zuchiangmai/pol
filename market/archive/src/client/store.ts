@@ -4,6 +4,7 @@ import { defineStore } from "@pol/ui/helpers";
 import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcTapePart, Block, TranscriptComparison, TranscriptMode } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
+import type { openingPages } from "./lib/opening-pages.ts";
 import type { WallView } from "./lib/wall.ts";
 
 export interface SpaceLook {
@@ -124,7 +125,8 @@ export interface ArchiveFace {
   addText(chanId: string, title: string, body: string, from: readonly string[], priv: boolean): Promise<string>;
   addCanvas(chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean): Promise<string>;
   card(url: string): Promise<Card | null>;
-  openDeck(b: Block): Promise<Deck>;
+  readonly openings?: ReturnType<typeof openingPages>;
+  openDeck(b: Block, onBytes?: () => void): Promise<Deck>;
   firstPage(file: File): Promise<string>;
   fileUrl(cid: string, type: string): Promise<Shown | undefined>;
   readBytes?(cid: string): Promise<Uint8Array | undefined>;

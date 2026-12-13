@@ -2076,7 +2076,6 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       },
       run: ({ cid }) =>
         guard("Verify the file CID and retry archive.readFile.", async () => {
-          await ops.readArchive("index");
           const bytes = await ops.readFile(cid);
           if (!bytes) return notFound("cid", "Verify the CID is cached locally or reachable on the city host.", "File not found.");
           return {

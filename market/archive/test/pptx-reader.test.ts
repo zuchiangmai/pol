@@ -1,13 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { recentPresentation } from "../src/client/lib/deck.ts";
 import type { PptxRequest } from "../src/client/lib/pptx.worker.ts";
+import { readPptx } from "../src/client/lib/pptx-reader.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-function instrument() {
+function instrument(intercept?: (request: PptxRequest) => boolean) {
   const requests: number[] = [];
   const terminate = vi.fn();
   vi.stubGlobal(
@@ -16,6 +17,7 @@ function instrument() {
       onmessage?: (e: { data: unknown }) => void;
       terminate = terminate;
       postMessage(req: PptxRequest) {
+        if (intercept?.(req)) return;
         if (req.op === "open") {
           this.onmessage?.({ data: { kind: "opened", count: 79, ratio: 9 / 16 } });
           return;
@@ -30,6 +32,59 @@ function instrument() {
   );
   return { requests, terminate };
 }
+
+test("a silent worker during startup is terminated and the caller can fall back", async () => {
+  vi.useFakeTimers();
+  const { terminate } = instrument(() => true);
+  const opening = readPptx(new Uint8Array([1]));
+  vi.advanceTimersByTime(5000);
+  expect(terminate).toHaveBeenCalledTimes(1);
+  await expect(opening).rejects.toThrow("Can’t preview");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a stalled batch fails all its readers and queued batches, then ignores further close calls", async () => {
+  vi.useFakeTimers();
+  const { terminate } = instrument((req) => req.op === "read");
+  const reader = await readPptx(new Uint8Array([1]));
+  const results = Promise.allSettled([reader.page(0), reader.page(2), reader.page(48)]);
+  vi.advanceTimersByTime(9999);
+  expect(terminate).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(terminate).toHaveBeenCalledTimes(1);
+  expect((await results).map((result) => result.status)).toEqual(["rejected", "rejected", "rejected"]);
+  await expect(reader.page(3)).rejects.toThrow("Can’t preview");
+  reader.close();
+  expect(terminate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("successful replies cancel their deadlines, and closing during a read cancels its timer", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { terminate } = instrument((req) => req.op === "read" && req.start === 3);
+  const reader = await readPptx(new Uint8Array([1]));
+  await reader.page(0);
+  expect(vi.getTimerCount()).toBe(0);
+  vi.advanceTimersByTime(30000);
+  expect(terminate).not.toHaveBeenCalled();
+  const pending = reader.page(3);
+  reader.close();
+  await expect(pending).rejects.toThrow("Can’t preview");
+  expect(vi.getTimerCount()).toBe(0);
+  expect(terminate).toHaveBeenCalledTimes(1);
+});
+
+test.each(["open", "read"])("a synchronous failure sending %s releases the worker", async (operation) => {
+  vi.useFakeTimers();
+  const { terminate } = instrument((req) => {
+    if (req.op === operation) throw new Error("postMessage failed");
+    return false;
+  });
+  const result = readPptx(new Uint8Array([1])).then((reader) => reader.page(0));
+  await expect(result).rejects.toThrow();
+  expect(terminate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 test("one batch serves nearby slides, a jump skips intermediate batches and a quick return needs no second file read", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

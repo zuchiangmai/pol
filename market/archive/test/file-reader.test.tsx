@@ -5,6 +5,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Deck } from "../src/client/lib/deck.ts";
+import type { ArchiveFace } from "../src/client/store.ts";
 import { archiveOf } from "./screens/archive.ts";
 import { DOC } from "./screens/data.ts";
 import { click, page, unmount } from "./screens/draw.tsx";
@@ -16,12 +17,21 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-const open = (openDeck: () => Promise<Deck>, available = true, previews = false, reads: string[] = []) => {
+const open = (
+  openDeck: ArchiveFace["openDeck"],
+  available = true,
+  previews = false,
+  reads: string[] = [],
+  openings?: ArchiveFace["openings"],
+  priv = false,
+) => {
   const w = archiveOf({});
   const file = w.blocks.get(DOC);
   if (!file) throw new Error("missing fixture");
   const blocks = new Map(w.blocks).set(DOC, {
     ...file,
+    private: priv,
+    ...(openings ? { pic: "" } : {}),
     pages: 79,
     ...(previews ? { previewPages: [1, 2, 3].map((n) => ({ cid: `page${n}`, type: "image/webp", w: 1280, h: 720, size: 2000 })) } : {}),
     files: [
@@ -45,6 +55,7 @@ const open = (openDeck: () => Promise<Deck>, available = true, previews = false,
       return available ? { url: `blob:${cid}`, release: () => {} } : undefined;
     },
     openDeck,
+    ...(openings ? { openings } : {}),
   });
 };
 
@@ -206,4 +217,82 @@ test("jumping beyond the opening images keeps them readable and shows any retry 
   expect(load).toHaveBeenCalledTimes(2);
   expect(draw.mock.calls.map(([i]) => i)).toEqual([3, 4, 5]);
   expect(slides[2]?.querySelector("img")).not.toBeNull();
+});
+
+const cached = () => ({
+  read: vi.fn(async () => [1, 2, 3].map((i) => ({ src: `data:image/webp;base64,AAA${i}`, w: 1280, h: 720 }))),
+  save: vi.fn(async () => {}),
+});
+
+test("reopening a public legacy file shows local pages offline and reads its original only beyond them", async () => {
+  const load = vi.fn(async () => deck(vi.fn()));
+  const images = cached();
+  const box = await open(load, false, false, [], images);
+  expect(images.read).toHaveBeenCalledWith("slides");
+  expect(load).not.toHaveBeenCalled();
+  expect(box.querySelector(".ar-dslide img")?.getAttribute("src")).toBe("data:image/webp;base64,AAA1");
+  const picker = box.querySelector(".ar-ftop select") as HTMLSelectElement;
+  await act(async () => {
+    picker.selectedIndex = 49;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(box.querySelectorAll(".ar-dslide")[49]?.querySelector("iframe")).not.toBeNull();
+});
+
+test("a broken local image falls through to the verified file", async () => {
+  const load = vi.fn(async () => deck(vi.fn()));
+  const box = await open(load, false, false, [], cached());
+  expect(load).not.toHaveBeenCalled();
+  await act(async () => {
+    box.querySelector(".ar-dslide img")?.dispatchEvent(new Event("error"));
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(box.querySelector(".ar-dslide iframe")).not.toBeNull();
+});
+
+test("a legacy slide names the file while waiting and warms local pages only after a real draw", async () => {
+  const images = cached();
+  images.read.mockResolvedValue([]);
+  let finish = () => {};
+  const draw = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const file = deck(async (_i, el) => {
+    await draw;
+    if ("srcdoc" in el) el.srcdoc = "<p>first</p>";
+  });
+  let resolveFile = (_d: Deck) => {};
+  const pending = new Promise<Deck>((resolve) => {
+    resolveFile = resolve;
+  });
+  const box = await open(() => pending, false, false, [], images);
+  const first = box.querySelector(".ar-dslide");
+  expect(first?.textContent).toContain("讲稿");
+  expect(first?.textContent).toContain("MB");
+  expect(images.save).not.toHaveBeenCalled();
+  await act(async () => resolveFile(file));
+  expect(images.save).not.toHaveBeenCalled();
+  await act(async () => finish());
+  await act(async () => {
+    first?.querySelector("iframe")?.dispatchEvent(new Event("load"));
+  });
+  expect(images.save).toHaveBeenCalledWith("slides", file);
+  expect(first?.textContent).not.toContain("讲稿");
+});
+
+test.each([
+  [true, false],
+  [false, true],
+])("private files and signed previews skip local derivatives (private %s, signed %s)", async (priv, signed) => {
+  const images = cached();
+  const file = deck((_i, el) => {
+    if ("srcdoc" in el) el.srcdoc = "<p>first</p>";
+  });
+  const box = await open(async () => file, true, signed, [], images, priv);
+  await act(async () => {
+    box.querySelector(".ar-dslide iframe")?.dispatchEvent(new Event("load"));
+  });
+  expect(images.read).not.toHaveBeenCalled();
+  expect(images.save).not.toHaveBeenCalled();
 });

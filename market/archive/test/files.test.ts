@@ -1,6 +1,7 @@
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { blobRef } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { articleBytes } from "../src/article.ts";
 import { catalogQueue } from "../src/catalog-jobs.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
@@ -124,6 +125,46 @@ const gateOf = () => {
   });
   return { wait, release };
 };
+
+test.each(["local", "missing"])("only two %s articles read in the background while opened files bypass the queue", async (source) => {
+  const { device, api } = open();
+  const gate = gateOf();
+  const slides = new Uint8Array([80, 75, 3, 4]);
+  const { cid } = await device.ctx.files.put(slides, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+  const notes: string[] = [];
+  const read = device.ctx.files.read.bind(device.ctx.files);
+  const started: string[] = [];
+  const stop = source === "missing" ? api.sources.archive.subscribe(() => {}) : undefined;
+  try {
+    vi.spyOn(device.ctx.files, "read").mockImplementation(async (file) => {
+      started.push(file);
+      if (notes.includes(file)) await gate.wait;
+      return read(file);
+    });
+    for (const key of ["notes1", "notes2", "notes3", "notes4"]) {
+      const bytes = articleBytes("en", { sections: [{ t: 0, slide: 1, paragraphs: [{ t: 0, text: key }] }] });
+      const file = source === "local" ? (await device.ctx.files.put(bytes, "application/json")).cid : key;
+      notes.push(file);
+      device.seed(HOST, { type: "arc/article", key, to: CITY, body: { deck: key, file, size: bytes.length, lang: "en" } });
+    }
+    await device.settle();
+    expect(started).toHaveLength(2);
+    expect(new Set(started).size).toBe(2);
+    const opened = api.readFile(cid);
+    const targeted = device.model<ArchiveModel>("archive").loadLinkCaches?.(["link"]);
+    await device.settle();
+    expect(started).toEqual(expect.arrayContaining([cid, "link"]));
+    expect(await opened).toEqual(slides);
+    await targeted;
+    gate.release();
+    await device.settle();
+    expect(started.filter((file) => notes.includes(file)).sort()).toEqual([...notes].sort());
+  } finally {
+    gate.release();
+    stop?.();
+    device.dispose();
+  }
+});
 
 test("a document is saved first, then indexed in all catalog languages without sending the PDF or replacing the author's description", async () => {
   const gate = gateOf();

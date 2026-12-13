@@ -1,5 +1,7 @@
+import { cell } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
+import type { Ctx } from "../src/archive.ts";
 import * as archive from "../src/index.ts";
 import type { ArchiveModel } from "../src/model.ts";
 
@@ -12,6 +14,35 @@ test("archive command schemas and offline read checks pass with hung host", asyn
   expect(checkCommandSchemas("archive", model.commands)).toEqual([]);
   expect(await checkCommandsOffline("archive", model.commands)).toEqual([]);
   device.dispose();
+});
+
+test("readFile returns local bytes by CID while the archive index is still loading", async () => {
+  const status = cell({ ready: false });
+  const device = start(
+    {
+      ...archive,
+      apply(ctx: Ctx) {
+        archive.apply({
+          ...ctx,
+          projections: { ...ctx.projections, register: (unit) => ({ ...ctx.projections.register(unit), status }) },
+        });
+      },
+    },
+    { me: ME, city: CITY, offline: true, hangHost: true },
+  );
+  try {
+    const bytes = new Uint8Array([80, 75, 3, 4]);
+    const { cid } = await device.ctx.files.put(bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    const read = device.model<ArchiveModel>("archive").commands.readFile.run({ cid });
+    await device.settle();
+    expect(await Promise.race([read, Promise.resolve("blocked")])).toEqual({
+      ok: true,
+      data: { cid, bytes, byteLength: bytes.byteLength },
+    });
+  } finally {
+    status.set({ ready: true });
+    device.dispose();
+  }
 });
 
 test("cold-start headless reads and writes work immediately on a seeded offline device without UI subscribers", async () => {
