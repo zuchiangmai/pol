@@ -573,10 +573,52 @@ async function resolveSingleSchema(
   return resolver.loadInstalledAppSchema(appName, flags);
 }
 
+async function discoveryCatalog(
+  source: CliSchemaResolver,
+  flags: GlobalCliFlags,
+  io: CliIo,
+  brokerPass?: ScopedPass,
+): Promise<CliSchemaResolver | number> {
+  if (!brokerPass && flags.pass === undefined) return source;
+  const { formatPassError, parsePass } = await import("./pass.ts");
+  const { filterEntryForScope } = await import("./catalog-scope.ts");
+  let pass: ScopedPass | undefined;
+  try {
+    if (flags.pass !== undefined) pass = parsePass(flags.pass);
+  } catch (err) {
+    return emitOutcome(
+      {
+        ok: false,
+        error: {
+          code: "forbidden",
+          retryable: false,
+          messageKey: formatPassError(err),
+          nextStep: "Pass a valid cap/grant JSON token, base64url pass, or regular file path.",
+        },
+      },
+      flags.schema || flags.json,
+      io,
+    );
+  }
+  const entries: AppSchemaEntry[] = [];
+  for (const entry of await resolveAllSchemas(source, flags)) {
+    const scoped = filterEntryForScope(entry, pass, undefined);
+    const allowed = scoped && filterEntryForScope(scoped, brokerPass, undefined);
+    if (allowed) entries.push(allowed);
+  }
+  const catalog = entries.map(({ app, group, summary, title }) => ({ app, group, summary, title }));
+  return {
+    catalog,
+    findAppMeta: (app) => catalog.find((entry) => entry.app === app),
+    loadAppSchema: async (app) => entries.find((entry) => entry.app === app),
+    loadAllAppSchemas: async () => entries,
+  };
+}
+
 /** Handles `pol [<app>] --schema` using a schema resolver without booting Cordis unless needed. */
 export async function runSchemaWithCatalog(
   argv: readonly string[],
-  resolver: CliSchemaResolver,
+  source: CliSchemaResolver,
   io: CliIo = DEFAULT_CLI_IO,
 ): Promise<number> {
   let flags: GlobalCliFlags;
@@ -585,6 +627,11 @@ export async function runSchemaWithCatalog(
   } catch (err) {
     return emitUsageError(err instanceof Error ? err.message : String(err), 'Run "pol --help" for usage.', argv.includes("--json"), io);
   }
+  const resolver = await discoveryCatalog(source, flags, io);
+  return typeof resolver === "number" ? resolver : emitSchema(flags, resolver, io);
+}
+
+async function emitSchema(flags: GlobalCliFlags, resolver: CliSchemaResolver, io: CliIo): Promise<number> {
   const appName = flags.rest[0];
   if (!appName) {
     const apps = await resolveAllSchemas(resolver, flags);
@@ -781,7 +828,7 @@ export async function consumeResumePreflight(
 /** Runs pure zero-boot preflight checks (help, list, schema, arg validation, dry-run, pass, `--out`). */
 export async function prepareCliCommand(
   argv: readonly string[],
-  resolver: CliSchemaResolver,
+  source: CliSchemaResolver,
   io: CliIo = DEFAULT_CLI_IO,
   overrides?: {
     readonly dataDir?: string;
@@ -801,8 +848,10 @@ export async function prepareCliCommand(
     };
   }
 
+  const resolver = flags.schema || flags.help || flags.list ? await discoveryCatalog(source, flags, io, overrides?.brokerPass) : source;
+  if (typeof resolver === "number") return { kind: "done", code: resolver };
   if (flags.schema) {
-    return { kind: "done", code: await runSchemaWithCatalog(argv, resolver, io) };
+    return { kind: "done", code: await emitSchema(flags, resolver, io) };
   }
 
   const [appName, cmdName, ...cmdTokens] = flags.rest;

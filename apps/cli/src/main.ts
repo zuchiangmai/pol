@@ -331,6 +331,15 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  if (
+    !argv.includes("--profile") &&
+    argv.some((arg) => arg === "--pass" || arg.startsWith("--pass=")) &&
+    (argv.includes("--schema") || (first.startsWith("-") && (argv.includes("--list") || argv.includes("--help") || argv.includes("-h"))))
+  ) {
+    const { runCommandCli } = await import("./command.ts");
+    return runCommandCli(argv);
+  }
+
   if (argv.includes("--schema") && !argv.includes("--profile")) {
     return runFastSchema(argv);
   }

@@ -8,6 +8,7 @@ import { Cid, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { CliUsageError, coerceJsonInput } from "./args.ts";
 import { publicAppSchema } from "./catalog-format.ts";
+import { filterEntryForScope, splitToolName } from "./catalog-scope.ts";
 import { configValueProblem } from "./config-store.ts";
 import { DEFAULT_READ_TIMEOUT_MS, MAX_READ_TIMEOUT_MS } from "./flags.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
@@ -393,40 +394,6 @@ function extractFaultyField(problem: string): string | undefined {
   const rest = problem.slice("input.".length);
   const token = /^([^\s.[\]]+)/.exec(rest)?.[1];
   return token && token.length > 0 ? token : undefined;
-}
-
-function splitToolName(toolName: string, fallbackApp: string): { readonly appName: string; readonly cmdName: string } {
-  const dot = toolName.indexOf(".");
-  if (dot > 0) {
-    return { appName: toolName.slice(0, dot), cmdName: toolName.slice(dot + 1) };
-  }
-  return { appName: fallbackApp, cmdName: toolName };
-}
-
-function filterEntryForScope(
-  entry: AppSchemaEntry,
-  pass: ScopedPass | undefined,
-  allowedApps: ReadonlySet<string> | undefined,
-): AppSchemaEntry | undefined {
-  if (allowedApps !== undefined && !allowedApps.has(entry.app)) return undefined;
-  if (!pass) return entry;
-  const commands: Record<string, CommandDescriptor> = {};
-  for (const [cmdName, desc] of Object.entries(entry.commands)) {
-    if (passAllows(pass, entry.app, cmdName, desc.effect)) {
-      commands[cmdName] = desc;
-    }
-  }
-  if (Object.keys(commands).length === 0) return undefined;
-  const tools = entry.tools.filter((tool) => {
-    const { appName, cmdName } = splitToolName(tool.name, entry.app);
-    return passAllows(pass, appName, cmdName, tool.effect);
-  });
-  return {
-    ...entry,
-    ...(entry.settings ? { settings: entry.settings.filter((key) => Object.hasOwn(commands, key)) } : {}),
-    commands,
-    tools,
-  };
 }
 
 async function scopedSchemas(
