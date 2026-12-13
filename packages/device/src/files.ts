@@ -11,7 +11,7 @@ import { deleteIndexedDb, isPublicCopy, noteOpened, pageLocks, pageStorage, swee
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link-error.ts";
 import { deviceClockNow, wallClockNow } from "./now.ts";
 import { idbLockName } from "./record-db.ts";
-import { removeOpfsAuxDir } from "./sqlite-aux.ts";
+import { pendingBlobRetries, removeOpfsAuxDir } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
 
 export type { FileState, KeptFile } from "@pol/contract/files";
@@ -150,6 +150,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private opened: Promise<void> | undefined;
   private readonly m = {
     files: new Map<string, StoredFile>(),
+    unsavedRetries: new Set<string>(),
     later: new Map<string, number>(),
     laterTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     fetching: new Map<string, Promise<Uint8Array | undefined>>(),
@@ -482,9 +483,21 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }).catch((err: unknown) => this.home.logger("files").warn(err));
   }
 
+  private async currentFile(cid: string): Promise<StoredFile | undefined> {
+    const file = await this.db.file(cid);
+    if (!this.m.unsavedRetries.has(cid)) return file;
+    const local = this.m.files.get(cid);
+    if (file?.delivery !== "pending" || !local || file.queued !== local.queued) {
+      this.m.unsavedRetries.delete(cid);
+      return file;
+    }
+    const unreferenced = pendingBlobRetries(new Set(file.sentOrigins), file.targetOrigins ?? [], file, local);
+    return { ...file, unreferenced };
+  }
+
   private async reread(cid: string): Promise<void> {
     await this.ensureOpen();
-    const file = await this.db.file(cid);
+    const file = await this.currentFile(cid);
     this.m.later.delete(cid);
     if (!file) {
       if (this.m.files.delete(cid)) this.changed(cid);
@@ -701,12 +714,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private async uploadOnce(file: StoredFile, link: Context["link"]): Promise<number> {
     const at = this.retryAt(file, link.origin);
     if (at !== undefined) return at;
-    const locks = pageLocks();
-    if (!locks && !this.db.tryUpload) return this.sendPending(file, link);
+    if (!this.db.tryUpload) return this.sendPending(file, link);
     const holdMs = this.config.uploadMs + UPLOAD_LEASE_MARGIN_MS;
     let due = wallClockNow() + Math.min(holdMs, this.config.recheckMs);
     const send = async () => {
-      const current = await this.db.file(file.cid);
+      const current = await this.currentFile(file.cid);
       if (this.m.stopped) return;
       if (current) this.m.files.set(file.cid, current);
       else this.m.files.delete(file.cid);
@@ -718,13 +730,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       due = this.retryAt(current, link.origin) ?? (await this.sendPending(current, link));
     };
     try {
-      if (locks) {
-        await locks.request(`pol-file-upload:${this.config.name}:${file.cid}`, { ifAvailable: true }, async (lock) => {
-          if (lock) await send();
-        });
-      } else {
-        await this.db.tryUpload?.(file.cid, holdMs, send);
-      }
+      await this.db.tryUpload(file.cid, holdMs, send);
     } catch (err) {
       this.home.logger("files").warn(err);
     }
@@ -753,7 +759,9 @@ export class FileService extends Service implements AppFacing, AppFiles {
       this.m.files.set(file.cid, next);
       try {
         await this.db.update(next);
+        this.m.unsavedRetries.delete(file.cid);
       } catch (err) {
+        if (this.m.files.get(file.cid)?.unreferenced === unreferenced) this.m.unsavedRetries.add(file.cid);
         this.home.logger("files").warn(err);
       }
       return retryAtMs;
@@ -870,6 +878,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       ...(file.usedAt === undefined ? {} : { usedAt: file.usedAt }),
     };
     this.m.later.delete(file.cid);
+    this.m.unsavedRetries.delete(file.cid);
     this.m.files.set(file.cid, next);
     await this.db.update(next);
     this.syncPendingHint();

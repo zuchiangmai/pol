@@ -471,7 +471,8 @@ test.each(wakes)("five tabs upload once after a 403 on $event (Web Locks $locks)
       await pause(100);
     }
     expect(responses).toEqual([403]);
-    vi.stubGlobal("navigator", locks ? { locks: (await import("./opfs-world.ts")).fakeLocks() } : {});
+    if (!locks) vi.stubGlobal("navigator", {});
+    else if (!navigator.locks) vi.stubGlobal("navigator", { locks: (await import("./opfs-world.ts")).fakeLocks() });
     if (event === "reference") {
       await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "now", body: { picture: file.ref }, to: CITY }));
     } else if (event === "retry") {
@@ -508,6 +509,7 @@ test.each(wakes)("five tabs upload once after a 403 on $event (Web Locks $locks)
 test("an abandoned IndexedDB upload can be reclaimed and the old owner cannot release its replacement", async () => {
   r = await rig();
   vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  vi.stubGlobal("navigator", {});
   const first = new IndexedFileDb("lease");
   const second = new IndexedFileDb("lease");
   const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
@@ -596,6 +598,48 @@ test("a failed 403 metadata write keeps the local bytes and the in-memory retry"
     expect(await db.bytes(file.cid)).toEqual(bytes);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test("a shared file store resumes after an offline page closes and reopens with Web Locks", async () => {
+  r = await rig({ offline: true });
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  if (!navigator.locks) vi.stubGlobal("navigator", { locks: (await import("./opfs-world.ts")).fakeLocks() });
+  try {
+    const open = () => new IndexedFileDb("files-offline-reopen");
+    await withFiles(r.device, open());
+    const file = await asApp(r.device, ["image/png"], async (ctx) => {
+      const kept = await ctx.files.put(bytes, "image/png");
+      await ctx.store.write({ type: PIC, key: "offline", body: { picture: kept.ref }, to: CITY });
+      return kept;
+    });
+    const device = await withFiles(await r.reopen(), open());
+    expect(await device.files.state(file.cid)).toBe("pending");
+    expect(await device.files.read(file.cid)).toEqual(bytes);
+    r.online(true);
+    await vi.waitFor(async () => expect(await device.files.state(file.cid)).toBe("sent"), { timeout: 3_000 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("shared uploads keep a newer in-memory 403 backoff when the locked read finds an older row", async () => {
+  r = await rig();
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  if (!navigator.locks) vi.stubGlobal("navigator", { locks: (await import("./opfs-world.ts")).fakeLocks() });
+  const db = new IndexedFileDb("files-stale-retry");
+  try {
+    await withFiles(r.device, db, { recheckMs: 300 });
+    vi.spyOn(db, "update").mockRejectedValueOnce(new Error("File metadata unavailable"));
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.waitFor(() => expect(r.device.files.pending()[0]?.unreferenced?.[0]?.tries).toBe(1));
+    expect((await db.file(file.cid))?.unreferenced).toBeUndefined();
+    await vi.waitFor(async () => expect((await db.file(file.cid))?.unreferenced).toHaveLength(1));
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(2);
+    expect((await db.file(file.cid))?.unreferenced?.[0]?.tries).toBe(2);
+    expect(await db.bytes(file.cid)).toEqual(bytes);
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 

@@ -1,3 +1,4 @@
+import { type FreeLocks, pageLocks } from "./kept-names.ts";
 import { wallClockNow } from "./now.ts";
 import { OpfsAuxClient, type OpfsAuxEnv } from "./opfs-aux.ts";
 import { mayKeepOpfs, type OpfsChannelLike } from "./opfs-db.ts";
@@ -88,6 +89,15 @@ const FILES = "files";
 const BYTES = "bytes";
 const MAX_UPLOAD_LEASE_MS = 2 * 3_600_000;
 
+async function lockUpload(locks: FreeLocks, name: string, cid: string, send: () => Promise<void>): Promise<boolean> {
+  const sent = await locks.request(`pol-file-upload:${name}:${cid}`, { ifAvailable: true }, async (lock) => {
+    if (!lock) return false;
+    await send();
+    return true;
+  });
+  return sent === true;
+}
+
 function done<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -109,12 +119,14 @@ export interface IndexedFileDbOptions {
 }
 
 export class IndexedFileDb implements FileDb {
+  private readonly name: string;
   private readonly db: Promise<IDBDatabase>;
   private readonly channel: BroadcastChannel | undefined;
   private readonly dirtyOnWrite: boolean;
   private releaseLock: (() => void) | undefined;
 
   constructor(name: string, options: IndexedFileDbOptions = {}) {
+    this.name = name;
     const idb = options.idb ?? indexedDB;
     this.dirtyOnWrite = options.dirtyOnWrite === true;
     if (typeof navigator !== "undefined" && navigator.locks) {
@@ -140,6 +152,8 @@ export class IndexedFileDb implements FileDb {
   }
 
   async tryUpload(cid: string, holdMs: number, send: () => Promise<void>): Promise<boolean> {
+    const locks = pageLocks();
+    if (locks) return lockUpload(locks, this.name, cid, send);
     const db = await this.db;
     const key = `__upload__:${cid}`;
     const claim = async (release?: number): Promise<number | undefined> => {
@@ -239,10 +253,14 @@ export class IndexedFileDb implements FileDb {
 }
 
 export class OpfsFileDb implements FileDb {
+  private readonly name: string;
+  private readonly locks: FreeLocks | undefined;
   private readonly client: OpfsAuxClient;
   private readonly channel: OpfsChannelLike | undefined;
 
   constructor(name: string, env: OpfsAuxEnv = {}) {
+    this.name = name;
+    this.locks = env.locks ?? pageLocks();
     this.client = new OpfsAuxClient({ kind: "files", dbName: name }, env);
     this.channel = this.client.openChannel(`pol-files:${name}`);
   }
@@ -253,6 +271,12 @@ export class OpfsFileDb implements FileDb {
 
   leads(): boolean {
     return this.client.leads();
+  }
+
+  async tryUpload(cid: string, _holdMs: number, send: () => Promise<void>): Promise<boolean> {
+    if (this.locks) return lockUpload(this.locks, this.name, cid, send);
+    await send();
+    return true;
   }
 
   load(): Promise<StoredFile[]> {
