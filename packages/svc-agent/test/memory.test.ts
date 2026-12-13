@@ -95,7 +95,14 @@ test("equal text does not collapse explicit facts, unrelated scopes, protected n
     const a = { ...scope, text: "English", topic: "Slides", now: 1 };
     const first = store.saveMemory(a, "fact");
     const b = { ...a, topic: "Transcript", now: 2 };
-    expect(store.saveMemory(b, "distinct").id).not.toBe(first.id);
+    const second = store.saveMemory(b, "distinct");
+    expect(second.id).not.toBe(first.id);
+    const third = { ...b, topic: "Abstract", now: 3 };
+    expect(() => store.saveMemory(third, "fact")).toThrow(first.id);
+    expect(() => store.saveMemory(third, "fact")).toThrow(second.id);
+    const separate = store.saveMemory(third, "distinct");
+    store.saveMemory({ ...third, id: separate.id, text: "French", now: 4 }, "fact");
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(second);
     expect(store.saveMemory({ ...b, topic: "Private", tainted: true }, "fact")).toMatchObject({ topic: "Private", tainted: true });
     expect(store.saveMemory({ ...b, topic: "Manual" }).topic).toBe("Manual");
     expect(store.saveMemory({ ...b, bot: "another" }, "fact").bot).toBe("another");
