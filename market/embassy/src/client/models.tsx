@@ -173,72 +173,51 @@ type Policy = Required<AiCapabilityPolicy>;
 function Access({ t, id, value, change }: { t: T; id: AiCapabilityProfileId; value: Policy; change: (next: Policy) => void }) {
   const limits = AI_CAPABILITY_PROFILES[id].defaultUses;
   return (
-    <details className="em-setup-advanced">
-      <summary>{t("Access & Tools")}</summary>
-      <div className="em-setup-fields">
-        <label>
-          {t("Who Can Use It")}
-          <select
-            className="em-sheet-in"
-            data-route={`${id}-who`}
-            value={value.who}
-            onChange={(e) => {
-              const who = AI_ACCESS_STANDINGS.find((item) => item === e.target.value);
-              if (who) change({ ...value, who });
-            }}
-          >
-            {AI_ACCESS_STANDINGS.map((who) => (
-              <option value={who} key={who}>
-                {standingLabel(t, who)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="em-setup-line">
-          <span>{t("Extended Thinking")}</span>
-          <Switch
-            checked={value.think}
-            data-route={`${id}-think`}
-            aria-label={t("Extended Thinking")}
-            onCheckedChange={(think) => change({ ...value, think })}
-          />
+    <section className="em-access" aria-label={t("Access & Tools")}>
+      <fieldset data-route={`${id}-who`}>
+        <legend>{t("Who Can Use It")}</legend>
+        <div className="em-access-options em-access-roles">
+          {AI_ACCESS_STANDINGS.map((who) => (
+            <label key={who}>
+              <input type="radio" name={`${id}-who`} value={who} checked={value.who === who} onChange={() => change({ ...value, who })} />
+              {standingLabel(t, who)}
+            </label>
+          ))}
         </div>
-        <fieldset aria-label={t("Tools")}>
-          <legend>{t("Tools")}</legend>
-          <div className="em-setup-options">
-            {limits.maxCapabilities.map((cap) => (
-              <button
-                key={cap}
-                className="em-chip"
-                type="button"
+      </fieldset>
+      <fieldset>
+        <legend>{t("Tools")}</legend>
+        <div className="em-access-options">
+          {limits.maxCapabilities.map((cap) => (
+            <label key={cap}>
+              <input
+                type="checkbox"
                 data-profile-cap={`${id}:${cap}`}
-                aria-pressed={value.capabilities.includes(cap)}
-                onClick={() => change({ ...value, capabilities: toggle(value.capabilities, cap, limits.maxCapabilities) })}
-              >
-                {subCapabilityLabel(t, cap)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset aria-label={t("Data Sources")}>
-          <legend>{t("Data Sources")}</legend>
-          <div className="em-setup-options">
-            {limits.maxPlugins.map((plugin) => (
-              <button
-                key={plugin}
-                className="em-chip"
-                type="button"
+                checked={value.capabilities.includes(cap)}
+                onChange={() => change({ ...value, capabilities: toggle(value.capabilities, cap, limits.maxCapabilities) })}
+              />
+              {subCapabilityLabel(t, cap)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t("Data Sources")}</legend>
+        <div className="em-access-options">
+          {limits.maxPlugins.map((plugin) => (
+            <label key={plugin}>
+              <input
+                type="checkbox"
                 data-profile-plugin={`${id}:${plugin}`}
-                aria-pressed={value.plugins.includes(plugin)}
-                onClick={() => change({ ...value, plugins: toggle(value.plugins, plugin, limits.maxPlugins) })}
-              >
-                {pluginDomainLabel(t, plugin)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      </div>
-    </details>
+                checked={value.plugins.includes(plugin)}
+                onChange={() => change({ ...value, plugins: toggle(value.plugins, plugin, limits.maxPlugins) })}
+              />
+              {pluginDomainLabel(t, plugin)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </section>
   );
 }
 
@@ -481,17 +460,44 @@ function ModelEditor({ slot, ...editor }: EditorProps & { slot: ModelSlot }) {
       isAiCapabilityProfileId(slot) &&
       !!Object.keys(policyChanges(policyFor(start, slot), policyFor(config.routes, slot))).length);
   const blocked = hasTarget && !!next && !validTarget(config, slot, next);
+  const order = !hasTarget && (
+    <div className="em-setup-current">
+      <b>{t("Current Order")}</b>
+      {current.length ? (
+        <ol>
+          {current.map((item) => (
+            <li key={JSON.stringify([item.provider, item.model])}>{formatTarget(config.providers, item)}</li>
+          ))}
+        </ol>
+      ) : (
+        <p className="em-sheet-meta">{t("No model available")}</p>
+      )}
+    </div>
+  );
   return (
     <SaveSheet {...editor} title={slotName(t, slot)} update={update} blocked={blocked} stale={stale}>
       {optional && (
-        <fieldset className="em-setup-tabs" aria-label={t("Model Selection")}>
-          <button type="button" aria-pressed={auto} onClick={() => setAuto(true)} data-route={`${slot}-auto`}>
-            {t("Automatic")}
-          </button>
-          <button type="button" aria-pressed={!auto} onClick={() => setAuto(false)} data-route={`${slot}-pin`}>
-            {t("Choose Model")}
-          </button>
-        </fieldset>
+        <div className="em-model-choice">
+          <fieldset className="em-setup-tabs" aria-label={t("Model Selection")}>
+            <button type="button" aria-pressed={auto} onClick={() => setAuto(true)} data-route={`${slot}-auto`}>
+              {t("Automatic")}
+            </button>
+            <button type="button" aria-pressed={!auto} onClick={() => setAuto(false)} data-route={`${slot}-pin`}>
+              {t("Choose Model")}
+            </button>
+          </fieldset>
+          {policy && (
+            <label className="em-thinking" htmlFor={`em-${slot}-think`}>
+              {t("Extended Thinking")}
+              <Switch
+                id={`em-${slot}-think`}
+                checked={policy.think}
+                data-route={`${slot}-think`}
+                onCheckedChange={(think) => setPolicy({ ...policy, think })}
+              />
+            </label>
+          )}
+        </div>
       )}
       {!auto && (
         <TargetFields
@@ -518,21 +524,9 @@ function ModelEditor({ slot, ...editor }: EditorProps & { slot: ModelSlot }) {
         </button>
       )}
       {auto && original ? <p className="em-sheet-meta">{t("Saving removes this selection and restores automatic routing.")}</p> : null}
-      {!hasTarget && (
-        <div className="em-setup-current">
-          <b>{t("Current Order")}</b>
-          {current.length ? (
-            <ol>
-              {current.map((item) => (
-                <li key={JSON.stringify([item.provider, item.model])}>{formatTarget(config.providers, item)}</li>
-              ))}
-            </ol>
-          ) : (
-            <p className="em-sheet-meta">{t("No model available")}</p>
-          )}
-        </div>
-      )}
+      {auto && order}
       {policy && isAiCapabilityProfileId(slot) && <Access t={t} id={slot} value={policy} change={setPolicy} />}
+      {!auto && order}
     </SaveSheet>
   );
 }

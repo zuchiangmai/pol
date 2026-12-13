@@ -27,6 +27,11 @@ afterEach(async () => {
 const texts = (box: ParentNode, selector: string): string[] => [...box.querySelectorAll(selector)].map((n) => n.textContent ?? "");
 const { CITY } = data;
 
+function expectInView(item: Element | null) {
+  expect(item).not.toBeNull();
+  expect(item?.closest("details, [hidden], [inert], [aria-hidden=true]"), "Fix: Show the setting directly in the open view.").toBeNull();
+}
+
 test("a coordinator's embassy opens on its overview: the shell's city bar, the residents, the joins waiting, and every section in its group", async () => {
   const factories: [string, unknown][] = [];
   const { box, places } = await draw({
@@ -78,7 +83,10 @@ test("AI budgets distinguish the city, role and account and require a fresh prev
           amount: 2_000_000,
           nextAmount: 2_000_000,
           total: { spent: 300_000, held: 0, pending: 100_000 },
-          changes: [],
+          changes:
+            key === "coordinator"
+              ? [{ revision, at: data.NOW, starts: data.NOW, by: data.ADA, previous: 1_000_000, amount: 2_000_000, reason: "试用" }]
+              : [],
           groups: [],
           ...(key.startsWith("did:")
             ? { balance: { spent: 200_000, held: 0, pending: 0, limit: 2_000_000, available: 1_800_000, source: "personal" } }
@@ -127,10 +135,14 @@ test("AI budgets distinguish the city, role and account and require a fresh prev
   const action = (id: string) => click(box.querySelector(`[data-budget="${id}"]`));
   await action("city");
   expect(picks.at(-1)).toBe(CITY);
+  expect(box.querySelector(".em-ai-change")).toBeNull();
   await action("back");
   await action("roles");
   await action("coordinator");
   expect(picks.at(-1)).toBe("coordinator");
+  const change = box.querySelector(".em-ai-change");
+  expectInView(change);
+  expect(change?.textContent).toContain("试用");
   await action("pause");
   await action("next");
   await action("preview");
@@ -631,7 +643,7 @@ test("a task shows its effective model and only saves the selected override", as
   await click(box.querySelector('[data-model-slot="writing"]'));
   const open = await sheet();
   expect(open.querySelector('[data-route="writing-provider"]')).toBeNull();
-  expect(open.querySelector('[data-profile-cap="writing:web"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(open.querySelector<HTMLInputElement>('[data-profile-cap="writing:web"]')?.checked).toBe(true);
   expect(open.querySelector('[data-profile-cap="operations:web"]')).toBeNull();
   await click(open.querySelector('[data-route="writing-pin"]'));
   expect(open.querySelector('[data-route="writing-provider"] option[value="exe"]')).toBeNull();
@@ -641,6 +653,39 @@ test("a task shows its effective model and only saves the selected override", as
   await changeField(open, "[data-model-id]", " custom/writer ");
   await click(open.querySelector("[data-yes]"));
   expect(asked).toEqual(['setRoutes {"aiWriting":{"provider":"openrouter","model":"custom/writer","zdr":true}}']);
+});
+
+test.each(["writing", "assistant", "curation", "operations"])("%s exposes access, thinking, tools and sources on opening", async (id) => {
+  const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
+  await click(box.querySelector(`[data-model-slot="${id}"]`));
+  const open = await sheet();
+  expectInView(open.querySelector(`[data-route="${id}-who"]`));
+  expectInView(open.querySelector(`[data-route="${id}-think"]`));
+  expectInView(open.querySelector(`[data-profile-cap="${id}:web"]`));
+  expectInView(open.querySelector(`[data-profile-plugin="${id}:events"]`));
+  expect(open.querySelector("[data-yes]:disabled")).not.toBeNull();
+  expect(asked).toEqual([]);
+});
+
+test("role, thinking and source labels change only the selected task and save together", async () => {
+  const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
+  await click(box.querySelector('[data-model-slot="writing"]'));
+  const open = await sheet();
+  const role = open.querySelector<HTMLInputElement>('[name="writing-who"][value="coordinator"]');
+  const source = open.querySelector<HTMLInputElement>('[data-profile-plugin="writing:events"]');
+  const thinking = open.querySelector('[data-route="writing-think"]');
+  expect(role?.checked).toBe(false);
+  expect(source?.checked).toBe(true);
+  expect(thinking?.getAttribute("aria-checked")).toBe("true");
+  await click(role?.closest("label"));
+  await click(thinking?.closest("label"));
+  await click(source?.closest("label"));
+  expect(role?.checked).toBe(true);
+  expect(source?.checked).toBe(false);
+  expect(thinking?.getAttribute("aria-checked")).toBe("false");
+  expect(asked).toEqual([]);
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"profiles":{"writing":{"who":"coordinator","think":false,"plugins":["archive","who","post"]}}}']);
 });
 
 test("returning to automatic changes only the requested task", async () => {
@@ -874,9 +919,9 @@ test("changing one model permission preserves every fallback and its retention s
   const { box, asked } = await draw({ sub: `${CITY}/models`, config });
   await click(box.querySelector('[data-model-slot="operations"]'));
   const open = await sheet();
-  expect(open.querySelector('[data-profile-cap="operations:web"]')?.getAttribute("aria-pressed")).toBe("false");
+  expect(open.querySelector<HTMLInputElement>('[data-profile-cap="operations:web"]')?.checked).toBe(false);
   await click(open.querySelector('[data-profile-cap="operations:web"]'));
-  expect(open.querySelector('[data-profile-cap="operations:web"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(open.querySelector<HTMLInputElement>('[data-profile-cap="operations:web"]')?.checked).toBe(true);
   await click(open.querySelector("[data-yes]"));
   expect(asked).toEqual(['setRoutes {"profiles":{"operations":{"capabilities":["records","blobs","web"]}}}']);
 });

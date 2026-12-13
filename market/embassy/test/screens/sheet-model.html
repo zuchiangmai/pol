@@ -1,9 +1,16 @@
-<h2 class="ui-sheet-title" id="radix-_r_d_">写作</h2>
+<h2 class="ui-sheet-title" id="radix-_r_1_">写作</h2>
 <div class="em-setup-fields">
+<div class="em-model-choice">
 <fieldset aria-label="模型选择" class="em-setup-tabs">
 <button aria-pressed="true" data-route="writing-auto" type="button">自动</button>
 <button aria-pressed="false" data-route="writing-pin" type="button">指定模型</button>
 </fieldset>
+<label class="em-thinking" for="em-writing-think">深度思考<button aria-checked="true" class="ui-switch" data-route="writing-think" data-state="checked" id="em-writing-think" role="switch" type="button" value="on">
+<span class="ui-switch-thumb" data-state="checked">
+</span>
+</button>
+</label>
+</div>
 <div class="em-setup-current">
 <b>当前调用顺序</b>
 <ol>
@@ -12,45 +19,51 @@
 <li>DeepSeek · beta</li>
 </ol>
 </div>
-<details class="em-setup-advanced">
-<summary>权限与工具</summary>
-<div class="em-setup-fields">
-<label>谁可以使用<select class="em-sheet-in" data-route="writing-who">
-<option value="resident">居民</option>
-<option value="curator">策展人</option>
-<option value="coordinator">协调者</option>
-</select>
-</label>
-<div class="em-setup-line">
-<span>深度思考</span>
-<button aria-checked="true" aria-label="深度思考" class="ui-switch" data-route="writing-think" data-state="checked" role="switch" type="button" value="on">
-<span class="ui-switch-thumb" data-state="checked">
-</span>
-</button>
+<section aria-label="权限与工具" class="em-access">
+<fieldset data-route="writing-who">
+<legend>谁可以使用</legend>
+<div class="em-access-options em-access-roles">
+<label>
+<input checked="" name="writing-who" type="radio" value="resident">居民</label>
+<label>
+<input name="writing-who" type="radio" value="curator">策展人</label>
+<label>
+<input name="writing-who" type="radio" value="coordinator">协调者</label>
 </div>
-<fieldset aria-label="工具">
+</fieldset>
+<fieldset>
 <legend>工具</legend>
-<div class="em-setup-options">
-<button aria-pressed="true" class="em-chip" data-profile-cap="writing:records" type="button">记录</button>
-<button aria-pressed="true" class="em-chip" data-profile-cap="writing:blobs" type="button">文件</button>
-<button aria-pressed="true" class="em-chip" data-profile-cap="writing:vision" type="button">视觉理解</button>
-<button aria-pressed="true" class="em-chip" data-profile-cap="writing:web" type="button">联网</button>
-<button aria-pressed="true" class="em-chip" data-profile-cap="writing:art" type="button">图像创作</button>
+<div class="em-access-options">
+<label>
+<input checked="" data-profile-cap="writing:records" type="checkbox">记录</label>
+<label>
+<input checked="" data-profile-cap="writing:blobs" type="checkbox">文件</label>
+<label>
+<input checked="" data-profile-cap="writing:vision" type="checkbox">视觉理解</label>
+<label>
+<input checked="" data-profile-cap="writing:web" type="checkbox">联网</label>
+<label>
+<input checked="" data-profile-cap="writing:art" type="checkbox">图像创作</label>
 </div>
 </fieldset>
-<fieldset aria-label="数据来源">
+<fieldset>
 <legend>数据来源</legend>
-<div class="em-setup-options">
-<button aria-pressed="true" class="em-chip" data-profile-plugin="writing:events" type="button">活动</button>
-<button aria-pressed="true" class="em-chip" data-profile-plugin="writing:archive" type="button">档案馆</button>
-<button aria-pressed="true" class="em-chip" data-profile-plugin="writing:who" type="button">护照</button>
-<button aria-pressed="true" class="em-chip" data-profile-plugin="writing:post" type="button">发布</button>
-<button aria-pressed="false" class="em-chip" data-profile-plugin="writing:bulletin" type="button">布告栏</button>
-<button aria-pressed="false" class="em-chip" data-profile-plugin="writing:live" type="button">现场</button>
+<div class="em-access-options">
+<label>
+<input checked="" data-profile-plugin="writing:events" type="checkbox">活动</label>
+<label>
+<input checked="" data-profile-plugin="writing:archive" type="checkbox">档案馆</label>
+<label>
+<input checked="" data-profile-plugin="writing:who" type="checkbox">护照</label>
+<label>
+<input checked="" data-profile-plugin="writing:post" type="checkbox">发布</label>
+<label>
+<input data-profile-plugin="writing:bulletin" type="checkbox">布告栏</label>
+<label>
+<input data-profile-plugin="writing:live" type="checkbox">现场</label>
 </div>
 </fieldset>
-</div>
-</details>
+</section>
 </div>
 <div class="ui-sheet-actions">
 <button class="em-slink" type="button">取消</button>
