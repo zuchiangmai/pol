@@ -1212,6 +1212,8 @@ function useSlideWindow(count: number, failed: boolean) {
   return { reader, full, toggle, active, jump, current: range.current, last: range.last };
 }
 
+const PREVIEW_WAIT_MS = 120;
+
 function measureOpen(stage: "cache" | "file" | "prepare" | "first-slide", start: number) {
   const name = `archive.pptx.${stage}`;
   try {
@@ -1247,19 +1249,24 @@ function FileRead({
   const started = useRef(performance.now());
   const firstShown = useRef(false);
   const saved = useRef(false);
+  const [requested, setRequested] = useState(false);
+  const request = useCallback(() => setRequested(true), []);
   useEffect(() => {
     if (!cache) return;
     let off = false;
     const start = performance.now();
+    const timer = setTimeout(request, PREVIEW_WAIT_MS);
     void cache.read(fileId).then((pages) => {
-      if (off) return;
+      clearTimeout(timer);
+      if (off || firstShown.current) return;
       measureOpen("cache", start);
       setLocal(pages);
     });
     return () => {
       off = true;
+      clearTimeout(timer);
     };
-  }, [cache, fileId]);
+  }, [cache, fileId, request]);
   const previews = cache ? local : b.previewPages;
   const firstReady = () => {
     if (!firstShown.current) {
@@ -1271,8 +1278,6 @@ function FileRead({
       void cache.save(fileId, d);
     }
   };
-  const [requested, setRequested] = useState(false);
-  const request = useCallback(() => setRequested(true), []);
   const fallback = useCallback(() => {
     if (cache) setLocal([]);
     request();
