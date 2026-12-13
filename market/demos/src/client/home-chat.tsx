@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CONTENT_RECORDING_PPT_STARTER, starterPromptsForBot } from "../bots.ts";
 import {
   type AdoptTarget,
@@ -23,6 +23,7 @@ import {
   previewDeliverable,
 } from "../model.ts";
 import { type DemosHomeTurn, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
+import { Activity } from "./activity.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
@@ -572,7 +573,7 @@ export function HomeChatStage({
     following.current = true;
     setAway(false);
     const follow = () => {
-      if (!following.current || !el.clientHeight) return;
+      if (!following.current || !el.clientHeight || list.querySelector(".dm-activity-toggle[aria-expanded=true]:focus")) return;
       const selection = globalThis.getSelection?.();
       if (selection && !selection.isCollapsed && list.contains(selection.anchorNode)) return;
       el.scrollTop = el.scrollHeight;
@@ -624,7 +625,7 @@ export function HomeChatStage({
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const destination =
     pendingTool === "publish_city_notice" ? t("Notices") : pendingTool === "publish_city_archive" ? t("Archive") : undefined;
-  const turns: readonly DemosHomeTurn[] = projectHomeTurns(activeForCurrentBot);
+  const turns: readonly DemosHomeTurn[] = useMemo(() => projectHomeTurns(activeForCurrentBot), [activeForCurrentBot]);
   const checkpoints = turns
     .flatMap((item) => (item.kind === "checkpoint" ? [item.checkpoint] : []))
     .filter((cp) => cp.label !== "Turn complete" && cp.label !== "Paused: ask_owner");
@@ -770,13 +771,25 @@ export function HomeChatStage({
       ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
       : undefined;
 
-  let lastUserTurnIdx = -1;
-  for (let i = turns.length - 1; i >= 0; i--) {
-    if (turns[i]?.kind === "user") {
-      lastUserTurnIdx = i;
-      break;
-    }
-  }
+  const progress = liveActivity ? (
+    <span className="dm-thinking-row" data-tone={activeTone} data-visual={liveActivity.visual} data-state={activeForCurrentBot?.state} aria-live="polite">
+      {liveActivity.visual === "bot" ? (
+        <span className="dm-thinking-seal" aria-hidden="true">
+          <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
+        </span>
+      ) : (
+        <span className="dm-thinking-dots" aria-hidden="true">
+          <span className="dm-thinking-dot" />
+          <span className="dm-thinking-dot" />
+          <span className="dm-thinking-dot" />
+        </span>
+      )}
+      <span className="dm-shimmer-text" dir="auto">
+        {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
+        {liveActivity.elapsedMinutes >= 1 ? <>{" "}<span className="dm-thinking-elapsed">{`· ${liveActivity.elapsedMinutes} ${t("min")}`}</span></> : null}
+      </span>
+    </span>
+  ) : null;
 
   useEffect(() => {
     if (!isRunning) return;
@@ -1026,27 +1039,10 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "tools") {
-                  if (isRunning && idx > lastUserTurnIdx) return null;
                   return (
-                    <div key={turn.id} className="dm-trace-stack">
-                      {turn.traces.map((tr) => (
-                        <details key={tr.id} className="dm-trace-details">
-                          <summary className="dm-trace-pill">
-                            <span className="dm-trace-dot" data-ok={tr.ok ? "true" : "false"} />
-                            <span className="dm-trace-name">{tr.tool}</span>
-                            {tr.outputSummary || tr.inputSummary ? (
-                              <span className="dm-trace-summary" dir="auto">
-                                · {tr.outputSummary || tr.inputSummary}
-                              </span>
-                            ) : null}
-                          </summary>
-                          <div className="dm-trace-panel">
-                            {tr.inputJson && tr.inputJson !== "{}" ? <pre className="dm-code">{tr.inputJson}</pre> : null}
-                            {tr.outputJson && tr.outputJson !== "{}" ? <pre className="dm-code">{tr.outputJson}</pre> : null}
-                          </div>
-                        </details>
-                      ))}
-                    </div>
+                    <Activity key={messageKey} group={turn} t={t}>
+                      {liveActivity?.group === turn ? progress : null}
+                    </Activity>
                   );
                 }
 
@@ -1405,36 +1401,7 @@ export function HomeChatStage({
                 );
               })}
 
-              {liveActivity ? (
-                <div
-                  className="dm-thinking-row"
-                  data-tone={activeTone}
-                  data-visual={liveActivity.visual}
-                  data-state={activeForCurrentBot?.state}
-                  aria-live="polite"
-                >
-                  {liveActivity.visual === "bot" ? (
-                    <span className="dm-thinking-seal" aria-hidden="true">
-                      <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
-                    </span>
-                  ) : (
-                    <span className="dm-thinking-dots" aria-hidden="true">
-                      <span className="dm-thinking-dot" />
-                      <span className="dm-thinking-dot" />
-                      <span className="dm-thinking-dot" />
-                    </span>
-                  )}
-                  <span className="dm-shimmer-text" dir="auto">
-                    {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
-                    {liveActivity.elapsedMinutes >= 1 ? (
-                      <>
-                        {" "}
-                        <span className="dm-thinking-elapsed">{`· ${liveActivity.elapsedMinutes} ${t("min")}`}</span>
-                      </>
-                    ) : null}
-                  </span>
-                </div>
-              ) : null}
+              {liveActivity?.group ? null : progress}
 
               {question ? (
                 <section className="dm-prompt-card" aria-label={t("Needs Your Input")}>

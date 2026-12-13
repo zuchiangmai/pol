@@ -1455,7 +1455,14 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
 
   await vi.waitFor(() => expect(box.textContent).toContain("Microgrid Synthesis"));
   expect(box.querySelector(".dm-source-card")?.textContent).toContain("Solar Notes");
-  expect(box.querySelector("details.dm-trace-details")?.textContent).toContain("web_search");
+  const activity = box.querySelector<HTMLButtonElement>(".dm-activity-toggle");
+  expect(activity?.getAttribute("aria-expanded")).toBe("false");
+  expect(box.textContent).not.toContain("web_search");
+  activity?.click();
+  await vi.waitFor(() => expect(box.querySelector("details.dm-trace-details")?.textContent).toContain("web_search"));
+  expect(activity?.getAttribute("aria-expanded")).toBe("true");
+  activity?.click();
+  await vi.waitFor(() => expect(box.textContent).not.toContain("web_search"));
 
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
@@ -2032,7 +2039,7 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
 
   const waiting = "Waiting for a cloud computer. This task will start automatically.";
   const retrying = "All cloud computers are busy. This task will retry automatically.";
-  let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "done" = "queued";
+  let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "stopped" | "done" = "queued";
   device.serve("agent", async (call) => {
     if (call === "state") return { key: "ok", provider: "DeepSeek" };
     if (call === "list") return { jobs: [] };
@@ -2077,6 +2084,35 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
               at: Date.now() - 5_000,
               data: JSON.stringify({ callId: "c1", tool: "query_plugin", input: { app: "events", command: "list" } }),
             },
+          ],
+        };
+      }
+      if (phase === "stopped") {
+        return {
+          job: "dm_shimmer_1",
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          state: "stopped",
+          steps: 10,
+          tokens: 128,
+          stopReason: "Paused",
+          events: [
+            { seq: 1, kind: "user", at: NOW, data: '{"text":"Check connections"}' },
+            ...Array.from({ length: 10 }, (_, i) => {
+              const seq = 2 + i * 3;
+              const call = { callId: String(i), tool: "bash" };
+              return [
+                { seq, kind: "assistant", at: NOW + seq, data: JSON.stringify({ text: `Checking item ${i}`, calls: 1 }) },
+                {
+                  seq: seq + 1,
+                  kind: "tool_call",
+                  at: NOW + seq + 1,
+                  data: JSON.stringify({ ...call, input: { command: "pol events list" } }),
+                },
+                { seq: seq + 2, kind: "tool_result", at: NOW + seq + 2, data: JSON.stringify({ ...call, result: { output: "Evidence" } }) },
+              ];
+            }).flat(),
           ],
         };
       }
@@ -2164,6 +2200,8 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
   await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")?.getAttribute("data-visual")).toBe("bot"));
   expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Checking connections");
   expect(box.querySelector("details.dm-trace-details")).toBeNull();
+  expect(box.querySelectorAll(".dm-activity-toggle")).toHaveLength(1);
+  expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(1);
 
   phase = "plan";
   await model.commands.open.run({ job: "dm_shimmer_1" });
@@ -2171,10 +2209,26 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
     expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toBe("Researching motion design · 2 min"),
   );
 
+  phase = "stopped";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(box.querySelector("[data-status=stopped]")).not.toBeNull());
+  const activity = box.querySelector<HTMLButtonElement>(".dm-activity-toggle");
+  expect(box.querySelectorAll(".dm-activity-toggle")).toHaveLength(1);
+  expect(activity?.textContent).toContain("10");
+  expect(box.textContent).not.toMatch(/bash|Checking item|pol events|Evidence/);
+  expect(box.querySelector(".dm-thinking-row")).toBeNull();
+  activity?.click();
+  await vi.waitFor(() => expect(box.querySelectorAll("details.dm-trace-details")).toHaveLength(10));
+  expect(box.textContent).toContain("Checking item 9");
+  expect(box.textContent).toContain("pol events list");
+  expect(box.textContent).toContain("Evidence");
+  activity?.click();
+  await vi.waitFor(() => expect(box.querySelector("details.dm-trace-details")).toBeNull());
+
   phase = "done";
   await model.commands.open.run({ job: "dm_shimmer_1" });
-  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")).toBeNull());
-  expect(box.textContent).toContain("All clear.");
+  await vi.waitFor(() => expect(box.textContent).toContain("All clear."));
+  expect(box.querySelector(".dm-thinking-row")).toBeNull();
 
   phase = "retrying";
   await model.commands.open.run({ job: "dm_shimmer_1" });

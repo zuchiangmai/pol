@@ -225,7 +225,6 @@ export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslat
   }
   if (labelKey === "Checking connections") return t("Checking connections");
   if (labelKey === "Searching the web") return t("Searching the web");
-  if (labelKey === "Running on Bot computer") return t("Running on Bot computer");
   if (labelKey === "Reading workspace files") return t("Reading workspace files");
   if (labelKey === "Reading slide deck") return t("Reading slide deck");
   if (labelKey === "Transcribing audio") return t("Transcribing audio");
