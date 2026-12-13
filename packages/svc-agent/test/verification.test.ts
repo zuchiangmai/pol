@@ -134,6 +134,7 @@ test("asking which event materials could become an article needs grounded candid
   expect((await h.request(question)).job.state).toBe("done");
   expect((await h.request(question)).job.state).toBe("stopped");
   expect((await h.request("把社区工作坊的素材整理为图文稿。")).job.state).toBe("stopped");
+  expect(requestedGoal("哪些演讲适合写成整理稿？")).toEqual({ kind: "shortlist", count: 1 });
   expect(requestedGoal("哪些演讲适合整理成文章？")).toEqual({ kind: "shortlist", count: 1 });
   expect(requestedGoal(question, { kind: "shortlist", count: 3 })).toEqual({ kind: "shortlist", count: 3 });
   const pending = requestedGoal("把社区工作坊的素材整理为图文稿。");
@@ -323,6 +324,13 @@ test.each([
   expect(h.meter.used(asker)).toBe(10);
 });
 
+test("asking for an edited illustrated article in either wording requires one illustrated draft", () => {
+  for (const ask of ["帮我写一篇整理稿", "帮我生成整理稿", "请写图文稿", "整理稿和图文稿，写一篇就好"]) {
+    expect(requestedGoal(ask)).toMatchObject({ kind: "draft", count: 1, expected: "post_article", illustrated: true });
+  }
+  expect(requestedGoal("帮我做整理稿，先只要纯文字")).toMatchObject({ illustrated: false });
+});
+
 test("a notice cannot be substituted with an unrelated article", async () => {
   const h = mount(draft, { text: "Ready." });
   expect((await h.request("Draft a Friday venue notice.")).job.state).toBe("stopped");
@@ -489,4 +497,39 @@ test("illustrated drafts take precedence over finding the sources and respect an
   expect(requestedGoal("从8场讲座中挑选，写一篇图文稿。")).toMatchObject({ kind: "draft", count: 1 });
   expect(requestedGoal("写文章，不要配图。")).toMatchObject({ kind: "draft", illustrated: false });
   expect(requestedGoal("Write three articles without illustrations.")).toMatchObject({ kind: "draft", count: 3, illustrated: false });
+});
+
+test("a decision about future drafts cannot replace work due in the same turn", () => {
+  const event = (kind: AgentEventRow["kind"], data: object): AgentEventRow => ({
+    kind,
+    seq: 1,
+    at: 1,
+    data: JSON.stringify({ tool: "routine_save", callId: "schedule", ...data }),
+  });
+  const schedule = "after-event:30";
+  const request = event("approval_req", { input: JSON.stringify({ schedule }) });
+  const approved = event("approval_res", { allow: true });
+  const saved = event("tool_result", { result: { ok: true, routine: { bot: "pol", schedule, enabled: true } } });
+  const reviewed = [request, approved, saved];
+  const input = {
+    goal: requestedGoal("Prepare drafts for every public event."),
+    text: "Scheduled.",
+    deliverables: [],
+    published: [],
+    readable: () => false,
+    pending: false,
+  };
+  const check = (events: AgentEventRow[]) => verifyDelivery({ ...input, events }).ok;
+  expect(check(reviewed)).toBe(true);
+  expect(check([request, approved])).toBe(false);
+  expect(check([request, event("approval_res", { allow: false }), saved])).toBe(false);
+  expect(check([event("approval_req", { input: JSON.stringify({ schedule: "after-event:60" }) }), approved, saved])).toBe(false);
+  expect(check([request, event("approval_res", { allow: true, callId: "other" }), saved])).toBe(false);
+  expect(check([request, approved, event("tool_result", { result: { error: "Failed to save" } })])).toBe(false);
+  for (const tool of ["declare_goal", "deliver_draft", "synthesize_deck_article", "handoff_to_bot"]) {
+    expect(check([event("tool_call", { tool }), ...reviewed])).toBe(false);
+  }
+  for (const ask of ["Write a report.", "Write three illustrated articles.", "Publish a notice."]) {
+    expect(verifyDelivery({ ...input, goal: requestedGoal(ask), events: reviewed }).ok).toBe(false);
+  }
 });

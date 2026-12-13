@@ -1,4 +1,4 @@
-import { type ActionOutcome, presentationFile, presentationLabel, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import { type ActionOutcome, presentationFile, presentationLabel, RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import type { AdoptResult } from "../adopt.ts";
 import type {
@@ -21,12 +21,14 @@ import type {
   DemosBot,
   DemosCityPass,
   DemosDeliverable,
+  DemosDraftRef,
   DemosMemoryItem,
   DemosRoutineItem,
   DemosScope,
   DemosSnapshot,
   DemosTaskDetail,
 } from "../model.ts";
+import { parseEventJson } from "../turns.ts";
 import type { DemosStoreProps } from "./store.ts";
 
 export interface DemosFace {
@@ -65,6 +67,7 @@ export interface DemosFace {
   steer(input: {
     readonly text: string;
     readonly job?: string;
+    readonly draftRef?: DemosDraftRef;
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string }>>;
@@ -115,14 +118,14 @@ export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
 }
 
 export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
-  if (bot.custom && bot.prompt.trim() !== "") return bot.prompt;
+  if (bot.custom) return "";
   if (bot.id === "pol") {
     return t("Coordinate daily events, room conflicts, notices, and automated city routines.");
   }
   if (bot.id === "content") {
-    return t("Synthesize talk recordings and slide decks into illustrated articles and clean manuscripts.");
+    return t("Pair slides with the original transcript and prepare an edited, illustrated article.");
   }
-  return bot.prompt || roleLabel(bot.role, t);
+  return "";
 }
 
 export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
@@ -133,46 +136,6 @@ export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
     return t("How should we turn your recording and slides into an article?");
   }
   return t("What would you like me to handle first?");
-}
-
-export function starterPromptLabel(promptText: string, t: DemosTranslator): string {
-  if (promptText === "Check today’s events, room conflicts, and pending notices") {
-    return t("Check today’s events, room conflicts, and pending notices");
-  }
-  if (promptText === "Prepare a weekly city operations briefing for Notices") {
-    return t("Prepare a weekly city operations briefing for Notices");
-  }
-  if (promptText === "Hand off latest Archive recording and deck to Content") {
-    return t("Hand off latest Archive recording and deck to Content");
-  }
-  if (promptText === "Summarize recent residents, roles, and active city services") {
-    return t("Summarize recent residents, roles, and active city services");
-  }
-  if (promptText === "Synthesize recording and PPT into an illustrated article") {
-    return t("Synthesize recording and PPT into an illustrated article");
-  }
-  if (promptText === "Turn an Archive talk recording and deck into a publishable article") {
-    return t("Turn an Archive talk recording and deck into a publishable article");
-  }
-  if (promptText === "Polish talk transcript into a clean publishable article") {
-    return t("Polish talk transcript into a clean publishable article");
-  }
-  if (promptText === "Organize raw seminar links and notes into tagged Archive items") {
-    return t("Organize raw seminar links and notes into tagged Archive items");
-  }
-  if (promptText === "Extract key references and takeaways from attached notes") {
-    return t("Extract key references and takeaways from attached notes");
-  }
-  if (promptText === "Watch for new Archive transcripts and prepare clean summaries") {
-    return t("Watch for new Archive transcripts and prepare clean summaries");
-  }
-  if (promptText === "Check room availability and draft a Friday venue notice") {
-    return t("Check room availability and draft a Friday venue notice");
-  }
-  if (promptText === "Resolve schedule overlaps across upcoming sessions") {
-    return t("Resolve schedule overlaps across upcoming sessions");
-  }
-  return promptText;
 }
 
 export function attachmentMediaBadge(att: Pick<DemosAttachment, "name" | "mime">, t: DemosTranslator): string | undefined {
@@ -217,13 +180,6 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   return app.charAt(0).toUpperCase() + app.slice(1);
 }
 
-export function roleLabel(role: AgentRoleId, t: DemosTranslator): string {
-  if (role === "editor") return t("Editorial Lead");
-  if (role === "curator") return t("Archive Curator");
-  if (role === "clerk") return t("Operations Clerk");
-  return t("General Studio");
-}
-
 export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslator): string {
   if (labelKey === "Task queued") return t("Task queued");
   if (labelKey === "Waiting for a cloud computer. This task will start automatically.") {
@@ -257,12 +213,40 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
   return t("Report");
 }
 
-export function recapPath(task: DemosTaskDetail | undefined) {
+export function eventReview(task: DemosTaskDetail | undefined) {
+  if (task?.state !== "waiting_approval" || task.bot !== RECAP_BOT || task.scope !== "city" || task.pending?.tool !== "routine_save")
+    return;
+  const data = parseEventJson(task.pending.input);
+  if (!data || data.enabled === false || typeof data.schedule !== "string") return;
+  const minutes = recapDelay(data.schedule.trim());
+  if (minutes === undefined) return;
+  return { job: task.job, callId: task.pending.callId, minutes };
+}
+
+export function recapSourceFor(task: DemosTaskDetail | undefined) {
   if (task?.state !== "done" || task.tainted) return;
   const trigger = task.events.find((event) => event.kind === "routine");
-  const source = trigger && recapSource(trigger.data);
+  return trigger && recapSource(trigger.data);
+}
+
+export function recapPath(task: DemosTaskDetail | undefined) {
+  if (!task) return;
+  const source = recapSourceFor(task);
   if (source && recapEditions(task.deliverables, source)) return `/post/recap/${encodeURIComponent(task.job)}`;
   return;
+}
+
+export function draftActions(task: DemosTaskDetail | undefined, selected?: string) {
+  if (!task) return;
+  const pair = recapPath(task);
+  const deliverable = selected
+    ? task.deliverables.find((item) => item.id === selected)
+    : pair
+      ? task.deliverables.find((item) => parseEventJson(item.body)?.edition === "story")
+      : task.deliverables.at(-1);
+  if (!deliverable) return;
+  const edition = pair && parseEventJson(deliverable.body)?.edition;
+  return { job: task.job, deliverable, post: pair && (edition === "story" || edition === "manuscript") ? `${pair}/${edition}` : undefined };
 }
 
 export function adoptNavButtonOf(target: AdoptTarget, t: DemosTranslator): { readonly label: string; readonly route: string } {

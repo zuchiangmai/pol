@@ -1312,7 +1312,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
           ) : null}
 
           <FigureHostContext.Provider value={figureHost}>
-            <EditorContent editor={editor} className="ps-substack-prose" />
+            <EditorContent editor={editor} className="ps-substack-prose" data-transcript={draft.transcriptSlides ? "" : undefined} />
           </FigureHostContext.Provider>
 
           {inlineTrayOpen ? (

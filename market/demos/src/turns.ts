@@ -130,6 +130,7 @@ interface DemosSkillCardTurn {
   readonly seq: number;
   readonly at: number;
   readonly skillId: string;
+  readonly exportable: boolean;
   readonly bot: string;
   readonly name: string;
   readonly summary: string;
@@ -356,6 +357,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   let fallbackText = detail.text?.trim();
   const handoffs = handoffTurns(detail);
   let skipRoutinePrompt = false;
+  const revisedSchedules = new Set<string>();
 
   for (let i = 0; i < detail.events.length; i++) {
     const ev = detail.events[i];
@@ -373,6 +375,10 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
     if (ev.kind === "approval_res") {
       const payload = parseEventJson(ev.data);
+      if (payload?.tool === "routine_save" && payload.revised === true && payload.allow === false && typeof payload.callId === "string") {
+        revisedSchedules.add(payload.callId);
+        continue;
+      }
       if (payload?.tool !== "ask_owner" || typeof payload.callId !== "string") continue;
       const callId = payload.callId;
       const question = toolInputByCallId.get(callId);
@@ -596,6 +602,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           seq: ev.seq,
           at: ev.at,
           skillId: skId,
+          exportable: tool === "skill_save" && resRec.ok === true && sk.tainted === false && sk.bot === detail.bot && !detail.tainted,
           bot: skBot,
           name: skName,
           summary: skSummary,
@@ -628,6 +635,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
 
       if (resRec && (resRec.approved === true || resRec.denied === true)) {
         if (callId) removeOpenTrace(callId);
+        if (tool === "routine_save" && resRec.denied === true && revisedSchedules.delete(callId)) continue;
         const draftRec = isPlainRecord(resRec.draft) ? resRec.draft : undefined;
         const title =
           (typeof draftRec?.summary === "string" && draftRec.summary.trim()) ||

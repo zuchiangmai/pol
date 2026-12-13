@@ -2,9 +2,11 @@ import { RECAP_TASK_PREFIX } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { blocksToTiptapDoc, tiptapDocToBlocks } from "../src/client/article-doc.ts";
 import { buildZuPostCityPayload } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
 import type { PostModel, PostSnapshot } from "../src/model.ts";
+import { hydrateDraft, storedDraft } from "../src/pod-store.ts";
 import { drivePost } from "./cmd-driver.ts";
 
 const city = "did:zu:city";
@@ -122,6 +124,49 @@ function setup(detail: ValueMap, coordinator = true, older = false) {
   const model = drivePost(device.model<PostModel>("post"));
   return { device, model, calls, drafts: () => model.sources.studio.getSnapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
 }
+
+test("a new recap opens the source first and preserves its slides, spoken lines and explicit edition choices", async () => {
+  const spoken = "[0:02] A · Hello!\n[0:06] B · How does it work?";
+  const pictures = [1, 2].map((slide) => ({ ...recap.pictures[0], slide }));
+  const body = {
+    edition: "manuscript",
+    verbatim: true,
+    slideCount: 160,
+    blocks: [
+      { kind: "image", cid, slide: 1 },
+      { kind: "paragraph", text: spoken, timeLabel: "0:02", slide: 1 },
+      { kind: "image", cid, slide: 2 },
+      { kind: "paragraph", text: "[0:15] A · Let’s find out.", timeLabel: "0:15", slide: 2 },
+    ],
+  };
+  const { model, device, drafts } = setup({
+    ...complete,
+    events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ recap: { ...recap, pictures, slideCount: body.slideCount } }) }],
+    deliverables: [draft("story", story), { ...draft("manuscript", []), body: JSON.stringify(body) }],
+  });
+  await device.settle();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  const [source, article] = drafts();
+  if (!source || !article) throw new Error("Missing pair");
+  expect(source).toMatchObject({ id: `recap-${id}-manuscript`, transcriptSlides: 160, targets: [] });
+  expect(article).toMatchObject({ id: `recap-${id}-story`, targets: [] });
+  expect(source.blocks?.map((b) => b.slide)).toEqual([1, 1, 2, 2]);
+  expect(source.blocks?.[2]?.media).toMatchObject({ cid, fromRef: from[1] });
+  const roundtrip = tiptapDocToBlocks(blocksToTiptapDoc(source.blocks), now, source.blocks);
+  expect(roundtrip[1]).toMatchObject({ text: spoken, timeLabel: "0:02", slide: 1 });
+  await model.saveDraft({ ...source, title: "Original recording", blocks: roundtrip });
+  const saved = drafts().find((d) => d.id === source.id);
+  if (!saved) throw new Error("Missing source draft");
+  expect(hydrateDraft(storedDraft(saved))).toMatchObject({ transcriptSlides: 160, title: "Original recording" });
+  const select = (edition?: "story" | "manuscript") => model.commands.syncRecaps.run({ job: summary.job, ...(edition ? { edition } : {}) });
+  expect(await select()).toEqual({ ok: true, data: { draftId: source.id } });
+  expect(await select("story")).toEqual({ ok: true, data: { draftId: article.id } });
+  expect(await select("manuscript")).toEqual({ ok: true, data: { draftId: source.id } });
+  await model.deleteDraft(source.id);
+  expect(await select("manuscript")).toEqual({ ok: true, data: {} });
+  expect(await select()).toEqual({ ok: true, data: { draftId: article.id } });
+  expect(drafts()).toHaveLength(1);
+});
 
 test("imports a completed city recap once as two editable, unscheduled drafts without replacing human changes", async () => {
   const { device, model, calls, drafts } = setup(complete);

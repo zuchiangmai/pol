@@ -1,6 +1,13 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  open: "M6 18 18 6M7 6h11v11",
+  more: "M5 12h.2M12 12h.2M19 12h.2",
+  bots: "M4 6h16M4 12h16M4 18h10",
+  edit: "m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm10-10 4 4",
+  apps: "M4 4h6v6H4zM4 14h6v6H4zM14 14h6v6h-6zM14 7h6m-3-3v6",
+  pass: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 10h4m-4 4h10",
+  chevron: "m9 6 6 6-6 6",
   settings:
     "M10 3h4l.6 2.2 2 .9 2-.9 2.2 3.6-1.6 1.8v2.8l1.6 1.8-2.2 3.6-2-.9-2 .9L14 21h-4l-.6-2.2-2-.9-2 .9-2.2-3.6 1.6-1.8v-2.8L3.2 8.8l2.2-3.6 2 .9 2-.9ZM15.2 12a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 0 1 6.4 0Z",
   close: "m6 6 12 12M6 18 18 6",
@@ -14,7 +21,6 @@ const paths = {
   skill: "m11 4 2.2 6 5.8 2-5.8 2L11 20l-2-6-6-2 6-2Zm7-2v5m-2.5-2.5h5",
   attachment: "M8.5 12.5 16 5a3.5 3.5 0 0 1 5 5l-9.4 9.4a5.5 5.5 0 1 1-7.8-7.8l8.7-8.7m-4 9.6a1.5 1.5 0 1 0 2.1 2.1L17 8",
   routine: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l3 2",
-  calendar: "M4 6q0-1 1-1h14q1 0 1 1v13q0 1-1 1H5q-1 0-1-1ZM8 3v4m8-4v4M4 10h16m-12 4h2m4 0h2",
 };
 
 export function DrawerIcon({ icon, filled = false }: { readonly icon: keyof typeof paths; readonly filled?: boolean }): ReactNode {
@@ -23,7 +29,7 @@ export function DrawerIcon({ icon, filled = false }: { readonly icon: keyof type
       width="19"
       height="19"
       viewBox="0 0 24 24"
-      strokeWidth="1.7"
+      strokeWidth={icon === "more" ? 3 : 1.7}
       stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"

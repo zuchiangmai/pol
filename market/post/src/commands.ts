@@ -10,6 +10,7 @@ import {
   creatorFields,
   defineCommands,
   type NextStepResolver,
+  type RecapEdition,
   recordCodeMap,
   resolveRecordSlug,
   type Schema,
@@ -85,7 +86,7 @@ interface PostCommandOps {
   takeDownNote(key: string): Promise<void>;
   setCredits(key: string, credits: CreatorCredits): Promise<void>;
   refreshConnections(): Promise<void>;
-  syncRecaps(job?: string): Promise<{ draftId?: string }>;
+  syncRecaps(job?: string, edition?: RecapEdition["edition"]): Promise<{ draftId?: string }>;
   startPlatformAuth(
     platform: SocialPlatform,
     owner?: AccountOwner,
@@ -950,12 +951,17 @@ export function postCommands(ops: PostCommandOps) {
     syncRecaps: cmd({
       doc: "Check for completed personal and authorized city event recaps in the background. Return the requested local draft if available, preserving edits and deletions.",
       effect: "write",
-      args: s.object({ job: s.optional(s.doc(s.text(160), "Completed event recap job to open")) }),
+      args: s.object({
+        job: s.optional(s.doc(s.text(160), "Completed event recap job to open")),
+        edition: s.optional(
+          s.doc(s.oneOf("manuscript", "story"), "Open slides with the transcript (manuscript) or the edited article (story)"),
+        ),
+      }),
       ret: s.object({ draftId: s.optional(s.text(128)) }),
       run: (args) =>
         guard("Check city host connectivity and retry post.syncRecaps.", async () => ({
           ok: true,
-          data: await ops.syncRecaps(args.job),
+          data: await ops.syncRecaps(args.job, args.edition),
         })),
     }),
     refreshConnections: cmd({

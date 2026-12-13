@@ -1,6 +1,17 @@
+import type { RecapEdition } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
 
 export type EventDraftMode = "promote" | "recap";
+
+export function recapRouteOf(sub?: string): { job: string; edition?: RecapEdition["edition"] } | undefined {
+  const parts = sub?.trim().split("/");
+  if (parts?.[0] !== "recap" || !parts[1]?.trim() || parts.length > 3) return;
+  const job = parts[1].trim();
+  const edition = parts[2];
+  if (edition === undefined) return { job };
+  if (edition === "story" || edition === "manuscript") return { job, edition };
+  return;
+}
 
 type PostRoute =
   | { readonly kind: "event"; readonly event: string; readonly mode: EventDraftMode; readonly refs: readonly string[] }

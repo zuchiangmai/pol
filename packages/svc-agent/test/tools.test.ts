@@ -9,6 +9,7 @@ import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
 import { buildPolPiBridgeSource } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
+import { recapRoutineContext } from "../src/roles.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -137,6 +138,177 @@ const HOST_TOOLS = [
   "subagents",
 ];
 const BOT_TOOLS = ["memory_save", "memory_remove", "skill_save", "routine_save", "handoff_to_bot"];
+
+test("revising a pending event routine rejects the first schedule and requires an independent second review", async () => {
+  let calls = 0;
+  const requests: string[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-event-change-")), (req) => {
+    const result = { model: "mock-model", tokens: 20, cut: false };
+    requests.push(JSON.stringify(req.messages));
+    calls++;
+    if (calls > 2) return { ...result, text: "The new time is saved." };
+    const args = { schedule: calls === 1 ? "after-event:30" : "after-event:60" };
+    return {
+      ...result,
+      text: "",
+      calls: [{ id: `schedule-${calls}`, type: "function", function: { name: "routine_save", arguments: JSON.stringify(args) } }],
+    };
+  });
+  const user = { asker: ALICE, to: CITY };
+  const routines = () => h.store.listRoutines(CITY, CITY, "pol");
+  try {
+    const started = await h.provider.call("start", { ask: "Prepare drafts after every event.", bot: "pol", owner: CITY }, user);
+    const job = String(started.job);
+    await h.runner.drain();
+    const request = { job, callId: "schedule-1", allow: true };
+    expect(h.store.getJob(job)?.pending?.callId).toBe("schedule-1");
+    await expect(h.provider.call("approve", request, { asker: BOB, to: CITY })).rejects.toThrow();
+    await expect(h.provider.call("approve", { ...request, input: JSON.stringify({ schedule: "after-event:60" }) }, user)).rejects.toThrow(
+      /review/i,
+    );
+    const revision = "改成一小时后。";
+    await h.provider.call("approve", { ...request, allow: false, input: JSON.stringify({ revision }) }, user);
+    await h.runner.drain();
+    expect(requests[1]).toContain(revision);
+    const revised = h.store.eventsAfter(job, 0).find((event) => event.kind === "approval_res");
+    expect(JSON.parse(revised?.data ?? "{}")).toMatchObject({ callId: request.callId, allow: false, revised: true });
+    expect(
+      h.store
+        .eventsAfter(job, 0)
+        .filter((e) => e.kind === "user")
+        .map((e) => JSON.parse(e.data).text),
+    ).toContain(revision);
+    expect(routines()).toEqual([]);
+    expect(h.store.getJob(job)?.pending?.callId).toBe("schedule-2");
+    await expect(h.provider.call("approve", request, user)).rejects.toThrow();
+    await h.provider.call("approve", { ...request, callId: "schedule-2" }, user);
+    await h.runner.drain();
+    expect(routines()).toMatchObject([{ enabled: true, schedule: "after-event:60", asker: ALICE }]);
+    expect(h.store.getJob(job)?.state).toBe("done");
+    expect(requests.at(-1)).toContain("on with schedule after-event:60");
+  } finally {
+    await h.cleanup();
+  }
+}, 30_000);
+
+test("city Pol waits for approval before starting or rescheduling event drafts and pauses the same routine in chat", async () => {
+  let next: { id: string; schedule: string; enabled?: boolean } | undefined = { id: "first", schedule: "after-event:30" };
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-event-chat-")), () => {
+    const reply = { model: "mock-model", tokens: 20, cut: false };
+    if (!next) return { ...reply, text: "Done" };
+    const { id, ...args } = next;
+    next = undefined;
+    return { ...reply, text: "", calls: [{ id, type: "function", function: { name: "routine_save", arguments: JSON.stringify(args) } }] };
+  });
+  const user = { asker: ALICE, to: CITY };
+  const routines = () => h.store.listRoutines(CITY, CITY, "pol");
+  try {
+    const start = await h.provider.call("start", { ask: "Prepare drafts for every public event.", bot: "pol", owner: CITY }, user);
+    const job = String(start.job);
+    const review = async (callId: string, schedule: string, allow: boolean) => {
+      const pending = h.store.getJob(job)?.pending;
+      expect(pending).toMatchObject({ tool: "routine_save", callId });
+      expect(JSON.parse(pending?.input ?? "{}")).toEqual({ schedule });
+      await h.provider.call("approve", { job, callId, allow }, user);
+      await h.runner.drain();
+      const reviewed = h.store.getJob(job);
+      expect(reviewed?.state, reviewed?.stopReason ?? reviewed?.error).toBe("done");
+    };
+    await h.runner.drain();
+    expect(routines()).toEqual([]);
+    await review("first", "after-event:30", false);
+    expect(routines()).toEqual([]);
+    next = { id: "enable", schedule: "after-event:30" };
+    await h.provider.call("say", { job, text: "Start after each event." }, user);
+    await h.runner.drain();
+    expect(routines()).toEqual([]);
+    await review("enable", "after-event:30", true);
+    const initial = routines()[0];
+    expect(initial).toMatchObject({ enabled: true, schedule: "after-event:30", asker: ALICE, plugins: [] });
+    next = { id: "delay", schedule: "after-event:60" };
+    await h.provider.call("say", { job, text: "Make it an hour." }, user);
+    await h.runner.drain();
+    expect(routines()).toEqual([initial]);
+    await review("delay", "after-event:60", true);
+    expect(routines()).toMatchObject([{ ...initial, schedule: "after-event:60" }]);
+    next = { id: "pause", schedule: "after-event:30", enabled: false };
+    await h.provider.call("say", { job, text: "暂停每场活动后自动整理图文稿。" }, user);
+    await h.runner.drain();
+    expect(h.store.getJob(job)?.state).toBe("done");
+    expect(routines()).toMatchObject([{ ...initial, enabled: false, schedule: "after-event:60" }]);
+    expect(recapRoutineContext(h.store, CITY, { owner: CITY, bot: "pol" })).toContain("paused with schedule after-event:60");
+  } finally {
+    await h.cleanup();
+  }
+}, 30_000);
+
+test("event schedules cannot widen a request or overwrite an existing routine through a different trigger", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-event-routine-"));
+  const store = new AgentStore(agentDbPath(dir));
+  const tool = createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000, store }).find((t) => t.name === "routine_save");
+  if (!tool || typeof tool.needsApproval !== "function") throw new Error("Missing routine review");
+  const ctx = {
+    city: CITY,
+    owner: CITY,
+    bot: "pol",
+    asker: ALICE,
+    jobId: "test",
+    signal: new AbortController().signal,
+    is: (who: string | undefined) => who === ALICE,
+    publication: { kind: "foreground" as const, callId: "a" },
+  };
+  const schedule = { schedule: "after-event:30" };
+  const approved = { ...ctx, publication: { kind: "approved" as const, callId: "a" } };
+  try {
+    expect(recapRoutineContext(store, CITY, ctx)).toContain("off");
+    const runsInBackground = { ...ctx, publication: { kind: "routine" as const, callId: "a" } };
+    for (const other of [{ ...ctx, bot: "content" }, { ...ctx, owner: ALICE }, { ...ctx, asker: BOB }, runsInBackground]) {
+      expect(tool.needsApproval(schedule, other)).toBe(false);
+      await expect(tool.execute(schedule, other)).rejects.toThrow(/coordinator/i);
+    }
+    for (const extra of [{ prompt: "Only my events" }, { organizer: ALICE }, { eventType: "ev/event" }, { enabled: "false" }]) {
+      expect(tool.needsApproval({ ...schedule, ...extra }, ctx)).toBe(false);
+      await expect(tool.execute({ ...schedule, ...extra }, ctx)).rejects.toThrow(/all eligible/i);
+    }
+    await expect(tool.execute(schedule, ctx)).rejects.toThrow(/approval/i);
+    await tool.execute({ ...schedule, enabled: false }, ctx);
+    expect(store.listRoutines(CITY, CITY)).toEqual([]);
+    const existing = store.saveRoutine({
+      city: CITY,
+      owner: CITY,
+      asker: ALICE,
+      bot: "pol",
+      name: "Talks",
+      prompt: "Write in English.",
+      role: "editor",
+      enabled: true,
+      triggerKind: "schedule",
+      schedule: "after-event:45",
+      now: 20,
+    });
+    const regular = { id: existing.id, name: "Calendar", prompt: "Check for changes.", schedule: "daily:08:00" };
+    expect(recapRoutineContext(store, CITY, ctx)).toContain("after-event:45");
+    expect(recapRoutineContext(store, CITY, { owner: ALICE, bot: "pol" })).toBe("");
+    expect(recapRoutineContext(store, CITY, { owner: CITY, bot: "content" })).toBe("");
+    await expect(tool.execute(regular, ctx)).rejects.toThrow(/event recap/i);
+    await expect(tool.execute({ ...schedule, id: "unrelated" }, approved)).rejects.toThrow(/event recap/i);
+    expect(store.listRoutines(CITY, CITY)).toEqual([existing]);
+    await tool.execute(schedule, approved);
+    expect(store.listRoutines(CITY, CITY)).toMatchObject([
+      {
+        id: existing.id,
+        name: existing.name,
+        prompt: existing.prompt,
+        role: existing.role,
+        schedule: schedule.schedule,
+        createdAt: existing.createdAt,
+      },
+    ]);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("pi exposes the live host schemas only within the session profile, web, bot and pass gates", async () => {
   const tools = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));

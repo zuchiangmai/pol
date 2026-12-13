@@ -81,6 +81,58 @@ test("a follow-up that prepares a pair tracks the returned job without rewriting
   }
 });
 
+test("a follow-up quotes only the selected article after rechecking its availability and author", async () => {
+  const draft = (id: string, text: string) => ({
+    id,
+    kind: "post_article",
+    title: id,
+    summary: "",
+    createdAt: NOW,
+    body: JSON.stringify({ title: id, blocks: [{ kind: "paragraph", text }] }),
+  });
+  const ref = { job: "older", deliverableId: "edited" };
+  const input = { job: JOB, text: "Shorter, please.", draftRef: ref };
+  let changes: ValueMap = {};
+  const { device, commands, serviceWrites } = await session(async (call, args) => {
+    if (call === "say") return { job: JOB, state: "done" };
+    if (call === "get")
+      return interrupted({
+        job: String(args.job),
+        state: "done",
+        events: [{ ...user, data: JSON.stringify({ text: "Draft it", inChat: true }) }],
+        ...(args.job === ref.job
+          ? { deliverables: [draft("edited", "Use this earlier draft."), draft("source", "Original transcript.")], ...changes }
+          : { deliverables: [draft("latest", "A different story.")] }),
+      });
+    return {};
+  });
+  try {
+    await commands.open.run({ job: ref.job });
+    await commands.open.run({ job: JOB });
+    for (changes of [
+      { bot: "other" },
+      { owner: "another" },
+      { tainted: true },
+      { events: [user] },
+      { deliverables: [] },
+      { state: "running" },
+    ]) {
+      expect((await commands.steer.run(input)).ok).toBe(false);
+    }
+    expect(serviceWrites()).toHaveLength(0);
+    changes = {};
+    expect((await commands.steer.run(input)).ok).toBe(true);
+    expect(serviceWrites()).toHaveLength(1);
+    expect(serviceWrites()[0]?.input).toMatchObject({
+      job: JOB,
+      text: "Shorter, please.",
+      attachments: [{ text: "# edited\n\nUse this earlier draft." }],
+    });
+  } finally {
+    device.dispose();
+  }
+});
+
 test("resume addresses one interrupted turn and leaves later Bot selection alone", async () => {
   let finish: () => void = () => {};
   const response = new Promise<void>((resolve) => {

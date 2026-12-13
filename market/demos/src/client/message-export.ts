@@ -48,3 +48,26 @@ export function downloadMessageFile(name: string, content: string, kind: "md" | 
     return false;
   }
 }
+
+export function skillMarkdown(skill: { readonly name: string; readonly summary: string; readonly steps: readonly string[] }): string {
+  const line = (value: string) => value.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const title = line(skill.name);
+  const slug =
+    title
+      .toLowerCase()
+      .replace(/\P{ASCII}/gu, (letter) => `-${letter.codePointAt(0)?.toString(36)}-`)
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 64)
+      .replace(/^-|-$/g, "") || "demos-skill";
+  return [
+    "---",
+    `name: ${JSON.stringify(slug)}`,
+    `description: ${JSON.stringify(line(skill.summary) || title)}`,
+    "---",
+    "",
+    `# ${title}`,
+    "",
+    ...skill.steps.map((step, i) => `${i + 1}. ${line(step)}`),
+    "",
+  ].join("\n");
+}

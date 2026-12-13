@@ -84,7 +84,9 @@ test("post interface plugin registers into main when model arrives and unregiste
   const replyCalls: ({ readonly force?: boolean } | undefined)[] = [];
   const studioCell = cell(SNAP);
   const recapId = `recap-${"ab".repeat(16)}-`;
-  const syncRecaps = vi.fn(async (job?: string) => (job === "recap-1" ? { draftId: `${recapId}story` } : {}));
+  const syncRecaps = vi.fn(async (job?: string, edition?: string) =>
+    job === "recap-1" ? { draftId: recapId + (edition ?? "story") } : {},
+  );
   const ops = {
     readStudio: async () => studioCell.getSnapshot(),
     createDraft: async () => "d2",
@@ -184,11 +186,40 @@ test("post interface plugin registers into main when model arrives and unregiste
   }));
   studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...pair] });
   frame.open("post", "recap/recap-1");
-  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1"));
+  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", undefined));
   const partner = () => [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")][0];
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Transcript"));
   partner()?.click();
-  await vi.waitFor(() => expect(partner()?.textContent).toBe("Illustrated Story"));
+  await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Article"));
+  frame.open("other");
+  await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
+  const cards = pair.map((d) =>
+    d.id.endsWith("-manuscript")
+      ? {
+          ...d,
+          transcriptSlides: 150,
+          blocks: [
+            {
+              id: "s1",
+              kind: "image" as const,
+              slide: 1,
+              media: { cid: "page-1", mime: "image/png", fromRef: "did:zu:host~deck", origin: "archive" as const },
+            },
+            ...d.blocks,
+          ],
+        }
+      : d,
+  );
+  studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...cards] });
+  frame.open("post", "recap/recap-1/manuscript");
+  await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", "manuscript"));
+  const selectedEdition = () => frame.box.querySelector('.ps-linked-pill [aria-current="true"]')?.textContent;
+  await vi.waitFor(() => expect(selectedEdition()).toBe("Slides + Transcript"));
+  expect(partner()?.textContent).toBe("Edited Article");
+  expect(frame.box.querySelector('a[href^="/archive/b/"]')?.textContent).toContain("150");
+  partner()?.click();
+  await vi.waitFor(() => expect(selectedEdition()).toBe("Edited Article"));
+  expect(partner()?.textContent).toBe("Slides + Transcript");
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   await app.dispose();
