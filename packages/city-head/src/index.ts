@@ -20,6 +20,7 @@ import {
   sitemapXml,
   siteOf,
 } from "./head.ts";
+import { renderIcons } from "./icons.ts";
 
 export const name = "city-head";
 export const inject = ["http", "cities"];
@@ -65,8 +66,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const page = readFileSync(file, "utf8");
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
 
-  let seen: { readonly logo: string; readonly version: string; readonly at: Logo } | undefined;
-  const look = (logo: string): { readonly version: string; readonly at: Logo } => {
+  let seen: { readonly logo: string; readonly version: string; readonly at: Logo; icons?: ReturnType<typeof renderIcons> } | undefined;
+  const look = (logo: string) => {
     if (seen?.logo !== logo) {
       const version = createHash("sha256").update(logo).digest("hex").slice(0, 16);
       seen = { logo, version, at: { path: `/.well-known/${PREFIX}logo?v=${version}`, icon: iconTypeOf(logo) } };
@@ -105,12 +106,26 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           return text(robotsTxt(site, indexed), "text/plain; charset=utf-8");
         case "sitemap.xml":
           return text(sitemapXml(site, indexed), "application/xml; charset=utf-8");
-        case "logo": {
-          const picture = body?.logo === undefined ? undefined : logoOf(body.logo);
-          if (body?.logo === undefined || picture === undefined) return problem(404, "the city's card has no logo");
-          const { version } = look(body.logo);
-          const etag = `"${version}"`;
-          const keep = new URL(req.url).searchParams.get("v") === version ? "public, max-age=31536000, immutable" : "no-cache";
+        case "logo":
+        case "icon-180.png":
+        case "icon-192.png":
+        case "icon-512.png":
+        case "favicon.ico":
+        case "manifest.webmanifest": {
+          if (body?.logo === undefined) return problem(404, "the city's card has no logo");
+          const current = look(body.logo);
+          const { version, at } = current;
+          let picture: ReturnType<typeof logoOf>;
+          if (rest === "logo") picture = logoOf(body.logo);
+          else if (at.icon) {
+            current.icons ??= renderIcons(body.logo, at.icon, file, version);
+            picture = (await current.icons).get(rest);
+          }
+          if (!picture) return problem(404, "no image for this city icon");
+          const tag = rest === "manifest.webmanifest" ? createHash("sha256").update(picture.bytes).digest("hex").slice(0, 16) : version;
+          const etag = `"${tag}"`;
+          const pinned = rest !== "manifest.webmanifest" && new URL(req.url).searchParams.get("v") === version;
+          const keep = pinned ? "public, max-age=31536000, immutable" : "no-cache";
           const headers = { "content-type": picture.type, "cache-control": keep, etag, ...CORS };
           if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
           return new Response(picture.bytes, { status: 200, headers: { ...headers, "content-length": String(picture.bytes.length) } });
