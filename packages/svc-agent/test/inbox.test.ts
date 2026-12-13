@@ -43,6 +43,7 @@ function mount(
   const sandbox = vm.sandbox();
   const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
+  const toolCounts: number[] = [];
   const systems: string[] = [];
   const userTurns: string[][] = [];
   const { provider, runner, gate } = agentProvider({
@@ -61,6 +62,7 @@ function mount(
       provider: "Mock",
       model: "inbox-v1",
       async chat(req) {
+        toolCounts.push(req.tools?.length ?? 0);
         systems.push(req.messages.find((m) => m.role === "system")?.content ?? "");
         const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
         userTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
@@ -80,8 +82,87 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, systems, close, vm, gate, userTurns, sandbox };
+  return { provider, runner, store, meter, prompts, systems, close, vm, gate, userTurns, sandbox, toolCounts };
 }
+
+test.each([
+  ["failed", "在吗", true],
+  ["stopped", "What’s on today?", false],
+] as const)("a new message leaves a %s event job and its audio alone", async (state, text, withHome) => {
+  const h = mount(workspace(), (message) => {
+    if (message === "Prepare the two drafts") throw new ProviderError("Provider", 503, "Busy");
+    return { text: "Here." };
+  });
+  const bot = { ...home, bot: withHome ? "custom-assistant" : "pol", owner: city, role: "editor" as const };
+  const prior = withHome ? h.runner.start(asker, { ...bot, role: "general", ask: "Hello" }) : undefined;
+  await h.runner.drain();
+  const recap = {
+    id: "1".repeat(32),
+    event: "workshop",
+    from: ["slides"],
+    pictures: [{ ref: "slides", cid: "picture", mime: "image/png", size: 1 }],
+    reviewOnly: true,
+    audio: "recording",
+  };
+  const { job } = h.runner.start(
+    asker,
+    {
+      ...bot,
+      ask: "Prepare the two drafts",
+      attachments: [{ name: "session.json", mime: "application/json", text: JSON.stringify(recap) }],
+    },
+    { kind: "routine", eventPayload: { manual: true, direct: true, recap } },
+  );
+  if (state === "stopped") h.runner.stop(asker, job);
+  await h.runner.drain();
+  const previous = h.store.getJob(job);
+  expect(previous?.state).toBe(state);
+  expect(h.store.recap(job)?.audio).toBe("recording");
+  const history = h.store.eventsAfter(job, 0);
+  const next = await h.provider.call("say", { job, text }, { asker, to: city });
+  await h.runner.drain();
+  expect(next.job).not.toBe(job);
+  if (prior) expect(next.job).toBe(prior.job);
+  expect(h.store.getJob(String(next.job))?.role).toBe("general");
+  expect(next.job).toBe(h.store.getBotHead(city, city, bot.bot, asker)?.homeJobId);
+  expect(h.store.getJob(job)).toEqual(previous);
+  expect(h.store.eventsAfter(job, 0)).toEqual(history);
+  expect(() => h.runner.say(asker, job, "Just checking")).toThrow(/resum/i);
+  expect(h.prompts.at(-1)).toBe(text);
+  expect(h.userTurns.at(-1)).not.toContain("Prepare the two drafts");
+  expect(h.systems.at(-1)).not.toMatch(/two-edition delivery goal|session\.json/);
+  if (state === "failed") {
+    expect(h.toolCounts.at(-1)).toBe(0);
+    expect(h.vm.piRuns.at(-1)?.tools).not.toContain("pol_transcribe_audio");
+    expect(h.vm.piRuns.at(-1)?.tools).not.toContain("pol_synthesize_deck_article");
+  }
+  const continued = await h.provider.call("say", { job, text: "请继续", soul: "Reply to the city." }, { asker, to: city });
+  expect(continued.job).toBe(job);
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("Resume the interrupted task");
+  expect(h.systems.at(-1)).toContain("two-edition delivery goal");
+  expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
+});
+
+test("a presence check uses Pi without tools for only that turn, even with an old recording", async () => {
+  const h = mount(workspace());
+  const exec = vi.spyOn(h.sandbox, "exec");
+  const { job } = h.runner.start(asker, {
+    ...home,
+    role: "editor",
+    ask: "Check this recording",
+    attachments: [{ name: "talk.mp3", mime: "audio/mpeg", base64: "YWJj" }],
+  });
+  await h.runner.drain();
+  for (const text of ["在嗎？", "Are you there?", "在吗，麻烦把刚才的录音转写一下"]) {
+    await h.provider.call("say", { job, text }, { asker, to: city });
+    await h.runner.drain();
+  }
+  expect(h.toolCounts.map((n) => n > 0)).toEqual([true, false, false, true]);
+  const invocations = exec.mock.calls.map(([input]) => input.code).filter((code) => code.includes("exec pi --mode json"));
+  expect(invocations.map((code) => code.includes("--no-tools"))).toEqual([false, true, true, false]);
+  expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
+});
 
 test("the editor keeps conversation language separate from tools, source material and drafts", async () => {
   const h = mount(workspace());
@@ -721,7 +802,7 @@ test("a second SQLite connection respects live leases and fences late events aft
   expect(second.eventsAfter(job.id, 0).some((event) => event.kind === "done")).toBe(false);
 });
 
-test("reviewing an interrupted dispatch keeps later steering for an explicit continuation", async () => {
+test.each(["continue", "say", "start"])("only an explicit continuation carries pending steering across a restart (%s)", async (method) => {
   const root = workspace();
   const first = mount(root);
   const { job } = first.runner.start(asker, { ...home, ask: "Original outbound" });
@@ -733,11 +814,18 @@ test("reviewing an interrupted dispatch keeps later steering for an explicit con
   const again = mount(root);
   expect(again.store.getJob(job)?.state).toBe("stopped");
   expect(again.prompts).toEqual([]);
-  again.runner.say(asker, job, "I checked the previous operation");
+  const message = method === "continue" ? "Continue" : method === "say" ? "在吗" : "What’s on today?";
+  if (method === "start") expect(again.runner.start(asker, { ...home, ask: message }).job).toBe(job);
+  else again.runner.say(asker, job, message);
   await again.runner.drain();
   expect(again.prompts).toHaveLength(1);
-  expect(again.prompts[0]).toContain("Include the extra note");
-  expect(again.prompts[0]).not.toContain("Original outbound");
+  if (method === "continue") {
+    expect(again.prompts[0]).toContain("Original outbound");
+    expect(again.prompts[0]).toContain("Include the extra note");
+  } else {
+    expect(again.prompts).toEqual([message]);
+    if (method === "say") expect(again.toolCounts).toEqual([0]);
+  }
 });
 
 test("uncertain outbound work is held for review after lease expiry, never automatically sent twice", () => {

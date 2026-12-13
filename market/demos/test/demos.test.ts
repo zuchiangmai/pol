@@ -1738,7 +1738,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
 });
 
 describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive poller, memories, routines, and handoff under cityDid", () => {
-  test("projects chronological multi-turn events with attachments, steer, routine, handoff, tool traces, web citations, and live draftText", () => {
+  test("projects chronological multi-turn events with attachments, steer, routine, handoff, web citations, and live draftText", () => {
     const detail: DemosTaskDetail = {
       job: "job_turns_1",
       bot: "content",
@@ -1874,18 +1874,9 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     };
 
     const turns = projectHomeTurns(detail);
-    expect(turns.map((t) => t.kind)).toEqual([
-      "routine",
-      "tools",
-      "assistant",
-      "checkpoint",
-      "deliverable",
-      "user",
-      "user",
-      "handoff",
-      "assistant",
-    ]);
+    expect(turns.map((t) => t.kind)).toEqual(["routine", "assistant", "checkpoint", "deliverable", "user", "user", "handoff", "assistant"]);
 
+    expect(turns[1]).toMatchObject({ citations: [{ title: "Civic Microgrid Report 2026" }] });
     const deliv = detail.deliverables[0];
     expect(deliv).toBeDefined();
     if (deliv) {
