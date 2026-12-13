@@ -1570,6 +1570,12 @@ export class AgentStore {
             `Use the matching memory id (${related.map((m) => m.id).join(", ")}) to correct it, or distinct:true for an independent fact.`,
           );
         }
+        if (!matched && intent === "fact") {
+          const repeated = existing.find(
+            (m) => !m.skill && !/^skill:/i.test(m.topic) && m.tainted === (input.tainted === true) && m.text === cleanText,
+          );
+          if (repeated) return repeated;
+        }
       }
 
       const targetId = explicitId ?? matched?.id ?? `mem_${randomUUID().replace(/-/g, "").slice(0, 12)}`;

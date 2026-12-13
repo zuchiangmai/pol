@@ -72,6 +72,41 @@ test("a single fenced review is still validated as a whole, without extracting J
   }
 });
 
+test("a Bot repeating a complete fact under a translated topic keeps one correctable memory", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const text = "团队周报先写结论，再写计划。";
+    const original = store.saveMemory({ ...scope, text, topic: "周报规范", now: 1 }, "fact");
+    const replay = { ...scope, topic: "weekly_report_format", text, now: 2 };
+    expect(store.saveMemory(replay, "fact")).toEqual(original);
+    const update = store.saveMemory({ ...replay, id: original.id, text: "团队周报先列风险，再说进度。", now: 3 }, "fact");
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toEqual([update]);
+    store.deleteMemory(scope.city, scope.owner, scope.bot, original.id);
+    expect(store.countMemories(scope.city, scope.owner, scope.bot)).toBe(0);
+    expect(() => store.saveMemory({ ...replay, id: original.id }, "fact")).toThrow();
+  } finally {
+    store.close();
+  }
+});
+
+test("equal text does not collapse explicit facts, unrelated scopes, protected notes or skills", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const a = { ...scope, text: "English", topic: "Slides", now: 1 };
+    const first = store.saveMemory(a, "fact");
+    const b = { ...a, topic: "Transcript", now: 2 };
+    expect(store.saveMemory(b, "distinct").id).not.toBe(first.id);
+    expect(store.saveMemory({ ...b, topic: "Private", tainted: true }, "fact")).toMatchObject({ topic: "Private", tainted: true });
+    expect(store.saveMemory({ ...b, topic: "Manual" }).topic).toBe("Manual");
+    expect(store.saveMemory({ ...b, bot: "another" }, "fact").bot).toBe("another");
+    const card = store.saveMemory({ ...scope, ...skillCard(skill), skill, now: 3 });
+    expect(store.saveMemory({ ...b, topic: "Notes", text: card.text }, "fact").id).not.toBe(card.id);
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toContainEqual(first);
+  } finally {
+    store.close();
+  }
+});
+
 test("a correction must identify the preference, a second fact can be explicitly distinct", () => {
   const store = new AgentStore(":memory:");
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
