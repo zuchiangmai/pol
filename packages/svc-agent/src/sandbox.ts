@@ -116,7 +116,7 @@ function failureCategory(reply: ExeReply): string {
   if (reply.status === 402 || /billing|subscription|payment|spending limit/i.test(detail)) return "billing";
   if (
     reply.status === 429 ||
-    reply.status === 503 ||
+    (reply.status === 503 && /busy|temporarily unavailable|overloaded/i.test(detail)) ||
     /vm[_ -](count )?(limit|quota)|too many (vms|requests)|limit of .* vms|maximum (number of )?vms|insufficient (cpu|memory|capacity|resources)|pool (is )?full|capacity (exceeded|unavailable)|out of resources|rate[_ -]limit|exceed.*(vm|machine)|can't create more than/i.test(
       detail,
     )

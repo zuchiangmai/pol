@@ -1776,7 +1776,10 @@ export class AgentRunner {
     run.promise = this.store.inbox
       .withRun(lease, () => this.runLoop(jobId, run))
       .finally(() => {
-        if (this.active.get(jobId) === run) this.active.delete(jobId);
+        if (this.active.get(jobId) === run) {
+          this.active.delete(jobId);
+          if (!this.disposed) this.getSandbox()?.releaseSession?.(jobId);
+        }
         this.wakeQueue();
       });
   }
@@ -2559,7 +2562,7 @@ export class AgentRunner {
         job = this.store.getJob(jobId) ?? currentPiJob;
       }
     } catch (err) {
-      if (this.active.get(jobId) !== run || !this.store.inbox.isCurrent(run.lease)) return;
+      if (this.disposed || this.active.get(jobId) !== run || !this.store.inbox.isCurrent(run.lease)) return;
       if (run.stopped || this.disposed) {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
         return;
