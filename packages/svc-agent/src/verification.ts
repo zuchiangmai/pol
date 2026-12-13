@@ -4,6 +4,7 @@ import { asArray, asObject } from "@pol/svc-kit";
 import { eventRequest } from "./event-request.ts";
 import { inputDigest } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
+import { responsibility } from "./memory-review.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
 import { ARCHIVE_MCP_READ, ARCHIVE_READ, followsArchiveIndex, pageIsIntact } from "./tool-results.ts";
 
@@ -124,9 +125,25 @@ function requestedCount(text: string, kind: "draft" | "shortlist", previous: Goa
   return previous.kind === kind ? previous.count : count;
 }
 
+function describesPreference(text: string): boolean {
+  const sentence = text.replace(/[。！？.!?]+$/u, "");
+  if (/[。！？.!?；;\n]|[请請](?![问問])|[帮幫]我|[给給]我|替我|直接|现在|現在|马上|馬上|开始|開始/u.test(sentence)) return false;
+  if (/^which\b[^,]*\b(?:default|usually|prefer)\b[^,]*$/.test(sentence)) return true;
+  const standing = !/[，,]|[一二两三四五六七八九十\d][篇份]|\b(?:now|today|this|one|two|a|an)\b/u.test(sentence);
+  if (standing && sentence.search(responsibility) === 0) return true;
+  const at = sentence.search(/默认|预设|預設|通常|一般|偏好/u);
+  if (at < 1) return false;
+  const context = sentence.slice(0, at);
+  if (standing && /[以今][后後]|每次/u.test(context)) return true;
+  return (
+    /我|要[写寫]|[时時]候?[，,]?\s*$/u.test(context) &&
+    /^[^，,]{0,12}(?:什么|什麼|哪|怎么|怎麼|如何)[^，,]{0,16}$/u.test(sentence.slice(at))
+  );
+}
+
 export function requestedGoal(input: string, previous: Goal = { kind: "answer" }): Goal {
-  const text = input.trim().toLowerCase();
-  const inquiry = eventRequest(text);
+  const inquiry = eventRequest(input.toLowerCase());
+  const text = inquiry.withoutTitle;
   if (inquiry.missingOnly && !inquiry.draft && (previous.kind === "answer" || previous.kind === "shortlist")) {
     return { kind: "shortlist", count: requestedCount(text, "shortlist", previous), missingOnly: true };
   }
@@ -166,6 +183,7 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
   ) {
     return { kind: "shortlist", count: requestedCount(text, "shortlist", previous) };
   }
+  if (!inquiry.draft && describesPreference(text)) return previous;
   const fragment =
     /(?:写|起|拟|改|想)(?:个|[一二两三四五六七八九十\d]+[个段条种版])?(?:中文|英文|[简短小]{1,2})?(?:标题|题目|导语|开场|开头|图注|摘要)|(?:只|仅)(?:写|改|拟|给|需要)[^。？！\n]{0,24}的(?:标题|导语|开场|开头|图注|摘要)|\b(?:draft|write|revise|suggest|propose)\s+(?:(?:an?|the|two|three|short|brief)\s+)*(?:titles?|headlines?|captions?|opening|introduction|leads?)\b/.test(
       text,
