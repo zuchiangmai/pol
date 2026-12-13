@@ -19,12 +19,6 @@ export interface SleepBoard {
   sources: SleepSource[];
 }
 
-async function loadSleepBoard(deps: Pick<Deps, "db" | "profile">, now: number): Promise<SleepBoard> {
-  const p = await deps.profile.get().catch(() => ({ birth: undefined }));
-  const age = p.birth ? ageOf(p.birth, now) : null;
-  return deps.db.rpc.sleepSummary({ today: localToday(now), age });
-}
-
 export const NEED = 5;
 
 function versus(d: number, show: (d: number) => string): string {
@@ -164,11 +158,22 @@ export function useSleepBoard(
   const [board, setBoard] = useState<SleepBoard | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const now = useToday();
+  const [birth, setBirth] = useState<{ birth: string | undefined } | null>(null);
   useEffect(() => {
-    if (!on) return;
     let live = true;
     void stamp;
-    void loadSleepBoard(deps, now).then(
+    void deps.profile.get().then(
+      (p) => live && setBirth({ birth: p.birth }),
+      () => live && setBirth({ birth: undefined }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, stamp]);
+  useEffect(() => {
+    if (!on || !birth) return;
+    let live = true;
+    void deps.db.rpc.sleepSummary({ today: localToday(now), age: birth.birth ? ageOf(birth.birth, now) : null }).then(
       (b) => {
         if (!live) return;
         setBoard(b);
@@ -183,6 +188,6 @@ export function useSleepBoard(
     return () => {
       live = false;
     };
-  }, [deps, now, stamp, on]);
+  }, [deps, now, on, birth]);
   return { board, failed, now };
 }

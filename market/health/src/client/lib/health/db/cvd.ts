@@ -204,15 +204,17 @@ function bpWindow(db: Db, now: number): BpWindow | null {
 const ANSWER_VALUES = new Set(["yes", "no", "unsure"]);
 const SMOKING_VALUES = new Set(["current", "former", "never", "unsure"]);
 
-function answers(db: Db, now: number): Answers {
+function answers(db: Db, now: number): { answers: Answers; at: number | null } {
   const out = {} as Record<keyof Answers, string | null>;
+  let at: number | null = null;
   for (const [k, code] of Object.entries(ANSWER_CODES) as [keyof Answers, string][]) {
     const r = db.all<Row>(`${ROWS} AND s.connector = ? ORDER BY o.start_ms DESC LIMIT 1`, [code, SURVEY_SOURCE.connector])[0];
+    if (r) at = Math.max(at ?? 0, Number(r.start_ms));
     const max = k === "pregnant" ? PREGNANCY_MAX_AGE : ANSWER_MAX_AGE;
     const ok = r && typeof r.value === "string" && (k === "smoking" ? SMOKING_VALUES : ANSWER_VALUES).has(r.value);
     out[k] = ok && now - Number(r.start_ms) <= max ? (r.value as string) : null;
   }
-  return out as Answers;
+  return { answers: out as Answers, at };
 }
 
 const text = <T extends string>(v: SettingValue, ok: readonly T[]): T | null =>
@@ -245,11 +247,7 @@ export function cvdRecord(db: Db, now: number): CvdRecord {
   }
   const num = (v: SettingValue) => (typeof v === "number" ? v : null);
   const month = now - 30 * DAY;
-  const at = db.all<{ at: number | null }>(
-    `SELECT max(o.start_ms) AS at FROM v_observation o JOIN metric m ON m.id = o.metric_id JOIN source s ON s.id = o.source_id
-      WHERE s.connector = ? AND m.code LIKE 'x:cvd\\_%' ESCAPE '\\'`,
-    [SURVEY_SOURCE.connector],
-  )[0]?.at;
+  const said = answers(db, now);
   return {
     panel: s["board.panel.cvd"] === "on",
     region: typeof s["cvd.region"] === "string" ? s["cvd.region"] : null,
@@ -262,8 +260,8 @@ export function cvdRecord(db: Db, now: number): CvdRecord {
       bp: num(s["cvd.nudge.bp"] ?? null),
       flag: num(s["cvd.nudge.flag"] ?? null),
     },
-    answers: answers(db, now),
-    answeredAt: at == null ? null : Number(at),
+    answers: said.answers,
+    answeredAt: said.at,
     bp: bpWindow(db, now),
     waist: latest(db, [["x:waist_circumference", 1]]),
     labs,

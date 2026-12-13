@@ -151,7 +151,10 @@ describe("health tracking row", () => {
   });
 
   it("shows the sleep level, a missing-nights count or a way to connect", () => {
-    expect(sleepTile(undefined)).toMatchObject({ main: null, sub: null });
+    expect(tileText(sleepTile(undefined))).toBe("SleepLoading…");
+    expect(tileText(boardTiles(["cvd"], { board: SLEEP, failed: false }, { view: null, failed: false })[0] as TileModel)).toBe(
+      "CardiovascularLoading…",
+    );
     expect(tileText(sleepTile(SLEEP))).toBe("SleepGood7 hr 37 min");
     const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
     expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");

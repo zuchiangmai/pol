@@ -46,6 +46,16 @@ function Ring({ value, tone, word }: { value: number; tone: string; word: string
   );
 }
 
+function Waiting() {
+  return (
+    <span className="h-tile-wait">
+      <span aria-hidden="true" />
+      <span aria-hidden="true" />
+      <span className="visually-hidden">{t("Loading…")}</span>
+    </span>
+  );
+}
+
 export function sleepTile(board: SleepBoard | null | undefined, failed = false): TileModel {
   const base = { key: "sleep", name: t("Sleep"), to: "health/sleep", dot: false, dim: false };
   const s = board?.summary ?? null;
@@ -55,7 +65,7 @@ export function sleepTile(board: SleepBoard | null | undefined, failed = false):
     </span>
   );
   if (failed && !board) return { ...base, main: icon, sub: t("Can’t read the data."), cta: null };
-  if (board === undefined) return { ...base, main: null, sub: null, cta: null };
+  if (board === undefined) return { ...base, main: <Waiting />, sub: null, cta: null };
   if (s?.score) {
     const word = scoreBand(s.score.total);
     const tone = s.score.total >= 80 ? "ok" : s.score.total >= 60 ? "warn" : "bad";
@@ -196,7 +206,7 @@ export function boardTiles(
       key: "cvd",
       name: t("Cardiovascular", { $ctx: "health tracking" }),
       to: "health/cvd",
-      main: null,
+      main: cvd.failed ? null : <Waiting />,
       sub: cvd.failed ? t("Can’t read the data.") : null,
       cta: null,
       dot: false,
