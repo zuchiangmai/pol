@@ -13,6 +13,7 @@ import {
   parseBodyJson,
   previewDeliverable,
 } from "../model.ts";
+import { ArchiveRecap } from "./archive-recap.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { Markdown, RichHtmlBlocks } from "./markdown.tsx";
 import {
@@ -38,6 +39,7 @@ interface PaperCanvasProps {
   readonly cityClosed: boolean;
   readonly busy: boolean;
   readonly adopt: DemosFace["adopt"];
+  readonly archiveRecap?: DemosFace["archiveRecap"];
   readonly go: DemosProps["go"];
   readonly toast: DemosProps["toast"];
   readonly onSelectDeliverable: (deliverableId: string) => void;
@@ -80,6 +82,7 @@ export function PaperCanvasPane({
   cityClosed,
   busy,
   adopt,
+  archiveRecap,
   go,
   toast,
   onSelectDeliverable,
@@ -116,6 +119,8 @@ export function PaperCanvasPane({
   const slides = article ? preview.transcriptSlides : undefined;
   const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;
   const partial = slides && preview.kind === "post_article" && preview.blocks.filter((b) => b.kind === "image").length < slides;
+  const hasRecording = source && source.from.length >= 2 && (source.audio || source.transcript || source.parts?.length);
+  const canArchive = canManageCity && !cityClosed && hasRecording && source.pictures.some((p) => p.slide && p.slide > 0);
 
   return (
     <aside
@@ -397,6 +402,19 @@ export function PaperCanvasPane({
               <Button type="button" variant={article ? "primary" : "ghost"} onClick={() => go(navSpec.route)}>
                 {navSpec.label}
               </Button>
+            ) : null}
+
+            {canArchive && archiveRecap && editions?.article === deliverable.id && preview.kind === "post_article" ? (
+              <ArchiveRecap
+                key={source.id}
+                job={job}
+                deliverableId={deliverable.id}
+                article={preview}
+                archiveRecap={archiveRecap}
+                busy={busy}
+                go={go}
+                t={t}
+              />
             ) : null}
 
             {pair ? (

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { type RecapSource, recapSlidesHref } from "@pol/app-kit";
+import type { ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
@@ -47,7 +48,10 @@ const story: DemosDeliverable = {
   }),
 };
 
-function open(drafts: DemosDeliverable[], paired: boolean) {
+type Options = Partial<Pick<ComponentProps<typeof PaperCanvasPane>, "source" | "archiveRecap" | "cityClosed" | "canManageCity" | "busy">>;
+type ArchiveRecap = NonNullable<Options["archiveRecap"]>;
+
+function open(drafts: DemosDeliverable[], paired: boolean, options: Options = {}) {
   const box = document.createElement("div");
   const root = createRoot(box);
   const go = vi.fn();
@@ -74,6 +78,7 @@ function open(drafts: DemosDeliverable[], paired: boolean) {
           onSelectDeliverable={select}
           onClose={vi.fn()}
           t={(key, data) => key.replace("{count}", String(data?.count))}
+          {...options}
         />,
       ),
     );
@@ -126,6 +131,135 @@ test("both copy formats preserve every source timestamp exactly once", () => {
   for (const text of [deliverableToCleanArticleText(manuscript), deliverableToMarkdown(manuscript)]) {
     expect(text.match(/\[\d+:\d+\]/g)).toEqual(["[0:04]", "[0:09]", "[1:02]"]);
     expect(text).not.toContain("Editorial summary");
+  }
+});
+
+const recorded = { ...source, from: [ref, "did:zu:host~audio"], audio: "recording" };
+const archived = {
+  id: "garden",
+  code: "garden",
+  channelId: "recording",
+  href: "/archive/b/garden?article=zh-Hans",
+  created: true,
+  articleCreated: true,
+  sections: 2,
+  lang: "zh-Hans",
+};
+const dialog = () => document.querySelector('[role="dialog"]');
+const action = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === label);
+
+test("Archive requires a connected, writable, paired article with slides and a recording", () => {
+  const archiveRecap = vi.fn<ArchiveRecap>();
+  for (const options of [
+    { source: recorded },
+    { archiveRecap, source },
+    { archiveRecap, source: { ...recorded, from: [ref] } },
+    { archiveRecap, source: { ...source, from: recorded.from } },
+    { archiveRecap, source: { ...recorded, pictures: [] } },
+    { archiveRecap, source: recorded, cityClosed: true },
+    { archiveRecap, source: recorded, canManageCity: false },
+  ]) {
+    const paper = open([story, manuscript], true, options);
+    try {
+      paper.select(story.id);
+      expect(paper.button("Add to Archive")).toBeUndefined();
+      expect(paper.button("Open in Post")).toBeDefined();
+    } finally {
+      paper.close();
+    }
+  }
+  const busy = open([story, manuscript], true, { archiveRecap, source: recorded, busy: true });
+  const unpaired = open([story], false, { archiveRecap, source: recorded });
+  try {
+    busy.select(story.id);
+    expect(busy.button("Add to Archive")?.disabled).toBe(true);
+    unpaired.select(story.id);
+    expect(unpaired.button("Add to Archive")).toBeUndefined();
+  } finally {
+    busy.close();
+    unpaired.close();
+  }
+  expect(archiveRecap).not.toHaveBeenCalled();
+});
+
+test("only the story offers public addition, confirms its language, submits once and opens that Archive article", async () => {
+  let finish = () => {};
+  const archiveRecap = vi.fn<ArchiveRecap>().mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ ok: true, data: archived });
+      }),
+  );
+  const paper = open([story, manuscript], true, { archiveRecap, source: recorded });
+  try {
+    paper.select(manuscript.id);
+    expect(paper.button("Add to Archive")).toBeUndefined();
+    paper.select(story.id);
+    expect(paper.button("Add to Archive")).toBeDefined();
+    paper.button("Add to Archive")?.click();
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain(story.title));
+    expect(dialog()?.textContent).toContain("The article, slides, and recording will be public.");
+    expect(dialog()?.querySelector("select")?.value).toBe("en");
+    action("Cancel")?.click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(archiveRecap).not.toHaveBeenCalled();
+    paper.button("Add to Archive")?.click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    const language = dialog()?.querySelector("select");
+    if (!language) throw new Error("Missing language choice");
+    language.value = "zh-Hans";
+    language.dispatchEvent(new Event("change", { bubbles: true }));
+    const publish = action("Publish");
+    publish?.click();
+    publish?.click();
+    await vi.waitFor(() => expect(action("Adding…")?.disabled).toBe(true));
+    expect(archiveRecap).toHaveBeenCalledTimes(1);
+    expect(archiveRecap).toHaveBeenCalledWith({ job: "garden", deliverableId: story.id, lang: "zh-Hans" });
+    expect(paper.button("Open Archive")).toBeUndefined();
+    finish();
+    await vi.waitFor(() => expect(paper.button("Open Archive")).toBeDefined());
+    expect(dialog()).toBeNull();
+    expect(paper.button("Add to Archive")).toBeUndefined();
+    paper.button("Open Archive")?.click();
+    expect(paper.go).toHaveBeenLastCalledWith(archived.href);
+    paper.button("Open in Post")?.click();
+    expect(paper.go).toHaveBeenLastCalledWith("/post/recap/garden/story");
+  } finally {
+    paper.close();
+  }
+});
+
+test("body language wins over the English title, and a failed or interrupted addition can be retried", async () => {
+  const zh = { ...story, body: story.body.replace("The garden began at one kitchen table.", "最早，大家围坐在一张餐桌旁交换种子。") };
+  const error = "Check the recording in Archive and try again.";
+  const archiveRecap = vi
+    .fn<ArchiveRecap>()
+    .mockResolvedValueOnce({ ok: false, error: { code: "unavailable", retryable: true, messageKey: error } })
+    .mockRejectedValueOnce(new Error("Interrupted"))
+    .mockResolvedValueOnce({ ok: true, data: { ...archived, href: "https://example.org" } })
+    .mockResolvedValueOnce({ ok: true, data: { ...archived, href: "/archive/b/garden?article=en" } })
+    .mockResolvedValueOnce({ ok: true, data: { ...archived, created: false, articleCreated: false } });
+  const paper = open([zh, manuscript], true, { archiveRecap, source: { ...source, from: recorded.from, transcript: "transcript" } });
+  try {
+    paper.select(zh.id);
+    expect(paper.button("Add to Archive")).toBeDefined();
+    paper.button("Add to Archive")?.click();
+    await vi.waitFor(() => expect(dialog()?.querySelector("select")?.value).toBe("zh-Hans"));
+    const fallback = "Couldn’t add to Archive. Try again.";
+    for (const [index, message] of [error, fallback, fallback, fallback].entries()) {
+      flushSync(() => action("Publish")?.click());
+      expect(archiveRecap).toHaveBeenCalledTimes(index + 1);
+      expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+      await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(message));
+      expect(paper.button("Open Archive")).toBeUndefined();
+      expect(paper.go).not.toHaveBeenCalled();
+    }
+    action("Publish")?.click();
+    await vi.waitFor(() => expect(paper.button("Open Archive")).toBeDefined());
+    expect(archiveRecap).toHaveBeenCalledTimes(5);
+  } finally {
+    paper.close();
   }
 });
 
