@@ -15,6 +15,7 @@ import {
   type Header,
   ROLE_TYPE,
   randomRotationSecret,
+  resolvePath,
   rotationKey,
   type Signer,
   secretKeySigner,
@@ -22,10 +23,11 @@ import {
   submitOperation,
   type ValueMap,
 } from "@pol/zu";
+import type { Context } from "cordis";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { choose, continueAs, type UpgradeService, zuPubOf } from "../src/device.ts";
 import type { Report } from "../src/host.ts";
-import { ARCHIVE_TYPE, FROM_TYPE, fromBody, isReadingBody, readArchive, successorStatement } from "../src/records.ts";
+import { ARCHIVE_TYPE, asKey, FROM_TYPE, fromBody, isReadingBody, readArchive, successorStatement } from "../src/records.ts";
 import { copyKeep, ids, type KeyringRole, keyrings, lines, oldIdentityOf, people, roster, signerOf, v02City } from "./v02city.ts";
 
 let dir: string;
@@ -323,3 +325,65 @@ test("V0.2's prepared gardens: the shown one is in the report and the reading an
   );
   expect(readings.some((b) => (b as { v02?: { id?: string; by?: string } } | undefined)?.v02?.id === PREPARED_REVISION)).toBe(true);
 });
+
+test("records edited or deleted in V0.3 stay edited or deleted across recarry and new devices, and the city removes its reading of a deleted record", async () => {
+  await report();
+  const linked = (await linkOf(people["webvh-b"])) as { did: string };
+  const first = await device("v03-edits-1");
+  const old = await oldIdentityOf("webvh-b");
+  const found = await first.upgrade.find(cityDid(), old.id, await zuPubOf(old));
+  const cont = await continueAs(old, found.verified);
+  first.app.ctx.get("keys")?.load({ did: linked.did, signer: secretKeySigner(cont.secret) });
+
+  const initial = await first.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
+  const item = initial.plan.done.find((c) => c.type === "arc/item");
+  expect(item).toBeDefined();
+  if (!item) return;
+
+  const store1 = first.app.ctx.get("store") as RecordClient;
+  await first.app.ctx.intercept("keys", { types: [item.type] }).use({
+    name: "archive-edit-test",
+    inject: ["store"],
+    async apply(ctx: Context) {
+      await ctx.store.write({
+        type: item.type,
+        key: item.key,
+        to: cityDid(),
+        body: { kind: "note", title: "Edited in V0.3", text: "Updated body" },
+      });
+    },
+  });
+  const afterEdit = await first.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
+  expect(afterEdit.written).toBe(0);
+  const edited = await store1.query({ by: linked.did, to: cityDid(), type: item.type, key: item.key });
+  expect(edited.map((r) => r.body?.title)).toEqual(["Edited in V0.3"]);
+
+  await first.app.ctx.intercept("keys", { types: [item.type] }).use({
+    name: "archive-remove-test",
+    inject: ["store"],
+    async apply(ctx: Context) {
+      await ctx.store.remove({ type: item.type, key: item.key, to: cityDid() });
+    },
+  });
+  const afterRemove = await first.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
+  expect(afterRemove.written).toBe(0);
+  expect(await store1.query({ by: linked.did, to: cityDid(), type: item.type, key: item.key })).toEqual([]);
+
+  const readingKey = asKey(people["webvh-b"], item.type, item.key);
+  const hostStorage = host?.ctx.get("records")?.storage;
+  await vi.waitFor(
+    () => {
+      const cityAt = hostStorage?.existing(cityDid())?.atPath(item.type, readingKey) ?? [];
+      expect(cityAt.length).toBeGreaterThan(0);
+      expect(resolvePath(cityAt, hostStorage?.lookup ?? (() => undefined)).refersTo).toBeNull();
+    },
+    { timeout: 15_000, interval: 50 },
+  );
+
+  const second = await device("v03-edits-2");
+  second.app.ctx.get("keys")?.load({ did: linked.did, signer: secretKeySigner(cont.secret) });
+  const recarriedOnSecond = await second.upgrade.carryOver(people["webvh-b"], cityDid(), lines());
+  expect(recarriedOnSecond.written).toBe(0);
+  const store2 = second.app.ctx.get("store") as RecordClient;
+  expect(await store2.query({ by: linked.did, to: cityDid(), type: item.type, key: item.key })).toEqual([]);
+}, 60_000);

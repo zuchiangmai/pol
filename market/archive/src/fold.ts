@@ -1138,11 +1138,27 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     ...r.marks.map((m) => ({ key: m.key, by: m.by, at: m.at, cid: m.cid, to: m.body.to })),
     ...r.hides.map((h) => ({ key: h.key, by: h.by, at: h.at, cid: h.cid, to: "hide" as const })),
   ];
+  const whoFn = how.who ?? ((d: string) => d);
+  const archivedByLinkedRef = new Map<string, Block>();
+  for (const b of blocks.values()) {
+    if (!b.archived) continue;
+    const linked = whoFn(b.by);
+    if (linked !== b.by) archivedByLinkedRef.set(`${linked}~${b.ref.slice(b.by.length + 1)}`, b);
+  }
   const taken = new Set<string>();
   for (const m of marking.sort(byTime)) {
     const id = byRef.get(here(m.key)) ?? byRef.get(m.key);
     const b = id === undefined ? undefined : blocks.get(id);
-    if (!b || b.archived) continue;
+    if (!b) {
+      const archived = m.to === "drop" ? archivedByLinkedRef.get(m.key) : undefined;
+      if (archived && whoFn(archived.by) === m.by) {
+        archived.state = "drop";
+        archived.markedBy = m.by;
+        archived.markedAt = m.at;
+      }
+      continue;
+    }
+    if (b.archived) continue;
     if (m.by === b.by && (m.to === "mine" || m.to === "open")) b.private = m.to === "mine";
     if (m.to === "mine") continue;
     if (markable(w, b, m.by, m.to)) {
