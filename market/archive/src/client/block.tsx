@@ -16,6 +16,7 @@ import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym, trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
+import type { OpeningPage } from "./lib/opening-pages.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
 import {
   audioFormatLabel,
@@ -143,6 +144,7 @@ interface BlockProps {
     | "keys"
     | "missing"
     | "openDeck"
+    | "openings"
     | "fileUrl"
     | "saveFlips"
     | "translateTake"
@@ -903,6 +905,8 @@ function Slide({
   t,
   active,
   poster,
+  loading,
+  onReady,
   preview,
   failed,
   placeholder,
@@ -916,7 +920,11 @@ function Slide({
   readonly poster?: string | undefined;
   readonly failed?: boolean;
   readonly placeholder?: string | undefined;
-  readonly preview?: { pic: NonNullable<Block["previewPages"]>[number]; get: ArchiveFace["fileUrl"]; fallback: () => void } | undefined;
+  readonly loading?: { title: string; detail: string } | undefined;
+  readonly onReady?: (() => void) | undefined;
+  readonly preview?:
+    | { pic: NonNullable<Block["previewPages"]>[number] | OpeningPage; get: ArchiveFace["fileUrl"]; fallback: () => void }
+    | undefined;
   readonly retry?: () => void;
 }): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
@@ -927,14 +935,16 @@ function Slide({
   const [image, setImage] = useState("");
   const [decoded, setDecoded] = useState(false);
   const { pic, get, fallback } = preview ?? {};
-  const cid = pic?.cid;
-  const type = pic?.type;
-  const showPreview = active && cid && cid !== missing;
+  const local = pic && "src" in pic ? pic.src : undefined;
+  const cid = pic && "cid" in pic ? pic.cid : undefined;
+  const source = local || cid;
+  const type = pic && "type" in pic ? pic.type : undefined;
+  const showPreview = active && source && source !== missing;
   const mounted = d && active !== false && !showPreview;
   const failPreview = useCallback(() => {
-    if (cid) setMissing(cid);
+    if (source) setMissing(source);
     fallback?.();
-  }, [cid, fallback]);
+  }, [source, fallback]);
   useEffect(() => {
     if (!cid || !type || !get || !showPreview) return;
     let off = false;
@@ -1019,7 +1029,14 @@ function Slide({
       </div>
     );
   return (
-    <div ref={box} className={`ar-dslide${busy ? " wait" : ""}`} style={style} role="img" aria-label={label} aria-busy={busy}>
+    <div
+      ref={box}
+      className={`ar-dslide${busy ? " wait" : ""}`}
+      style={style}
+      role="img"
+      aria-label={busy && loading ? `${label} · ${t("Loading…")} · ${loading.detail}` : label}
+      aria-busy={busy}
+    >
       {!mounted ? null : d.kind === "pdf" ? (
         <canvas ref={canvas} />
       ) : (
@@ -1030,17 +1047,38 @@ function Slide({
           title={label}
           tabIndex={-1}
           onLoad={(event) => {
-            if (event.currentTarget.hasAttribute("srcdoc")) setStatus("loaded");
+            if (!event.currentTarget.hasAttribute("srcdoc")) return;
+            setStatus("loaded");
+            onReady?.();
           }}
         />
       )}
-      {showPreview && image ? (
-        <img className="ar-fposter" src={image} alt="" onLoad={() => setDecoded(true)} onError={failPreview} />
+      {showPreview && (local || image) ? (
+        <img
+          className="ar-fposter"
+          src={local || image}
+          alt=""
+          onLoad={() => {
+            setDecoded(true);
+            onReady?.();
+          }}
+          onError={failPreview}
+        />
       ) : null}
       {busy && active ? (
         <>
           {poster ? <img className="ar-fposter" src={poster} alt="" /> : null}
-          <span className="ar-fstatus">{t("Loading…")}</span>
+          {loading && !poster && !showPreview ? (
+            <div className="ar-fopening">
+              <strong dir="auto">{loading.title}</strong>
+              <span>
+                {t("Loading…")} · {loading.detail}
+              </span>
+              <progress aria-label={t("Loading…")} />
+            </div>
+          ) : (
+            <span className="ar-fstatus">{t("Loading…")}</span>
+          )}
         </>
       ) : null}
     </div>
@@ -1170,6 +1208,14 @@ function useSlideWindow(count: number, failed: boolean) {
   return { reader, full, toggle, active, jump, current: range.current, last: range.last };
 }
 
+function measureOpen(stage: "cache" | "file" | "prepare" | "first-slide", start: number) {
+  const name = `archive.pptx.${stage}`;
+  try {
+    performance.clearMeasures?.(name);
+    performance.measure?.(name, { start });
+  } catch {}
+}
+
 function FileRead({
   b,
   face,
@@ -1187,14 +1233,51 @@ function FileRead({
   const [attempt, setAttempt] = useState(0);
   const retry = () => setAttempt((n) => n + 1);
   const fileId = f?.file ?? "";
-  const previews = b.previewPages;
+  const pptx = docLabel(b) === "PPTX";
+  const cache =
+    pptx && fileId && b.kind === "file" && b.state === "open" && !b.private && b.may.see && (b.pages ?? 0) > 0 && !b.previewPages?.length
+      ? face.openings
+      : undefined;
+  const [local, setLocal] = useState<readonly OpeningPage[]>();
+  const [hasBytes, setHasBytes] = useState(false);
+  const started = useRef(performance.now());
+  const firstShown = useRef(false);
+  const saved = useRef(false);
+  useEffect(() => {
+    if (!cache) return;
+    let off = false;
+    const start = performance.now();
+    void cache.read(fileId).then((pages) => {
+      if (off) return;
+      measureOpen("cache", start);
+      setLocal(pages);
+    });
+    return () => {
+      off = true;
+    };
+  }, [cache, fileId]);
+  const previews = cache ? local : b.previewPages;
+  const firstReady = () => {
+    if (!firstShown.current) {
+      firstShown.current = true;
+      measureOpen("first-slide", started.current);
+    }
+    if (!saved.current && cache && d && !local?.length) {
+      saved.current = true;
+      void cache.save(fileId, d);
+    }
+  };
   const [requested, setRequested] = useState(false);
   const request = useCallback(() => setRequested(true), []);
+  const fallback = useCallback(() => {
+    if (cache) setLocal([]);
+    request();
+  }, [cache, request]);
   const n = d?.count ?? b.pages;
   const count = Math.max(1, n || 1);
   const view = useSlideWindow(count, bad && !previews?.length);
   const visibleEnd = typeof IntersectionObserver === "undefined" ? count - 1 : view.last;
-  const needOriginal = requested || !previews?.length || visibleEnd >= previews.length;
+  const needOriginal = requested || ((!cache || local !== undefined) && (!previews?.length || visibleEnd >= previews.length));
   useEffect(() => {
     if (previews?.length && needOriginal) request();
   }, [needOriginal, previews?.length, request]);
@@ -1205,30 +1288,42 @@ function FileRead({
     let opened: Deck | null = null;
     setD(null);
     if (attempt) setBad(false);
-    if (fileId && needOriginal)
-      face.openDeck(blockRef.current).then(
-        (dd) => {
-          if (off) {
-            dd.close();
-            return;
-          }
-          opened = dd;
-          setD(dd);
-        },
-        () => {
-          if (!off) setBad(true);
-        },
-      );
+    if (fileId && needOriginal) {
+      const reading = performance.now();
+      let preparing = reading;
+      setHasBytes(false);
+      face
+        .openDeck(blockRef.current, () => {
+          if (off || !pptx) return;
+          measureOpen("file", reading);
+          preparing = performance.now();
+          setHasBytes(true);
+        })
+        .then(
+          (dd) => {
+            if (off) {
+              dd.close();
+              return;
+            }
+            if (pptx) measureOpen("prepare", preparing);
+            opened = dd;
+            setD(dd);
+          },
+          () => {
+            if (!off) setBad(true);
+          },
+        );
+    }
     return () => {
       off = true;
       opened?.close();
     };
-  }, [fileId, face.openDeck, attempt, needOriginal]);
+  }, [fileId, face.openDeck, attempt, needOriginal, pptx]);
   const [download, setDownload] = useState<"idle" | "loading" | "failed">("idle");
 
-  const href = useFile(docLabel(b) === "PPTX" || previews?.length ? "" : fileId, f?.type || "application/octet-stream");
+  const href = useFile(pptx || previews?.length ? "" : fileId, f?.type || "application/octet-stream");
   const placeholder = previews?.[0] ? `${previews[0].w} / ${previews[0].h}` : undefined;
-  const poster = useFile(previews?.length ? "" : b.pic, b.picType || "application/octet-stream");
+  const poster = useFile(previews?.length || (cache && local === undefined) ? "" : b.pic, b.picType || "application/octet-stream");
   if (!f) return null;
   const save = async () => {
     setDownload("loading");
@@ -1301,7 +1396,16 @@ function FileRead({
               failed={bad}
               placeholder={placeholder}
               poster={num === 0 ? poster : undefined}
-              preview={previews?.[num] ? { pic: previews[num], get: face.fileUrl, fallback: request } : undefined}
+              onReady={num === 0 && pptx ? firstReady : undefined}
+              loading={
+                pptx && num === view.current
+                  ? {
+                      title: b.title || f.name,
+                      detail: hasBytes || d ? pageName(num + 1, t) : ["PPTX", sizeOf(f.size)].filter(Boolean).join(" · "),
+                    }
+                  : undefined
+              }
+              preview={previews?.[num] ? { pic: previews[num], get: face.fileUrl, fallback } : undefined}
               retry={retry}
               label={pageName(num + 1, t)}
               t={t}
