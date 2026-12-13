@@ -73,6 +73,23 @@ describe("encoder refuses what has no DRISL form", () => {
 });
 
 describe("decoder guards", () => {
+  test("reads each integer at its own offset in a sliced Node buffer", () => {
+    const value = { at: 1_790_000_123_456, sizes: [256, 65_536, -(2n ** 60n)] };
+    const bytes = encode(value);
+    const slab = Buffer.alloc(bytes.length + 16, 0x2f);
+    slab.set(bytes, 8);
+    const input = slab.subarray(8, 8 + bytes.length);
+    expect(decode(input)).toEqual(value);
+    expect(() => decode(input.subarray(0, -1))).toThrow(/end of input/);
+  });
+
+  test("decoded bytes are independent of the input buffer", () => {
+    const input = Buffer.from(encode(Uint8Array.of(1, 2, 3)));
+    const bytes = decode(input);
+    input.fill(0);
+    expect(bytes).toEqual(Uint8Array.of(1, 2, 3));
+  });
+
   test(`nesting up to ${MAX_DEPTH} levels decodes, one more does not`, () => {
     expect(() => decode(fromHex(`${"81".repeat(MAX_DEPTH)}00`))).not.toThrow();
     expect(() => decode(fromHex(`${"81".repeat(MAX_DEPTH + 1)}00`))).toThrow(/deeply/);
