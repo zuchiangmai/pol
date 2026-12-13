@@ -19,6 +19,8 @@ const slidesAndTranscript =
   /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配上?|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
 const pair = /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two drafts?)\b/iu;
 const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
+const articleTitle =
+  /(?:(?:标题|题目)\s*(?:用|为|是|[:：])?|\b(?:title|headline)\s*:)\s*(?:《[^《》\r\n]{1,300}》|“[^“”\r\n]{1,300}”|"[^"\r\n]{1,300}")/giu;
 const reviewOnlyClause =
   /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
 
@@ -57,14 +59,15 @@ export function recentEvent(events: readonly { kind: string; data: string }[]) {
 
 export function eventRequest(ask: string) {
   const text = ask.replace(/^>.*$/gm, "").trim();
-  const links = new Set([...text.matchAll(linkPattern)].map((m) => m[1]));
+  const withoutTitle = text.replace(articleTitle, " ");
+  const links = new Set([...withoutTitle.matchAll(linkPattern)].map((m) => m[1]));
   const slug = links.size === 1 ? [...links][0] : undefined;
-  const intent = text
+  const intent = withoutTitle
     .replace(/https?:\/\/[^\s，。！？、；：）】」》,;)]+|\/archive\/e\/[a-zA-Z0-9_-]+(?:[?#][^\s，。！？、；：）】」》,;)]+)?/giu, " ")
     .replace(reviewOnlyClause, "$1")
     .replace(/^[\s，。！？、；：,;:]+|[\s，。！？、；：,;:]+$/gu, "")
     .trim();
-  const article = editedArticle.test(intent);
+  const article = withoutTitle !== text || editedArticle.test(intent);
   const source = slidesAndTranscript.exec(intent);
   const before = source ? intent.slice(0, source.index) : "";
   const after = source ? intent.slice(source.index + source[0].length).trim() : "";

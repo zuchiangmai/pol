@@ -59,6 +59,7 @@ import {
   type AccountOwner,
   type ArticleBlock,
   accountOf,
+  articleParts,
   type CreateDeckDraftInput,
   creditsOf,
   DEFAULT_MATERIAL_PREFS,
@@ -2413,7 +2414,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       }
       if (candidates.length > 0) {
         draftLines.push(
-          `Candidate Media Assets (reference exact \`cid\` or \`slide\` in image blocks; pick 1 real stage photo cover when available + 3-4 high-signal diagram slides):\n${candidates
+          `Candidate Media Assets (reference exact \`cid\` or \`slide\` in image blocks; retain the existing cover and relevant inline figures):\n${candidates
             .map(
               (c) =>
                 `- role=${c.role}${c.slide !== undefined ? ` slide=${c.slide}` : ""} cid=${c.media.cid} mime=${c.media.mime}${c.label ? ` label=${JSON.stringify(c.label)}` : ""}`,
@@ -2422,7 +2423,8 @@ export function postStudio(ctx: PostCtx): PostModel {
         );
       }
 
-      const blockTextSections = converted.blocks
+      const { cover: originalCover, body } = articleParts(converted.blocks);
+      const blockTextSections = body
         .map((b: ArticleBlock, idx: number) => {
           const tag = b.slide !== undefined ? `[Slide ${b.slide}${b.timeLabel ? ` @ ${b.timeLabel}` : ""}] ` : "";
           if (b.kind === "heading") return `## ${tag}${b.text ?? ""}`;
@@ -2446,9 +2448,9 @@ export function postStudio(ctx: PostCtx): PostModel {
           const agentAsk = [
             EDITORIAL_ARTICLE_PROMPT_RUBRIC,
             eventRef
-              ? `Event reference: ${eventRef}. You may query granted plugins (\`events\`, \`who\`, \`archive\`) if additional speaker bio, series framing, or archive URL details are recorded in this city.`
+              ? `Event reference: ${eventRef}. You may query granted plugins (\`events\`, \`who\`, \`archive\`) only to verify claims already in the draft.`
               : "Use the attached manuscript and candidate media assets to produce the publication-ready article.",
-            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, lead, hookTweet, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, width? }] }`.',
+            'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, width? }] }`.',
           ].join("\n\n");
 
           const started = await agent.call("start", {
@@ -2474,7 +2476,10 @@ export function postStudio(ctx: PostCtx): PostModel {
                   job: started.job,
                   callId: snap.pending.callId,
                   allow: true,
-                  input: JSON.stringify({ answer: "Use the third-person flagship conference recap format with numbered sections." }),
+                  input: JSON.stringify({
+                    answer:
+                      "Automated polish request. Preserve the existing draft and its perspective. Skip unsupported additions. No publication is authorized.",
+                  }),
                 });
                 continue;
               }
@@ -2494,6 +2499,7 @@ export function postStudio(ctx: PostCtx): PostModel {
                   rawBody: parsedBody,
                   fallbackTitle: converted.title,
                   fallbackLead: converted.lead,
+                  originalCover,
                   candidates,
                   ...(postDeliverable.blobs
                     ? {
@@ -2516,6 +2522,7 @@ export function postStudio(ctx: PostCtx): PostModel {
                       rawBody: JSON.parse(jsonMatch[0]),
                       fallbackTitle: converted.title,
                       fallbackLead: converted.lead,
+                      originalCover,
                       candidates,
                       now,
                     });
@@ -2542,7 +2549,7 @@ export function postStudio(ctx: PostCtx): PostModel {
       if (!normalizedResult && ai) {
         const aiPrompt = [
           EDITORIAL_ARTICLE_PROMPT_RUBRIC,
-          'Return strictly one valid JSON object matching `{ "title": string, "lead": string, "hookTweet": string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
+          'Return strictly one valid JSON object matching `{ "title": string, "lead": string, "hookTweet"?: string, "blocks": Array<{ "kind": "heading" | "paragraph" | "quote" | "image" | "divider", "level"?: 2 | 3, "text"?: string, "html"?: string, "cite"?: string, "cid"?: string, "slide"?: number, "caption"?: string, "width"?: "column" | "wide" }> }` with zero markdown code fences around the JSON.',
           `Manuscript & Candidate Assets:\n${manuscript.slice(0, 96_000)}`,
         ].join("\n\n");
         const res = await ai.call("chat", {
@@ -2570,6 +2577,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           rawBody: parsedAi,
           fallbackTitle: converted.title,
           fallbackLead: converted.lead,
+          originalCover,
           candidates,
           now,
         });
