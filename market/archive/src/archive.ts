@@ -3,6 +3,7 @@ import {
   ArchiveCredits,
   archiveCreatorKey,
   archiveCreditsOf,
+  type CreatorCredits,
   cell,
   cleanManuscript,
   collectionEditKey,
@@ -16,6 +17,7 @@ import {
   type LivePackFile,
   type LiveReport,
   localReady,
+  type Manuscript,
   Marks,
   type Material,
   Materials,
@@ -30,7 +32,6 @@ import {
   reviewersOf,
   type SpeechToken,
   segsOfTokens,
-  stillTranslates,
   TAPE_FILE_TYPE,
   type Take,
   type TakeBody,
@@ -49,6 +50,7 @@ import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
 import { type CatalogTarget, catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
 import { archiveCommands } from "./commands.ts";
+import { recordingEditions } from "./editions.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
@@ -95,7 +97,6 @@ import {
   ORDER_MAX,
   PREVIEW_PAGES,
   type TranscriptMode,
-  type TranslateProgress,
 } from "./model.ts";
 import {
   Articles,
@@ -153,28 +154,9 @@ const EMPTY: Archive = {
 };
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const TRANSLATE_LINES_PER_REQUEST = 24;
-const TRANSLATE_LINES_MOST = 40;
-const TRANSLATE_REQUESTS_PER_SAVE = 4;
-const SENTENCE_END = /[.!?。！？…;；][\s"'”’」』）)]*$/;
 
-export function sentenceBatches<S extends { readonly text: string }>(
-  lines: readonly S[],
-  size = TRANSLATE_LINES_PER_REQUEST,
-  most = TRANSLATE_LINES_MOST,
-): S[][] {
-  const out: S[][] = [];
-  let cur: S[] = [];
-  for (const line of lines) {
-    cur.push(line);
-    if (cur.length >= most || (cur.length >= size && SENTENCE_END.test(line.text.trim()))) {
-      out.push(cur);
-      cur = [];
-    }
-  }
-  if (cur.length > 0) out.push(cur);
-  return out;
-}
+export { sentenceBatches } from "./editions.ts";
+
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 const AUDIO_MIME_BY_EXT: Readonly<Record<string, string>> = {
   mp3: "audio/mpeg",
@@ -521,8 +503,10 @@ export function archiveOf(
       for (const x of t.body.translations ?? []) if (lang === undefined || translationLang(x.lang) === lang) want(x.file, "translation");
     }
     const takeIds = new Set(takes.map((t) => `${t.by}~${t.key}`));
+    const { v02 } = slice.getSnapshot();
     for (const tr of trs) {
-      if (takeIds.has(tr.body.take) && (lang === undefined || translationLang(tr.body.lang) === lang)) want(tr.body.file, "translation");
+      if (takeIds.has(v02.here(tr.body.take)) && (lang === undefined || translationLang(tr.body.lang) === lang))
+        want(tr.body.file, "translation");
     }
     let loaded = false;
     await Promise.all(
@@ -927,11 +911,13 @@ export function archiveOf(
   };
   const sttJobs = async (): Promise<SttJob[]> => [...((await Prefs.list(ctx.data)).find((x) => x.key === STT_KEY)?.value.stt ?? [])];
   let jobsWrite: Promise<void> = Promise.resolve();
-  const keepJobs = (takeId: string, jobs: readonly SttJob[]): Promise<void> => {
+  const keepJobs = (takeId: string, jobs: readonly SttJob[], finishedEdition?: string): Promise<void> => {
     jobsWrite = jobsWrite
       .catch(() => undefined)
       .then(async () => {
-        const others = (await sttJobs()).filter((x) => x.take !== takeId);
+        const others = (await sttJobs()).filter(
+          (x) => x.take !== takeId || (finishedEdition !== undefined && (x.editionCity !== cityDid || x.source !== finishedEdition)),
+        );
         await Prefs.put(ctx.data, STT_KEY, {
           stt: [...others, ...jobs].slice(-2000),
         });
@@ -990,7 +976,21 @@ export function archiveOf(
     }
     throw new Error(STT.slow);
   };
-  const transcribe = (takeId: string, had: readonly SttJob[], mode?: TranscriptMode): Promise<void> => {
+  const prepareEditions = async (takeId: string, source: string) => {
+    try {
+      for (const lang of ["en", "zh-Hans"]) {
+        if (stopped || !services.policy(cityDid).on || transcriptStamp(myTake(takeId).body) !== source) break;
+        try {
+          await editions.translate(takeId, lang);
+        } catch (error) {
+          if (error instanceof Error && "word" in error && error.word === "full") break;
+        }
+      }
+    } finally {
+      if (!stopped) await keepJobs(takeId, [], source);
+    }
+  };
+  const transcribe = (takeId: string, had: readonly SttJob[], mode?: TranscriptMode, upload = false): Promise<void> => {
     const running = sttRuns.get(takeId);
     if (running) return running.mode === mode ? running.done : Promise.reject(new Error(STT.busy));
     if (importing.has(takeId)) return Promise.reject(new Error(STT.busy));
@@ -1021,7 +1021,13 @@ export function archiveOf(
         currentTake(take);
         const saved = jobs.find((x) => x.n === part.n);
         const job = saved?.job ?? (await startPart(take, part));
-        const entry = { take: takeId, n: part.n, job, ...(mode ? { mode, source } : {}) };
+        const entry = {
+          take: takeId,
+          n: part.n,
+          job,
+          ...(mode ? { mode, source } : {}),
+          ...(upload && services.policy(cityDid).on ? { editionCity: cityDid } : {}),
+        };
         if (!saved) await keepJobs(takeId, [...completed, entry]);
         const lines = await finishJob(take, job, part);
         currentTake(take);
@@ -1051,7 +1057,12 @@ export function archiveOf(
       async () => {
         sttRuns.delete(takeId);
         setStt(takeId, undefined);
-        await keepJobs(takeId, []).catch(() => undefined);
+        const first = completed[0];
+        if (first?.editionCity === cityDid && !stopped && services.policy(cityDid).on) {
+          const source = transcriptStamp(myTake(takeId).body);
+          await keepJobs(takeId, [{ ...first, source }]).catch(() => undefined);
+          void prepareEditions(takeId, source).catch(() => undefined);
+        } else await keepJobs(takeId, []).catch(() => undefined);
       },
       async (err: unknown) => {
         sttRuns.delete(takeId);
@@ -1090,7 +1101,13 @@ export function archiveOf(
     const jobs = await sttJobs();
     for (const takeId of new Set(jobs.map((x) => x.take))) {
       const saved = jobs.find((x) => x.take === takeId);
-      if (!saved || saved.paused || !takeId.startsWith(`${me()}~`) || !services.transcribing()) continue;
+      if (!saved || saved.paused || !takeId.startsWith(`${me()}~`)) continue;
+      if (saved.editionCity && saved.editionCity !== cityDid) continue;
+      if (saved.editionCity && saved.source) {
+        void prepareEditions(takeId, saved.source).catch(() => undefined);
+        continue;
+      }
+      if (!services.transcribing()) continue;
       let ok = false;
       try {
         const take = myTake(takeId);
@@ -1098,7 +1115,7 @@ export function archiveOf(
       } catch {
         ok = false;
       }
-      if (ok) void transcribe(takeId, jobs, saved.mode).catch(() => undefined);
+      if (ok) void transcribe(takeId, jobs, saved.mode, saved.editionCity === cityDid).catch(() => undefined);
       else await keepJobs(takeId, []);
     }
   };
@@ -1294,13 +1311,65 @@ export function archiveOf(
     };
   }, "archive.catalog");
 
-  const translateProgress = cell<ReadonlyMap<string, TranslateProgress>>(new Map());
-  const setTranslateProgress = (takeId: string, value: TranslateProgress | undefined): void => {
-    const next = new Map(translateProgress.getSnapshot());
-    if (value) next.set(takeId, value);
-    else next.delete(takeId);
-    translateProgress.set(next);
+  const saveArticle = async (blockId: string, asked: string, article: Manuscript, credits?: CreatorCredits, check?: () => void) => {
+    const w = currentWorld();
+    const b = blockOf(blockId);
+    if (b.kind !== "deck") throw new Error(NO.gone);
+    const lang = asked === "" ? "" : translationLang(asked);
+    const may = canFlip(w, b, me()) || (!b.articleCredits?.has(lang) && w.city.residents.includes(me()));
+    if (!may) throw new Error(NO.mark);
+    const kept = cleanManuscript(article, b.pages ?? 0);
+    if (!kept) throw new Error(NO.made);
+    const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
+    check?.();
+    articles.set(file.cid, { lang, ...kept });
+    const key = `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`;
+    const previous = b.articleCredits?.get(lang);
+    await Articles.put(ctx.store, {
+      key,
+      to: to(),
+      body: clean({
+        deck: b.ref,
+        lang,
+        ...archiveCreditsOf(credits ?? (previous?.by === me() && previous.key === key ? previous : undefined)),
+        file: file.cid,
+        size: file.size,
+        blob: file.blob,
+      }),
+    });
+    await load();
   };
+
+  const editions = recordingEditions({
+    services,
+    city: cityDid,
+    active: () => !stopped && cityDid === to() && ctx.city.now().closed === undefined,
+    read: () => archive.getSnapshot(),
+    saveArticle,
+    async loadTranscript(id, lang) {
+      const data = slice.getSnapshot();
+      const take = data.takes.find((t) => `${t.by}~${t.key}` === id);
+      if (!take?.body.text) throw new Error(NO.gone);
+      const extra = data.trs.filter((tr) => data.v02.here(tr.body.take) === id && translationLang(tr.body.lang) === lang);
+      if (await readTapeFiles([take], extra, true, lang)) {
+        const prev = fileExtras.getSnapshot();
+        fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+      }
+      const missing = take.body.translations?.some((tr) => translationLang(tr.lang) === lang && !translations.has(tr.file));
+      if (missing || extra.some((tr) => !translations.has(tr.body.file))) throw new Error(STT.unreadable);
+    },
+    async saveTranscript(take, file, check) {
+      const kept = await files.keep(translationBytes(file), TAPE_FILE_TYPE);
+      check();
+      translations.set(kept.cid, file);
+      await Translations.put(ctx.store, {
+        key: `${idOf(take).slice(0, 32)}-${file.lang}`,
+        to: to(),
+        body: { take, lang: file.lang, file: kept.cid, size: kept.size, blob: kept.blob },
+      });
+      await load();
+    },
+  });
 
   const loadTapes = async (takeIds?: readonly string[]): Promise<void> => {
     const data = slice.getSnapshot();
@@ -1544,7 +1613,8 @@ export function archiveOf(
       const ref = `${me()}~${key}`;
       if (!event) await place(c, ref);
       await load();
-      if (autoTranscribeTake !== "" && services.transcribing()) void transcribe(autoTranscribeTake, []).catch(() => undefined);
+      if (!priv && autoTranscribeTake !== "" && services.transcribing())
+        void transcribe(autoTranscribeTake, [], undefined, true).catch(() => undefined);
       else if (
         !priv &&
         event &&
@@ -1686,7 +1756,7 @@ export function archiveOf(
       }
       if (!event) await place(c, deckRef);
       await load();
-      if (audioTake !== "" && services.transcribing()) void transcribe(audioTake, []).catch(() => undefined);
+      if (!priv && audioTake !== "" && services.transcribing()) void transcribe(audioTake, [], undefined, true).catch(() => undefined);
       else if (!priv) fillLinkedTake(event, takeRef);
       return idOf(deckRef);
     },
@@ -1718,101 +1788,8 @@ export function archiveOf(
       });
       await load();
     },
-    async saveArticle(blockId, asked, article, credits) {
-      const w = currentWorld();
-      const b = blockOf(blockId);
-      if (b.kind !== "deck") throw new Error(NO.gone);
-      const lang = asked === "" ? "" : translationLang(asked);
-      const may = canFlip(w, b, me()) || (!b.articleCredits?.has(lang) && w.city.residents.includes(me()));
-      if (!may) throw new Error(NO.mark);
-      const kept = cleanManuscript(article, b.pages ?? 0);
-      if (!kept) throw new Error(NO.made);
-      const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
-      articles.set(file.cid, { lang, ...kept });
-      const key = `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`;
-      const previous = b.articleCredits?.get(lang);
-      await Articles.put(ctx.store, {
-        key,
-        to: to(),
-        body: clean({
-          deck: b.ref,
-          lang,
-          ...archiveCreditsOf(credits ?? (previous?.by === me() && previous.key === key ? previous : undefined)),
-          file: file.cid,
-          size: file.size,
-          blob: file.blob,
-        }),
-      });
-      await load();
-    },
-
-    async translateTake(takeId, asked, stop) {
-      const w = currentWorld();
-      const tape = w.tapes.get(takeId);
-      if (!tape) throw new Error(NO.gone);
-      if (!services.policy(w.city.did).on) throw new Error("AI isn’t turned on in this city.");
-      const lang = translationLang(asked);
-      const existing = tape.langs.get(lang);
-      const pending = tape.segs.filter((s) => {
-        const had = existing?.get(s.t);
-        return !had || had.text.trim() === "" || !stillTranslates(had.of, s.text);
-      });
-      if (pending.length === 0) return { done: 0, total: 0 };
-      const merged = new Map<number, { t: number; text: string; of: string }>();
-      if (existing) {
-        for (const line of tape.segs) {
-          const entry = existing.get(line.t);
-          if (entry) merged.set(line.t, { t: line.t, text: entry.text, of: entry.of || line.text });
-        }
-      }
-      const key = `${idOf(takeId).slice(0, 32)}-${lang}`;
-      const save = async (): Promise<void> => {
-        const segs = [...merged.values()].sort((a, b) => a.t - b.t);
-        const bytes = translationBytes({ lang, segs });
-        const kept = await files.keep(bytes, TAPE_FILE_TYPE);
-        translations.set(kept.cid, { lang, segs });
-        await Translations.put(ctx.store, {
-          key,
-          to: to(),
-          body: clean({
-            take: takeId,
-            lang,
-            file: kept.cid,
-            size: kept.size,
-            blob: kept.blob,
-          }),
-        });
-        await load();
-      };
-      let done = 0;
-      let unsaved = 0;
-      setTranslateProgress(takeId, { done: 0, total: pending.length });
-      try {
-        for (const part of sentenceBatches(pending)) {
-          if (stop?.aborted === true) break;
-          const origByT = new Map(part.map((s) => [s.t, s.text]));
-          const ans = await services.translate({
-            lang,
-            segs: part.map((s) => ({ t: s.t, text: s.text })),
-          });
-          for (const row of ans.segs) {
-            const orig = origByT.get(row.t);
-            if (orig !== undefined) merged.set(row.t, { t: row.t, text: row.text, of: orig });
-          }
-          done = Math.min(pending.length, done + part.length);
-          unsaved += 1;
-          setTranslateProgress(takeId, { done, total: pending.length });
-          if (unsaved >= TRANSLATE_REQUESTS_PER_SAVE && done < pending.length) {
-            unsaved = 0;
-            await save();
-          }
-        }
-      } finally {
-        setTranslateProgress(takeId, undefined);
-        if (unsaved > 0) await save();
-      }
-      return { done, total: pending.length };
-    },
+    saveArticle,
+    translateTake: editions.translate,
 
     async transcriptVersions(takeId) {
       const take = myTake(takeId);
@@ -2009,7 +1986,7 @@ export function archiveOf(
   });
 
   return {
-    sources: { archive: archiveSource, pref, translateProgress },
+    sources: { archive: archiveSource, pref, translateProgress: editions.progress },
     commands,
     loadTapes,
     loadReports,

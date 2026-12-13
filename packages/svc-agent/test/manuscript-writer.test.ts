@@ -1359,9 +1359,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       byLang.set(String(body.lang), body);
     }
 
-    expect([...byLang.keys()].sort()).toEqual(["", "zh-Hans"]);
+    expect([...byLang.keys()].sort()).toEqual(["en", "zh-Hans"]);
 
-    const origCid = Cid.parse(String(byLang.get("")?.file));
+    const origCid = Cid.parse(String(byLang.get("en")?.file));
     const zhCid = Cid.parse(String(byLang.get("zh-Hans")?.file));
     const origJson = fromUtf8(
       new Uint8Array(
@@ -1572,7 +1572,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const cityArticles = cityStore?.select({ type: "arc/article", to: CITY }) ?? [];
     const origRec = cityArticles
       .map((r) => (r.header.body ? decode(cityStore?.getBody(r.header.body) ?? new Uint8Array()) : {}) as ValueMap)
-      .find((b) => b.lang === "");
+      .find((b) => b.lang === "en");
     const origCid = Cid.parse(String(origRec?.file));
     const origJson = fromUtf8(
       new Uint8Array(
@@ -1590,6 +1590,96 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
   function stageOf(messages: readonly { content: string }[]): string {
     return /part (\d+) of/.exec(messages[0]?.content ?? "")?.[1] ?? "translation";
   }
+
+  test("publishes exactly two named editions of a mixed-language talk and leaves raw speech on the take", async () => {
+    const fixture = await lectureFixture();
+    await fixture.setTranscript([{ t: 30_000, d: 10_000, sp: "0", text: "嗯，我们今天谈谈 how to breathe." }]);
+    const article = "# 呼吸\n\n导言。\n\n## 练习 @00:30 #1\n\n[00:30] 我们今天谈谈如何呼吸。";
+    const english = "# Breathing\n\nIntroduction.\n\n## Practice @00:30 #1\n\n[00:30] Today we will talk about how to breathe.";
+    const calls: string[] = [];
+    const { writer } = fixture.start({
+      callModel: async (messages, _max, purpose) => {
+        calls.push(purpose);
+        if (purpose === "writing") expect(messages[0]?.content).toContain("Simplified Chinese");
+        if (purpose === "translation") expect(messages[0]?.content).toContain("English");
+        return { text: purpose === "translation" ? english : article, cut: false, tokens: 50 };
+      },
+    });
+    expect(await writer.runOnce()).toBe(1);
+    expect(calls).toEqual(["writing", "verification", "translation"]);
+    const files = fixture.articles().map((record) => {
+      const data = record.header.body && fixture.storage.existing(fixture.CITY)?.getBody(record.header.body);
+      if (!data) throw new Error("Missing article");
+      const body = decode(data);
+      if (!body || typeof body !== "object" || !("file" in body)) throw new Error("Missing article file");
+      const cid = Cid.parse(String(body.file));
+      return JSON.parse(readFileSync(join(fixture.dir, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), "utf8"));
+    });
+    expect(files).toHaveLength(2);
+    expect(files).toContainEqual(expect.objectContaining({ lang: "en", title: "Breathing" }));
+    expect(files).toContainEqual(expect.objectContaining({ lang: "zh-Hans", title: "呼吸" }));
+    expect(await writer.runOnce()).toBe(0);
+    expect(calls).toHaveLength(3);
+  });
+
+  test.each(["private recording", "resident editions"])("skips a deck with %s before requesting a draft", async (scenario) => {
+    const fixture = await lectureFixture();
+    if (scenario === "private recording") {
+      await fixture.put("arc/item", "tape-take-long", { kind: "note", title: "Private", text: "", private: true });
+    } else {
+      for (const lang of ["en", "zh-Hans"]) {
+        const blob = writeRawBlob(
+          fixture.dir,
+          utf8(
+            JSON.stringify({
+              lang,
+              title: "Manual",
+              lead: "Introduction",
+              sections: [{ title: "Chapter", slide: 1, t: 30_000, paragraphs: [{ t: 30_000, text: "Human edit." }] }],
+            }),
+          ),
+        );
+        await fixture.put("arc/article", lang, { deck: fixture.deck, lang, file: blob.cid, size: blob.size });
+      }
+    }
+    let calls = 0;
+    const { writer } = fixture.start({
+      callModel: async (messages) => {
+        calls++;
+        return fixture.reply(messages);
+      },
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(calls).toBe(0);
+    expect(fixture.articles()).toHaveLength(0);
+  });
+
+  test("leaves legacy completed city manuscripts alone without billing a backfill", async () => {
+    const fixture = await lectureFixture();
+    for (const lang of ["", "zh-Hans"]) {
+      const blob = writeRawBlob(
+        fixture.dir,
+        utf8(
+          JSON.stringify({
+            lang,
+            title: "Lecture",
+            sections: [{ title: "Chapter", slide: 1, t: 30_000, paragraphs: [{ t: 30_000, text: "Edited text." }] }],
+          }),
+        ),
+      );
+      await fixture.citySigner.putRecord("arc/article", lang || "original", { deck: fixture.deck, lang, file: blob.cid, size: blob.size });
+    }
+    let calls = 0;
+    const { writer } = fixture.start({
+      callModel: async (messages) => {
+        calls++;
+        return fixture.reply(messages);
+      },
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(calls).toBe(0);
+    expect(fixture.articles()).toHaveLength(2);
+  });
 
   test.each([0, 2])("recovers from %i failures on part three without replaying accepted sections", async (failures) => {
     const fixture = await lectureFixture();

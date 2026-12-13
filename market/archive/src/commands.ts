@@ -89,7 +89,12 @@ interface ArchiveCommandOps {
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
   setCredits(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
   saveArticle(blockId: string, lang: string, article: Manuscript, credits?: CreatorCredits): Promise<void>;
-  translateTake(takeId: string, lang: string, stop?: AbortSignal): Promise<{ readonly done: number; readonly total: number }>;
+  translateTake(
+    takeId: string,
+    lang: string,
+    stop?: AbortSignal,
+    part?: "transcript" | "article",
+  ): Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake(takeId: string, mode?: TranscriptMode): Promise<void>;
   transcriptVersions(takeId: string): Promise<{ previous: TranscriptFile; current: TranscriptFile }>;
   importTranscript(takeId: string, captions: string): Promise<number>;
@@ -564,7 +569,7 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   const article = chapter !== undefined || page !== undefined;
   const timed = fromMs !== undefined || toMs !== undefined;
   const part = args.part ?? (article ? "article" : timed ? "transcript" : "body");
-  const lang = translationLang(args.lang ?? "");
+  let lang = translationLang(args.lang ?? "");
   const retry = "Check the selected part and range in archive.readRange.";
   if (offset < 0) return invalid("offset", "Choose a nonnegative offset.", retry);
   if (limit < 1) return invalid("limit", "Choose a positive limit.", retry);
@@ -580,6 +585,9 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   const b = snap.blocks.get(ref) ?? snap.blocks.get(sha256(ref));
   if (!b || (b.ref !== ref && b.id !== ref)) return notFound("ref", "Run archive.index and pass a full ref or ID.");
   if (!b.may.see) return cannotRead("ref");
+  if (part === "article" && args.lang === undefined && b.articleCredits && !b.articleCredits.has("")) {
+    lang = ["en", "zh-Hans", ...b.articleCredits.keys()].find((key) => b.articleCredits?.has(key)) ?? "";
+  }
   const changed = () => errOutcome("conflict", "The item changed.", "Run archive.index and restart with the new version.", "version");
   const denied = restrictedRecordings(snap);
   if (part === "transcript" && denied.has(b.take)) return cannotRead("ref");
@@ -1970,11 +1978,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     translate: cmd({
-      doc: "Translate a recording transcript into the requested language using the city AI service.",
+      doc: "Generate a timed recording transcript or edited deck article in the requested language using the city AI service.",
       effect: "write",
       args: s.object({
         takeId: s.doc(s.text(256), "Recording take ID or audio/deck block ID"),
         lang: s.doc(s.text(35), "Target BCP-47 language code"),
+        part: s.optional(
+          s.doc(s.oneOf("transcript", "article"), "Translate the timed transcript by default, or the edited article for a deck block ID."),
+        ),
       }),
       ret: s.object({
         takeId: s.string(),
@@ -1985,11 +1996,15 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Item not found",
       },
-      run: ({ takeId, lang }, env) =>
+      run: ({ takeId, lang, part }, env) =>
         guard("Check city AI service availability and retry archive.translate.", async () => {
           const snap = await ops.readArchive();
-          const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
-          const res = await ops.translateTake(resolvedTake, lang, env?.signal);
+          const block = resolveBlock(takeId, snap);
+          if (block && (!block.may.see || block.private || block.state !== "open")) return cannotRead("takeId");
+          if (part === "article" && block?.kind !== "deck")
+            return invalid("takeId", "Select a deck for an article.", "Run archive.list --kind deck.");
+          const resolvedTake = part === "article" && block ? block.id : block?.take || takeId.trim();
+          const res = await ops.translateTake(resolvedTake, lang, env?.signal, part);
           return {
             ok: true,
             data: {

@@ -403,6 +403,7 @@ export interface ArchivePref {
 }
 
 export interface TranslateProgress {
+  readonly lang?: string;
   readonly done: number;
   readonly total: number;
 }

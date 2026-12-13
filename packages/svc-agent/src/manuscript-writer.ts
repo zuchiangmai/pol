@@ -1,7 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  archiveCreditsOf,
   archiveDecksFromHeld,
+  archiveFromHeld,
   cleanManuscript,
   DeckArticles,
   type DeckFlipPoint,
@@ -10,6 +12,7 @@ import {
   isManuscript,
   type Manuscript,
   type ManuscriptBounds,
+  Materials,
   parseHeld,
   presentationFile,
   readTranscript,
@@ -41,6 +44,7 @@ const MANUSCRIPT_INITIAL_DELAY_MS = 180_000;
 const MANUSCRIPT_EVENT_DEBOUNCE_MS = 5_000;
 const MANUSCRIPT_CHUNK_CHARS = 12_000;
 const WATCHED_RECORD_TYPES: ReadonlySet<string> = new Set([
+  "arc/item",
   "arc/deck",
   "arc/flip",
   "arc/mark",
@@ -296,7 +300,15 @@ export class ManuscriptWriterScheduler {
     const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
       a.at - b.at || compareCid(a.cid, b.cid);
     const chronoFlips = [...parseHeld(held, DeckFlips, this.city)].sort(byChrono);
-    const articles = [...parseHeld(held, DeckArticles, this.city)].filter((a) => a.by === this.city).sort(byChrono);
+    const publicItems = new Set(archiveFromHeld(held, view, v02).map((item) => item.cid));
+    const restrictedTakes = new Set(
+      parseHeld(held, Materials, this.city)
+        .filter((item) => item.key.startsWith("tape-") && !publicItems.has(item.cid))
+        .map((item) => `${item.by}~${item.key.slice(5)}`),
+    );
+    const articles = [...parseHeld(held, DeckArticles, this.city)]
+      .filter((a) => a.by === this.city || (a.body.lang.trim() !== "" && view.residents.includes(resolveCityDid(view, a.by))))
+      .sort(byChrono);
     const published = new Map<string, Map<string, (typeof articles)[number]>>();
     for (const article of articles) {
       const key = v02.here(article.body.deck);
@@ -324,7 +336,7 @@ export class ManuscriptWriterScheduler {
       const takeRef = deck.body.take ? v02.here(deck.body.take) : undefined;
       const matchedTake = takeRef ? takesByRef.get(takeRef) : undefined;
       const transcriptFileCid = matchedTake?.body.text?.file;
-      if (!matchedTake || !transcriptFileCid) continue;
+      if (!matchedTake || !transcriptFileCid || restrictedTakes.has(`${matchedTake.by}~${matchedTake.key}`)) continue;
       const existing = new Map([...(published.get(deckRef) ?? []), ...(published.get(resolvedRef) ?? [])]);
       const transcriptBytes = readStoredBlob(storage, transcriptFileCid);
       if (!transcriptBytes) continue;
@@ -332,10 +344,10 @@ export class ManuscriptWriterScheduler {
       if (!transcript?.segs.length) continue;
       const duration = matchedTake.body.parts?.reduce((end, part) => Math.max(end, part.t0 + part.dur), 0);
       if (duration && transcriptGaps(transcript.segs, duration).some((gap) => gap.endMs === duration)) continue;
-      const primaryLang = detectPrimaryLanguage(transcript.segs);
+      const primaryLang = existing.has("en") ? "en" : existing.has("zh-Hans") ? "zh-Hans" : detectPrimaryLanguage(transcript.segs);
       const secondaryLang = primaryLang === "zh-Hans" ? "en" : "zh-Hans";
-      const required = primaryLang === "zh-Hans" ? ["", "zh-Hans", "en"] : ["", "zh-Hans"];
-      if (required.every((lang) => existing.has(lang))) continue;
+      const required = [primaryLang, secondaryLang];
+      if (existing.has("") || required.every((lang) => existing.has(lang))) continue;
       if (
         required.some((lang) => !existing.has(lang) && storage.existing(this.city)?.atPath("arc/article", articleKey(deckRef, lang)).length)
       )
@@ -444,7 +456,16 @@ export class ManuscriptWriterScheduler {
           const key = articleKey(deckRef, lang);
           if (storage.existing(this.city)?.atPath("arc/article", key).length) throw new ManuscriptStopped();
           claim.beginWrite(lang, kept.cid);
-          const receipt = await citySigner.putRecord("arc/article", key, { deck: deckRef, lang, file: kept.cid, size: kept.size, blob });
+          const credits = archiveCreditsOf(existing.get(primaryLang)?.body);
+          const receipt = await citySigner.putRecord("arc/article", key, {
+            deck: deckRef,
+            lang,
+            ...(credits.creator ? { creator: [...credits.creator] } : {}),
+            ...(credits.creditText ? { creditText: credits.creditText } : {}),
+            file: kept.cid,
+            size: kept.size,
+            blob,
+          });
           if (this.disposed || !claim.renew()) throw new ManuscriptStopped();
           if (receipt.stat !== "ok") {
             claim.rejectWrite(lang);
