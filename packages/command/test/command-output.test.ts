@@ -1,6 +1,28 @@
 import { expect, test } from "vitest";
-import { formatHumanData, formatTable } from "../src/format.ts";
+import { cliNextStep, formatHumanData, formatTable } from "../src/format.ts";
 import { shapeOutputData } from "../src/shaping.ts";
+
+test("command hints use enabled CLI names without rewriting data, URLs, grants or tool names", () => {
+  const commands = { list: {}, get: {}, saveDraft: {} };
+  const show = (message: string) => cliNextStep(message, "notes", commands);
+  expect(show("Run notes.list --limit 2 and retry notes.saveDraft.")).toBe("Run pol notes list --limit 2 and retry pol notes saveDraft.");
+  expect(show("Look up keys via notes.list or notes.get.")).toBe("Look up keys via pol notes list or pol notes get.");
+  expect(show('Try "notes.get".')).toBe('Try "pol notes get".');
+  expect(cliNextStep("Run demo-poll.list.", "demo-poll", commands)).toBe("Run pol demo-poll list.");
+  for (const text of [
+    "Run pol notes list.",
+    "Run notes.deleted.",
+    "Run other.list.",
+    "Run notes.constructor.",
+    "Use notes.list.json or ./notes.list.",
+    "Check https://notes.list or user@notes.list.",
+    "Use --can notes.list and inspect MCP tool notes.list.",
+    "Run notes.list/files and try notes.listing.",
+    "Grant notes.list to an assistant.",
+  ]) {
+    expect(show(text)).toBe(text);
+  }
+});
 
 test("qualified and short list fields preserve the same rows and paging metadata", () => {
   const notes = [{ text: "Hi", key: "k", omit: true, creator: { id: 1, name: "A" } }];

@@ -22,6 +22,7 @@ import {
 import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig, resolveReadTimeoutMs } from "./config-store.ts";
 import { DEFAULT_READ_TIMEOUT_MS } from "./flags.ts";
 import {
+  cliNextStep,
   formatAppHelp,
   formatAppList,
   formatCommandHelp,
@@ -443,6 +444,12 @@ function formatTruncationNote(meta: ShapingMeta | undefined): string | undefined
   if (!meta?.truncated || !meta.truncatedArrays) return undefined;
   const parts = Object.entries(meta.truncatedArrays).map(([key, info]) => `${key}: ${info.shown}/${info.total}`);
   return parts.length > 0 ? `(truncated ${parts.join(", ")})` : undefined;
+}
+
+function cliGuidance(outcome: ActionOutcome<unknown>, app: string, commands: Readonly<Record<string, unknown>>): ActionOutcome<unknown> {
+  if (outcome.ok || !outcome.error.nextStep) return outcome;
+  const nextStep = cliNextStep(outcome.error.nextStep, app, commands);
+  return { ok: false, error: { ...outcome.error, nextStep } };
 }
 
 function emitOutcome(
@@ -1261,6 +1268,7 @@ export class CliRunnerService extends Service {
             emit,
           }),
         );
+        outcome = cliGuidance(outcome, pending.app, cmds);
         if (flags.out !== undefined && outcome.ok) {
           outcome = writeOutcomeOutputFile(outcome, flags.out);
         }
@@ -1420,7 +1428,7 @@ export class CliRunnerService extends Service {
                 code: "forbidden",
                 retryable: false,
                 messageKey: "Action cancelled by user.",
-                nextStep: `Re-run ${appName}.${cmdName} and confirm to proceed.`,
+                nextStep: `Re-run pol ${appName} ${cmdName} and confirm to proceed.`,
               },
             },
             flags.json,
@@ -1465,6 +1473,7 @@ export class CliRunnerService extends Service {
             ...(activePass ? { pass: activePass } : {}),
           }),
         );
+        outcome = cliGuidance(outcome, appName, cmds);
         if (!outcome.ok && capturedApproval) {
           didWrite = false;
           return emitOutcome(

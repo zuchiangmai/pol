@@ -236,7 +236,13 @@ export function logCommands(ops: LogCommandOps) {
           } catch (err) {
             return {
               ok: false as const,
-              error: { ...actionErrorOf(err), code: "unavailable" as const, retryable: false, nextStep: "Use log.export/import." },
+              error: {
+                ...actionErrorOf(err),
+                code: "unavailable" as const,
+                retryable: false,
+                nextStep:
+                  direction === "give" ? "Use log.export to copy the records as JSON." : "Use log.import to load records from JSON.",
+              },
             };
           }
         },

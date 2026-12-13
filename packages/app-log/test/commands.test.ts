@@ -81,8 +81,13 @@ test("log commands query, inspect, verify, export/import round-trip, and report 
   expect(giveRes.ok).toBe(false);
   if (!giveRes.ok) {
     expect(giveRes.error.code).toBe("unavailable");
-    expect(giveRes.error.nextStep).toBeTruthy();
+    expect(giveRes.error.nextStep).toBe("Use log.export to copy the records as JSON.");
   }
+  const takeRes = await dst.model.commands.transfer.run({ direction: "take" });
+  expect(takeRes).toMatchObject({
+    ok: false,
+    error: { code: "unavailable", nextStep: "Use log.import to load records from JSON." },
+  });
 });
 
 test("log commands declare ret schemas, enforce runtime ret validation, and paginate query and verify", async () => {
