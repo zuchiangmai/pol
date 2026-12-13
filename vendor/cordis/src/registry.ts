@@ -85,6 +85,7 @@ export namespace Component {
     Config?: StandardSchemaV1<any, T>
     /** Services required before the component activates. */
     inject?: Inject
+    provide?: string | string[]
     /** Service names whose intercept metadata the component declares it consumes. */
     intercept?: Dict<boolean>
   }
@@ -145,6 +146,8 @@ export namespace Component {
 
   export type Args<P> = undefined extends Config<P> ? [config?: Config<P>] : [config: Config<P>]
 }
+
+export type { Component as Plugin }
 
 /** Define an object component with contextual typing and preserved component shape. */
 export function defineComponent<const P extends Component.Object>(component: P): P {
@@ -235,7 +238,17 @@ export class RegistryService {
   }
 
   private _unregister(runtime: Component.Runtime) {
-    this._internal.delete(runtime.callback)
+    if (this._internal.get(runtime.callback) === runtime) this._internal.delete(runtime.callback)
+  }
+
+  delete(component: Component) {
+    const runtime = this.get(component)
+    if (!runtime) return
+    this._unregister(runtime)
+    for (const fiber of [...runtime.fibers]) {
+      void fiber.dispose().catch(error => this.ctx.logger.error(error))
+    }
+    return runtime
   }
 
   /**
@@ -309,7 +322,7 @@ export class RegistryService {
 
   plugin<P extends Component>(component: P, config?: any, options: Fiber.Options | (() => string[]) = {}): PluginHandle {
     const opts = typeof options === 'function' ? { getStack: options } : options
-    const { inject, runtime } = this._prepare(component)
+    const { inject, runtime } = this._prepare(component, 'plugin')
     const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() })
     const handle: PluginHandle = Object.create(fiber)
     handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected)
@@ -321,15 +334,15 @@ export class RegistryService {
    * @see Context.use
    */
   use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): ComponentFiber<Component.Instance<P>> {
-    const { inject, runtime } = this._prepare(component)
+    const { inject, runtime } = this._prepare(component, 'component')
     return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() })
   }
 
-  private _prepare(component: Component) {
-    // check if it's a valid component
+  private _prepare(component: Component, kind: 'plugin' | 'component') {
     const forwarded = this._forward(component)
-    if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
-    this.ctx.fiber.assertRunning()
+    if (!forwarded) throw new Error('invalid ' + kind + ', expect function or object with an "apply" method, received ' + typeof component)
+    if (kind === 'plugin') this.ctx.fiber.assertActive()
+    else this.ctx.fiber.assertRunning()
 
     const [callback, target] = forwarded
     const runtime = this._internal.get(callback) ?? this._create(callback, target)

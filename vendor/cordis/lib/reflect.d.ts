@@ -67,7 +67,7 @@ export declare class ReflectService {
      * @experimental
      */
     store: Dict<Impl, symbol>;
-    private props;
+    readonly props: Dict<Property>;
     private _implCounter;
     constructor(ctx: Context);
     /**
@@ -106,12 +106,12 @@ export declare class ReflectService {
      * Throws if `name` is already declared.
      * @experimental
      */
-    accessor(name: string, options: Omit<Property.Accessor, 'type'>): Disposable<boolean>;
+    accessor(name: string, options: Omit<Property.Accessor, 'type'>): Disposable<Promise<void>>;
     /**
      * Expose `name:key` as `ctx[name][key]` in the accessing context.
      * @experimental
      */
-    namespace(name: string): Disposable<boolean>;
+    namespace(name: string): Disposable<Promise<void>>;
     /**
      * Forward selected members of service `name` onto `ctx` as accessors.
      * @param mixins - property names to forward as-is, or a map from source keys to context keys.

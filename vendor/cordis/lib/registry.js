@@ -136,7 +136,18 @@ export class RegistryService {
         return !!key && this._internal.has(key);
     }
     _unregister(runtime) {
-        this._internal.delete(runtime.callback);
+        if (this._internal.get(runtime.callback) === runtime)
+            this._internal.delete(runtime.callback);
+    }
+    delete(component) {
+        const runtime = this.get(component);
+        if (!runtime)
+            return;
+        this._unregister(runtime);
+        for (const fiber of [...runtime.fibers]) {
+            void fiber.dispose().catch(error => this.ctx.logger.error(error));
+        }
+        return runtime;
     }
     /**
      * Replace `oldComponent` with `newComponent`, forwarding future references
@@ -203,7 +214,7 @@ export class RegistryService {
     }
     plugin(component, config, options = {}) {
         const opts = typeof options === 'function' ? { getStack: options } : options;
-        const { inject, runtime } = this._prepare(component);
+        const { inject, runtime } = this._prepare(component, 'plugin');
         const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() });
         const handle = Object.create(fiber);
         handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected);
@@ -214,15 +225,17 @@ export class RegistryService {
      * @see Context.use
      */
     use(component, config, options = {}) {
-        const { inject, runtime } = this._prepare(component);
+        const { inject, runtime } = this._prepare(component, 'component');
         return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() });
     }
-    _prepare(component) {
-        // check if it's a valid component
+    _prepare(component, kind) {
         const forwarded = this._forward(component);
         if (!forwarded)
-            throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component);
-        this.ctx.fiber.assertRunning();
+            throw new Error('invalid ' + kind + ', expect function or object with an "apply" method, received ' + typeof component);
+        if (kind === 'plugin')
+            this.ctx.fiber.assertActive();
+        else
+            this.ctx.fiber.assertRunning();
         const [callback, target] = forwarded;
         const runtime = this._internal.get(callback) ?? this._create(callback, target);
         return { inject: Inject.resolve(target.inject), runtime };

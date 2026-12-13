@@ -108,6 +108,6 @@ export declare class LoggerService {
      * Register a log exporter that is removed on unload.
      * @returns a disposer that removes the exporter.
      */
-    exporter(exporter: Exporter): import("./fiber.ts").Disposable<boolean>;
+    exporter(exporter: Exporter): import("./fiber.ts").Disposable<Promise<void>>;
     [symbols.invoke](name?: string): Logger;
 }

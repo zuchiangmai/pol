@@ -38,6 +38,7 @@ export declare namespace Component {
         Config?: StandardSchemaV1<any, T>;
         /** Services required before the component activates. */
         inject?: Inject;
+        provide?: string | string[];
         /** Service names whose intercept metadata the component declares it consumes. */
         intercept?: Dict<boolean>;
     }
@@ -77,6 +78,7 @@ export declare namespace Component {
     } ? I : void;
     type Args<P> = undefined extends Config<P> ? [config?: Config<P>] : [config: Config<P>];
 }
+export type { Component as Plugin };
 /** Define an object component with contextual typing and preserved component shape. */
 export declare function defineComponent<const P extends Component.Object>(component: P): P;
 declare module './context.ts' {
@@ -122,6 +124,7 @@ export declare class RegistryService {
      */
     has(component: Component): boolean;
     private _unregister;
+    delete(component: Component): Component.Runtime | undefined;
     /**
      * Replace `oldComponent` with `newComponent`, forwarding future references
      * and restarting all live fibers of `oldComponent` under `newComponent`.

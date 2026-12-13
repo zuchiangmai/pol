@@ -8,7 +8,7 @@ import { ComponentFiber } from './fiber.js';
 export class Context {
     /** Symbol key for the root context (`ctx[Context.root]`). */
     static root = symbols.root;
-    /** @deprecated No longer used. */
+    /** Harness metadata for a registered effect and its children. */
     static effect = symbols.effect;
     /**
      * Symbol key for a context's listener filter predicate consulted during event dispatch.
@@ -40,7 +40,7 @@ export class Context {
         this.events = new EventsService(self);
         this.logger = new LoggerService(self);
         this.reflect.namespace('std');
-        this.fiber['_disposables'].drain();
+        this.fiber._disposables.drain();
         return self;
     }
     [Symbol.for('nodejs.util.inspect.custom')]() {

@@ -15,8 +15,10 @@ The source in `src/` includes the small cosmokit functions needed by the kernel,
 - Use `const fiber = ctx.use(component, config)` for rc.15. Awaiting this `ComponentFiber` returns the active class instance or `undefined`. An invalid update rejects its promise.
 - Harness code can use `const fiber = await ctx.plugin(plugin, config)` or `await ctx.inject(...)`. The registration resolves to the same `PluginFiber` stored in the registry and in the child context. The loader can pass its stack callback to `registry.plugin`. Invalid updates throw at the call site. Both APIs validate before committing.
 - Both registration paths use the same runtime, state machine and ownership rules. Keep the registration to dispose while loading. For a generic `Fiber`, wait with `await fiber.await()`. Its `update`, `restart` and `dispose` methods work through either entry point.
+- `Plugin` and `Component` describe the same entry points. `fiber.assertActive()` checks that ownership still exists. `fiber.assertRunning()` also requires an active or loading instance. `ctx.registry.delete(plugin)` detaches the current runtime and starts teardown of its fibers. A replacement registered during teardown has its own lifetime.
 - The six Harness states are `PENDING`, `LOADING`, `ACTIVE`, `FAILED`, `DISPOSED` and `UNLOADING`. A retained update stays active. A rejected handler rejects its own update. A subsequent update can finish first. An older handler cannot publish over a later revision, restart or disposal. An in-flight activation can be superseded.
 - Register ownership before announcing a new plugin. On disposal, `internal/plugin` runs before the runtime is removed so the Harness Loader can persist a disabled entry. The rc.15 `internal/fiber` event follows removal. A pending fiber may own effects before activation. Disposing it drains those effects. Unloading rejects new effects and isolates observer failures. The logger preserves empty aggregate errors.
+- An effect enters the owning fiber before setup runs. Its disposer carries the Harness `symbols.effect` metadata. Synchronous cleanup runs immediately, and the returned promise joins any pending work. Owners also wait for rollback if setup fails after collecting a disposer. A failed registration disappears from `getEffects()` immediately.
 - Use `rawConfig` for submitted input and `effectiveConfig` for the running value. Preview a candidate with `resolveConfig`. The `internal/commit` notification and the per-fiber commit callback preserve write-back. `field.volatile` changes use the shared cosmokit reference protocol and an instance-scoped `loader/volatile-update` notification.
 
 ## Rebuild and compare
@@ -40,3 +42,14 @@ npm run test:cordis -- /path/to/cordis /path/to/deepseek-harness /path/to/instal
 [The runner](../../scripts/test-cordis.ts) requires all selected Harness tests to pass. The rc.15 baseline has 330 passes, 60 [named differences](upstream-differences.json) and one optional internal Node importer skip. Of the differences, 33 cover Fiber behavior, one covers empty aggregate errors and 26 require executable expressions in configuration. Five cases wait for transitions that cannot occur with Harness states. The runner checks timeout names, test counts, statuses and unhandled errors.
 
 One Fiber difference concerns listener errors. The deprecated rc.15 `plugin()` alias expects the logger to identify the registration object. Harness identifies the owning fiber returned by awaiting that registration. [Local tests](../../packages/boot/test/cordis-handles.test.ts) check ownership, lifecycle and validation through both APIs.
+
+## Check Harness plugins against the built package
+
+Use an installed Harness workspace at the pinned revision with its host file-locking addon built. The second path can be omitted if the repository contains these dependencies.
+
+```sh
+npm run build -w cordis
+npm run test:cordis:plugins -- /path/to/deepseek-harness /path/to/installed-harness
+```
+
+[This check](../../scripts/test-cordis-plugins.ts) extracts the pinned sources to a temporary directory. It compiles the Harness consumers against the local Cordis declarations and runs their original tests against the matching JavaScript. The 59 files cover the Agent loop, tool registry, plugin inventory, working directory and hot reload. All 1,166 cases must pass. The suite omits two tests for documentation and catalog generators. It installs no dependencies and needs no account or model provider.

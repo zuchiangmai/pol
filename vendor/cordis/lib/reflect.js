@@ -251,7 +251,7 @@ export class ReflectService {
                     if (!filter(fiber.ctx, name))
                         continue;
                     hasUpdate = true;
-                    fiber['_checkImpl'](name);
+                    fiber._checkImpl(name);
                 }
                 if (!hasUpdate)
                     continue;

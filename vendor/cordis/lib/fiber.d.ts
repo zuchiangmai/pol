@@ -1,6 +1,7 @@
 import { Awaitable, Dict } from './cosmokit.ts';
 import { Context } from './context.ts';
 import { Component } from './registry.ts';
+import { DisposableList } from './utils.ts';
 declare module './context.ts' {
     interface Context extends Pick<Fiber, 'effect'> {
         /** The fiber associated with this context. */
@@ -20,6 +21,10 @@ export interface EffectMetadata {
     label?: string;
     /** Metadata of nested effects collected while this effect executed. */
     children: EffectMetadata[];
+}
+export interface EffectMeta {
+    label: string;
+    children: EffectMeta[];
 }
 /** Lifecycle state of a `Fiber`. */
 export declare enum FiberState {
@@ -55,7 +60,7 @@ export declare namespace FiberError {
     const Code: {
         readonly NOT_RUNNING: 'cannot create effect on a fiber that is not running';
         readonly DISPOSED: 'fiber has been disposed';
-        readonly INACTIVE_EFFECT: 'cannot create effect on an inactive fiber';
+        readonly INACTIVE_EFFECT: 'cannot create effect on inactive context while its fiber is not running';
     };
 }
 export { FiberError as CordisError };
@@ -96,7 +101,7 @@ export declare class Fiber<T = unknown> {
     private committed;
     private readonly provisions;
     private readonly _hooks;
-    private readonly _disposables;
+    readonly _disposables: DisposableList<Disposable<any>>;
     private readonly _effects;
     private _failure;
     private _instance;
@@ -133,6 +138,7 @@ export declare class Fiber<T = unknown> {
      * @experimental
      */
     assertRunning(): void;
+    assertActive(): void;
     /** Raw input retained for the next activation, without evaluating expressions or validating it. */
     get rawConfig(): unknown;
     /** Retain raw input without changing the running config or triggering an update. */
@@ -173,13 +179,11 @@ export declare class Fiber<T = unknown> {
      *
      * Calling the returned disposer (or unloading the fiber) starts a shared, idempotent teardown that drains collected disposers serially in LIFO order, folding multiple failures into a `SuppressedError` chain.
      *
-     * - Returns synchronously when both setup and every collected disposer complete synchronously; otherwise returns a `Promise<void>` waiting for setup and all disposers to settle.
+     * - Sync cleanup runs immediately. The returned promise joins all outstanding setup and cleanup.
      * - Reflects only teardown or rollback errors, never setup errors.
      */
-    effect<T>(execute: () => Disposable<T>, label?: string): Disposable<T>;
-    effect(execute: () => SyncEffect, label?: string): Disposable<Awaitable<void>>;
-    effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>;
-    effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>;
+    effect(execute: () => SyncEffect, label?: string): Disposable<Promise<void>>;
+    effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>;
     /**
      * Return the diagnostic `EffectMetadata` trees of all effects currently registered on this fiber.
      * @experimental
@@ -187,7 +191,7 @@ export declare class Fiber<T = unknown> {
     getEffects(): EffectMetadata[];
     private _getState;
     private _updateState;
-    private _checkImpl;
+    _checkImpl(name: string): boolean | undefined;
     private _replace;
     private _refresh;
     private _setEpoch;

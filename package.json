@@ -17,6 +17,7 @@
     "test:all": "vitest run",
     "test:affected": "node scripts/test-affected.ts",
     "test:cordis": "node scripts/test-cordis.ts",
+    "test:cordis:plugins": "node scripts/test-cordis-plugins.ts",
     "typecheck": "tsc -p tsconfig.json",
     "check": "biome check .",
     "verify": "npm run verify:static && npm test",

@@ -1,4 +1,4 @@
-import { Awaitable, Dict, isNullable } from './cosmokit.ts'
+import { Awaitable, defineProperty, Dict, isNullable } from './cosmokit.ts'
 import { Context } from './context.ts'
 import { Component } from './registry.ts'
 import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
@@ -37,7 +37,14 @@ export interface EffectMetadata {
   children: EffectMetadata[]
 }
 
+export interface EffectMeta {
+  label: string
+  children: EffectMeta[]
+}
+
 interface EffectNode {
+  dispose: Disposable
+  meta: EffectMeta
   label?: string
   children: DisposableList<Disposable>
   remove: () => void
@@ -89,7 +96,7 @@ export namespace FiberError {
   export const Code = {
     NOT_RUNNING: 'cannot create effect on a fiber that is not running',
     DISPOSED: 'fiber has been disposed',
-    INACTIVE_EFFECT: 'cannot create effect on an inactive fiber',
+    INACTIVE_EFFECT: 'cannot create effect on inactive context while its fiber is not running',
   } as const
 }
 
@@ -176,7 +183,7 @@ export class Fiber<T = unknown> {
   private readonly provisions = new Set<Impl>()
 
   private readonly _hooks: Dict<DisposableList<Function>> = Object.create(null)
-  private readonly _disposables = new DisposableList<Disposable>()
+  readonly _disposables = new DisposableList<Disposable>()
   private readonly _effects = new WeakMap<Disposable, EffectNode>()
 
   private _failure: { error: unknown } | undefined
@@ -326,6 +333,10 @@ export class Fiber<T = unknown> {
     throw new FiberError('NOT_RUNNING')
   }
 
+  assertActive() {
+    if (this.uid === null) throw new FiberError('INACTIVE_EFFECT')
+  }
+
   /** Raw input retained for the next activation, without evaluating expressions or validating it. */
   get rawConfig(): unknown {
     return this.ctx.fiber.config
@@ -422,19 +433,22 @@ export class Fiber<T = unknown> {
   }
 
   private _registerEffect(dispose: Disposable, children: DisposableList<Disposable>, label?: string): EffectNode {
-    const node = { label, children, remove: this._disposables.push(dispose) }
+    const meta: EffectMeta = { label: label ?? 'anonymous', children: [] }
+    defineProperty(dispose, symbols.effect, meta)
+    const node = { dispose, meta, label, children, remove: this._disposables.push(dispose) }
     this._effects.set(dispose, node)
     return node
   }
 
-  private _collect(disposables: DisposableList<Disposable>, dispose: Disposable) {
+  private _collect(parent: EffectNode, dispose: Disposable) {
     const node = this._effects.get(dispose)
     if (node) {
       if (node.settled) return
       node.remove()
-      node.remove = disposables.push(dispose)
+      node.remove = parent.children.push(node.dispose)
+      parent.meta.children.push(node.meta)
     } else {
-      disposables.push(dispose)
+      parent.children.push(dispose)
     }
   }
 
@@ -455,17 +469,14 @@ export class Fiber<T = unknown> {
    *
    * Calling the returned disposer (or unloading the fiber) starts a shared, idempotent teardown that drains collected disposers serially in LIFO order, folding multiple failures into a `SuppressedError` chain.
    *
-   * - Returns synchronously when both setup and every collected disposer complete synchronously; otherwise returns a `Promise<void>` waiting for setup and all disposers to settle.
+   * - Sync cleanup runs immediately. The returned promise joins all outstanding setup and cleanup.
    * - Reflects only teardown or rollback errors, never setup errors.
    */
-  effect<T>(execute: () => Disposable<T>, label?: string): Disposable<T>
-  effect(execute: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
-  effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
-  effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
+  effect(execute: () => SyncEffect, label?: string): Disposable<Promise<void>>
+  effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
   effect(execute: () => Effect, label?: string): any {
-    if (this.uid === null || this._state === FiberState.UNLOADING) {
-      throw new FiberError('INACTIVE_EFFECT')
-    }
+    this.assertActive()
+    if (this._state === FiberState.UNLOADING) throw new FiberError('INACTIVE_EFFECT')
 
     const disposables = new DisposableList<Disposable>()
     const dispose = () => drain(disposables)
@@ -476,26 +487,8 @@ export class Fiber<T = unknown> {
     }
 
     let task: void | Promise<void>
-    try {
-      task = this._execute(runner, (dispose) => this._collect(disposables, dispose))
-    } catch (reason) {
-      if (disposables.length) {
-        const rollback = Promise.withResolvers<void>()
-        const remove = this._disposables.push(() => rollback.promise)
-        ;(async () => {
-          try {
-            const result = dispose()
-            if (result) await result
-          } catch (error) {
-            this.ctx.logger.error(error)
-          } finally {
-            remove()
-            rollback.resolve()
-          }
-        })()
-      }
-      throw reason
-    }
+    let executing = true
+    let setup: PromiseWithResolvers<void> | undefined
 
     // The teardown starts on the first call. Every later call returns the
     // same teardown, so that each caller can wait for it to settle. The effect
@@ -521,24 +514,44 @@ export class Fiber<T = unknown> {
     const settle = () => {
       if (!runner.epoch) return teardown
       runner.epoch = false
+      if (executing) {
+        setup = Promise.withResolvers<void>()
+        return teardown = setup.promise.then(run, run)
+      }
       return teardown = task ? task.then(run, run) : run()
     }
 
-    // If an async setup fails before disposal starts, roll back the collected
-    // disposers as the teardown of the effect.
+    const node = this._registerEffect(settle, disposables, label)
+    try {
+      task = this._execute(runner, dispose => this._collect(node, dispose))
+    } catch (reason) {
+      executing = false
+      this._effects.delete(settle)
+      setup?.resolve()
+      try {
+        teardown = settle()?.catch(error => this.ctx.logger.error(error))
+      } catch (error) {
+        this.ctx.logger.error(error)
+      }
+      throw reason
+    }
+    executing = false
+    setup?.resolve(task)
     task?.catch(() => {
       if (runner.epoch) return settle()
     }).catch((error) => this.ctx.logger.error(error))
 
-    const wrapper = (() => settle()) as AsyncDisposable
+    const finish = () => Promise.resolve(settle())
+    const wrapper = (() => finish()) as AsyncDisposable<Promise<void>>
     wrapper.then = (onFulfilled, onRejected) => {
       return Promise.resolve(task)
-        .then(() => settle)
+        .then(() => finish)
         .then(onFulfilled, onRejected)
     }
-
-    const node = this._registerEffect(wrapper, disposables, label)
-    this._effects.set(settle, node)
+    for (const handle of [wrapper, finish]) {
+      defineProperty(handle, symbols.effect, node.meta)
+      this._effects.set(handle, node)
+    }
     return wrapper
   }
 
@@ -585,7 +598,7 @@ export class Fiber<T = unknown> {
     }
   }
 
-  private _checkImpl(name: string) {
+  _checkImpl(name: string) {
     const impl = this.ctx.reflect['_getImpl'](name, true)
     if (!impl) return delete this._store[name]
     try {
@@ -665,7 +678,7 @@ export class Fiber<T = unknown> {
             const children = new DisposableList<Disposable>()
             node = this._registerEffect(() => drain(children), children, 'apply')
           }
-          this._collect(node.children, dispose)
+          this._collect(node, dispose)
         })
       }
     } catch (reason) {
@@ -688,9 +701,6 @@ export class Fiber<T = unknown> {
 
   private async _unload() {
     this._instance = undefined
-    // An effect setup that triggered this unload must register its disposer
-    // or pending rollback before the list is drained.
-    await Promise.resolve()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.

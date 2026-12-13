@@ -1,4 +1,4 @@
-import { Context, type Fiber, FiberState } from "cordis";
+import { Context, type EffectMeta, type Fiber, FiberState, type Plugin, symbols } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { field, fields } from "../src/config.ts";
 
@@ -6,6 +6,14 @@ function root() {
   const ctx = new Context();
   onTestFinished(() => ctx.fiber.dispose());
   return ctx;
+}
+
+function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 test("a Harness registration keeps the canonical fiber across asynchronous activation, restart, and disposal", async () => {
@@ -113,4 +121,96 @@ test.each(["use", "plugin"] as const)("rejected event listeners log the canonica
   const logged = errors[0]?.fiber?.deref();
   expect(logged).toBe(registration.ctx.fiber);
   expect(logged).toBe(method === "use" ? registration : result);
+});
+
+test("deleting a runtime drains every old registration without removing a replacement created during disposal", async () => {
+  const ctx = root();
+  const release = gate();
+  const cleaned: string[] = [];
+  const plugin: Plugin.Object<string> = {
+    name: "example",
+    apply(owner, label) {
+      owner.effect(() => async () => {
+        await release.promise;
+        cleaned.push(label);
+      });
+    },
+  };
+  const first = await ctx.plugin(plugin, "first");
+  const second = ctx.use(plugin, "second");
+  await second;
+  const previous: Plugin.Runtime | undefined = ctx.registry.get(plugin);
+  let replacement: ReturnType<Context["plugin"]> | undefined;
+  ctx.on("internal/plugin", (fiber) => {
+    if (fiber === first && fiber.uid === null) replacement = ctx.plugin(plugin, "third");
+  });
+  try {
+    expect(ctx.registry.delete(plugin)).toBe(previous);
+    expect([first.uid, second.uid]).toEqual([null, null]);
+    expect(cleaned).toEqual([]);
+    expect(replacement).toBeDefined();
+    const active = await replacement;
+    expect(ctx.registry.get(plugin)).not.toBe(previous);
+    expect(ctx.registry.get(plugin)?.fibers.length).toBe(1);
+    expect(active?.state).toBe(FiberState.ACTIVE);
+  } finally {
+    release.resolve();
+  }
+  await Promise.all([first.await(), second.await()]);
+  expect(cleaned.sort()).toEqual(["first", "second"]);
+  expect(() => first.assertActive()).toThrow(expect.objectContaining({ code: "INACTIVE_EFFECT" }));
+  expect(() => first.ctx.on(Symbol(), () => {})).toThrow(expect.objectContaining({ code: "INACTIVE_EFFECT" }));
+  expect(ctx.registry.get(plugin)?.fibers.length).toBe(1);
+});
+
+test("a Harness owner can dispose its effect during setup and still wait for the collected teardown", async () => {
+  const ctx = root();
+  const release = gate();
+  const finished = vi.fn();
+  let owned: Promise<void> | undefined;
+  const stop: () => Promise<void> = ctx.effect(() => {
+    for (const dispose of ctx.fiber._disposables) {
+      const info = (dispose as typeof dispose & { [symbols.effect]?: EffectMeta })[symbols.effect];
+      if (info?.label === "session") owned = Promise.resolve(dispose()).then(finished);
+    }
+    return async () => release.promise;
+  }, "session");
+  expect(owned).toBeDefined();
+  const joining = stop();
+  await Promise.resolve();
+  expect(finished).not.toHaveBeenCalled();
+  release.resolve();
+  await Promise.all([owned, joining]);
+  expect(finished).toHaveBeenCalledTimes(1);
+  expect(ctx.fiber.getEffects()).toEqual([]);
+});
+
+test("nested synchronous cleanup runs in reverse order and returns a joinable promise", async () => {
+  const ctx = root();
+  const order: string[] = [];
+  const release = ctx.effect(function* () {
+    yield () => order.push("first");
+    yield ctx.effect(() => () => order.push("last"), "child");
+  });
+  expect(Reflect.get(release, symbols.effect)).toEqual({ label: "anonymous", children: [{ label: "child", children: [] }] });
+  const done: Promise<void> = release();
+  expect(order).toEqual(["last", "first"]);
+  await done;
+  await release();
+  expect(order).toEqual(["last", "first"]);
+});
+
+test("owner disposal starts cancellation before a rejected Agent hook reports the outcome", async () => {
+  const ctx = root();
+  const job = new AbortController();
+  const owner = await ctx.plugin((child) => {
+    child.effect(() => () => job.abort(), "agent");
+  });
+  const fail = async () => {
+    void owner.dispose();
+    throw new Error("cancelled hook");
+  };
+  const outcome = await fail().catch(() => (job.signal.aborted ? "disposed" : "failed"));
+  await owner.await();
+  expect(outcome).toBe("disposed");
 });

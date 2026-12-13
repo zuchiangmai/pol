@@ -1,4 +1,4 @@
-import { isNullable } from './cosmokit.js';
+import { defineProperty, isNullable } from './cosmokit.js';
 import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.js';
 /** Lifecycle state of a `Fiber`. */
 export var FiberState;
@@ -36,7 +36,7 @@ export class FiberError extends Error {
     FiberError.Code = {
         NOT_RUNNING: 'cannot create effect on a fiber that is not running',
         DISPOSED: 'fiber has been disposed',
-        INACTIVE_EFFECT: 'cannot create effect on an inactive fiber',
+        INACTIVE_EFFECT: 'cannot create effect on inactive context while its fiber is not running',
     };
 })(FiberError || (FiberError = {}));
 export { FiberError as CordisError };
@@ -254,6 +254,10 @@ export class Fiber {
             return;
         throw new FiberError('NOT_RUNNING');
     }
+    assertActive() {
+        if (this.uid === null)
+            throw new FiberError('INACTIVE_EFFECT');
+    }
     /** Raw input retained for the next activation, without evaluating expressions or validating it. */
     get rawConfig() {
         return this.ctx.fiber.config;
@@ -357,26 +361,29 @@ export class Fiber {
         }, runner.getStack);
     }
     _registerEffect(dispose, children, label) {
-        const node = { label, children, remove: this._disposables.push(dispose) };
+        const meta = { label: label ?? 'anonymous', children: [] };
+        defineProperty(dispose, symbols.effect, meta);
+        const node = { dispose, meta, label, children, remove: this._disposables.push(dispose) };
         this._effects.set(dispose, node);
         return node;
     }
-    _collect(disposables, dispose) {
+    _collect(parent, dispose) {
         const node = this._effects.get(dispose);
         if (node) {
             if (node.settled)
                 return;
             node.remove();
-            node.remove = disposables.push(dispose);
+            node.remove = parent.children.push(node.dispose);
+            parent.meta.children.push(node.meta);
         }
         else {
-            disposables.push(dispose);
+            parent.children.push(dispose);
         }
     }
     effect(execute, label) {
-        if (this.uid === null || this._state === FiberState.UNLOADING) {
+        this.assertActive();
+        if (this._state === FiberState.UNLOADING)
             throw new FiberError('INACTIVE_EFFECT');
-        }
         const disposables = new DisposableList();
         const dispose = () => drain(disposables);
         const runner = {
@@ -385,30 +392,8 @@ export class Fiber {
             getStack: buildStack(),
         };
         let task;
-        try {
-            task = this._execute(runner, (dispose) => this._collect(disposables, dispose));
-        }
-        catch (reason) {
-            if (disposables.length) {
-                const rollback = Promise.withResolvers();
-                const remove = this._disposables.push(() => rollback.promise);
-                (async () => {
-                    try {
-                        const result = dispose();
-                        if (result)
-                            await result;
-                    }
-                    catch (error) {
-                        this.ctx.logger.error(error);
-                    }
-                    finally {
-                        remove();
-                        rollback.resolve();
-                    }
-                })();
-            }
-            throw reason;
-        }
+        let executing = true;
+        let setup;
         // The teardown starts on the first call. Every later call returns the
         // same teardown, so that each caller can wait for it to settle. The effect
         // stays in its owner's disposables until the teardown settles, so that an
@@ -434,22 +419,45 @@ export class Fiber {
             if (!runner.epoch)
                 return teardown;
             runner.epoch = false;
+            if (executing) {
+                setup = Promise.withResolvers();
+                return teardown = setup.promise.then(run, run);
+            }
             return teardown = task ? task.then(run, run) : run();
         };
-        // If an async setup fails before disposal starts, roll back the collected
-        // disposers as the teardown of the effect.
+        const node = this._registerEffect(settle, disposables, label);
+        try {
+            task = this._execute(runner, dispose => this._collect(node, dispose));
+        }
+        catch (reason) {
+            executing = false;
+            this._effects.delete(settle);
+            setup?.resolve();
+            try {
+                teardown = settle()?.catch(error => this.ctx.logger.error(error));
+            }
+            catch (error) {
+                this.ctx.logger.error(error);
+            }
+            throw reason;
+        }
+        executing = false;
+        setup?.resolve(task);
         task?.catch(() => {
             if (runner.epoch)
                 return settle();
         }).catch((error) => this.ctx.logger.error(error));
-        const wrapper = (() => settle());
+        const finish = () => Promise.resolve(settle());
+        const wrapper = (() => finish());
         wrapper.then = (onFulfilled, onRejected) => {
             return Promise.resolve(task)
-                .then(() => settle)
+                .then(() => finish)
                 .then(onFulfilled, onRejected);
         };
-        const node = this._registerEffect(wrapper, disposables, label);
-        this._effects.set(settle, node);
+        for (const handle of [wrapper, finish]) {
+            defineProperty(handle, symbols.effect, node.meta);
+            this._effects.set(handle, node);
+        }
         return wrapper;
     }
     /**
@@ -583,7 +591,7 @@ export class Fiber {
                         const children = new DisposableList();
                         node = this._registerEffect(() => drain(children), children, 'apply');
                     }
-                    this._collect(node.children, dispose);
+                    this._collect(node, dispose);
                 });
             }
         }
@@ -607,9 +615,6 @@ export class Fiber {
     }
     async _unload() {
         this._instance = undefined;
-        // An effect setup that triggered this unload must register its disposer
-        // or pending rollback before the list is drained.
-        await Promise.resolve();
         // Dependents are notified when this fiber leaves ACTIVE, but may still
         // access its services during their own teardown, so the effects of this
         // fiber are only disposed after every dependent has unloaded.
