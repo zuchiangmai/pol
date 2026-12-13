@@ -656,6 +656,7 @@ test("whole-session slide writing keeps the final speaker and recovers missing c
   const result = await synthesizeDeckArticle({
     jobId: "long",
     deckPath: "inputs/deck.pptx",
+    direction: "Keep the original narrative perspective.",
     transcriptText: JSON.stringify({ segs }),
     attachments,
     keepBlob(bytes, mime) {
@@ -680,6 +681,8 @@ test("whole-session slide writing keeps the final speaker and recovers missing c
   expect(prompts.length).toBeLessThanOrEqual(4);
   expect(prompts.every((prompt) => prompt.length < 38_000)).toBe(true);
   const evidence = prompts.join("\n");
+  expect(prompts.every((prompt) => prompt.includes("Keep the original narrative perspective."))).toBe(true);
+  expect(evidence).not.toContain("third-person editorial paragraph");
   expect(evidence.includes("Point 0 on")).toBe(true);
   expect(evidence.includes("the final ballot decide")).toBe(true);
   expect(evidence.includes("Speaker 2")).toBe(true);
@@ -776,6 +779,20 @@ test("deterministic synthesizeDeckArticle fallback + deliver_draft promotion and
     },
   });
 
+  const single = await synthesizeDeckArticle({
+    jobId: "job_det",
+    deckPath: "/workspace/inputs/deck.pptx",
+    transcriptText: JSON.stringify({ segs: [{ t: 0, d: 3000, text: "A validator signs a new block.", sp: "" }] }),
+    direction: "Private draft direction",
+    attachments,
+    keepBlob: (bytes) => ({ cid: Cid.of(RAW, bytes).toString(), size: bytes.byteLength }),
+    callModel: async () => {
+      throw new Error("model temporarily unavailable");
+    },
+  });
+  expect(single.arcArticle.sections).toHaveLength(1);
+  expect(single.lead).not.toContain("Private draft direction");
+  expect(single.deliverable?.body).not.toContain("Private draft direction");
   expect(fallbackRes.ok).toBe(true);
   expect(fallbackRes.arcArticle.sections.length).toBeGreaterThanOrEqual(2);
   expect(fallbackRes.deliverable?.kind).toBe("post_article");

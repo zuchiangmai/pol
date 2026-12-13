@@ -185,7 +185,7 @@ function buildAuthorSystemPrompt(
     `Write every heading, caption and passage in ${outLang}. Translate all other languages in the source, including changes of language within a sentence. Keep proper names and technical terms accurate.`,
     "Core editorial standard — FULL-FIDELITY EDITED TRANSCRIPT, NEVER A SHORT SUMMARY:",
     "- This is substantively a complete, logically reorganized edited transcript that reads like a high-craft long-form article.",
-    "- Preserve the speaker's own first-person voice ('I' / '我'; for multi-speaker events, organize clearly by speaker/topic while keeping each speaker's full argument).",
+    "- Preserve the reasoning and distinguish speakers' positions. Keep personal claims attributable and use first person only when the perspective is clear. Never invent a narrator.",
     "- Keep ALL substantive points, reasoning chains, concrete examples, experiments, numbers, stories, guided exercises, and substantive Q&A from this transcript segment. Do NOT compress ten minutes of speech into a two-paragraph summary.",
     "- Cut ONLY pre-talk microphone/slide checks, stage housekeeping, filler words ('um', 'uh', 'you know', '那个', '就是说'), stutters, and false starts; reorganize spoken fragments into clear, flowing written paragraphs.",
     `- Embed EVERY substantive content slide discussed in this segment (\`![Clear, informative caption](slide:N)\` where N is in 1..${pages}) right where that concept, diagram, data chart, framework, or exercise is explained; skip only bare cover titles, blank dividers, or thank-you end cards.`,
@@ -194,7 +194,7 @@ function buildAuthorSystemPrompt(
     "Output ONLY raw manuscript Markdown matching this exact grammar (no outer code fences, no commentary):",
     ...(isFirst
       ? [
-          "1. Top line: `# <Clear Article Title>` followed by a blank line and a 1-paragraph editorial lead (2-4 sentences framing the core question and speaker).",
+          "1. Top line: `# <Clear Article Title>` followed by a blank line and a 1-paragraph editorial lead (2-4 sentences introducing the central question).",
           `2. Thematic chapters for this segment: \`## <Chapter Title> @MM:SS #N\` where \`MM:SS\` is within 0:00..${formatClock(durMs)} and \`N\` is in 1..${pages}.`,
         ]
       : [
@@ -207,7 +207,7 @@ function buildAuthorSystemPrompt(
     "  - Numbered steps: `1. [MM:SS] Step...`",
     "  - Memorable direct quotes: `> [MM:SS] Quote...` followed on the next line by `> — Speaker Name`.",
     `  - Inline slide figures: \`![Informative caption](slide:N)\` (N in 1..${pages}).`,
-    "  - Audience Q&A at the end of the talk: `## Q&A @MM:SS #N` (or `## 现场问答 @MM:SS #N` in Chinese) keeping each substantive question and full answer without naming audience members.",
+    "  - Keep substantive questions and full answers with their topics, retaining uncertainty and disagreements. For a separate discussion chapter use `## Q&A @MM:SS #N` (or `## 现场问答 @MM:SS #N` in Chinese). Never name audience members.",
     ...(chunkIndex === chunkTotal - 1
       ? ["  - When the talk covers medical, health, legal, or financial topics, end with a single italic disclaimer line `*...*`."]
       : []),
@@ -223,7 +223,7 @@ function buildVerifySystemPrompt(pages: number, durMs: number): string {
   return [
     "You are a fact-checking copy editor auditing a full-fidelity edited talk manuscript against the spoken transcript and slides.",
     "Check every paragraph against the source material without shortening or summarizing the article:",
-    "1. Keep the full length, first-person voice, detailed examples, exercises, and all inline `![caption](slide:N)` figures.",
+    "1. Keep the full length, the draft’s narrative perspective, detailed examples, exercises, and all inline `![caption](slide:N)` figures.",
     "2. Correct any misstated number, term, or claim not supported by the transcript or slides, and remove any audience member names.",
     `3. Preserve the exact manuscript Markdown grammar (\`# Title\`, lead paragraph, \`## Chapter @MM:SS #N\` with slide N in 1..${pages} and time <= ${formatClock(durMs)}, \`[MM:SS]\` timestamps, and unique \`![caption](slide:N)\` figures).`,
     "Output ONLY the final verified manuscript Markdown with no outer code fences.",
