@@ -1,4 +1,4 @@
-import { isCameraPhotoFileLike, isImageFileLike } from "@pol/app-kit";
+import { isCameraPhotoFileLike, isImageFileLike, presentationFile } from "@pol/app-kit";
 import { hostOf, linkParts } from "./link.ts";
 
 export const ATTACH_MAX = 50 * 1024 * 1024;
@@ -26,7 +26,7 @@ export type Card = {
   site?: string;
   src?: string;
 };
-export type Verdict = "" | "dest" | "ppt" | "format" | "size";
+export type Verdict = "" | "dest" | "format" | "size";
 type Tally = {
   image: number;
   video: number;
@@ -133,8 +133,6 @@ export function addPaste(items: IntakeItem[], text: string, newId: () => string)
   return out;
 }
 
-const PDF = "application/pdf";
-const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"]);
 const AUDIO_EXT_MAP: Readonly<Record<string, string>> = {
   mp3: "audio/mpeg",
@@ -212,7 +210,6 @@ export function addFiles(items: IntakeItem[], files: Iterable<File>, newId: () =
   return out;
 }
 
-const isDoc = (f: File) => f.type === PDF || f.type === PPTX || /\.(pdf|pptx)$/i.test(f.name);
 export function verdict(item: IntakeItem, files: boolean | null): Verdict {
   const f = item.file;
   if ((item.kind !== "file" && item.kind !== "video" && item.kind !== "audio") || !f) return "";
@@ -228,8 +225,7 @@ export function verdict(item: IntakeItem, files: boolean | null): Verdict {
     if (f.size > ATTACH_MAX) return "size";
     return "";
   }
-  if (/\.ppt$/i.test(f.name) || f.type === "application/vnd.ms-powerpoint") return "ppt";
-  if (!isDoc(f)) return "format";
+  if (!presentationFile(f)) return "format";
   if (files === false) return "dest";
   if (f.size > ATTACH_MAX) return "size";
   return "";

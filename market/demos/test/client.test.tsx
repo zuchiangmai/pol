@@ -51,6 +51,26 @@ function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada
   });
 }
 
+test("the composer recognizes presentation shortcuts and rejects unrelated key files instead of sending their contents", async () => {
+  const file = new File([JSON.stringify({ doc_id: "deck-id", email: "discard" })], "talk.gslides", { type: "application/json" });
+  expect(await readBrowserFileAttachment(file)).toEqual({
+    ok: true,
+    attachment: {
+      name: "talk.gslides",
+      mime: "application/vnd.google-apps.presentation",
+      text: JSON.stringify({ url: "https://docs.google.com/presentation/d/deck-id/edit" }),
+    },
+  });
+  expect(await readBrowserFileAttachment(new File(["not a presentation"], "unrelated.key", { type: "text/plain" }))).toMatchObject({
+    ok: false,
+  });
+  expect(await readBrowserFileAttachment(new File(["{}"], "bad.gslides"))).toMatchObject({ ok: false });
+  const legacy = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])], "legacy.ppt", {
+    type: "application/octet-stream",
+  });
+  expect(await readBrowserFileAttachment(legacy)).toMatchObject({ ok: true, attachment: { mime: "application/vnd.ms-powerpoint" } });
+});
+
 test("converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 24 MB and rejects oversized files", async () => {
   const mdFile = new File(["# Agenda\n\n1. Opening"], "agenda.md", { type: "text/markdown" });
   const mdRes = await readBrowserFileAttachment(mdFile);
@@ -450,7 +470,15 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
 
   const fileInput = box.querySelector("input.dm-file-input") as HTMLInputElement;
   expect(fileInput.getAttribute("accept")).toContain(".pptx");
+  expect(fileInput.getAttribute("accept")).toContain(".ppt,");
+  expect(fileInput.getAttribute("accept")).toContain(".key");
+  expect(fileInput.getAttribute("accept")).toContain(".gslides");
   expect(fileInput.getAttribute("accept")).toContain(".m4a");
+  const oversized = new File([], "lecture.pptx");
+  Object.defineProperty(oversized, "size", { value: 25_182_349 });
+  Object.defineProperty(fileInput, "files", { configurable: true, value: [oversized] });
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(box.textContent).toContain("Add it to the event in Archive"));
   const m4aFile = new File([new Uint8Array([0x00, 0x00, 0x00, 0x18])], "talk.m4a", { type: "audio/mp4" });
   const pptxFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "slides.pptx", {
     type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",

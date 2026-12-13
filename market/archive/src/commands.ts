@@ -1152,7 +1152,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     addItem: cmd({
-      doc: "Add a text note, link, image, video, audio recording, or PDF/PPTX file to an archive channel.",
+      doc: "Add a text note, link, image, video, audio recording, or presentation (PDF, PPTX, PPT, or Keynote) to an archive channel. Use a link for Google Slides, Gamma, or iCloud Keynote.",
       effect: "write",
       args: s.object({
         channel: s.doc(s.text(256), "Destination channel ID, short code, slug, or title"),
@@ -1172,7 +1172,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         bytes: s.optional(
           s.doc(
             s.bytes(MAX_FILE_BYTES),
-            "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or PDF/PPTX file",
+            "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or presentation file (PDF, PPTX, PPT, or Keynote)",
           ),
         ),
         type: s.optional(s.doc(s.string(120), "MIME type for bytes payload")),
@@ -1180,7 +1180,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         w: s.optional(s.doc(s.int(), "Width in pixels")),
         h: s.optional(s.doc(s.int(), "Height in pixels")),
         dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
-        pages: s.optional(s.doc(s.int(), "Page count for PDF/PPTX files")),
+        pages: s.optional(s.doc(s.int(), "Presentation page count")),
         picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
         from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
         private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
@@ -1241,13 +1241,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         ),
     }),
     addDeck: cmd({
-      doc: "Create a slide deck block (PDF/PPTX bytes, optional audio bytes, and optional page turns).",
+      doc: "Create a slide deck block (PDF, PPTX, PPT, or Keynote file with optional audio and page turns).",
       effect: "write",
       args: s.object({
         channel: s.doc(s.text(256), "Destination channel ID, short code, or slug"),
         title: s.doc(s.string(120), "Deck title"),
-        bytes: s.doc(s.bytes(MAX_FILE_BYTES), "PDF or PPTX raw bytes"),
-        type: s.doc(s.text(120), "MIME type (application/pdf or PPTX)"),
+        bytes: s.doc(s.bytes(MAX_FILE_BYTES), "PDF, PPTX, PPT, or Keynote raw bytes"),
+        type: s.doc(s.text(120), "Presentation file MIME type"),
         name: s.doc(s.text(120), "Original filename"),
         pages: s.doc(s.int(), "Slide page count"),
         picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),

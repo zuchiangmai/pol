@@ -91,7 +91,7 @@
       "s": "Only images, videos, PDF and PPTX are supported."
     },
     {
-      "s": "Only images, videos, audio, PDF and PPTX are supported."
+      "s": "Choose an image, video, recording, or presentation."
     },
     {
       "s": "Image",
@@ -165,7 +165,7 @@
       "s": "Files, links & text"
     },
     {
-      "s": "Choose PDF or PPTX file"
+      "s": "Choose Presentation"
     },
     {
       "s": "Unspecified"
@@ -507,10 +507,10 @@
       "s": "Page turns aligned automatically."
     },
     {
-      "s": "Choose a slides file (PDF or PPTX) first."
+      "s": "Choose a presentation first."
     },
     {
-      "s": "Choose slides (PDF / PPTX)"
+      "s": "Slides (PDF, PPT, PPTX, or Keynote)"
     },
     {
       "s": "Slide transcript title"
@@ -19205,6 +19205,15 @@
     }
   ],
   "demos": [
+    {
+      "s": "{name} is too large for chat. Add it to the event in Archive, then paste the event link here."
+    },
+    {
+      "s": "Couldn’t read {name}. Choose a presentation or paste its sharing link."
+    },
+    {
+      "s": "Couldn’t attach {name}. Choose a smaller file."
+    },
     {
       "s": "Not connected"
     },

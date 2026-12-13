@@ -1,4 +1,4 @@
-import { type ActionOutcome, recapDelay } from "@pol/app-kit";
+import { type ActionOutcome, presentationFile, presentationLabel, recapDelay } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import type { AdoptResult } from "../adopt.ts";
 import type {
@@ -180,12 +180,8 @@ export function attachmentMediaBadge(att: Pick<DemosAttachment, "name" | "mime">
   if (mime.startsWith("audio/") || /\.(?:mp3|m4a|wav|ogg|webm|aac|flac)$/.test(name)) {
     return t("Audio");
   }
-  if (mime === "application/vnd.openxmlformats-officedocument.presentationml.presentation" || name.endsWith(".pptx")) {
-    return "PPTX";
-  }
-  if (mime === "application/pdf" || name.endsWith(".pdf")) {
-    return "PDF";
-  }
+  const deck = presentationFile({ name, type: mime });
+  if (deck) return presentationLabel(deck);
   if (mime.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|svg)$/.test(name)) {
     return t("Image");
   }

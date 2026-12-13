@@ -398,6 +398,19 @@ test("an item of the add sheet reaches the model as the app takes it; a link's c
   );
 });
 
+test("archives a Google Slides shortcut as its link, preserving visibility and discarding account details", async () => {
+  const { model, added } = modelOf();
+  const { face } = await up(model);
+  const file = new File([JSON.stringify({ doc_id: "deck-id", email: "account" })], "talk.gslides", { type: "application/json" });
+  await face.add(data.EVENT, { id: "g1", kind: "file", file, title: "Talk" }, true, null);
+  expect(added).toEqual([
+    { chan: data.EVENT, item: { kind: "link", title: "Talk", url: "https://docs.google.com/presentation/d/deck-id/edit" }, priv: true },
+  ]);
+  const fake = new File([JSON.stringify({ url: "https://example.org/link" })], "fake.gslides");
+  await expect(face.add(data.EVENT, { id: "g2", kind: "file", file: fake, title: "Bad" }, false, null)).rejects.toThrow();
+  expect(added).toHaveLength(1);
+});
+
 test("a file is checked before it is read: PDF, PPTX, and short videos where files may go, pictures elsewhere", async () => {
   const { model, added } = modelOf();
   const { face } = await up(model);

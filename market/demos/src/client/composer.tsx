@@ -1,3 +1,4 @@
+import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presentationFile, presentationMime } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
@@ -9,8 +10,7 @@ import type { ChatUiState, DemosUiActions } from "./store.ts";
 const MAX_TEXT_FILE_BYTES = 180_000;
 const MAX_BINARY_FILE_BYTES = 24 * 1024 * 1024;
 const TEXT_EXT = /\.(?:txt|md|markdown|srt|vtt|json|csv|tsv|yaml|yml|html|xml|log)$/i;
-const FILE_INPUT_ACCEPT =
-  "audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,.pptx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/*,.txt,.md,.markdown,.srt,.vtt,.json,.csv,.tsv,.yaml,.yml,.html";
+const FILE_INPUT_ACCEPT = `audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac,.flac,${PRESENTATION_ACCEPT},image/*,.txt,.md,.markdown,.srt,.vtt,.json,.csv,.tsv,.yaml,.yml,.html`;
 
 function inferAttachmentMime(fileName: string, rawType: string): string {
   const trimmed = rawType.trim();
@@ -23,8 +23,6 @@ function inferAttachmentMime(fileName: string, rawType: string): string {
   if (lower.endsWith(".aac")) return "audio/aac";
   if (lower.endsWith(".flac")) return "audio/flac";
   if (lower.endsWith(".webm")) return "audio/webm";
-  if (lower.endsWith(".pptx")) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-  if (lower.endsWith(".pdf")) return "application/pdf";
   if (lower.endsWith(".svg")) return "image/svg+xml";
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
@@ -50,9 +48,18 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 export async function readBrowserFileAttachment(
   file: File,
-): Promise<{ readonly ok: true; readonly attachment: DemosAttachment } | { readonly ok: false; readonly fileName: string }> {
-  const mime = inferAttachmentMime(file.name, file.type);
-  if (isTextFile(file)) {
+): Promise<
+  | { readonly ok: true; readonly attachment: DemosAttachment }
+  | { readonly ok: false; readonly fileName: string; readonly invalidPresentation?: true }
+> {
+  const format = presentationFile(file);
+  const mime = format ? presentationMime(format) : inferAttachmentMime(file.name, file.type);
+  if (format === "gslides") {
+    const url = file.size <= 64 * 1024 ? googleSlidesShortcut(new Uint8Array(await file.arrayBuffer())) : undefined;
+    if (!url) return { ok: false, fileName: file.name, invalidPresentation: true };
+    return { ok: true, attachment: { name: file.name.slice(0, 200), mime, text: JSON.stringify({ url }) } };
+  }
+  if (!format && isTextFile(file)) {
     if (file.size > MAX_TEXT_FILE_BYTES) return { ok: false, fileName: file.name };
     const text = await file.text();
     return {
@@ -61,8 +68,10 @@ export async function readBrowserFileAttachment(
     };
   }
   if (file.size > MAX_BINARY_FILE_BYTES) return { ok: false, fileName: file.name };
-  const buf = await file.arrayBuffer();
-  const base64 = bytesToBase64(new Uint8Array(buf));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if ((format === "key" || format === "ppt") && presentationBinary(bytes) !== format)
+    return { ok: false, fileName: file.name, invalidPresentation: true };
+  const base64 = bytesToBase64(bytes);
   return {
     ok: true,
     attachment: { name: file.name.slice(0, 200), mime: mime.slice(0, 120), base64 },
@@ -175,7 +184,13 @@ export function HomeComposer({
       for (const file of files) {
         const res = await readBrowserFileAttachment(file).catch(() => ({ ok: false, fileName: file.name }));
         if (!res.ok || !("attachment" in res)) {
-          uiActions.setFileError(botId, t("Couldn’t attach {name}. Choose a smaller file.", { name: res.fileName }));
+          const message =
+            "invalidPresentation" in res && res.invalidPresentation
+              ? t("Couldn’t read {name}. Choose a presentation or paste its sharing link.", { name: res.fileName })
+              : presentationFile(file) && file.size > MAX_BINARY_FILE_BYTES && file.size <= 50 * 1024 * 1024
+                ? t("{name} is too large for chat. Add it to the event in Archive, then paste the event link here.", { name: res.fileName })
+                : t("Couldn’t attach {name}. Choose a smaller file.", { name: res.fileName });
+          uiActions.setFileError(botId, message);
           return;
         }
         parsed.push(res.attachment);
