@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { renderCompletion } from "@pol/command/completion";
-import { readCliConfig, runConfigCli } from "@pol/command/config-store";
+import { readCliConfig, runConfigCli, TERMINAL_PREFS, writeTerminalConfigText } from "@pol/command/config-store";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runCommandCli } from "../src/command.ts";
 import { runMcpCli } from "../src/mcp.ts";
@@ -28,6 +28,25 @@ function config(...args: string[]) {
   runConfigCli([...args, "--dir", dir, "--json"], { stdout: write, stderr: write });
   return JSON.parse(out);
 }
+
+test("settings readers see one complete version during a save", () => {
+  for (const [name, save] of [
+    ["config.json", (n: number) => config("set", "readTimeoutMs", String(n))],
+    [TERMINAL_PREFS, (n: number) => writeTerminalConfigText(dir, JSON.stringify({ version: n }))],
+  ] as const) {
+    save(12500);
+    const path = join(dir, name);
+    const reader = openSync(path, "r");
+    try {
+      save(25000);
+      expect(readFileSync(reader, "utf8")).toContain("12500");
+      expect(readFileSync(path, "utf8")).toContain("25000");
+    } finally {
+      closeSync(reader);
+    }
+  }
+  expect(readdirSync(dir).sort()).toEqual(["config.json", TERMINAL_PREFS].sort());
+});
 
 async function mcp(name: string, args: Record<string, unknown> = {}) {
   const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });

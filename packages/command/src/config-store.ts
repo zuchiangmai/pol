@@ -1,14 +1,17 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   constants,
   fchmodSync,
   fstatSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -236,16 +239,20 @@ function writePrivateConfigText(dataDir: string, content: string, file: Preferen
     throw new ConfigSecurityError(`Refusing to write symlink or non-regular ${file}.`);
   }
   const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-  const fd = openSync(filePath, constants.O_CREAT | constants.O_RDWR | constants.O_TRUNC | noFollow, 0o600);
+  const pending = join(dataDir, `.${file}.${randomUUID()}.tmp`);
+  const fd = openSync(pending, constants.O_CREAT | constants.O_WRONLY | constants.O_EXCL | noFollow, 0o600);
   try {
-    const fst = fstatSync(fd);
-    if (!fst.isFile()) {
-      throw new ConfigSecurityError(`Refusing to write symlink or non-regular ${file}.`);
+    try {
+      fchmodSync(fd, 0o600);
+      writeFileSync(fd, content, "utf8");
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
     }
-    fchmodSync(fd, 0o600);
-    writeFileSync(fd, content, "utf8");
-  } finally {
-    closeSync(fd);
+    renameSync(pending, filePath);
+  } catch (error) {
+    unlinkSync(pending);
+    throw error;
   }
 }
 
