@@ -840,6 +840,19 @@ export function archiveOf(
       throw new Error(NO.mark);
     return take;
   };
+  const publicTake = (id: string): boolean => {
+    const w = currentWorld();
+    const tape = w.tapes.get(id);
+    if (!tape || tape.reel) return false;
+    let found = false;
+    for (const b of w.blocks.values()) {
+      if (b.take !== id || (b.kind !== "audio" && b.by !== tape.by)) continue;
+      if (b.archived || !visible(w, b, "")) return false;
+      found = true;
+    }
+    return found;
+  };
+  const sttRuns = new Map<string, { mode: TranscriptMode | undefined; automatic: boolean; done: Promise<void> }>();
   let stopped = false;
   ctx.effect(
     () => () => {
@@ -849,7 +862,9 @@ export function archiveOf(
   );
   const currentTake = (take: Take): void => {
     if (stopped) throw new Error(STT.stopped);
-    if (myTake(`${take.by}~${take.key}`).cid !== take.cid) throw new Error(STT.changed);
+    const id = `${take.by}~${take.key}`;
+    if (myTake(id).cid !== take.cid) throw new Error(STT.changed);
+    if (sttRuns.get(id)?.automatic && !publicTake(id)) throw new Error(STT.stopped);
   };
   const previousText = async (take: Take): Promise<TranscriptFile | undefined> => {
     if (!take.body.text) return;
@@ -915,7 +930,6 @@ export function archiveOf(
     const body = clean({ ...take.body, text: row.text, translations: row.translations, speakers: row.speakers });
     return { ...take, body };
   };
-  const sttRuns = new Map<string, { mode: TranscriptMode | undefined; done: Promise<void> }>();
   const importing = new Set<string>();
   const setStt = (takeId: string, said: string | undefined): void => {
     const next = new Map(sttState.getSnapshot());
@@ -961,6 +975,7 @@ export function archiveOf(
       const st = await files.state(part.file).catch(() => "absent" as const);
       if (st === "refused") throw new Error(STT.unsent);
       if (st !== "pending") break;
+      currentTake(take);
       if (i >= STT_SEND_WAITS) throw new Error(STT.unsent);
       await wait(STT_POLL_MS);
     }
@@ -1006,7 +1021,7 @@ export function archiveOf(
       { lang: "en", attempts: 0 },
       { lang: "zh-Hans", attempts: 0 },
     ];
-    const current = () => !stopped && transcriptStamp(myTake(takeId).body) === source;
+    const current = () => !stopped && publicTake(takeId) && transcriptStamp(myTake(takeId).body) === source;
     try {
       for (const { lang, attempts } of remaining) {
         for (let count = Math.max(0, attempts); count < EDITION_ATTEMPTS; count++) {
@@ -1033,12 +1048,28 @@ export function archiveOf(
       }
     }
   };
-  const transcribe = (takeId: string, had: readonly SttJob[], mode?: TranscriptMode, upload = false): Promise<void> => {
+  const transcribe = (
+    takeId: string,
+    had: readonly SttJob[],
+    mode: TranscriptMode | undefined,
+    trigger: "manual" | "upload" | "linked" | "resume",
+  ): Promise<void> => {
     const running = sttRuns.get(takeId);
     if (running) return running.mode === mode ? running.done : Promise.reject(new Error(STT.busy));
     if (importing.has(takeId)) return Promise.reject(new Error(STT.busy));
+    const automatic = trigger !== "manual";
+    if (automatic && !publicTake(takeId)) {
+      const pending = had.filter((job) => job.take === takeId);
+      return pending.length
+        ? keepJobs(
+            takeId,
+            pending.map((job) => ({ ...job, paused: true })),
+          )
+        : Promise.resolve();
+    }
     setStt(takeId, "");
     const completed: SttJob[] = [];
+    let pending: SttJob | undefined;
     const run = async (): Promise<void> => {
       const take = myTake(takeId);
       if (mode === "restore") {
@@ -1069,12 +1100,14 @@ export function archiveOf(
           n: part.n,
           job,
           ...(mode ? { mode, source } : {}),
-          ...(upload && services.policy(cityDid).on ? { editionCity: cityDid } : {}),
+          ...(trigger === "upload" && services.policy(cityDid).on ? { editionCity: cityDid } : {}),
         };
         if (!saved) await keepJobs(takeId, [...completed, entry]);
+        pending = entry;
         const lines = await finishJob(take, job, part);
         currentTake(take);
         completed.push(entry);
+        pending = undefined;
         for (const line of lines) segs.push(gaps && take.body.speakers?.length ? { ...line, sp: "" } : line);
       }
       if (gaps && prior) {
@@ -1112,6 +1145,7 @@ export function archiveOf(
       async (err: unknown) => {
         sttRuns.delete(takeId);
         if (stopped) throw err;
+        if (pending && automatic && err instanceof Error && err.message === STT.stopped) completed.push(pending);
         setStt(takeId, err instanceof Error && STT_SAID.has(err.message) ? err.message : STT.failed);
         await keepJobs(
           takeId,
@@ -1120,7 +1154,7 @@ export function archiveOf(
         throw err;
       },
     );
-    sttRuns.set(takeId, { mode, done });
+    sttRuns.set(takeId, { mode, automatic, done });
     return done;
   };
   const fillLinkedTake = (event: string | undefined, ref?: string) => {
@@ -1138,8 +1172,8 @@ export function archiveOf(
       return;
     if (event && take.body.event && take.body.event !== event) return;
     const id = `${take.by}~${take.key}`;
-    if (sttRuns.has(id) || importing.has(id) || !world.tapes.has(id)) return;
-    void transcribe(id, [], take.body.text ? "fill" : undefined).catch(() => undefined);
+    if (sttRuns.has(id) || importing.has(id)) return;
+    void transcribe(id, [], take.body.text ? "fill" : undefined, "linked").catch(() => undefined);
   };
   const resumeStt = async (): Promise<void> => {
     await localReady(slice);
@@ -1161,7 +1195,7 @@ export function archiveOf(
       } catch {
         ok = false;
       }
-      if (ok) void transcribe(takeId, jobs, saved.mode, saved.editionCity === cityDid).catch(() => undefined);
+      if (ok) void transcribe(takeId, jobs, saved.mode, saved.editionCity === cityDid ? "upload" : "resume").catch(() => undefined);
       else await keepJobs(takeId, []);
     }
   };
@@ -1672,7 +1706,7 @@ export function archiveOf(
       if (!event) await place(c, ref);
       await load(false);
       if (!priv && autoTranscribeTake !== "" && services.transcribing())
-        void transcribe(autoTranscribeTake, [], undefined, true).catch(() => undefined);
+        void transcribe(autoTranscribeTake, [], undefined, "upload").catch(() => undefined);
       else if (
         !priv &&
         event &&
@@ -1814,7 +1848,7 @@ export function archiveOf(
       }
       if (!event) await place(c, deckRef);
       await load(false);
-      if (!priv && audioTake !== "" && services.transcribing()) void transcribe(audioTake, [], undefined, true).catch(() => undefined);
+      if (!priv && audioTake !== "" && services.transcribing()) void transcribe(audioTake, [], undefined, "upload").catch(() => undefined);
       else if (!priv) fillLinkedTake(event, takeRef);
       return idOf(deckRef);
     },
@@ -1870,7 +1904,7 @@ export function archiveOf(
       const take = myTake(takeId);
       if (!mode && take.body.text !== undefined) throw new Error(STT.had);
       if (mode !== "restore" && !services.transcribing()) throw new Error(STT.off);
-      await transcribe(takeId, [], mode);
+      await transcribe(takeId, [], mode, "manual");
     },
 
     async importTranscript(takeId, captions) {

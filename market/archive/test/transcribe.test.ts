@@ -254,6 +254,126 @@ describe("recording editions", () => {
     device.dispose();
   });
 
+  const slides = { title: "Demo", bytes: PDF, name: "deck.pdf", type: "application/pdf", pages: 2 };
+
+  test.each(["private", "hide", "drop", "private deck", "presentation link"])(
+    "adding public event materials never transcribes restricted audio (%s)",
+    async (source) => {
+      const speech = stt();
+      const { api, read, device } = open({ services: { stt: speech.fake } });
+      await read();
+      const id =
+        source === "private deck"
+          ? await api.addDeck(EVENT, { ...slides, title: "Private", audio: { ...audio, mime: audio.type } }, true)
+          : await api.addItem(EVENT, audio, true);
+      const take = (await read()).blocks.get(id)?.take;
+      if (!take) throw new Error("Missing recording");
+      device.tick(5000);
+      if (source === "hide" || source === "drop") {
+        await api.mark(id, "open");
+        device.tick(100);
+        await api.mark(id, source);
+      }
+      const added =
+        source === "presentation link"
+          ? await api.addItem(EVENT, { kind: "link", url: "https://docs.google.com/presentation/d/deck-id/edit" })
+          : await api.addDeck(EVENT, slides, false);
+      const after = await read();
+      expect(after.blocks.get(added)?.take).toBe("");
+      expect(speech.started).toHaveLength(0);
+      expect(after.tapes.get(take)?.segs).toHaveLength(0);
+      expect(after.tapes.get(take)?.text).toBeUndefined();
+      expect(after.stt?.has(take)).not.toBe(true);
+      device.dispose();
+    },
+  );
+
+  test("an owner can explicitly transcribe a private recording without starting editions", async () => {
+    const speech = stt();
+    const ai = vi.fn(async () => ({ text: "{}", cut: false }));
+    const { api, read, device } = open({ services: { stt: speech.fake, ai } });
+    const id = await upload(api, read, true);
+    await api.transcribeTake(id);
+    expect(speech.started).toHaveLength(1);
+    expect((await read()).tapes.get(id)?.text).toBe(true);
+    expect(ai).not.toHaveBeenCalled();
+    device.dispose();
+  });
+
+  test("a public deck still fills the only public recording at the event", async () => {
+    const { api, read, device } = open();
+    const id = await upload(api, read);
+    device.tick(5000);
+    const speech = stt();
+    device.serve("stt", speech.fake);
+    await api.addDeck(EVENT, slides);
+    const after = await until(read, (w) => w.tapes.get(id)?.text === true);
+    expect(speech.started).toHaveLength(1);
+    expect(after.tapes.get(id)?.segs).toHaveLength(2);
+    device.dispose();
+  });
+
+  test.each(["retry", "start", "get", "save"])("stops automatic transcription if visibility changes during %s", async (phase) => {
+    const calls: string[] = [];
+    const ai = vi.fn(async () => ({ text: "{}", cut: false }));
+    const { api, read, device } = open({ services: { ai } });
+    const restrict = async () => {
+      const card = [...api.sources.archive.getSnapshot().blocks.values()].find((b) => b.kind === "audio");
+      if (!card) throw new Error("Missing recording");
+      device.seed(ALICE, { type: "arc/mark", key: card.ref, to: CITY, at: NOW + 6000, body: { to: "mine" } });
+      await read();
+    };
+    device.serve("stt", async (action) => {
+      calls.push(action);
+      if (phase === "retry" && calls.length === 1) {
+        await restrict();
+        throw new Error("Busy");
+      }
+      if (phase === action) await restrict();
+      if (action === "start") return { job: "one" };
+      if (phase === "save") {
+        const put = device.ctx.files.put;
+        vi.spyOn(device.ctx.files, "put").mockImplementationOnce(async (...args) => {
+          await restrict();
+          return put(...args);
+        });
+      }
+      return { done: true, tokens: TOKENS };
+    });
+    const id = await upload(api, read);
+    const after = await until(read, (w) => w.stt?.get(id) !== "");
+    expect(calls).toEqual(phase === "start" || phase === "retry" ? ["start"] : ["start", "get"]);
+    expect(after.tapes.get(id)?.segs).toHaveLength(0);
+    expect(after.tapes.get(id)?.text).toBeUndefined();
+    if (phase !== "retry") {
+      await api.transcribeTake(id);
+      expect(calls.filter((action) => action === "start")).toHaveLength(1);
+      expect((await read()).tapes.get(id)?.segs).toHaveLength(2);
+    }
+    expect(ai).not.toHaveBeenCalled();
+    device.dispose();
+  });
+
+  test("reopening a now-private recording waits for an explicit retry and reuses its speech job", async () => {
+    const held = stt(true);
+    const one = open({ services: { stt: held.fake } });
+    const id = await upload(one.api, one.read);
+    const card = [...(await one.read()).blocks.values()].find((b) => b.kind === "audio" && b.take === id);
+    if (!card) throw new Error("Missing recording");
+    expect(held.started).toHaveLength(1);
+    one.device.dispose();
+    held.finish();
+    const speech = vi.fn(stt().fake);
+    const two = reopen(one, speech);
+    two.device.seed(ALICE, { type: "arc/mark", key: card.ref, to: CITY, at: NOW + 5000, body: { to: "mine" } });
+    expect((await two.read()).blocks.get(card.id)?.private).toBe(true);
+    expect(speech).not.toHaveBeenCalled();
+    await two.api.transcribeTake(id);
+    expect(speech.mock.calls.map(([action]) => action)).toEqual(["get"]);
+    expect((await two.read()).tapes.get(id)?.segs).toHaveLength(2);
+    two.device.dispose();
+  });
+
   test("manual transcription of an older recording does not start paid editions", async () => {
     const ai = vi.fn(async () => ({ text: "{}", cut: false }));
     const { api, read, device } = open({ services: { ai } });
