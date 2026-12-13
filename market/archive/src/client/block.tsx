@@ -1,3 +1,4 @@
+import { ARCHIVE_TEXT_LIMIT, isArchiveText } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
@@ -10,7 +11,7 @@ import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { visibleSources } from "../sources.ts";
 import { DeckRead } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
-import { KindIcon, nameOf } from "./home.tsx";
+import { KindIcon, kindName, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym, formatDeckTranscriptText, manuscriptLang, trLines } from "./lib/flip.ts";
@@ -41,7 +42,6 @@ import type { Ask } from "./sheets.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
 
-const TEXT_MAX = 200000;
 export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.kind);
 export type MinutesOk = (chanId: string) => boolean;
 
@@ -231,6 +231,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const save =
     (key: string) =>
     async (v: string): Promise<boolean | string> => {
+      if (key === "body" && v.length > ARCHIVE_TEXT_LIMIT) return t("This text is too long. Shorten it and try again.");
       try {
         await face.edit("b", b.id, key, v);
         return true;
@@ -288,7 +289,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
         value={b.body}
         onSave={save("body")}
         ph={t("Write something")}
-        max={TEXT_MAX}
+        preserveWhitespace
         multi
         t={t}
       />
@@ -308,7 +309,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   if (b.may.open) {
     if (!b.private || mine) marks.push(markItem("open", t("Public")));
     if (!b.private && b.may.hide) marks.push(markItem("hide", t("Hidden", { $ctx: "visibility menu option" })));
-    if (b.may.mine && ["text", "link", "image", "video", "file", "deck"].includes(b.kind)) marks.push(markItem("mine", t("Private")));
+    if (b.may.mine && (isArchiveText(b.kind) || ["link", "image", "video", "file", "deck"].includes(b.kind)))
+      marks.push(markItem("mine", t("Private")));
     if (b.may.drop)
       marks.push({
         label: t("Delete…"),
@@ -320,13 +322,19 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const events = eventsOf(w, b);
   const topics = topicsOf(w, b);
   return (
-    <div className={`ar-bpage k-${b.kind}`}>
+    <div className={`ar-bpage k-${isArchiveText(b.kind) ? "text" : b.kind}`}>
       <div className="ar-bview">{content}</div>
       <aside className="ar-bside">
         {!layered && seq.length > 1 ? (
           <nav className="ar-up ar-bnav">
             <Pager at={at} total={seq.length} step={step} t={t} />
           </nav>
+        ) : null}
+        {b.kind === "transcript" || b.kind === "questions" ? <p className="ar-who">{kindName(b.kind, t)}</p> : null}
+        {b.incomplete ? (
+          <p className="ar-about" role="status">
+            {t("Only part of this text is available.")}
+          </p>
         ) : null}
         {named ? (
           <Editable
@@ -343,7 +351,10 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           <h2 className="ar-btitle">{lp ? lp.main : b.catalog ? b.title : nameOf(b, home, t)}</h2>
         )}
         {b.catalog ? <ItemSummary key={b.id} catalog={b.catalog} title={b.title} t={t} /> : null}
-        {b.kind === "text" || b.kind === "audio" || b.kind === "post" || (b.kind === "link" && b.linkCache !== undefined) ? null : mine ? (
+        {isArchiveText(b.kind) ||
+        b.kind === "audio" ||
+        b.kind === "post" ||
+        (b.kind === "link" && b.linkCache !== undefined) ? null : mine ? (
           <Editable
             as="p"
             className="ar-about"
@@ -395,7 +406,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <button className="btn" onClick={() => ask({ kind: "addTo", ids: [b.id] })}>
               {t("Add To…", { $ctx: "Button: add this item to other events or collections" })}
             </button>
-            {(b.kind === "deck" || b.kind === "text" || b.kind === "report") && hasZuPost ? (
+            {(b.kind === "deck" || isArchiveText(b.kind) || b.kind === "report") && hasZuPost ? (
               <button
                 type="button"
                 className="btn"

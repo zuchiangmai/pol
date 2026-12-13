@@ -261,7 +261,13 @@
   "0dl4thmswmb": "Nach dem Hinzufügen werden Auszüge aus öffentlichen Dateien und verlinkten Seiten an die KI dieser Stadt gesendet.",
   "22ez43l6k25": "Die bearbeitete Fassung in {lang} übersetzen?",
   "0i4jysg3lt3": "Die bearbeitete Fassung wird an die KI dieser Stadt gesendet.",
-  "1g7dq3q07td": "Übersetzung gestoppt."
+  "1g7dq3q07td": "Übersetzung gestoppt.",
+  "0zna1e6vthd": "Transkripte",
+  "0195qm9n4hb": "Fragen bei der Anmeldung",
+  "0wp27exbnpf": "Nur ein Teil dieses Textes ist verfügbar.",
+  "0yd352r67n4": "Einfügen als",
+  "0yasjxqgy4l": "Links und Text",
+  "1d8k1wwcrye": "Dieser Text ist zu lang. Kürze ihn und versuche es erneut."
  },
  "beam": {
   "0g6lw8imbol": "Übergabe",
@@ -3463,7 +3469,9 @@
   "1na4ch2avlf": "Demnächst",
   "0978072cm89": "Platz",
   "1j6l5yzzuvg": "Link",
-  "1tiareauifx": "Datei"
+  "1tiareauifx": "Datei",
+  "0azchfhqzf2": "Transkript",
+  "0195qm9n4hb": "Fragen bei der Anmeldung"
  },
  "podcast": {
   "0ucrnaq8ot7": "Veröffentliche Podcast-Sendungen mit einem Feed, den alle abonnieren können.",

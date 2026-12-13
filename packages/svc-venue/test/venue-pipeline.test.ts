@@ -1053,7 +1053,7 @@ describe("@pol/svc-venue full-stack pipeline & self-healing verification", () =>
     expect(Materials.fits(noteRec?.body)).toBe(true);
     if (Materials.fits(noteRec?.body)) {
       expect(noteRec.body.event).toBe(evRef);
-      expect(noteRec.body.kind).toBe("note");
+      expect(noteRec.body.kind).toBe("text");
       expect(noteRec.body.text).toContain("Zero-Knowledge City Governance");
       expect(noteRec.body.tags).toEqual(["Recording"]);
     }

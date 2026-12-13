@@ -11,6 +11,7 @@ import {
   hostsOf,
   type Item,
   isCreditUrl,
+  type Material,
   Materials,
   newKey,
   type PAGE_SERVICES,
@@ -465,7 +466,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const postNotes = data.visiblePosts(view, allCalendar);
       const archiveItems = data.archive(view);
       const archiveFiles = data.archiveFiles(view);
-      const byEventArchiveNotes = new Map<string, { ref: string; kind: "link" | "note"; url?: string; at: number }[]>();
+      const byEventArchiveNotes = new Map<string, { ref: string; kind: Material["kind"]; url?: string; at: number }[]>();
       const allCityArchivedUrls = new Set<string>();
       for (const item of archiveItems) {
         if (item.body.kind === "link" && item.body.url) {
@@ -1561,7 +1562,7 @@ export function echoOf(ctx: Ctx): EchoModel {
         key: itemKey,
         to: w.polis,
         body: {
-          kind: "note",
+          kind: "text",
           title: cleanTitle,
           text: cleanText,
           ...credits,

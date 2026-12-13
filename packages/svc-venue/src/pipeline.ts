@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
+  ARCHIVE_TEXT_LIMIT,
   DeckFlips,
   DeckMaterials,
   FileMaterials,
@@ -1745,16 +1746,16 @@ export class VenueEngine {
           }
         : undefined;
       const noteBody: ValueMap = {
-        kind: "note",
+        kind: "text",
         title: win.title.slice(0, 120),
-        text: manuscript.text.slice(0, 20_000),
+        text: manuscript.text,
         about: manuscript.lead.slice(0, 1000),
         ...(win.eventRef ? { event: win.eventRef } : {}),
         tags,
         ...(pic ? { pic } : {}),
         from: fromRefs,
       };
-      if (!Materials.fits(noteBody)) {
+      if (manuscript.text.length > ARCHIVE_TEXT_LIMIT || !Materials.fits(noteBody)) {
         throw new Error(`Invalid generated arc/item note body for window ${win.windowId}`);
       }
       if (!isNoteHumanEdited(this.storage, cityDid, noteKey)) await this.opts.putCityRecord(Materials.type, noteKey, noteBody);

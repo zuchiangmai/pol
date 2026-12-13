@@ -7,7 +7,7 @@ import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
 import { CreatorCredits, creatorFields } from "./creator.ts";
 import { ref } from "./events.ts";
-import { parseHeld, readV02, type V02Archive, v02FromHeld } from "./v02.ts";
+import { cutFieldsOf, parseHeld, readV02, type V02Archive, v02FromHeld, v02IdOf } from "./v02.ts";
 
 /**
  * A blob reference (specs/data-model.md "`blob` Type"), as ctx.files.put gives it in `ref`. A record that holds
@@ -135,12 +135,26 @@ export function resolveArchiveChannels(
   return result;
 }
 
+export const ARCHIVE_TEXT_LIMIT = 300_000;
+export const ARCHIVE_RECORD_TEXT_LIMIT = 1024 * 1024;
+export const ARCHIVE_TEXT_KINDS = ["text", "transcript", "questions"] as const;
+export type ArchiveTextKind = (typeof ARCHIVE_TEXT_KINDS)[number];
+
+export const isArchiveText = (kind: string): kind is ArchiveTextKind => ARCHIVE_TEXT_KINDS.some((k) => k === kind);
+
+export function importedTextKind(title: string): ArchiveTextKind {
+  const prefix = title.match(/^([^·]+?)\s*·\s*\S/u)?.[1]?.toLowerCase();
+  if (prefix === "转录" || prefix === "转录（中文原文）" || prefix === "transcript") return "transcript";
+  if (prefix === "报名提问" || prefix === "sign-up questions") return "questions";
+  return "text";
+}
+
 const ItemBody = s.object({
   ...creatorFields,
-  kind: s.oneOf("link", "note"),
+  kind: s.oneOf("link", "note", "audio", ...ARCHIVE_TEXT_KINDS),
   title: s.text(120),
   url: s.optional(s.string(2000)),
-  text: s.optional(s.string(20_000)),
+  text: s.optional(s.string(ARCHIVE_RECORD_TEXT_LIMIT)),
   event: s.optional(s.string(600)),
   tags: s.optional(s.array(s.string(40), 12)),
   about: s.optional(s.string(1000)),
@@ -157,6 +171,48 @@ export type Material = Infer<typeof ItemBody>;
 
 export const Materials = record("arc/item", ItemBody);
 export const Hidden = record("arc/hide", s.object({}));
+
+export interface ArchiveItem extends Item<Material> {
+  readonly textSource?: string;
+  readonly incomplete?: true;
+}
+
+export function archiveItems(old: V02Archive, real: readonly Item<Material>[], takes: readonly Item<unknown>[] = []): ArchiveItem[] {
+  const recordings = new Set(takes.map((take) => old.here(ref(take.by, take.key))));
+  const originals = new Map(old.of(Materials).map((entry) => [v02IdOf(entry.body), entry]));
+  return old.with(Materials, real).map((item): ArchiveItem => {
+    const { body } = item;
+    if (body.kind === "link" || body.kind === "audio") return item;
+    const id = v02IdOf(body);
+    if (body.kind === "note" && item.key.startsWith("tape-")) {
+      const take = old.here(ref(item.by, item.key.slice(5)));
+      const duration = body.tags?.includes("录制") && /^时长 \d+(?::\d+)+(?:\s+\d+(?::\d+)+ 重点)*$/u.test(body.text ?? "");
+      if (recordings.has(take) || duration) return { ...item, body: { ...body, kind: "audio" } };
+    }
+    const kind = body.kind === "note" ? (id ? importedTextKind(body.title) : "text") : body.kind;
+    const current = kind === body.kind ? item : { ...item, body: { ...body, kind } };
+    const prefix = body.text;
+    if (!id || !cutFieldsOf(body)?.has("body") || prefix?.length !== 20_000 || !prefix.endsWith("…")) return current;
+    const original = originals.get(id);
+    const text = original?.body.text;
+    if (
+      original &&
+      original.key === item.key &&
+      old.links.did(original.by) === item.by &&
+      original.to === item.to &&
+      original.body.title === body.title &&
+      !original.body.private &&
+      isArchiveText(original.body.kind) &&
+      !cutFieldsOf(original.body)?.has("body") &&
+      text &&
+      text.length > prefix.length &&
+      text.startsWith(prefix.slice(0, -1))
+    ) {
+      return { ...current, textSource: original.cid, body: { ...current.body, text } };
+    }
+    return { ...current, incomplete: true };
+  });
+}
 
 const FileRef = s.object({
   cid: s.string(200),
@@ -253,7 +309,7 @@ export function archiveFromHeld(held: readonly HeldRecord[], city: CityView, v02
   const real = parseHeld(held, Materials, city.did);
   const hidden = parseHeld(held, Hidden, city.did);
   const marks = parseHeld(held, Marks, city.did);
-  const items = old.with(Materials, real).map((item): Item<Material> => {
+  const items = archiveItems(old, real).map((item): Item<Material> => {
     const was = item.body.event;
     const event = was === undefined ? was : old.here(was);
     const updated = event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };
@@ -357,7 +413,7 @@ export async function readArchive(store: AppServices["store"], city: CityView, v
     Marks.list(store, { to: city.did }),
     v02 ?? readV02(store, city.did, ["arc/item"], ["ev/event", "arc/item"]),
   ]);
-  const items = old.with(Materials, real).map((item): Item<Material> => {
+  const items = archiveItems(old, real).map((item): Item<Material> => {
     const was = item.body.event;
     const event = was === undefined ? was : old.here(was);
     const updated = event === undefined || event === was ? item : { ...item, body: { ...item.body, event } };

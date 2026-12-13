@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ARCHIVE_TEXT_LIMIT, Materials } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, resolveSvcPass, type Stat, type Storage, staticKeys } from "@pol/host";
 import { isWho, KeyState, memoryQuota, type Who } from "@pol/svc-kit";
 import {
@@ -23,8 +24,23 @@ import {
 import { afterEach, describe, expect, test } from "vitest";
 import { parsePass } from "../../command/src/pass.ts";
 import { agentMeter } from "../src/agent.ts";
+import { buildArchivePublishRecord } from "../src/city-pass.ts";
 import { AgentStore, agentProvider, type CityRecordSigner, Config, createBuiltinTools, ToolRegistry } from "../src/index.ts";
 import { createPiVm } from "../src/testing.ts";
+
+test("the publisher keeps complete archive bodies and signs supported kinds only", () => {
+  const text = `  ${"文".repeat(66_836)}\n`;
+  const build = (kind: string, body = text) => buildArchivePublishRecord({ title: "Seminar", kind, text: body }, { agent: "helper" }).body;
+  for (const kind of ["text", "note", "quote", "transcript", "questions"]) {
+    const body = build(kind);
+    expect(Materials.fits(body)).toBe(true);
+    expect(body.kind).toBe(kind === "note" || kind === "quote" ? "text" : kind);
+    expect(body.text === text).toBe(true);
+  }
+  expect(() => build("audio")).toThrow();
+  expect(() => build("transcript", " \n ")).toThrow();
+  expect(() => build("text", "a".repeat(ARCHIVE_TEXT_LIMIT + 1))).toThrow();
+});
 
 describe("city-signed cap/grant passes, allowlisted publishing, and in-VM pi tools", () => {
   const dirs: string[] = [];

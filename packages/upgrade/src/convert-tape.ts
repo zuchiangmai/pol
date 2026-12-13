@@ -405,7 +405,7 @@ export function carryTapesAndFiles(c: Carrying): void {
       const noteCut = new Set<string>();
       const total = Math.max(dur, num(bodyOf(block).dur) ?? 0);
       const note: ValueMap = {
-        kind: "note",
+        kind: "audio",
         title: text(f.title, 120, "title", noteCut) || `录音 · ${title}`.slice(0, 120),
         text: [`时长 ${mmss(total)}`, ...marks.map((m) => `${mmss(bodyOf(m).t as number)} 重点`)].join("\n\n"),
         event: evRef,

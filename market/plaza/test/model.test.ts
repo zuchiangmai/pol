@@ -63,6 +63,34 @@ function seeded(me = "did:zu:host", roles: readonly ("curator" | "coordinator")[
   return device;
 }
 
+test("a transcript and a recording with the same local key keep their own authors and titles", async () => {
+  const device = seeded();
+  const target = "did:zu:host~Discussion";
+  const at = NOW - 2 * DAY;
+  device.seed("did:zu:host", event("Discussion", at));
+  device.seed("did:zu:res", {
+    type: "tape/take",
+    key: "opening",
+    to: CITY,
+    at,
+    body: {
+      event: target,
+      title: "Audio session",
+      start: at,
+      parts: [{ n: 0, file: "bafkreiaudio1", size: 1000, t0: 0, dur: 600_000, mime: "audio/webm", lv: "44" }],
+    },
+  });
+  device.seed("did:zu:host", item("tape-opening", at, { kind: "transcript", title: "Written session", text: "Hello", event: target }));
+  await device.settle();
+  const events = device.model<PlazaModel>("plaza").sources.plaza.getSnapshot().events;
+  const session = events.find((row) => row.title === "Discussion");
+  expect(session?.materials?.map((m) => [m.kind, m.title])).toEqual([
+    ["audio", "Audio session"],
+    ["transcript", "Written session"],
+  ]);
+  device.dispose();
+});
+
 test("showcase folds city metrics, normalizes ZuChiangMai, extracts clean photos, and lists resident creators automatically", async () => {
   const device = seeded();
   const model = device.model<PlazaModel>("plaza");
@@ -114,7 +142,7 @@ test("each photo and note on the showcase says who shared it, by the name on the
   await device.settle();
   const events = model.sources.plaza.getSnapshot().events;
   expect(events.find((e) => e.title === "开幕论坛")?.photos.map((p) => [p.id, p.who])).toEqual([["did:zu:res~p1", "Andy"]]);
-  expect(events.find((e) => e.title === "读书会")?.materials?.map((m) => [m.kind, m.title, m.who])).toEqual([["note", "读书笔记", "Andy"]]);
+  expect(events.find((e) => e.title === "读书会")?.materials?.map((m) => [m.kind, m.title, m.who])).toEqual([["text", "读书笔记", "Andy"]]);
   expect(events.every((e) => e.recordings === undefined)).toBe(true);
 });
 

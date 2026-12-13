@@ -1,4 +1,4 @@
-import { type Item, isCreditUrl, ref, type SitePage, shortCodeOfId, type Take } from "@pol/app-kit";
+import { type Item, isCreditUrl, type Material, ref, type SitePage, shortCodeOfId, type Take } from "@pol/app-kit";
 import { inferSentiment, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
 import type {
   EchoCategoryBand,
@@ -97,7 +97,7 @@ interface CityRippleContext {
   readonly liveLeans: readonly Item<object>[];
   readonly liveHides: readonly Item<object>[];
   readonly takes: readonly Take[];
-  readonly archiveNotes: readonly { readonly ref: string; readonly kind: "link" | "note"; readonly url?: string; readonly at: number }[];
+  readonly archiveNotes: readonly { readonly ref: string; readonly kind: Material["kind"]; readonly url?: string; readonly at: number }[];
   readonly archiveFiles: readonly { readonly ref: string; readonly at: number }[];
   readonly arcComments: readonly Item<ArcCommentBody>[];
   readonly arcConnects: readonly Item<ArcConnectBody>[];
@@ -167,7 +167,8 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
   let linksCount = 0;
   for (const m of ctx.archiveNotes) {
     materialRefs.add(m.ref);
-    if (m.kind === "note") notesCount += 1;
+    if (m.kind === "audio") continue;
+    if (m.kind !== "link") notesCount += 1;
     else {
       linksCount += 1;
       if (m.url) {

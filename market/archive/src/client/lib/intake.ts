@@ -1,9 +1,10 @@
-import { isCameraPhotoFileLike, isImageFileLike, presentationFile } from "@pol/app-kit";
+import { type ArchiveTextKind, isCameraPhotoFileLike, isImageFileLike, presentationFile } from "@pol/app-kit";
+import { pastedText } from "../../query.ts";
 import { hostOf, linkParts } from "./link.ts";
 
 export const ATTACH_MAX = 50 * 1024 * 1024;
 
-type IntakeKind = "image" | "video" | "audio" | "file" | "link" | "text";
+type IntakeKind = "image" | "video" | "audio" | "file" | "link" | ArchiveTextKind;
 export type IntakeItem = {
   id: string;
   kind: IntakeKind;
@@ -112,7 +113,12 @@ const firstLine = (s: string): string => (s.split("\n")[0] ?? "").slice(0, 60);
 const urlTitle = (url: string): string => linkParts({ url }).main;
 export const siteOf = (url: string): string => hostOf(url);
 
-export function addPaste(items: IntakeItem[], text: string, newId: () => string): IntakeItem[] {
+export function addPaste(items: IntakeItem[], text: string, newId: () => string, kind?: ArchiveTextKind): IntakeItem[] {
+  if (kind) {
+    const entry = pastedText(text, kind);
+    if (!entry || items.some((item) => item.kind === kind && item.body === entry.body)) return items;
+    return [...items, { ...entry, id: newId() }];
+  }
   const { urls, rest } = splitPaste(text);
   const have = new Set(items.filter((i) => i.url).map((i) => urlKey(i.url || "")));
   const out = [...items];
@@ -261,7 +267,7 @@ export const remove = (items: IntakeItem[], id: string): IntakeItem[] => items.f
 
 export const addable = (items: IntakeItem[]): IntakeItem[] => items.filter((i) => !i.dup && !i.skip);
 
-const ORDER: GroupKey[] = ["image", "video", "audio", "file", "link", "text", "dup"];
+const ORDER: GroupKey[] = ["image", "video", "audio", "file", "link", "text", "transcript", "questions", "dup"];
 export function groups(items: IntakeItem[]): Group[] {
   const keyOf = (i: IntakeItem): GroupKey => (i.dup ? "dup" : i.kind);
   return ORDER.map((key) => ({
@@ -277,7 +283,7 @@ export function tally(items: IntakeItem[]): Tally {
     audio: n("audio"),
     file: n("file"),
     link: n("link"),
-    text: n("text"),
+    text: n("text") + n("transcript") + n("questions"),
     dup: items.filter((i) => i.dup).length,
     add: addable(items).length,
   };

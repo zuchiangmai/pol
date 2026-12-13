@@ -1,4 +1,4 @@
-import { isManuscript, type Source } from "@pol/app-kit";
+import { isArchiveText, isManuscript, type Source } from "@pol/app-kit";
 import { lang as uiLang } from "@pol/locale/words";
 import type { EntryProps } from "@pol/ui";
 import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
@@ -149,6 +149,10 @@ export function sharedToday(w: Archive, now: number, topic?: Chan): number {
 
 export function kindWord(b: Block, t: T): string {
   switch (b.kind) {
+    case "transcript":
+      return t("Transcript");
+    case "questions":
+      return t("Sign-Up Questions");
     case "link":
       return t("Link");
     case "audio":
@@ -175,7 +179,7 @@ export function shortTitle(b: Block, c: Chan | undefined, t: T): string {
   if (n.whole) return t("Full recording");
   if (b.kind === "link") return linkParts({ ...b, title: n.text }).main;
   if (n.text.trim()) return n.text.trim();
-  if (b.kind === "text") return b.body.replace(/\s+/g, " ").trim().slice(0, 64);
+  if (isArchiveText(b.kind)) return b.body.replace(/\s+/g, " ").trim().slice(0, 64);
   return "";
 }
 
@@ -436,7 +440,7 @@ function Item({
 
   return (
     <a className="arc-w-item" href={href} data-quick-item={b.id}>
-      <span className={`arc-w-doc arc-w-k-${b.kind}`}>
+      <span className={`arc-w-doc arc-w-k-${isArchiveText(b.kind) ? "text" : b.kind}`}>
         <span className="arc-w-kind">{kindWord(b, t)}</span>
         <span className="arc-w-text" dir="auto">
           {title}

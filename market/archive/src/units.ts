@@ -2,6 +2,8 @@ import {
   type ArchiveChannel,
   ArchiveCredits,
   type ArchiveCreditUpdate,
+  type ArchiveItem,
+  archiveItems,
   type CityView,
   calendarOf,
   type DecisionBody,
@@ -79,7 +81,7 @@ import {
 
 export interface ArchiveSlice {
   readonly channels: readonly Item<ArchiveChannel>[];
-  readonly items: readonly Item<Material>[];
+  readonly items: readonly ArchiveItem[];
   readonly files: readonly Item<FileMaterial>[];
   readonly decks: readonly Item<DeckRecord>[];
   readonly flips: readonly Item<FlipRecord>[];
@@ -493,6 +495,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         [Decks.type, rawDecks],
       ]);
       const v02 = v02ArchiveOf(v02Held, realByType, city);
+      const takes = v02.with(Takes, rawTakes);
       const eventRecords: EventRecords = {
         v02,
         events: v02.with(Events, rawEvents),
@@ -509,7 +512,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       };
       return {
         channels,
-        items: v02.with(Materials, rawItems),
+        items: archiveItems(v02, rawItems, takes),
         files: v02.with(FileMaterials, rawFiles),
         decks: v02.with(Decks, rawDecks),
         flips,
@@ -524,7 +527,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         marks,
         hides,
         comments: v02.with(Comments, rawComments),
-        takes: v02.with(Takes, rawTakes),
+        takes,
         reels: rawReels,
         spaces: rawSpaces,
         reports,
