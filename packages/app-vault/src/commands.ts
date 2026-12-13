@@ -94,9 +94,9 @@ interface Ret {
 const MAX = Number.MAX_SAFE_INTEGER;
 const { object: obj, optional: opt, string: str, oneOf: one } = s;
 const bool = s.boolean();
-const scopeOpt = opt(one("mine", "all"));
-const carBytes = s.bytes(200_000_000);
-const passOpt = opt(str(256));
+const scopeOpt = opt(s.doc(one("mine", "all"), "Export your own records or all records available on this device"));
+const carBytes = s.doc(s.bytes(200_000_000), "CAR or JSON archive bytes, up to 200 MB");
+const passOpt = opt(s.doc(str(256), "Passphrase for the encrypted archive"));
 const notFound = () => refused("not_found", "Record Not Found", "id", "Run vault.status.");
 
 const folderStatusSchema = one("unsupported", "idle", "needs-permission", "syncing", "active", "error");
@@ -183,7 +183,12 @@ export function vaultCommands(ops: VaultCommandOps) {
       exportCar: {
         doc: "Export vault as CAR bytes.",
         effect: "read",
-        args: obj({ scope: scopeOpt, includeFiles: opt(bool), includeLocalData: opt(bool), passphrase: passOpt }),
+        args: obj({
+          scope: scopeOpt,
+          includeFiles: opt(s.doc(bool, "Include file contents in the archive")),
+          includeLocalData: opt(s.doc(bool, "Include device-only data in the archive")),
+          passphrase: passOpt,
+        }),
         ret: obj({ bytes: s.bytes(MAX), byteLength: s.int() }),
         async run(args) {
           const bytes = concatAll(await ops.exportCar(args));
@@ -218,7 +223,7 @@ export function vaultCommands(ops: VaultCommandOps) {
       importCar: {
         doc: "Import CAR or JSON archive bytes.",
         effect: "write",
-        args: obj({ bytes: carBytes, syncToCity: opt(bool), passphrase: passOpt }),
+        args: obj({ bytes: carBytes, syncToCity: opt(s.doc(bool, "Sync imported records to the city")), passphrase: passOpt }),
         ret: obj({
           format: one("car", "records-json", "disk"),
           recordsKept: s.int(),
@@ -282,7 +287,10 @@ export function vaultCommands(ops: VaultCommandOps) {
       inspect: {
         doc: "Inspect vault entry or raw record.",
         effect: "read",
-        args: obj({ id: s.text(512), raw: opt(bool) }),
+        args: obj({
+          id: s.doc(s.text(512), "Vault entry ID, or record CID for a raw lookup"),
+          raw: opt(s.doc(bool, "Read the underlying record instead of the vault entry")),
+        }),
         ret: obj({ entry: opt(vaultEntryDetailSchema), json: str(MAX) }),
         nextStep: "Verify ID.",
         async run({ id, raw }) {
@@ -297,7 +305,12 @@ export function vaultCommands(ops: VaultCommandOps) {
       sync: {
         doc: "Sync vault with city host.",
         effect: "write",
-        args: obj({ action: one("hostSpace", "pinFiles", "recover", "pushPortable") }),
+        args: obj({
+          action: s.doc(
+            one("hostSpace", "pinFiles", "recover", "pushPortable"),
+            "Check host storage, fetch files, recover data or upload portable records",
+          ),
+        }),
         ret: obj({
           action: str(),
           fetched: opt(s.int()),
@@ -321,7 +334,11 @@ export function vaultCommands(ops: VaultCommandOps) {
       clear: {
         doc: "Clear city cache or local type.",
         effect: "write",
-        args: obj({ cityDid: opt(str(128)), space: opt(str(64)), type: opt(str(128)) }),
+        args: obj({
+          cityDid: opt(s.doc(str(128), "DID of the city whose cache to clear")),
+          space: opt(s.doc(str(64), "Local space to clear together with type")),
+          type: opt(s.doc(str(128), "Record type to clear from the local space")),
+        }),
         ret: obj({ removed: s.int() }),
         nextStep: "Verify cityDid or space/type.",
         async run({ cityDid, space, type }) {
@@ -333,7 +350,9 @@ export function vaultCommands(ops: VaultCommandOps) {
       folder: {
         doc: "Control local disk mirror folder.",
         effect: "write",
-        args: obj({ action: one("connect", "reconnect", "sync", "disconnect") }),
+        args: obj({
+          action: s.doc(one("connect", "reconnect", "sync", "disconnect"), "Connect, refresh or disconnect the local mirror folder"),
+        }),
         ret: obj({ status: folderStatusSchema }),
         nextStep: "Grant directory access.",
         async run({ action }) {

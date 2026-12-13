@@ -1038,8 +1038,8 @@ export function solaCommands(ops: SolaCommandOps) {
       effect: "write",
       args: s.object({
         group: s.doc(s.text(80), "Social Layer group ID"),
-        name: s.optional(s.string(120)),
-        nickname: s.optional(s.string(120)),
+        name: s.optional(s.doc(s.string(120), "Name to use for a new group. Defaults to the group ID.")),
+        nickname: s.optional(s.doc(s.string(120), "Display name to use for a new group. Defaults to its name.")),
         on: s.doc(s.boolean(), "True to enable auto-import, false to disable"),
         since: s.optional(s.doc(s.string(16), "Start date YYYY-MM-DD (required when enabling)")),
         tags: s.optional(s.doc(s.array(s.string(60), 8), "Optional tag filters")),

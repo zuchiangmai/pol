@@ -128,11 +128,11 @@ export function servicesCommands(ops: ServicesCommandOps) {
         doc: "Read your monthly AI spending by service, purpose, day, task, step or charge.",
         effect: "read",
         args: obj({
-          group: opt(s.oneOf("service", "purpose", "day", "task", "step", "group", "detail")),
-          task: opt(str(2048)),
+          group: opt(s.doc(s.oneOf("service", "purpose", "day", "task", "step", "group", "detail"), "How to group monthly AI charges")),
+          task: opt(s.doc(str(2048), "Task ID to filter charges by")),
           month: opt(s.doc(s.int(), "UTC year times 12 plus the zero-based month number")),
-          limit: opt(s.int()),
-          cursor: opt(str(2048)),
+          limit: opt(s.doc(s.int(), "Maximum number of usage entries per page")),
+          cursor: opt(s.doc(str(2048), "Next page token from the preceding usage query")),
         }),
         ret: {
           type: "map",

@@ -142,7 +142,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
         doc: "Inspect V0.2 identities.",
         effect: "read",
         args: obj({
-          id: opt(str(128)),
+          id: opt(s.doc(str(128), "Only show the V0.2 identity with this ID")),
           limit: opt(s.doc(s.int(), "Maximum number of items to return")),
           cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
         }),
@@ -188,7 +188,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
       readKey: {
         doc: "Parse V0.2 recovery key.",
         effect: "write",
-        args: obj({ text: str(512) }),
+        args: obj({ text: s.doc(str(512), "V0.2 recovery key text to check") }),
         ret: obj({ id: str() }),
         nextStep: "Verify key.",
         async run({ text }) {
@@ -206,7 +206,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
         doc: "Migrate V0.2 identity to V0.3.",
         effect: "write",
         confirm: true,
-        args: obj({ id: txt(128) }),
+        args: obj({ id: s.doc(txt(128), "Identity ID from upgrade.inspect or upgrade.readKey") }),
         ret: obj({
           started: s.boolean(),
           id: str(),
@@ -239,7 +239,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
       checkName: {
         doc: "Check handle availability.",
         effect: "read",
-        args: obj({ name: txt(64) }),
+        args: obj({ name: s.doc(txt(64), "Short handle for the upgraded identity") }),
         ret: obj({ name: str(), status: s.oneOf("free", "taken", "bad", "unknown") }),
         async run({ name }) {
           return { ok: true as const, data: { name: name.trim().toLowerCase(), status: await ops.checkName(name) } };
@@ -248,7 +248,7 @@ export function upgradeCommands(ops: UpgradeCommandOps) {
       setName: {
         doc: "Claim short handle.",
         effect: "write",
-        args: obj({ name: txt(64) }),
+        args: obj({ name: s.doc(txt(64), "Short handle for the upgraded identity") }),
         ret: obj({ name: str(), claimed: s.boolean() }),
         nextStep: "Run upgrade.checkName.",
         async run({ name }) {

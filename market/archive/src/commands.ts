@@ -1130,10 +1130,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         h: s.optional(s.doc(s.int(), "Height in pixels")),
         dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
         pages: s.optional(s.doc(s.int(), "Page count for PDF/PPTX files")),
-        picture: s.optional(pictureSchema),
+        picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
         from: s.optional(s.doc(s.array(s.string(256), 60), "Source block IDs or short codes")),
         private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
-        sharer: s.optional(sharerSchema),
+        sharer: s.optional(s.doc(sharerSchema, "Resident DID or external name and URL to credit for sharing")),
       }),
       ret: s.object({
         id: s.string(),
@@ -1196,31 +1196,39 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         type: s.doc(s.text(120), "MIME type (application/pdf or PPTX)"),
         name: s.doc(s.text(120), "Original filename"),
         pages: s.doc(s.int(), "Slide page count"),
-        picture: s.optional(pictureSchema),
+        picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
         take: s.optional(s.doc(s.string(256), "Existing recording take ID")),
         audio: s.optional(
-          s.object({
-            bytes: s.bytes(MAX_FILE_BYTES),
-            mime: s.text(120),
-            dur: s.int(),
-            name: s.optional(s.string(120)),
-          }),
-        ),
-        audioParts: s.optional(
-          s.array(
+          s.doc(
             s.object({
               bytes: s.bytes(MAX_FILE_BYTES),
               mime: s.text(120),
               dur: s.int(),
-              lv: s.optional(s.string(3600)),
+              name: s.optional(s.string(120)),
             }),
-            200,
+            "Single recording with audio bytes, MIME type and duration in milliseconds",
           ),
         ),
-        flips: s.optional(s.array(flipSchema, 2000)),
-        end: s.optional(s.int()),
-        private: s.optional(s.boolean()),
-        sharer: s.optional(sharerSchema),
+        audioParts: s.optional(
+          s.doc(
+            s.array(
+              s.object({
+                bytes: s.bytes(MAX_FILE_BYTES),
+                mime: s.text(120),
+                dur: s.int(),
+                lv: s.optional(s.string(3600)),
+              }),
+              200,
+            ),
+            "Up to 200 recording parts in playback order, each with duration in milliseconds",
+          ),
+        ),
+        flips: s.optional(
+          s.doc(s.array(flipSchema, 2000), "Up to 2,000 slide changes with millisecond offsets and one-based page numbers"),
+        ),
+        end: s.optional(s.doc(s.int(), "End of the slide timeline in milliseconds")),
+        private: s.optional(s.doc(s.boolean(), "Make the deck visible only to its author")),
+        sharer: s.optional(s.doc(sharerSchema, "Resident DID or external name and URL to credit for sharing")),
       }),
       ret: s.object({
         id: s.string(),
