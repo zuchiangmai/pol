@@ -152,6 +152,9 @@ function singleKeyField(
   return [{ name: "key", label, envName, storeKey, ...(legacyKeys.length > 0 ? { legacyKeys } : {}) }];
 }
 
+const SUNBURST = "gpt-image-2.5-sunburst";
+export const OPENROUTER_IMAGE_MODEL = `openai/${SUNBURST}`;
+
 /** Authoritative catalog of third-party providers across AI, voice, web discovery, and social OAuth apps. */
 export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
   {
@@ -172,7 +175,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       ],
       fast: ["google/gemini-2.5-flash", "deepseek/deepseek-chat", "anthropic/claude-haiku-4.5"],
       vision: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4.6", "openai/gpt-5.4", "google/gemini-4-neon"],
-      art: ["google/gemini-2.5-flash-image", "black-forest-labs/flux.2-pro"],
+      art: [OPENROUTER_IMAGE_MODEL, "openai/gpt-image-2.5-flare"],
     },
     fields: singleKeyField("openrouter", "OPENROUTER_API_KEY", "openrouter"),
     powers: ["ai", "agent", "art", "echo", "zutalk"],
@@ -206,7 +209,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       writing: ["gpt-5.4", "gpt-4.1"],
       fast: ["gpt-4.1-mini", "gpt-5.4-mini"],
       vision: ["gpt-5.4", "gpt-4.1"],
-      art: ["gpt-image-2.5-flare"],
+      art: [SUNBURST, "gpt-image-2.5-flare"],
       stt: ["gpt-4o-mini-transcribe", "whisper-1"],
     },
     fields: singleKeyField("openai", "OPENAI_API_KEY"),
@@ -809,7 +812,7 @@ export function defaultCityRoutes(): CityRoutes {
       main: { provider: "deepseek", model: "deepseek-flash" },
       fallbacks: [],
     },
-    art: { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
+    art: { provider: "openrouter", model: OPENROUTER_IMAGE_MODEL },
     stt: { provider: "soniox", model: "stt-async-v5" },
     customProviders: [],
   };
@@ -926,21 +929,9 @@ export function resolveAiChain(
 
 /** Resolves the ordered execution chain for `art` image generation across configured providers. */
 export function resolveArtChain(routes: CityRoutes, hasKey: (provider: string) => boolean): ModelTarget[] {
-  const candidates: ModelTarget[] = [
-    routes.art,
-    { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
-    { provider: "openai", model: "gpt-image-2.5-flare" },
-  ];
-  const seen = new Set<string>();
-  const out: ModelTarget[] = [];
-  for (const item of candidates) {
-    if (!item.provider || !item.model || !hasKey(item.provider)) continue;
-    const sig = `${item.provider}\u0000${item.model}`;
-    if (seen.has(sig)) continue;
-    seen.add(sig);
-    out.push(item);
-  }
-  return out;
+  const { art } = routes;
+  const routed = { provider: "openrouter", model: OPENROUTER_IMAGE_MODEL };
+  return dedupeUsableTargets(art.zdr ? [art, { ...routed, zdr: true }] : [art, routed, { provider: "openai", model: SUNBURST }], hasKey);
 }
 
 /** Resolves the ordered execution chain for `stt` speech-to-text across configured providers. */

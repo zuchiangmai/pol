@@ -2,7 +2,7 @@ import type { FileHandle } from "node:fs/promises";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AiReceipt } from "./ai-budget.ts";
 import { type AiBilling, AiPreflightError, type AiQuote, billingAttempt, ChargedFailure, runBillable } from "./ai-execution.ts";
-import { type ModelTarget, resolveArtChain } from "./catalog.ts";
+import { type ModelTarget, OPENROUTER_IMAGE_MODEL, resolveArtChain } from "./catalog.ts";
 import { SvcFailure } from "./provider.ts";
 import type { CityServiceHub } from "./router.ts";
 import { asArray, asObject, ProviderError, providerJson, timedFetch } from "./svc-kit.ts";
@@ -24,9 +24,14 @@ function count(n: unknown): number | undefined {
   return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 }
 
+function mediaUsage(answer: unknown) {
+  const data = asObject(answer);
+  return asObject(data?.usage) ?? asObject(asObject(data?.error)?.usage);
+}
+
 function usageOf(answer: unknown, requestId?: string | null) {
   const data = asObject(answer);
-  const usage = asObject(data?.usage) ?? asObject(asObject(data?.error)?.usage);
+  const usage = mediaUsage(answer);
   const dollars = usage?.cost_usd ?? usage?.cost;
   const cost = typeof dollars === "number" && dollars >= 0 && dollars <= 1_000_000 ? Math.round(dollars * 1_000_000) : undefined;
   const id = data?.id ?? requestId;
@@ -69,6 +74,8 @@ export function startMedia<T>(run: (dispatch: () => void) => Promise<T>) {
   return { started: Promise.race([started, result]), result };
 }
 
+export const IMAGE_ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;
+
 export interface ImageRequest {
   readonly prompt: string;
   readonly aspect: string;
@@ -104,6 +111,22 @@ interface ImageOptions {
   readonly base?: string;
 }
 
+function gptImage(target: ModelTarget, aspect: string, resolution = "1K") {
+  if (target.provider !== "openai" && target.provider !== "openrouter") return;
+  const model = target.provider === "openrouter" ? target.model.match(/^openai\/(.+)$/)?.[1] : target.model;
+  if (!model || !/^gpt-image-2\.5-(flare|sunburst)(-2026-09-08)?$/.test(model)) return;
+  if (!IMAGE_ASPECTS.some((ratio) => ratio === aspect)) throw new SvcFailure("bad", "Choose a supported aspect ratio.");
+  const [x = 1, y = 1] = aspect.split(":").map(Number);
+  const scale = resolution === "2K" ? 2 : resolution === "1.5K" ? 1.5 : resolution === "768" ? 0.75 : resolution === "512" ? 0.5 : 1;
+  const edge = (x === y ? 1024 : 1536) * scale;
+  const unit = 16 * Math.max(Math.ceil(Math.sqrt(655_360 / (x * y)) / 16), Math.round(edge / Math.max(x, y) / 16));
+  const width = x * unit;
+  const height = y * unit;
+  const cells = 48 * Math.round((48 * Math.min(x, y)) / Math.max(x, y));
+  const output = Math.ceil((cells * (2_000_000 + width * height)) / 4_000_000);
+  return { size: `${width}x${height}`, quality: "high", output };
+}
+
 export async function fetchImage(
   opts: ImageOptions & {
     readonly target: ModelTarget;
@@ -114,6 +137,7 @@ export async function fetchImage(
 ): Promise<GeneratedImage> {
   const { target, request, key } = opts;
   const openai = target.provider === "openai";
+  const gpt = gptImage(target, request.aspect, opts.resolution);
   const provider = openai ? "OpenAI" : "OpenRouter";
   const base = (opts.base ?? OPENROUTER).replace(/\/$/, "");
   const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
@@ -128,9 +152,13 @@ export async function fetchImage(
         model: target.model,
         prompt: request.prompt,
         n: 1,
-        ...(openai
-          ? { safety_identifier: request.user }
-          : { aspect_ratio: request.aspect, resolution: opts.resolution ?? "1K", response_format: "b64_json", user: request.user }),
+        ...(gpt
+          ? { size: gpt.size, quality: gpt.quality }
+          : openai
+            ? {}
+            : { aspect_ratio: request.aspect, resolution: opts.resolution ?? "1K" }),
+        ...(openai ? { safety_identifier: request.user } : { response_format: "b64_json", user: request.user }),
+        ...(!openai && target.zdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
       }),
     },
     opts.timeoutMs,
@@ -172,26 +200,43 @@ function imageQuote(target: ModelTarget, opts: CityImageOptions) {
     target.model === "google/gemini-2.5-flash-image" &&
     base?.replace(/\/$/, "") === OPENROUTER &&
     resolution === "1K";
-  const flare = target.provider === "openai" && /^gpt-image-2\.5-(flare|sunburst)(-2026-09-08)?$/.test(target.model);
-  const ceiling = gemini ? Math.max(GEMINI_IMAGE_CEILING, configured ?? 0) : configured;
-  const spec = target.provider === "openai" ? "auto" : `${resolution}/${opts.request.aspect}`;
-  const rates = gemini ? "0.3/30" : flare ? "5/30" : "unknown";
+  const gpt =
+    target.provider === "openai" || base?.replace(/\/$/, "") === OPENROUTER ? gptImage(target, opts.request.aspect, resolution) : undefined;
+  const estimate = gpt ? (Buffer.byteLength(opts.request.prompt) + 256) * 5 + gpt.output * 30 : gemini ? GEMINI_IMAGE_CEILING : 0;
+  const spec = gpt ? `${gpt.size}/${gpt.quality}` : `${resolution}/${opts.request.aspect}`;
+  const rates = gemini ? "0.3/30" : gpt ? "5/8/30" : "unknown";
   const quote: AiQuote = {
     provider: target.provider,
     model: target.model,
-    ceiling,
+    ceiling: Math.max(estimate, configured ?? 0) || undefined,
     price: `image:${spec}:micros/token=${rates}:unit=${configured ?? "unknown"}`,
   };
-  function receipt(usage: ReturnType<typeof usageOf>, units: number, succeeded: boolean): AiReceipt | undefined {
-    if (usage.cost !== undefined) return { ...usage, cost: usage.cost, source: "provider", units };
-    if ((gemini || flare) && usage.input !== undefined && usage.output !== undefined) {
-      const cost = Math.round(usage.input * (gemini ? 0.3 : 5) + usage.output * 30);
-      return { ...usage, cost, source: "catalog", units, estimated: true };
+  let usage: ReturnType<typeof usageOf> = {};
+  let units = 0;
+  let tokenCost: number | undefined;
+  const report: ReportMediaUsage = (answer, id) => {
+    usage = usageOf(answer, id);
+    units = asArray(asObject(answer)?.data)?.length ?? 0;
+    if (gpt) {
+      const raw = mediaUsage(answer);
+      const details = asObject(raw?.input_tokens_details);
+      const images = count(details?.image_tokens) ?? 0;
+      const text = count(details?.text_tokens) ?? (usage.input !== undefined ? usage.input - images : undefined);
+      const output = count(asObject(raw?.output_tokens_details)?.image_tokens) ?? usage.output;
+      if (text !== undefined && text >= 0 && output !== undefined) tokenCost = text * 5 + images * 8 + output * 30;
+    } else if (gemini && usage.input !== undefined && usage.output !== undefined) {
+      tokenCost = Math.round(usage.input * 0.3 + usage.output * 30);
     }
-    if (succeeded && configured) return { ...usage, cost: configured * units, source: "configured", units, estimated: true };
+  };
+  function receipt(succeeded: boolean): AiReceipt | undefined {
+    const billedUnits = units || (succeeded ? 1 : 0);
+    if (usage.cost !== undefined) return { ...usage, cost: usage.cost, source: "provider", units: billedUnits };
+    if (tokenCost !== undefined) return { ...usage, cost: tokenCost, source: "catalog", units: billedUnits, estimated: true };
+    if (succeeded && configured)
+      return { ...usage, cost: configured * billedUnits, source: "configured", units: billedUnits, estimated: true };
     return undefined;
   }
-  return { quote, receipt };
+  return { quote, report, receipt };
 }
 
 export function imageTargets(hub: CityServiceHub): ModelTarget[] {
@@ -201,19 +246,15 @@ export function imageTargets(hub: CityServiceHub): ModelTarget[] {
 export async function drawCityImage(opts: CityImageOptions): Promise<GeneratedImage> {
   const { driver, hub, request } = opts;
   const targets = driver ? [{ provider: driver.provider.toLowerCase(), model: driver.model }] : hub ? imageTargets(hub) : [];
-  if (!targets.length && opts.key) targets.push({ provider: "openrouter", model: opts.model ?? "google/gemini-2.5-flash-image" });
+  if (!targets.length && opts.key && !hub?.routes().art.zdr) {
+    targets.push({ provider: "openrouter", model: opts.model ?? OPENROUTER_IMAGE_MODEL });
+  }
   const billing = opts.billing && billingAttempt(opts.billing);
   let last: unknown;
   for (const target of targets) {
     const key = driver ? opts.key : (hub?.keyOf(target.provider) ?? (target.provider === "openrouter" ? opts.key : undefined));
     if (!key) continue;
-    const { quote, receipt } = imageQuote(target, opts);
-    let usage: ReturnType<typeof usageOf> = {};
-    let units = 0;
-    const report: ReportMediaUsage = (answer, id) => {
-      usage = usageOf(answer, id);
-      units = asArray(asObject(answer)?.data)?.length ?? 0;
-    };
+    const { quote, report, receipt } = imageQuote(target, opts);
     try {
       return await runBillable(
         billing && last ? billingAttempt(billing, "fallback") : billing,
@@ -225,15 +266,15 @@ export async function drawCityImage(opts: CityImageOptions): Promise<GeneratedIm
               ? await driver.draw(request, key, report)
               : await fetchImage({ ...opts, target, key, fetcher: hub?.fetcher ?? fetch, report });
           } catch (err) {
-            const charged = receipt(usage, units, false);
+            const charged = receipt(false);
             if (charged && err instanceof ProviderError && !(err instanceof ChargedFailure)) throw new ChargedFailure(err, charged);
             throw err;
           }
         },
-        () => receipt(usage, units || 1, true),
+        () => receipt(true),
       );
     } catch (err) {
-      if (!retryMedia(err)) throw err;
+      if (err instanceof AiPreflightError || !retryMedia(err) || (err instanceof ChargedFailure && err.usage.cost > 0)) throw err;
       last = err;
     }
   }
