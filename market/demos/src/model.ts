@@ -955,7 +955,8 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
 
   if (d.kind === "post_article") {
     const title = (typeof parsed?.title === "string" && parsed.title.trim() ? parsed.title.trim() : d.title).slice(0, 300);
-    const lead = (typeof parsed?.lead === "string" && parsed.lead.trim() ? parsed.lead.trim() : d.summary).slice(0, 1000);
+    const summary = d.summary.trim() === title.trim() ? "" : d.summary;
+    const lead = (typeof parsed?.lead === "string" && parsed.lead.trim() ? parsed.lead.trim() : summary).slice(0, 1000);
     const blocks: DemosArticlePreviewBlock[] = [];
     const usedCids = new Set<string>();
 

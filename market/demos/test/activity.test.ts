@@ -76,7 +76,8 @@ test("a new request owns its activity, even when an old result arrives late", ()
   expect(turns.map((turn) => turn.kind)).toEqual(["user", "tools", "user", "tools"]);
   const groups = turns.filter((turn) => turn.kind === "tools");
   expect(groups[0]?.traces.at(-1)).toMatchObject({ callId: "b", pending: false, ok: false });
-  expect(groups[1]?.traces).toMatchObject([{ text: "I will check." }, { callId: "c", pending: true }]);
+  expect(groups[1]?.traces).toMatchObject([{ callId: "c", pending: true }]);
+  expect(JSON.stringify(turns)).not.toMatch(/I will check\.|Unavailable|pol events list/);
   expect(resolveLiveActivityStatus(task, turns, 500)).toMatchObject({ labelKey: "Searching the web" });
 });
 

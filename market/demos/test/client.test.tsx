@@ -1476,6 +1476,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
                   id: "prepared",
                   kind: "post_article",
                   title: "Returned draft",
+                  summary: "Returned draft",
                   body: JSON.stringify({ title: "Returned draft", blocks: [{ kind: "paragraph", text: "Verified notes" }] }),
                   createdAt: NOW + 35,
                   blobs: [],
@@ -1782,6 +1783,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   box.querySelector<HTMLButtonElement>("[data-handoff-output]")?.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Returned draft"));
   expect(box.querySelector(".dm-canvas-pane")?.textContent).not.toContain("Profile");
+  expect(box.querySelector(".dm-paper-doc")?.textContent?.match(/Returned draft/g)).toHaveLength(1);
   expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
   expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine.");
   box.querySelector<HTMLButtonElement>('.dm-canvas-pane button[aria-label="Close"]')?.click();
