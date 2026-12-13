@@ -237,7 +237,7 @@ afterEach(async () => {
   stop = undefined;
 });
 
-async function setupHarness() {
+async function setupHarness(shipped: readonly ShippedEntry[] = SHIPPED) {
   const bookings: Array<{ readonly room: string; readonly hours: number }> = [];
   const notices: string[] = [];
   const modules = {
@@ -260,7 +260,7 @@ async function setupHarness() {
             row: {
               id: "apps",
               name: "@pol/apps",
-              config: { shipped: SHIPPED, lazy: true },
+              config: { shipped, lazy: true },
             },
           },
         ],
@@ -274,6 +274,31 @@ async function setupHarness() {
   const bus = running.ctx.get("commandBus") as AppCommandBus;
   return { apps, bus, bookings, notices, loader: running.loader };
 }
+
+test("a plugin starting up can wake a disabled sibling and inspect its commands before its own activation finishes", async () => {
+  const { bus, loader } = await setupHarness([]);
+  const release = Promise.withResolvers<void>();
+  let found: string | undefined;
+  const unregister = loader.provideModules("@probe/", async (name) => {
+    if (name === "spaces") return createSpacesPlugin([]);
+    return {
+      name: "reader",
+      async apply() {
+        const schema = await Promise.race([bus.describeApp("spaces"), release.promise]);
+        if (schema) found = schema.app;
+      },
+    };
+  });
+  await loader.create({ id: "app-spaces", name: "@probe/spaces", disabled: true });
+  const starting = loader.create({ id: "reader", name: "@probe/reader" });
+  try {
+    await vi.waitFor(() => expect(found).toBe("spaces"));
+  } finally {
+    release.resolve();
+    await starting;
+    unregister();
+  }
+});
 
 test("listApps and describeApp wake lazy first-party and third-party worker plugins in memory", async () => {
   const { apps, bus } = await setupHarness();

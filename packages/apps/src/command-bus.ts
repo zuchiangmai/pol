@@ -312,21 +312,6 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     return getUntyped<ClockMirror>(this.ctx, "clock")?.now() ?? Date.now();
   }
 
-  private async awaitLoaderSettled(): Promise<void> {
-    const loader = this.loader();
-    if (!loader) return;
-    for (let pass = 0; pass < 4; pass++) {
-      let waited = false;
-      for (const entry of loader.entries()) {
-        if (entry.inertia) {
-          waited = true;
-          await entry.inertia.then(ignore, ignore);
-        }
-      }
-      if (!waited) break;
-    }
-  }
-
   private async resolveCommands(
     name: string,
     wake: boolean,
@@ -353,8 +338,8 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     const loader = this.loader();
     const row = loader?.store[`app-${name}`] ?? loader?.store[name];
     if (row?.options.disabled && loader && wake) {
+      // The caller can itself be starting. Only the requested row must finish.
       await loader.update(row.options.id, { disabled: false });
-      await this.awaitLoaderSettled();
     } else if (row?.inertia) {
       await row.inertia.then(ignore, ignore);
     }
