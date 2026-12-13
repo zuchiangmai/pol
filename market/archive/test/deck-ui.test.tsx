@@ -758,23 +758,48 @@ test("translating into a new language asks first, naming the city's AI and the l
   expect(toast).toHaveBeenCalledWith("已翻译为日本語");
 });
 
-test("the rest of a shown language is offered as one action with no count, and asks first too", async () => {
+test("partial transcript coverage or manuscript-only languages do not render a manual fill action", async () => {
   const tp: ArcTape = { ...TAPE, langs: new Map([["zh-Hans", new Map([[0, { text: "预测市场是认知引擎。", of: "" }]])]]) };
-  const translateTake = vi.fn(async () => ({ done: 1, total: 1 }));
-  const box = mount(<TranslateBar w={WORLD} tp={tp} lang="zh-Hans" onLang={vi.fn()} translateTake={translateTake} toast={vi.fn()} t={t} />);
+  const box = mount(
+    <TranslateBar
+      key="tp"
+      w={WORLD}
+      tp={tp}
+      lang="zh-Hans"
+      onLang={vi.fn()}
+      translateTake={vi.fn(async () => ({ done: 1, total: 1 }))}
+      toast={vi.fn()}
+      t={t}
+    />,
+  );
   await act(async () => {
     (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
   });
-  const fill = document.body.querySelector(".ar-lang-fill") as HTMLButtonElement;
-  expect(fill.textContent).toBe("补译");
+  expect(document.body.querySelector(".ar-lang-pop")).not.toBeNull();
+  expect(document.body.querySelector(".ar-lang-fill")).toBeNull();
+  expect(document.body.querySelector(".ar-lang-pop")?.textContent).not.toContain("补译");
+
   await act(async () => {
-    fill.click();
+    root?.render(
+      <TranslateBar
+        key="ms"
+        w={WORLD}
+        block={DECK_BLOCK}
+        manuscripts={new Map([["zh-Hans", EDITED]])}
+        lang="zh-Hans"
+        onLang={vi.fn()}
+        translateTake={vi.fn(async () => ({ done: 1, total: 1 }))}
+        toast={vi.fn()}
+        t={t}
+      />,
+    );
   });
-  expect(document.body.querySelector(".ui-alert-description")?.textContent).toBe("尚未翻译的句子将发送给本城的 AI");
   await act(async () => {
-    buttonNamed("翻译")?.click();
+    (box.querySelector(".ar-lang-btn") as HTMLButtonElement).click();
   });
-  expect(translateTake).toHaveBeenCalledWith(tp.id, "zh-Hans", expect.any(Function), expect.any(AbortSignal));
+  expect(document.body.querySelector(".ar-lang-pop")).not.toBeNull();
+  expect(document.body.querySelector(".ar-lang-fill")).toBeNull();
+  expect(document.body.querySelector(".ar-lang-pop")?.textContent).not.toContain("补译");
 });
 
 test("a running translation shows its progress and stops on request, saying the finished lines are kept", async () => {

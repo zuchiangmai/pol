@@ -74,7 +74,7 @@ type LanguageTarget =
 export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
   const { w, tp, block, lang, onLang, translateTake, toast, t, manuscripts } = props;
   const [open, setOpen] = useState(false);
-  const [ask, setAsk] = useState<{ readonly lang: string; readonly rest: boolean }>();
+  const [ask, setAsk] = useState<string>();
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState<Progress>();
   const stopper = useRef<AbortController | null>(null);
@@ -94,7 +94,6 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
   const canInspect = manuscripts
     ? manuscripts.has("") && (block.may.creditArticle?.includes("") || block.by === w.me || block.may.flip)
     : tp.by === w.me || block?.may.flip;
-  const rest = lang !== "" && canAi && !progress && versions.get(lang) === false;
   const awaitingOriginal = manuscripts && !block.articles?.has("") && legacyCityPair(block, w.here?.id);
   const needsTranslation = (code: string): boolean =>
     manuscripts
@@ -135,9 +134,9 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
     }
   };
 
-  const choose = (target: string, fill: boolean): void => {
+  const choose = (target: string): void => {
     setOpen(false);
-    setAsk({ lang: target, rest: fill });
+    setAsk(target);
   };
 
   if (!shown.length && !canAi && !progress) return null;
@@ -178,7 +177,7 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
           ) : null}
         </span>
       ) : retry && canAi ? (
-        <button type="button" className="ar-dk-pill" onClick={() => choose(retry, versions.get(retry) === false)}>
+        <button type="button" className="ar-dk-pill" onClick={() => choose(retry)}>
           {t("Try Again")}
         </button>
       ) : null}
@@ -193,12 +192,6 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
           </PopoverTrigger>
           <PopoverContent className="ar-lang-pop" align="end">
             {shown.length ? <div className="ar-lang-list">{shown.map(select)}</div> : null}
-            {rest ? (
-              <button type="button" className="ar-lang-fill" onClick={() => choose(lang, true)}>
-                <Sparkles size={13} aria-hidden="true" />
-                <span>{t("Translate the rest")}</span>
-              </button>
-            ) : null}
             {canAi && !progress && available.length > 0 ? (
               <div className="ar-lang-ai">
                 <div className="ar-lang-ai-h">
@@ -207,7 +200,7 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
                 </div>
                 <div className="ar-lang-grid">
                   {available.map((code) => (
-                    <button key={code} type="button" lang={code} className="ar-lang-chip" onClick={() => choose(code, false)}>
+                    <button key={code} type="button" lang={code} className="ar-lang-chip" onClick={() => choose(code)}>
                       {endonym(code)}
                     </button>
                   ))}
@@ -225,20 +218,16 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
         }}
         title={
           manuscripts
-            ? t("Translate the edited transcript into {lang}?", { lang: ask ? endonym(ask.lang) : "" })
-            : t("Translate the transcript into {lang}?", { lang: ask ? endonym(ask.lang) : "" })
+            ? t("Translate the edited transcript into {lang}?", { lang: ask ? endonym(ask) : "" })
+            : t("Translate the transcript into {lang}?", { lang: ask ? endonym(ask) : "" })
         }
         description={
-          manuscripts
-            ? t("The edited transcript will be sent to this city’s AI.")
-            : ask?.rest
-              ? t("The lines not yet translated will be sent to this city’s AI.")
-              : t("The transcript will be sent to this city’s AI.")
+          manuscripts ? t("The edited transcript will be sent to this city’s AI.") : t("The transcript will be sent to this city’s AI.")
         }
         cancelLabel={t("Cancel")}
         actionLabel={t("Translate")}
         onAction={() => {
-          const target = ask?.lang;
+          const target = ask;
           setAsk(undefined);
           if (target) void runTranslate(target);
         }}
