@@ -204,6 +204,7 @@ export const description = service({
         req: ["chunk", "done"],
         fields: {
           job: { type: "string" },
+          key: { type: "string", doc: "Private 32-byte intent key as lowercase hex. Repeat on every chunk and poll, including retries." },
           chunk: { type: "bytes" },
           done: { type: "boolean" },
           model: { type: "string" },
@@ -221,6 +222,7 @@ export const description = service({
         req: ["job"],
         fields: {
           job: { type: "string" },
+          reused: { type: "boolean", doc: "Stop sending chunks and poll this previously submitted job." },
         },
       },
       errs: {
@@ -235,6 +237,7 @@ export const description = service({
         req: ["job"],
         fields: {
           job: { type: "string" },
+          key: { type: "string", doc: "Original upload key for a keyed job." },
         },
       },
       ret: {

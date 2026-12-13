@@ -29,9 +29,13 @@ import { Cid, decode, resolvePath, type Value, type ValueMap } from "@pol/zu";
 import { description } from "./contract.ts";
 import { type ActiveGrantPurse, type AsyncChargeReceipt, LedgerBook, nextUtcMidnightMs, nextUtcMonthMs } from "./ledger.ts";
 import { registerZutalkMeters } from "./meters.ts";
+import { Transcriptions, uploadIntent } from "./transcriptions.ts";
 import {
+  finishSonioxFile,
   generateTitlesWithAi,
   mintSonioxKeys,
+  removeSonioxFile,
+  SONIOX_UPLOAD_TIMEOUT_MS,
   type SonioxWebhookTarget,
   type TranscribeContext,
   transcribeSonioxFile,
@@ -45,6 +49,7 @@ const MAX_UPLOAD_CHUNK_BYTES = 6 * 1024 * 1024;
 const MAX_BATCH_LINES = 40;
 const MAX_CONTEXT_LINES = 20;
 const UPLOAD_IDLE_TTL_MS = 30 * 60_000;
+const PREPARATION_TTL_MS = SONIOX_UPLOAD_TIMEOUT_MS + 60_000;
 const DEFAULT_WAV_BYTE_RATE = 32_000;
 const WAV_HEADER_BYTES = 44;
 const OGG_OPUS_SAMPLE_RATE = 48_000;
@@ -53,6 +58,9 @@ const OGG_MAX_PAGE_SCAN_BYTES = 65_536;
 interface UploadJob {
   readonly id: string;
   readonly asker: string;
+  readonly scope?: string;
+  dispatch?: Promise<unknown>;
+  paused?: boolean;
   readonly wavPath: string;
   size: number;
   updatedAt: number;
@@ -358,7 +366,7 @@ export function zutalkLedger(
   });
 }
 
-export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle(): Promise<void> } {
+export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle(): Promise<void>; sweep(): void } {
   const { config, storage, city, sttKeys, aiKeys, is } = opts;
   const now = opts.now ?? Date.now;
   const fetcher = opts.fetcher ?? fetch;
@@ -379,10 +387,57 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
   const aiGate = new Running(config.maxAiRunning);
 
   const jobs = new Map<string, UploadJob>();
+  const submissions = new Transcriptions(join(storage.root, "zutalk", `${safeKey(city)}-jobs.sqlite`));
   const work = new Set<Promise<void>>();
+  const resolveSonioxKey = (): string | undefined => opts.hub?.keyOf("soniox") ?? sttKeys.key;
+  const warnHistory = () => opts.warn?.("ZuTalk could not update transcription history.");
+  const updateHistory = (apply: () => void) => {
+    try {
+      apply();
+    } catch {
+      warnHistory();
+    }
+  };
+  const removed = (id: string) => updateHistory(() => submissions.removed(id));
+  const cancelUpload = (id: string, stale = false) =>
+    updateHistory(() => {
+      if (!stale && !submissions.cancel(id)) return;
+      ledger.cancelUpload(id);
+      submissions.release(id);
+    });
+  let cleaning = false;
+  let nextSweep = 0;
+
+  const sweepHistory = (at: number, keepMs: number) => {
+    if (cleaning || at < nextSweep) return;
+    nextSweep = at + Math.min(keepMs, 60_000);
+    try {
+      for (const id of submissions.cancelStale(at - PREPARATION_TTL_MS)) cancelUpload(id, true);
+      const expired = submissions.expire(at - keepMs, at - Math.max(keepMs, readLive(config.waitMs) + UPLOAD_IDLE_TTL_MS));
+      const key = resolveSonioxKey();
+      if (!key || expired.length === 0) return;
+      cleaning = true;
+      const clean = async () => {
+        for (const { job, file, remote } of expired) {
+          if (jobs.get(job)?.done === false) continue;
+          await removeSonioxFile({ base: config.sonioxBase, key, fetcher, onRemoved: () => removed(job) }, file, remote);
+        }
+      };
+      const task = clean()
+        .catch(warnHistory)
+        .finally(() => {
+          cleaning = false;
+          work.delete(task);
+        });
+      work.add(task);
+    } catch {
+      warnHistory();
+    }
+  };
 
   const sweepTmp = (nowMs: number) => {
     const keepMs = readLive(config.keepMs);
+    sweepHistory(nowMs, keepMs);
     for (const [id, job] of jobs) {
       if (!job.started && nowMs - job.updatedAt > UPLOAD_IDLE_TTL_MS) {
         rmSync(job.wavPath, { force: true });
@@ -408,7 +463,6 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
   sweepTmp(now());
 
-  const resolveSonioxKey = (): string | undefined => opts.hub?.keyOf("soniox") ?? sttKeys.key;
   const needSonioxKey = (): string => opts.hub?.keyOf("soniox") ?? sttKeys.need("Soniox");
   const hasStt = (): boolean => resolveSonioxKey() !== undefined;
   const hasAi = (): boolean => aiKeys.key !== undefined || (opts.hub !== undefined && opts.hub.aiChain("fast").length > 0);
@@ -684,19 +738,36 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
 
       async upload(input, ctx) {
         const asker = ctx.asker ?? "";
-        ensureReady(asker);
         const nowMs = now();
         sweepTmp(nowMs);
-        const sonioxKey = needSonioxKey();
         const chunk = input.chunk instanceof Uint8Array ? input.chunk : undefined;
         const isDone = input.done === true;
         if (!chunk) throw new SvcFailure("bad", "missing audio chunk");
         if (chunk.byteLength > MAX_UPLOAD_CHUNK_BYTES) throw new SvcFailure("big", "upload chunk exceeds limit");
 
         const jobIdArg = typeof input.job === "string" && input.job.trim() !== "" ? input.job.trim() : undefined;
+        const intent = uploadIntent(city, asker, input.key);
+        if (intent && asker) {
+          const prior = submissions.find(intent.scope);
+          if (prior) {
+            if (jobIdArg && jobIdArg !== prior) throw new SvcFailure("gone");
+            await jobs.get(prior)?.dispatch;
+            return { job: prior, reused: true };
+          }
+        }
+        ensureReady(asker);
+        const sonioxKey = needSonioxKey();
         let job: UploadJob;
 
         if (jobIdArg === undefined) {
+          if (intent) {
+            for (const open of jobs.values()) {
+              if (!open.started && open.scope === intent.scope) {
+                rmSync(open.wavPath, { force: true });
+                jobs.delete(open.id);
+              }
+            }
+          }
           const maxPerUser = readLive(config.maxAsyncPerUser);
           if (runningAsyncCountFor(asker) >= maxPerUser) {
             throw new SvcFailure("busy", "too many concurrent transcriptions for your account");
@@ -714,11 +785,11 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
           const wavPath = join(tmpDir, `${id}.wav`);
           writeFileSync(wavPath, new Uint8Array(0), { mode: 0o600 });
-          job = { id, asker, wavPath, size: 0, updatedAt: nowMs, started: false, done: false };
+          job = { id, asker, ...(intent ? { scope: intent.scope } : {}), wavPath, size: 0, updatedAt: nowMs, started: false, done: false };
           jobs.set(id, job);
         } else {
           const existing = jobs.get(jobIdArg);
-          if (!existing || existing.asker !== asker || existing.started) {
+          if (!existing || existing.asker !== asker || existing.started || existing.scope !== intent?.scope) {
             throw new SvcFailure("gone");
           }
           if (isDone) {
@@ -769,6 +840,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 },
                 seconds,
                 asyncRate,
+                intent ? job.id : undefined,
               );
             receipt = charge();
             if (!receipt) {
@@ -781,7 +853,6 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
             }
           };
 
-          job.started = true;
           const model =
             typeof input.model === "string" && input.model.startsWith("stt-async-")
               ? input.model.slice(0, 32)
@@ -809,6 +880,23 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
           let startedDay: number | undefined;
           let used: number | undefined;
           let submitted = false;
+          if (intent) {
+            let claimed = false;
+            try {
+              claimed = submissions.claim(intent.scope, target.id, nowMs);
+              if (!claimed) {
+                const prior = submissions.find(intent.scope);
+                if (!prior) throw new SvcFailure("busy");
+                return { job: prior, reused: true };
+              }
+            } finally {
+              if (!claimed) {
+                rmSync(target.wavPath, { force: true });
+                jobs.delete(target.id);
+              }
+            }
+          }
+          target.started = true;
           const { started, result } = startMedia(async (dispatch) => {
             const file = billing ? await open(target.wavPath, "r") : undefined;
             try {
@@ -847,7 +935,23 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                       sleep,
                       ...(webhook ? { webhook } : {}),
                       ...(billing ? { report } : {}),
-                      onSubmit() {
+                      ...(intent
+                        ? {
+                            onAccepted(file, remote) {
+                              updateHistory(() => submissions.submitted(target.id, file, remote, model, now()));
+                            },
+                            onResult: (tokens) => submissions.complete(intent, target.id, model, tokens, now()).catch(warnHistory),
+                            onRemoved: () => removed(target.id),
+                            onPause: () => {
+                              target.paused = true;
+                            },
+                          }
+                        : {}),
+                      onSubmit(file) {
+                        if (intent) {
+                          submissions.submitted(target.id, file, null, model, now());
+                          updateHistory(() => ledger.submitted(target.id));
+                        }
                         submitted = true;
                       },
                     });
@@ -865,6 +969,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               if (file && file.fd !== -1) await file.close();
             }
           });
+          target.dispatch = started;
           const task = result
             .then(
               (tokens) => {
@@ -879,17 +984,20 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                   (err instanceof ChargedFailure
                     ? err.usage.source === "waived"
                     : err instanceof ProviderError && [400, 401, 402, 403, 404, 405, 413, 415, 422, 429].includes(err.status));
-                if (waived) {
+                if (waived && !target.paused) {
                   used = 0;
                   if (Math.floor(now() / 86_400_000) === startedDay) meters.soniox.giveBack(asker, 1);
                 }
-                target.failed = asFailure(err, sttKeys).message;
+                if (!target.paused) target.failed = asFailure(err, sttKeys).message;
+                if (intent && !submitted) cancelUpload(target.id);
               },
             )
             .finally(() => {
-              if (receipt && used !== undefined) ledger.refundAsync(asker, receipt, used);
+              if (receipt && used !== undefined && (!intent || submitted)) ledger.refundAsync(asker, receipt, used);
               rmSync(target.wavPath, { force: true });
               target.done = true;
+              delete target.dispatch;
+              if (target.paused) jobs.delete(target.id);
               target.updatedAt = now();
               work.delete(task);
             });
@@ -910,8 +1018,64 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const asker = ctx.asker ?? "";
         sweepTmp(now());
         const id = typeof input.job === "string" ? input.job : "";
+        const intent = uploadIntent(city, asker, input.key);
+        if (intent && asker && !jobs.has(id)) {
+          const saved = await submissions.recover(intent, id, now(), readLive(config.keepMs));
+          if (saved.remote === undefined) return saved;
+          if (jobs.has(id)) return { done: false };
+          if (runningAsyncCountFor(asker) >= readLive(config.maxAsyncPerUser) || runningAsyncCount() >= readLive(config.maxAsyncRunning)) {
+            throw new SvcFailure("busy");
+          }
+          const key = needSonioxKey();
+          const model = saved.model;
+          const target: UploadJob = {
+            id,
+            asker,
+            scope: intent.scope,
+            wavPath: join(tmpDir, `${id}.wav`),
+            size: 0,
+            updatedAt: now(),
+            started: true,
+            done: false,
+            model,
+          };
+          jobs.set(id, target);
+          const task = finishSonioxFile(
+            {
+              base: config.sonioxBase,
+              key,
+              waitMs: readLive(config.waitMs),
+              pollMs: readLive(config.pollMs),
+              fetcher,
+              sleep,
+              onResult: (tokens) => submissions.complete(intent, id, model, tokens, now()).catch(warnHistory),
+              onRemoved: () => removed(id),
+              onPause: () => {
+                target.paused = true;
+              },
+            },
+            saved.file,
+            saved.remote,
+          )
+            .then(
+              (tokens) => {
+                target.tokens = tokens;
+              },
+              (err: unknown) => {
+                if (!target.paused) target.failed = asFailure(err, sttKeys).message;
+              },
+            )
+            .finally(() => {
+              target.done = true;
+              if (target.paused) jobs.delete(target.id);
+              target.updatedAt = now();
+              work.delete(task);
+            });
+          work.add(task);
+          return { done: false };
+        }
         const found = jobs.get(id);
-        if (!found || found.asker !== asker || !found.started) throw new SvcFailure("gone");
+        if (!found || found.asker !== asker || !found.started || found.scope !== intent?.scope) throw new SvcFailure("gone");
         if (!found.done) return { done: false };
         if (found.failed !== undefined) return { done: true, failed: found.failed };
         return {
@@ -1045,6 +1209,13 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
     },
     async idle() {
       await Promise.all([...work]);
+    },
+    sweep() {
+      try {
+        sweepTmp(now());
+      } catch {
+        opts.warn?.("ZuTalk could not remove expired recordings.");
+      }
     },
   };
 }
