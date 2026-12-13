@@ -134,6 +134,37 @@ test("unknown flags, unknown apps, unknown commands, and invalid args exit 2 wit
   expect(readdirSync(dir)).toEqual([]);
 });
 
+test("missing records suggest a CLI command for direct, JSON and resumed calls", () => {
+  const flags = ["--dir", dir, "--local", "--no-daemon"];
+  const run = (...args: string[]) => runPol([...args, ...flags]);
+  expect(run("identity", "create", "--name", "example", "--json").status).toBe(0);
+  for (const [app, command, field] of [
+    ["events", "show", "--event"],
+    ["spaces", "show", "--id"],
+    ["notes", "remove", "--key"],
+  ] as const) {
+    const args = [app, command, field, "missing", "--yes"];
+    const human = run(...args);
+    expect(human.status).toBe(1);
+    expect(human.stderr).toContain(`pol ${app} list`);
+    const json = run(...args, "--json");
+    expect(json.status).toBe(1);
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      ok: false,
+      error: { code: "not_found", nextStep: expect.stringContaining(`pol ${app} list`) },
+    });
+    expect(run(app, "list", "--json").status).toBe(0);
+  }
+  const pending = run("notes", "remove", "--key", "missing", "--json");
+  const { approval, error } = JSON.parse(pending.stdout);
+  expect(error.code).toBe("needs_approval");
+  expect(error.nextStep).toContain("pol resume ");
+  const resumed = runPol(["resume", approval.token, "--dir", dir, "--json"]);
+  expect(resumed.status).toBe(1);
+  expect(JSON.parse(resumed.stdout).error.nextStep).toContain("pol notes list");
+}, 30000);
+
 test("empty account reads explain how to sign in without changing JSON or filtered results", () => {
   const flags = ["--local", "--dir", dir, "--no-daemon"];
   for (const name of ["whoami", "accounts"]) {

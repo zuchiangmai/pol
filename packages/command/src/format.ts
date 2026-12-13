@@ -238,6 +238,15 @@ export function formatHumanData(data: unknown, options?: HumanFormatOptions): st
   return blocks.join("\n\n");
 }
 
+const commandReference =
+  /(^|\b(?:run|try|retry|retrying|via|use|with|check|start|restart|calling|running|from|by|in|or|to)\s+)(["']?)([a-z][\w-]*)\.([a-z][a-z0-9-]*)\2(?=$|[\s,;:!?)]|\.(?:$|\s))/gi;
+
+export function cliNextStep(text: string, app: string, commands: Readonly<Record<string, unknown>>): string {
+  return text.replace(commandReference, (match: string, prefix: string, quote: string, owner: string, command: string) =>
+    owner === app && Object.hasOwn(commands, command) ? `${prefix}${quote}pol ${owner} ${command}${quote}` : match,
+  );
+}
+
 /** Formats a failed command outcome or pending approval token into human-readable text. */
 export function formatHumanError(outcome: Extract<ActionOutcome<unknown>, { readonly ok: false }>, approval?: CreatedApproval): string {
   const lines: string[] = [];
