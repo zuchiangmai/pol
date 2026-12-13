@@ -17,6 +17,18 @@ test("qualified and short list fields preserve the same rows and paging metadata
   });
 });
 
+test("empty maps and empty lists can show the plugin's return description within terminal width", () => {
+  const options = { columns: 24, truncate: true, returnDoc: "\u001b[31mOpen the menu to add a new entry.\u001b[0m" };
+  for (const data of [{}, { options: [] }]) {
+    const rendered = formatHumanData(data, options);
+    expect(rendered).toContain("Open the menu");
+    expect(rendered).not.toContain("\u001b");
+    expect(rendered.split("\n").every((line) => line.length <= 24)).toBe(true);
+  }
+  expect(formatHumanData({ total: 0 }, options)).not.toContain("Open");
+  expect(formatHumanData({ options: [] })).toBe("(none)");
+});
+
 test("terminal output respects narrow widths and pipes keep complete values", () => {
   const row = {
     id: "a".repeat(70),

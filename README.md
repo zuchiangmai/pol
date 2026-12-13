@@ -233,7 +233,9 @@ pol plugin check
 
 Export `commands(ctx)` with `defineCommands` in `src/index.ts`, as in the
 scaffold. Declare `doc`, `effect`, `args`, `ret` and a `run` handler for each
-command. Use `confirm` for actions that require approval. Publish the build
+command. On an empty read, the CLI can show a hint from the return schema,
+such as `ret: s.doc(s.object({ items: s.array(s.string()) }), "Add an item to get started.")`.
+JSON responses keep the original data. Use `confirm` for actions that require approval. Publish the build
 through the city’s normal Workshop process and install it on the device.
 The TUI builds its menu and forms from the same command descriptions as
 `pol demo-poll --schema` and MCP. No terminal code is needed. A plugin with
