@@ -123,6 +123,73 @@ test.each(["use", "plugin"] as const)("rejected event listeners log the canonica
   expect(logged).toBe(method === "use" ? registration : result);
 });
 
+test.each(["use", "plugin"] as const)("%s preserves the running config and exact reason when an update is refused", async (method) => {
+  const ctx = root();
+  const reasons = [undefined, null, 0, "", "plain", { code: 1 }, Symbol("thrown")];
+  const apply = (owner: Context, _initial: number) => {
+    owner.on("internal/update", (candidate: number) => {
+      if (candidate < reasons.length) throw reasons[candidate];
+    });
+  };
+  const registration = method === "use" ? ctx.use(apply, -1) : ctx.plugin(apply, -1);
+  await registration;
+  for (const [i, reason] of reasons.entries()) {
+    await expect(registration.update(i)).rejects.toBe(reason);
+    expect(registration.state).toBe(FiberState.ACTIVE);
+    expect(registration.rawConfig).toBe(i);
+    expect(registration.effectiveConfig).toBe(-1);
+  }
+  await registration.update(reasons.length);
+  expect(registration.effectiveConfig).toBe(reasons.length);
+});
+
+test.each(["use", "plugin"] as const)("%s publishes a recovered service only after the new activation succeeds", async (method) => {
+  const ctx = root();
+  const entered = gate();
+  const release = gate();
+  const apply = async (owner: Context, ready: boolean) => {
+    if (!ready) throw new Error("missing configuration");
+    owner.provide("meter", { value: 42 });
+    entered.resolve();
+    await release.promise;
+  };
+  const registration = method === "use" ? ctx.use(apply, false) : ctx.plugin(apply, false);
+  await expect(registration.await()).rejects.toThrow("missing configuration");
+  expect(registration.state).toBe(FiberState.FAILED);
+  const observe = vi.fn();
+  const consumer = ctx.inject(["meter"], (child) => {
+    observe(child.get("meter"));
+  });
+  const recovery = registration.update(true);
+  try {
+    await entered.promise;
+    expect(registration.state).toBe(FiberState.LOADING);
+    expect(ctx.get("meter")).toBeUndefined();
+    expect(ctx.get("meter", false)).toEqual({ value: 42 });
+    expect(consumer.state).toBe(FiberState.PENDING);
+    expect(observe).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    await recovery;
+  }
+  expect(registration.state).toBe(FiberState.ACTIVE);
+  expect(ctx.get("meter")).toEqual({ value: 42 });
+  await consumer;
+  expect(observe).toHaveBeenCalledExactlyOnceWith({ value: 42 });
+});
+
+test("an empty aggregate error still reaches the log with its owner", async () => {
+  const ctx = root();
+  const reason = new AggregateError([], "no candidates");
+  const owner = await ctx.plugin((child) => {
+    child.logger.error(reason);
+  });
+  const errors = ctx.logger.buffer.filter((message) => message.type === "error");
+  expect(errors).toHaveLength(1);
+  expect(errors[0]?.args[0]).toBe(reason);
+  expect(errors[0]?.fiber?.deref()).toBe(owner);
+});
+
 test("deleting a runtime drains every old registration without removing a replacement created during disposal", async () => {
   const ctx = root();
   const release = gate();
