@@ -1,8 +1,9 @@
 import { checkCommandSchemas, checkCommandsOffline } from "@pol/app-kit/testing";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
-import type { Source } from "@pol/device";
+import { identityOf, type Source } from "@pol/device";
 import { profiles } from "@pol/profiles";
+import { randomSecretKey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import { servicesCommands } from "../src/commands.ts";
@@ -55,8 +56,28 @@ test("services commands pass checkCommandSchemas and checkCommandsOffline", asyn
   expect(await model.commands.aiUsage.run({})).toEqual({ ok: true, data: { offered: false } });
 });
 
+test("guest commands cannot claim a service setting was saved, changed or removed", async () => {
+  const { commands } = await startModel();
+  const endpoint = { label: "Local", baseUrl: "https://example.invalid/v1", model: "sample" };
+  for (const result of [
+    await commands.choose.run({ service: "ai", source: "local" }),
+    await commands.setKey.run({ name: "MODEL", value: "example" }),
+    await commands.deleteKey.run({ name: "MODEL" }),
+    await commands.importEnv.run({ text: "MODEL=example" }),
+    await commands.configurePersonalAi.run(endpoint),
+    await commands.clearPersonalAi.run({}),
+  ]) {
+    expect(result).toMatchObject({ ok: false, error: { code: "forbidden", nextStep: expect.stringContaining("pol identity unlock") } });
+  }
+  expect(await commands.status.run({})).toEqual({ ok: true, data: { rows: [], cards: [], loose: [] } });
+  expect(commands.deleteKey.confirm).toBe(true);
+  expect(commands.clearPersonalAi.confirm).toBe(true);
+});
+
 test("services commands list, choose, manage keys, and configure personal AI with structured errors", async () => {
   const model = await startModel();
+  app?.ctx.on("registration/ask", async () => "there" as const);
+  app?.ctx.get("keys")?.load(identityOf("did:zu:owner", randomSecretKey()));
   await app?.ctx.use({
     name: "offers",
     inject: ["services"],

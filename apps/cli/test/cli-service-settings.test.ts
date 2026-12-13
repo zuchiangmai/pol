@@ -22,7 +22,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function cli(...args: string[]) {
+async function invoke(...args: string[]) {
   let output = "";
   const code = await runCommandCli([...args, "--dir", dir, "--local", "--json", "--no-daemon"], {
     stdout: (line) => {
@@ -31,9 +31,14 @@ async function cli(...args: string[]) {
     stderr: () => {},
     isTTY: false,
   });
-  expect(code).toBe(0);
   expect(output.includes(marker)).toBe(false);
   const result: unknown = JSON.parse(output);
+  return { code, result };
+}
+
+async function cli(...args: string[]) {
+  const { code, result } = await invoke(...args);
+  expect(code).toBe(0);
   if (!isValueMap(result) || result.ok !== true || !isValueMap(result.data)) throw new Error("Command failed");
   return result.data;
 }
@@ -43,6 +48,23 @@ async function create() {
   if (typeof did !== "string") throw new Error("Missing DID");
   return did;
 }
+
+test("guest writes and account changes give actionable results without persisting temporary state", async () => {
+  const first = await create();
+  await create();
+  await cli("identity", "signOut");
+  expect(await invoke("identity", "unlock")).toMatchObject({
+    code: 1,
+    result: { ok: false, error: { code: "not_found", field: "did", nextStep: expect.stringContaining("--did") } },
+  });
+  expect(await cli("identity", "whoami")).toEqual({});
+  expect(await invoke("services", "configurePersonalAi", "--input", JSON.stringify({ ...setup, key: marker }))).toMatchObject({
+    code: 1,
+    result: { ok: false, error: { code: "forbidden" } },
+  });
+  expect(await cli("identity", "unlock", "--did", first)).toMatchObject({ active: { did: first, unlocked: true } });
+  expect((await cli("services", "status")).personalAi).toBeUndefined();
+});
 
 test("service settings survive cold commands only for their owner and stay encrypted on this device", async () => {
   const first = await create();
@@ -74,8 +96,12 @@ test("service settings survive cold commands only for their owner and stay encry
   expect(second.rows).not.toContainEqual(expect.objectContaining({ name: "example" }));
   await cli("identity", "unlock", "--did", first);
   expect((await cli("services", "status")).personalAi).toMatchObject({ model: setup.model, hasKey: true });
-  await cli("services", "clearPersonalAi");
-  await cli("services", "deleteKey", "--name", "EXTRA_KEY");
+  const pending = { code: 1, result: { ok: false, error: { code: "needs_approval" } } };
+  expect(await invoke("services", "clearPersonalAi")).toMatchObject(pending);
+  expect(await invoke("services", "deleteKey", "--name", "EXTRA_KEY")).toMatchObject(pending);
+  expect(await cli("services", "status")).toEqual(restored);
+  await cli("services", "clearPersonalAi", "--yes");
+  await cli("services", "deleteKey", "--name", "EXTRA_KEY", "--yes");
   const cleared = await cli("services", "status");
   expect(cleared.personalAi).toBeUndefined();
   expect(cleared.loose).toEqual([expect.objectContaining({ name: "FIXTURE_KEY", secret: true })]);
@@ -97,7 +123,7 @@ test("long-lived commands drop the previous provider on switch and sign out, and
     await cli("identity", "unlock", "--did", first);
     await runtime.catchUp();
     expect(runtime.app.ctx.get("svc.ai")).toBeDefined();
-    await cli("services", "clearPersonalAi");
+    await cli("services", "clearPersonalAi", "--yes");
     await runtime.catchUp();
     expect(runtime.app.ctx.get("svc.ai")).toBeUndefined();
     await cli("services", "configurePersonalAi", "--input", JSON.stringify(setup));

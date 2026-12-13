@@ -45,7 +45,7 @@ test("notes commands execute list, write, remove, and return structured errors w
   expect(initial).toEqual({ ok: true, data: { notes: [] } });
 
   const written = await model.commands.write.run({ text: "hello command" });
-  expect(written).toEqual({ ok: true, data: { written: true } });
+  expect(written).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
   const blank = await model.commands.write.run({ text: "   " });
   expect(blank).toEqual({ ok: true, data: { written: false } });
@@ -56,9 +56,13 @@ test("notes commands execute list, write, remove, and return structured errors w
   expect(listed.data.notes).toHaveLength(1);
   expect(listed.data.notes[0]?.text).toBe("hello command");
   const key = listed.data.notes[0]?.key ?? "";
+  expect(written.ok && written.data.key).toBe(key);
+  expect(await model.commands.get.run({ key })).toEqual({ ok: true, data: { note: listed.data.notes[0] } });
+  expect(model.commands.remove.confirm).toBe(true);
 
   const removed = await model.commands.remove.run({ key });
   expect(removed).toEqual({ ok: true, data: { removed: true, key } });
+  expect(await model.commands.get.run({ key })).toMatchObject({ ok: false, error: { code: "not_found", field: "key" } });
 
   const missing = await model.commands.remove.run({ key: "non-existent" });
   expect(missing.ok).toBe(false);
@@ -80,6 +84,7 @@ test("notes write and remove return unauthorized with nextStep when signed out",
   const model = await modelOn(r, () => undefined);
 
   expect(await model.commands.list.run({})).toEqual({ ok: true, data: { notes: [] } });
+  expect(await model.commands.get.run({ key: "guest" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
 
   const writeRes = await model.commands.write.run({ text: "nope" });
   expect(writeRes.ok).toBe(false);
@@ -114,7 +119,7 @@ test("notes write idempotency replays identically, detects input conflicts, and 
   );
   store1.close();
 
-  expect(first).toEqual({ ok: true, data: { written: true } });
+  expect(first).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
   expect(second).toEqual(first);
 
   const store2 = openNodeIdempotencyStore(dbPath);
@@ -146,7 +151,27 @@ test("notes write idempotency replays identically, detects input conflicts, and 
   if (listed.ok) {
     expect(listed.data.notes).toHaveLength(1);
     expect(listed.data.notes[0]?.text).toBe("idempotent note");
+    expect(first.ok && first.data.key).toBe(listed.data.notes[0]?.key);
   }
+});
+
+test("notes.list filters before paginating and returns searchable offline notes by key", async () => {
+  r = await rig({ city: true });
+  r.online(false);
+  const { commands } = await modelOn(r);
+  await commands.write.run({ text: "Tea 茶" });
+  await commands.write.run({ text: "Other" });
+  const saved = await commands.write.run({ text: "TEA 茶" });
+  const first = await commands.list.run({ query: " tea 茶 ", limit: 1 });
+  expect(first).toMatchObject({ ok: true, data: { notes: [{ text: "TEA 茶", pending: true }], nextCursor: expect.any(String) } });
+  if (!first.ok || !first.data.nextCursor) throw new Error("Missing next page");
+  expect(saved.ok && saved.data.key).toBe(first.data.nextCursor);
+  expect(await commands.list.run({ query: "tea 茶", limit: 1, cursor: first.data.nextCursor })).toMatchObject({
+    ok: true,
+    data: { notes: [{ text: "Tea 茶" }] },
+  });
+  expect(await commands.get.run({ key: first.data.nextCursor })).toEqual({ ok: true, data: { note: first.data.notes[0] } });
+  expect(await commands.list.run({ query: "absent" })).toEqual({ ok: true, data: { notes: [] } });
 });
 
 test("notes.list paginates with limit and cursor and enforces runtime ret validation", async () => {

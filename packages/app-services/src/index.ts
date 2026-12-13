@@ -14,5 +14,6 @@ export const inject = ["services", "env"];
 export async function apply(ctx: Context): Promise<void> {
   const model = servicesModel(ctx);
   await ctx.env.syncFromDisk().catch(() => undefined);
+  if (ctx.fiber.uid === null) return;
   ctx.provide("model.services", model);
 }

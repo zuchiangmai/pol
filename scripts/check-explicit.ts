@@ -1239,14 +1239,12 @@ export const LEGACY_COMMAND_METADATA_DEBT: Readonly<Record<string, CommandMetada
     ],
   },
   "packages/app-log/src/commands.ts": { missingRet: ["export", "import", "inspect", "query", "transfer", "verify"] },
-  "packages/app-notes/src/commands.ts": { missingConfirm: ["remove"] },
   "packages/app-passport/src/commands.ts": {
     missingRet: ["acceptReserved", "ask", "claimInvite", "code", "joinWith", "leave", "listVisas", "show", "take"],
   },
   "packages/app-push/src/commands.ts": { missingRet: ["inspect", "list", "publish", "release", "unpublish"] },
   "packages/app-services/src/commands.ts": {
     missingRet: ["choose", "clearPersonalAi", "configurePersonalAi", "deleteKey", "importEnv", "list", "setKey", "status"],
-    missingConfirm: ["deleteKey"],
   },
   "packages/app-vault/src/commands.ts": {
     missingRet: ["clear", "exportReadable", "folder", "importCar", "inspect", "previewArchive", "status", "sync", "verify"],

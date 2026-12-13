@@ -266,6 +266,12 @@ export function servicesModel(ctx: Context): ServicesModel {
   });
 
   const update = async <T>(change: () => T) => {
+    if (!ctx.get("keys", false)?.did()) {
+      throw Object.assign(new Error("Sign in first."), {
+        word: "auth",
+        nextStep: "Run pol identity accounts, then pol identity unlock --did <DID> before changing service settings.",
+      });
+    }
     const result = await ctx.env.update(change);
     await settled();
     return result;

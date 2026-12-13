@@ -188,7 +188,7 @@ test("positional shorthand executes real notes, bulletin, and identity commands 
 
   const wrote = runPol(dir, ["notes", "write", "Hello positional world", "--local", "--json", "--dir", dataDir]);
   expect(wrote.status, wrote.stderr).toBe(0);
-  expect(JSON.parse(wrote.stdout)).toEqual({ ok: true, data: { written: true } });
+  expect(JSON.parse(wrote.stdout)).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
   const wroteDash = runPol(dir, ["notes", "write", "--local", "--json", "--dir", dataDir, "--", "--dash-prefixed-note"]);
   expect(wroteDash.status, wroteDash.stderr).toBe(0);
@@ -199,9 +199,20 @@ test("positional shorthand executes real notes, bulletin, and identity commands 
   expect(notes.map((n) => n.text)).toContain("Hello positional world");
   expect(notes.map((n) => n.text)).toContain("--dash-prefixed-note");
 
-  const targetKey = notes[0]?.key ?? "";
-  const removed = runPol(dir, ["notes", "remove", targetKey, "--local", "--json", "--dir", dataDir]);
+  const targetKey = JSON.parse(wrote.stdout).data.key;
+  const opts = ["--local", "--json", "--dir", dataDir];
+  const pending = runPol(dir, ["notes", "remove", targetKey, ...opts]);
+  expect(pending.status).toBe(1);
+  expect(JSON.parse(pending.stdout)).toMatchObject({ ok: false, error: { code: "needs_approval" } });
+  const note = runPol(dir, ["notes", "get", targetKey, ...opts]);
+  expect(note.status, note.stderr).toBe(0);
+  expect(JSON.parse(note.stdout)).toMatchObject({ ok: true, data: { note: { key: targetKey, text: "Hello positional world" } } });
+  const removed = runPol(dir, ["notes", "remove", targetKey, "--yes", ...opts]);
   expect(removed.status, removed.stderr).toBe(0);
+  expect(JSON.parse(removed.stdout)).toEqual({ ok: true, data: { removed: true, key: targetKey } });
+  const absent = runPol(dir, ["notes", "get", "--key", targetKey, ...opts]);
+  expect(absent.status).toBe(1);
+  expect(JSON.parse(absent.stdout)).toMatchObject({ ok: false, error: { code: "not_found" } });
 
   const addedCity = runPol(dir, ["hall", "addCity", cityDid, "--name", "Chiang Mai", "--local", "--json", "--dir", dataDir]);
   expect(addedCity.status, addedCity.stderr).toBe(0);

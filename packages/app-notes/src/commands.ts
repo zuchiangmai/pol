@@ -1,9 +1,9 @@
 import { defineCommands, refused, s } from "@pol/app-kit";
-import type { NoteRow } from "./model.ts";
+import type { NoteRow, NoteWrite } from "./model.ts";
 
 export interface NotesCommandOps {
   list(): Promise<readonly NoteRow[]>;
-  write(text: string): Promise<{ readonly written: boolean }>;
+  write(text: string): Promise<NoteWrite>;
   remove(key: string): Promise<{ readonly removed: boolean }>;
   signedIn(): boolean;
 }
@@ -17,14 +17,16 @@ const noteRowSchema = s.object({
 });
 
 interface Args {
-  readonly list: { readonly limit?: number; readonly cursor?: string };
+  readonly list: { readonly query?: string; readonly limit?: number; readonly cursor?: string };
+  readonly get: { readonly key: string };
   readonly write: { readonly text: string };
   readonly remove: { readonly key: string };
 }
 
 interface Ret {
   readonly list: { readonly notes: readonly NoteRow[]; readonly nextCursor?: string };
-  readonly write: { readonly written: boolean };
+  readonly get: { readonly note: NoteRow };
+  readonly write: NoteWrite;
   readonly remove: { readonly removed: boolean; readonly key: string };
 }
 
@@ -55,9 +57,10 @@ function paginateNotes(
 export function notesCommands(ops: NotesCommandOps) {
   return defineCommands<Args, Ret>({
     list: {
-      doc: "List personal notes stored on this device.",
+      doc: "List or search personal notes stored on this device.",
       effect: "read",
       args: s.object({
+        query: s.optional(s.doc(s.string(256), "Find notes containing this text, ignoring case")),
         limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -66,14 +69,26 @@ export function notesCommands(ops: NotesCommandOps) {
         nextCursor: s.optional(s.string()),
       }),
       async run(args) {
-        const page = paginateNotes(await ops.list(), args);
-        return {
-          ok: true as const,
-          data: {
-            notes: page.notes,
-            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
-          },
-        };
+        const all = await ops.list();
+        const query = args.query?.trim().toLowerCase();
+        const notes = query ? all.filter((note) => note.text?.toLowerCase().includes(query)) : all;
+        return { ok: true, data: paginateNotes(notes, args) };
+      },
+    },
+    get: {
+      doc: "Read a personal note by the record key returned by notes.write or notes.list.",
+      effect: "read",
+      args: s.object({ key: s.doc(s.text(256), "Record key of the note to read") }),
+      ret: s.object({ note: noteRowSchema }),
+      errs: {
+        forbidden: "No identity is unlocked on this device.",
+        not_found: "No note with the given key exists on this device.",
+      },
+      async run({ key }) {
+        if (!ops.signedIn()) return refused("forbidden", "Sign in first.", undefined, "Unlock the account that owns this note.");
+        const note = (await ops.list()).find((row) => row.key === key.trim());
+        if (!note) return refused("not_found", "Note not found.", "key", "Run pol notes list to check the note key.");
+        return { ok: true, data: { note } };
       },
     },
     write: {
@@ -82,7 +97,7 @@ export function notesCommands(ops: NotesCommandOps) {
       args: s.object({
         text: s.doc(s.string(20_000), "Note content to save"),
       }),
-      ret: s.object({ written: s.boolean() }),
+      ret: s.object({ written: s.boolean(), key: s.optional(s.doc(s.string(), "Record key of the saved note")) }),
       errs: {
         forbidden: "No identity is unlocked on this device.",
       },
@@ -91,13 +106,13 @@ export function notesCommands(ops: NotesCommandOps) {
         if (!ops.signedIn()) {
           return refused("forbidden", "Sign in first.", undefined, "Unlock or create an identity on this device before writing notes.");
         }
-        const { written } = await ops.write(text);
-        return { ok: true as const, data: { written } };
+        return { ok: true, data: await ops.write(text) };
       },
     },
     remove: {
       doc: "Remove a personal note by record key.",
       effect: "write",
+      confirm: true,
       args: s.object({
         key: s.doc(s.text(256), "Record key of the note to remove"),
       }),

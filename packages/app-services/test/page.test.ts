@@ -4,7 +4,9 @@ import { unwrapOutcome } from "@pol/app-kit";
 import { type App, boot, type Layer } from "@pol/boot";
 import { deviceModules } from "@pol/bundle-device/modules";
 import { pageModules } from "@pol/bundle-page/modules";
+import { identityOf } from "@pol/device";
 import { profiles } from "@pol/profiles";
+import { randomSecretKey } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -65,6 +67,8 @@ test("with no network the section is in 设置's place and the table can be chan
   await vi.waitFor(() => expect(inPlace(app)).toContain("services"), { timeout: 5000 });
   const model = app.ctx.get("model.services");
   if (!model) throw new Error("missing model.services");
+  app.ctx.on("registration/ask", async () => "there" as const);
+  app.ctx.get("keys")?.load(identityOf("did:zu:owner", randomSecretKey()));
   expect((await unwrapOutcome(model.commands.importEnv.run({ text: "OLLAMA_MODEL=llama3.2" }))).imported).toBe(1);
   expect(model.sources.services.getSnapshot().loose.map((k) => k.name)).toEqual(["OLLAMA_MODEL"]);
   expect(fetched).not.toHaveBeenCalled();

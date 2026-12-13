@@ -270,8 +270,9 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
     const vaultApp = allAppsData.apps.find((entry) => entry.app === "vault");
     expect(vaultApp?.commands.find((cmd) => cmd.name === "rotateKey")?.confirm).toBe(true);
     const notesApp = allAppsData.apps.find((entry) => entry.app === "notes");
-    expect(notesApp?.commands.map((cmd) => cmd.name).sort()).toEqual(["list", "remove", "write"]);
+    expect(notesApp?.commands.map((cmd) => cmd.name).sort()).toEqual(["get", "list", "remove", "write"]);
     expect(notesApp?.commands.find((cmd) => cmd.name === "write")?.confirm).toBeUndefined();
+    expect(notesApp?.commands.find((cmd) => cmd.name === "remove")?.confirm).toBe(true);
 
     const filteredAppsRes = await client.request<ToolCallRpcResult>("tools/call", {
       name: "pol.apps",
@@ -311,7 +312,7 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
       }[];
     };
     expect(notesDescData.app).toBe("notes");
-    expect(notesDescData.tools.map((t) => t.name).sort()).toEqual(["notes.list", "notes.remove", "notes.write"]);
+    expect(notesDescData.tools.map((t) => t.name).sort()).toEqual(["notes.get", "notes.list", "notes.remove", "notes.write"]);
     const notesListTool = notesDescData.tools.find((t) => t.name === "notes.list");
     expect(notesListTool?.effect).toBe("read");
     expect(notesListTool?.confirm).toBe(false);
@@ -390,7 +391,7 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
       },
     });
     expect(liveWrite1.result?.isError).toBe(false);
-    expect(liveWrite1.result?.structuredContent).toEqual({ ok: true, data: { written: true } });
+    expect(liveWrite1.result?.structuredContent).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
     const replayWrite1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "pol.call",
@@ -401,7 +402,7 @@ test("--compact tools/list exposes exactly 3 meta-tools in <= 2500 bytes and sup
       },
     });
     expect(replayWrite1.result?.isError).toBe(false);
-    expect(replayWrite1.result?.structuredContent).toEqual({ ok: true, data: { written: true } });
+    expect(replayWrite1.result?.structuredContent).toEqual(liveWrite1.result?.structuredContent);
 
     const conflictWrite1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "pol.call",

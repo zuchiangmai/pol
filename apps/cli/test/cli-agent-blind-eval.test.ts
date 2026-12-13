@@ -259,9 +259,9 @@ test("journey 1: zero-knowledge discovery, schema-driven self-correction, and st
   });
   expect(fixedNoteRes.status, fixedNoteRes.stderr).toBe(0);
   expect(fixedNoteRes.stderr).toBe("");
-  expect(parseJson<{ ok: boolean; data: { written: boolean } }>(fixedNoteRes.stdout, "notes write stdin")).toEqual({
+  expect(parseJson<{ ok: boolean; data: { written: boolean; key: string } }>(fixedNoteRes.stdout, "notes write stdin")).toEqual({
     ok: true,
-    data: { written: true },
+    data: { written: true, key: expect.any(String) },
   });
 }, 60_000);
 
@@ -301,9 +301,9 @@ test("journey 2: safe mutation loop with --dry-run, --idempotency-key replay/con
       stateDir,
     ]);
     expect(res.status, res.stderr).toBe(0);
-    expect(parseJson<{ ok: boolean; data: { written: boolean } }>(res.stdout, `notes write ${i}`)).toEqual({
+    expect(parseJson<{ ok: boolean; data: { written: boolean; key: string } }>(res.stdout, `notes write ${i}`)).toEqual({
       ok: true,
-      data: { written: true },
+      data: { written: true, key: expect.any(String) },
     });
   }
 
@@ -321,9 +321,9 @@ test("journey 2: safe mutation loop with --dry-run, --idempotency-key replay/con
   ]);
   expect(replay.status, replay.stderr).toBe(0);
   expect(replay.stderr).toBe("");
-  expect(parseJson<{ ok: boolean; data: { written: boolean } }>(replay.stdout, "notes write replay")).toEqual({
+  expect(parseJson<{ ok: boolean; data: { written: boolean; key: string } }>(replay.stdout, "notes write replay")).toEqual({
     ok: true,
-    data: { written: true },
+    data: { written: true, key: expect.any(String) },
   });
 
   const conflict = runPol(dir, [
@@ -792,12 +792,12 @@ test("journey 5: subprocess pol mcp stdio JSON-RPC session handles tools, idempo
     const writeFirst = await callTool(3, 3, "notes.write", { text: "MCP blind note", _idempotencyKey: "mcp-blind-1" });
     expect(writeFirst.id).toBe(3);
     expect(writeFirst.result.isError).toBe(false);
-    expect(writeFirst.result.structuredContent).toEqual({ ok: true, data: { written: true } });
+    expect(writeFirst.result.structuredContent).toEqual({ ok: true, data: { written: true, key: expect.any(String) } });
 
     const writeReplay = await callTool(4, 4, "notes.write", { text: "MCP blind note", _idempotencyKey: "mcp-blind-1" });
     expect(writeReplay.id).toBe(4);
     expect(writeReplay.result.isError).toBe(false);
-    expect(writeReplay.result.structuredContent).toEqual({ ok: true, data: { written: true } });
+    expect(writeReplay.result.structuredContent).toEqual(writeFirst.result.structuredContent);
 
     const writeConflict = await callTool(5, 5, "notes.write", { text: "Tampered MCP note", _idempotencyKey: "mcp-blind-1" });
     expect(writeConflict.id).toBe(5);

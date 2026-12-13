@@ -489,6 +489,11 @@ test("end-to-end: init, build, check, install built plugin in isolated data dir,
     data: { id: pluginAppId, name: "demo-poll", installed: true },
   });
 
+  const inferred = runPol(["demo-poll", "status", "--dir", dataDir, "--local", "--json", "--no-daemon"]);
+  expect(inferred.status).toBe(0);
+  expect(JSON.parse(inferred.stdout)).toMatchObject({ ok: true, data: { city: cityDid } });
+  expect(inferred.stderr).toBe("");
+
   const statusRes = runPol(["demo-poll", "status", "--dir", dataDir, "--city", cityDid, "--local", "--json"]);
   expect(statusRes.status).toBe(0);
   expect(JSON.parse(statusRes.stdout)).toEqual({

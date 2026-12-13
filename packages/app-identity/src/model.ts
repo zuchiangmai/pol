@@ -729,10 +729,7 @@ export class IdentityService extends Service implements IdentityModel {
 
   private async unlock(did?: string): Promise<WhoamiView | null> {
     const keys = this.keysStore();
-    if (did !== undefined) {
-      const ok = await keys.activate(did);
-      if (!ok) throw new Error(`Account is not in this device keyring: ${did}`);
-    }
+    if (did !== undefined && !(await keys.activate(did))) return null;
     const held = await keys.load();
     if (!held) {
       await this.refreshSnapshot();
