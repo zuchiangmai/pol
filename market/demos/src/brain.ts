@@ -13,12 +13,15 @@ import {
   isPlainRecord,
 } from "./model.ts";
 import {
+  type CachedMemory,
+  cacheMemory,
   MEMORIES_STORE_TYPE,
+  type MemoryCache,
+  memoryScope,
   parseBotStatusItem,
   parseMemoryItem,
   parseRoutineItem,
   ROUTINES_STORE_TYPE,
-  serializeMemoryItem,
   serializeRoutineItem,
 } from "./storage.ts";
 
@@ -26,7 +29,7 @@ interface BrainStateSlice {
   readonly activeJobId?: string | undefined;
   readonly byJob: ReadonlyMap<string, DemosTaskDetail>;
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
-  readonly memories: ReadonlyMap<string, DemosMemoryItem>;
+  readonly memories: MemoryCache;
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
 }
 
@@ -37,7 +40,7 @@ interface BrainPatch {
   readonly scope?: DemosScope;
   readonly activeRole?: AgentRoleId;
   readonly botStatuses?: ReadonlyMap<string, DemosBotStatus>;
-  readonly memories?: ReadonlyMap<string, DemosMemoryItem>;
+  readonly memories?: MemoryCache;
   readonly routines?: ReadonlyMap<string, DemosRoutineItem>;
   readonly error?: string;
   readonly clearError?: boolean;
@@ -59,6 +62,68 @@ export function createBrainOperations(deps: {
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
   const { ctx, isDisposed, getLocal, updateLocal, resolveBotAndOwner, openTask, dispatch } = deps;
+
+  const memoryReads = new Map<string, symbol>();
+  let memoryWrites = Promise.resolve();
+
+  const commitMemories = (scope: string, next: Map<string, CachedMemory>, forgotten?: string): Promise<void> => {
+    memoryReads.delete(scope);
+    const previous = getLocal().memories.get(scope);
+    const changed = [...next.values()].filter((entry) => previous?.get(entry.item.id) !== entry);
+    if (previous?.size === next.size && !changed.length) return memoryWrites;
+    updateLocal({ memories: new Map(getLocal().memories).set(scope, next) });
+    memoryWrites = memoryWrites
+      .then(async () => {
+        for (const { key, item, localOnly } of changed) {
+          await ctx.data.write(MEMORIES_STORE_TYPE, key, { ...item, ...(localOnly && { localOnly }) });
+        }
+        if (previous) {
+          for (const [id, entry] of previous) {
+            if (entry.key === id && !next.has(id) && id !== forgotten) continue;
+            if (next.get(id)?.key !== entry.key) await ctx.data.remove(MEMORIES_STORE_TYPE, entry.key);
+          }
+        }
+      })
+      .catch(() => {});
+    return memoryWrites;
+  };
+
+  const syncMemories = async (bot: string): Promise<void> => {
+    const agent = ctx["svc.agent"];
+    const resolved = resolveBotAndOwner(bot);
+    if (!agent || isDisposed() || !resolved.ok) return;
+    const { owner } = resolved;
+    const scope = memoryScope(owner, bot);
+    const read = Symbol();
+    memoryReads.set(scope, read);
+    const response = await agent.call("memory-list", { bot, owner }).catch(() => undefined);
+    if (isDisposed() || memoryReads.get(scope) !== read) return;
+    memoryReads.delete(scope);
+    const current = resolveBotAndOwner(bot);
+    if (!current.ok || current.owner !== owner || !Array.isArray(response?.memories)) return;
+    const previous = getLocal().memories.get(scope);
+    const next = new Map<string, CachedMemory>();
+    for (const raw of response.memories) {
+      const item = parseMemoryItem(raw);
+      if (!item || item.bot !== bot) return;
+      const saved = previous?.get(item.id);
+      const unchanged =
+        saved &&
+        !saved.localOnly &&
+        saved.key !== item.id &&
+        saved.item.updatedAt === item.updatedAt &&
+        saved.item.topic === item.topic &&
+        saved.item.text === item.text &&
+        saved.item.tainted === item.tainted;
+      next.set(item.id, unchanged ? saved : cacheMemory(scope, item));
+    }
+    if (previous) {
+      for (const [id, entry] of previous) {
+        if (entry.localOnly && !next.has(id)) next.set(id, entry.key === id ? cacheMemory(scope, entry.item, true) : entry);
+      }
+    }
+    await commitMemories(scope, next);
+  };
 
   const syncBotsStatus = async (): Promise<void> => {
     const agent = ctx["svc.agent"];
@@ -90,10 +155,10 @@ export function createBrainOperations(deps: {
     const resolved = resolveBotAndOwner(botId);
     if (!resolved.ok) return undefined;
     try {
-      const [homeRes, memRes, routRes] = await Promise.all([
+      const [homeRes, routRes] = await Promise.all([
         agent.call("bot-home", { bot: botId, owner: resolved.owner, ...(markRead ? { markRead: true } : {}) }).catch(() => undefined),
-        agent.call("memory-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
         agent.call("routine-list", { bot: botId, owner: resolved.owner }).catch(() => undefined),
+        syncMemories(botId),
       ]);
       if (isDisposed() || !current()) return undefined;
       let homeJobId: string | undefined;
@@ -113,21 +178,6 @@ export function createBrainOperations(deps: {
         if (typeof homeRes.job === "string" && homeRes.job.trim()) {
           homeJobId = homeRes.job.trim();
         }
-      }
-
-      if (isPlainRecord(memRes) && Array.isArray(memRes.memories)) {
-        const nextMemories = new Map(getLocal().memories);
-        for (const [id, m] of nextMemories) {
-          if (m.bot === botId) nextMemories.delete(id);
-        }
-        for (const rawMem of memRes.memories) {
-          const parsed = parseMemoryItem(rawMem);
-          if (parsed) {
-            nextMemories.set(parsed.id, parsed);
-            void ctx.data.write(MEMORIES_STORE_TYPE, parsed.id, serializeMemoryItem(parsed)).catch(() => {});
-          }
-        }
-        updateLocal({ memories: nextMemories });
       }
 
       if (isPlainRecord(routRes) && Array.isArray(routRes.routines)) {
@@ -154,45 +204,42 @@ export function createBrainOperations(deps: {
   const saveMemory = async (input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>> => {
     const resolved = resolveBotAndOwner(input.bot);
     if (!resolved.ok) return resolved.outcome;
-    const now = ctx.clock.now();
+    const bot = resolved.bot.id;
+    const scope = memoryScope(resolved.owner, bot);
     const topic = input.topic?.trim() || "General";
     const agent = ctx["svc.agent"];
+    let item: DemosMemoryItem;
 
     if (agent) {
       try {
         const res = await agent.call("memory-save", {
-          bot: resolved.bot.id,
+          bot,
           owner: resolved.owner,
           ...(input.id !== undefined ? { id: input.id } : {}),
           topic,
           text: input.text,
         });
         const parsed = parseMemoryItem(isPlainRecord(res) ? res.memory : undefined);
-        if (parsed) {
-          const next = new Map(getLocal().memories);
-          next.set(parsed.id, parsed);
-          updateLocal({ memories: next });
-          await ctx.data.write(MEMORIES_STORE_TYPE, parsed.id, serializeMemoryItem(parsed)).catch(() => {});
-          return { ok: true, data: { memory: parsed } };
-        }
+        if (!parsed || parsed.bot !== bot) throw new Error("Couldn’t save memory. Try again.");
+        item = parsed;
       } catch (err) {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
+    } else {
+      const id = input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}`;
+      item = {
+        id,
+        bot,
+        topic,
+        text: input.text,
+        tainted: getLocal().memories.get(scope)?.get(id)?.item.tainted ?? false,
+        updatedAt: ctx.clock.now(),
+      };
     }
-
-    const localMem: DemosMemoryItem = {
-      id: input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}`,
-      bot: resolved.bot.id,
-      topic,
-      text: input.text,
-      tainted: false,
-      updatedAt: now,
-    };
-    const next = new Map(getLocal().memories);
-    next.set(localMem.id, localMem);
-    updateLocal({ memories: next });
-    await ctx.data.write(MEMORIES_STORE_TYPE, localMem.id, serializeMemoryItem(localMem)).catch(() => {});
-    return { ok: true, data: { memory: localMem } };
+    const next = new Map(getLocal().memories.get(scope));
+    next.set(item.id, cacheMemory(scope, item, !agent));
+    await commitMemories(scope, next);
+    return { ok: true, data: { memory: item } };
   };
 
   const deleteMemory = async (input: {
@@ -200,8 +247,7 @@ export function createBrainOperations(deps: {
     readonly bot?: string;
     readonly dryRun?: boolean;
   }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string; readonly dryRun?: boolean }>> => {
-    const existing = getLocal().memories.get(input.id);
-    const resolved = resolveBotAndOwner(input.bot ?? existing?.bot);
+    const resolved = resolveBotAndOwner(input.bot);
     if (!resolved.ok) return resolved.outcome;
     if (input.dryRun === true) {
       return { ok: true, data: { deleted: false, id: input.id, dryRun: true } };
@@ -220,10 +266,10 @@ export function createBrainOperations(deps: {
         return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       }
     }
-    const next = new Map(getLocal().memories);
+    const scope = memoryScope(resolved.owner, resolved.bot.id);
+    const next = new Map(getLocal().memories.get(scope));
     const localExisted = next.delete(input.id);
-    updateLocal({ memories: next });
-    await ctx.data.remove(MEMORIES_STORE_TYPE, input.id).catch(() => {});
+    await commitMemories(scope, next, input.id);
     return { ok: true, data: { deleted: remoteDeleted || localExisted, id: input.id } };
   };
 
@@ -264,7 +310,7 @@ export function createBrainOperations(deps: {
         if (parsed) {
           const next = new Map(getLocal().routines);
           next.set(parsed.id, parsed);
-          updateLocal({ memories: getLocal().memories, routines: next });
+          updateLocal({ routines: next });
           await ctx.data.write(ROUTINES_STORE_TYPE, parsed.id, serializeRoutineItem(parsed)).catch(() => {});
           return { ok: true, data: { routine: parsed } };
         }
@@ -482,6 +528,7 @@ export function createBrainOperations(deps: {
   return {
     syncBotsStatus,
     syncBotBrain,
+    syncMemories,
     saveMemory,
     deleteMemory,
     saveRoutine,

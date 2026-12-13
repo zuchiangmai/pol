@@ -91,6 +91,39 @@ function fixture(
   return { session, request, run, store, meter, gate };
 }
 
+test("past memory writes stay in the session record without reintroducing obsolete values as tool evidence", async () => {
+  const sent: unknown[] = [];
+  const { request } = fixture(async (input) => {
+    sent.push(input.messages);
+    return { text: "OK", tokens: 10, model: "test", cut: false };
+  });
+  const call = (id: string, name: string, text: string) => ({
+    id,
+    type: "function",
+    function: { name, arguments: JSON.stringify({ text }) },
+  });
+  const messages = [
+    { role: "user", content: "Remember what we agreed on" },
+    {
+      role: "assistant",
+      content: "",
+      tool_calls: [call("old", "pol_memory_save", "Old preference"), call("keep", "pol_get_record", "Record")],
+    },
+    { role: "tool", tool_call_id: "old", content: "Old preference" },
+    { role: "tool", tool_call_id: "keep", content: "Current record" },
+    { role: "assistant", content: "Saved" },
+    { role: "user", content: "Please revise the preference" },
+    { role: "assistant", content: "", tool_calls: [call("new", "pol_memory_save", "Updated preference")] },
+    { role: "tool", tool_call_id: "new", content: "Updated preference" },
+  ];
+  expect((await request({ messages, stream: true })).ok).toBe(true);
+  expect(sent).toHaveLength(1);
+  expect(JSON.stringify(sent)).not.toContain("Old preference");
+  expect(JSON.stringify(sent)).toContain("Updated preference");
+  expect(JSON.stringify(sent)).toContain("Current record");
+  expect(JSON.stringify(sent)).toContain("Remember what we agreed on");
+});
+
 function end(content: string, stopReason: string) {
   return `${JSON.stringify({ type: "message_end", message: { role: "assistant", content, stopReason } })}\n`;
 }

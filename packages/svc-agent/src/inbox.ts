@@ -56,6 +56,7 @@ export interface LiveInput {
 
 interface Dispatch {
   readonly prompt: string;
+  readonly userMessage?: string;
   readonly steers: readonly string[];
   readonly greeting?: true;
   readonly approval?: { readonly decision: PendingApproval; readonly allow: boolean };
@@ -399,7 +400,12 @@ export class AgentInbox {
       const prompt = primary ? String(primary.prompt) : "";
       if (primary?.kind !== "approval" && primary?.kind !== "resume" && selected.every((row) => GREETING.test(String(row.prompt).trim())))
         return { prompt, steers, greeting: true };
-      if (primary?.kind !== "approval") return { prompt: primary ? this.store.handoffs.withResults(jobId, prompt) : prompt, steers };
+      if (primary?.kind !== "approval")
+        return {
+          prompt: primary ? this.store.handoffs.withResults(jobId, prompt) : prompt,
+          steers,
+          ...((primary?.kind === "start" || primary?.kind === "say") && !steers.length ? { userMessage: prompt } : {}),
+        };
       const decision = { callId: String(primary.call_id), tool: String(primary.tool), input: String(primary.tool_input) };
       return { prompt, steers, approval: { decision, allow: primary.allowed === 1 } };
     });
