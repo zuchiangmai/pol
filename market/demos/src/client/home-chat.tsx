@@ -1,4 +1,4 @@
-import type { AppCommandSummary } from "@pol/app-kit";
+import { type AppCommandSummary, recapDelay } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
@@ -19,6 +19,7 @@ import {
   extractErrorEventText,
   isAiQuotaText,
   isMissingAiKeyText,
+  parseBodyJson,
   previewDeliverable,
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
@@ -28,20 +29,21 @@ import { Activity } from "./activity.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
+import { DrawerIcon } from "./drawer-icon.tsx";
 import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
 import { downloadMessageFile, skillMarkdown } from "./message-export.ts";
+import { EventReview } from "./recap-control.tsx";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
   botDirectQuestionOf,
-  botTitleOf,
-  copyToClipboardSafe,
   type DemosFace,
   type DemosProps,
   type DemosTranslator,
   deliverableKindLabel,
+  eventReview,
   formatRoutineSubtitle,
   formatTurnClock,
   liveActivityLabel,
@@ -86,7 +88,6 @@ function extractEnumChoices(fieldDesc: FieldDescription | undefined): readonly s
 }
 
 function DeliverableAttachmentCard({
-  pair,
   useFile,
   job,
   deliverable,
@@ -107,7 +108,6 @@ function DeliverableAttachmentCard({
   readonly cityClosed: boolean;
   readonly busy: boolean;
   readonly adopt: DemosFace["adopt"];
-  readonly pair: string | undefined;
   readonly onOpenCanvas: () => void;
   readonly useFile: DemosProps["useFile"];
   readonly go: DemosProps["go"];
@@ -220,11 +220,7 @@ function DeliverableAttachmentCard({
             </button>
           ) : null}
 
-          {pair ? (
-            <button type="button" className="dm-pill-btn dm-pill-primary" onClick={() => go(pair)}>
-              {t("Open in Post")}
-            </button>
-          ) : deliverable.kind === "post_article" ? (
+          {deliverable.kind === "post_article" ? (
             <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
               {t("Save Draft")}
             </button>
@@ -594,7 +590,6 @@ export function HomeChatStage({
 }: HomeChatStageProps): ReactNode {
   const feed = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const share = useRef<HTMLFieldSetElement>(null);
   const [seenReplies, setSeenReplies] = useState<number>();
   const following = useRef(true);
   const lastSent = activeForCurrentBot?.events.findLast(
@@ -624,10 +619,7 @@ export function HomeChatStage({
     return () => observer.disconnect();
   }, [followKey]);
 
-  const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
-
-  const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
 
   const activeErrorText =
     activeForCurrentBot?.state === "failed" ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events) : undefined;
@@ -662,14 +654,13 @@ export function HomeChatStage({
   const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
   const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
   const skipQuestion = Boolean((callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote);
+  const review = eventReview(activeForCurrentBot);
   const pendingTool = activeForCurrentBot?.pending?.tool;
   const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
   const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
   const replies = rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
   const unread = seenReplies === undefined ? 0 : replies - seenReplies;
-  const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
-  const latestPair = recapPath(activeForCurrentBot);
   const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
   const followUp =
@@ -706,32 +697,6 @@ export function HomeChatStage({
       allow: true,
     });
     if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
-  };
-
-  const onShareCopyMarkdown = async (): Promise<void> => {
-    const md = latestDeliverable
-      ? deliverableToMarkdown(latestDeliverable)
-      : turns
-          .filter((item) => item.kind === "user" || item.kind === "assistant")
-          .map((item) =>
-            item.kind === "user" ? `**You:** ${item.resumed ? t("Resume") : item.text}` : `**${activeBotTitle}:**\n\n${item.text}`,
-          )
-          .join("\n\n");
-    if (!(await copyToClipboardSafe(md))) toast(t("Couldn’t copy."), true);
-    uiActions.setShareMenuOpen(false);
-  };
-
-  const onShareSaveDraft = async (): Promise<void> => {
-    if (!activeForCurrentBot || !latestDeliverable) return;
-    const res = await adopt({
-      job: activeForCurrentBot.job,
-      deliverableId: latestDeliverable.id,
-      target: "post_draft",
-    });
-    uiActions.setShareMenuOpen(false);
-    if (!res.ok) {
-      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
-    }
   };
 
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
@@ -782,92 +747,6 @@ export function HomeChatStage({
 
   return (
     <main className="dm-stage">
-      <div className="dm-stage-float">
-        <button
-          type="button"
-          className="dm-agent-capsule"
-          data-tone={activeTone}
-          aria-expanded={ui.drawerOpen}
-          onClick={() => uiActions.setDrawerOpen(!ui.drawerOpen, ui.drawerTab === "canvas" ? "activity" : ui.drawerTab)}
-        >
-          <BotAvatar bot={snap.activeBot} className="dm-capsule-bot-svg" />
-          <span className="dm-capsule-name">{activeBotTitle}</span>
-          {isRunning ? <span className="dm-capsule-dot" data-running="true" /> : null}
-          {snap.activeBot.pending ? <Unsent pending={true} /> : null}
-          {isWebLocked ? <span className="dm-capsule-lock">{t("Private")}</span> : null}
-        </button>
-
-        <div className="dm-float-right">
-          {!ui.drawerOpen && activeForCurrentBot ? (
-            <fieldset
-              aria-label={t("Share")}
-              className="dm-share-wrap"
-              ref={share}
-              onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget)) uiActions.setShareMenuOpen(false);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && ui.shareMenuOpen) {
-                  uiActions.setShareMenuOpen(false);
-                  share.current?.querySelector("button")?.focus();
-                }
-              }}
-            >
-              <button
-                type="button"
-                className="dm-share-pill"
-                aria-label={t("Share")}
-                aria-expanded={ui.shareMenuOpen}
-                onClick={(event) => {
-                  event.currentTarget.focus();
-                  uiActions.setShareMenuOpen(!ui.shareMenuOpen);
-                }}
-              >
-                <svg
-                  width="17"
-                  height="17"
-                  viewBox="0 0 20 20"
-                  aria-hidden="true"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                >
-                  <path d="M10 12V2m-3.5 3.5L10 2l3.5 3.5M4 9H3v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9h-1" />
-                </svg>
-                <span>{t("Share")}</span>
-              </button>
-              {ui.shareMenuOpen ? (
-                <div className="dm-share-menu" role="menu">
-                  <button type="button" className="dm-popover-item" onClick={() => void onShareCopyMarkdown()}>
-                    {t("Copy Markdown")}
-                  </button>
-                  {latestDeliverable ? (
-                    <>
-                      <button
-                        type="button"
-                        className="dm-popover-item"
-                        onClick={() => (latestPair ? go(latestPair) : void onShareSaveDraft())}
-                      >
-                        {latestPair ? t("Open in Post") : t("Save Draft")}
-                      </button>
-                      <button
-                        type="button"
-                        className="dm-popover-item"
-                        onClick={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: latestDeliverable.id })}
-                      >
-                        {t("Open Canvas")}
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
-            </fieldset>
-          ) : null}
-        </div>
-      </div>
-
       <div
         className="dm-chat-scroll"
         ref={feed}
@@ -927,6 +806,7 @@ export function HomeChatStage({
                 const clockLabel = showTimestamp ? formatTurnClock(turn.at) : "";
 
                 if (turn.kind === "routine") {
+                  if (turn.manual && !turn.routineId) return null;
                   return (
                     <div key={messageKey} className="dm-provenance-block">
                       <div className="dm-provenance-line">
@@ -968,6 +848,13 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "tools") {
+                  if (
+                    liveActivity?.group !== turn &&
+                    task.state !== "stopped" &&
+                    task.state !== "failed" &&
+                    turn.traces.every((trace) => trace.ok && !trace.pending)
+                  )
+                    return null;
                   return (
                     <Activity key={messageKey} group={turn} t={t}>
                       {liveActivity?.group === turn ? progress : null}
@@ -1087,6 +974,22 @@ export function HomeChatStage({
 
                 if (turn.kind === "routine_card") {
                   const liveRt = snap.routines.find((r) => r.id === turn.routineId);
+                  if (recapDelay(turn.schedule) !== undefined) {
+                    return (
+                      <button
+                        key={messageKey}
+                        type="button"
+                        className="dm-event-status"
+                        data-control="routine"
+                        onClick={() => uiActions.setDrawerOpen(true, "activity")}
+                      >
+                        <DrawerIcon icon="routine" />
+                        {turn.enabled ? t("Event Recaps") : t("Event Recaps paused")}
+                        {turn.enabled && liveRt ? ` · ${formatRoutineSubtitle(liveRt, t)}` : null}
+                        <DrawerIcon icon="chevron" />
+                      </button>
+                    );
+                  }
                   const currentEnabled = liveRt ? liveRt.enabled : turn.enabled;
                   const subtitle = formatRoutineSubtitle(
                     liveRt ?? {
@@ -1248,6 +1151,33 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "deliverable") {
+                  if (recapPath(task)) {
+                    const article = turn.deliverable;
+                    if (parseBodyJson(article.body)?.edition !== "story") return null;
+                    const original = task.deliverables.find((entry) => entry.id !== article.id);
+                    const sourceLabel =
+                      original && parseBodyJson(original.body)?.verbatim === true ? t("Slides + Transcript") : t("Edited Transcript");
+                    const cover = article.blobs.find((b) => b.mime.startsWith("image/"));
+                    return (
+                      <Message kind="file" key={messageKey} fileName={article.title} text={deliverableToMarkdown(article)} {...actions}>
+                        <button
+                          type="button"
+                          className="dm-pair"
+                          data-deliverable-id={article.id}
+                          onClick={() => uiActions.openCanvas({ job: task.job, deliverableId: article.id })}
+                        >
+                          {cover ? <ArticleImage className="dm-pair-cover" useFile={useFile} blob={cover} alt="" /> : null}
+                          <span className="dm-pair-copy">
+                            <strong dir="auto">{article.title}</strong>
+                            <span>
+                              {sourceLabel} · {t("Edited Article")} · {t("Draft")}
+                            </span>
+                          </span>
+                          <DrawerIcon icon="open" />
+                        </button>
+                      </Message>
+                    );
+                  }
                   if (turn.deliverable.kind === "plugin_actions") {
                     const parsed = previewDeliverable(turn.deliverable);
                     if (parsed.kind === "plugin_actions") {
@@ -1277,7 +1207,6 @@ export function HomeChatStage({
                       {...actions}
                     >
                       <DeliverableAttachmentCard
-                        pair={recapPath(task)}
                         useFile={useFile}
                         job={task.job}
                         deliverable={turn.deliverable}
@@ -1370,10 +1299,23 @@ export function HomeChatStage({
                 </section>
               ) : null}
 
-              {activeForCurrentBot.state === "waiting_approval" &&
-              !question &&
-              activeForCurrentBot.pending &&
-              pendingTool !== "ask_owner" ? (
+              {review ? (
+                <EventReview
+                  key={review.callId}
+                  review={review}
+                  changing={snap.routines.some(
+                    (r) => r.bot === activeForCurrentBot.bot && r.enabled && recapDelay(r.schedule) !== undefined,
+                  )}
+                  completed={rows.some(({ task }) => task.bot === activeForCurrentBot.bot && !!recapPath(task))}
+                  busy={snap.busy || snap.mode !== "agent" || snap.cityClosed}
+                  answer={answer}
+                  toast={toast}
+                  t={t}
+                />
+              ) : activeForCurrentBot.state === "waiting_approval" &&
+                !question &&
+                activeForCurrentBot.pending &&
+                pendingTool !== "ask_owner" ? (
                 <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
                   <div className="dm-action-head">
                     <h3 className="dm-action-title">{t("Needs Your Input")}</h3>

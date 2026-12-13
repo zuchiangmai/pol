@@ -1,4 +1,4 @@
-import { type ActionOutcome, presentationFile, presentationLabel, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import { type ActionOutcome, presentationFile, presentationLabel, RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import type { AdoptResult } from "../adopt.ts";
 import type {
@@ -27,6 +27,7 @@ import type {
   DemosSnapshot,
   DemosTaskDetail,
 } from "../model.ts";
+import { parseEventJson } from "../turns.ts";
 import type { DemosStoreProps } from "./store.ts";
 
 export interface DemosFace {
@@ -120,7 +121,7 @@ export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
     return t("Coordinate daily events, room conflicts, notices, and automated city routines.");
   }
   if (bot.id === "content") {
-    return t("Synthesize talk recordings and slide decks into illustrated articles and clean manuscripts.");
+    return t("Pair slides with the original transcript and prepare an edited, illustrated article.");
   }
   return "";
 }
@@ -210,10 +211,25 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
   return t("Report");
 }
 
-export function recapPath(task: DemosTaskDetail | undefined) {
+export function eventReview(task: DemosTaskDetail | undefined) {
+  if (task?.state !== "waiting_approval" || task.bot !== RECAP_BOT || task.scope !== "city" || task.pending?.tool !== "routine_save")
+    return;
+  const data = parseEventJson(task.pending.input);
+  if (!data || data.enabled === false || typeof data.schedule !== "string") return;
+  const minutes = recapDelay(data.schedule.trim());
+  if (minutes === undefined) return;
+  return { job: task.job, callId: task.pending.callId, minutes };
+}
+
+export function recapSourceFor(task: DemosTaskDetail | undefined) {
   if (task?.state !== "done" || task.tainted) return;
   const trigger = task.events.find((event) => event.kind === "routine");
-  const source = trigger && recapSource(trigger.data);
+  return trigger && recapSource(trigger.data);
+}
+
+export function recapPath(task: DemosTaskDetail | undefined) {
+  if (!task) return;
+  const source = recapSourceFor(task);
   if (source && recapEditions(task.deliverables, source)) return `/post/recap/${encodeURIComponent(task.job)}`;
   return;
 }

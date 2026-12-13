@@ -7,10 +7,11 @@ import { type DemosDeliverable, previewDeliverable } from "../model.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
+import { ChatHeader } from "./chat-header.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath } from "./shared.ts";
+import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -130,12 +131,41 @@ export function DemosPage({
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
 
   const backTarget = { label: t("Home"), go: () => go("/") };
-  const plain = <PageBar title={title} picture={null} back={backTarget} />;
+  const mast = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (!mast.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setCompact(entry.contentRect.width <= 760);
+    });
+    observer.observe(mast.current);
+    return () => observer.disconnect();
+  }, []);
+  const header =
+    snap.ready && snap.canManageCity && snap.bots.length ? (
+      <ChatHeader
+        key={snap.activeBot.id}
+        snap={snap}
+        activeForCurrentBot={activeForCurrentBot}
+        ui={ui}
+        uiActions={uiActions}
+        isWebLocked={isWebLocked}
+        saving={lifecycle.saving}
+        duplicate={lifecycle.duplicate}
+        adopt={adopt}
+        go={go}
+        toast={toast}
+        t={t}
+      />
+    ) : undefined;
+  const plain = <PageBar title={title} picture={null} back={backTarget} named={!compact || !header} actions={header} />;
   const bar =
     renderFactorySlot(
       "city.bar",
       {
         title,
+        actions: header,
+        named: !compact || !header,
         picture: { app: { icon: "p-grammateus", color: "green" } },
       },
       { fallback: plain },
@@ -168,7 +198,9 @@ export function DemosPage({
 
   return (
     <div className="frame dm-root">
-      {bar}
+      <div ref={mast} className="dm-mast">
+        {bar}
+      </div>
       {line}
       {!snap.ready ? (
         <main className="dm-skeleton-wrap">
@@ -189,7 +221,6 @@ export function DemosPage({
         <>
           <div className="dm-shell" data-drawer={drawerMode}>
             <AgentRosterDock
-              me={snap.me}
               activeBot={snap.activeBot}
               bots={snap.bots}
               deletedBots={snap.deletedBots}
@@ -205,7 +236,6 @@ export function DemosPage({
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
               allAgentsOpen={ui.allAgentsOpen}
-              connectorsOpen={ui.connectorsOpen}
               configure={configure}
               onSelectBot={(botId) => {
                 visit.current += 1;
@@ -216,7 +246,6 @@ export function DemosPage({
               onDuplicateBot={lifecycle.duplicate}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
-              onSetConnectorsOpen={(openFlag) => uiActions.setConnectorsOpen(openFlag)}
               toast={toast}
               t={t}
             />
@@ -252,6 +281,7 @@ export function DemosPage({
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
                   pair={recapPath("events" in canvasTask ? canvasTask : undefined)}
+                  source={recapSourceFor("events" in canvasTask ? canvasTask : undefined)}
                   key={JSON.stringify([canvasTask.job, canvasDeliverable.id])}
                   actionCard={
                     actionPreview?.kind === "plugin_actions" ? (

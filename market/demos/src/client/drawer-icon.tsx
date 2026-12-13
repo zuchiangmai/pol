@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  open: "M6 18 18 6M7 6h11v11",
+  more: "M5 12h.2M12 12h.2M19 12h.2",
+  bots: "M4 6h16M4 12h16M4 18h10",
   edit: "m4 16-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L4 16Zm10-10 4 4",
   apps: "M4 4h6v6H4zM4 14h6v6H4zM14 14h6v6h-6zM14 7h6m-3-3v6",
   pass: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 10h4m-4 4h10",
@@ -26,7 +29,7 @@ export function DrawerIcon({ icon, filled = false }: { readonly icon: keyof type
       width="19"
       height="19"
       viewBox="0 0 24 24"
-      strokeWidth="1.7"
+      strokeWidth={icon === "more" ? 3 : 1.7}
       stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"

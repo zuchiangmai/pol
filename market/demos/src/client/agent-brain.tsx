@@ -20,6 +20,8 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
+import { projectHomeTurns } from "../turns.ts";
+import { Activity } from "./activity.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { BotLibrary } from "./library.tsx";
@@ -535,8 +537,10 @@ export function AgentBrainDrawer({
   const tone = agentToneOf(activeBot);
   const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
-  const canRecap = activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity;
-  const recap = botRoutines.find((r) => recapDelay(r.schedule) !== undefined);
+  const recap =
+    activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity
+      ? botRoutines.find((r) => recapDelay(r.schedule) !== undefined)
+      : undefined;
 
   const handleForgetMemory = async (id: string): Promise<void> => {
     const res = await deleteMemory({ id, bot: activeBot.id });
@@ -560,6 +564,7 @@ export function AgentBrainDrawer({
     }
   };
 
+  const completed = activeTask?.state === "done" ? projectHomeTurns(activeTask).filter((turn) => turn.kind === "tools") : [];
   const taskStatus = () => {
     if (mode === "none") return t("Unavailable");
     switch (activeTask?.state) {
@@ -705,7 +710,7 @@ export function AgentBrainDrawer({
               />
             ) : null}
 
-            {canRecap || botRoutines.length > 0 ? (
+            {botRoutines.length > 0 ? (
               <section className="dm-brain-section">
                 <div className="dm-brain-head">
                   <span>{t("Routines")}</span>
@@ -737,35 +742,20 @@ export function AgentBrainDrawer({
                         </button>
                       </div>
                     ))}
-                  {canRecap ? (
-                    <RecapControl
-                      {...(recap ? { routine: recap } : {})}
-                      save={saveRoutine}
-                      run={runRoutine}
-                      busy={busy}
-                      go={go}
-                      toast={toast}
-                      t={t}
-                    />
+                  {recap ? (
+                    <RecapControl routine={recap} save={saveRoutine} run={runRoutine} busy={busy} go={go} toast={toast} t={t} />
                   ) : null}
                 </div>
               </section>
             ) : null}
 
-            {activeTask || webLocked || mode === "none" ? (
-              <section className="dm-brain-section">
-                <div className="dm-brain-head">
-                  <span>{t("Task Status")}</span>
-                </div>
-                <div className="dm-computer-card">
-                  <div className="dm-work-main">
-                    <strong className="dm-work-title">{t("Bot’s Computer")}</strong>
-                    {activeTask || mode === "none" ? <span className="dm-work-sub">{taskStatus()}</span> : null}
-                    {webLocked ? <span className="dm-work-sub">{t("Private · Web Locked")}</span> : null}
-                  </div>
-                </div>
-              </section>
-            ) : !canRecap && !botRoutines.length ? (
+            {completed.map((group) => (
+              <Activity key={group.id} group={group} t={t} />
+            ))}
+            {webLocked ? <p className="dm-activity-empty">{t("Private · Web Locked")}</p> : null}
+            {mode === "none" || (activeTask && activeTask.state !== "done") ? (
+              <p className="dm-activity-empty">{taskStatus()}</p>
+            ) : !botRoutines.length && !deliverables.length && !completed.length && !activeTask?.checkpoints.length && !webLocked ? (
               <p className="dm-activity-empty">{t("No activity yet")}</p>
             ) : null}
           </>

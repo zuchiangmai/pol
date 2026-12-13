@@ -5,7 +5,15 @@ import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, t
 import type { projectChat } from "../chat.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
-import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
+import {
+  attachmentMediaBadge,
+  botTitleOf,
+  type DemosFace,
+  type DemosProps,
+  type DemosTranslator,
+  eventReview,
+  outcomeErrorMessage,
+} from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 const MAX_TEXT_FILE_BYTES = 180_000;
@@ -131,8 +139,10 @@ export function HomeComposer({
       activeForCurrentBot.state === "waiting_approval" &&
       (activeForCurrentBot.pending ? activeForCurrentBot.pending.tool === "ask_owner" : activeForCurrentBot.question !== undefined),
   );
+  const review = eventReview(activeForCurrentBot);
   const isPendingToolApproval = Boolean(
-    activeForCurrentBot &&
+    !review &&
+      activeForCurrentBot &&
       activeForCurrentBot.state === "waiting_approval" &&
       !isWaitingQuestion &&
       activeForCurrentBot.pending !== undefined,
@@ -204,9 +214,13 @@ export function HomeComposer({
   const submitComposer = async (): Promise<void> => {
     const message = ui.draft.trim();
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
+    if (review && (ui.attachments.length || ui.includeLocalContext || ui.replyQuote)) {
+      toast(t("Send the schedule change as a message without attachments or a quote."), true);
+      return;
+    }
     const text = ui.replyQuote ? `> ${ui.replyQuote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
     const answerQuestion = isWaitingQuestion && activeForCurrentBot && !skipQuestion;
-    const limit = answerQuestion ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
+    const limit = answerQuestion || review ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
     if (text.length > limit) {
       toast(t("Shorten the message to {limit} characters, including quotes.", { limit: String(limit) }), true);
       return;
@@ -233,6 +247,12 @@ export function HomeComposer({
           else toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
           return;
         }
+      }
+      if (review) {
+        const res = await answer({ job: review.job, callId: review.callId, choice: text, allow: false });
+        if (res.ok) uiActions.markSent(botId, ui);
+        else toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+        return;
       }
       if (answerQuestion) {
         const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
@@ -532,7 +552,7 @@ export function HomeComposer({
           className="dm-plus-btn"
           aria-label={t("Attach Files")}
           aria-expanded={ui.plusOpen}
-          disabled={ui.readingFiles}
+          disabled={ui.readingFiles || isPendingToolApproval || !!review}
           onClick={(event) => {
             event.currentTarget.focus();
             uiActions.setPlusOpen(!ui.plusOpen);
@@ -568,13 +588,15 @@ export function HomeComposer({
           placeholder={
             isPendingToolApproval
               ? t("Approve or deny the pending action above…")
-              : ui.replyQuote
-                ? t("Reply…")
-                : isWaitingQuestion && !skipQuestion
-                  ? t("Answer or skip…")
-                  : isRunning
-                    ? t("Add an instruction…")
-                    : t("Message {name}…", { name: activeBotTitle })
+              : review
+                ? t("What would you like to change?")
+                : ui.replyQuote
+                  ? t("Reply…")
+                  : isWaitingQuestion && !skipQuestion
+                    ? t("Answer or skip…")
+                    : isRunning
+                      ? t("Add an instruction…")
+                      : t("Message {name}…", { name: activeBotTitle })
           }
         />
 
@@ -593,6 +615,7 @@ export function HomeComposer({
         ) : (
           <button
             type="submit"
+            hidden={!ui.draft.trim()}
             className="dm-send-btn"
             data-tone={activeTone}
             aria-label={t("Send")}

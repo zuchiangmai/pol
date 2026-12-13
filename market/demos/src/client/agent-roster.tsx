@@ -7,7 +7,6 @@ import { botSummaryOf, botTitleOf, copyToClipboardSafe, type DemosFace, type Dem
 import "./bot-lifecycle.css";
 
 interface AgentRosterProps {
-  readonly me: string;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
@@ -23,13 +22,11 @@ interface AgentRosterProps {
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly allAgentsOpen: boolean;
-  readonly connectorsOpen: boolean;
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
   readonly onDuplicateBot: (bot: DemosBot) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
-  readonly onSetConnectorsOpen: (open: boolean) => void;
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }
@@ -70,12 +67,6 @@ function resolveBotPresence(
     needsApproval,
     ...(summary ? { summary } : {}),
   };
-}
-
-function coordinatorInitialOf(me: string): string {
-  const clean = me.replace(/^did:zu:/, "").trim();
-  if (!clean) return "C";
-  return (clean[0] ?? "C").toUpperCase();
 }
 
 function clampPopoverTop(rawTop: number, estimatedHeight: number): number {
@@ -192,7 +183,6 @@ function PinnedStarBadge(): ReactNode {
 }
 
 export function AgentRosterDock({
-  me,
   activeBot,
   bots,
   deletedBots,
@@ -208,13 +198,11 @@ export function AgentRosterDock({
   botStatuses,
   tasks,
   allAgentsOpen,
-  connectorsOpen,
   configure,
   onSelectBot,
   onDuplicateBot,
   onCreateBot,
   onSetAllAgentsOpen,
-  onSetConnectorsOpen,
   toast,
   t,
 }: AgentRosterProps): ReactNode {
@@ -563,27 +551,6 @@ export function AgentRosterDock({
             </svg>
             <span className="dm-sr-only">{t("New Bot")}</span>
           </button>
-
-          <button
-            type="button"
-            className="dm-dock-iconbtn"
-            data-dock-action="connectors"
-            aria-label={t("Connect Apps")}
-            aria-expanded={connectorsOpen}
-            title={t("Connect Apps")}
-            onClick={() => onSetConnectorsOpen(!connectorsOpen)}
-          >
-            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
-              <rect x="2" y="2" width="6" height="6" rx="1.5" />
-              <rect x="12" y="2" width="6" height="6" rx="1.5" />
-              <rect x="2" y="12" width="6" height="6" rx="1.5" />
-              <rect x="12" y="12" width="6" height="6" rx="1.5" />
-            </svg>
-          </button>
-
-          <span className="dm-resident-badge" aria-hidden="true" title={me || t("City Agents")}>
-            {coordinatorInitialOf(me)}
-          </span>
         </div>
       </aside>
 

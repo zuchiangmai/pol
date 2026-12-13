@@ -171,7 +171,7 @@ test("non-coordinator opening /demos sees Only coordinators can open Assistant. 
   device.dispose();
 });
 
-test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60px dock, runs Content Recording + PPT -> Illustrated Article & Publishable Manuscript flow, saves to Post drafts, and localizes to Chinese", async () => {
+test("coordinator opens one illustrated article without a fabricated second edition, saves it to Post drafts and changes language", async () => {
   await applyLanguages(["en"]);
   const copiedTexts: string[] = [];
   Object.defineProperty(globalThis.navigator, "clipboard", {
@@ -547,10 +547,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   openArticleBtn.click();
 
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
-  const illustratedBtn = box.querySelector('.dm-canvas-pane [data-edition="illustrated"]') as HTMLButtonElement;
-  const manuscriptBtn = box.querySelector('.dm-canvas-pane [data-edition="manuscript"]') as HTMLButtonElement;
-  expect(illustratedBtn.getAttribute("aria-pressed")).toBe("true");
-  expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("false");
+  expect(box.querySelector(".dm-canvas-pane [data-edition]")).toBeNull();
   expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(2);
   const slides = () => [...box.querySelectorAll(".dm-paper-doc img.dm-img")];
   await vi.waitFor(() => expect(slides().map((el) => el.getAttribute("src"))).toEqual([svgUrl, "blob:bafkreislide02pngcid:image/png"]));
@@ -559,9 +556,6 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
     expect(box.querySelector('.dm-paper-doc [role="img"]')?.getAttribute("aria-label")).toBe("Slide 6: Timestamped Deck Synthesis"),
   );
 
-  manuscriptBtn.click();
-  await vi.waitFor(() => expect(manuscriptBtn.getAttribute("aria-pressed")).toBe("true"));
-  expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(0);
   expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Chapter 1: City-Identity Operations");
   expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Spoken filler disappears");
 
@@ -597,8 +591,8 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(observedAgentOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
 
   await applyLanguages(["zh-Hans"]);
-  await vi.waitFor(() => expect(box.textContent).toContain("图文稿"));
-  expect(box.textContent).toContain("文字稿");
+  await vi.waitFor(() => expect(box.textContent).toContain("长文草稿"));
+  expect(box.textContent).not.toContain("文字稿");
   expect(box.textContent).toContain("助手");
   expect(box.textContent).toContain("打开文章");
   expect(box.textContent).toContain("存入发布草稿");
@@ -1278,9 +1272,13 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   connectorsDialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
 
-  const dockConnectorsBtn = box.querySelector('.dm-dock [data-dock-action="connectors"]') as HTMLButtonElement;
-  expect(dockConnectorsBtn.getAttribute("aria-label")).toBe("Connect Apps");
-  dockConnectorsBtn.click();
+  (box.querySelector(".dm-share-pill") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-share-menu")).not.toBeNull());
+  const connect = [...box.querySelectorAll<HTMLButtonElement>(".dm-share-menu button")].find(
+    (button) => button.textContent === "Connect Apps",
+  );
+  expect(connect).toBeDefined();
+  connect?.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="Connect Apps"]')).not.toBeNull());
   (box.querySelector('[role="dialog"] [aria-label="Close"]') as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
@@ -1421,7 +1419,7 @@ test("a paired canvas opens the other document and keeps its recording times thr
     expect(deliverableToCleanArticleText(manuscript)).toContain("[77:16]");
     expect(host.textContent).not.toMatch(/Save Draft|Publish/);
     [...host.querySelectorAll("button")].find((b) => b.textContent === "Open in Post")?.click();
-    expect(go).toHaveBeenCalledWith("/post/recap/talk");
+    expect(go).toHaveBeenCalledWith("/post/recap/talk/manuscript");
     host.querySelector<HTMLButtonElement>('[data-edition="illustrated"]')?.click();
     await vi.waitFor(() => expect(host.textContent).toContain("Feature opening"));
   } finally {
@@ -1780,15 +1778,18 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
 
   await vi.waitFor(() => expect(box.textContent).toContain("Microgrid Synthesis"));
   expect(box.querySelector(".dm-source-card")?.textContent).toContain("Solar Notes");
-  const activity = box.querySelector<HTMLButtonElement>(".dm-activity-toggle");
-  expect(activity?.getAttribute("aria-expanded")).toBe("false");
+  expect(box.querySelector(".dm-stage .dm-activity-toggle")).toBeNull();
   expect(box.textContent).not.toContain("web_search");
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer .dm-activity-toggle")).not.toBeNull());
+  const activity = box.querySelector<HTMLButtonElement>(".dm-drawer .dm-activity-toggle");
+  expect(activity?.getAttribute("aria-expanded")).toBe("false");
   activity?.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-activity-log")?.textContent).toContain("Searching the web"));
   expect(box.textContent).not.toContain("web_search");
   expect(activity?.getAttribute("aria-expanded")).toBe("true");
-  activity?.click();
-  await vi.waitFor(() => expect(box.textContent).not.toContain("web_search"));
+  (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-drawer")).toBeNull());
 
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
@@ -1826,8 +1827,8 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
     else (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   }
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="open"]')).not.toBeNull());
-  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Bot’s Computer");
-  expect(box.querySelector(".dm-drawer")?.textContent).toContain("Task Status");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Bot’s Computer");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Task Status");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Sleeping");
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Private · Web Locked");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Recent Work");
@@ -1858,15 +1859,19 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   const runRes = await model.commands.runRoutine.run({ id: routines[0]?.id ?? "rt_1", bot: "pol" });
   expect(runRes.ok).toBe(true);
   expect(routineRunCount).toBe(1);
-  const recaps = box.querySelector<HTMLButtonElement>('[data-event-recap] [role="switch"]');
-  expect(recaps?.getAttribute("aria-checked")).toBe("false");
-  expect(box.querySelector("[data-event-recap] select")).toBeNull();
-  recaps?.click();
-  await vi.waitFor(() =>
-    expect(routines.find((r) => r.schedule === "after-event:30")).toMatchObject({ owner: "did:zu:city", bot: "pol", enabled: true }),
-  );
+  expect(box.querySelector("[data-event-recap]")).toBeNull();
+  await model.commands.saveRoutine.run({
+    bot: "pol",
+    name: "Event Recaps",
+    prompt: "Prepare event drafts.",
+    schedule: "after-event:30",
+    enabled: true,
+  });
   await vi.waitFor(() => expect(box.querySelector('[data-event-recap] [role="switch"]')?.getAttribute("aria-checked")).toBe("true"));
-  expect(box.querySelector<HTMLSelectElement>("[data-event-recap] select")?.value).toBe("30");
+  expect(box.querySelector("[data-event-recap] select")).toBeNull();
+  expect(box.querySelector("[data-run-recap]")).toBeNull();
+  box.querySelector<HTMLButtonElement>(".dm-recap-detail")?.click();
+  await vi.waitFor(() => expect(box.querySelector("[data-run-recap]")).not.toBeNull());
   const runRecap = box.querySelector<HTMLButtonElement>("[data-run-recap]");
   runRecap?.click();
   await vi.waitFor(() => expect(routineRunCount).toBe(2));

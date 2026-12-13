@@ -13952,6 +13952,18 @@
     },
     {
       "s": "Search events"
+    },
+    {
+      "s": "Slides + Transcript"
+    },
+    {
+      "s": "Edited Article"
+    },
+    {
+      "s": "View all {count} slides"
+    },
+    {
+      "s": "Open Slides"
     }
   ],
   "spaces": [
@@ -19987,6 +19999,81 @@
     },
     {
       "s": "Publish Archive"
+    },
+    {
+      "s": "More"
+    },
+    {
+      "s": "Send the schedule change as a message without attachments or a quote."
+    },
+    {
+      "s": "Event Recaps paused"
+    },
+    {
+      "s": "Paused"
+    },
+    {
+      "s": "at the end"
+    },
+    {
+      "s": "an hour after the end"
+    },
+    {
+      "s": "{minutes} min after the end"
+    },
+    {
+      "s": "For every public city event with a recording and slides, prepare drafts {when}. Uses your assistant allowance. Nothing is published."
+    },
+    {
+      "s": "Update"
+    },
+    {
+      "s": "Just Once"
+    },
+    {
+      "s": "Not Now"
+    },
+    {
+      "s": "Pair slides with the original transcript and prepare an edited, illustrated article."
+    },
+    {
+      "s": "Slides + Transcript"
+    },
+    {
+      "s": "Edited Article"
+    },
+    {
+      "s": "Edited Transcript"
+    },
+    {
+      "s": "View all {count} slides"
+    },
+    {
+      "s": "Open Slides"
+    },
+    {
+      "s": "Slide {number}"
+    },
+    {
+      "s": "Enable"
+    },
+    {
+      "s": "Draft"
+    },
+    {
+      "s": "Send with this draft"
+    },
+    {
+      "s": "Remove Draft Reference"
+    },
+    {
+      "s": "This draft is unavailable. Reopen it to continue."
+    },
+    {
+      "s": "This draft is too long to attach. Quote the passage you want to edit."
+    },
+    {
+      "s": "Remove a file to include this draft."
     }
   ]
 }

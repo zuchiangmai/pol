@@ -306,7 +306,7 @@ const deliverableSchema = s.object({
   summary: s.doc(s.string(1000), "Brief deliverable summary"),
   body: s.doc(s.string(200_000), "JSON-encoded structured deliverable payload"),
   createdAt: s.doc(s.int(), "Creation timestamp in epoch milliseconds"),
-  blobs: s.array(blobItemSchema, 40),
+  blobs: s.array(blobItemSchema, 120),
 });
 
 const questionSchema = s.object({
@@ -1246,7 +1246,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       doc: "Answer a parked clarifying question or approve a pending tool call.",
       effect: "write",
       args: s.object({
-        choice: s.optional(s.doc(s.string(2000), "Selected answer choice or optional JSON tool argument override")),
+        choice: s.optional(
+          s.doc(s.string(2000), "Answer, revised instruction when declining an event routine, or optional JSON tool argument override"),
+        ),
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         callId: s.optional(s.doc(s.string(120), "Pending question or tool call identifier")),
         allow: s.optional(s.doc(s.boolean(), "Whether to approve and continue (true by default)")),

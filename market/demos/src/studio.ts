@@ -1342,6 +1342,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (trimmedChoice !== "") {
         overrideInput = JSON.stringify({ answer: trimmedChoice });
       }
+    } else if (!allow && target.pending?.tool === "routine_save" && trimmedChoice && input.job && input.callId) {
+      overrideInput = JSON.stringify({ revision: trimmedChoice });
     } else if (allow && trimmedChoice.startsWith("{")) {
       try {
         const parsed: unknown = JSON.parse(trimmedChoice);

@@ -1,0 +1,164 @@
+import { Unsent } from "@pol/ui-kit/unsent";
+import { type ReactNode, useRef } from "react";
+import { projectChat } from "../chat.ts";
+import { agentToneOf, type DemosBot, type DemosSnapshot, type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
+import { BotAvatar } from "./bot-avatar.tsx";
+import { DrawerIcon } from "./drawer-icon.tsx";
+import {
+  botTitleOf,
+  copyToClipboardSafe,
+  type DemosFace,
+  type DemosProps,
+  type DemosTranslator,
+  outcomeErrorMessage,
+  recapPath,
+} from "./shared.ts";
+import type { ChatUiState, DemosUiActions } from "./store.ts";
+
+interface HeaderProps {
+  readonly snap: DemosSnapshot;
+  readonly activeForCurrentBot: DemosTaskDetail | undefined;
+  readonly ui: ChatUiState;
+  readonly uiActions: DemosUiActions;
+  readonly isWebLocked: boolean;
+  readonly saving: boolean;
+  readonly duplicate: (bot: DemosBot) => void;
+  readonly adopt: DemosFace["adopt"];
+  readonly go: DemosProps["go"];
+  readonly toast: DemosProps["toast"];
+  readonly t: DemosTranslator;
+}
+
+export function ChatHeader({
+  snap,
+  activeForCurrentBot,
+  ui,
+  uiActions,
+  isWebLocked,
+  saving,
+  duplicate,
+  adopt,
+  go,
+  toast,
+  t,
+}: HeaderProps): ReactNode {
+  const share = useRef<HTMLFieldSetElement>(null);
+  const activeBotTitle = botTitleOf(snap.activeBot, t);
+  const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
+  const latestPair = recapPath(activeForCurrentBot);
+  const close = () => uiActions.setShareMenuOpen(false);
+  const option = (label: string, run: () => void, disabled = false) => (
+    <button
+      className="dm-popover-item"
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        close();
+        run();
+      }}
+    >
+      {label}
+    </button>
+  );
+  const onShareCopyMarkdown = async (): Promise<void> => {
+    const { turns } = projectChat(activeForCurrentBot, snap.libraryTasks);
+    const md = latestDeliverable
+      ? deliverableToMarkdown(latestDeliverable)
+      : turns
+          .filter((item) => item.kind === "user" || item.kind === "assistant")
+          .map((item) =>
+            item.kind === "user" ? `**You:** ${item.resumed ? t("Resume") : item.text}` : `**${activeBotTitle}:**\n\n${item.text}`,
+          )
+          .join("\n\n");
+    if (!(await copyToClipboardSafe(md))) toast(t("Couldn’t copy."), true);
+  };
+
+  const onShareSaveDraft = async (): Promise<void> => {
+    if (!activeForCurrentBot || !latestDeliverable) return;
+    const res = await adopt({
+      job: activeForCurrentBot.job,
+      deliverableId: latestDeliverable.id,
+      target: "post_draft",
+    });
+    if (!res.ok) {
+      toast(outcomeErrorMessage(res, t("Couldn’t sign off deliverable. Try again.")), true);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="dm-agent-capsule"
+        data-tone={agentToneOf(snap.activeBot)}
+        aria-expanded={ui.drawerOpen && ui.drawerTab !== "canvas"}
+        onClick={() =>
+          uiActions.setDrawerOpen(!ui.drawerOpen || ui.drawerTab === "canvas", ui.drawerTab === "canvas" ? "activity" : ui.drawerTab)
+        }
+      >
+        <BotAvatar bot={snap.activeBot} className="dm-capsule-bot-svg" />
+        <span dir="auto" className="dm-capsule-name">
+          {activeBotTitle}
+        </span>
+        <span className="dm-capsule-arrow">
+          <DrawerIcon icon="chevron" />
+        </span>
+        {snap.activeBot.pending ? <Unsent pending={true} /> : null}
+        {isWebLocked ? <span className="dm-capsule-lock">{t("Private")}</span> : null}
+      </button>
+      <button
+        className="dm-roster-toggle"
+        type="button"
+        aria-label={t("All Bots")}
+        aria-expanded={ui.allAgentsOpen}
+        onClick={() => uiActions.setAllAgentsOpen(true)}
+      >
+        <DrawerIcon icon="bots" />
+      </button>
+      <fieldset
+        aria-label={t("More")}
+        className="dm-share-wrap"
+        ref={share}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) close();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && ui.shareMenuOpen) {
+            close();
+            share.current?.querySelector("button")?.focus();
+          }
+        }}
+      >
+        <button
+          type="button"
+          className="dm-share-pill"
+          aria-label={t("More")}
+          aria-expanded={ui.shareMenuOpen}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            uiActions.setShareMenuOpen(!ui.shareMenuOpen);
+          }}
+        >
+          <DrawerIcon icon="more" />
+        </button>
+        {ui.shareMenuOpen ? (
+          <div className="dm-share-menu">
+            {activeForCurrentBot ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
+            {activeForCurrentBot && latestDeliverable ? (
+              <>
+                {latestPair
+                  ? option(t("Open in Post"), () => go(latestPair))
+                  : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
+                {option(t("Open Canvas"), () =>
+                  uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: latestDeliverable.id }),
+                )}
+              </>
+            ) : null}
+            {option(t("Duplicate Bot"), () => duplicate(snap.activeBot), saving || snap.busy || snap.cityClosed)}
+            {option(t("Connect Apps"), () => uiActions.setConnectorsOpen(true))}
+          </div>
+        ) : null}
+      </fieldset>
+    </>
+  );
+}
