@@ -69,7 +69,7 @@ export interface Deps {
   chat: ChatRuns;
   report: { put(file: File): void; take(): File | null };
   draft: { put(draft: Draft): void; take(): Draft | null };
-  chatNew: { at(): Promise<number>; mark(): Promise<void> };
+  chatOpen: { session: string | null };
   seca: SecaSelf;
   fd: FdSelf;
   bike: BikeSelf;
@@ -131,7 +131,6 @@ function lanName(): string {
 }
 
 const DEVICE_SLOT = "device";
-const K_CHAT_NEW = "chat-new";
 
 export const dropOldModels = (
   store: Pick<CacheStorage, "delete"> | undefined = typeof caches === "undefined" ? undefined : caches,
@@ -445,10 +444,7 @@ export function createDeps(
       };
     },
     devicePrefix: publicUrl("/health/d/"),
-    chatNew: {
-      at: async () => Number(await own.get(K_CHAT_NEW).catch(() => 0)) || 0,
-      mark: async () => void (await own.set(K_CHAT_NEW, Date.now())),
-    },
+    chatOpen: { session: null },
     ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
     whoop: { ...whoop, disconnect: () => sync.stopWhoop() },
     whoopRedirect,
