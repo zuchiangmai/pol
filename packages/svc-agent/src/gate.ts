@@ -30,6 +30,7 @@ import { AgentInterruption, modelInterruption, serviceInterruption, toolInterrup
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
 import { PI_IMAGE_CONTEXT, PI_LIVE_INPUT } from "./pi-input.ts";
 import { PI_OUTPUT_FILTER, PI_TOOL_PREVIEW } from "./pi-output.ts";
+import { PluginAgentTool } from "./plugin-tools.ts";
 import { toolProgress } from "./progress.ts";
 import { PublicationApproval } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -37,7 +38,14 @@ import type { AgentStore, DeliverableItem, OwnerQuestion, PendingApproval, PlanS
 import type { SubagentRequest } from "./subagents.ts";
 import { type SessionTaintTracker, TaintFlowError } from "./taint.ts";
 import { searchIndex } from "./tool-results.ts";
-import { buildProposedDraft, checkToolDestinationFlow, createBuiltinTools, ToolRegistry, type ToolRunContext } from "./tools.ts";
+import {
+  type AgentTool,
+  buildProposedDraft,
+  checkToolDestinationFlow,
+  createBuiltinTools,
+  ToolRegistry,
+  type ToolRunContext,
+} from "./tools.ts";
 import { CITY_PUBLISH_TOOLS } from "./verification.ts";
 
 export const AGENT_GATE_MOUNT_PATH = "pol-agent-gate/";
@@ -45,33 +53,6 @@ export const AGENT_GATE_METHODS = ["GET", "POST"] as const;
 
 const MAX_GATE_BODY_BYTES = 4 * 1024 * 1024;
 const GATE_DRAFT_THROTTLE_MS = 80;
-
-const ALLOWED_GATE_RPC_TOOLS = new Set([
-  "update_plan",
-  "search_records",
-  "event_materials",
-  "get_record",
-  "list_services",
-  "web_search",
-  "web_fetch",
-  "inspect_deck",
-  "transcribe_audio",
-  "synthesize_deck_article",
-  "draw_illustration",
-  "declare_goal",
-  "deliver_draft",
-  "publish_city_notice",
-  "publish_city_archive",
-  "propose_actions",
-  "propose_draft",
-  "ask_owner",
-  "subagents",
-  "memory_save",
-  "memory_remove",
-  "skill_save",
-  "routine_save",
-  "handoff_to_bot",
-]);
 
 export interface GateRunSession {
   onSubagents?: ToolRunContext["onSubagents"];
@@ -413,6 +394,7 @@ function normalizeRestPath(reqUrl: string, rest?: string): string {
 
 export class AgentGate {
   private readonly opts: AgentGateOptions;
+  private readonly captures = new WeakMap<GateRunSession, ReadonlyMap<string, AgentTool>>();
   private readonly memoryWrites = new Map<string, Promise<boolean>>();
   private readonly tokens = new Map<string, TokenEntry>();
   private readonly now: () => number;
@@ -432,12 +414,28 @@ export class AgentGate {
       : [];
   }
 
-  bridgeSource(session: GateRunSession): string {
-    return buildPolPiBridgeSource({
-      tools: this.opts.tools,
-      sharedSkills: this.sharedSkills(session),
-      ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}),
+  private availableTools(session: GateRunSession, allowedTools = session.allowedTools): ReadonlyMap<string, AgentTool> {
+    const { city, asker, owner, plugins } = session;
+    if (session.greeting || city !== this.opts.city) return new Map();
+    const is = session.is ?? this.opts.is;
+    const current = this.opts.tools.capture({
+      city,
+      asker,
+      owner,
+      ...(plugins && { allowedPlugins: plugins }),
+      ...(allowedTools && { allowedTools }),
+      ...(is && { is }),
     });
+    const staged = this.captures.get(session);
+    if (!staged) {
+      this.captures.set(session, current);
+      return current;
+    }
+    return new Map([...current].filter(([name, tool]) => staged.get(name) === tool));
+  }
+
+  bridgeSource(session: GateRunSession): string {
+    return renderPiBridge(this.availableTools(session), { sharedSkills: this.sharedSkills(session) });
   }
 
   async stageBotMemory(
@@ -507,6 +505,7 @@ export class AgentGate {
   }
 
   issueToken(session: GateRunSession, answerOnly?: TokenEntry["answerOnly"]): string {
+    if (!answerOnly && !this.captures.has(session)) this.availableTools(session);
     const token = `pgt_${randomBytes(32).toString("base64url")}`;
     const entryId = randomUUID();
     this.tokens.set(entryId, {
@@ -668,7 +667,8 @@ export class AgentGate {
     const progress = toolProgress(messages);
     if (progress === "stop")
       throw session.toolInterruption?.state === "stopped" ? session.toolInterruption : new AgentInterruption("no_progress");
-    const rawTools = asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, session));
+    const available = this.availableTools(session);
+    const rawTools = session.greeting ? undefined : asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, available));
     const requestedMax =
       typeof body.max_completion_tokens === "number" && Number.isFinite(body.max_completion_tokens)
         ? Math.trunc(body.max_completion_tokens)
@@ -1086,22 +1086,27 @@ export class AgentGate {
     if (session.parkedApproval) return jsonResponse(409, { ok: false, error: "A decision is pending." });
     const rawTool = typeof body.tool === "string" ? body.tool.trim() : "";
     const canonical = rawTool.startsWith("pol_") ? rawTool.slice(4) : rawTool;
-    if (!canonical || !ALLOWED_GATE_RPC_TOOLS.has(canonical)) {
+    const { allowedTools } = session;
+    const toolDef = this.availableTools(session, allowedTools).get(canonical);
+    if (!toolDef) {
       return jsonResponse(403, { ok: false, error: `tool "${rawTool}" is not exposed via pol-agent-gate` });
     }
-    if (session.allowedTools && !session.allowedTools.has(canonical)) {
-      return jsonResponse(403, { ok: false, error: `tool "${canonical}" is disabled by this job's capability profile` });
-    }
-    const toolDef = this.opts.tools.get(canonical);
-    if (!toolDef) {
-      return jsonResponse(404, { ok: false, error: `tool "${canonical}" is not registered` });
-    }
     const args = asObject(body.args) ?? {};
-    const callId = CITY_PUBLISH_TOOLS.has(canonical)
-      ? randomUUID()
-      : typeof body.callId === "string" && body.callId.trim() !== ""
-        ? body.callId.trim()
-        : `call_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    if (toolDef instanceof PluginAgentTool && (toolDef.needsApproval || !asObject(body.args))) {
+      try {
+        toolDef.parseArguments(body.args ?? {});
+      } catch (err) {
+        return jsonResponse(400, { ok: false, error: err instanceof Error ? err.message : "Invalid command arguments." });
+      }
+    }
+    const callId =
+      toolDef instanceof PluginAgentTool && toolDef.needsApproval
+        ? toolDef.approvalId()
+        : CITY_PUBLISH_TOOLS.has(canonical)
+          ? randomUUID()
+          : typeof body.callId === "string" && body.callId.trim() !== ""
+            ? body.callId.trim()
+            : `call_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
 
     const isFn = session.is ?? this.opts.is;
     const toolCtx: ToolRunContext = {
@@ -1120,7 +1125,7 @@ export class AgentGate {
       ...(session.runKey !== undefined ? { runKey: session.runKey } : {}),
       signal: session.signal,
       ...(session.plugins !== undefined ? { allowedPlugins: session.plugins } : {}),
-      ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}),
+      ...(allowedTools && { allowedTools }),
       ...(this.opts.hub ? { hub: this.opts.hub } : {}),
       ...(this.opts.readWebPage ? { readWebPage: this.opts.readWebPage } : {}),
       ...(this.opts.searchWeb ? { searchWeb: this.opts.searchWeb } : {}),
@@ -1269,24 +1274,31 @@ export class AgentGate {
   }
 }
 
-export function buildPolPiBridgeSource(opts?: {
-  readonly tools?: ToolRegistry;
+interface PiBridgeOptions {
   readonly sharedSkills?: readonly BotSkill[];
   readonly allowedTools?: ReadonlySet<string>;
   readonly web?: boolean;
-}): string {
+}
+
+export function buildPolPiBridgeSource(opts?: PiBridgeOptions & { readonly tools?: ToolRegistry }): string {
   const tools = opts?.tools ?? new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  return renderPiBridge(tools.capture(), opts);
+}
+
+function renderPiBridge(tools: ReadonlyMap<string, AgentTool>, opts: PiBridgeOptions = {}): string {
+  const { allowedTools, web, sharedSkills } = opts;
   const registrations: string[] = [];
-  for (const name of ALLOWED_GATE_RPC_TOOLS) {
-    const tool = tools.get(name);
-    if (!tool || (opts?.allowedTools && !opts.allowedTools.has(name))) continue;
+  const order = (tool: AgentTool) => tool.order ?? (tool.requiresBot ? 3 : 0);
+  for (const tool of [...tools.values()].sort((a, b) => order(a) - order(b))) {
+    const { name } = tool;
+    if (allowedTools && !allowedTools.has(name)) continue;
     const conditions: string[] = [];
     if (tool.requiresBot) conditions.push("process.env.POL_BOT");
     if (CITY_PUBLISH_TOOLS.has(name)) conditions.push("process.env.POL_CAP_CID");
-    if ((name === "web_search" || name === "web_fetch") && !opts?.web) conditions.push("process.env.POL_WEB === '1'");
+    if ((name === "web_search" || name === "web_fetch") && !web) conditions.push("process.env.POL_WEB === '1'");
     const guard = conditions.length ? `if (${conditions.join(" && ")}) ` : "";
     const label = name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-    const parameters = name === "skill_save" && opts?.sharedSkills?.length ? skillSaveParameters(opts.sharedSkills) : tool.parameters;
+    const parameters = name === "skill_save" && sharedSkills?.length ? skillSaveParameters(sharedSkills) : tool.parameters;
     registrations.push(
       `  ${guard}pi.registerTool(makeTool('pol_${name}', ${JSON.stringify(label)}, ${JSON.stringify(tool.description)}, ${JSON.stringify(parameters)}));`,
     );
@@ -1333,11 +1345,9 @@ export function buildPolPiBridgeSource(opts?: {
   ].join("\n");
 }
 
-function isToolOfferedToSession(tool: unknown, session: GateRunSession): boolean {
-  if (session.greeting) return false;
+function isToolOfferedToSession(tool: unknown, available: ReadonlyMap<string, AgentTool>): boolean {
   const name = asObject(asObject(tool)?.function)?.name;
-  if (typeof name !== "string" || !name.startsWith("pol_") || !session.allowedTools) return true;
-  return session.allowedTools.has(name.slice(4));
+  return typeof name !== "string" || !name.startsWith("pol_") || available.has(name.slice(4));
 }
 
 function buildPiModelsJson(gateUrl: string, target: ModelTarget, session: GateRunSession): string {

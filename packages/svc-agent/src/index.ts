@@ -5,6 +5,7 @@ export * from "./city-reader.ts";
 export * from "./deck-audio.ts";
 export * from "./gate.ts";
 export * from "./loop.ts";
+export type { AgentCommandEnv, AgentToolRegistration } from "./plugin-tools.ts";
 export * from "./roles.ts";
 export * from "./routines.ts";
 export * from "./sandbox.ts";
