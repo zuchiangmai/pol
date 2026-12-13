@@ -628,6 +628,122 @@ test("DeckRead says page turn times are estimated when they were not set by hand
   expect(none.querySelector(".ar-dk-guess")).toBeTruthy();
 });
 
+function estimatedReader(text: (index: number) => Promise<string>, count = 2) {
+  const { flip, ...bare } = DECK_BLOCK;
+  const saveFlips = vi.fn();
+  const design = vi.fn();
+  const draw = vi.fn();
+  const face = {
+    openDeck: async () => ({ ...STAND_IN_DECK, kind: "pptx" as const, count, text, draw }),
+    saveFlips,
+    design,
+    at: () => 0,
+    ...prefOf(),
+  };
+  const read = (tape: ArcTape = TAPE, turns?: ArcFlipSet) => (
+    <DeckRead
+      b={{ ...bare, pages: count, ...(turns ? { flip: turns } : {}) }}
+      w={{ ...WORLD, tapes: new Map([[tape.id, tape]]) }}
+      face={face}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={({ label }) => <div>{label}</div>}
+      t={t}
+    />
+  );
+  return { read, draw, saveFlips, design, flip };
+}
+
+test("DeckRead estimates page turns from local slide text and speech without saving, rendering, or asking for a design", async () => {
+  const text = vi.fn(async (index: number) => (index === 0 ? "Prediction markets" : "Synced transcript"));
+  const { read, draw, saveFlips, design } = estimatedReader(text);
+  const box = mount(read());
+  await act(async () => {});
+  const times = () => [...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t));
+  expect(times()).toEqual([0, 45_000]);
+  expect(box.querySelector(".ar-dk-guess")).toBeTruthy();
+  expect(box.querySelector(".ar-dk-range")?.getAttribute("max")).toBe("120000");
+  const revised = { ...TAPE, segs: TAPE.segs.map((s) => (s.t ? { ...s, t: 80_000 } : s)) };
+  await act(async () => root?.render(read(revised)));
+  expect(times()).toEqual([0, 80_000]);
+  expect(text.mock.calls).toEqual([
+    [0, false],
+    [1, false],
+  ]);
+  expect(draw).not.toHaveBeenCalled();
+  expect(saveFlips).not.toHaveBeenCalled();
+  expect(design).not.toHaveBeenCalled();
+});
+
+test("DeckRead skips saved turns, missing audio and absent transcripts, and cancels a read when live turns arrive", async () => {
+  let release = (_text: string) => {};
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  const text = vi.fn(() => pending);
+  const { read, flip } = estimatedReader(text);
+  const box = mount(read(TAPE, flip));
+  await act(async () => {});
+  await act(async () => root?.render(read({ ...TAPE, parts: [] })));
+  await act(async () => root?.render(read({ ...TAPE, segs: [] })));
+  expect(text).not.toHaveBeenCalled();
+  await act(async () => root?.render(read()));
+  expect(text).toHaveBeenCalledTimes(1);
+  await act(async () => root?.render(read(TAPE, { ...TURNS, src: "live" })));
+  await act(async () => release("Prediction markets"));
+  expect(text).toHaveBeenCalledTimes(1);
+  expect(box.querySelector(".ar-dk-guess")).toBeNull();
+  expect(box.querySelectorAll<HTMLElement>(".ar-dk-sec")[1]?.dataset.t).toBe("45000");
+});
+
+test("DeckRead bounds text reads on long decks and keeps every page and the full audio range for a partial transcript", async () => {
+  const text = vi.fn(async (index: number) => (index === 0 ? "Prediction markets" : index === 1 ? "Synced transcript" : ""));
+  const { read } = estimatedReader(text, 79);
+  const dur = 8_388_600;
+  const partial = {
+    ...LONG_TAPE,
+    dur,
+    parts: LONG_TAPE.parts.map((part) => ({ ...part, dur })),
+    segs: [...TAPE.segs, { t: 3_739_000, d: 800, sp: "1", text: "End of excerpt." }],
+  };
+  const box = mount(read(partial));
+  await act(async () => {});
+  const starts = [...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t));
+  expect(starts).toHaveLength(79);
+  expect(starts[1]).toBe(45_000);
+  expect(starts.at(-1)).toBe(78 * Math.floor(partial.dur / 79));
+  expect(box.querySelector(".ar-dk-range")?.getAttribute("max")).toBe(String(partial.dur));
+  expect(text.mock.calls.length).toBeLessThanOrEqual(24);
+  expect(text.mock.calls.every(([i]) => i < 36)).toBe(true);
+  expect(box.querySelectorAll(".ar-dk-sent")).toHaveLength(partial.segs.length);
+  const complete = { ...partial, segs: [...partial.segs, { t: dur - 1_000, d: 1_000, sp: "2", text: "End of recording." }] };
+  await act(async () => root?.render(read(complete)));
+  const readPages = text.mock.calls.map(([i]) => i);
+  expect(readPages.some((i) => i >= 36)).toBe(true);
+  expect(readPages.length).toBeLessThanOrEqual(24);
+  expect(new Set(readPages).size).toBe(readPages.length);
+});
+
+test("DeckRead does not treat fragments of different spoken words as matching slide terms", async () => {
+  const { read } = estimatedReader(async (index) => (index === 0 ? "Prediction markets" : "Sync script"));
+  const box = mount(read());
+  await act(async () => {});
+  expect(box.querySelectorAll<HTMLElement>(".ar-dk-sec")[1]?.dataset.t).toBe("60000");
+});
+
+test("DeckRead keeps the original estimate for repeated headers and missing page text", async () => {
+  const text = vi.fn(async (index: number) => {
+    if (index === 2) throw new Error("No text");
+    return "Prediction markets synced transcript";
+  });
+  const { read } = estimatedReader(text, 3);
+  const box = mount(read({ ...TAPE, segs: [...TAPE.segs, { t: 115_000, d: 1_000, sp: "1", text: "Closing." }] }));
+  await act(async () => {});
+  expect(text).toHaveBeenCalledTimes(3);
+  expect([...box.querySelectorAll<HTMLElement>(".ar-dk-sec")].map((s) => Number(s.dataset.t))).toEqual([0, 40_000, 80_000]);
+  expect(box.querySelector(".ar-dk-guess")).toBeTruthy();
+});
+
 test("DeckRead with its file not yet on this device reads the transcript without slide boxes, then opens the deck by itself once the file arrives", async () => {
   let arrived = false;
   const openDeck = vi.fn(async () => {

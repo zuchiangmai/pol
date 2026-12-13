@@ -33,6 +33,7 @@ import {
   sections,
   trLines,
 } from "./lib/flip.ts";
+import { useReaderFlips } from "./lib/reader-flips.ts";
 import { clock, locate, speaker, transcriptFileName, usePlayableAudioUrl } from "./lib/tape.ts";
 import { ManuscriptSheet, type SlideView } from "./manuscript.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
@@ -176,16 +177,19 @@ export function DeckRead({
   const span = Math.max(1000, to - from);
   const along = (ms: number): number => Math.max(0, Math.min(100, ((ms - from) / span) * 100));
 
+  const baseline = useMemo(
+    () => (!b.flip && tp?.segs.length ? evenFlips(pages, total) : undefined),
+    [b.flip, tp?.segs.length, pages, total],
+  );
+  const estimated = useReaderFlips(d, tp, baseline, mode === "sync" && !editing);
   const effectiveFlip: ArcFlipSet | undefined = useMemo(() => {
     if (editing) {
       const sorted = [...draft].sort((a, c) => a.t - c.t);
       const lastT = sorted.at(-1)?.t ?? 0;
       return sorted.length > 0 ? { flips: sorted, end: Math.max(total, lastT + 1000), src: "hand" } : undefined;
     }
-    if (b.flip) return b.flip;
-    if (tp && tp.segs.length > 0) return evenFlips(pages, total);
-    return undefined;
-  }, [editing, draft, b.flip, tp, pages, total]);
+    return b.flip ?? estimated;
+  }, [editing, draft, b.flip, estimated, total]);
 
   const { secs, missing } = useMemo(() => sections(tp?.segs ?? [], effectiveFlip, pages), [tp?.segs, effectiveFlip, pages]);
   const lines = useMemo(() => (tp ? trLines(tp, trLang) : []), [tp, trLang]);
