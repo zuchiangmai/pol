@@ -2,6 +2,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { agentToneOf, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
+import { recoveryFor } from "../recovery.ts";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
@@ -78,6 +79,7 @@ interface HomeComposerProps {
   readonly dispatch: DemosFace["dispatch"];
   readonly answer: DemosFace["answer"];
   readonly steer: DemosFace["steer"];
+  readonly resume: DemosFace["resume"];
   readonly handoffBot: DemosFace["handoffBot"];
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
@@ -96,6 +98,7 @@ export function HomeComposer({
   dispatch,
   answer,
   steer,
+  resume,
   handoffBot,
   stop,
   toast,
@@ -197,6 +200,25 @@ export function HomeComposer({
     const local = ui.includeLocalContext ? { includeLocalPluginContext: true } : {};
     sending.current = true;
     try {
+      if (
+        activeForCurrentBot &&
+        !ui.attachments.length &&
+        !ui.replyQuote &&
+        !ui.includeLocalContext &&
+        /^(?:继续|繼續|resume|continue)[.!。！]?$/i.test(message)
+      ) {
+        const action = recoveryFor(activeForCurrentBot);
+        if (action.kind === "resume") {
+          if (action.after && action.after > Date.now()) {
+            toast(t("The task paused at the daily limit."), true);
+            return;
+          }
+          const result = await resume({ job: activeForCurrentBot.job, seq: action.seq });
+          if (result.ok) uiActions.markSent(botId, ui);
+          else toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
+          return;
+        }
+      }
       if (answerQuestion) {
         const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
         if (!callId) return;

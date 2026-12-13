@@ -1,7 +1,18 @@
 import { type ReactNode, useId, useState } from "react";
-import type { DemosToolGroupTurn } from "../turns.ts";
-import { Markdown } from "./markdown.tsx";
-import type { DemosTranslator } from "./shared.ts";
+import { activityLabelKey, type DemosToolGroupTurn } from "../turns.ts";
+import { type DemosTranslator, liveActivityLabel } from "./shared.ts";
+
+function summaries(group: DemosToolGroupTurn) {
+  const rows: { key: string; label: string; status: "pending" | "done" | "failed"; count: number }[] = [];
+  for (const call of group.traces) {
+    const label = activityLabelKey(call.tool);
+    const status = call.pending ? "pending" : call.ok ? "done" : "failed";
+    const previous = rows.at(-1);
+    if (previous && previous.label === label && previous.status === status) previous.count++;
+    else rows.push({ key: call.id, label, status, count: 1 });
+  }
+  return rows;
+}
 
 export function Activity({
   group,
@@ -14,7 +25,6 @@ export function Activity({
 }): ReactNode {
   const [expanded, setExpanded] = useState(false);
   const panel = useId();
-  const count = group.traces.filter((entry) => entry.kind === "call").length;
   return (
     <div className="dm-activity">
       <button
@@ -26,38 +36,22 @@ export function Activity({
       >
         {children ?? (
           <span>
-            {t("Activity")}
-            {count > 0 ? ` · ${count}` : null}
+            {t("Activity")} · {group.traces.length}
           </span>
         )}
       </button>
-      <div id={panel} hidden={!expanded} className="dm-activity-log">
+      <ol id={panel} hidden={!expanded} className="dm-activity-log">
         {expanded
-          ? group.traces.map((entry) =>
-              entry.kind === "note" ? (
-                <div key={entry.id} className="dm-activity-note" dir="auto">
-                  <Markdown text={entry.text} citations={entry.citations} t={t} />
-                </div>
-              ) : (
-                <details key={entry.id} className="dm-trace-details">
-                  <summary className="dm-trace-pill">
-                    <span className="dm-trace-dot" data-ok={entry.pending ? "pending" : String(entry.ok)} />
-                    <span className="dm-trace-name">{entry.tool}</span>
-                    {entry.outputSummary || entry.inputSummary ? (
-                      <span className="dm-trace-summary" dir="auto">
-                        · {entry.outputSummary || entry.inputSummary}
-                      </span>
-                    ) : null}
-                  </summary>
-                  <div className="dm-trace-panel">
-                    {entry.inputJson && entry.inputJson !== "{}" ? <pre className="dm-code">{entry.inputJson}</pre> : null}
-                    {entry.outputJson && entry.outputJson !== "{}" ? <pre className="dm-code">{entry.outputJson}</pre> : null}
-                  </div>
-                </details>
-              ),
-            )
+          ? summaries(group).map(({ key, label, status, count }) => (
+              <li key={key}>
+                <span aria-hidden="true" className="dm-trace-dot" data-ok={status === "pending" ? "pending" : String(status === "done")} />
+                {liveActivityLabel(label, t)}
+                {count > 1 ? ` · ${count}` : null}
+                {status === "failed" ? ` · ${t("Failed")}` : null}
+              </li>
+            ))
           : null}
-      </div>
+      </ol>
     </div>
   );
 }

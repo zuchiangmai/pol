@@ -32,12 +32,11 @@ test.each(["stopped", "failed"])("one activity retains the intermediate work whe
   expect(turns.map((turn) => turn.kind)).toEqual(["user", "tools", "status"]);
   expect(turns[1]).toMatchObject({
     traces: [
-      { text: "Checking the calendar" },
       { tool: "list_services", pending: false, ok: true },
-      { text: "Verifying dates" },
-      { tool: "bash", pending: false, ok: true, outputJson: expect.stringContaining("Assembly") },
+      { tool: "bash", pending: false, ok: true },
     ],
   });
+  expect(JSON.stringify(turns)).not.toMatch(/Checking the calendar|Verifying dates|pol events list|Assembly/);
 });
 
 test("verified replies, a legacy answer and a live draft stay in the chat, outside their activity", () => {

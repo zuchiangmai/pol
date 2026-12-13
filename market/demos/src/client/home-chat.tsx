@@ -1,10 +1,10 @@
 import type { AppCommandSummary } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
-import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CONTENT_RECORDING_PPT_STARTER, starterPromptsForBot } from "../bots.ts";
+import { projectChat } from "../chat.ts";
 import {
   type AdoptTarget,
   agentToneOf,
@@ -23,7 +23,8 @@ import {
   previewDeliverable,
 } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
-import { type DemosHomeTurn, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
+import { parseEventJson, resolveLiveActivityStatus } from "../turns.ts";
+import { actionName, fieldNameOf, ReviewValue } from "./action-review.tsx";
 import { Activity } from "./activity.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -41,7 +42,6 @@ import {
   type DemosProps,
   type DemosTranslator,
   deliverableKindLabel,
-  formatBytes,
   formatRoutineSubtitle,
   formatTurnClock,
   liveActivityLabel,
@@ -257,7 +257,7 @@ function DeliverableAttachmentCard({
   );
 }
 
-function InlinePluginActionsCard({
+export function InlinePluginActionsCard({
   job,
   deliverable,
   preview,
@@ -347,7 +347,9 @@ function InlinePluginActionsCard({
   };
 
   const isSignedOff = preview.actions.length > 0 && preview.actions.every(signed);
-  const combinedChip = preview.actions.map((a) => `${a.app}.${a.command}`).join(" + ");
+  const combinedChip = [...new Set(preview.actions.map((a) => pluginTitleOf(a.app, pluginMap.get(a.app)?.title, undefined, t)))].join(
+    " + ",
+  );
 
   return (
     <section
@@ -405,7 +407,7 @@ function InlinePluginActionsCard({
                 </span>
               ) : null}
               <span className="dm-code-chip">
-                {act.app}.{act.command}
+                {pluginTitleOf(act.app, pluginMap.get(act.app)?.title, undefined, t)} · {actionName(act.command, t)}
               </span>
             </div>
 
@@ -444,11 +446,33 @@ function InlinePluginActionsCard({
                   const isComplex = fieldDesc?.type === "list" || fieldDesc?.type === "map" || (typeof val === "object" && val !== null);
                   const wide = !isBool && !isNum && enumChoices.length === 0;
 
-                  const displayValue = isComplex ? JSON.stringify(val) : val === undefined || val === null ? "" : String(val);
+                  const fieldLabel = fieldNameOf(fieldName, t);
+                  if (isComplex && (Array.isArray(val) || (typeof val === "object" && val !== null))) {
+                    return (
+                      <div key={fieldName} className="dm-schema-field" data-wide="true">
+                        <span>{fieldLabel}</span>
+                        <ReviewValue
+                          value={val}
+                          label={fieldLabel}
+                          t={t}
+                          change={
+                            done
+                              ? undefined
+                              : (next) =>
+                                  setEditedArgsByAction((previous) => ({
+                                    ...previous,
+                                    [act.id]: { ...previous[act.id], [fieldName]: next },
+                                  }))
+                          }
+                        />
+                      </div>
+                    );
+                  }
+                  const displayValue = val === undefined || val === null ? "" : String(val);
                   if (done) {
                     return (
                       <div key={fieldName} className="dm-committed-kv">
-                        <span className="dm-committed-k">{fieldName}</span>
+                        <span className="dm-committed-k">{fieldLabel}</span>
                         <span className="dm-committed-v">{displayValue || "—"}</span>
                       </div>
                     );
@@ -461,7 +485,7 @@ function InlinePluginActionsCard({
                           checked={Boolean(val)}
                           onChange={(e) => setField(act, fieldName, e.target.checked, fieldDesc)}
                         />
-                        <span>{fieldName}</span>
+                        <span>{fieldLabel}</span>
                       </label>
                     );
                   }
@@ -469,7 +493,7 @@ function InlinePluginActionsCard({
                   if (enumChoices.length > 0) {
                     return (
                       <label key={fieldName} className="dm-schema-field">
-                        <span>{fieldName}</span>
+                        <span>{fieldLabel}</span>
                         <select
                           className="dm-select"
                           value={typeof val === "string" ? val : (enumChoices[0] ?? "")}
@@ -487,7 +511,7 @@ function InlinePluginActionsCard({
 
                   return (
                     <label key={fieldName} className="dm-schema-field" data-wide={wide ? "true" : undefined}>
-                      <span>{fieldName}</span>
+                      <span>{fieldLabel}</span>
                       <input
                         className="dm-input"
                         type={isNum ? "number" : "text"}
@@ -526,8 +550,6 @@ interface HomeChatStageProps {
   readonly answer: DemosFace["answer"];
   readonly resume: DemosFace["resume"];
   readonly steer: DemosFace["steer"];
-  readonly restore: DemosFace["restore"];
-  readonly branchCheckpoint: DemosFace["branchCheckpoint"];
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly runRoutine: DemosFace["runRoutine"];
   readonly handoffBot: DemosFace["handoffBot"];
@@ -551,8 +573,6 @@ export function HomeChatStage({
   answer,
   resume,
   steer,
-  restore,
-  branchCheckpoint,
   saveRoutine,
   runRoutine,
   handoffBot,
@@ -569,6 +589,11 @@ export function HomeChatStage({
   const share = useRef<HTMLFieldSetElement>(null);
   const [away, setAway] = useState(false);
   const following = useRef(true);
+  const lastSent = activeForCurrentBot?.events.findLast(
+    (event) =>
+      event.kind === "user" || event.kind === "steer" || (event.kind === "handoff" && parseEventJson(event.data)?.phase === "sent"),
+  )?.seq;
+  const followKey = activeForCurrentBot ? `${activeForCurrentBot.job}:${lastSent ?? 0}` : undefined;
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string>();
   const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
@@ -577,7 +602,7 @@ export function HomeChatStage({
   useLayoutEffect(() => {
     const el = feed.current;
     const list = content.current;
-    if (!el || !list || !activeForCurrentBot?.job) return;
+    if (!el || !list || !followKey) return;
     following.current = true;
     setAway(false);
     const follow = () => {
@@ -592,7 +617,7 @@ export function HomeChatStage({
     observer.observe(list);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeForCurrentBot?.job]);
+  }, [followKey]);
 
   const activeBotTitle = botTitleOf(snap.activeBot, t);
   const activeTone = agentToneOf(snap.activeBot);
@@ -631,12 +656,9 @@ export function HomeChatStage({
   const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;
   const skipQuestion = Boolean((callKey && skipped === callKey) || ui.attachments.length || ui.includeLocalContext || ui.replyQuote);
   const pendingTool = activeForCurrentBot?.pending?.tool;
-  const destination =
-    pendingTool === "publish_city_notice" ? t("Notices") : pendingTool === "publish_city_archive" ? t("Archive") : undefined;
-  const turns: readonly DemosHomeTurn[] = useMemo(() => projectHomeTurns(activeForCurrentBot), [activeForCurrentBot]);
-  const checkpoints = turns
-    .flatMap((item) => (item.kind === "checkpoint" ? [item.checkpoint] : []))
-    .filter((cp) => cp.label !== "Turn complete" && cp.label !== "Paused: ask_owner");
+  const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
+  const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
+  const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
   const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
   const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
@@ -712,35 +734,6 @@ export function HomeChatStage({
       allow: true,
     });
     if (!res.ok) toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t send answer. Try again."))), true);
-  };
-
-  const onRestoreConfirm = async (): Promise<void> => {
-    const job = ui.restoreJob ?? activeForCurrentBot?.job;
-    const seq = ui.restoreSeq;
-    if (!job || seq === null) return;
-    const ask = ui.restoreAsk.trim();
-    const res = await restore({
-      job,
-      seq,
-      ...(ask ? { ask } : {}),
-    });
-    if (res.ok) uiActions.openRestore(null);
-    else toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t restore checkpoint. Try again."))), true);
-  };
-
-  const onBranchConfirm = async (): Promise<void> => {
-    const job = ui.restoreJob ?? activeForCurrentBot?.job;
-    const seq = ui.restoreSeq;
-    if (!job || seq === null) return;
-    const ask = ui.restoreAsk.trim() || activeForCurrentBot?.ask || t("Continue from checkpoint");
-    const res = await branchCheckpoint({
-      job,
-      seq,
-      ask,
-      bot: snap.activeBot.id,
-    });
-    if (res.ok) uiActions.openRestore(null);
-    else toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
   };
 
   const onShareCopyMarkdown = async (): Promise<void> => {
@@ -958,12 +951,10 @@ export function HomeChatStage({
             </div>
           ) : (
             <>
-              {turns.map((turn, idx) => {
+              {rows.map(({ turn, task, key: messageKey }, idx) => {
                 if (turn.kind === "checkpoint") return null;
-
-                const messageKey = `${activeForCurrentBot.job}:${turn.id}`;
+                const current = task.job === activeForCurrentBot.job;
                 const actions = {
-                  job: activeForCurrentBot.job,
                   t,
                   toast,
                   onReply: (text: string) => {
@@ -971,13 +962,13 @@ export function HomeChatStage({
                     composerInputRef.current?.focus();
                   },
                 };
-                const prevTurn = idx > 0 ? turns[idx - 1] : undefined;
+                const prevTurn = idx > 0 ? rows[idx - 1]?.turn : undefined;
                 const showTimestamp = turn.at > 0 && (!prevTurn || prevTurn.at <= 0 || Math.abs(turn.at - prevTurn.at) >= 600_000);
                 const clockLabel = showTimestamp ? formatTurnClock(turn.at) : "";
 
                 if (turn.kind === "routine") {
                   return (
-                    <div key={turn.id} className="dm-provenance-block">
+                    <div key={messageKey} className="dm-provenance-block">
                       <div className="dm-provenance-line">
                         <span>
                           {t("From Routine")} · {turn.name}
@@ -1027,7 +1018,7 @@ export function HomeChatStage({
                 if (turn.kind === "ask_card") {
                   if (turn.skipped) {
                     return (
-                      <section key={turn.id} className="dm-skipped" data-control="ask" data-committed="true">
+                      <section key={messageKey} className="dm-skipped" data-control="ask" data-committed="true">
                         <span dir="auto">{turn.prompt}</span>
                         <span className="dm-badge">{t("Skipped")}</span>
                       </section>
@@ -1035,7 +1026,7 @@ export function HomeChatStage({
                   }
                   const hasAnswerInOptions = turn.options.includes(turn.answer);
                   return (
-                    <section key={turn.id} className="dm-prompt-card dm-control-committed" data-control="ask" data-committed="true">
+                    <section key={messageKey} className="dm-prompt-card dm-control-committed" data-control="ask" data-committed="true">
                       {turn.prompt ? (
                         <h3 className="dm-prompt-title" dir="auto">
                           {turn.prompt}
@@ -1077,7 +1068,7 @@ export function HomeChatStage({
                     const isEnabledNow = !snap.disabledPlugins.includes(appId);
                     return (
                       <section
-                        key={turn.id}
+                        key={messageKey}
                         className="dm-control-card"
                         data-control="connector"
                         data-committed={isEnabledNow ? "true" : "false"}
@@ -1118,11 +1109,11 @@ export function HomeChatStage({
                     );
                   }
                   return (
-                    <section key={turn.id} className="dm-control-card" data-control="permission" data-committed="true">
+                    <section key={messageKey} className="dm-control-card" data-control="permission" data-committed="true">
                       <div className="dm-control-row">
                         <div className="dm-work-main">
                           <strong className="dm-work-title" dir="auto">
-                            {turn.title}
+                            {turn.title || actionName(turn.tool ?? "", t)}
                           </strong>
                           {turn.summary ? <span className="dm-work-sub">{turn.summary}</span> : null}
                         </div>
@@ -1155,7 +1146,7 @@ export function HomeChatStage({
                     t,
                   );
                   return (
-                    <section key={turn.id} className="dm-control-card" data-control="routine" data-routine-card-id={turn.routineId}>
+                    <section key={messageKey} className="dm-control-card" data-control="routine" data-routine-card-id={turn.routineId}>
                       <div className="dm-control-row">
                         <span className="dm-drawer-glyph" aria-hidden="true">
                           ◷
@@ -1204,7 +1195,7 @@ export function HomeChatStage({
 
                 if (turn.kind === "skill_card") {
                   return (
-                    <section key={turn.id} className="dm-control-card" data-control="skill" data-skill-card-id={turn.skillId}>
+                    <section key={messageKey} className="dm-control-card" data-control="skill" data-skill-card-id={turn.skillId}>
                       <div className="dm-control-row">
                         <span className="dm-drawer-glyph" aria-hidden="true">
                           ✦
@@ -1266,7 +1257,7 @@ export function HomeChatStage({
                         </div>
                       ) : null}
 
-                      {!turn.streaming ? (
+                      {!turn.streaming && current ? (
                         <div className="dm-turn-actions">
                           <button
                             type="button"
@@ -1310,8 +1301,8 @@ export function HomeChatStage({
                     if (parsed.kind === "plugin_actions") {
                       return (
                         <InlinePluginActionsCard
-                          key={turn.id}
-                          job={activeForCurrentBot.job}
+                          key={messageKey}
+                          job={task.job}
                           deliverable={turn.deliverable}
                           preview={parsed}
                           plugins={snap.plugins}
@@ -1335,14 +1326,14 @@ export function HomeChatStage({
                     >
                       <DeliverableAttachmentCard
                         useFile={useFile}
-                        job={activeForCurrentBot.job}
+                        job={task.job}
                         deliverable={turn.deliverable}
                         receipts={snap.receipts}
                         canManageCity={snap.canManageCity}
                         cityClosed={snap.cityClosed}
                         busy={snap.busy}
                         adopt={adopt}
-                        onOpenCanvas={() => uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: turn.deliverable.id })}
+                        onOpenCanvas={() => uiActions.openCanvas({ job: task.job, deliverableId: turn.deliverable.id })}
                         go={go}
                         toast={toast}
                         t={t}
@@ -1353,19 +1344,36 @@ export function HomeChatStage({
 
                 return (
                   <RecoveryCard
-                    key={`${turn.id}:${turn.seq}`}
-                    task={activeForCurrentBot}
+                    key={messageKey}
+                    task={task}
                     turn={turn}
                     snap={snap}
                     resume={resume}
-                    onRetry={onRetryActive}
-                    onFollowUp={() => composerInputRef.current?.focus()}
+                    onRetry={current ? onRetryActive : async () => onOpenHandoff({ job: task.job, bot: task.bot })}
+                    onFollowUp={() => (current ? composerInputRef.current?.focus() : onOpenHandoff({ job: task.job, bot: task.bot }))}
                     message={taskErrorText}
                     t={t}
                   />
                 );
               })}
 
+              {snap.libraryTasks
+                .filter(
+                  (item) =>
+                    item.job !== activeForCurrentBot.job &&
+                    item.state === "waiting_approval" &&
+                    rows.some((row) => row.task.job === item.job),
+                )
+                .map((item) => (
+                  <button
+                    type="button"
+                    className="dm-pill-btn"
+                    key={item.job}
+                    onClick={() => onOpenHandoff({ job: item.job, bot: item.bot })}
+                  >
+                    {item.question?.prompt || t("Needs Your Input")}
+                  </button>
+                ))}
               {liveActivity?.group ? null : progress}
 
               {question ? (
@@ -1416,24 +1424,24 @@ export function HomeChatStage({
                 <section className="dm-action-box" data-control="permission" aria-label={t("Needs Your Input")}>
                   <div className="dm-action-head">
                     <h3 className="dm-action-title">{t("Needs Your Input")}</h3>
-                    <span className="dm-code-chip">{destination ?? pendingTool}</span>
+                    <span className="dm-badge">{actionName(pendingTool ?? "", t)}</span>
                   </div>
-                  {destination ? (
-                    <div className="dm-work-title" dir="auto">
-                      {snap.city}
-                    </div>
+                  {publishes ? (
+                    <details>
+                      <summary>{t("Destination")}</summary>
+                      <span dir="auto">{snap.city}</span>
+                    </details>
                   ) : null}
-                  <details className="dm-trace-details" open={destination !== undefined}>
-                    <summary className="dm-trace-pill">{t("Parameters")}</summary>
-                    <div className="dm-trace-panel">
-                      <pre className="dm-code">{activeForCurrentBot.pending.input}</pre>
-                    </div>
-                  </details>
+                  {pendingReview ? (
+                    <ReviewValue value={pendingReview} t={t} />
+                  ) : (
+                    <p role="alert">{t("This action couldn’t be displayed. Ask the Bot to prepare it again.")}</p>
+                  )}
                   <div className="dm-acts">
                     <Button
                       type="button"
                       variant="primary"
-                      disabled={snap.busy || snap.mode !== "agent"}
+                      disabled={snap.busy || snap.mode !== "agent" || !pendingReview}
                       onClick={() =>
                         void answer({
                           job: activeForCurrentBot.job,
@@ -1462,61 +1470,6 @@ export function HomeChatStage({
                     </Button>
                   </div>
                 </section>
-              ) : null}
-
-              {checkpoints.length > 0 ? (
-                <div className="dm-cp-strip">
-                  <div className="dm-cp-pills">
-                    {checkpoints.map((cp) => (
-                      <button
-                        key={cp.seq}
-                        type="button"
-                        className="dm-cp-pill"
-                        data-checkpoint-seq={cp.seq}
-                        disabled={snap.busy || snap.mode !== "agent"}
-                        onClick={() =>
-                          uiActions.openRestore(
-                            ui.restoreSeq === cp.seq && ui.restoreJob === activeForCurrentBot.job
-                              ? null
-                              : { job: activeForCurrentBot.job, seq: cp.seq },
-                          )
-                        }
-                      >
-                        <span>
-                          #{cp.seq} · {cp.label} ({formatBytes(cp.bytes)})
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {ui.restoreSeq !== null && (ui.restoreJob === null || ui.restoreJob === activeForCurrentBot.job) ? (
-                    <div className="dm-action-box">
-                      <div className="dm-row">
-                        <strong>
-                          {t("Checkpoint")} · #{ui.restoreSeq}
-                        </strong>
-                      </div>
-                      <Textarea
-                        className="dm-textarea-compact"
-                        rows={2}
-                        value={ui.restoreAsk}
-                        onChange={(e) => uiActions.setRestoreAsk(e.target.value)}
-                        placeholder={t("Optional instruction after restoring or branching…")}
-                      />
-                      <div className="dm-acts">
-                        <Button type="button" variant="primary" disabled={snap.busy} onClick={() => void onRestoreConfirm()}>
-                          {t("Restore")}
-                        </Button>
-                        <Button type="button" variant="ghost" disabled={snap.busy} onClick={() => void onBranchConfirm()}>
-                          {t("Branch")}
-                        </Button>
-                        <Button type="button" variant="ghost" onClick={() => uiActions.openRestore(null)}>
-                          {t("Cancel")}
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
               ) : null}
             </>
           )}
@@ -1562,6 +1515,7 @@ export function HomeChatStage({
           dispatch={dispatch}
           answer={answer}
           steer={steer}
+          resume={resume}
           handoffBot={handoffBot}
           stop={stop}
           toast={toast}

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
+import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
@@ -1118,6 +1118,10 @@ test("a handoff returns only its own draft IDs even on the same target Bot", asy
     { state: "done", deliverableIds: [drafts?.[1]?.id] },
   ]);
   expect(results[0].handoffSeq).not.toBe(results[1].handoffSeq);
+  h.runner.say(asker, job, "Compare the returned drafts");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("We are organizing a workshop.");
+  expect(h.prompts.at(-1)).toContain("We are hosting a reading group.");
 });
 
 test("a waiting handoff cannot be resumed, skipped or completed by a second request to that Bot", async () => {
@@ -1210,4 +1214,78 @@ test("a failed handoff saves available progress, reports no provider data and ca
   h.runner.say(asker, target.job, `/resume ${seq}`);
   await h.runner.drain();
   expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Ready now." });
+});
+
+test("the city Bot marks only the current coordinator’s own messages for a continuous chat", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, owner: city, ask: "My next step" });
+  await h.runner.drain();
+  const read = async (who: string) => {
+    const view = await h.provider.call("get", { job }, { asker: who, to: city });
+    if (!Array.isArray(view.events)) throw new Error("Missing events");
+    return view.events.flatMap((entry) => {
+      const event = asObject(entry);
+      return event?.kind === "user" && typeof event.data === "string" ? [JSON.parse(event.data)] : [];
+    });
+  };
+  expect(await read(asker)).toMatchObject([{ text: "My next step", inChat: true }]);
+  expect(await read(other)).toMatchObject([{ inChat: false }]);
+  expect(JSON.stringify(await read(other))).not.toContain(asker);
+});
+
+test("resume cannot bypass an unanswered question by stopping the Bot", async () => {
+  const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
+  const h = mount(workspace(), () => ({ calls: [question] }));
+  const { job } = h.runner.start(asker, { ...home, ask: "Plan a meeting", owner: city });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("waiting_approval");
+  h.runner.stop(asker, job);
+  await h.runner.drain();
+  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+  expect(() => h.runner.say(asker, job, `/resume ${seq}`)).toThrow();
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+});
+
+test("a city handoff alerts only its requesting coordinator and only on the originating Bot", async () => {
+  const root = workspace();
+  const h = mount(root, () => ({ text: "Ready." }));
+  const { job } = h.runner.start(asker, { owner: city, bot: "pol", continueBot: true, ask: "Plan" });
+  h.runner.start(other, { owner: city, bot: "pol", continueBot: true, ask: "Unrelated" });
+  await h.runner.drain();
+  await h.runner.handoff(asker, { owner: city, fromJob: job, fromBot: "pol", toBot: "content", summary: "Plan", ask: "Edit" });
+  await h.runner.drain();
+  h.close();
+  const again = mount(root);
+  const inspect = async (who: string, bot: string, markRead = false) =>
+    again.provider.call("bot-home", { owner: city, bot, markRead }, { asker: who, to: city });
+  expect(await inspect(asker, "content")).toMatchObject({ unread: 0 });
+  expect(await inspect(other, "pol", true)).toMatchObject({ unread: 0 });
+  expect(await inspect(asker, "pol")).toMatchObject({ job, unread: 1 });
+  expect(await inspect(asker, "pol", true)).toMatchObject({ job, unread: 0 });
+  expect(await inspect(asker, "pol")).toMatchObject({ unread: 0 });
+});
+
+test("a handoff that returns while the first Bot is writing is still available on the next turn", async () => {
+  const hold = Promise.withResolvers<Partial<AgentChatAnswer>>();
+  const h = mount(workspace(), (prompt) =>
+    prompt === "Start" ? hold.promise : { text: prompt.includes("Fast result") ? "Meeting starts at nine" : "Acknowledged" },
+  );
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
+  try {
+    await vi.waitFor(() => expect(h.prompts[0]).toBe("Start"), { timeout: 5000 });
+    await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Calendar", ask: "Fast result" });
+    await vi.waitFor(() => expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Meeting starts at nine" }), {
+      timeout: 5000,
+    });
+  } finally {
+    hold.resolve({ text: "I'll have the time shortly." });
+    await h.runner.drain();
+  }
+  h.runner.say(asker, job, "What time?");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("Meeting starts at nine");
+  h.runner.say(asker, job, "New topic");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toBe("New topic");
 });

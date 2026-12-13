@@ -30,6 +30,8 @@ export function resumeInstruction(db: DatabaseSync, job: AgentJobRow, seq: numbe
     !job.taskId ||
     job.pending ||
     job.question ||
+    previous?.kind === "approval_req" ||
+    previous?.kind === "question" ||
     (previous?.kind === "approval_res" && previous.skipped === 1) ||
     db
       .prepare(

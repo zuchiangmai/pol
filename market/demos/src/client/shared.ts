@@ -20,6 +20,7 @@ import type {
   DemosAttachment,
   DemosBot,
   DemosCityPass,
+  DemosDeliverable,
   DemosMemoryItem,
   DemosRoutineItem,
   DemosScope,
@@ -40,7 +41,17 @@ export interface DemosFace {
   saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
   grantCityPass(input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>>;
   revokeCityPass(bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>>;
-  open(job: string): Promise<ActionOutcome<{ readonly job: string }>>;
+  open(
+    job: string,
+    output?: string,
+  ): Promise<
+    ActionOutcome<{
+      readonly job: string;
+      readonly bot: string;
+      readonly owner: string;
+      readonly deliverables: readonly DemosDeliverable[];
+    }>
+  >;
   dispatch(input: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
   answer(input: {
     readonly choice?: string;

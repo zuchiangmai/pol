@@ -16,7 +16,7 @@ export function apply(ctx: Context): void {
     saveBot: (input) => cmds.saveBot(input),
     grantCityPass: (input) => cmds.grantPass(input),
     revokeCityPass: (bot) => cmds.revokePass({ bot }),
-    open: (job) => cmds.open({ job }),
+    open: (job, output) => cmds.open({ job, ...(output !== undefined ? { output } : {}) }),
     dispatch: (input) => cmds.dispatch(input),
     answer: (input) => cmds.answer(input),
     resume: (input) => cmds.resume(input),

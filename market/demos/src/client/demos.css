@@ -1206,41 +1206,23 @@
   overflow: auto;
 }
 
-.dm-activity-note {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+.dm-activity-log {
+  list-style: none;
+  margin: 0;
   color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.dm-activity-log li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 
 @media (pointer: coarse) {
-  .dm-activity-toggle,
-  .dm-activity-log .dm-trace-pill {
+  .dm-activity-toggle {
     min-height: 44px;
   }
-}
-
-.dm-trace-details {
-  max-width: 100%;
-}
-
-.dm-trace-pill {
-  list-style: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 3px 11px;
-  border-radius: var(--ui-radius-full);
-  background: var(--dm-bubble-bg);
-  color: var(--ui-muted);
-  font-size: 12px;
-  cursor: pointer;
-  max-width: 100%;
-}
-
-.dm-trace-pill::-webkit-details-marker {
-  display: none;
 }
 
 .dm-trace-dot {
@@ -1257,28 +1239,6 @@
 
 .dm-trace-dot[data-ok="pending"] {
   background: var(--ui-muted);
-}
-
-.dm-trace-name {
-  overflow-wrap: anywhere;
-  font-family: var(--ui-font-mono);
-  color: var(--ui-ink);
-  font-weight: 600;
-}
-
-.dm-trace-summary {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 360px;
-}
-
-.dm-trace-panel {
-  margin-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 560px;
 }
 
 .dm-sources-row {
@@ -2552,36 +2512,24 @@
   width: 100%;
 }
 
-.dm-cp-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.dm-cp-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.dm-cp-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 11px;
-  border-radius: var(--ui-radius-full);
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  color: var(--ui-muted);
-  font-size: 12px;
+.dm-versions > summary {
   cursor: pointer;
+  color: var(--ui-muted);
+  font-weight: 500;
+  font-size: 14px;
+  padding-block: 10px;
 }
 
-.dm-cp-pill:hover {
-  background: var(--ui-hover);
+.dm-versions > summary:hover {
   color: var(--ui-ink);
+}
+
+.dm-versions .dm-action-box {
+  margin-block: 4px 12px;
+}
+
+.dm-versions .dm-drawer-item[aria-expanded="true"] {
+  background: var(--ui-hover);
 }
 
 .dm-textarea-compact {
@@ -2755,16 +2703,26 @@
   margin: 4px 0;
 }
 
-.dm-code {
+.dm-review-fields {
+  display: grid;
+  gap: 10px;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--ui-radius-sm);
-  border: 1px solid var(--ui-line);
-  background: var(--ui-bg);
-  font-family: var(--ui-font-mono);
+}
+
+.dm-review-fields dt {
   font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.dm-review-fields dd {
+  margin: 3px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.dm-review-list {
+  padding-inline-start: 1.4em;
+  margin: 0;
 }
 
 .dm-empty {

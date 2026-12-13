@@ -205,6 +205,7 @@ export interface AgentBotHeadRow {
 
 export interface UpsertBotHeadInput {
   readonly city: string;
+  readonly asker?: string;
   readonly owner: string;
   readonly bot: string;
   readonly homeJobId?: string | null;
@@ -409,6 +410,7 @@ const SCHEMA = `
     latest_ckpt_job_id text,
     latest_ckpt_seq integer,
     latest_ckpt_bytes integer,
+    unread_count integer not null default 0,
     primary key(city, asker, bot_id)
   ) strict;
 
@@ -904,6 +906,16 @@ export class AgentStore {
     this.db.exec("pragma busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     this.manuscripts = new ManuscriptStore(this.db);
+    if (
+      !this.db
+        .prepare("pragma table_info(agent_bot_sessions)")
+        .all()
+        .some((col) => col.name === "unread_count")
+    ) {
+      this.db.exec("alter table agent_bot_sessions add column unread_count integer not null default 0");
+      this.db.exec(`update agent_bot_sessions as s set unread_count = h.unread_count
+        from agent_bot_heads as h where h.city = s.city and h.owner_did = s.city and h.bot_id = s.bot_id and h.home_job_id = s.home_job_id`);
+    }
     if (
       !this.db
         .prepare("pragma table_info(agent_memories)")
@@ -1462,6 +1474,13 @@ export class AgentStore {
               input.latestCkptBytes ?? null,
             );
         }
+      }
+      if (input.owner === input.city && input.asker && (input.markRead || input.unreadDelta)) {
+        this.db
+          .prepare(`update agent_bot_sessions set unread_count =
+            case when ? then 0 else max(0, unread_count + ?) end
+            where city = ? and asker = ? and bot_id = ?`)
+          .run(input.markRead ? 1 : 0, Math.trunc(input.unreadDelta ?? 0), input.city, input.asker, cleanBot);
       }
       const saved = this.getBotHead(input.city, input.owner, cleanBot);
       if (!saved) throw new Error("failed to persist agent_bot_heads entry");

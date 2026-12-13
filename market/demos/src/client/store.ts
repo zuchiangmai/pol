@@ -59,9 +59,6 @@ export interface DemosUiState {
   allAgentsOpen: boolean;
   connectorsOpen: boolean;
   shareMenuOpen: boolean;
-  restoreSeq: number | null;
-  restoreJob: string | null;
-  restoreAsk: string;
   confirmRemoveJob: string | null;
   canvasDeliverableId: string | null;
   canvasJobId: string | null;
@@ -90,15 +87,12 @@ function createInitialDemosUiState(): DemosUiState {
     handoffJob: "",
     handoffTargetBot: "",
     handoffNote: "",
-    handoffIncludeWorkspace: true,
+    handoffIncludeWorkspace: false,
     drawerOpen: false,
     drawerTab: "activity",
     allAgentsOpen: false,
     connectorsOpen: false,
     shareMenuOpen: false,
-    restoreSeq: null,
-    restoreJob: null,
-    restoreAsk: "",
     confirmRemoveJob: null,
     canvasDeliverableId: null,
     canvasJobId: null,
@@ -198,10 +192,7 @@ export const demosUiStore = () =>
         state.handoffJob = "";
         state.handoffNote = "";
         state.handoffTargetBot = "";
-        state.handoffIncludeWorkspace = true;
-        state.restoreSeq = null;
-        state.restoreJob = null;
-        state.restoreAsk = "";
+        state.handoffIncludeWorkspace = false;
         state.confirmRemoveJob = null;
         state.memoryAddOpen = false;
         state.memoryText = "";
@@ -233,6 +224,7 @@ export const demosUiStore = () =>
       openHandoff(state, job: string, targetBotId: string) {
         state.handoffJob = job;
         state.handoffTargetBot = targetBotId;
+        state.handoffIncludeWorkspace = false;
         state.handoffNote = "";
         state.plusOpen = false;
       },
@@ -281,14 +273,6 @@ export const demosUiStore = () =>
       },
       setShareMenuOpen(state, open: boolean) {
         state.shareMenuOpen = open;
-      },
-      openRestore(state, target: { readonly job: string; readonly seq: number } | null) {
-        state.restoreJob = target ? target.job : null;
-        state.restoreSeq = target ? target.seq : null;
-        state.restoreAsk = "";
-      },
-      setRestoreAsk(state, ask: string) {
-        state.restoreAsk = ask;
       },
       askRemove(state, job: string | null) {
         state.confirmRemoveJob = job;

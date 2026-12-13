@@ -10,7 +10,6 @@ const paths = {
   reply: "M9 5 3 11l6 6M4 11h8c6 0 8 3 9 8",
   copy: "M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1",
   download: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
-  id: "M5 9h16M3 15h16M10 3 6 21M18 3l-4 18",
 };
 
 function ActionIcon({ name }: { readonly name: keyof typeof paths }): ReactNode {
@@ -68,14 +67,13 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): void {
 
 type MessageProps = {
   readonly text: string;
-  readonly job: string;
   readonly onReply: (text: string) => void;
   readonly t: DemosTranslator;
   readonly toast: DemosProps["toast"];
   readonly children: ReactNode;
 } & ({ readonly kind: "user" | "assistant"; readonly fileName?: never } | { readonly kind: "file"; readonly fileName: string });
 
-export function Message({ kind, text, job, fileName, onReply, t, toast, children }: MessageProps): ReactNode {
+export function Message({ kind, text, fileName, onReply, t, toast, children }: MessageProps): ReactNode {
   const [at, setAt] = useState<DOMRect>();
   const [reaction, setReaction] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
@@ -227,10 +225,6 @@ export function Message({ kind, text, job, fileName, onReply, t, toast, children
                 {t("Copy")}
               </button>
             )}
-            <button type="button" className="dm-dock-menu-item" role="menuitem" onClick={() => void copy(job)}>
-              <ActionIcon name="id" />
-              {t("Copy Task ID")}
-            </button>
           </PopoverContent>
         </Popover>
       ) : null}

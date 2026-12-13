@@ -182,7 +182,7 @@ export interface DemosCommandOps {
       readonly webEnabled: boolean;
     }>
   >;
-  open(jobId: string): Promise<DemosTaskDetail | undefined>;
+  open(jobId: string, output?: string): Promise<DemosTaskDetail | undefined>;
   dispatch(options: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
   answer(input: {
     readonly choice: string;
@@ -1036,6 +1036,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "read",
       args: s.object({
         job: s.doc(s.string(120), "Task job identifier to open"),
+        output: s.optional(s.doc(s.string(120), "Inspect one deliverable without switching Bots")),
         limit: s.optional(s.doc(s.int(), "Optional maximum number of deliverables to return")),
         cursor: s.optional(s.doc(s.string(256), "Optional deliverable pagination cursor")),
       }),
@@ -1065,7 +1066,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       nextStep: "Run demos list to inspect available task job identifiers.",
       async run(args) {
         await ops.ensureReady();
-        const detail = await ops.open(args.job);
+        const detail = await ops.open(args.job, args.output);
         if (!detail) {
           return {
             ok: false,
@@ -1078,7 +1079,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           };
         }
         const recovery = recoveryFor(detail);
-        const delivPage = paginateByKey(detail.deliverables, (d) => d.id, args.limit, args.cursor);
+        const outputs = args.output === undefined ? detail.deliverables : detail.deliverables.filter((d) => d.id === args.output);
+        const delivPage = paginateByKey(outputs, (d) => d.id, args.limit, args.cursor);
         return {
           ok: true,
           data: {

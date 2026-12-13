@@ -17,7 +17,6 @@ import "./bot-lifecycle.css";
 interface AgentRosterProps {
   readonly me: string;
   readonly activeBot: DemosBot;
-  readonly activeJobId?: string;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
   readonly locked: boolean;
@@ -136,7 +135,7 @@ function NewWindowMenuIcon(): ReactNode {
   );
 }
 
-function CopyIdMenuIcon(): ReactNode {
+function CopyLinkMenuIcon(): ReactNode {
   return (
     <svg className="dm-ctx-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="5.3" y="5.3" width="8.2" height="8.2" rx="1.9" stroke="currentColor" strokeWidth="1.45" />
@@ -202,7 +201,6 @@ function PinnedStarBadge(): ReactNode {
 export function AgentRosterDock({
   me,
   activeBot,
-  activeJobId,
   bots,
   deletedBots,
   locked,
@@ -455,9 +453,6 @@ export function AgentRosterDock({
   const previewSnippet = previewBot ? previewMeta?.summary || botSummaryOf(previewBot, t) : "";
 
   const menuBot = contextMenu ? bots.find((b) => b.id === contextMenu.botId) : undefined;
-  const menuConversationId = menuBot
-    ? (menuBot.id === activeBot.id && activeJobId) || botStatuses[menuBot.id]?.job || tasks.find((tk) => tk.bot === menuBot.id)?.job
-    : undefined;
   const menuBotPinned = menuBot ? pinnedSet.has(menuBot.id) : false;
   const menuBotUnread = menuBot ? unreadSet.has(menuBot.id) || (botStatuses[menuBot.id]?.unread ?? 0) > 0 : false;
   const replaceCandidates = useMemo(() => {
@@ -481,22 +476,21 @@ export function AgentRosterDock({
     void configure({ unreadBots: nextUnread });
   };
 
+  const botPath = (id: string) => `${globalThis.location?.pathname || "/demos"}?bot=${encodeURIComponent(id)}`;
+
   const handleOpenNewWindow = (): void => {
     if (!menuBot) return;
     setContextMenu(null);
-    const pathname =
-      typeof globalThis.location?.pathname === "string" && globalThis.location.pathname ? globalThis.location.pathname : "/demos";
-    const url = `${pathname}?bot=${encodeURIComponent(menuBot.id)}`;
-    globalThis.open?.(url, "_blank", "noopener,noreferrer");
+    globalThis.open?.(botPath(menuBot.id), "_blank", "noopener,noreferrer");
   };
 
-  const handleCopyConversationId = async (): Promise<void> => {
+  const handleCopyLink = async (): Promise<void> => {
     if (!menuBot) return;
-    if (!menuConversationId) return;
-    const convId = menuConversationId;
     setContextMenu(null);
-    const copied = await copyToClipboardSafe(convId);
-    toast(copied ? t("Copied conversation ID.") : convId);
+    const origin = globalThis.location?.origin;
+    const url = (origin && origin !== "null" ? origin : "") + botPath(menuBot.id);
+    const copied = await copyToClipboardSafe(url);
+    toast(copied ? t("Copied") : t("Couldn’t copy."), !copied);
   };
 
   const handleHideFromSidebar = (): void => {
@@ -689,12 +683,11 @@ export function AgentRosterDock({
                   type="button"
                   className="dm-dock-menu-item"
                   role="menuitem"
-                  data-menu-action="copy-id"
-                  disabled={!menuConversationId}
-                  onClick={() => void handleCopyConversationId()}
+                  data-menu-action="copy-link"
+                  onClick={() => void handleCopyLink()}
                 >
-                  <CopyIdMenuIcon />
-                  <span>{t("Copy Conversation ID")}</span>
+                  <CopyLinkMenuIcon />
+                  <span>{t("Copy Bot Link")}</span>
                 </button>
 
                 <hr className="dm-dock-menu-sep" />

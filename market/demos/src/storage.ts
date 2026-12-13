@@ -245,6 +245,20 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   };
 }
 
+function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventItem[] {
+  if (events.length <= MAX_STORED_EVENTS_ITEMS) return events;
+  const retained = new Set(events.slice(-40));
+  for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
+    const event = events[i];
+    if (event && !["tool_call", "tool_result", "checkpoint"].includes(event.kind)) retained.add(event);
+  }
+  for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
+    const event = events[i];
+    if (event) retained.add(event);
+  }
+  return events.filter((event) => retained.has(event));
+}
+
 export function serializeTask(task: DemosTaskDetail): ValueMap {
   return {
     job: task.job,
@@ -284,7 +298,7 @@ export function serializeTask(task: DemosTaskDetail): ValueMap {
         ...(b.alt !== undefined ? { alt: b.alt } : {}),
       })),
     })),
-    events: task.events.slice(-MAX_STORED_EVENTS_ITEMS).map((ev) => ({
+    events: recentEvents(task.events).map((ev) => ({
       seq: ev.seq,
       kind: ev.kind,
       at: ev.at,

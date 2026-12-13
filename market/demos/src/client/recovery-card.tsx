@@ -54,17 +54,24 @@ export function RecoveryCard({
   const failed = turn.status === "failed";
   const label = failed ? t("Failed") : t("Stopped");
   const completed = task.plan.filter((step) => step.status === "done").length;
+  const canContinue =
+    action.kind === "resume" &&
+    /^(?:step limit reached|This turn reached its |The reply reached its output limit|The response was truncated)/i.test(turn.message);
   const reason = after
     ? t("The task paused at the daily limit.")
-    : turn.message === "stopped by user"
-      ? t("Stopped by you.")
-      : turn.message === "host shutting down"
-        ? t("Work was interrupted.")
-        : turn.message
-          ? message(turn.message)
-          : failed
-            ? t("Task failed.")
-            : t("Task stopped.");
+    : canContinue
+      ? t("Your progress is saved. Resume when you’re ready.")
+      : /context window|conversation is too long|earlier checkpoint/i.test(turn.message)
+        ? t("There’s too much to process at once. Tell me which part to focus on.")
+        : turn.message === "stopped by user"
+          ? t("Stopped by you.")
+          : turn.message === "host shutting down"
+            ? t("Work was interrupted.")
+            : turn.message
+              ? message(turn.message)
+              : failed
+                ? t("Task failed.")
+                : t("Task stopped.");
 
   return (
     <section className="dm-action-box dm-status-card" data-status={turn.status} role={failed ? "alert" : "status"} aria-label={label}>
@@ -104,7 +111,7 @@ export function RecoveryCard({
               {action.kind === "retry" ? t("Retry") : t("Resume")}
             </Button>
           ) : null}
-          {action.kind !== "retry" && !locked ? (
+          {action.kind === "manual" ? (
             <Button type="button" variant="ghost" disabled={snap.busy || snap.mode === "none"} onClick={onFollowUp}>
               {t("Follow Up")}
             </Button>

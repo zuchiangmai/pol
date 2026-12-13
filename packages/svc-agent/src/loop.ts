@@ -822,6 +822,7 @@ export class AgentRunner {
         this.store.upsertBotHead({
           city: this.city,
           owner,
+          asker,
           bot,
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
           taint: mergedJobTaint,
@@ -1044,6 +1045,7 @@ export class AgentRunner {
         this.store.upsertBotHead({
           city: this.city,
           owner,
+          asker,
           bot,
           ...(input.continueBot === true || !botHead?.homeJobId ? { homeJobId: job.id } : {}),
           ...(input.soul !== undefined ? { soul: explicitSoul ?? null } : {}),
@@ -1229,7 +1231,7 @@ export class AgentRunner {
           extraTaint: sourceTaint,
           ...(handoffArchive ? { branchArchive: handoffArchive } : {}),
           ...(input.includeWorkspace === true && srcJob ? { copyAttachmentsFromJobId: srcJob.id } : {}),
-          incrementUnreadOnStart: true,
+          incrementUnreadOnStart: owner !== this.city || !currentSource,
         },
       );
 
@@ -1804,6 +1806,7 @@ export class AgentRunner {
           this.store.upsertBotHead({
             city: this.city,
             owner: run.owner,
+            asker: run.asker,
             bot: hook.bot,
             unreadDelta: 1,
             updatedAt: now,

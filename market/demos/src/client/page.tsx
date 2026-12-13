@@ -3,11 +3,12 @@ import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
+import { type DemosDeliverable, previewDeliverable } from "../model.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
-import { HomeChatStage } from "./home-chat.tsx";
+import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
 import { draftFor } from "./store.ts";
@@ -61,19 +62,25 @@ export function DemosPage({
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const urlBotSyncedRef = useRef(false);
-  const shell = useRef<HTMLDivElement>(null);
   const visit = useRef(0);
-  const [result, setResult] = useState<HandoffTarget>();
-
+  const source = JSON.stringify([snap.city, snap.me, snap.activeBot.id]);
+  const [returned, setReturned] = useState<{ source: string; job: string; bot: string; deliverables: readonly DemosDeliverable[] }>();
   const openHandoff = async (target: HandoffTarget) => {
     const revision = ++visit.current;
-    const res = await open(target.job);
+    const res = await open(target.job, target.output);
     if (revision !== visit.current) return;
-    if (!res.ok) {
-      toast(t("Couldn’t open this chat."), true);
+    if (!res.ok || res.data.job !== target.job || res.data.bot !== target.bot || res.data.owner !== snap.city) {
+      toast(target.output ? t("This result is no longer available.") : t("Couldn’t open this chat."), true);
       return;
     }
-    if (target.output) setResult(target);
+    if (!target.output) return;
+    const item = res.data.deliverables.find((entry) => entry.id === target.output);
+    if (!item) {
+      toast(t("This result is no longer available."), true);
+      return;
+    }
+    setReturned({ source, job: target.job, bot: target.bot, deliverables: [item] });
+    uiActions.openCanvas({ job: target.job, deliverableId: item.id });
   };
 
   useEffect(() => {
@@ -81,28 +88,17 @@ export function DemosPage({
     uiActions.syncDraftBot(snap.activeBot.id);
   }, [snap.ready, snap.canManageCity, snap.activeBot.id, uiActions]);
 
+  const showingReturned =
+    returned &&
+    source === returned.source &&
+    snap.canManageCity &&
+    ui.drawerOpen &&
+    ui.drawerTab === "canvas" &&
+    returned.job === ui.canvasJobId &&
+    snap.bots.some((bot) => bot.id === returned.bot);
   useEffect(() => {
-    if (!result) return;
-    setResult(undefined);
-    if (!result.output || result.job !== activeForCurrentBot?.job || result.bot !== activeForCurrentBot.bot) return;
-    const item = activeForCurrentBot.deliverables.find((entry) => entry.id === result.output);
-    if (!item) {
-      toast(t("This result is no longer available."), true);
-      return;
-    }
-    if (item.kind === "plugin_actions") {
-      const cards = shell.current?.querySelectorAll<HTMLElement>('.dm-stage [data-control="actions"]') ?? [];
-      const card = Array.from(cards).find((entry) => entry.dataset.deliverableId === result.output);
-      if (card) {
-        card.focus({ preventScroll: true });
-        card.scrollIntoView?.({ block: "center" });
-      } else {
-        toast(t("This result is no longer available."), true);
-      }
-      return;
-    }
-    uiActions.openCanvas({ job: result.job, deliverableId: result.output });
-  }, [result, activeForCurrentBot, uiActions, t, toast]);
+    if (returned && !showingReturned) setReturned(undefined);
+  }, [returned, showingReturned]);
 
   useEffect(() => {
     if (!snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
@@ -122,13 +118,16 @@ export function DemosPage({
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;
   }, [ui.drawerOpen, ui.drawerTab]);
 
-  const canvasTask =
-    ui.drawerOpen && ui.drawerTab === "canvas"
+  const canvasTask = showingReturned
+    ? returned
+    : ui.drawerOpen && ui.drawerTab === "canvas"
       ? ui.canvasJobId && ui.canvasJobId !== activeForCurrentBot?.job
         ? snap.libraryTasks.find((task) => task.job === ui.canvasJobId)
         : activeForCurrentBot
       : undefined;
   const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
+
+  const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
 
   const backTarget = { label: t("Home"), go: () => go("/") };
   const plain = <PageBar title={title} picture={null} back={backTarget} />;
@@ -199,11 +198,10 @@ export function DemosPage({
         </main>
       ) : (
         <>
-          <div className="dm-shell" data-drawer={drawerMode} ref={shell}>
+          <div className="dm-shell" data-drawer={drawerMode}>
             <AgentRosterDock
               me={snap.me}
               activeBot={snap.activeBot}
-              {...(activeForCurrentBot ? { activeJobId: activeForCurrentBot.job } : {})}
               bots={snap.bots}
               deletedBots={snap.deletedBots}
               onDeleteBot={lifecycle.requestDelete}
@@ -246,8 +244,6 @@ export function DemosPage({
                 answer={answer}
                 resume={resume}
                 steer={steer}
-                restore={restore}
-                branchCheckpoint={branchCheckpoint}
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
                 handoffBot={handoffBot}
@@ -264,6 +260,23 @@ export function DemosPage({
             {ui.drawerOpen && snap.bots.length > 0 ? (
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
+                  key={JSON.stringify([canvasTask.job, canvasDeliverable.id])}
+                  actionCard={
+                    actionPreview?.kind === "plugin_actions" ? (
+                      <InlinePluginActionsCard
+                        job={canvasTask.job}
+                        deliverable={canvasDeliverable}
+                        preview={actionPreview}
+                        plugins={snap.plugins}
+                        receipts={snap.receipts}
+                        cityClosed={snap.cityClosed}
+                        busy={snap.busy}
+                        runAction={runAction}
+                        toast={toast}
+                        t={t}
+                      />
+                    ) : null
+                  }
                   useFile={useFile}
                   job={canvasTask.job}
                   deliverable={canvasDeliverable}
@@ -276,12 +289,14 @@ export function DemosPage({
                   go={go}
                   toast={toast}
                   onSelectDeliverable={(id) => uiActions.openCanvas({ job: canvasTask.job, deliverableId: id })}
-                  onBackToProfile={() => uiActions.setDrawerTab(returnTab.current)}
+                  onBackToProfile={showingReturned ? undefined : () => uiActions.setDrawerTab(returnTab.current)}
                   onClose={() => uiActions.setDrawerOpen(false)}
                   t={t}
                 />
               ) : (
                 <AgentBrainDrawer
+                  restore={restore}
+                  branchCheckpoint={branchCheckpoint}
                   runRoutine={runRoutine}
                   canManageCity={snap.canManageCity}
                   go={go}

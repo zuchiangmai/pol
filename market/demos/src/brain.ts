@@ -55,6 +55,7 @@ export function createBrainOperations(deps: {
     | { readonly ok: true; readonly bot: DemosBot; readonly owner: string }
     | { readonly ok: false; readonly outcome: ActionOutcome<never> };
   readonly openTask: (jobId: string, activate: boolean) => Promise<DemosTaskDetail | undefined>;
+  readonly followJob: (jobId: string) => void;
   readonly dispatch: (options: DispatchOptions) => Promise<ActionOutcome<DispatchResult>>;
 }) {
   const { ctx, isDisposed, getLocal, updateLocal, resolveBotAndOwner, openTask, dispatch } = deps;
@@ -437,8 +438,8 @@ export function createBrainOperations(deps: {
               activeJobId: res.job,
             });
           if (srcJobId) {
-            void openTask(res.job, false);
-            await openTask(srcJobId, false);
+            deps.followJob(srcJobId);
+            deps.followJob(res.job);
           } else {
             await openTask(res.job, false);
           }
