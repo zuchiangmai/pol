@@ -1,5 +1,6 @@
 import { hookOf } from "@pol/ui/testing";
 import type { ReactNode } from "react";
+import { IdentityNav } from "../../client/ui-identity/src/client/me.tsx";
 import { plugin as apps } from "../src/client/apps.tsx";
 import { plugin as cities } from "../src/client/cities.tsx";
 import { plugin as data } from "../src/client/data.tsx";
@@ -34,26 +35,17 @@ function isSection(owner: object): owner is HallSectionOwner {
 export function HallFrame({ sub, companion, ...props }: Props): ReactNode {
   const themes = props.useThemes((state) => state);
   const visible = sections.map((p) => p.definition).filter((p) => !p.visible || p.visible(themes));
-  const titles = new Map(visible.map((p) => [p.id, p.label()]));
+  const titles = new Map<string, string | undefined>([["me", props.t("Identity")]]);
+  for (const definition of visible.filter((p) => p.order < 10)) titles.set(definition.id, definition.label());
   titles.set("services", props.words["pol-services"]("Services"));
-  const renderSlot: ShellProps["renderSlot"] = (name, owner) => {
+  for (const definition of visible.filter((p) => p.order >= 10)) titles.set(definition.id, definition.label());
+  const renderSlot: ShellProps["renderSlot"] = (name, owner, options) => {
     if (name === "hall.controls") return <DeveloperMode {...props} />;
     if (!isSection(owner)) throw new Error("Missing section owner");
-    const extra = companion?.(owner);
-    if (owner.place === "pane") {
-      const definition = visible.find((p) => p.id === owner.section);
-      return definition ? <SectionEntry definition={definition} {...props} {...owner} /> : extra;
-    }
-    const draw = (definition: typeof cities.definition) => (
-      <SectionEntry key={definition.id} definition={definition} {...props} {...owner} />
-    );
-    return (
-      <>
-        {visible.filter((p) => p.order < 10).map(draw)}
-        {extra}
-        {visible.filter((p) => p.order >= 10).map(draw)}
-      </>
-    );
+    const id = options?.only;
+    if (id === "me" && owner.place === "nav") return <IdentityNav {...props} {...owner} />;
+    const definition = visible.find((p) => p.id === id);
+    return definition ? <SectionEntry definition={definition} {...props} {...owner} /> : companion?.(owner);
   };
   return <HallPage {...props} sub={sub} useSections={hookOf(titles)} renderSlot={renderSlot} />;
 }

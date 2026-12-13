@@ -1,8 +1,8 @@
-import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
+import { Icon } from "@pol/ui-kit/figures";
 import { PageBar } from "@pol/ui-kit/page-bar";
-import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { type HallSectionOwner, HOME } from "../model.ts";
-import type { ShellProps } from "./kit.ts";
+import { PROFILE, type ShellProps } from "./kit.ts";
 import "@pol/ui-kit/kiln.css";
 import "./hall.css";
 
@@ -22,10 +22,13 @@ const MARK = { icon: "i-gear", color: "blue" } as const;
 export function HallPage(props: ShellProps): ReactNode {
   const { sub, renderSlot, renderFactorySlot, go, t, words, useSections } = props;
   const [first = "", ...rest] = (sub || "").split("/");
-  const sectionTitle = useSections((sections) => sections.get(first));
-  const at = first === "me" || sectionTitle !== undefined ? first : "";
-  const shown = at || "me";
-  const heading = sectionTitle ?? t("Identity");
+  const sections = useSections((entries) => entries);
+  const ids = [...sections.keys()];
+  const at = sections.get(first) ? first : "";
+  const shown = at || ids.find((id) => sections.get(id)) || "";
+  const title = words.kiln("Settings");
+  const heading = sections.get(shown) ?? title;
+  const hasProfile = sections.has(PROFILE);
   const inner = at ? rest.join("/") : "";
 
   const frame = useRef<HTMLDivElement>(null);
@@ -40,15 +43,14 @@ export function HallPage(props: ShellProps): ReactNode {
     if (main.current) main.current.scrollTop = 0;
   }, [shown, inner]);
 
-  const profile = shown === "me" ? inner : "";
-  const meOwner = useMemo<HallSectionOwner>(() => ({ section: "me", place: "pane", sub: profile, home: HOME }), [profile]);
+  const profile = shown === PROFILE ? inner : "";
+  const meOwner = useMemo<HallSectionOwner>(() => ({ section: PROFILE, place: "pane", sub: profile, home: HOME }), [profile]);
   const navOwner = useMemo<HallSectionOwner>(
     () => ({ section: shown, place: "nav", home: HOME, ...(at ? { sub: inner } : {}) }),
     [at, shown, inner],
   );
   const paneOwner = useMemo<HallSectionOwner>(() => ({ section: shown, place: "pane", sub: inner, home: HOME }), [shown, inner]);
-  const body = shown === "me" ? null : renderSlot("hall.section", paneOwner);
-  const title = words.kiln("Settings");
+  const body = shown && shown !== PROFILE ? renderSlot("hall.section", paneOwner, { only: shown }) : null;
   const innerParent = inner.includes("/") ? `${HOME}/${shown}/${inner.slice(0, inner.lastIndexOf("/"))}` : `${HOME}/${shown}`;
   const parentAddress = inner ? innerParent : "/settings";
   const plain = (
@@ -87,54 +89,31 @@ export function HallPage(props: ShellProps): ReactNode {
         {renderFactorySlot("city.line", {})}
         <div className="hl" data-at={at}>
           <aside className="hl-side">
-            <Nav {...props} shown={shown} replacePeer={at !== ""} navOwner={navOwner} />
+            <nav className="hl-nav">
+              {hasProfile ? renderSlot("hall.section", navOwner, { only: PROFILE }) : null}
+              <div className="hl-group">
+                {ids.map((id) =>
+                  id === PROFILE ? null : <Fragment key={id}>{renderSlot("hall.section", navOwner, { only: id })}</Fragment>,
+                )}
+              </div>
+              {renderSlot("hall.controls", {})}
+            </nav>
           </aside>
-          <main className="hl-main" ref={main}>
-            <header className={`hl-head${inner ? " deep" : ""}`}>
-              <h2>{heading}</h2>
-            </header>
-            <section className={`hl-sec${shown === "me" ? " on" : ""}`}>{renderSlot("hall.section", meOwner)}</section>
-            {body ? <section className="hl-sec on">{body}</section> : null}
-          </main>
+          {shown ? (
+            <main className="hl-main" ref={main}>
+              <header className={`hl-head${inner ? " deep" : ""}`}>
+                <h2>{heading}</h2>
+              </header>
+              {hasProfile ? (
+                <section className={`hl-sec${shown === PROFILE ? " on" : ""}`}>
+                  {renderSlot("hall.section", meOwner, { only: PROFILE })}
+                </section>
+              ) : null}
+              {body ? <section className="hl-sec on">{body}</section> : null}
+            </main>
+          ) : null}
         </div>
       </div>
     </div>
-  );
-}
-
-function Nav({
-  useMe,
-  useName,
-  useAvatar,
-  useFile,
-  renderSlot,
-  t,
-  shown,
-  replacePeer,
-  navOwner,
-}: ShellProps & {
-  readonly shown: string;
-  readonly replacePeer: boolean;
-  readonly navOwner: HallSectionOwner;
-}): ReactNode {
-  const did = useMe((m) => m.did) ?? "";
-  const name = useName(did);
-  const avatar = useAvatar(did, (a) => a);
-  const replaceAttr = replacePeer ? { "data-replace": "" } : {};
-  return (
-    <nav className="hl-nav">
-      <a className={`hl-me${shown === "me" ? " on" : ""}`} href={`${HOME}/me`} {...replaceAttr}>
-        <span>
-          <PersonAvatar did={did} avatar={did ? avatar : undefined} useFile={useFile} size={48} />
-        </span>
-        <span className="grow">
-          <b>{did ? name : ""}</b>
-          <span>{t("Recovery and devices")}</span>
-        </span>
-        <i className="hl-go">›</i>
-      </a>
-      <div className="hl-group">{renderSlot("hall.section", navOwner)}</div>
-      {renderSlot("hall.controls", {})}
-    </nav>
   );
 }

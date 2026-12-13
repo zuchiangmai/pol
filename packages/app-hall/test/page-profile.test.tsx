@@ -55,8 +55,7 @@ const inPlace = (app: App): (string | undefined)[] =>
     ?.entriesOfSlot("hall.section")
     .map((e) => e.options.id) ?? [];
 
-test("with no network 设置 opens and counts what is here, 服务 in its place; unloaded it is gone, and back once when loaded again", async () => {
-  history.replaceState(null, "", "/settings/hall/data");
+async function mountHall() {
   const fetched = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
   vi.stubGlobal("fetch", fetched);
   page = await boot(profiles.page, [layer], {
@@ -76,6 +75,53 @@ test("with no network 设置 opens and counts what is here, 服务 in its place;
   });
   await vi.waitFor(() => expect(inMain(app)).toContain("app-hall"), { timeout: 5000 });
   await vi.waitFor(() => expect(inPlace(app)).toContain("services"), { timeout: 5000 });
+  return { app, box, fetched };
+}
+
+test("a guest's profile route, navigation and heading follow the mounted Settings sections and controls", async () => {
+  history.replaceState(null, "", "/me");
+  const { app, box, fetched } = await mountHall();
+  const title = () => app.ctx.layout.titleOf(app.ctx.layout.panelInfo.getSnapshot());
+  const heading = () => box.querySelector(".hl-head h2")?.textContent;
+  const links = () => box.querySelectorAll('.hl-nav a[href="/settings/hall/me"]');
+  const disable = (id: string, disabled = true) => app.loader.update(id, { disabled });
+  await vi.waitFor(() => expect(box.querySelector(".hl-sec.on .meta")?.textContent).toBeTruthy());
+  expect(title()).toBe("身份");
+  expect(links()).toHaveLength(1);
+  expect(heading()).toBe("身份");
+  await disable("ui-identity");
+  await vi.waitFor(() => expect(links()).toHaveLength(0));
+  expect(title()).toBe("设置");
+  expect(heading()).toBe("城");
+  expect(box.querySelector(".hl")?.getAttribute("data-at")).toBe("");
+  expect(box.querySelector(".hl-sec.on")?.textContent).toBeTruthy();
+  expect(box.querySelector(".hl-sec:not(.on)")).toBeNull();
+
+  for (const id of ["hall-cities", "hall-lang", "hall-data", "hall-apps"]) await disable(id);
+  await vi.waitFor(() => expect(heading()).toBe("服务"));
+  await vi.waitFor(() => expect(box.querySelector(".hl-sec.on")?.textContent).toBeTruthy());
+  expect(box.querySelectorAll('.hl-nav a[href="/settings/vault"]')).toHaveLength(1);
+  await disable("app-services-ui");
+  await vi.waitFor(() => expect(heading()).toBeUndefined());
+  expect(box.querySelector('.hl-sec, .hl-nav a[href="/settings/hall/services"]')).toBeNull();
+  expect(box.querySelectorAll('.hl-nav a[href="/settings/vault"]')).toHaveLength(1);
+  expect(box.querySelectorAll(".hl-dev")).toHaveLength(1);
+  await disable("hall-developer");
+  await disable("app-vault-ui");
+  await vi.waitFor(() => expect(box.querySelector(".hl-nav a, .hl-dev, .hl-main")).toBeNull());
+
+  await disable("ui-identity", false);
+  await vi.waitFor(() => expect(box.querySelector(".hl-sec.on .meta")?.textContent).toBeTruthy());
+  expect(links()).toHaveLength(1);
+  expect(heading()).toBe("身份");
+  expect(title()).toBe("身份");
+  expect(box.querySelector(".hl")?.getAttribute("data-at")).toBe("me");
+  expect(fetched).not.toHaveBeenCalled();
+}, 30_000);
+
+test("with no network 设置 opens and counts what is here, 服务 in its place; unloaded it is gone, and back once when loaded again", async () => {
+  history.replaceState(null, "", "/settings/hall/data");
+  const { app, box, fetched } = await mountHall();
   await vi.waitFor(() => expect(box.querySelector(".pol-page .hl .hl-head h2")?.textContent).toBe("数据"), { timeout: 10_000 });
   await vi.waitFor(() => expect(box.querySelector('.hl-rows a[href="/settings/log"]')?.textContent).toMatch(/^\d+ 条 ›$/), {
     timeout: 10_000,

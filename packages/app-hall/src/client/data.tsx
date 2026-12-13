@@ -42,6 +42,13 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
       </>
     );
   };
+  const counts = new Map<string, number>();
+  const recent = signed.map((record) => {
+    const group = `${record.type}:${record.at}`;
+    const occurrence = (counts.get(group) ?? 0) + 1;
+    counts.set(group, occurrence);
+    return { record, key: `${group}:${occurrence}` };
+  });
   const share = space && space.quota > 0 ? Math.min(100, (space.used / space.quota) * 100) : 0;
   const waiting = [
     d.pending ? t("{n} not sent", { n: d.pending }) : "",
@@ -123,14 +130,14 @@ export function Data({ useHall, useKept, readSpace, recover, setSyncCity, keep, 
           </button>
         </li>
       </ul>
-      {signed.length ? (
+      {recent.length ? (
         <>
           <h3 className="hl-sub">{t("Recently Signed")}</h3>
           <ul className="plain set hl-rows">
-            {signed.map((r) => (
-              <li key={r.type + r.at}>
-                <span>{named(r)}</span>
-                <span className="meta">{fmt.date(r.at)}</span>
+            {recent.map(({ record, key }) => (
+              <li key={key}>
+                <span>{named(record)}</span>
+                <span className="meta">{fmt.date(record.at)}</span>
               </li>
             ))}
             <li>

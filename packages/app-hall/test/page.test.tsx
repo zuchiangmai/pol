@@ -313,6 +313,19 @@ test("防止浏览器清除 asks the browser to keep the data, and says so when 
   expect([on.disabled, on.getAttribute("aria-checked")]).toEqual([true, "true"]);
 });
 
+test("two signatures of one kind at the same instant keep separate rows", async () => {
+  const warning = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const record = { type: "me/box", at: 1494000000000 };
+    const { box } = await draw("data", { hall: { ...HALL, signed: [record, { ...record }] } });
+    const rows = [...box.querySelectorAll(".hl-rows li")].filter((item) => item.textContent?.startsWith(record.type));
+    expect(rows).toHaveLength(2);
+    expect(warning).not.toHaveBeenCalled();
+  } finally {
+    warning.mockRestore();
+  }
+});
+
 test("最近签过的 says each record by the name the page gives it", async () => {
   const { box } = await draw("data", { hall: { ...HALL, signed: data.SIGNED } });
   const rows = [...box.querySelectorAll(".hl-rows li")].map((li) => li.textContent);

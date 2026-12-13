@@ -105,9 +105,12 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   }
 }
 
+export const PROFILE = "me";
+export type Sections = ReadonlyMap<string, string | undefined>;
+
 export interface ShellFace {
   readonly words: Pick<HallFace["words"], "os" | "kiln">;
-  readonly hooks: { readonly sections: Source<ReadonlyMap<string, string>> };
+  readonly hooks: { readonly sections: Source<Sections> };
 }
 
 export type ShellProps = Omit<MainProps<ShellFace, "hall">, "renderSlot"> & {

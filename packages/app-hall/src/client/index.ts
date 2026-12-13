@@ -3,12 +3,23 @@ import { cell } from "@pol/app-kit/source";
 import { decodedRest } from "@pol/contract/routes";
 import * as languages from "@pol/locale/languages";
 import { kindOf } from "@pol/locale/perm";
-import { applyLanguages, appTitle, domain } from "@pol/locale/words";
+import { applyLanguages, appTitle } from "@pol/locale/words";
 import { bindUnwrappedCommands, fmt } from "@pol/ui/helpers";
 import type { PanelInfo } from "@pol/ui-layout";
 import type { ThemeService } from "@pol/ui-theme";
 import type { Context } from "cordis";
-import type { Dump, HallFace, Kept, LangRow, Languages, Say, ShellFace, Themes } from "./kit.ts";
+import {
+  type Dump,
+  type HallFace,
+  type Kept,
+  type LangRow,
+  type Languages,
+  PROFILE,
+  type Say,
+  type Sections,
+  type ShellFace,
+  type Themes,
+} from "./kit.ts";
 import { HallPage } from "./page.tsx";
 
 export const inject = ["slots", "locale", "layout", "model.hall"];
@@ -18,7 +29,7 @@ const ME = "/me";
 const trimmed = (path: string): string => (path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path);
 
 function hallSub(at: PanelInfo): string {
-  if (trimmed(at.path) === ME) return "me";
+  if (trimmed(at.path) === ME) return PROFILE;
   const [first = "", ...rest] = at.rest.split("/");
   return first === "hall" ? decodedRest(rest.join("/")) : "";
 }
@@ -29,14 +40,15 @@ const PLACES = {
 } as const;
 
 function sectionsOf(ctx: Context) {
-  const sections = cell<ReadonlyMap<string, string>>(new Map());
+  const sections = cell<Sections>(new Map());
   const read = () => {
-    const titles = new Map<string, string>();
+    const titles = new Map<string, string | undefined>();
     for (const {
       options: { id, label },
     } of ctx.slots.entriesOfSlot("hall.section")) {
-      if (!id || !label || id.includes("/")) continue;
-      titles.set(id, typeof label === "function" ? label() : label);
+      if (!id) continue;
+      const title = typeof label === "function" ? label() : label;
+      titles.set(id, id.includes("/") ? undefined : title);
     }
     sections.set(titles);
   };
@@ -269,13 +281,12 @@ export function apply(ctx: Context): void {
   ctx.slots.inject("main", () =>
     ctx.slots.register({ name: "main", key: "app-hall", locale: "hall", children: PLACES, inject: () => shell }, HallPage),
   );
-  const tHall = domain("hall");
   ctx.layout.page({
     key: "app-hall",
     exact: ["/settings", ME],
     navigation: { order: 30, switcher: true, terms: "settings preferences", picture: { app: { icon: "i-gear", color: "blue" } } },
     prefixes: ["/settings/"],
-    title: (path) => (trimmed(path) === ME ? tHall("Identity") : words.kiln("Settings")),
+    title: (path) => (trimmed(path) === ME && shell.hooks.sections.getSnapshot().get(PROFILE)) || words.kiln("Settings"),
     wide: true,
     draws: (at) => [{ key: "app-hall", sub: hallSub(at) }],
   });
