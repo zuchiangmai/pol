@@ -597,7 +597,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(observedAgentOwners.every((entry) => entry.owner === "did:zu:city")).toBe(true);
 
   await applyLanguages(["zh-Hans"]);
-  await vi.waitFor(() => expect(box.textContent).toContain("长文草稿"));
+  await vi.waitFor(() => expect(box.textContent).toContain("文章草稿"));
   expect(box.textContent).not.toContain("文字稿");
   expect(box.textContent).toContain("助手");
   expect(box.querySelector(".dm-article-card")?.getAttribute("aria-label")).toContain("打开文章");

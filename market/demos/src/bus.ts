@@ -16,7 +16,7 @@ import {
 } from "./model.ts";
 import { reviewWrite, runDeviceWrite, writeConflict } from "./operations.ts";
 
-export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", "svc.agent" | "commandBus">;
+export type DemosCtx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "random", "svc.agent" | "commandBus" | "domain.events">;
 
 export function coordinatorForbiddenOutcome(): ActionOutcome<never> {
   return {

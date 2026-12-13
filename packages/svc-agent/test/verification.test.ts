@@ -160,6 +160,46 @@ test("a grounded shortlist and an explicit shortfall are accepted only when the 
   expect(h.meter.used(asker)).toBe(60);
 });
 
+test("checking one event's materials and existing articles requires evidence, without a new article", async () => {
+  const link = "/archive/e/garden-0123456789";
+  const questions = [
+    "Only list the latest public materials for this event. Check recording and transcript coverage, slide access, photos and existing articles. Flag any gaps. Don’t write or publish anything.",
+    "只整理这场活动最新的公开素材清单。核对录音和转写是否完整、课件是否可读、有哪些照片和已有文章，列出缺项。不要写稿或发布。",
+    "只整理這場活動最新的公開素材清單。核對錄音和轉寫是否完整、課件是否可讀、有哪些照片和已有文章，列出缺項。不要寫稿或發佈。",
+  ];
+  for (const question of questions) {
+    const goal = requestedGoal(`${question}\n${link}`);
+    expect(goal, question).toEqual({ kind: "shortlist", count: 1 });
+    const input = { goal, text: "Garden workshop", deliverables: [], readable: () => false, published: [], pending: false };
+    expect(verifyDelivery({ ...input, events: [] }).ok).toBe(false);
+    const row = { ref: "a~talk", title: "Garden workshop", path: link, article: "published", ready: false };
+    const events = [
+      {
+        seq: 1,
+        at: 1,
+        kind: "tool_result" as const,
+        data: JSON.stringify({ tool: "event_materials", result: { items: [row], total: 1 } }),
+      },
+    ];
+    expect(verifyDelivery({ ...input, events }).ok).toBe(true);
+  }
+  expect(requestedGoal(`请核实这场活动的素材清单，写一篇文章。\n${link}`).kind).toBe("draft");
+});
+
+test("a short post from the event card requires one sourced article in each chat language", () => {
+  for (const ask of [
+    "Write a short article with sources using only verified public materials from this event. Ask me for missing details. Don’t publish.",
+    "Write a short article with sources introducing the original public article for this event. Ask me if you can’t find it. Don’t edit the original or publish anything.",
+    "请根据这场活动已有的公开文章，写一篇附来源的简介。找不到原文先问我，不要改动原文或发布。",
+    "請根據這場活動已有的公開文章，寫一篇附來源的簡介。找不到原文先問我，不要改動原文或發佈。",
+    "请只用这场活动中能核实的公开素材，写一篇附来源的活动短文。缺少信息先问我，不要发布。",
+    "請只用這場活動中能核實的公開素材，寫一篇附來源的活動短文。缺少信息先問我，不要發佈。",
+  ]) {
+    const goal = requestedGoal(`${ask}\n/archive/e/garden-0123456789`);
+    expect(goal, ask).toEqual({ kind: "draft", expected: "post_article", count: 1, illustrated: false, sourced: true });
+  }
+});
+
 test("an empty search cannot verify invented candidates under a shortfall claim", async () => {
   const h = mount(search(), { text: "Only Town hall was found." }, search(), { text: "No matching events were found." });
   expect((await h.request("List three events.")).job.state).toBe("stopped");

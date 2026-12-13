@@ -1,6 +1,7 @@
 import type { AppCommandSummary, Model, Source } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { DemosCommands } from "./commands.ts";
+import type { CalendarEntry } from "./event-calendar.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
@@ -1228,6 +1229,7 @@ export interface DemosSnapshot {
 export interface DemosModel extends Model {
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
+    readonly calendar: Source<readonly CalendarEntry[] | null>;
   };
   readonly commands: DemosCommands;
 }

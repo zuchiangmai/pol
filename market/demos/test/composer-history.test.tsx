@@ -50,6 +50,7 @@ test("ArrowUp recalls only the current Bot’s last visible request as an editab
             rows={projectChat(active, []).rows}
             ui={{ ...getSnapshot(), ...draft() }}
             skipQuestion={false}
+            isWebLocked={Boolean(active.tainted)}
             uiActions={actions}
             configure={send}
             dispatch={send}
@@ -142,6 +143,7 @@ test("one visible draft follows the reader out of the drawer and clears after a 
             rows={projectChat(active, []).rows}
             ui={{ ...getSnapshot(), ...draftFor(getSnapshot(), id) }}
             skipQuestion={false}
+            isWebLocked={Boolean(active.tainted)}
             uiActions={actions}
             configure={send}
             dispatch={send}

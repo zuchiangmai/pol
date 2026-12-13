@@ -11,6 +11,9 @@ import type { DeskFace } from "./face.ts";
 type ClassicProps = MainProps<DeskFace, "pol-shell">;
 
 export function ClassicPage({
+  backToChat,
+  t,
+  up,
   renderFactorySlot,
   useMe,
   useApps,
@@ -25,11 +28,17 @@ export function ClassicPage({
   activateApp,
   report,
   after,
-}: ClassicProps): ReactNode {
+}: ClassicProps & { readonly backToChat?: boolean }): ReactNode {
   const me = useMe((value) => value.did);
   return (
     <div id="desk-classic">
       <header className="top">
+        {backToChat ? (
+          <button type="button" className="back-chat" onClick={() => (up ? up("/") : go("/"))}>
+            <Icon name="i-left" />
+            {t("Chat")}
+          </button>
+        ) : null}
         {renderFactorySlot("city.button", {})}
         <div className="me-slot">{renderFactorySlot("identity.button", {})}</div>
       </header>
