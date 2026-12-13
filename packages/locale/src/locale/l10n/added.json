@@ -12677,9 +12677,6 @@
       "s": "Edited Transcript"
     },
     {
-      "s": "Illustrated Story"
-    },
-    {
       "s": "This receipt belongs to a different viewer, city, or event."
     },
     {
@@ -19340,12 +19337,6 @@
       "s": "{minutes} min after"
     },
     {
-      "s": "Uses your assistant allowance."
-    },
-    {
-      "s": "Story and manuscript in Post"
-    },
-    {
       "s": "Preparing drafts…"
     },
     {
@@ -19370,9 +19361,6 @@
       "s": "At Event End"
     },
     {
-      "s": "After Event"
-    },
-    {
       "s": "Task queued"
     },
     {
@@ -19395,9 +19383,6 @@
     },
     {
       "s": "No task selected"
-    },
-    {
-      "s": "Task Status"
     },
     {
       "s": "Delete Bot…"
@@ -19440,9 +19425,6 @@
     },
     {
       "s": "Add an instruction…"
-    },
-    {
-      "s": "Sample Tasks"
     },
     {
       "s": "Skipped"
