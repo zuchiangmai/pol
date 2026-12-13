@@ -60,7 +60,7 @@ function handoffEntries(events: readonly DemosEventItem[], source?: Pick<DemosTa
       toBot,
       ...(fromJob ? { fromJob } : {}),
       summary: text(data.summary),
-      ask: text(data.ask),
+      ask: !incoming && data.delegated === true ? "" : text(data.ask),
       includeWorkspace: data.includeWorkspace === true,
     };
     if (incoming) {

@@ -131,3 +131,22 @@ test("delegation appears as one handoff, without a competing interruption until 
   expect(projectHomeTurns(interrupted).at(-1)?.kind).toBe("status");
   expect(recoveryFor(interrupted).kind).toBe("resume");
 });
+
+test("automatic handoffs show one card and keep model instructions out of the originating chat", () => {
+  const request = { tool: "handoff_to_bot", callId: "auto", input: { ask: "Write an article." } };
+  const pending = [
+    event(1, { text: "Please ask the editor to draft it." }, "user"),
+    event(2, request, "tool_call"),
+    event(3, { ...outgoing, delegated: true, ask: "Write an article." }),
+    event(4, { ...request, result: { ok: true, job: "target" } }, "tool_result"),
+  ];
+  for (const events of [pending, [...pending, event(5, { ...result, handoffSeq: 3 })]]) {
+    const rows = project(events);
+    expect(rows.map((t) => t.kind)).toEqual(["user", "handoff"]);
+    expect(rows.at(-1)).toMatchObject({ ask: "", toBot: "content" });
+  }
+  const manual = project([event(2, outgoing), event(3, result)]);
+  expect(manual[0]).toMatchObject({ ask: assignment.ask, summary: "Edited" });
+  const failed = project([event(1, request, "tool_call"), event(2, { ...request, result: { ok: false } }, "tool_result")]);
+  expect(failed[0]).toMatchObject({ kind: "tools", traces: [{ ok: false }] });
+});

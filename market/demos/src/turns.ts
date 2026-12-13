@@ -478,7 +478,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       if (isPlainRecord(inputVal)) {
         toolInputByCallId.set(callId, inputVal);
       }
-      if (tool === "ask_owner" || tool === "routine_save" || tool === "skill_save") {
+      if (tool === "ask_owner" || tool === "routine_save" || tool === "skill_save" || tool === "handoff_to_bot") {
         continue;
       }
       addActivity(ev.seq, {
@@ -524,6 +524,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
               resRec.error)),
       );
 
+      if (tool === "handoff_to_bot" && !failed) continue;
       collectCitationsFromResult(tool, resVal, citationByUrl, segmentCitationUrls);
 
       const recordedInput = callId ? toolInputByCallId.get(callId) : undefined;
