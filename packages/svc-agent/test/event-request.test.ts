@@ -6,6 +6,10 @@ test("inventory and questions do not start a writing job", () => {
   for (const text of [
     "这场讲座有没有写过图文稿？",
     "请检查这场活动有没有写图文稿？",
+    "请问这场活动写好图文稿了吗？",
+    "只检查，别写稿，也不发出去",
+    "请帮我整理，先不要生成文章",
+    "请帮我整理文件名，不要发布",
     "看看这场是否生成了整理稿",
     "请问已经出图文稿了吗？",
     "帮我整理一下，先别写任何稿件",
@@ -40,6 +44,10 @@ test("an explicit pair or a clear reference can use the immediately preceding se
     "可以，生成图文稿和整理稿，不要发布",
     "就这个，帮我整理",
     "这个活动，帮我整理，现在有了PPT资料，也有录音。",
+    "帮我整理，不要发布。",
+    "帮我整理，先不要对外发帖",
+    "帮我整理一下，只留草稿",
+    "这场能帮我写图文稿和整理稿吗？",
     "就这场，帮我整理一下，课件和录音都有了。",
     "帮我处理",
     "帮我整理",
@@ -52,6 +60,9 @@ test("an explicit pair or a clear reference can use the immediately preceding se
   }
   for (const text of [
     `https://example.org${path}，帮我做图文稿和整理稿`,
+    `https://example.org${path}，帮我整理，不要发布。`,
+    `https://example.org${path}；帮我整理一下，只保留草稿。`,
+    `https://example.org${path}；先不要发布，帮我生成图文稿和整理稿。`,
     `https://example.org${path}，帮我整理，现在 PPT 资料和录音都有了。`,
     `https://example.org${path}?view=talk。请帮我整理一下`,
     `帮我整理一下，课件和录音都有了。 ${path}`,

@@ -556,6 +556,34 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() })).items[0]?.session).toBeUndefined();
   });
 
+  test("all unconfirmed decks are reachable without counting them as ready or fetching them", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const text = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 60_000, sp: "", text: "A public talk." }] }));
+    for (let n = 0; n < 13; n++) {
+      const id = `talk-${n}`;
+      const event = `${RESIDENT}~${id}`;
+      await put("ev/event", id, { title: id, start, end, place: "Hall", about: "Public slides" });
+      await put("tape/take", id, { event, title: id, start, end, text: { file: text.cid, size: text.size } });
+      await put("arc/item", id, { event, title: id, kind: "link", url: `https://docs.google.com/presentation/d/${id}/edit` });
+    }
+    advance(80_000);
+    const opts = { city: CITY, storage, now: now(), is: (did: string | undefined) => did === RESIDENT };
+    const first = await eventMaterials(opts, { missingOnly: true });
+    expect(first).toMatchObject({ items: [], total: 0, accessCheckCount: 13 });
+    expect(first.accessChecks).toHaveLength(12);
+    if (!first.nextCursor) throw new Error("Expected a second page of unconfirmed presentations.");
+    const last = await eventMaterials(opts, { missingOnly: true, cursor: first.nextCursor });
+    expect(last).toMatchObject({ items: [], total: 0, accessCheckCount: 13 });
+    expect(last.accessChecks).toHaveLength(1);
+    expect(last.nextCursor).toBeUndefined();
+    const rows = [...(first.accessChecks ?? []), ...(last.accessChecks ?? [])];
+    expect(new Set(rows.map((item) => item.path)).size).toBe(13);
+    expect(rows.every((item) => item.status === "check_access" && !item.ready)).toBe(true);
+    await expect(eventMaterials(opts, { missingOnly: false, cursor: first.nextCursor })).rejects.toThrow(/changed/);
+  });
+
   test("a damaged deck cannot starve a valid session or spend a model turn", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
     const start = now();

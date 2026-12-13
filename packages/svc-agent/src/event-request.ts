@@ -10,13 +10,15 @@ const request =
 const readOnly =
   /(?:只(?:要|列|看|问|查|检查)|不要|不用|不必|暂不|别|先不)(?:.{0,12})(?:写|做|整理|生成|处理|制作|列|候选|清单|盘点|起草)|不(?:写|做|整理|生成|处理|起草)|为什么|怎么|如何|研究一下|请问.*(?:能否|可以)|是否可以|先讨论|先分析|先不要|别急|(?:有没有|是否|有人|已经|谁).{0,16}(?:写过|做过|生成过|整理过|完成了)|(?:素材|材料|资料|活动|课件|录音)?(?:清单|列表|目录)|(?:只|仅)(?:要|做|写|生成)(?:一篇|一份)?(?:图文|整理稿)|\b(?:only list|(?:do not|don['’]t|never)\s+(?!publish|post|send|share)|no drafts?|how to|why|list of|only (?:a |the )?(?:story|manuscript))\b/iu;
 const statusQuestion =
-  /(?:有没有|是否|有无|有没|已经|谁)(?:人|为这场活动|帮忙|已经|在|给它|[ \t]){0,6}(?:写|出|做|生成|产出|整理|起草|完成|发布)[^。？！，,\n]{0,14}(?:图文|稿|文章)|(?:图文稿?|整理稿|文章)(?:写好|完成|生成|有|做完|整理好)了?[吗么没？?]|\b(?:has|have|was|were|is there|did)\b[^.?!\n]{0,50}\b(?:articles?|recaps?|drafts?|manuscripts?)\b/iu;
+  /(?:有没有|是否|有无|有没|已经|谁)(?:人|为这场活动|帮忙|已经|在|给它|[ \t]){0,6}(?:写|出|做|生成|产出|整理|起草|完成|发布)[^。？！，,\n]{0,14}(?:图文|稿|文章)|(?:图文稿?|整理稿|文章)(?:(?:写好|完成|生成|有|做完|整理好)了?|了)[吗么没？?]|\b(?:has|have|was|were|is there|did)\b[^.?!\n]{0,50}\b(?:articles?|recaps?|drafts?|manuscripts?)\b/iu;
 const reference =
   /这(?:个|场|次|份)|就它|这一个|该(?:场|活动|讲座)|刚才|上面|前面|刚刚|那一?场|\b(?:it|this(?: one)?|that (?:one|event|talk)|the selected (?:event|talk))\b/iu;
 const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|给我|直接|开始|替我)?(?:整理|处理)(?:一下)?|go ahead)[。！! .]*$/iu;
 const story =
   /图文|整理稿|成稿|文章|双稿|两(?:份|篇)?(?:草)?稿|\b(?:illustrated|manuscript|recap|story|article|both|two drafts?|edited (?:talk|transcript))\b/iu;
-const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?:[/?#\s.,，。！？：)\]]|$)/giu;
+const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
+const reviewOnlyClause =
+  /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
 
 export function recentEvent(events: readonly { kind: string; data: string }[]) {
   const rows = new Map<string, string>();
@@ -57,6 +59,7 @@ export function eventRequest(ask: string) {
   const slug = links.size === 1 ? [...links][0] : undefined;
   const intent = text
     .replace(/https?:\/\/[^\s，。！？、；：）】」》,;)]+|\/archive\/e\/[a-zA-Z0-9_-]+(?:[?#][^\s，。！？、；：）】」》,;)]+)?/giu, " ")
+    .replace(reviewOnlyClause, "$1")
     .replace(/^[\s，。！？、；：,;:]+|[\s，。！？、；：,;:]+$/gu, "")
     .trim();
   const both =

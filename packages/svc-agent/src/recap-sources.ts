@@ -573,27 +573,34 @@ export async function eventMaterials(opts: Pick<RecapOptions, "city" | "storage"
   const all = (snapshot?.items ?? []).filter(
     (row) => !filter.missingOnly || row.ready || (filter.includeLinked && filter.slug && row.status === "check_access" && row.session),
   );
+  const count = Math.max(all.length, checks.length);
   const version = sha256Hex(
-    JSON.stringify([snapshot?.version, filter.slug, filter.period, filter.missingOnly, all.map((r) => [r.ref, r.session, r.status])]),
+    JSON.stringify([
+      snapshot?.version,
+      filter.slug,
+      filter.period,
+      filter.missingOnly,
+      [...all, ...checks].map((r) => [r.ref, r.session, r.status]),
+    ]),
   ).slice(0, 16);
   const offset = filter.cursor ? Number(filter.cursor.split(".")[1]) : 0;
   if (
     filter.cursor &&
     (!Number.isSafeInteger(offset) ||
       offset <= 0 ||
-      offset >= all.length ||
+      offset >= count ||
       offset % PAGE_SIZE !== 0 ||
       filter.cursor !== `${version}.${offset}`)
   )
     throw new Error("The activity list changed. Start again.");
   const items = all.slice(offset, offset + PAGE_SIZE);
-  const next = offset + items.length;
+  const next = offset + PAGE_SIZE;
   return {
     items,
     total: all.length,
     missingOnly: filter.missingOnly === true,
-    ...(checks.length && !offset ? { accessChecks: checks.slice(0, PAGE_SIZE), accessCheckCount: checks.length } : {}),
-    ...(next < all.length ? { nextCursor: `${version}.${next}` } : {}),
+    ...(checks.length ? { accessChecks: checks.slice(offset, next), accessCheckCount: checks.length } : {}),
+    ...(next < count ? { nextCursor: `${version}.${next}` } : {}),
   };
 }
 
