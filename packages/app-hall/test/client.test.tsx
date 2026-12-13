@@ -155,7 +155,8 @@ test("a late Hall slot owns its address and title while mounted, including a nes
   const { box } = frame;
   frame.open("app-hall", "palette/ink");
   const title = () => box.querySelector(".hl-head h2")?.textContent;
-  await vi.waitFor(() => expect(title()).toBe(domain("hall")("Identity")));
+  await vi.waitFor(() => expect(title()).toBe(domain("os")("Cities")));
+  expect(box.querySelector(".hl-me")).toBeNull();
   const palette = root.use({
     name: "palette",
     inject: ["slots"],
@@ -181,7 +182,7 @@ test("a late Hall slot owns its address and title while mounted, including a nes
   expect(box.querySelector(".palette")?.getAttribute("href")).toBe("/settings/hall/palette");
   expect(box.querySelector(".hl-sec.on .ink")?.textContent).toBe("ink");
   await palette.dispose();
-  await vi.waitFor(() => expect(title()).toBe(domain("hall")("Identity")));
+  await vi.waitFor(() => expect(title()).toBe(domain("os")("Cities")));
   expect(box.querySelector(".palette, .ink")).toBeNull();
 });
 

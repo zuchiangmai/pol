@@ -5,6 +5,7 @@ import { PersonAvatar } from "@pol/ui-kit/figures";
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { NameCheck, Person, RecoveryCheck, RecoveryState } from "../model.ts";
 import { KeyText, Prove, SheetSave, type SheetTools, type Way } from "./keeping.tsx";
+import { IdentityNav } from "./me.tsx";
 import type { Net, NetHooks, Words } from "./page.tsx";
 import { username } from "./remember.tsx";
 import "./section.css";
@@ -44,6 +45,7 @@ type T = SectionProps["t"];
 export function IdentitySection(props: SectionProps): ReactNode {
   const { usePerson, section, place, sub = "", home = "/settings/hall", t } = props;
   const person = usePerson((p) => p);
+  if (place === "nav") return <IdentityNav {...props} />;
   if (section !== "me" || place !== "pane") return null;
   if (!person) return <p className="meta">{t("There’s no identity on this device yet.")}</p>;
   const base = `${home}/me`;

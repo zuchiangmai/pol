@@ -20,6 +20,30 @@ export interface MeFace {
 
 export type MeProps = EntryProps<"shell.overlay", MeFace, never, "pol-identity">;
 
+type NavProps = Pick<MeProps, "useMe" | "useName" | "useAvatar" | "useFile" | "t"> & {
+  readonly home?: string;
+  readonly section: string;
+  readonly sub?: string;
+};
+
+export function IdentityNav({ useMe, useName, useAvatar, useFile, t, home = "/settings/hall", section, sub }: NavProps): ReactNode {
+  const did = useMe((m) => m.did) ?? "";
+  const name = useName(did);
+  const avatar = useAvatar(did, (a) => a);
+  return (
+    <a className={`hl-me${section === "me" ? " on" : ""}`} href={`${home}/me`} {...(sub !== undefined ? { "data-replace": "" } : {})}>
+      <span>
+        <PersonAvatar did={did} avatar={did ? avatar : undefined} useFile={useFile} size={48} />
+      </span>
+      <span className="grow">
+        <b>{did ? name : ""}</b>
+        <span>{t("Recovery and devices")}</span>
+      </span>
+      <i className="hl-go">›</i>
+    </a>
+  );
+}
+
 function AccountSwitchRow({
   acc,
   useAvatar,

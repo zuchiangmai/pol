@@ -54,7 +54,9 @@
   font-size: 12.5px;
 }
 .me-card-fields {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-width: 0;
   gap: 2px;
@@ -178,24 +180,34 @@
 .me-handle-hint.warn {
   color: var(--danger);
 }
-@media (max-width: 520px) {
+@container (max-width: 330px) {
+  .me-profile-line,
   .me-edit-row {
     display: grid;
-    grid-template-columns: minmax(44px, max-content) max-content max-content 1fr;
-    gap: 8px 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
   }
+  .me-edit-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+  .me-field-label,
   .me-inline-in,
   .me-handle-box {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
     width: 100%;
     box-sizing: border-box;
   }
-  .me-edit-row > .me-inline-btn:first-of-type {
-    grid-column: 2;
-  }
   .me-inline-btn {
     min-height: 44px;
-    min-width: 56px;
+    min-width: 0;
+    height: auto;
+    padding-inline: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .me-handle-hint {
+    margin-inline-start: 0;
   }
 }
 .me-row {

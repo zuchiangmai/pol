@@ -33,7 +33,7 @@ export function Cities(props: HallProps & { readonly inner: string }): ReactNode
   const target = decoded(inner);
   const one = inner ? list.find((c) => c.did === target || c.handle === target) : undefined;
   if (one) return <City {...props} c={one} />;
-  const unaffiliated = Boolean(me) && (syncCity === "" || !list.some(isSyncCandidate));
+  const unaffiliated = list.length === 0 || (Boolean(me) && (syncCity === "" || !list.some(isSyncCandidate)));
   return (
     <>
       {unaffiliated ? <p className="hl-note hl-cities-empty">{t("You’re not in any city.")}</p> : null}
