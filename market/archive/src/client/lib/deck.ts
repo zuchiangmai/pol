@@ -1,13 +1,15 @@
 import { presentationBinary, presentationFile, readPresentationPages } from "@pol/app-kit";
 import { createPdfWorker, type PdfAnswer, type PdfAsk, type PdfHello } from "@pol/ui-kit/pdf-worker";
 
+import { readPptx } from "./pptx-reader.ts";
+
 export interface Deck {
   readonly kind: "pdf" | "pptx" | "ppt" | "key";
   readonly count: number;
   ratio(i: number): number;
   draw(i: number, el: HTMLCanvasElement | HTMLIFrameElement, width: number): Promise<void> | void;
   text(i: number, includeNotes?: boolean): Promise<string>;
-  cover(width?: number): Promise<Blob | null>;
+  cover(width?: number, page?: number): Promise<Blob | null>;
   close(): void;
 }
 
@@ -36,7 +38,11 @@ function cleanStyle(style: unknown): string {
     );
 }
 
-const text = (s: string): string => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const text = (s: string): string =>
+  s
+    .replace(/&nbsp;|\u00a0/g, " ")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 
 function clean(html: unknown): string {
   let out = "";
@@ -202,7 +208,7 @@ function slideDoc(slide: El | undefined, size: El | undefined, scale = 1): strin
     `.sl{position:relative;width:${W}pt;height:${H}pt;transform:scale(${num(scale, 1)});transform-origin:0 0;overflow:hidden;color:#000;` +
     `font-family:system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif;${bg}}` +
     `.el{position:absolute;box-sizing:border-box;overflow:hidden}.tx{position:relative;display:flex;flex-direction:column;width:100%;height:100%;box-sizing:border-box;word-wrap:break-word}` +
-    `.tx p{margin:0}.shp{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.ph{border:1pt dashed #bbb;background:#f4f4f4}` +
+    `.tx p{margin:0;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word}.shp{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.ph{border:1pt dashed #bbb;background:#f4f4f4}` +
     `table{width:100%;height:100%;border-collapse:collapse;table-layout:fixed}td{padding:3pt 5pt;overflow:hidden}td p{margin:0}` +
     `</style></head><body><div class="sl">${els.map((e) => element(e)).join("")}</div></body></html>`
   );
@@ -393,7 +399,86 @@ async function openPptx(bytes: Uint8Array): Promise<Deck> {
       (el as HTMLIFrameElement).srcdoc = slideDoc(slides[i], size, width / (num(size.width, 960) * PT));
     },
     text: async (i, includeNotes = true) => slideText(slides[i], includeNotes),
-    cover: (width = 640) => slideCover(slides[0], size, width).catch(() => null),
+    cover: (width = 640, page = 0) => slideCover(slides[page], size, width).catch(() => null),
     close: () => {},
+  };
+}
+
+async function openPptxReader(bytes: Uint8Array): Promise<Deck> {
+  const reader = await readPptx(bytes).catch(() => null);
+  if (!reader) return openPptx(bytes);
+  const pending = new WeakMap<HTMLIFrameElement, object>();
+  return {
+    kind: "pptx",
+    count: reader.count,
+    ratio: () => reader.ratio,
+    async draw(index, frame, width) {
+      if (!("srcdoc" in frame)) return;
+      const request = {};
+      pending.set(frame, request);
+      const { slide, size } = await reader.page(index);
+      if (pending.get(frame) === request) frame.srcdoc = slideDoc(slide, size, width / (size.width * PT));
+    },
+    async text(index, includeNotes = true) {
+      return slideText((await reader.page(index)).slide, includeNotes);
+    },
+    async cover(width = 640, index = 0) {
+      const { slide, size } = await reader.page(index);
+      return slideCover(slide, size, width).catch(() => null);
+    },
+    close: reader.close,
+  };
+}
+
+const IDLE_MS = 30000;
+export function recentPresentation() {
+  let idle: { file: string; deck: Deck; timer: ReturnType<typeof setTimeout> } | undefined;
+  const clear = () => {
+    if (!idle) return;
+    clearTimeout(idle.timer);
+    idle.deck.close();
+    idle = undefined;
+  };
+  let disposed = false;
+  return {
+    dispose() {
+      disposed = true;
+      clear();
+    },
+    async open(file: string, load: () => Promise<Uint8Array>): Promise<Deck> {
+      let deck: Deck;
+      if (idle?.file === file) {
+        clearTimeout(idle.timer);
+        deck = idle.deck;
+        idle = undefined;
+      } else {
+        clear();
+        deck = await openPptxReader(await load());
+      }
+      let closed = false;
+      let failed = false;
+      return {
+        ...deck,
+        async draw(index, el, width) {
+          try {
+            await deck.draw(index, el, width);
+          } catch (error) {
+            failed = true;
+            if (idle?.deck === deck) clear();
+            throw error;
+          }
+        },
+        close() {
+          if (closed) return;
+          closed = true;
+          if (disposed || failed) {
+            deck.close();
+            return;
+          }
+          clear();
+          idle = { file, deck, timer: setTimeout(clear, IDLE_MS) };
+        },
+      };
+    },
   };
 }
