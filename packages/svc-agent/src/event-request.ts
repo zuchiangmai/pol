@@ -1,6 +1,6 @@
 import { asArray, asObject } from "@pol/svc-kit";
 
-const eventNoun = /活动|讲座|演讲|档案馆|课程|\/archive\/e\/|\b(?:events?|talks?|sessions?|lectures?|archive)\b/iu;
+const eventNoun = /活动|讲座|演讲|档案馆|课程|工作坊|\/archive\/e\/|\b(?:events?|talks?|sessions?|lectures?|workshops?|archive)\b/iu;
 const materialNoun =
   /录音|音频|课件|幻灯片|演示文稿|图文|整理稿|转写|转录|素材|\b(?:recordings?|slides?|pptx?|audio|presentations?|transcripts?|decks?|recaps?)\b/iu;
 const noStory =
@@ -16,7 +16,7 @@ const reference =
 const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|给我|直接|开始|替我)?(?:整理|处理)(?:一下)?|go ahead)[。！! .]*$/iu;
 const editedArticle = /图文|整理稿|成稿|文章|\b(?:illustrated|manuscript|story|article|edited (?:talk|transcript))\b/iu;
 const slidesAndTranscript =
-  /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
+  /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配上?|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
 const pair = /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two drafts?)\b/iu;
 const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
 const reviewOnlyClause =
@@ -85,14 +85,20 @@ export function eventRequest(ask: string) {
     (!article || both) &&
     (action || ((both || /\brecap\b/iu.test(intent)) && request.test(intent))) &&
     (!!slug || followup || (inventory && (missingOnly || /录音|音频|recording|audio/iu.test(intent))));
-  const period = /这周|本周|这个星期|\bthis week\b/iu.test(text)
-    ? "week"
-    : /今天|\btoday\b/iu.test(text)
-      ? "today"
-      : /上周|上个星期|\blast week\b/iu.test(text)
-        ? "lastWeek"
-        : undefined;
-  return { slug, missingOnly, inventory, draft, period, followup };
+  const period = /昨天|昨晚|昨日|\b(?:yesterday|last night)\b/iu.test(intent)
+    ? "yesterday"
+    : /这周|本周|这个星期|\bthis week\b/iu.test(intent)
+      ? "week"
+      : /今天|\btoday\b/iu.test(intent)
+        ? "today"
+        : /上周|上个星期|\blast week\b/iu.test(intent)
+          ? "lastWeek"
+          : undefined;
+  const title =
+    period === "yesterday" && !slug
+      ? /(?:昨天|昨晚|昨日)的?\s*[《「“]?([^」”》，。！？、；,;!?\n]+)/u.exec(intent)?.[1]?.trim()
+      : undefined;
+  return { slug, missingOnly, inventory, draft, period, followup, title };
 }
 
 export function inPeriod(start: number, now: number, period: string | undefined, tz?: string) {
@@ -111,6 +117,7 @@ export function inPeriod(start: number, now: number, period: string | undefined,
   const today = day(now),
     event = day(start);
   if (period === "today") return event === today;
+  if (period === "yesterday") return today - event === 86_400_000;
   const delta = (today - event) / 86_400_000 - ((new Date(today).getUTCDay() + 6) % 7);
   return period === "lastWeek" ? delta > 0 && delta <= 7 : delta <= 0 && delta > -7;
 }

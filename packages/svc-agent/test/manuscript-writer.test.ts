@@ -492,97 +492,116 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
-  test("a conversation can find and draft the sole missing pair without a city routine, even after an earlier turn", async () => {
-    const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
-    const vm = createPiVm(join(dir, "vm"));
-    const sandbox = vm.sandbox();
-    const store = openStore();
-    const config = Config({});
-    const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
-    const tools = new ToolRegistry(
-      createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
-    );
-    const start = now(),
-      event = `${RESIDENT}~talk`;
-    const file = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text: "A public talk." }] }));
-    const pic = writeRawBlob(dir, SAMPLE_PNG);
-    await put("ev/event", "talk", { title: "City talks", start, end: start + 60_000, place: "Hall", about: "Reading" });
-    await put("tape/take", "talk", { event, start, end: start + 60_000, title: "Recording", text: { file: file.cid, size: file.size } });
-    advance(140_000);
-    let calls = 0;
-    const { provider, gate, runner, routines } = agentProvider({
-      config,
-      city: CITY,
-      store,
-      storage,
-      meter,
-      tools,
-      keys: new KeyState("mock"),
-      completer: {
-        provider: "Mock",
-        model: "editor",
-        async chat() {
-          const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
-          if (++calls !== 2) return answer;
-          const draft = (edition: string, blocks?: object[]) => ({
-            type: "function",
-            id: edition,
-            function: {
-              name: "deliver_draft",
-              arguments: JSON.stringify({
-                kind: "post_article",
-                title: edition,
-                body: { edition, blocks },
-              }),
-            },
-          });
-          return {
-            ...answer,
-            calls: [
-              draft("story", [
-                { kind: "paragraph", text: "The event." },
-                { kind: "image", asset: 1 },
-              ]),
-              draft("manuscript"),
-            ],
-          };
+  test.each(["title", "link"])(
+    "select a workshop by %s and reuse its drafts",
+    async (selection) => {
+      const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+      const vm = createPiVm(join(dir, "vm"));
+      const sandbox = vm.sandbox();
+      const store = openStore();
+      const config = Config({});
+      const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+      const tools = new ToolRegistry(
+        createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+      );
+      const start = now(),
+        event = `${RESIDENT}~talk`;
+      const file = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text: "A public talk." }] }));
+      const pic = writeRawBlob(dir, SAMPLE_PNG);
+      await put("ev/event", "talk", { title: "社区花园工作坊", start, end: start + 60_000, place: "Hall", about: "Reading" });
+      await put("tape/take", "talk", { event, start, end: start + 60_000, title: "Recording", text: { file: file.cid, size: file.size } });
+      await put("ev/event", "reading", { title: "社区阅读工作坊", start, end: start + 60_000, place: "Hall", about: "Reading" });
+      await put("tape/take", "reading", {
+        event: `${RESIDENT}~reading`,
+        start,
+        end: start + 60_000,
+        title: "Reading",
+        text: { file: file.cid, size: file.size },
+      });
+      await put("arc/deck", "reading", {
+        event: `${RESIDENT}~reading`,
+        title: "Reading",
+        pages: 1,
+        files: [{ ...pic, type: "image/png" }],
+      });
+      advance(86_400_000);
+      let calls = 0;
+      const { provider, gate, runner, routines } = agentProvider({
+        config,
+        city: CITY,
+        store,
+        storage,
+        meter,
+        tools,
+        keys: new KeyState("mock"),
+        completer: {
+          provider: "Mock",
+          model: "editor",
+          async chat() {
+            const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
+            if (++calls !== 2) return answer;
+            const draft = (edition: string, blocks?: object[]) => ({
+              type: "function",
+              id: edition,
+              function: {
+                name: "deliver_draft",
+                arguments: JSON.stringify({
+                  kind: "post_article",
+                  title: edition,
+                  body: { edition, blocks },
+                }),
+              },
+            });
+            return {
+              ...answer,
+              calls: [
+                draft("story", [
+                  { kind: "paragraph", text: "The event." },
+                  { kind: "image", asset: 1 },
+                ]),
+                draft("manuscript"),
+              ],
+            };
+          },
         },
-      },
-      getSandbox: () => sandbox,
-      getPublicGateUrl: vm.getPublicGateUrl,
-      is: (who) => who === RESIDENT,
-      now,
-    });
-    vm.attach(gate);
-    onTestFinished(async () => {
-      routines.dispose();
-      runner.dispose();
-      await sandbox.dispose?.();
-    });
-    const ctx = { asker: RESIDENT, to: CITY };
-    const bot = { bot: "custom-editor", owner: CITY, role: "editor", profile: "writing" };
-    const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
-    await runner.drain();
-    await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
-    const ask = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
-    if (typeof first.job !== "string") throw new Error("Missing initial turn");
-    const job = (await provider.call("say", { job: first.job, text: ask }, ctx)).job;
-    if (typeof job !== "string") throw new Error("Missing event draft");
-    await runner.drain();
-    expect(job).not.toBe(first.job);
-    const result = await provider.call("get", { job }, ctx);
-    expect(result.state).toBe("done");
-    expect(result.deliverables).toHaveLength(2);
-    expect(store.recap(job)?.event).toBe(event);
-    expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
-    expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
-    expect((await provider.call("start", { ...bot, ask }, ctx)).job).toBe(job);
-    expect((await provider.call("say", { job, text: "Thanks" }, ctx)).job).toBe(first.job);
-    await runner.drain();
-    expect((await provider.call("get", { job }, ctx)).deliverables).toHaveLength(2);
-    await put("arc/mark", `${RESIDENT}~talk`, { to: "hide" });
-    expect((await provider.call("get", { job }, ctx)).deliverables).toBeUndefined();
-  }, 30000);
+        getSandbox: () => sandbox,
+        getPublicGateUrl: vm.getPublicGateUrl,
+        is: (who) => who === RESIDENT,
+        now,
+      });
+      vm.attach(gate);
+      onTestFinished(async () => {
+        routines.dispose();
+        runner.dispose();
+        await sandbox.dispose?.();
+      });
+      const ctx = { asker: RESIDENT, to: CITY };
+      const bot = { bot: "custom-editor", owner: CITY, role: "editor", profile: "writing" };
+      const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
+      await runner.drain();
+      await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
+      const named = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
+      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+      if (typeof first.job !== "string") throw new Error("Missing initial turn");
+      const job = (await provider.call("say", { job: first.job, text: selection === "title" ? named : linked }, ctx)).job;
+      if (typeof job !== "string") throw new Error("Missing event draft");
+      await runner.drain();
+      expect(job).not.toBe(first.job);
+      const result = await provider.call("get", { job }, ctx);
+      expect(result.state).toBe("done");
+      expect(result.deliverables).toHaveLength(2);
+      expect(store.recap(job)?.event).toBe(event);
+      expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
+      expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
+      expect((await provider.call("start", { ...bot, ask: selection === "title" ? linked : named }, ctx)).job).toBe(job);
+      expect((await provider.call("say", { job, text: "Thanks" }, ctx)).job).toBe(first.job);
+      await runner.drain();
+      expect((await provider.call("get", { job }, ctx)).deliverables).toHaveLength(2);
+      await put("arc/mark", `${RESIDENT}~talk`, { to: "hide" });
+      expect((await provider.call("get", { job }, ctx)).deliverables).toBeUndefined();
+    },
+    30000,
+  );
 
   test("recognizes a presentation link without fetching it during discovery, then reads only the selected public export", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();

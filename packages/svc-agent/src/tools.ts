@@ -678,7 +678,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         event: { type: "string", description: "An Archive event URL or its slug." },
         missingOnly: { type: "boolean" },
-        period: { type: "string", enum: ["today", "week", "lastWeek"] },
+        period: { type: "string", enum: ["today", "yesterday", "week", "lastWeek"] },
         cursor: { type: "string" },
       },
     },

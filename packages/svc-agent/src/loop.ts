@@ -685,6 +685,7 @@ export class AgentRunner {
         : undefined;
     const slug = request.slug ?? referenced?.slug;
     if (!slug && (!request.inventory || (!request.period && !request.missingOnly))) return;
+    if (!slug && request.period === "yesterday" && !request.title) return;
     const original = narrowAiCapabilityUses(
       this.allowedProfile(asker, input.profile === "assistant" || (!input.profile && input.role === "general") ? "assistant" : "writing"),
       input.uses,
@@ -694,9 +695,12 @@ export class AgentRunner {
     if (!scope.capabilities.includes("records") || !scope.capabilities.includes("blobs") || !scope.plugins.includes("archive")) return;
     const opts = { city: this.city, storage: this.storage, now: this.now(), ...(this.isFn ? { is: this.isFn } : {}) };
     const linked = !!slug && scope.capabilities.includes("web") && previousTurn?.taint.kind !== "readers";
-    const page = await eventMaterials(opts, { slug, period: request.period, missingOnly: true, includeLinked: linked });
-    const id = page.items[0]?.session;
-    if (!id || page.total !== 1 || (referenced && referenced.session !== id)) return;
+    const page = await eventMaterials(opts, { slug, period: request.period, missingOnly: !request.title, includeLinked: linked });
+    if (page.total !== page.items.length) return;
+    const matches = request.title ? page.items.filter((row) => row.title.trim() === request.title) : page.items;
+    const match = matches[0];
+    const id = match?.session;
+    if (!id || matches.length !== 1 || (request.title && !match.ready) || (referenced && referenced.session !== id)) return;
     const previous = () => {
       for (const item of this.store.recapHistory(this.city, owner)) {
         if (item.id !== id) continue;
@@ -716,7 +720,7 @@ export class AgentRunner {
       manual: true,
       review: true,
       selection: id,
-      event: page.items[0]?.ref,
+      event: match.ref,
       ...(linked ? { read: fetchPublic } : {}),
       history: [],
       ...(this.keepBlob ? { keepBlob: this.keepBlob } : {}),

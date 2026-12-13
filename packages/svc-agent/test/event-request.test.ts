@@ -93,6 +93,13 @@ test("an explicit pair or a clear reference can use the immediately preceding se
     period: "week",
   });
 });
+test("last night's named workshop requests both formats only when the user asks for both", () => {
+  const request = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
+  expect(eventRequest(request)).toMatchObject({ draft: true, inventory: true, period: "yesterday", title: "社区花园工作坊" });
+  expect(eventRequest("整理昨晚的社区花园工作坊。用 PPT 和转录写成一篇图文稿。").draft).toBe(false);
+  expect(eventRequest("只查昨天的活动有没有 PPT 和转录、整理稿，不用写。").draft).toBe(false);
+  expect(eventRequest("Which workshops had recordings yesterday?")).toMatchObject({ draft: false, inventory: true, period: "yesterday" });
+});
 test("only a unique, actionable host lookup in the last turn can bind a reference", () => {
   const result = (overrides = {}, total = 1) => ({
     kind: "tool_result",
@@ -134,5 +141,7 @@ test("periods use calendar days in the event zone across a week boundary", () =>
   expect(inPeriod(before, now, "week", "UTC")).toBe(true);
   expect(inPeriod(before, now, "week", "Europe/Berlin")).toBe(false);
   expect(inPeriod(before, now, "lastWeek", "Europe/Berlin")).toBe(true);
+  expect(inPeriod(before, now, "yesterday", "Europe/Berlin")).toBe(true);
+  expect(inPeriod(before, now, "yesterday", "UTC")).toBe(false);
   expect(inPeriod(before, now, "today", "bad-zone")).toBe(false);
 });
