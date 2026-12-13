@@ -8,6 +8,7 @@ import {
   hashCommandInput,
   type IdempotencyEntry,
   type IdempotencyStore,
+  type Infer,
   type Schema,
   s,
 } from "@pol/app-kit";
@@ -102,7 +103,15 @@ export interface GrantCityPassInput {
   readonly ttlSeconds?: number;
 }
 
+const eventReminderFields = {
+  focus: s.oneOf("personal", "host", "discover", "off"),
+  topic: s.string(256),
+};
+export const eventReminderSettings = s.object(eventReminderFields);
+export type EventReminderSettings = Infer<typeof eventReminderSettings>;
+
 export interface ConfigureInput {
+  readonly eventReminders?: EventReminderSettings & { readonly city: string; readonly me: string };
   readonly bot?: string;
   readonly scope?: RequestedScope;
   readonly webEnabled?: boolean;
@@ -1551,6 +1560,16 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         hiddenBots: s.optional(s.doc(s.array(s.string(64), 64), "Hidden Bot identifiers in the left sidebar")),
         unreadBots: s.optional(s.doc(s.array(s.string(64), 64), "Manually unread Bot identifiers in the left sidebar")),
         botOrder: s.optional(s.doc(s.array(s.string(64), 64), "Ordered Bot identifiers in the left sidebar")),
+        eventReminders: s.optional(
+          s.doc(
+            s.object({
+              city: s.string(256),
+              me: s.string(256),
+              ...eventReminderFields,
+            }),
+            "Event reminders and filter for the current city and account on this device",
+          ),
+        ),
         libraryStar: s.optional(
           s.doc(
             s.object({
