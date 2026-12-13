@@ -16,6 +16,7 @@
     "./chevron": "./src/chevron.tsx",
     "./combobox": "./src/combobox.tsx",
     "./context-menu": "./src/context-menu.tsx",
+    "./creator-editor": "./src/creator-editor.tsx",
     "./date-picker": "./src/date-picker.tsx",
     "./desk-card": "./src/desk-card.tsx",
     "./field": "./src/field.tsx",
