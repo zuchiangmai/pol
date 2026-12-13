@@ -25,6 +25,8 @@ Apps use `defineCommands` to describe arguments, results, effects and handlers. 
 
 [Workshop](packages/bundle-device/src/workshop/README.md) discovers bundled entries by app ID and signed listing CID. Matching plugins share the JavaScript environment regardless of publisher. The [facade](packages/boot/src/sandbox/facade.ts) restricts Pol operations. Downloaded factories without an exact bundled entry run in a Worker and expose the same model contract. Additional grants require approval.
 
+The optional [client plugin](packages/apps/src/client.ts) attaches a page and approved widgets to DSH slots. It consumes the same model as the command bus. The app ID separates pages and badges from publishers using the same short name. A failed client can reload while its model stays active.
+
 ## Storing and synchronizing data
 
 [One Pod per DID](packages/contract/src/pod.ts) holds records and files across cities. App queries, settings and installations follow the active city. [Node sessions](packages/bundle-cli/src/pod-session.ts) remount storage on account changes. Guests keep personal settings in memory. The [legacy reader](packages/device/src/node-legacy.ts) leaves unassigned drafts and files in place.

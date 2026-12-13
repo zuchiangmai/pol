@@ -10,6 +10,7 @@ export interface AppSignal {
 const WAIT_LABEL_MAX = 20;
 const MAX_IDLE_TILES = 64;
 const MODEL_PREFIX = "model.";
+const APP_ID = /^[a-z2-7]{26}$/;
 
 export function signalled(
   was: AppSignal | undefined,
@@ -77,15 +78,20 @@ export function tilesOf(ctx: Context, maxIdle = MAX_IDLE_TILES): (name: string) 
   };
 
   const modelTileOf = (plugin: string): Source<Tile> | undefined => {
-    const model: unknown = ctx.get(`${MODEL_PREFIX}${plugin}`, false);
+    const model: unknown = APP_ID.test(plugin)
+      ? (ctx.get("apps", false) as { modelOf?(id: string): unknown } | undefined)?.modelOf?.(plugin)
+      : ctx.get(`${MODEL_PREFIX}${plugin}`, false);
     return isModel(model) ? model.tile : undefined;
   };
 
-  ctx.on("internal/service", (svcName) => {
-    if (!svcName.startsWith(MODEL_PREFIX)) return;
-    const plugin = svcName.slice(MODEL_PREFIX.length);
+  const refresh = (plugin: string) => {
     const entry = entries.get(plugin);
     if (entry && entry.watchers > 0) syncEntry(entry, modelTileOf(plugin));
+  };
+  ctx.on("apps/model", refresh);
+  ctx.on("internal/service", (svcName) => {
+    if (svcName.startsWith(MODEL_PREFIX)) refresh(svcName.slice(MODEL_PREFIX.length));
+    if (svcName === "apps") for (const key of entries.keys()) if (APP_ID.test(key)) refresh(key);
   });
 
   ctx.effect(

@@ -6,7 +6,7 @@ A publisher can ship a reviewed device entry for a signed Workshop listing. The 
 
 1. Sign the Workshop listing with the existing publishing tools. The app ID is `appId(publisherDID, shortName)`. The record CID identifies the signed version, including its code and grants.
 2. Place the TypeScript entry at `packages/bundle-device/src/workshop/<app-id>/<listing-cid>/index.ts`. Export `name`, `version` and `apply(ctx)`. Declare service dependencies in `inject` and permissions in `grants`. The loader checks the module against its listing. Run `node scripts/check-deps.ts --write` if dependencies change.
-3. Define the actions with `defineCommands`. Provide `model.<name>` with `{ sources, commands }` through the plugin context. Include the argument and result schemas, documentation, read or write effect, and any confirmation requirements. A page can register `app.page` through `ctx.views.register`. Keep state in the model and use the plugin's effects for cleanup.
+3. Use `defineCommands` for actions. Provide `model.<name>` with `{ sources, commands }`. Include schemas, documentation, effects and confirmation requirements. Keep state in the model. Use effects for cleanup.
 4. Build the page and run `npm run build:cli` with the entry present. Install and enable the matching listing in Workshop. New device builds discover the entry automatically. The source CLI reads the same source directory. The CLI package contains lazy chunks for the entries included at build time.
 5. Run `pol <name> --schema` to inspect the commands. The TUI adds a `+ <title>` page and generates forms. MCP advertises the tool schemas through `tools/list`. If two publishers use the same short name, select the app ID or `<publisher DID>/<name>`. Use [the host tool registry](../../../svc-agent/README.md) for separately approved server-side Pi tools.
 
@@ -16,6 +16,10 @@ The [Ledger example](../../../../apps/web/test/workshop/dfbmtmog3yrdofxtudb6tcyz
 npx vitest run --no-cache apps/web/test/workshop.test.ts apps/cli/test/cli-workshop-module.test.ts apps/cli/test/tui-tree.test.ts
 npm run verify:static
 ```
+
+## Add a client
+
+For a React page, place [client/index.ts](../../../../apps/web/test/workshop/dfbmtmog3yrdofxtudb6tcyzyx/bafyreia2uxfqwhmmqhbw373yaxyutqgzh3icj4soxojt2stdj3q4omwkaq/client/index.ts) beside the model. Export the same name and version. Inject `slots` and `model.<name>`. Register `main` with the app name as its key. Use `<name>/<entry>` for other slots, such as `desk.widget`, and request each slot in the listing grants. Pol scopes page keys and widget IDs to the installed app. Only the browser loads the client. A model can also register a declarative `app.page` with `ctx.views.register`.
 
 ## Refresh an open MCP session
 

@@ -83,6 +83,10 @@ export interface CityNow {
 /** An app installed here: its short name, and its name in the person's words. */
 export interface AppEntry {
   readonly id: string;
+  readonly uiKey?: string;
+  readonly client?: boolean;
+  readonly for?: readonly string[];
+  readonly desk?: boolean;
   readonly name: string;
   readonly title: string;
   readonly publisher: string;

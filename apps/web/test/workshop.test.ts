@@ -229,3 +229,121 @@ test("uninstall cancels a queued write before it reaches the old model", async (
     data: { count: 3 },
   });
 });
+
+async function installSlots(ctx: Context) {
+  await ctx.use(await import("@pol/ui/renderer"));
+  ctx.slots.register(
+    {
+      name: "root",
+      inject: () => ({}),
+      children: { main: { kind: "keyed", scope: "root" }, "desk.widget": { kind: "list", scope: "root" } },
+    },
+    ({ renderSlot }: import("@pol/ui").EntryProps<"root", object, "main" | "desk.widget">) =>
+      renderSlot("main", { sub: "" }, { entryKey: listing.id }),
+  );
+}
+
+test("the browser client glob resolves a separate Cordis row with the same observable as its CLI model", async () => {
+  const clients = workshopModules(import.meta.glob("./workshop/*/*/client/index.ts"));
+  const { apps, bus, ctx, loader } = await setup(clients);
+  await installSlots(ctx);
+  await apps.install(listing, city, listing.grants);
+  expect(apps.installed(listing.id)?.error).toBeUndefined();
+  const ui = loader.store[`app-${listing.id}-ui`]?.innerFiber;
+  expect(ui?.name).toBe(`@app/${listing.id}/ledger/client`);
+  expect(ui?.ctx.get("model.ledger")).toBe(apps.modelOf(listing.id));
+  const page = ctx.slots.entriesOfSlot("main").find((entry) => entry.options.key === listing.id);
+  if (!page?.inject) throw new Error("Missing Ledger page");
+  const count = (page.inject().hooks as { count: { getSnapshot(): number } }).count;
+  expect(count.getSnapshot()).toBe(0);
+  await bus.invoke(listing.id, "add", { amount: 5 }, { confirmed: true });
+  expect(count.getSnapshot()).toBe(5);
+  await apps.uninstall(listing.id);
+  expect(ctx.slots.entriesOfSlot("main")).toHaveLength(0);
+});
+
+test("paired clients mount with their own model and page key, even with identical short names", async () => {
+  const second = await signListing(7, manifest.version, { slots: ["desk.widget"] });
+  const firstPath = `@pol-market/${listing.id}/${listing.cid}`;
+  const secondPath = `@pol-market/${second.id}/${second.cid}`;
+  const client = (widget: boolean) => ({
+    ...manifest,
+    inject: ["slots", "model.ledger"],
+    apply(ctx: Context & { readonly "model.ledger": { sources: { count: { getSnapshot(): number } } } }) {
+      const model = ctx["model.ledger"];
+      const value = () => model.sources.count.getSnapshot();
+      const slot = ctx.slots;
+      slot.inject("main", () => slot.register({ name: "main", key: "ledger" }, value));
+      const card = () => slot.inject("desk.widget", () => slot.register({ name: "desk.widget", id: "ledger/count" }, value));
+      if (widget) card();
+      else expect(card).toThrow(/desk.widget/);
+      expect(() => slot.register({ name: "main", key: "vault" }, value)).toThrow(/ledger/);
+      expect(ctx.keys).toBeUndefined();
+      expect(ctx.provide).toBeUndefined();
+    },
+  });
+  const firstUI = vi.fn(async () => client(false));
+  const { apps, bus, ctx, loader } = await setup({
+    [`${firstPath}/client`]: firstUI,
+    [secondPath]: async () => ({
+      ...manifest,
+      apply(ctx: Context) {
+        ctx.provide("model.ledger", { sources: { count: { getSnapshot: () => 88, subscribe: () => () => {} } } });
+      },
+    }),
+    [`${secondPath}/client`]: async () => client(true),
+  });
+  await installSlots(ctx);
+  const pages = () => new Map(ctx.slots.entriesOfSlot("main").map((e) => [e.options.key, e.component as () => number]));
+  const widgets = () => new Set(ctx.slots.entriesOfSlot("desk.widget").map((e) => e.options.id));
+  await apps.install(listing, city, listing.grants);
+  await apps.install(second, city, second.grants);
+  expect(apps.installed(listing.id)?.error).toBeUndefined();
+  expect(apps.installed(second.id)?.error).toBeUndefined();
+  expect(firstUI).toHaveBeenCalled();
+  expect(apps.installed(listing.id)).toMatchObject({ client: true, uiKey: listing.id });
+  expect(pages().get(listing.id)?.()).toBe(0);
+  expect(pages().get(second.id)?.()).toBe(88);
+  expect(widgets()).toEqual(new Set([`${second.id}/count`]));
+  expect(ctx.get("model.ledger", false)).toBeUndefined();
+  expect(await bus.invoke(listing.id, "add", { amount: 5 }, { confirmed: true })).toMatchObject({ ok: true });
+  expect(pages().get(listing.id)?.()).toBe(5);
+  expect(pages().get(second.id)?.()).toBe(88);
+  await apps.uninstall(second.id);
+  expect(widgets().size).toBe(0);
+  expect([...pages().keys()]).toEqual([listing.id]);
+  await apps.setEnabled(listing.id, false);
+  expect(pages().size).toBe(0);
+  expect(loader.store[`app-${listing.id}-ui`]).toBeUndefined();
+});
+
+test("a client with a mismatched listing cannot activate or obtain additional slots", async () => {
+  const apply = vi.fn();
+  const { apps } = await setup({
+    [`@pol-market/${listing.id}/${listing.cid}/client`]: async () => ({ ...manifest, grants: { slots: ["desk.widget"] }, apply }),
+  });
+  await apps.install(listing, city, listing.grants);
+  expect(apps.installed(listing.id)?.error).toMatch(/more access/);
+  expect(apply).not.toHaveBeenCalled();
+});
+
+test("retrying an offline page preserves its live commands and existing model state", async () => {
+  let offline = true;
+  const { apps, bus, ctx } = await setup({
+    [`@pol-market/${listing.id}/${listing.cid}/client`]: async () => {
+      if (offline) throw new Error("Offline page");
+      return { ...manifest, inject: ["slots", "model.ledger"], apply() {} };
+    },
+  });
+  await ctx.use(await import("@pol/ui/renderer"));
+  await apps.install(listing, city, listing.grants);
+  expect(apps.installed(listing.id)?.error).toContain("Offline page");
+  const model = apps.modelOf(listing.id);
+  expect(model).toBeDefined();
+  expect.soft(await bus.invoke(listing.id, "add", { amount: 3 }, { confirmed: true })).toEqual({ ok: true, data: { count: 3 } });
+  offline = false;
+  await apps.activateTarget(listing.id, { withClient: true });
+  expect(apps.installed(listing.id)?.error).toBeUndefined();
+  expect.soft(apps.modelOf(listing.id)).toBe(model);
+  expect(await bus.invoke(listing.id, "add", { amount: 4 }, { confirmed: true })).toEqual({ ok: true, data: { count: 7 } });
+});

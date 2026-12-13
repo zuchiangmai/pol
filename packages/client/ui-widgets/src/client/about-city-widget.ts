@@ -154,8 +154,8 @@ export function registerAboutCity(ctx: Context, tShell: (key: string, params?: R
     const viewer = !signedOut && here?.loaded ? { resident: here.resident, roles: new Set(here.roles) } : undefined;
     const links = new Map<string, string>();
     for (const app of apps) {
-      if (app.publisher !== "pol" || !app.enabled || app.desk === false || app.error !== undefined) continue;
-      if (forPerson(app.for ?? [], viewer)) links.set(app.name, ctx.layout.appBase(app));
+      if (!app.enabled || app.desk === false || app.error !== undefined) continue;
+      if (forPerson(app.for ?? [], viewer)) links.set(app.uiKey ?? app.name, ctx.layout.appBase(app));
     }
     for (const page of desk.hooks.navigation.getSnapshot().pages) {
       if (page.widget && (!page.widget.signed || !signedOut)) links.set(page.widget.name, page.path);

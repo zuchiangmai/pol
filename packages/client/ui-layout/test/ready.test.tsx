@@ -210,3 +210,30 @@ test("layout.go('/events') activates the events slot synchronously after SW idle
   };
   expect(median(warm)).toBeLessThan(median(cold));
 });
+
+test("a Workshop page belongs to its installed id, even when a bundled page has the same short name", async () => {
+  const id = appId("did:zu:somebody", "events");
+  history.replaceState(null, "", `/app/${id}`);
+  const root = new Context();
+  try {
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    root.provide("apps", {
+      list: () => [
+        { id: appId("pol", "events"), publisher: "pol", name: "events", enabled: true, title: "Events" },
+        { id, uiKey: id, publisher: "did:zu:somebody", name: "events", enabled: true, title: "My events" },
+      ],
+    });
+    const frame = await framed(root, { label: "Local city" });
+    root.slots.register({ name: "main", key: "events" }, StubPage);
+    root.slots.register({ name: "main", key: id }, () => <div>Independent view</div>);
+    expect(root.layout.panelInfo.getSnapshot().app).toBe(id);
+    await vi.waitFor(() => expect(frame.box.textContent).toContain("Independent view"));
+    expect(frame.box.textContent).not.toContain("Events Ready");
+    root.layout.go("/events");
+    await vi.waitFor(() => expect(frame.box.textContent).toContain("Events Ready"));
+  } finally {
+    await root.fiber.dispose();
+  }
+});

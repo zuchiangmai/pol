@@ -123,3 +123,24 @@ test("updating one watched app tile notifies its own subscriber once without wak
   stopA();
   stopB();
 });
+
+test("a Workshop tile follows the installed model and detaches when that app is removed", () => {
+  const id = "dfbmtmog3yrdofxtudb6tcyzyx";
+  const tile = cell<Tile>({ waiting: 4 });
+  const model = { sources: {}, tile };
+  let active = false;
+  root.provide("apps", { list: () => [], modelOf: (key: string) => (active && key === id ? model : undefined) });
+  const source = tileOf(id);
+  const off = source.subscribe(() => {});
+  expect(source.getSnapshot()).toBeUndefined();
+  active = true;
+  root.emit("apps/model", id);
+  expect(source.getSnapshot()?.waiting).toBe(4);
+  tile.set({ waiting: 9 });
+  expect(source.getSnapshot()?.waiting).toBe(9);
+  active = false;
+  root.emit("apps/model", id);
+  tile.set({ waiting: 10 });
+  expect(source.getSnapshot()).toBeUndefined();
+  off();
+});

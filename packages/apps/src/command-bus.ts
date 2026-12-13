@@ -322,7 +322,7 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
       const app = installed.app;
       if (!this.apps.modelOf(app.id)) await this.apps.activateTarget(app.id, { withClient: false });
       const current = this.apps.resolveCommandApp(name);
-      if (current.kind !== "ok" || current.app.id !== app.id || current.app.listing !== app.listing || current.app.error) return;
+      if (current.kind !== "ok" || current.app.id !== app.id || current.app.listing !== app.listing) return;
       const commands = modelCommandsOf(this.apps.modelOf(app.id));
       if (!commands || !Object.keys(commands).length) return;
       const catalog = this.apps.catalog().listings.find((entry) => entry.id === app.id);
@@ -346,7 +346,7 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     const catalog = this.apps.catalog().listings.find((entry) => entry.name === name || entry.id === name);
     if (!commands) {
       const app = await this.apps.activateTarget(name, { withClient: false });
-      if (!app || app.error) return;
+      if (!app) return;
       commands = modelCommandsOf(this.apps.modelOf(app.id));
     }
     if (!commands || !Object.keys(commands).length) return;
