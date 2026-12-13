@@ -199,6 +199,111 @@ test("activate() resolves as soon as the primary app mounts without blocking on 
   await vi.waitFor(() => expect(mounted).toEqual(["events", "sola"]));
 });
 
+test.each([
+  ["disable", "client", "resolve"],
+  ["uninstall", "client", "resolve"],
+  ["disable", "client", "reject"],
+  ["uninstall", "client", "reject"],
+  ["disable", "model", "reject"],
+  ["uninstall", "model", "reject"],
+])("after %s a late %s import cannot restore a removed row or error (%s)", async (operation, target, outcome) => {
+  const panelInfo = cell({ activePanelId: "shell.home", app: null, path: "/" });
+  const profile: Profile = {
+    name: "test-late-client",
+    kind: "device",
+    layers: [
+      {
+        source: "test",
+        patches: [
+          { op: "insert", row: { id: "ui-layout", name: "@pol/ui-layout/client" } },
+          { op: "insert", row: { id: "apps", name: "@pol/apps", config: { key: "" } } },
+        ],
+      },
+    ],
+  };
+  let start!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let imports = 0;
+  const delay = async (part: string) => {
+    if (target !== part || ++imports !== 1) return;
+    start();
+    await gate;
+    if (outcome === "reject") throw new Error("Obsolete import");
+  };
+  let mounted = 0;
+  const running = await boot(profile, [], {
+    modules: {
+      ...deviceModules,
+      "@pol/ui-layout/client": async () => ({
+        apply(ctx: Context) {
+          ctx.provide("layout", { panelInfo });
+        },
+      }),
+      "@pol/apps": async () => (await import("../src/index.ts")).AppsService,
+      "@pol-market/events": async () => {
+        await delay("model");
+        return objectPlugin("events");
+      },
+      "@pol-market/events/client": async () => {
+        await delay("client");
+        return {
+          inject: ["model.events"],
+          apply(ctx: Context) {
+            ctx.effect(() => {
+              mounted++;
+              return () => {
+                mounted--;
+              };
+            });
+          },
+        };
+      },
+    },
+  });
+  stop = running.dispose;
+  await running.loader.await();
+  const apps = running.ctx.apps;
+  const events = catalogListing("events");
+  const { id } = events;
+  const install = () => apps.install(events, CITY, {}, true);
+  await install();
+  const pending = apps.activate(id);
+  await started;
+  if (operation === "disable") await apps.setEnabled(id, false);
+  else await apps.uninstall(id);
+  await running.loader.await();
+  const restore = async () => {
+    if (operation === "disable") await apps.setEnabled(id, true);
+    else await install();
+    await apps.activate(id);
+    await running.loader.await();
+  };
+  const row = `app-${id}-ui`;
+  if (outcome === "reject") await restore();
+  const replacement = running.loader.store[row];
+  release();
+  await pending;
+  await running.loader.await();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(apps.installed(id)?.error).toBeUndefined();
+  expect(running.loader.store[row] === replacement).toBe(true);
+  if (outcome === "resolve") {
+    expect(running.loader.store[`app-${id}`]).toBeUndefined();
+    expect(Object.hasOwn(running.loader.store, row)).toBe(false);
+    expect(mounted).toBe(0);
+    await restore();
+  }
+  expect(running.loader.store[row]?.innerFiber).toBeDefined();
+  expect(mounted).toBe(1);
+  expect(apps.installed(id)?.error).toBeUndefined();
+});
+
 test("transient module import failure does not permanently wedge an app and recovers cleanly on link recovery", async () => {
   let failImport = true;
   const panelInfo = cell({
