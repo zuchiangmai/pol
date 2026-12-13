@@ -310,7 +310,7 @@ function checkPinnedModule(app: Installed, plugin: unknown): void {
     plugin.name !== app.name ||
     plugin.version !== app.version
   ) {
-    throw new AppsError(`The browser module does not match ${app.name} ${app.version}`);
+    throw new AppsError(`The module does not match ${app.name} ${app.version}`);
   }
   const declared = manifestFromExports(plugin);
   if (!grantsCover(app.grants, declared.grants) || servicesBeyond(app.services ?? [], declared.services).length > 0) {
@@ -591,6 +591,11 @@ export class AppsService extends Service {
     }
     this.modules.set(app, modules ?? null);
     return modules;
+  }
+
+  hasModuleFor(id: string): boolean {
+    const app = this.findApp(id);
+    return !!app && this.modulesOf(app) !== undefined;
   }
 
   modelOf(id: string): unknown {

@@ -12,7 +12,7 @@ export interface AppCatalogMeta {
 
 /** Command descriptor map and tool JSON schemas for one app. */
 export interface AppSchemaEntry extends AppCatalogMeta {
-  readonly installed?: { readonly id: string; readonly version: string };
+  readonly installed?: { readonly id: string; readonly version: string; readonly listing?: string };
   readonly commands: CommandDescriptorMap;
   readonly settings?: readonly string[];
   readonly tools: readonly CommandToolJsonSchema[];

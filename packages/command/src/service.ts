@@ -6,12 +6,11 @@ import type { CommandProgressEvent, CommandRunContext } from "@pol/app-kit";
 import type { AppStatus, AppsService } from "@pol/apps";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
-import { appSurface, inspectBundleInWorker, SandboxError, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
+import { appSurface, inspectBundleInWorker, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
 import { readCityLocal } from "@pol/contract/city";
 import { codeCid, marketOf } from "@pol/contract/market";
 import {
   type ActionError,
-  type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
   type CommandDescriptor,
@@ -93,28 +92,6 @@ export interface ResolvedCityInfo {
 }
 
 const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
-const VALID_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set([
-  "invalid",
-  "forbidden",
-  "not_found",
-  "conflict",
-  "offline",
-  "unavailable",
-  "external_failed",
-  "outcome_unknown",
-  "needs_approval",
-]);
-const DEFAULT_NEXT_STEPS: Readonly<Record<ActionErrorCode, string>> = {
-  invalid: "Fix the input arguments and retry.",
-  forbidden: "Review permissions or sign in with a resident account and retry.",
-  not_found: "Check the ID or command name and retry.",
-  conflict: "Refresh state and retry.",
-  offline: "Reconnect to the city host and retry.",
-  unavailable: "Inspect the app in Workshop and retry.",
-  external_failed: "Check the external service and retry.",
-  outcome_unknown: "Check state before retrying.",
-  needs_approval: "Approve the pending action or permission update and retry.",
-};
 const INSPECTED_COMMANDS_CACHE = new Map<string, CommandDescriptorMap>();
 
 /** Resolves the default XDG data directory for `pol`. */
@@ -276,7 +253,7 @@ function canonicalInputString(value: unknown): string {
   return "null";
 }
 
-function hashWorkerInput(input: Readonly<Record<string, unknown>>): string {
+function hashInstalledInput(input: Readonly<Record<string, unknown>>): string {
   return toHex(sha256(utf8(canonicalInputString(input))));
 }
 
@@ -299,7 +276,7 @@ function createMemoryIdempotencyStore(): IdempotencyStore {
   };
 }
 
-function isFinalizedWorkerOutcome(outcome: ActionOutcome<unknown>): boolean {
+function isFinalizedOutcome(outcome: ActionOutcome<unknown>): boolean {
   return outcome.ok;
 }
 
@@ -346,100 +323,6 @@ async function inspectStaticWorkerDescriptors(code: string): Promise<CommandDesc
   } catch {
     return {};
   }
-}
-
-function normalizeWorkerOutcome(raw: unknown, appLabel: string, cmdName: string): ActionOutcome<unknown> {
-  if (isPlainRecord(raw) && typeof raw.ok === "boolean") {
-    if (raw.ok) {
-      return { ok: true, data: raw.data };
-    }
-    const rawErr = isPlainRecord(raw.error) ? raw.error : {};
-    const rawCode =
-      typeof rawErr.code === "string" && VALID_ERROR_CODES.has(rawErr.code as ActionErrorCode)
-        ? (rawErr.code as ActionErrorCode)
-        : "unavailable";
-    const messageKey = typeof rawErr.messageKey === "string" && rawErr.messageKey !== "" ? rawErr.messageKey : "Something went wrong here.";
-    const nextStep = typeof rawErr.nextStep === "string" && rawErr.nextStep !== "" ? rawErr.nextStep : DEFAULT_NEXT_STEPS[rawCode];
-    const field = typeof rawErr.field === "string" && rawErr.field !== "" ? rawErr.field : undefined;
-    return {
-      ok: false,
-      error: {
-        code: rawCode,
-        retryable: Boolean(rawErr.retryable),
-        messageKey,
-        nextStep,
-        ...(field !== undefined ? { field } : {}),
-      },
-    };
-  }
-  if (raw === undefined) return { ok: true, data: { app: appLabel, command: cmdName } };
-  return { ok: true, data: raw };
-}
-
-function normalizeWorkerError(err: unknown, appLabel: string, cmdName: string): ActionOutcome<never> {
-  if (err instanceof SandboxError) {
-    if (/timed out/i.test(err.message)) {
-      return {
-        ok: false,
-        error: {
-          code: "unavailable",
-          retryable: false,
-          messageKey: err.message,
-          nextStep: `Inspect or disable "${appLabel}" in Workshop before retrying.`,
-        },
-      };
-    }
-    if (/not granted|may not/i.test(err.message)) {
-      return {
-        ok: false,
-        error: {
-          code: "forbidden",
-          retryable: false,
-          messageKey: err.message,
-          nextStep: `Review granted permissions for "${appLabel}" in Workshop.`,
-        },
-      };
-    }
-    if (/arguments/i.test(err.message)) {
-      return {
-        ok: false,
-        error: {
-          code: "invalid",
-          retryable: false,
-          messageKey: err.message,
-          nextStep: `Pass plain JSON/DRISL arguments matching "${appLabel}.${cmdName}".`,
-        },
-      };
-    }
-    return {
-      ok: false,
-      error: {
-        code: "unavailable",
-        retryable: false,
-        messageKey: err.message,
-        nextStep: `Inspect "${appLabel}" in Workshop and retry.`,
-      },
-    };
-  }
-  if (
-    err instanceof Error &&
-    (err.name === "KeyError" || err.name === "DataError" || /may not (?:sign|read|write|remove)/i.test(err.message))
-  ) {
-    return {
-      ok: false,
-      error: {
-        code: "forbidden",
-        retryable: false,
-        messageKey: err.message,
-        nextStep: `Review granted permissions for "${appLabel}" in Workshop.`,
-      },
-    };
-  }
-  const base: ActionError = actionErrorOf(err);
-  return {
-    ok: false,
-    error: base.nextStep ? base : { ...base, nextStep: DEFAULT_NEXT_STEPS[base.code] },
-  };
 }
 
 function buildBlockedCommandMap(descriptors: CommandDescriptorMap, error: ActionError): CommandMap {
@@ -928,18 +811,25 @@ export class CommandService extends Service {
     }
   }
 
-  private wrapWorkerCommands(workerApp: AppStatus, descriptors: CommandDescriptorMap): CommandMap {
-    this.lastKnownDescriptors.set(workerApp.id, descriptors);
+  private wrapInstalledCommands(installed: AppStatus, commands: CommandMap): CommandMap {
+    this.lastKnownDescriptors.set(installed.id, commandDescriptorsOf(commands));
+    const scope = this.ctx.get("activePod", false)?.appsKey;
     const out: Record<string, CommandSpec> = {};
-    for (const [cmdName, desc] of Object.entries(descriptors)) {
+    for (const [cmdName, desc] of Object.entries(commands)) {
+      const current = () => {
+        if (this.disposed || this.ctx.get("activePod", false)?.appsKey !== scope) return false;
+        const apps = this.ctx.get("apps", false) as AppsService | undefined;
+        const selected = apps?.resolveThirdPartyApp(installed.id);
+        return (
+          selected?.kind === "ok" &&
+          selected.app.listing === installed.listing &&
+          modelCommandsOf(apps?.modelOf(installed.id))?.[cmdName] === desc
+        );
+      };
       const spec: CommandSpec = Object.freeze({
-        doc: desc.doc,
-        effect: desc.effect,
-        args: desc.args,
-        ...(desc.ret ? { ret: desc.ret } : {}),
-        ...(desc.errs ? { errs: desc.errs } : {}),
-        ...(desc.confirm ? { confirm: true } : {}),
+        ...desc,
         run: async (rawArgs: Record<string, unknown>, env?: CommandEnv): Promise<ActionOutcome<unknown>> => {
+          if (!current()) return missingAppOutcome(installed.name);
           const candidate: unknown = rawArgs === undefined ? {} : rawArgs;
           if (!isPlainRecord(candidate)) {
             return {
@@ -971,38 +861,11 @@ export class CommandService extends Service {
           }
 
           const executeOnce = async (): Promise<ActionOutcome<unknown>> => {
-            const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
-            if (!currentApps) return missingAppOutcome(workerApp.name);
-            let mounted = currentApps.workerCommandsOf(workerApp.id, this.handleResolver);
-            if (!mounted) {
-              const status = await currentApps.activateTarget(workerApp.id, {
-                withClient: false,
-                city: this.resolvedCityDid,
-                handleResolver: this.handleResolver,
-              });
-              if (!status || status.error !== undefined) {
-                return {
-                  ok: false,
-                  error: {
-                    code: "unavailable",
-                    retryable: false,
-                    messageKey: status?.error ?? `App "${workerApp.name}" failed to start.`,
-                    nextStep: `Inspect "${workerApp.name}" in Workshop.`,
-                  },
-                };
-              }
-              mounted = currentApps.workerCommandsOf(workerApp.id, this.handleResolver);
-            }
-            if (!mounted) return missingAppOutcome(workerApp.name);
+            if (!current()) return missingAppOutcome(installed.name);
             try {
-              const raw = await mounted.invokeCommand(cmdName, candidate);
-              return normalizeWorkerOutcome(raw, workerApp.name, cmdName);
-            } catch (err) {
-              if (err instanceof SandboxError && /timed out|terminated/i.test(err.message)) {
-                this.activated.clear();
-                await currentApps.unmountWorker(workerApp.id).catch(() => undefined);
-              }
-              return normalizeWorkerError(err, workerApp.name, cmdName);
+              return await desc.run(candidate, { app: installed.id, signal: env?.signal, now: env?.now });
+            } catch (error) {
+              return { ok: false, error: actionErrorOf(error) };
             }
           };
 
@@ -1012,7 +875,7 @@ export class CommandService extends Service {
             return executeOnce();
           }
           const idemStore = env?.idempotencyStore ?? this.retryStore;
-          const idemAppKey = workerApp.id;
+          const idemAppKey = installed.id;
           const flightKey = `${this.ctx.get("activePod", false)?.appsKey ?? ""}\0${idemAppKey}\0${cmdName}\0${idemKey}`;
           while (this.inFlightIdem.has(flightKey)) {
             await this.inFlightIdem.get(flightKey);
@@ -1023,8 +886,9 @@ export class CommandService extends Service {
           });
           this.inFlightIdem.set(flightKey, gate);
           try {
-            const requestHash = hashWorkerInput(candidate);
+            const requestHash = hashInstalledInput(candidate);
             const existing = await idemStore.get(idemAppKey, cmdName, idemKey);
+            if (!current()) return missingAppOutcome(installed.name);
             if (existing) {
               if (existing.requestHash === requestHash) return existing.outcome;
               return {
@@ -1038,7 +902,7 @@ export class CommandService extends Service {
               };
             }
             const outcome = await executeOnce();
-            if (isFinalizedWorkerOutcome(outcome)) {
+            if (current() && isFinalizedOutcome(outcome)) {
               const createdAt = (env?.now ?? (() => Date.now()))();
               await idemStore.set({
                 app: idemAppKey,
@@ -1144,13 +1008,9 @@ export class CommandService extends Service {
       );
     }
     if (!status || status.error !== undefined) return undefined;
-    const mounted = apps.workerCommandsOf(status.id, this.handleResolver);
-    if (!mounted) return undefined;
-    const descriptors = workerDescriptorsToCommandDescriptors(mounted.commands());
-    if (Object.keys(descriptors).length === 0) return undefined;
-    const wrapped = this.wrapWorkerCommands(status, descriptors);
-    this.activated.set(appName, wrapped);
-    return wrapped;
+    const commands = modelCommandsOf(apps.modelOf(status.id));
+    if (!commands || Object.keys(commands).length === 0) return undefined;
+    return this.wrapInstalledCommands(status, commands);
   }
 
   dispatchEnv(appName: string, idempotencyKeyOrOptions?: string | DispatchEnvOptions): CommandRunContext {
@@ -1270,7 +1130,7 @@ export class CommandService extends Service {
     await this.syncLocalMarketplaceApps();
     const thirdParty = currentApps
       .installedThirdPartyApps()
-      .filter((item) => item.enabled !== false && item.waiting === undefined && item.code !== "");
+      .filter((item) => item.enabled !== false && item.waiting === undefined && (item.code !== "" || currentApps.hasModuleFor(item.id)));
     if (thirdParty.length === 0) return base;
     const dynamicEntries: AppSchemaEntry[] = [];
     const firstPartyNames = new Set(base.map((entry) => entry.app));
@@ -1278,28 +1138,27 @@ export class CommandService extends Service {
       const sameNameCount = thirdParty.filter((x) => x.name === tp.name).length;
       const exposedApp = !firstPartyNames.has(tp.name) && !currentApps.isReservedAppName(tp.name) && sameNameCount === 1 ? tp.name : tp.id;
       let descriptors: CommandDescriptorMap = {};
-      const alreadyMounted = currentApps.workerCommandsOf(tp.id, this.handleResolver);
-      if (alreadyMounted) {
-        descriptors = workerDescriptorsToCommandDescriptors(alreadyMounted.commands());
+      const mounted = modelCommandsOf(currentApps.modelOf(tp.id));
+      if (mounted) {
+        descriptors = commandDescriptorsOf(mounted);
       } else {
-        descriptors = await inspectStaticWorkerDescriptors(tp.code);
-        if (Object.keys(descriptors).length === 0 && tp.code.includes("commands")) {
-          const activatedStatus = await currentApps.activateTarget(tp.id, {
+        const pinned = currentApps.hasModuleFor(tp.id);
+        if (!pinned) descriptors = await inspectStaticWorkerDescriptors(tp.code);
+        if (pinned || (Object.keys(descriptors).length === 0 && tp.code.includes("commands"))) {
+          const status = await currentApps.activateTarget(tp.id, {
             withClient: false,
             city: this.resolvedCityDid,
             handleResolver: this.handleResolver,
           });
-          if (activatedStatus && activatedStatus.error === undefined) {
-            const mounted = currentApps.workerCommandsOf(tp.id, this.handleResolver);
-            if (mounted) descriptors = workerDescriptorsToCommandDescriptors(mounted.commands());
-          }
+          const commands = status && !status.error && modelCommandsOf(currentApps.modelOf(tp.id));
+          if (commands) descriptors = commandDescriptorsOf(commands);
         }
       }
       if (Object.keys(descriptors).length === 0) continue;
       this.lastKnownDescriptors.set(tp.id, descriptors);
       dynamicEntries.push({
         app: exposedApp,
-        installed: { id: tp.id, version: tp.version },
+        installed: { id: tp.id, version: tp.version, listing: tp.listing },
         group: "market",
         title: tp.title,
         summary: this.listingSummaries.get(tp.id) ?? `${tp.title} (${tp.version})`,
@@ -1339,6 +1198,7 @@ export class CommandService extends Service {
         : descriptors;
     return {
       app: trimmed,
+      ...(metaApp ? { installed: { id: metaApp.id, version: metaApp.version, listing: metaApp.listing } } : {}),
       group: "market",
       title: metaApp?.title ?? trimmed,
       summary: metaApp ? `${metaApp.title} (${metaApp.version})` : trimmed,

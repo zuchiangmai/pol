@@ -1,6 +1,8 @@
 import type { ModuleTable } from "@pol/boot";
 import { deviceModules as kernelModules } from "@pol/device/modules";
 
+export { workshopModules } from "./workshop.ts";
+
 export const marketObjectModules = {
   "@pol-market/archive": () => import("@pol-market/archive"),
   "@pol-market/bulletin": () => import("@pol-market/bulletin"),

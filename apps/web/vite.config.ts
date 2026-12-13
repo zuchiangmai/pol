@@ -301,7 +301,7 @@ export default defineConfig({
             {
               debugName: "workshop",
               name: (id) => {
-                const entry = /[\\/]packages[\\/]bundle-page[\\/]src[\\/]workshop[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/]/.exec(id);
+                const entry = /[\\/]packages[\\/]bundle-device[\\/]src[\\/]workshop[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/]/.exec(id);
                 return entry ? `workshop-${entry[1]}-${entry[2]}` : null;
               },
               priority: 27,

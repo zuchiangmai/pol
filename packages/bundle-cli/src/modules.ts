@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModuleTable } from "@pol/boot";
-import { deviceModules } from "@pol/bundle-device/modules";
+import { deviceModules, workshopModules } from "@pol/bundle-device/modules";
 import { SHORT_NAME, type ShippedEntry } from "@pol/contract/market";
 
 export function readShippedEntries(marketDistDir: string | undefined): ShippedEntry[] {
@@ -16,9 +16,23 @@ export function readShippedEntries(marketDistDir: string | undefined): ShippedEn
   }
 }
 
+declare const POL_PACKED_CLI: boolean;
+
+function reviewedModules(): ModuleTable {
+  if (typeof POL_PACKED_CLI !== "undefined") return workshopModules();
+  const root = new URL("../../bundle-device/src/", import.meta.url);
+  const entries: Record<string, () => Promise<unknown>> = {};
+  for (const path of globSync("workshop/*/*/index.ts", { cwd: root })) {
+    const file = `./${path.replaceAll("\\", "/")}`;
+    entries[file] = () => import(new URL(file, root).href);
+  }
+  return workshopModules(entries);
+}
+
 export function buildCliModules(marketDistDir?: string): ModuleTable {
   const table: Record<string, () => Promise<unknown>> = {
     ...deviceModules,
+    ...reviewedModules(),
     "@pol/boot/log": () => import("@pol/boot/log"),
     "@pol/bundle-cli/catalog-plugin": () => import("./catalog-plugin.ts"),
     "@pol/bundle-cli/pod-session": () => import("./pod-session.ts"),

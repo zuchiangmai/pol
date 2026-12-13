@@ -2798,7 +2798,7 @@ export function check(
         `${file.path}: plugin-export-shape: mixes export default with named apply (Cordis drops inject) — Fix: export named { name, inject, Config, apply } only, or default-export a Service class alone`,
       );
     }
-    const workshop = file.path.startsWith("packages/bundle-page/src/workshop/");
+    const workshop = file.path.startsWith("packages/bundle-device/src/workshop/");
     const market = /^market\/[^/]+\/src\//.test(file.path);
     if ((workshop || market) && hasProjectionSettledCall(file.text, file.path)) {
       problems.push(

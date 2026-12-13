@@ -304,12 +304,12 @@ describe("check ratchet and plugin gates", () => {
     expect(problems.some((p) => p.includes("src/client/page.tsx"))).toBe(false);
   });
 
-  test("applies the same ambient access rules to reviewed browser modules, including nested files", () => {
+  test("applies the same ambient access rules to reviewed device modules, including nested files", () => {
     const root = fixture(
       {
-        "packages/bundle-page/package.json": JSON.stringify({ name: "@pol/bundle-page" }),
-        "packages/bundle-page/src/workshop/app/record/index.ts": "export function apply() { void fetch('/api'); }",
-        "packages/bundle-page/src/workshop/app/record/nested.ts": "export function read() { return navigator.storage; }",
+        "packages/bundle-device/package.json": JSON.stringify({ name: "@pol/bundle-device" }),
+        "packages/bundle-device/src/workshop/app/record/index.ts": "export function apply() { void fetch('/api'); }",
+        "packages/bundle-device/src/workshop/app/record/nested.ts": "export function read() { return navigator.storage; }",
       },
       [],
     );

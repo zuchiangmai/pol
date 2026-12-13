@@ -1,7 +1,7 @@
 import type { AppsService } from "@pol/apps";
 import { boot, type ModuleTable, type Profile } from "@pol/boot";
 import { WorkerSandbox } from "@pol/boot/sandbox";
-import { workshopModules } from "@pol/bundle-page/modules";
+import { workshopModules } from "@pol/bundle-device/modules";
 import type { AppCommandBus } from "@pol/contract/app";
 import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";

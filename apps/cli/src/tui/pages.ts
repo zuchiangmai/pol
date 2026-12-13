@@ -348,6 +348,11 @@ export async function loadPage(
   });
 }
 
+export function installedRevision(entry?: AppSchemaEntry): string | undefined {
+  if (!entry?.installed) return;
+  return JSON.stringify([entry.installed, entry.app, entry.title, entry.summary, entry.commands]);
+}
+
 export function installedPage(entry: AppSchemaEntry): TerminalPage {
   if (!entry.installed) throw new Error("This app is unavailable. Open Workshop.");
   return {
