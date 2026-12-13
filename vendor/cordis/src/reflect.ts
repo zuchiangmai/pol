@@ -4,7 +4,7 @@ import { getTraceable, symbols, withProps } from './utils.ts'
 import type { Disposable, Fiber } from './fiber.ts'
 
 declare module './context.ts' {
-  interface Context extends Pick<ReflectService, 'get' | 'set' | 'provide'> {}
+  interface Context extends Pick<ReflectService, 'get' | 'set' | 'provide' | 'accessor' | 'mixin'> {}
 }
 
 // Construct the native error thrown by a failed access from its placeholder.
@@ -216,7 +216,7 @@ export class ReflectService {
       noShadow: true,
     })
 
-    this.mixin('reflect', ['get', 'set', 'provide'])
+    this.mixin('reflect', ['get', 'set', 'provide', 'accessor', 'mixin'])
     this.mixin('fiber', ['runtime', 'effect'])
     this.mixin('registry', ['inject', 'use', 'plugin'])
     this.mixin('events', ['on', 'once', 'parallel', 'emit', 'serial', 'bail', 'waterfall'])

@@ -5,6 +5,34 @@ import { ConfigError, compose, PolLoader, parseLayer } from "../src/index.ts";
 import { appSurface, facade, guarded, SandboxError } from "../src/sandbox/index.ts";
 
 describe("plugin tree and service regressions", () => {
+  it("Harness shortcuts use Cordis reflection, belong to their provider and stay off the app facade", async () => {
+    const root = new Context();
+    const mount = (value: number) =>
+      root.use((ctx) => {
+        ctx.provide("meter", { value });
+        ctx.mixin("meter", { value: "meterReading" });
+        ctx.accessor("doubleReading", { get: () => value * 2 });
+      });
+    try {
+      for (const value of [3, 5]) {
+        const provider = mount(value);
+        await provider;
+        expect(Reflect.get(root, "meterReading")).toBe(value);
+        expect(Reflect.get(root, "doubleReading")).toBe(value * 2);
+        const view = facade(provider.ctx);
+        for (const key of ["mixin", "accessor", "doubleReading", "meterReading"]) {
+          expect(key in view).toBe(false);
+          expect(() => Reflect.get(view, key)).toThrow(SandboxError);
+        }
+        await provider.dispose();
+        expect("meterReading" in root).toBe(false);
+        expect("doubleReading" in root).toBe(false);
+      }
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
   it("required app services stay bound until the dependent finishes teardown while optional services follow their provider", async () => {
     const root = new Context();
     const provider = root.use((ctx) => {

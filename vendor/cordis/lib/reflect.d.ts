@@ -2,7 +2,7 @@ import { Dict } from './cosmokit.ts';
 import { Context } from './context.ts';
 import type { Disposable, Fiber } from './fiber.ts';
 declare module './context.ts' {
-    interface Context extends Pick<ReflectService, 'get' | 'set' | 'provide'> {
+    interface Context extends Pick<ReflectService, 'get' | 'set' | 'provide' | 'accessor' | 'mixin'> {
     }
 }
 /**
