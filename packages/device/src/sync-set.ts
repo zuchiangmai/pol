@@ -80,6 +80,7 @@ export interface Run {
   declined: boolean;
   cut: boolean;
   from: string | undefined;
+  gapOffset: number;
   paged: (() => void)[];
 }
 

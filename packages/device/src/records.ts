@@ -1226,7 +1226,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * record follows (live winners, concurrent tips, the latest removal), plus records held back by their time.
    * Records waiting for or refused by the host are left out, as `SyncService` leaves them out of the full set.
    */
-  async frontierItems(filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">): Promise<NegentropyItem[]> {
+  async frontierItems(
+    filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">,
+    repair?: { suspects: ReadonlySet<string>; gaps: Map<string, Cid>; limit: number; offset?: number },
+  ): Promise<NegentropyItem[]> {
     await this.opened;
     const nowMs = this.now();
     const byPath = new Map<string, Held[]>();
@@ -1261,11 +1264,46 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const h = byCid.get(id);
       return h && !isHeldBack(h.at, nowMs) ? h : undefined;
     };
+    const disputed: { current: Held[]; after: bigint }[] = [];
     for (const held of byPath.values()) {
-      for (const tip of resolvePath(held, lookup).current) out.push({ timestamp: tip.header.at, id: tip.cid.digest });
+      const { current } = resolvePath(held, lookup);
+      for (const tip of current) out.push({ timestamp: tip.header.at, id: tip.cid.digest });
+      if (!repair || current.length < 2) continue;
+      const oldest = current.findLast((tip) => repair.suspects.has(tip.cid.toString()));
+      if (oldest) disputed.push({ current, after: BigInt(oldest.header.at) });
     }
     const since = filter.since === undefined ? undefined : BigInt(filter.since);
     const until = filter.until === undefined ? undefined : BigInt(filter.until);
+    if (repair) {
+      const seen = new Set<Header>();
+      const skip = repair.offset ?? 0;
+      let scanned = 0;
+      for (const { current, after } of disputed.sort((a, b) => Number(a.after - b.after))) {
+        if (repair.gaps.size >= repair.limit) break;
+        const walk: Header[] = [];
+        const visit = (header: Header): void => {
+          if (header.at <= after || (until !== undefined && header.at >= until) || seen.has(header)) return;
+          seen.add(header);
+          walk.push(header);
+        };
+        for (const tip of current) visit(tip.header);
+        while (walk.length > 0 && repair.gaps.size < repair.limit) {
+          const header = walk.pop();
+          if (!header) break;
+          for (const prev of header.prev) {
+            if (repair.gaps.size >= repair.limit) break;
+            const id = prev.toString();
+            const known = lookup(id);
+            if (known) visit(known);
+            else if (!byCid.has(id)) {
+              if (scanned >= skip) repair.gaps.set(id, prev);
+              scanned++;
+            }
+          }
+        }
+      }
+      repair.offset = repair.gaps.size === repair.limit ? scanned : 0;
+    }
     return out.filter((i) => (since === undefined || BigInt(i.timestamp) >= since) && (until === undefined || BigInt(i.timestamp) < until));
   }
 
