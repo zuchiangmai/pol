@@ -251,11 +251,13 @@ test("duplicate keeps the suffix within the Bot name limit even across emoji and
   expect(device.records("demos/bot")).toHaveLength(3);
 });
 
-test("Demos receives a late Archive summary and keeps a single event, reply and dismissal across both chat entrances", async () => {
-  const { device, root, frame, box, button } = await setupDock();
+async function eventChat(muted = false) {
+  const dock = await setupDock();
+  const { device, root, model } = dock;
   const city = "did:zu:city";
   const me = "did:zu:writer";
   const ref = `${me}~talk`;
+  if (muted) expect((await model.commands.configure.run({ eventReminders: { city, me, focus: "off", topic: "" } })).ok).toBe(true);
   const now = Date.now();
   const apps = ["events", "archive"].map((name) => ({ id: name, name, title: name, publisher: "pol", enabled: true }));
   root.provide("apps");
@@ -291,6 +293,42 @@ test("Demos receives a late Archive summary and keeps a single event, reply and 
   });
   device.seed(me, { type: "ev/review", key: ref, body: { ok: true }, to: city, at: now - 3600000 });
   await device.settle();
+  return { ...dock, ref };
+}
+
+test("a muted coordinator sees no activity card on either surface until reminders are enabled again", async () => {
+  const { frame, box, button, model } = await eventChat(true);
+  const sheetButton = async (selector: string) =>
+    vi.waitFor(() => {
+      const el = document.querySelector<HTMLButtonElement>(`.dm-event-sheet ${selector}`);
+      if (!el) throw new Error(selector);
+      return el;
+    });
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().mode).toBe("agent"));
+  (await button(".dm-share-pill")).click();
+  (await button(".dm-share-menu button")).click();
+  await sheetButton("[data-focus=off][aria-pressed=true]");
+  expect(box.querySelector(".dm-event-card")).toBeNull();
+  (await sheetButton(".ui-sheet-close")).click();
+  frame.open("home-chat");
+  await button(".dm-home-apps");
+  expect(box.querySelector(".dm-event-card")).toBeNull();
+  (await button(".dm-share-pill")).click();
+  await button(".dm-share-menu button");
+  const prefs = [...box.querySelectorAll<HTMLButtonElement>(".dm-share-menu button")].find(
+    (item) => item.textContent === "Event Reminders",
+  );
+  expect(prefs).toBeDefined();
+  prefs?.click();
+  (await sheetButton("[data-focus=personal]")).click();
+  (await sheetButton(".dm-event-save")).click();
+  await button(".dm-notice-view");
+  expect(box.querySelectorAll(".dm-event-card")).toHaveLength(1);
+  expect(model.sources.state.getSnapshot().eventReminders?.focus).toBe("personal");
+});
+
+test("Demos receives a late Archive summary and keeps a single event, reply and dismissal across both chat entrances", async () => {
+  const { root, frame, box, button, ref } = await eventChat();
   await button(".dm-notice-view");
   expect(box.querySelector(".dm-event-generate")).toBeNull();
   const flags = (sources: string) => new Map([[ref, { sources, canUpload: true }]]);

@@ -28,6 +28,8 @@ import {
   type DispatchOptions,
   type DispatchResult,
   demosCommands,
+  type EventReminderSettings,
+  eventReminderSettings,
   type GrantCityPassInput,
   type RunPluginActionInput,
   type RunPluginActionResult,
@@ -104,6 +106,11 @@ function botRemovalKey(cityDid: string, me: string, bot: string): string {
   return `removed.${hashCommandInput({ cityDid, me, bot })}`;
 }
 
+const REMINDERS_PREFIX = "reminders.";
+function reminderKey(city: string, me: string): string {
+  return REMINDERS_PREFIX + hashCommandInput({ city, me });
+}
+
 function libraryKey(city: string, me: string, bot: string): string {
   return LIBRARY_KEY_PREFIX + hashCommandInput({ city, me, bot });
 }
@@ -123,6 +130,7 @@ interface LocalDemosState {
   readonly activeJobId?: string;
   readonly byJob: ReadonlyMap<string, DemosTaskDetail>;
   readonly stars: ReadonlyMap<string, readonly string[]>;
+  readonly reminders: ReadonlyMap<string, EventReminderSettings>;
   readonly deletedJobs: ReadonlyMap<string, number>;
   readonly deviceRemovals: ReadonlySet<string>;
   readonly localReceipts: ReadonlyMap<string, DemosReceipt>;
@@ -206,6 +214,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     scope: "city",
     byJob: new Map(),
     stars: new Map(),
+    reminders: new Map(),
     deletedJobs: new Map(),
     deviceRemovals: new Set(),
     localReceipts: new Map(),
@@ -220,6 +229,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   let selectionRevision = 0;
   let agentCheck = 0;
   let starWrites: Promise<unknown> = Promise.resolve();
+  let reminderWrites: Promise<unknown> = Promise.resolve();
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
   const pendingStarts = new Map<string, string>();
@@ -282,6 +292,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       scope: "city",
       byJob: patch.byJob ?? cur.byJob,
       stars: patch.stars ?? cur.stars,
+      reminders: patch.reminders ?? cur.reminders,
       deletedJobs: patch.deletedJobs ?? cur.deletedJobs,
       deviceRemovals: patch.deviceRemovals ?? cur.deviceRemovals,
       localReceipts: patch.localReceipts ?? cur.localReceipts,
@@ -404,8 +415,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
 
     const stars = new Map<string, readonly string[]>();
+    const reminders = new Map<string, EventReminderSettings>();
     for (const row of connectorRows) {
       if (row.key.startsWith(LIBRARY_KEY_PREFIX)) stars.set(row.key, readStars(row.value.items));
+      if (row.key.startsWith(REMINDERS_PREFIX) && eventReminderSettings.is(row.value))
+        reminders.set(row.key, { focus: row.value.focus, topic: row.value.topic });
     }
     const savedConnectors = connectorRows.find((r) => r.key === "city")?.value;
     const loadedDisabledPlugins =
@@ -425,6 +439,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       hydrated: true,
       byJob: nextTasks,
       stars,
+      reminders,
       deletedJobs: nextDeleted,
       deviceRemovals: new Set(deviceBotRows.filter((row) => row.value.removed === true).map((row) => row.key)),
       localReceipts: nextLocalReceipts,
@@ -461,6 +476,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const coordinators = new Set(view.holders.coordinator);
       const canManageCity = me !== "" && cityDid !== "" && coordinators.has(me);
 
+      const eventReminders = canManageCity ? local.reminders.get(reminderKey(cityDid, me)) : undefined;
       const visibleDetails = canManageCity
         ? [...local.byJob.values()]
             .filter((task) => (task.owner === "" || task.owner === cityDid) && !RETIRED_PRESET_BOT_IDS.has(task.bot))
@@ -604,6 +620,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ? visibleDetails.filter((task) => task.bot === activeBot.id).slice(0, MAX_CACHED_TASKS_ITEMS)
           : [],
         starredItems: visibleBotIds.has(activeBot.id) ? (local.stars.get(libraryKey(cityDid, me, activeBot.id)) ?? []) : [],
+        ...(eventReminders ? { eventReminders } : {}),
         receipts: mergedReceipts,
         ...(active !== undefined ? { active } : {}),
         ...(canManageCity && local.error !== undefined ? { error: local.error } : {}),
@@ -1988,6 +2005,26 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
     }
 
+    if (input.eventReminders) {
+      const { city, me, focus, topic } = input.eventReminders;
+      const save = async (): Promise<ActionOutcome<never> | undefined> => {
+        const current = requireCoordinator();
+        if (disposed || !current.ok || current.closed || current.me !== me || current.cityDid !== city)
+          return coordinatorForbiddenOutcome();
+        const key = reminderKey(city, me);
+        const choice = { focus, topic };
+        try {
+          await ctx.data.write(CONNECTORS_STORE_TYPE, key, choice);
+        } catch {
+          return { ok: false, error: { code: "external_failed", retryable: true, messageKey: "Couldn’t save Agent settings. Try again." } };
+        }
+        if (!disposed) updateLocal({ reminders: new Map(localState.getSnapshot().reminders).set(key, choice) });
+      };
+      const pending = reminderWrites.then(save, save);
+      reminderWrites = pending;
+      const failure = await pending;
+      if (failure) return failure;
+    }
     if (input.libraryStar) {
       const { bot, id, starred } = input.libraryStar;
       const writeStar = async (): Promise<ActionOutcome<never> | undefined> => {

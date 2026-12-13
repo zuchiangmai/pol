@@ -59,7 +59,7 @@ export function DemosPage(props: DemosProps): ReactNode {
   const state = useStore((s) => s);
   const ui = { ...state, ...draftFor(state, snap.activeBot.id) };
   const uiActions = actions;
-  const reminders = useReminders(snap.city, snap.me, state.eventInbox, uiActions.setEventInbox);
+  const reminders = useReminders(snap, state.eventInbox, uiActions.setEventInbox, props);
   const installed = (name: string) => allShellApps.some((app) => app.enabled && app.name === name && app.publisher === "pol");
   const archive = installed("archive");
   const materials = props.useMaterials((s) => s);
