@@ -42,7 +42,7 @@ function fixture(amount = 1_000_000) {
   const hub = new CityServiceHub({
     root,
     city,
-    env: { DEEPSEEK_API_KEY: "demo", OPENROUTER_API_KEY: "demo", ANTHROPIC_API_KEY: "demo" },
+    env: { DEEPSEEK_API_KEY: "demo", OPENROUTER_API_KEY: "demo", ANTHROPIC_API_KEY: "demo", OPENAI_API_KEY: "demo", ZHIPU_API_KEY: "demo" },
     fetcher,
   });
   hub.saveRoutes({
@@ -235,6 +235,39 @@ test.each([
     timeoutMs: 1000,
   });
   expect(bodies.map((b) => JSON.parse(b))).toMatchObject([{ model, reasoning_effort: "low", max_tokens: 256 }]);
+});
+
+test.each([
+  ["openrouter", "openai/gpt-6.3-astra"],
+  ["openai", "gpt-6-luna"],
+  ["openai", "gpt-6.3-astra"],
+  ["zhipu", "glm-4.6v-flash"],
+])("%s/%s accepts five screenshots without billing their encoded bytes as text", async (provider, model) => {
+  const { hub, billing, responses, ai, bodies, held } = fixture();
+  const main = { provider, model };
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main, vision: main, fallbacks: [] } });
+  const image = `data:image/png;base64,${"AAAA".repeat(23_700)}`;
+  responses.push(complete(provider === "zhipu" ? 0 : 0.000175));
+  const req = {
+    messages: [{ role: "user", content: "Read", images: Array<string>(5).fill(image) }],
+    billing: { ...billing, purpose: "vision" },
+    slot: "vision" as const,
+    turnRoutes: new Map(),
+    maxTokens: 512,
+  };
+  const result = await hub.chat(req);
+  expect(result.tokens).toBe(38);
+  expect(bodies).toHaveLength(1);
+  const images = JSON.parse(bodies[0] ?? "{}").messages[0].content.slice(1);
+  expect(images.map((part: { image_url: unknown }) => part.image_url)).toEqual(
+    Array(5).fill(provider === "zhipu" ? { url: image } : { url: image, detail: "high" }),
+  );
+  expect(held[0]).toBeLessThan(300_000);
+  expect(ai.balance(payer)).toMatchObject({ spent: provider === "zhipu" ? 0 : 175, pending: 0, held: 0 });
+  expect(ai.history(payer).items[0]?.imageBytes).toBe(5 * image.length);
+  const estimate = meterChat(main, req, "done", undefined).usage;
+  expect(estimate.estimated).toBe(true);
+  expect(estimate.inputTokens).toBeLessThan(70_000);
 });
 
 test("large inline images count towards transport bytes but not text tokens, even across a failover", async () => {

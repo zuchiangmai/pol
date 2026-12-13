@@ -86,7 +86,7 @@ export function modelLabel({ provider, model }: ModelTarget): string {
   const models = PROVIDER_BY_ID.get(provider)?.models;
   if (!models || !Object.values(models).some((choices) => choices.includes(model))) return model;
   const name = model.slice(model.lastIndexOf("/") + 1);
-  const short = name.startsWith(`${provider}-`) ? name.slice(provider.length + 1) : name;
+  const short = provider === "deepseek" && name.startsWith("deepseek-") ? name.slice("deepseek-".length) : name;
   return short
     .replace(/^(claude-\w+-)(\d+)-(\d+)/, "$1$2.$3")
     .split("-")

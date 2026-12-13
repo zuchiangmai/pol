@@ -612,7 +612,7 @@ function FallbackEditor(editor: EditorProps) {
   return (
     <SaveSheet {...editor} title={t("Fallback Models")} update={update} blocked={false} stale={stale}>
       <p className="em-sheet-meta">
-        {t("Tried in order after {model}.", { model: formatTarget(config.providers, config.routes.ai.main) })}
+        {t("Default Model")} · {formatTarget(config.providers, config.routes.ai.main)}
       </p>
       {items.map((item, i) => {
         const name = formatTarget(config.providers, item);

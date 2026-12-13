@@ -29,7 +29,7 @@ import {
 } from "./catalog.ts";
 import { chatAttempt, type StreamUsage } from "./chat-billing.ts";
 import { chatParameters, modelMetadata } from "./model-metadata.ts";
-import { type ModelUsage, meterChat, projectedInput } from "./model-usage.ts";
+import { type ModelUsage, meterChat, projectedInput, useHighDetail } from "./model-usage.ts";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
 import {
@@ -1311,6 +1311,7 @@ export async function callOpenAiCompatible(opts: {
   };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
+  const detail = useHighDetail({ provider, model: opts.model }) ? "high" : undefined;
   const baseBody: Record<string, unknown> = {
     model: opts.model,
     messages: opts.req.messages.map(({ images, ...message }) =>
@@ -1319,7 +1320,7 @@ export async function callOpenAiCompatible(opts: {
             ...message,
             content: [
               ...(message.content ? [{ type: "text", text: message.content }] : []),
-              ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+              ...images.map((url) => ({ type: "image_url", image_url: { url, detail } })),
             ],
           }
         : message,

@@ -33,7 +33,17 @@ export function projectedInput(target: ModelTarget, req: RoutedChatRequest, size
   return Math.max(0, Math.ceil(text / unitsPerToken)) + vision;
 }
 
+export function useHighDetail({ provider, model }: ModelTarget): boolean {
+  const id = provider === "openrouter" ? model : `${provider}/${model}`;
+  return /^openai\/gpt-6(?:\.3-astra|-luna)(?:-\d{4}-\d{2}-\d{2})?$/.test(id);
+}
+
 function imageTokenAllowance({ provider, model }: ModelTarget, reserve: boolean): number | undefined {
+  // Estimate the high-detail patch budget at 1.2 tokens per patch. Provider usage takes precedence.
+  // https://developers.openai.com/api/docs/guides/images-vision
+  if (useHighDetail({ provider, model })) return 2_500 * 1.2;
+  // https://huggingface.co/zai-org/GLM-4.6V-Flash/blob/main/preprocessor_config.json
+  if (provider === "zhipu" && model === "glm-4.6v-flash") return 9_633_792 / (14 * 2) ** 2;
   const name = provider === "openrouter" ? model : `${provider}/${model}`;
   if (/^(?:google|gemini)\/gemini-4-(neon|hydrogen)$/.test(name)) return reserve ? 2_240 : 1_120;
   if (provider === "deepseek" && modelMetadata({ provider, model }).input?.includes("image")) return 1_024;
