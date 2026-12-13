@@ -49,7 +49,7 @@ import {
   transcriptWindows,
 } from "@pol/svc-kit";
 import { type PresentationReader, PresentationSourceError, presentationSource } from "./presentation-link.ts";
-import { pdfPurpose } from "./presentation-pdf.ts";
+import { pdfPurpose, pdfTextByPage } from "./presentation-pdf.ts";
 import type { DeliverableBlobItem, DeliverableItem, StoredMessage } from "./store.ts";
 
 export { type PresentationReader, PresentationSourceError } from "./presentation-link.ts";
@@ -227,6 +227,9 @@ export interface SynthesizeDeckArticleResult {
 const MAX_ZIP_ENTRY_BYTES = 36 * 1024 * 1024;
 const MAX_ZIP_TOTAL_BYTES = 96 * 1024 * 1024;
 const MAX_PDF_STREAM_BYTES = 24 * 1024 * 1024;
+const MAX_DECK_BYTES = 50 * 1024 * 1024;
+const MAX_DECK_PAGES = 2_000;
+const MAX_PDF_OBJECTS = 100_000;
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;
 const FILLER_PREFIX_RE = /^(?:(?:um+|uh+|er+|ah+|okay|ok|alright|right|so|well|like|you know|basically|actually)[,.\s]+)+/i;
 const MIC_CHECK_LINE_RE =
@@ -666,6 +669,7 @@ function readZipEntries(zipBytes: Uint8Array): Map<string, Uint8Array> {
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
+  if (totalEntries > 12_000) throw new PresentationSourceError("export");
   const cdSize = view.getUint32(eocdOffset + 12, true);
   const cdOffset = view.getUint32(eocdOffset + 16, true);
   if (cdOffset + cdSize > zipBytes.byteLength) {
@@ -894,6 +898,7 @@ async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckRe
   if (slidePaths.length === 0) {
     throw new Error("PPTX contains no slides under ppt/slides/");
   }
+  if (slidePaths.length > MAX_DECK_PAGES) throw new PresentationSourceError("export");
 
   const cachedMediaCids = new Map<string, { readonly cid: string; readonly bytes: Uint8Array; readonly mime: string }>();
   const rawSlides: RawPresentationSlide[] = [];
@@ -1053,6 +1058,7 @@ function parsePdfObjects(pdfBytes: Uint8Array): Map<number, ParsedPdfObject> {
   const objHeaderRe = /(?:^|[\r\n\s])(\d+)\s+(\d+)\s+obj\b/g;
 
   for (let m = objHeaderRe.exec(latin1); m !== null; m = objHeaderRe.exec(latin1)) {
+    if (objects.size >= MAX_PDF_OBJECTS) throw new PresentationSourceError("export");
     const objId = Number.parseInt(m[1] ?? "", 10);
     if (!Number.isFinite(objId)) continue;
     const bodyStart = m.index + m[0].length;
@@ -1101,6 +1107,7 @@ function parsePdfObjects(pdfBytes: Uint8Array): Map<number, ParsedPdfObject> {
       const nextRelOff = k + 3 < headerNums.length ? headerNums[k + 3] : undefined;
       if (nestedId === undefined || relOff === undefined || !Number.isFinite(nestedId) || !Number.isFinite(relOff)) continue;
       if (objects.has(nestedId)) continue;
+      if (objects.size >= MAX_PDF_OBJECTS) throw new PresentationSourceError("export");
       const start = firstOffset + relOff;
       const end = nextRelOff !== undefined && Number.isFinite(nextRelOff) ? firstOffset + nextRelOff : text.length;
       if (start >= 0 && start < text.length && end >= start) {
@@ -1360,7 +1367,8 @@ function collectPdfPagesInOrder(objects: ReadonlyMap<number, ParsedPdfObject>): 
 
   const ordered: ParsedPdfObject[] = [];
   const visited = new Set<number>();
-  const walk = (id: number): void => {
+  const walk = (id: number, depth = 0): void => {
+    if (depth > 64) throw new PresentationSourceError("export");
     if (visited.has(id)) return;
     visited.add(id);
     const node = objects.get(id);
@@ -1369,7 +1377,7 @@ function collectPdfPagesInOrder(objects: ReadonlyMap<number, ParsedPdfObject>): 
       const kidsMatch = /\/Kids\s*\[([\s\S]*?)\]/.exec(node.dict);
       if (kidsMatch?.[1]) {
         for (const childId of collectPdfRefNumbers(kidsMatch[1])) {
-          walk(childId);
+          walk(childId, depth + 1);
         }
       }
       return;
@@ -1430,11 +1438,19 @@ function collectPdfPageXObjectIds(pageDict: string, objects: ReadonlyMap<number,
 }
 
 async function inspectPdfBytes(opts: InspectDeckOptions): Promise<InspectDeckResult> {
+  if (opts.bytes.length > MAX_DECK_BYTES) throw new PresentationSourceError("export");
   const objects = parsePdfObjects(opts.bytes);
   const pageObjects = collectPdfPagesInOrder(objects);
+  if (pageObjects.length > MAX_DECK_PAGES) throw new PresentationSourceError("export");
   if (pageObjects.length === 0) {
     throw new Error("PDF contains no readable page objects");
   }
+  const hasFontMaps = Array.from(objects.values()).some((obj) => /\/(?:ToUnicode|Identity-[HV]|Type0)\b/.test(obj.dict));
+  const mappedText = hasFontMaps
+    ? await pdfTextByPage(opts.bytes, pageObjects.length).catch(() => {
+        throw new PresentationSourceError("export");
+      })
+    : undefined;
 
   const cachedImageByObj = new Map<number, { readonly cid: string; readonly bytes: Uint8Array; readonly mime: string }>();
   const rawSlides: RawPresentationSlide[] = [];
@@ -1453,16 +1469,18 @@ async function inspectPdfBytes(opts: InspectDeckOptions): Promise<InspectDeckRes
       if (bytes) decodedChunks.push(Buffer.from(bytes).toString("latin1"));
     };
 
-    if (contentIds.length > 0) {
+    const mapped = mappedText?.get(pageObj.id);
+    if (mappedText && !mapped) throw new PresentationSourceError("export");
+    if (!mapped && contentIds.length > 0) {
       for (const cidNum of contentIds) {
         const cObj = objects.get(cidNum);
         if (cObj) readStreamOf(cObj);
       }
-    } else if (pageObj.rawStream) {
+    } else if (!mapped && pageObj.rawStream) {
       readStreamOf(pageObj);
     }
 
-    const lines = parsePdfContentText(decodedChunks.join("\n"))
+    const lines = (mapped ?? parsePdfContentText(decodedChunks.join("\n")))
       .map((l) => l.replace(/\s+/g, " ").trim())
       .filter((l) => l.length > 0 && !/^(?:page|slide)?\s*\d+(?:\s*\/\s*\d+)?$/i.test(l));
 
@@ -1539,6 +1557,7 @@ export async function inspectPresentationLink(
 }
 
 export async function inspectDeckFile(opts: InspectDeckOptions): Promise<InspectDeckResult> {
+  if (opts.bytes.length > MAX_DECK_BYTES) throw new PresentationSourceError("export");
   const format = presentationBinary(opts.bytes);
   if (format === "pdf") return inspectPdfBytes(opts);
   if (format === "pptx") return inspectPptxBytes(opts);

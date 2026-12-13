@@ -52,9 +52,11 @@ function keynote(bytes: Uint8Array): PresentationPage[] {
   const archive: IWorkArchive = { kind: "keynote", objects: new Map() };
   let remaining = MAX_INDEX_BYTES;
   let decoded = MAX_INDEX_BYTES;
+  let entries = 0;
   const load = (zip: Uint8Array, nested: boolean) => {
     const index = unzipSync(zip, {
       filter: ({ name, originalSize }) => {
+        if (++entries > 12_000) invalid();
         if (!/^(?:Index\/)?[\w./ -]+\.iwa$/i.test(name) && (nested || name !== "Index.zip")) return false;
         remaining -= originalSize;
         if (remaining < 0) invalid();

@@ -1,3 +1,46 @@
+export async function pdfTextByPage(bytes: Uint8Array, pageCount: number) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({
+    data: new Uint8Array(bytes),
+    useWorkerFetch: false,
+    disableAutoFetch: true,
+    useSystemFonts: false,
+    disableFontFace: true,
+    enableXfa: false,
+    useWasm: false,
+    verbosity: 0,
+  });
+  try {
+    const pdf = await task.promise;
+    if (pdf.numPages !== pageCount) throw new Error("Presentation page count changed.");
+    const pages = new Map<number, string[]>();
+    let remaining = 4_000_000;
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      if (!page.ref) throw new Error("Missing page reference.");
+      const { items } = await page.getTextContent();
+      const lines: string[] = [];
+      let line = "";
+      for (const item of items) {
+        if (!("str" in item)) continue;
+        remaining -= item.str.length + 1;
+        if (remaining < 0) throw new Error("Presentation text is too long.");
+        line += item.str;
+        if (item.hasEOL) {
+          if (line) lines.push(line);
+          line = "";
+        }
+      }
+      if (line) lines.push(line);
+      pages.set(page.ref.num, lines);
+      page.cleanup();
+    }
+    return pages;
+  } finally {
+    await task.destroy();
+  }
+}
+
 function pdfMetadata(source: string) {
   let title: string | undefined;
   let slides = false;

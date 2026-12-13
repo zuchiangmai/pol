@@ -3,6 +3,55 @@ import { inspectDeckFile, inspectPresentationLink } from "../src/deck-audio.ts";
 import { buildSamplePdf, buildSamplePptx, utf8Bytes } from "./fixtures/event-media.ts";
 
 const keepBlob = (bytes: Uint8Array) => ({ cid: "slide", size: bytes.length });
+
+test("rejects overlong PDF slide collections before creating preview images", async () => {
+  const pages = Array.from({ length: 2_001 }, (_, i) => `${String(i + 1)} 0 obj\n<< /Type /Page >>\nendobj`);
+  const bytes = utf8Bytes(`%PDF-1.7\n${pages.join("\n")}`);
+  let writes = 0;
+  await expect(inspectDeckFile({ bytes, keepBlob: () => ({ cid: "unused", size: ++writes }) })).rejects.toMatchObject({ code: "export" });
+  expect(writes).toBe(0);
+});
+
+test("PDF exports recover Unicode from embedded font maps instead of sending font codes to the writer", async () => {
+  const content = "BT /F1 28 Tf 80 460 Td (AB) Tj ET";
+  const cmap = [
+    "/CIDInit /ProcSet findresource begin",
+    "12 dict begin",
+    "begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+    "/CMapName /Presentation def",
+    "/CMapType 2 def",
+    "1 begincodespacerange",
+    "<00> <FF>",
+    "endcodespacerange",
+    "2 beginbfchar",
+    "<41> <7761>",
+    "<42> <7720>",
+    "endbfchar",
+    "endcmap",
+    "CMapName currentdict /CMap defineresource pop",
+    "end",
+    "end",
+  ].join("\n");
+  const stream = (s: string) => `<< /Length ${s.length} >>\nstream\n${s}\nendstream`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
+    stream(content),
+    stream(cmap),
+  ];
+  let doc = "%PDF-1.5\n";
+  let xref = "xref\n0 7\n0000000000 65535 f \n";
+  for (const [i, object] of objects.entries()) {
+    xref += `${String(doc.length).padStart(10, "0")} 00000 n \n`;
+    doc += `${String(i + 1)} 0 obj\n${object}\nendobj\n`;
+  }
+  const bytes = utf8Bytes(`${doc + xref}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${doc.length}\n%%EOF\n`);
+  const deck = await inspectDeckFile({ bytes, keepBlob });
+  expect(deck.slides[0]?.text).toBe("睡眠");
+});
 const url = "https://docs.google.com/presentation/d/sample-id/edit?utm_source=test#slide=id.a1";
 
 test("inspects public Slides via its guarded PPTX export with no caller query, retaining notes", async () => {
