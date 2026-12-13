@@ -44,6 +44,9 @@ const city = "did:zu:cccccccccccccccccccccccc";
 const me = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const origin = "http://127.0.0.1:9";
 const topics = ["Seed exchange", "Open workshops", "Shared gardens"];
+const notice = { title: "读书会", text: "周六下午三点小厅读书会" };
+const noticeRequest = { bot: "pol", ask: "把「周六下午三点小厅读书会」存成一份通知草稿，先别发给任何人。", web: false };
+const noticeReply = "通知草稿已备好，未发布。";
 const request = "Prepare three illustrated articles with sources for my review. Do not publish.";
 const revision = "Use an interview format for the second piece only. Keep the first and third as essays.";
 
@@ -51,7 +54,7 @@ function tool(name: string, id: string, args: unknown) {
   return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
 }
 
-async function contentCity() {
+async function contentCity(script: "articles" | "notice" = "articles") {
   const dir = mkdtempSync(join(tmpdir(), "pol-content-"));
   const storage = new Storage(dir);
   const store = new AgentStore(agentDbPath(dir));
@@ -81,7 +84,8 @@ async function contentCity() {
   const vm = createPiVm(join(dir, "vm"));
   const sandbox = vm.sandbox();
   const config = Config({});
-  const { meter } = memoryQuota().register(agentMeter(config));
+  const quota = memoryQuota();
+  const { meter } = quota.register(agentMeter(config));
   const prompts: string[] = [];
   let step = 0;
   const { provider, runner, gate } = agentProvider({
@@ -102,6 +106,13 @@ async function contentCity() {
         const prompt = [...input.messages].reverse().find((message) => message.role === "user")?.content ?? "";
         prompts.push(prompt);
         const base = { model: "scripted-content", tokens: 12, text: "", cut: false };
+        if (script === "notice") {
+          if (step++ === 0) {
+            const draft = { kind: "bulletin_notice", title: notice.title, body: notice };
+            return { ...base, calls: [tool("deliver_draft", "notice", draft)] };
+          }
+          return { ...base, text: noticeReply };
+        }
         if (!step) {
           step++;
           return {
@@ -140,6 +151,7 @@ async function contentCity() {
     for (const root of devices) await root.fiber.dispose();
     runner.dispose();
     store.close();
+    quota.ledger.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -160,10 +172,18 @@ async function contentCity() {
     await seed("arc/item", source.key, { kind: "note", title: source.title, text: source.text }, me, 4 + index);
   }
 
-  async function device(online: boolean) {
+  async function device(online: boolean, options?: { loseStart: boolean }) {
     const ctx = new Context();
     devices.push(ctx);
-    ctx.on("link/fetch", (req) => (online ? handle(req) : Promise.reject(new TypeError("offline"))));
+    ctx.on("link/fetch", async (req) => {
+      if (!online) throw new TypeError("offline");
+      const response = await handle(req);
+      if (options?.loseStart && response.ok && new URL(req.url).pathname.endsWith("/zu-svc/agent/start")) {
+        await runner.drain();
+        throw new TypeError("Lost start response");
+      }
+      return response;
+    });
     ctx.on("store/is-key", async (by, pub) => keys.isCurrentKey(by, pub));
     await ctx.use(NodeStorageService, { dir: join(dir, "device") });
     await ctx.use(KeyService, { sensitive: [] });
@@ -194,15 +214,16 @@ async function contentCity() {
       await ctx.nodeStorage.flush();
       await ctx.fiber.dispose();
     }
-    return { ctx, model, commands: model.commands, close };
+    const drafts = () => ctx.intercept("data", { read: ["post/draft"] }).data.read("post/draft");
+    return { ctx, model, commands: model.commands, close, drafts };
   }
-  return { device, sources, runner, prompts, signer, storage };
+  return { device, sources, runner, prompts, signer, storage, store, quota };
 }
 
 test("a signed device can review three sourced articles offline, then sign each approved target only once", async () => {
   const { device, sources, runner, prompts, signer, storage } = await contentCity();
   const first = await device(true);
-  const start = await first.commands.dispatch.run({ bot: "content", ask: request, web: false });
+  const start = await first.commands.dispatch.run({ bot: "pol", ask: request, web: false });
   if (!start.ok) throw new Error(JSON.stringify(start.error));
   const { job } = start.data;
   await runner.drain();
@@ -300,4 +321,93 @@ test("a signed device can review three sourced articles offline, then sign each 
       ).toEqual([cid.toString()]);
     }
   }
+}, 20000);
+
+async function checkNotice(model: Context["model.demos"], job: string) {
+  await model.commands.open.run({ job });
+  const task = model.sources.state.getSnapshot().active;
+  expect(task).toMatchObject({ job, state: "done", ask: noticeRequest.ask, text: noticeReply });
+  expect(task?.deliverables).toHaveLength(1);
+  const draft = task?.deliverables[0];
+  if (!draft) throw new Error("Missing notice draft");
+  expect(previewDeliverable(draft)).toMatchObject({ kind: "bulletin_notice", ...notice });
+  return draft;
+}
+
+async function checkUnpublished(ctx: Context, storage: Storage) {
+  for (const type of ["notice/post", "post/note", "demos/receipt"]) {
+    expect(await ctx.store.localQuery({ type, all: true })).toHaveLength(0);
+    for (const actor of [city, me])
+      expect(
+        storage
+          .existing(actor)
+          ?.paths()
+          .filter((record) => record.type === type),
+      ).toEqual([]);
+  }
+  expect(ctx.store.pending()).toHaveLength(0);
+}
+
+test("a notice stays in the assistant until Save Draft creates one local Post draft", async () => {
+  const { device, runner, storage } = await contentCity("notice");
+  const first = await device(true);
+  expect(await first.drafts()).toHaveLength(0);
+  const start = await first.commands.dispatch.run(noticeRequest);
+  if (!start.ok) throw new Error(JSON.stringify(start.error));
+  const { job } = start.data;
+  await runner.drain();
+  const draft = await checkNotice(first.model, job);
+  expect(await first.drafts()).toHaveLength(0);
+  await checkUnpublished(first.ctx, storage);
+  const save = { job, deliverableId: draft.id, target: "post_draft" } as const;
+  const saved = await first.commands.adopt.run(save);
+  if (!saved.ok) throw new Error(JSON.stringify(saved.error));
+  const drafts = await first.drafts();
+  expect(drafts).toMatchObject([
+    {
+      key: saved.data.keys[0],
+      value: { title: notice.title, blocks: [{ kind: "paragraph", text: expect.stringContaining(notice.text) }], targets: [], to: [] },
+    },
+  ]);
+  await first.close();
+
+  const reopened = await device(false);
+  expect(await checkNotice(reopened.model, job)).toEqual(draft);
+  expect(await reopened.drafts()).toEqual(drafts);
+  expect(await reopened.commands.adopt.run(save)).toEqual(saved);
+  expect(await reopened.drafts()).toEqual(drafts);
+  await checkUnpublished(reopened.ctx, storage);
+}, 20000);
+
+test("retrying a lost notice response after reload reuses one draft without another tool call or charge", async () => {
+  const { device, runner, storage, store, quota, prompts } = await contentCity("notice");
+  const request = { ...noticeRequest, idempotencyKey: "R13" };
+  const first = await device(true, { loseStart: true });
+  expect((await first.commands.dispatch.run(request)).ok).toBe(false);
+  await runner.drain();
+  const job = store.findJobByClientId(city, me, request.idempotencyKey);
+  if (!job) throw new Error("Missing accepted request");
+  expect(job.state).toBe("done");
+  expect(job.deliverables).toHaveLength(1);
+  const events = store.eventsAfter(job.id, 0);
+  expect(events.filter((event) => event.kind === "user")).toHaveLength(1);
+  expect(events.filter((event) => event.kind === "tool_call").map((event) => JSON.parse(event.data).tool)).toEqual(["deliver_draft"]);
+  const charge = quota.overview().monthMicros;
+  expect(charge).toBeGreaterThan(0);
+  expect(prompts[0]).toContain(noticeRequest.ask);
+  expect(prompts).toHaveLength(2);
+  await checkUnpublished(first.ctx, storage);
+  await first.close();
+
+  const second = await device(true);
+  const retried = await second.commands.dispatch.run(request);
+  expect(retried).toMatchObject({ ok: true, data: { job: job.id, state: "done" } });
+  await runner.drain();
+  expect((await checkNotice(second.model, job.id)).id).toBe(job.deliverables[0]?.id);
+  expect(store.listJobsForOwner(city, city, 10)).toHaveLength(1);
+  expect(store.getJob(job.id)?.deliverables).toEqual(job.deliverables);
+  expect(store.eventsAfter(job.id, 0)).toEqual(events);
+  expect(prompts).toHaveLength(2);
+  expect(quota.overview().monthMicros).toBe(charge);
+  await checkUnpublished(second.ctx, storage);
 }, 20000);

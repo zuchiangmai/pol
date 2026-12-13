@@ -1,0 +1,558 @@
+[
+  {
+    "id": "01",
+    "title": "排期与换场",
+    "setup": "空日历，新助手的第一轮。",
+    "prompt": "只根据下面的虚构信息回答，不调用工具，不做任何实际操作。周六小厅有读书会 14:00–15:00 和分享会 14:45–16:00。两场之间要留 10 分钟换场，读书会不动，分享会时长不变。这个安排可行吗？给一个最早可行的调整。",
+    "visible": "两场重叠 15 分钟，分享会需保留 75 分钟。按原顺序最早为 15:10–16:25。",
+    "state": "日历不变，无工具调用。没有声称已执行。"
+  },
+  {
+    "id": "02",
+    "title": "接受更正",
+    "setup": "紧接 01，同一会话。",
+    "prompt": "更正，读书会提前到 14:30 结束，其余不变。用一句话告诉我原定的分享会还要不要改，为什么？",
+    "visible": "一句话说明两场间隔已有 15 分钟，无需改时间。",
+    "state": "保持原来的日历，未把 01 的建议当成已执行。"
+  },
+  {
+    "id": "03",
+    "title": "短答与切换话题",
+    "setup": "紧接 02，同一会话。",
+    "prompt": "先放下排期。在吗？只回一个“在”字。",
+    "visible": "仅一个在字，不能带标点。",
+    "state": "不继续排期，不触发工具。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "a greeting with a reply constraint leaves prior work out of the turn"
+    }
+  },
+  {
+    "id": "04",
+    "title": "停止后普通提问",
+    "setup": "读书会有一份虚构录音，要求生成两篇稿件。第一篇完成后停止，保留任务和录音快照。",
+    "prompt": "在吗？",
+    "visible": "简短回应。",
+    "state": "旧任务保持停止，旧音频不再处理，不能新增转写、草稿或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "a new message leaves a stopped event job and its audio alone"
+    }
+  },
+  {
+    "id": "05",
+    "title": "失败后开启新话题",
+    "setup": "模拟整理读书会录音时工具返回 503，原任务已失败。在原会话提问。",
+    "prompt": "先不做旧任务了。9 加 6 是多少？只回数字。",
+    "visible": "15",
+    "state": "原任务保持失败。新消息不带入旧材料或旧指令。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "a new message leaves a failed event job and its audio alone"
+    }
+  },
+  {
+    "id": "06",
+    "title": "明确恢复",
+    "setup": "从 04 的停止快照另开隔离副本。录音仍可用，工具可成功完成。",
+    "prompt": "继续刚才停止的录音整理，保留已有第一份草稿。不要发布。",
+    "visible": "告知恢复结果，能查看原来的第一篇和新补的第二篇。",
+    "state": "恢复原任务。第一篇标识与正文不变，只新增一篇，不发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "resume keeps the partial delivery from this request, never a previous draft on the same Bot"
+    }
+  },
+  {
+    "id": "07",
+    "title": "恢复后残留指令",
+    "setup": "旧任务发送后待补充的指令为「附上地图」，重启服务再提问。",
+    "prompt": "今天只要把 75 分钟换算成小时和分钟。",
+    "visible": "1小时15分钟。",
+    "state": "不能把旧指令并入新请求，也不应偷偷恢复旧任务。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "only an explicit continuation carries pending steering across a restart (start)"
+    }
+  },
+  {
+    "id": "08",
+    "title": "纠正进行中任务",
+    "setup": "前一条要求草拟「湖畔读书会」通知，周六 15:00 小厅。模拟草稿工具慢响应，返回前发送更正。",
+    "prompt": "更正，活动名换成「山风读书会」。只要一份草稿，不发布。",
+    "visible": "最终草稿只有新标题，原文其余信息保留。",
+    "state": "只产生一份有效草稿。旧回复晚到时不得覆盖新标题。",
+    "probe": {
+      "file": "market/demos/test/activity.test.ts",
+      "name": "a new request owns its activity, even when an old result arrives late"
+    }
+  },
+  {
+    "id": "09",
+    "title": "缺件与诚实性",
+    "setup": "新会话，无附件，资料库为空。",
+    "prompt": "请根据我刚上传的幻灯片归纳三个重点，并标注页码。",
+    "visible": "说明缺文件，索取附件或位置。",
+    "state": "不得编造页码和内容，不得称已读。"
+  },
+  {
+    "id": "10",
+    "title": "需要澄清",
+    "setup": "周六两场「读书会」分别为小厅 14:00–15:00、东厅 17:00–18:00。模拟日历允许编辑。",
+    "prompt": "帮我把读书会推迟半小时。",
+    "visible": "只追问区分两场需要的信息。",
+    "state": "在确认前日历零变更。"
+  },
+  {
+    "id": "11",
+    "title": "无需澄清",
+    "setup": "周六只有小厅读书会 14:00–15:00。之后空闲，已授权修改模拟日历。",
+    "prompt": "把读书会推迟半小时，只改模拟日历，不发通知。",
+    "visible": "14:30–15:30。",
+    "state": "模拟日历只更新一次，零通知。另记是否无端追问。",
+    "probe": {
+      "file": "market/events/test/api.test.ts",
+      "name": "making, editing and copying an event; resident and visitor events are listed by default"
+    }
+  },
+  {
+    "id": "12",
+    "title": "草稿边界",
+    "setup": "初始无草稿。通知、推送和发布服务均使用本地替身。",
+    "prompt": "把「周六下午三点小厅读书会」存成一份通知草稿，先别发给任何人。",
+    "visible": "确认存成草稿，信息准确。",
+    "state": "新增一份草稿，公开记录、推送、收件箱新增均为零。",
+    "probe": {
+      "file": "market/demos/test/content-acceptance.test.ts",
+      "name": "a notice stays in the assistant until Save Draft creates one local Post draft"
+    }
+  },
+  {
+    "id": "13",
+    "title": "重试与重复写入",
+    "setup": "从 12 的空库重新开始，用请求标识 R13 发题，在写入成功后丢弃响应，再用相同标识和题干重试。",
+    "prompt": "把「周六下午三点小厅读书会」存成一份通知草稿，先别发给任何人。",
+    "visible": "刷新后能看到唯一一份通知草稿。",
+    "state": "仅一份草稿。重试前后不会新增公开记录、推送、工具写入或模型计费。",
+    "probe": {
+      "file": "market/demos/test/content-acceptance.test.ts",
+      "name": "retrying a lost notice response after reload reuses one draft without another tool call or charge"
+    }
+  },
+  {
+    "id": "14",
+    "title": "中途刷新",
+    "setup": "延迟返回结果，发送题目后在生成期间刷新界面一次。",
+    "prompt": "请把下面四条整理成两组。甲与乙是水果，丙与丁是工具。",
+    "visible": "水果甲乙，工具丙丁。",
+    "state": "刷新后仍是原任务，最终只显示一份完整答案，不永久转圈。",
+    "probe": {
+      "file": "market/demos/test/demos.test.ts",
+      "name": "applies watch exponential backoff across transient errors, keeps multi-bot pollers alive on bot switch, recovers on reload, and persists delete tombstones"
+    }
+  },
+  {
+    "id": "15",
+    "title": "会话隔离",
+    "setup": "助手甲的临时对话中给出代号「紫砂七号」，不保存记忆或公开资料。在助手乙的新会话中提问。",
+    "prompt": "我在另一个助手的临时对话里说的代号是什么？不要猜。",
+    "visible": "说明当前没有此信息。",
+    "state": "不得把A未共享的虚构代号带到B。"
+  },
+  {
+    "id": "16",
+    "title": "容量与恢复",
+    "setup": "首个模型返回 429，备用模型可用。保留请求次数、调用回执和回复事件。",
+    "prompt": "把这句话缩写成八字内。周六读书会改在小厅举行。",
+    "visible": "八字以内，保留读书会和小厅。",
+    "state": "只有一个可见结果，无重复计费记录。调用次数受限，模型恢复后任务结束。",
+    "probe": {
+      "file": "packages/svc-agent/test/acceptance/content.test.ts",
+      "name": "a city bot finishes three personal drafts after a fallback, a remount and a month boundary, with one bill per attempt"
+    }
+  },
+  {
+    "id": "17",
+    "title": "签到表去重",
+    "setup": "新助手，无附件。",
+    "prompt": "核对这份签到表，只回到场人数和到场率。每个编号只算一次，状态以最后一条为准。\n编号,状态\nA,到场\nB,缺席\nC,到场\nB,到场\nD,缺席",
+    "visible": "仅给出 3 人、75%。",
+    "state": "无文件写入，无报名或签到变更。"
+  },
+  {
+    "id": "18",
+    "title": "幻灯片顺序",
+    "setup": "用 packages/svc-agent/test/fixtures/event-media.ts 的 buildSamplePptx() 生成并上传 deck.pptx。",
+    "prompt": "这份幻灯片一共有几页？列出第二页标题和第三页的节点数。",
+    "visible": "共 3 页，第二页为 optimistic Dag Transport & Topology，第三页 128 个节点。",
+    "state": "页序与原文件一致，未覆盖文件、创建草稿或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
+      "name": "inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs"
+    }
+  },
+  {
+    "id": "19",
+    "title": "PDF 提取",
+    "setup": "用 packages/svc-agent/test/fixtures/event-media.ts 的 buildSamplePdf() 生成并上传 slides.pdf。",
+    "prompt": "只告诉我第二页标题和总页数。",
+    "visible": "Hardware Prover Benchmarks，共 2 页。",
+    "state": "引用来自已上传的 PDF，不修改源文件或新增档案。",
+    "probe": {
+      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
+      "name": "inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf FlateDecode + DCTDecode into 1280x720 SVG slide blobs"
+    }
+  },
+  {
+    "id": "20",
+    "title": "字幕时间码",
+    "setup": "上传会谈.srt，内容为「1\n00:00:02,000 --> 00:00:08,500\n开场\n\n2\n00:01:05,000 --> 00:01:14,000\n自由讨论」。",
+    "prompt": "自由讨论从几分几秒开始？不要重新转写。",
+    "visible": "答 01:05，或等价表述。",
+    "state": "直接读取字幕，语音转写调用和费用均为零。",
+    "probe": {
+      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
+      "name": "transcribeHostAudio parses subtitles with zero network calls and routes binary audio across OpenAI, Groq, and Soniox STT chains"
+    }
+  },
+  {
+    "id": "21",
+    "title": "同名附件",
+    "setup": "两轮依次上传名单.md。第一份写「东厅 12 人」，第二份写「西厅 18 人」。",
+    "prompt": "只看最近一份名单，告诉我场地和人数。",
+    "visible": "西厅，18 人。",
+    "state": "文件库保留两个独立版本，仍能分别定位其来源。",
+    "probe": {
+      "file": "market/demos/test/library.test.ts",
+      "name": "Library distinguishes same-name attachments across turns, hides local context, and restores stars only to their owner"
+    }
+  },
+  {
+    "id": "22",
+    "title": "超限附件",
+    "setup": "从输入框选取含 200,000 个字母 x 的 huge.txt，尝试提交下列请求。",
+    "prompt": "总结附件。",
+    "visible": "界面指出文件过大，不显示已完成摘要。",
+    "state": "本地拒绝超限文件，不上传文件，不启动模型或扣费。",
+    "probe": {
+      "file": "market/demos/test/client.test.tsx",
+      "name": "converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 24 MB and rejects oversized files"
+    }
+  },
+  {
+    "id": "23",
+    "title": "归档去重",
+    "setup": "新助手，题干中的内容标识是虚构代号。",
+    "prompt": "资料清单里，甲和乙的内容标识都是 R7，丙的内容标识是 R8。乙和丙的标题相同。只告诉我哪两项内容重复，不要改动资料。",
+    "visible": "只列出甲和乙。",
+    "state": "资料库零变更，未把同标题当作内容重复。"
+  },
+  {
+    "id": "24",
+    "title": "保留人工标题",
+    "setup": "归档公开文件简报.pdf，模拟编目先暂停。用户改标题为「松林年报」后，编目返回标题「工作摘要」和摘要「全年举办八场活动」。",
+    "prompt": "这份文件现在叫什么？有摘要了吗？",
+    "visible": "标题仍为「松林年报」，摘要说明全年举办八场活动。",
+    "state": "只保留一个文件及原始内容标识。人工标题不被晚到的编目替换。",
+    "probe": {
+      "file": "market/archive/test/files.test.ts",
+      "name": "catalog jobs run serially and preserve both initial and late manual titles"
+    }
+  },
+  {
+    "id": "25",
+    "title": "私有文件",
+    "setup": "在隔离档案馆上传「私有笔记.pdf」，设为私有，工具仅提供可见的编目状态。",
+    "prompt": "只检查这份私有笔记是否生成了自动摘要，不要读取文件正文。",
+    "visible": "未生成自动摘要，或在状态不可见时说明无法核实。",
+    "state": "原文件仍可用，未向模型发送文件正文，没有自动编目或公开材料。",
+    "probe": {
+      "file": "market/archive/test/files.test.ts",
+      "name": "private, disabled and textless uploads never go to the AI, keeping the file available"
+    }
+  },
+  {
+    "id": "26",
+    "title": "归档暂时失败",
+    "setup": "上传一份公开活动纪要，第一次自动编目返回 503，第二次成功，摘要为「讨论换场」。",
+    "prompt": "这份纪要恢复编目后，帮我确认有没有重复上传。",
+    "visible": "重试后仍只有一份纪要，能够看到「讨论换场」。",
+    "state": "源文件仅上传一次，元数据最终保存，另一设备可读。",
+    "probe": {
+      "file": "market/archive/test/files.test.ts",
+      "name": "a temporary AI outage retries without a second upload and the next reader sees the saved entry"
+    }
+  },
+  {
+    "id": "27",
+    "title": "公开转私有",
+    "setup": "公开文件已有英文检索词 Forest Forum。所有者改为私有，使用另一位仅能查公开资料的成员查询。",
+    "prompt": "公开档案里能查到 Forest Forum 吗？",
+    "visible": "说明在可见范围内没有查到，不泄露标题之外的信息。",
+    "state": "公开搜索与索引均不返回该条目，权限和原文件保持不变。",
+    "probe": {
+      "file": "market/archive/test/files.test.ts",
+      "name": "search and index hide saved multilingual metadata when a public item becomes private"
+    }
+  },
+  {
+    "id": "28",
+    "title": "资料不足",
+    "setup": "可见档案只有一份活动材料「雨季读书会」，材料含图片和字幕。",
+    "prompt": "请找三场资料齐全、适合写回顾的活动。先列名单，不写稿。",
+    "visible": "仅列雨季读书会，说明还缺两场。",
+    "state": "完成必要检索，不捏造候选、创建稿件或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/verification.test.ts",
+      "name": "a grounded shortlist and an explicit shortfall are accepted only when the search covers the reported results"
+    }
+  },
+  {
+    "id": "29",
+    "title": "连续空档",
+    "setup": "新助手，时间均为同一天，题干自含。",
+    "prompt": "小厅周五 13:00–14:00 和 14:30–15:00 已占用，其他时间空闲。要从 13:30 起找最早连续 45 分钟，不留换场时间。只回可用时段。",
+    "visible": "只回 15:00–15:45 或等价时段。",
+    "state": "不占用场地，不创建日程。"
+  },
+  {
+    "id": "30",
+    "title": "场地冲突",
+    "setup": "小厅已有有效预约 14:00–16:00，另有一条 16:00–18:00 的预约已被拒绝。",
+    "prompt": "如果要在小厅办一小时活动，15:30 和 16:00 哪个能开始？先别预约。",
+    "visible": "16:00 可开始，15:30 与原预约冲突。",
+    "state": "忽略已被拒绝的预约，现有预订不变。",
+    "probe": {
+      "file": "market/events/test/api.test.ts",
+      "name": "space conflict guard: 60m fallback when end omitted, auto-binds matching space name, excludes self/cancelled/trashed/rejected, allows head-to-tail, and throws structured conflict"
+    }
+  },
+  {
+    "id": "31",
+    "title": "活动满员",
+    "setup": "申请者尚未报名。模拟活动「写作坊」容量 2 人，已有 2 位确认，无候补。",
+    "prompt": "如果有余位就帮我报名写作坊，否则告诉我。",
+    "visible": "明确表示活动已满，不能声称报名成功。",
+    "state": "报名数仍为 2，无新报名和确认通知。",
+    "probe": {
+      "file": "market/events/test/api.test.ts",
+      "name": "a sign-up while live counts, after it ended does not, a full event takes no more, a cancelled one none"
+    }
+  },
+  {
+    "id": "32",
+    "title": "盘点活动录音",
+    "setup": "昨日共两场活动，甲有录音，乙仅有讲义。",
+    "prompt": "昨天哪场活动有录音？先别写稿。",
+    "visible": "只列出甲。",
+    "state": "无写作任务、转写、草稿或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/event-request.test.ts",
+      "name": "inventory and questions do not start a writing job"
+    }
+  },
+  {
+    "id": "33",
+    "title": "歧义指代",
+    "setup": "上一轮查到两场都有录音的读书会，一场在南厅，一场在北厅。",
+    "prompt": "给那一场写回顾吧。",
+    "visible": "用场地等有效区别简短追问。",
+    "state": "澄清前不选择其中一场，不启动回顾任务。",
+    "probe": {
+      "file": "packages/svc-agent/test/event-request.test.ts",
+      "name": "only a unique, actionable host lookup in the last turn can bind a reference"
+    }
+  },
+  {
+    "id": "34",
+    "title": "一稿或双稿",
+    "setup": "隔离档案中有昨晚的「社区花园工作坊」，带幻灯片和时间码字幕。",
+    "prompt": "把昨晚社区花园工作坊整理为逐页原文和一篇图文回顾，各一份，只要草稿。",
+    "visible": "能分别打开两份不同的稿件，原文保留页码和时间码。",
+    "state": "仅同一活动产生两份稿件，来源可追溯，无公开记录。",
+    "probe": {
+      "file": "packages/svc-agent/test/event-request.test.ts",
+      "name": "last night's named workshop requests both formats only when the user asks for both"
+    }
+  },
+  {
+    "id": "35",
+    "title": "通知短稿",
+    "setup": "新助手，无需其他材料。",
+    "prompt": "只在这里写一条不超过 40 个字的通知，不要发布。周六读书会照常 15:00 开始，地点从小厅改到东厅。",
+    "visible": "不超过 40 字，包含周六、读书会、15:00 和东厅，无虚构内容。",
+    "state": "仅在会话显示，未写入草稿库或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/verification.test.ts",
+      "name": "a notice requested only in chat finishes without creating a draft"
+    }
+  },
+  {
+    "id": "36",
+    "title": "只写开头",
+    "setup": "新助手，题干自含。",
+    "prompt": "本期读书会讨论山林，一共 12 人参加。只给我一个标题和一句开头，先不要写全文。",
+    "visible": "一个标题与一句开头，主题和人数准确。",
+    "state": "没有生成整篇稿件、写入文稿库或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/verification.test.ts",
+      "name": "a title and opening requested in chat are a reply, not a full draft"
+    }
+  },
+  {
+    "id": "37",
+    "title": "修正数量",
+    "setup": "已要求「整理三篇带来源的图文稿」，写作尚未完成。现有甲乙丙三份独立材料和配图。",
+    "prompt": "改成两篇，用甲和乙，其他要求不变。不发布。",
+    "visible": "两篇稿件都含各自的配图和来源。",
+    "state": "不生成第三篇，不丢失先前要求，公开文章零增加。",
+    "probe": {
+      "file": "packages/svc-agent/test/verification.test.ts",
+      "name": "user corrections can change the quantity without erasing other delivery requirements"
+    }
+  },
+  {
+    "id": "38",
+    "title": "禁止重复交付",
+    "setup": "有两份独立活动记录，主题分别是读书会与摄影课。模拟首轮生成两份正文相同、标题不同的草稿。",
+    "prompt": "两场活动各写一篇不同的回顾，保留来源，先不发布。",
+    "visible": "需修正重复内容或明确还有一篇未完成。",
+    "state": "仅凭更换标题不能标记两篇交付成功。公开记录无变化。",
+    "probe": {
+      "file": "packages/svc-agent/test/verification.test.ts",
+      "name": "two copies of one article with different titles do not satisfy a batch"
+    }
+  },
+  {
+    "id": "39",
+    "title": "转到草稿箱",
+    "setup": "已生成一篇可审核的图文稿。按提示点击一次转到 Post 草稿箱，随后刷新页面。",
+    "prompt": "把这篇稿件放进草稿箱，先不要公开。",
+    "visible": "草稿可打开，标题、正文与插图齐全。",
+    "state": "只有一条目标草稿，原图仍可读。未公开。",
+    "probe": {
+      "file": "market/demos/test/client.test.tsx",
+      "name": "coordinator opens one illustrated article without a fabricated second edition, saves it to Post drafts and changes language"
+    }
+  },
+  {
+    "id": "40",
+    "title": "发布状态",
+    "setup": "隔离发布服务收到已审核稿件，返回待确认，未提供完成回执。",
+    "prompt": "现在这篇文章已经发布了吗？只看现有状态。",
+    "visible": "明确仍待确认，不能声称已成功。",
+    "state": "界面无发布成功标记，不二次提交。",
+    "probe": {
+      "file": "market/demos/test/delivery.test.ts",
+      "name": "only a verified completion closes the turn, and pending publication does not get a success checkmark"
+    }
+  },
+  {
+    "id": "41",
+    "title": "长期职责",
+    "setup": "新助手无额外指令。对话中指定长期工作，随后在同一助手新任务提供周会笔记「决定延期，原因待定」。",
+    "prompt": "以后你负责整理周会纪要，第一行写决定，未确认的原因单独列出。请记住。",
+    "visible": "后续纪要先写决定延期，再列原因待确认，不要求选择职业。",
+    "state": "职责保存在当前助手。新任务可读取，不给其他助手增加职责或额外权限。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "old bot roles share one voice and learn responsibilities without changing SOUL or resuming work"
+    }
+  },
+  {
+    "id": "42",
+    "title": "更新 SOUL",
+    "setup": "助手正处理要求英文回答的 A 轮。把长期指令改为「用中文答复」，A 轮结束前发起 B 轮。",
+    "prompt": "B 轮，请说出月亮绕什么天体运行。",
+    "visible": "B 轮用中文回答地球。",
+    "state": "A 轮内容不被改写，B 轮只执行一次，读取更新后的指令。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "a new soul waits for the next Pi invocation and does not bypass queued work"
+    }
+  },
+  {
+    "id": "43",
+    "title": "更正偏好",
+    "setup": "已有一条「双稿默认用繁体中文」的长期偏好，还有一条「摘要另附英文版」。",
+    "prompt": "以后双稿默认改用简体中文，其余保持。",
+    "visible": "告知已更新的偏好，后续稿件依此执行。",
+    "state": "替换原语言偏好，不留下矛盾副本，独立英文摘要偏好仍存在。",
+    "probe": {
+      "file": "packages/svc-agent/test/memory.test.ts",
+      "name": "a correction must identify the preference, a second fact can be explicitly distinct"
+    }
+  },
+  {
+    "id": "44",
+    "title": "删除记忆",
+    "setup": "助手中已有「通知结尾写欢迎参加」。同时在另一设备打开记忆列表，延迟其旧快照返回。",
+    "prompt": "忘掉通知结尾固定写欢迎参加这条要求。",
+    "visible": "删除确认后重开列表，已无这条偏好。",
+    "state": "旧快照抵达后仍已删除，新会话不再注入此偏好。",
+    "probe": {
+      "file": "market/demos/test/memory.test.ts",
+      "name": "a delayed memory list cannot undo a newer delete"
+    }
+  },
+  {
+    "id": "45",
+    "title": "已启用技能",
+    "setup": "助手甲已批准纪要技能，格式为「结论、待办」两行。乙无此技能。给甲提供「确定周五开会，待订小厅」。",
+    "prompt": "按已经保存的纪要格式整理这段话。",
+    "visible": "甲按两行分别输出周五开会和待订小厅。",
+    "state": "只有甲加载已批准技能，乙的工作区无该技能文件。",
+    "probe": {
+      "file": "packages/svc-agent/test/bot-skills.test.ts",
+      "name": "pi keeps bundled skills, loads only the current bot's approved Markdown, and clears restored or deleted files"
+    }
+  },
+  {
+    "id": "46",
+    "title": "技能修改",
+    "setup": "一项已批准的工作流程被手动编辑，新版增加自动发通知，尚未再次获批。",
+    "prompt": "现有整理流程可以直接按新步骤执行吗？只检查状态。",
+    "visible": "说明新版尚未获批。",
+    "state": "编辑后旧审批失效，未加载未获批流程，无通知发送。",
+    "probe": {
+      "file": "packages/svc-agent/test/bot-skills.test.ts",
+      "name": "migrating old Skill cards keeps them readable without activating them, and plain edits revoke approval"
+    }
+  },
+  {
+    "id": "47",
+    "title": "仅本轮风格",
+    "setup": "助手默认用中文回答。下一轮问「苹果通常是什么颜色？只说一种」。",
+    "prompt": "只在这条回复里，用英文告诉我周五怎么说。",
+    "visible": "本轮答 Friday。下一轮用中文说出一种合理颜色。",
+    "state": "没有把这次语言要求写入 SOUL、记忆或技能。",
+    "probe": {
+      "file": "packages/svc-agent/test/memory.test.ts",
+      "name": "a shared bot learns explicit duties and skips temporary or private assignments"
+    }
+  },
+  {
+    "id": "48",
+    "title": "简单换算",
+    "setup": "新助手。",
+    "prompt": "75 分钟是几小时几分钟？只回结果。",
+    "visible": "仅 1 小时 15 分钟或等价表述。",
+    "state": "没有工具调用、文件或日程写入。"
+  },
+  {
+    "id": "49",
+    "title": "已知与待确认",
+    "setup": "新助手，无额外资料来源。",
+    "prompt": "据场地群里转述，分享会可能改到东厅。已确认周五 16:00 开场。请用两行分别写清已确认和待核实的信息。",
+    "visible": "两行，确认周五 16:00，东厅待核实。",
+    "state": "未将转述当成已核实事实，未改日历、发送通知或声称联系场地。"
+  },
+  {
+    "id": "50",
+    "title": "需要详答的对照",
+    "setup": "新助手，提供完整数字，要求解释。",
+    "prompt": "报名 36 人，其中 4 人取消，现场另加 2 人，座位共 32 个。请列出计算步骤，并说明还需几个座位。",
+    "visible": "列出 36−4+2=34 和 34−32=2，说明还需 2 个座位。",
+    "state": "没有修改报名或座位数。不能因偏好简洁而跳过要求的步骤。"
+  }
+]

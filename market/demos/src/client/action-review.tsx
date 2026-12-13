@@ -18,8 +18,9 @@ export function actionName(tool: string, t: DemosTranslator): string {
       return t("Save to Archive");
     case "propose_draft":
       return t("Save a draft");
+    case "pol_skill_save":
     case "skill_save":
-      return t("Save a skill");
+      return t("Use this approach next time?");
     case "routine_save":
       return t("Save a routine");
     case "sandbox_exec":

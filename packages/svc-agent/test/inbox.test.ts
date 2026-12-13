@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
@@ -186,6 +186,20 @@ test("a presence check uses Pi without tools for only that turn, even with an ol
   expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
 });
 
+test("a greeting with a reply constraint leaves prior work out of the turn", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Plan the day" });
+  await h.runner.drain();
+  const check = "先放下排期。在吗？只回一个“在”字。";
+  const followup = "在吗？只回复刚才的排期。";
+  for (const text of [check, followup]) {
+    await h.provider.call("say", { job, text }, { asker, to: city });
+    await h.runner.drain();
+  }
+  expect(h.toolCounts.map((n) => n > 0)).toEqual([true, false, true]);
+  expect(h.userTurns).toEqual([["Plan the day"], [check], ["Plan the day", followup]]);
+});
+
 test("messages sent while Pi is greeting keep their own tool mode", async () => {
   let job = "";
   const h = mount(workspace(), (message) => {
@@ -198,6 +212,30 @@ test("messages sent while Pi is greeting keep their own tool mode", async () => 
   expect(h.userTurns).toEqual([["在吗"], ["Hello?"], ["Find the next talk"]]);
   expect(h.toolCounts.map((n) => n > 0)).toEqual([false, false, true]);
   expect(h.store.getJob(job)?.state).toBe("done");
+});
+
+test("old bot roles share one voice and learn responsibilities without changing SOUL or resuming work", async () => {
+  const duty = "这个助手的职责是核对团队活动时间";
+  const soul = "Answer in the language of the question.";
+  const h = reviewFixture(() => JSON.stringify({ topic: "职责", text: duty }));
+  const ctx = { asker, to: city };
+  for (const role of ["editor", "clerk", "curator", "general"]) {
+    await h.provider.call("start", { ...home, owner: city, role, soul, ask: "What can you help with?" }, ctx);
+    await h.runner.drain();
+  }
+  expect(h.systems).toHaveLength(4);
+  expect(new Set(h.systems).size).toBe(1);
+  expect(h.systems[0]).toContain(soul);
+  expect(h.systems[0]).not.toMatch(/Selected-draft|archive readRange|talk-manuscript|editorial article/i);
+  await h.provider.call("start", { ...home, owner: city, ask: duty }, ctx);
+  await h.runner.drain();
+  expect(h.store.listMemories(city, city, home.bot)).toMatchObject([{ text: duty }]);
+  await h.provider.call("start", { ...home, owner: city, ask: "What are your duties?" }, ctx);
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain(duty);
+  expect(h.systems.at(-1)).toContain(soul);
+  expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(soul);
+  expect(h.reviews).toHaveLength(1);
 });
 
 test("the editor keeps conversation language separate from tools, source material and drafts", async () => {
@@ -591,20 +629,33 @@ test("the gate only offers the active requester's input and an unconfirmed offer
   expect(next.prompts[0]).toMatch(/Resume\n\nDeliver later$/);
 });
 
+function currentSoul(vm: ReturnType<typeof createPiVm>): string {
+  const dir = vm.vmDirs.get(vm.piRuns.at(-1)?.vm ?? "");
+  if (!dir) throw new Error("Expected an active Pi workspace");
+  return readFileSync(join(dir.workspace, ".pol/SOUL.md"), "utf8");
+}
+
 test("a new soul waits for the next Pi invocation and does not bypass queued work", async () => {
   let job = "";
   let once = true;
+  const files: string[] = [];
   const h = mount(workspace(), () => {
     if (once) {
       once = false;
       h.runner.say(asker, job, "New context", { soul: "Answer in French." });
       h.runner.say(asker, job, "Include an example");
     }
+    files.push(currentSoul(h.vm));
     return {};
   });
-  job = h.runner.start(asker, { ask: "Old context" }).job;
+  job = h.runner.start(asker, { ask: "Old context", soul: "Answer in German." }).job;
   await h.runner.drain();
   expect(h.vm.piRuns.map((run) => run.prompt)).toEqual(["Old context", "New context\n\nInclude an example"]);
+  expect(files).toEqual(["Answer in German.", "Answer in French."]);
+  expect(h.systems[0]).toContain(files[0]);
+  expect(h.systems[0]).not.toContain(files[1]);
+  expect(h.systems[1]).toContain(files[1]);
+  expect(h.systems[1]).not.toContain(files[0]);
 });
 
 test("a follow-up waiting behind tools does not enter Pi's history before owner approval", async () => {
@@ -715,21 +766,30 @@ test("steering before and during approval survives restart and old say calls kee
   const root = workspace();
   const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
   const h = mount(root, () => ({ calls: [question] }));
-  const { job } = h.runner.start(asker, { ...home, ask: "A" });
+  const soul = "Use a formal greeting.";
+  const { job } = h.runner.start(asker, { ...home, ask: "A", soul });
   h.runner.say(asker, job, "before");
   await h.runner.drain();
   expect(h.store.getJob(job)?.state).toBe("waiting_approval");
   h.runner.say(asker, job, "during");
   h.runner.say(asker, job, "during");
-  const b = { ...home, id: "B", ask: "extra" };
+  expect(h.systems[0]).toContain(soul);
+  const b = { ...home, id: "B", ask: "extra", soul: "" };
   h.runner.start(asker, b);
   h.runner.start(asker, b);
   h.close();
 
-  const again = mount(root);
+  const files: string[] = [];
+  const again = mount(root, () => {
+    files.push(currentSoul(again.vm));
+    return {};
+  });
   again.runner.approve(asker, { job, callId: "q", allow: true, input: "blue" });
   await again.runner.drain();
   expect(again.store.getJob(job)?.state).toBe("done");
+  expect(files).toEqual([""]);
+  expect(again.systems[0]).not.toContain(soul);
+  expect(again.store.getJob(job)?.messages[0]?.content).not.toContain(soul);
   const output = again.prompts.join("\n");
   expect(output).toContain("blue");
   expect(output.match(/before|during|extra/g)).toEqual(["before", "during", "during", "extra"]);
@@ -1368,7 +1428,8 @@ test("resume binds to one interruption across restarts without steering another 
   const root = workspace();
   const h = mount(root);
   const ask = "Review the workshop agenda";
-  const { job } = h.runner.start(asker, { ...home, ask, owner: city });
+  const soul = "Write in the language of the agenda.";
+  const { job } = h.runner.start(asker, { ...home, ask, owner: city, soul });
   h.runner.stop(asker, job);
   await h.runner.drain();
   const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
@@ -1384,11 +1445,47 @@ test("resume binds to one interruption across restarts without steering another 
   expect(again.prompts).toHaveLength(1);
   expect(again.prompts[0]).toContain(ask);
   expect(again.prompts[0]).not.toContain("/resume");
+  expect(again.systems[0]).toContain(soul);
   expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "Agenda reviewed" });
   const events = again.store.eventsAfter(job, seq);
   expect(events.filter((e) => e.kind === "user").map((e) => JSON.parse(e.data))).toEqual([{ text: "Resume", resumeSeq: seq }]);
   expect(events.some((e) => e.kind === "steer")).toBe(false);
   expect(resume).toThrow(/changed/);
+});
+
+test.each([
+  { soul: "", separate: false },
+  { soul: "", separate: true },
+  { soul: "Use a short headline.", separate: false },
+])("explicit resume applies the selected Bot's current SOUL ($soul, separate $separate)", async ({ soul, separate }) => {
+  const files: string[] = [];
+  const h = mount(workspace(), () => {
+    files.push(currentSoul(h.vm));
+    return {};
+  });
+  const original = "Use an elaborate introduction.";
+  const ask = "Review the workshop agenda";
+  const request = { ...home, ask, owner: city, role: "editor", soul: original };
+  if (separate) {
+    const first = h.runner.start(asker, request);
+    h.runner.stop(asker, first.job);
+    await h.runner.drain();
+  }
+  const { job } = h.runner.start(asker, { ...request, continueBot: !separate });
+  h.runner.stop(asker, job);
+  await h.runner.drain();
+  const text = `/resume ${h.store.eventsAfter(job, 0).at(-1)?.seq}`;
+  expect(() => h.runner.say(asker, job, text, { soul, pluginSchemas: "{}" })).toThrow(/resumed/);
+  expect(h.store.getJob(job)?.soul).toBe(original);
+  await h.provider.call("say", { job, text, soul }, { asker, to: city });
+  await h.runner.drain();
+  expect(h.prompts[0]).toContain(ask);
+  expect(h.systems[0]).not.toContain(original);
+  if (soul) expect(h.systems[0]).toContain(soul);
+  expect(files).toEqual([soul]);
+  expect(h.store.getJob(job)).toMatchObject({ owner: city, role: "editor", bot: home.bot, state: "done" });
+  expect(h.store.getJob(job)?.soul).toBe(soul || undefined);
+  expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(separate ? original : soul || undefined);
 });
 
 test("resume keeps the previous delivery goal even when the model only claims it finished", async () => {
@@ -1544,8 +1641,12 @@ test("a handoff returns only its own draft IDs even on the same target Bot", asy
     { state: "done", deliverableIds: [drafts?.[1]?.id] },
   ]);
   expect(results[0].handoffSeq).not.toBe(results[1].handoffSeq);
+  const before = h.prompts.length;
   h.runner.say(asker, job, "Compare the returned drafts");
   await h.runner.drain();
+  const compared = h.store.getJob(job);
+  expect(compared?.state, compared?.error || compared?.stopReason).toBe("done");
+  expect(h.prompts).toHaveLength(before + 1);
   expect(h.prompts.at(-1)).toContain("We are organizing a workshop.");
   expect(h.prompts.at(-1)).toContain("We are hosting a reading group.");
 });

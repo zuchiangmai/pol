@@ -46,6 +46,7 @@ export const editorialSkills: readonly BotSkill[] = [
     name: "editorial-review",
     summary: "Check factual fidelity, omissions, image provenance, quotations and privacy before handing a draft to an editor.",
     steps: [
+      "Follow the article brief for language, audience, voice and structure. Preserve those choices when polishing unless asked to change them. Keep the brief out of the article. Match rich text to plain text. Add a short italic disclaimer for health or financial topics.",
       "For each named person, number and quoted claim, find its source. Correct contradictions or flag them for human review. Mark predictions and opinions as such. Do not add personal identifiers or private details.",
       "Trace the headline and lead to evidence. Count items directly on the slide. Keep the population, study design, uncertainty and units together. Label an illustrative example as hypothetical. Remove invented hooks, medical advice and off-mic conversation. Attribute a speaker only when identified on the title slide or in the recording.",
       "Match every image to this session. Keep picture credits. Use the selected slide’s embeddedImages or locate its embeddedPreviews by row and column on the given contact sheet. Check that each image is legible and specific to the adjacent passage. Use one strong contextual photograph or visual slide as a cover marked cover:true, and a different inline image where appropriate. Avoid repetition or private details.",

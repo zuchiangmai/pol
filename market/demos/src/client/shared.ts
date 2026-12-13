@@ -30,8 +30,6 @@ export interface DemosFace
     | "steer"
     | "restore"
     | "branchCheckpoint"
-    | "memories"
-    | "deleteMemory"
     | "saveRoutine"
     | "deleteRoutine"
     | "runRoutine"
@@ -82,27 +80,6 @@ export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
   if (bot.id === "pol" || bot.name === "Pol") return t("Pol");
   if (bot.id === "content" || bot.name === "Content") return t("Content");
   return bot.name;
-}
-
-export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
-  if (bot.custom) return "";
-  if (bot.id === "pol") {
-    return t("Coordinate daily events, room conflicts, notices, and automated city routines.");
-  }
-  if (bot.id === "content") {
-    return t("Pair slides with the original transcript and prepare an edited, illustrated article.");
-  }
-  return "";
-}
-
-export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
-  if (!bot.custom && bot.id === "pol") {
-    return t("What city task should I handle first?");
-  }
-  if ((!bot.custom && bot.id === "content") || bot.role === "editor") {
-    return t("How should we turn your recording and slides into an article?");
-  }
-  return t("What would you like me to handle first?");
 }
 
 export function attachmentMediaBadge(att: Pick<DemosAttachment, "name" | "mime">, t: DemosTranslator): string | undefined {
@@ -164,7 +141,6 @@ export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslat
   if (labelKey === "Organizing article draft") return t("Organizing article draft");
   if (labelKey === "Preparing draft") return t("Preparing draft");
   if (labelKey === "Creating illustration") return t("Creating illustration");
-  if (labelKey === "Updating memory") return t("Updating memory");
   if (labelKey === "Working on it") return t("Working on it");
   return t("Thinking carefully");
 }
@@ -238,7 +214,10 @@ export function formatTurnClock(epochMs: number): string {
   return `${hh}:${mm}`;
 }
 
-export function formatRoutineSubtitle(routine: DemosRoutineItem, t: DemosTranslator): string {
+export function formatRoutineSubtitle(
+  routine: Pick<DemosRoutineItem, "triggerKind" | "eventType" | "schedule">,
+  t: DemosTranslator,
+): string {
   if (routine.triggerKind === "event") {
     if (routine.eventType === "arc/item") return t("On new Archive item");
     if (routine.eventType === "ev/event") return t("On new Event");

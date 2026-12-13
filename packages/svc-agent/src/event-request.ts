@@ -6,7 +6,7 @@ const materialNoun =
 const noStory =
   /(?:没(?:有)?|缺(?:少)?|尚未|没有|未|还差|只差|尚缺)[^。？！?\n]{0,18}(?:合成|图文|成稿|整理稿|文章)|(?:图文稿?|整理稿|文章)[^。？！?\n]{0,8}(?:缺失|还没|未完成)|\b(?:without|lacking|missing|no|not yet)\b.{0,24}\b(?:illustrated|article|story|recap|write[- ]?up)\b/iu;
 const request =
-  /(?:[请請](?:你)?|帮我|直接|开始|给我|替我|帮忙|然后|可以|就|再|并)(?:把|将)?[^。？!\n]{0,36}(?:整理|生成|起草|写|处理|制作|做|两(?:份|篇)?稿|两篇草稿)|(?:写成|做成|整理成|生成|制作|起草|撰写|写|做).{0,10}(?:图文|整理稿|文章|双稿|两稿)|\b(?:write|draft|prepare|produce|create|make|turn|generate|go ahead)\b/iu;
+  /(?:[请請](?:你)?|帮我|直接|开始|给我|替我|帮忙|然后|可以|就|再|并)(?:把|将)?[^。？!\n]{0,36}(?:整理|生成|起草|写|处理|制作|做|两(?:份|篇)?稿|两篇草稿)|(?:写成|做成|整理[成为]|生成|制作|起草|撰写|写|做).{0,10}(?:图文|整理稿|文章|双稿|两稿)|\b(?:write|draft|prepare|produce|create|make|turn|generate|go ahead)\b/iu;
 const readOnly =
   /(?:只(?:要|列|看|问|查|检查)|不要|不用|不必|暂不|别|先不)(?:.{0,12})(?:写|做|整理|生成|处理|制作|列|候选|清单|盘点|起草)|不(?:写|做|整理|生成|处理|起草)|为什么|怎么|如何|研究一下|请问.*(?:能否|可以)|是否可以|先讨论|先分析|先不要|别急|(?:有没有|是否|有人|已经|谁).{0,16}(?:写过|做过|生成过|整理过|完成了)|(?:素材|材料|资料|活动|课件|录音)?(?:清单|列表|目录)|(?:只|仅)(?:要|做|写|生成)(?:一篇|一份)?(?:图文|整理稿)|\b(?:only list|(?:do not|don['’]t|never)\s+(?!publish|post|send|share)|no drafts?|how to|why|list of|only (?:a |the )?(?:story|manuscript))\b/iu;
 const statusQuestion =
@@ -16,7 +16,7 @@ const reference =
 const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|给我|直接|开始|替我)?(?:整理|处理)(?:一下)?|go ahead)[。！! .]*$/iu;
 const editedArticle = /图文|整理稿|成稿|文章|\b(?:illustrated|manuscript|story|article|edited (?:talk|transcript))\b/iu;
 const slidesAndTranscript =
-  /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配上?|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
+  /逐页原文|(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配上?|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
 const pair = /双稿|[两兩](?:份|篇)?(?:草)?稿|\b(?:both|two) drafts?\b/iu;
 const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
 const articleTitle =
@@ -124,7 +124,10 @@ export function eventRequest(ask: string) {
           : undefined;
   const title =
     period === "yesterday" && !slug
-      ? /(?:昨天|昨晚|昨日)的?\s*[《「“]?([^」”》，。！？、；,;!?\n]+)/u.exec(intent)?.[1]?.trim()
+      ? /(?:昨天|昨晚|昨日)的?\s*[《「“]?([^」”》，。！？、；,;!?\n]+)/u
+          .exec(intent)?.[1]
+          ?.replace(/整理[成为]逐页原文.*$/u, "")
+          .trim()
       : undefined;
   return { slug, missingOnly, inventory, draft, period, followup, title };
 }

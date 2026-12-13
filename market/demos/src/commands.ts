@@ -17,7 +17,6 @@ import {
   type AdoptTarget,
   type AgentRoleId,
   botPreviewText,
-  DEMOS_ROLES,
   type DemosAttachment,
   type DemosBot,
   type DemosCheckpoint,
@@ -29,7 +28,6 @@ import {
   type DemosSnapshot,
   type DemosTaskDetail,
   isAdoptTarget,
-  isAgentRole,
 } from "./model.ts";
 import { recoveryFor } from "./recovery.ts";
 
@@ -64,7 +62,6 @@ export interface DispatchOptions {
   readonly ask: string;
   readonly uiLang?: string;
   readonly bot?: string;
-  readonly role?: AgentRoleId;
   readonly scope?: RequestedScope;
   readonly web?: boolean;
   readonly continueBot?: boolean;
@@ -91,7 +88,6 @@ export interface SaveBotInput {
   readonly name: string;
   readonly icon?: string;
   readonly scope?: RequestedScope;
-  readonly role?: AgentRoleId;
   readonly prompt?: string;
   readonly plugins?: readonly string[];
   readonly remove?: boolean;
@@ -109,7 +105,6 @@ export interface GrantCityPassInput {
 export interface ConfigureInput {
   readonly bot?: string;
   readonly scope?: RequestedScope;
-  readonly role?: AgentRoleId;
   readonly webEnabled?: boolean;
   readonly disabledPlugins?: readonly string[];
   readonly pinnedBots?: readonly string[];
@@ -182,7 +177,6 @@ export interface DemosCommandOps {
     ActionOutcome<{
       readonly activeBot: string;
       readonly scope: DemosScope;
-      readonly activeRole: AgentRoleId;
       readonly webEnabled: boolean;
     }>
   >;
@@ -329,7 +323,7 @@ const botSchema = s.object({
   name: s.doc(s.string(120), "Display name of the Agent"),
   icon: s.doc(s.string(48), "Avatar glyph for the Agent"),
   scope: s.doc(s.oneOf("self", "city"), "Personal or City ownership scope"),
-  role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template"),
+  role: s.oneOf("general"),
   prompt: s.doc(s.string(4000), "Custom standing instructions for this Agent"),
   plugins: s.array(s.string(64), 32),
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
@@ -350,7 +344,7 @@ const routineSchema = s.object({
   id: s.doc(s.string(80), "Stable routine identifier"),
   bot: s.doc(s.string(80), "Target persistent Agent identifier"),
   owner: s.doc(s.string(256), "Owner DID of the routine"),
-  role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role for routine runs"),
+  role: s.oneOf("editor", "curator", "clerk", "general"),
   name: s.doc(s.string(160), "Human-readable routine label"),
   prompt: s.doc(s.string(8000), "Instruction prompt executed when triggered"),
   enabled: s.doc(s.boolean(), "Whether automatic routine ticks are active"),
@@ -379,7 +373,7 @@ const taskSummarySchema = s.object({
   bot: s.doc(s.string(80), "Agent identifier"),
   owner: s.doc(s.string(256), "Owner DID (resident or city)"),
   scope: s.doc(s.oneOf("self", "city"), "Personal or City task scope"),
-  role: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role profile"),
+  role: s.oneOf("editor", "curator", "clerk", "general"),
   state: s.doc(s.string(40), "Current lifecycle state"),
   ask: s.doc(s.string(10_000), "Initial task instruction"),
   steps: s.doc(s.int(), "Completed step count"),
@@ -388,16 +382,6 @@ const taskSummarySchema = s.object({
   checkpointCount: s.doc(s.int(), "Number of saved checkpoints"),
   createdAt: s.doc(s.int(), "Creation timestamp in milliseconds"),
   updatedAt: s.doc(s.int(), "Last update timestamp in milliseconds"),
-});
-
-const roleSpecSchema = s.object({
-  id: s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role identifier"),
-  title: s.doc(s.string(80), "Display title of the role"),
-  summary: s.doc(s.string(300), "Role responsibility summary"),
-  defaultDeliverable: s.doc(
-    s.oneOf("post_article", "archive_batch", "bulletin_notice", "report", "plugin_actions"),
-    "Default deliverable kind produced by this role",
-  ),
 });
 
 function paginateByKey<T>(
@@ -459,7 +443,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         scope: s.oneOf("city"),
         canManageCity: s.boolean(),
         activeBot: s.string(),
-        activeRole: s.oneOf("editor", "curator", "clerk", "general"),
         totalBots: s.int(),
         totalTasks: s.int(),
         activeJob: s.optional(s.string()),
@@ -478,7 +461,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             scope: snap.scope,
             canManageCity: snap.canManageCity,
             activeBot: snap.activeBot.id,
-            activeRole: snap.activeRole,
             totalBots: snap.bots.length,
             totalTasks: snap.tasks.length,
             ...(snap.active ? { activeJob: snap.active.job, activeState: snap.active.state } : {}),
@@ -529,7 +511,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         name: s.doc(s.string(120), "Display name of the Agent"),
         icon: s.optional(s.doc(s.string(48), "Avatar icon glyph")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Personal (self) or City Agent (city) scope")),
-        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Specialist role template")),
         prompt: s.optional(s.doc(s.string(4000), "Standing soul instructions for this Agent")),
         plugins: s.optional(s.doc(s.array(s.string(64), 32), "Up to 32 plugin IDs for this bot")),
         remove: s.optional(s.doc(s.boolean(), "Delete a Bot but keep its conversation and files")),
@@ -567,7 +548,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           name: args.name.trim(),
           ...(args.icon !== undefined ? { icon: args.icon } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
-          ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.prompt !== undefined ? { prompt: args.prompt } : {}),
           ...(args.plugins !== undefined ? { plugins: args.plugins } : {}),
           ...(args.remove !== undefined ? { remove: args.remove } : {}),
@@ -993,36 +973,12 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       },
     }),
 
-    roles: cmd({
-      doc: "List the four specialist administrative roles and their default deliverables.",
-      effect: "read",
-      args: s.object({
-        limit: s.optional(s.doc(s.int(), "Maximum number of roles to return")),
-        cursor: s.optional(s.doc(s.string(64), "Pagination cursor from a previous call")),
-      }),
-      ret: s.object({
-        roles: s.array(roleSpecSchema, 8),
-        nextCursor: s.optional(s.string()),
-      }),
-      async run(args) {
-        const page = paginateByKey(DEMOS_ROLES, (r) => r.id, args.limit, args.cursor);
-        return {
-          ok: true,
-          data: {
-            roles: [...page.items],
-            ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
-          },
-        };
-      },
-    }),
-
     list: cmd({
       doc: "List locally cached and synced personal or City Agent tasks.",
       effect: "read",
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Filter tasks by Agent identifier")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Filter tasks by personal or city ownership")),
-        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Filter tasks by specialist role")),
         limit: s.optional(s.doc(s.int(), "Maximum number of newest tasks to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
@@ -1036,7 +992,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const filtered = ops.snapshot().tasks.filter((item) => {
           if (args.bot !== undefined && item.bot !== args.bot) return false;
           if (args.scope !== undefined && item.scope !== args.scope) return false;
-          if (args.role !== undefined && item.role !== args.role) return false;
           return true;
         });
         const page = paginateByKey(filtered, (t) => t.job, args.limit, args.cursor);
@@ -1133,7 +1088,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         ask: s.doc(s.string(20_000), "Message or instruction for the Agent"),
         uiLang,
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
-        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
         keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
@@ -1178,17 +1132,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
             },
           };
         }
-        if (args.role !== undefined && !isAgentRole(args.role)) {
-          return {
-            ok: false,
-            error: {
-              code: "invalid",
-              field: "role",
-              retryable: false,
-              messageKey: "Choose a valid specialist role.",
-            },
-          };
-        }
         if (args.scope !== undefined && args.scope !== "city") {
           return {
             ok: false,
@@ -1223,7 +1166,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ask,
           ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.bot !== undefined ? { bot: args.bot } : {}),
-          ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
           ...(args.web !== undefined ? { web: args.web } : {}),
           ...(args.keepSelection ? { keepSelection: true } : {}),
@@ -1603,7 +1545,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         bot: s.optional(s.doc(s.string(80), "Agent identifier to activate")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Default task scope")),
-        role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Default specialist role")),
         webEnabled: s.optional(s.doc(s.boolean(), "Enable or disable public web search capability")),
         disabledPlugins: s.optional(s.doc(s.array(s.string(64), 32), "Globally muted city MCP plugin identifiers")),
         pinnedBots: s.optional(s.doc(s.array(s.string(64), 64), "Pinned Bot identifiers in the left sidebar")),
@@ -1626,7 +1567,6 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       ret: s.object({
         activeBot: s.string(),
         scope: s.oneOf("city"),
-        activeRole: s.oneOf("editor", "curator", "clerk", "general"),
         webEnabled: s.boolean(),
       }),
       errs: {

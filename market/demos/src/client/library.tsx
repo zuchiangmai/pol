@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { type LibraryItem, libraryItems } from "../library.ts";
-import { type DemosMemoryItem, type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
+import { type DemosTaskDetail, deliverableToMarkdown } from "../model.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { downloadMessageFile } from "./message-export.ts";
 import { type DemosFace, type DemosProps, type DemosTranslator, deliverableKindLabel, formatBytes } from "./shared.ts";
@@ -14,13 +14,10 @@ interface LibraryProps {
   readonly bot: string;
   readonly tasks: readonly DemosTaskDetail[];
   readonly activeJob: string | undefined;
-  readonly memories: readonly DemosMemoryItem[];
   readonly starredItems: readonly string[];
-  readonly busy: boolean;
   readonly ui: DemosUiState;
   readonly uiActions: DemosUiActions;
   readonly configure: DemosFace["configure"];
-  readonly forget: (id: string) => Promise<void>;
   readonly toast: DemosProps["toast"];
   readonly useFile: DemosProps["useFile"];
   readonly t: DemosTranslator;
@@ -127,27 +124,13 @@ function period(at: number, monday: number, previous: number, t: DemosTranslator
   return t("Earlier");
 }
 
-export function BotLibrary({
-  bot,
-  tasks,
-  activeJob,
-  memories,
-  starredItems,
-  busy,
-  ui,
-  uiActions,
-  configure,
-  forget,
-  toast,
-  useFile,
-  t,
-}: LibraryProps): ReactNode {
+export function BotLibrary({ bot, tasks, activeJob, starredItems, ui, uiActions, configure, toast, useFile, t }: LibraryProps): ReactNode {
   const [sort, setSort] = useState(INITIAL);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [saving, setSaving] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const entries = useMemo(() => libraryItems(tasks, memories, bot), [tasks, memories, bot]);
+  const entries = useMemo(() => libraryItems(tasks, bot), [tasks, bot]);
   const stars = new Set(starredItems);
   const query = ui.libraryQuery.trim().toLocaleLowerCase();
   const options = [
@@ -160,9 +143,8 @@ export function BotLibrary({
     if (sort.stars && !stars.has(item.id)) return false;
     const file = item.kind === "file" || item.kind === "attachment";
     if (ui.libraryFilter === "files" && (!file || (sort.source !== "all" && item.kind !== sort.source))) return false;
-    if (ui.libraryFilter === "pages" && file) return false;
+    if (ui.libraryFilter === "pages" && item.kind !== "page") return false;
     if (!query || item.title.toLocaleLowerCase().includes(query)) return true;
-    if (item.kind === "memory") return [item.memory.topic, item.memory.text].some((v) => v.toLocaleLowerCase().includes(query));
     if (item.kind === "page") return deliverableKindLabel(item.page.kind, t).toLocaleLowerCase().includes(query);
     return item.kind === "file" && item.blob.alt?.toLocaleLowerCase().includes(query);
   });
@@ -195,7 +177,7 @@ export function BotLibrary({
           <input
             type="search"
             className="dm-lib-search-input"
-            aria-label={t("Search files")}
+            aria-label={t("Search Library")}
             placeholder={t("Search")}
             value={ui.libraryQuery}
             onChange={(e) => {
@@ -285,7 +267,7 @@ export function BotLibrary({
       </div>
       {matches.length === 0 ? (
         <div className="dm-empty">
-          <p>{entries.length > 0 ? t("No matching files.") : t("No items in Library yet.")}</p>
+          <p>{entries.length > 0 ? t("No results.") : t("No items in Library yet.")}</p>
           {query || activeFilter ? (
             <button
               type="button"
@@ -296,7 +278,7 @@ export function BotLibrary({
                 setSort(INITIAL);
               }}
             >
-              {t("Show All Files")}
+              {t("Show All")}
             </button>
           ) : null}
         </div>
@@ -313,36 +295,8 @@ export function BotLibrary({
             {sort.date && (!prior || period(prior.at, monday, previous, t) !== heading) ? (
               <h3 className="dm-library-period">{heading}</h3>
             ) : null}
-            <div className="dm-library-entry" data-memory-id={item.kind === "memory" ? item.memory.id : undefined}>
-              {item.kind === "memory" ? (
-                <div className="dm-file-memory">
-                  <span className="dm-file-thumb">
-                    <DrawerIcon icon={item.skill ? "skill" : "memory"} />
-                  </span>
-                  <div className="dm-work-main">
-                    <span dir="auto" className="dm-work-title">
-                      {item.title}
-                    </span>
-                    <span dir="auto" className="dm-work-sub">
-                      {item.skill ? item.memory.text : item.memory.topic}
-                    </span>
-                    <div className="dm-acts">
-                      {item.skill ? (
-                        <button
-                          type="button"
-                          className="dm-mini-link"
-                          onClick={() => uiActions.setDraft(bot, t("Use skill “{name}”: ", { name: item.title }))}
-                        >
-                          {t("Use Skill")}
-                        </button>
-                      ) : null}
-                      <button type="button" className="dm-mini-link" disabled={busy} onClick={() => void forget(item.memory.id)}>
-                        {t("Forget")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : item.kind === "attachment" ? (
+            <div className="dm-library-entry">
+              {item.kind === "attachment" ? (
                 <LibrarySource item={item} activeJob={activeJob} uiActions={uiActions} t={t} />
               ) : item.kind === "file" ? (
                 <LibraryFile item={item} useFile={useFile} openPage={openPage} t={t} />

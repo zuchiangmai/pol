@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { errorMessage } from "../src/bus.ts";
 import * as app from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -39,6 +40,7 @@ function device(store: Map<string, Map<string, ValueMap>>, starts: string[], dis
   };
   const dev = start(withDisk, { city, me, now, roles: ["coordinator"] });
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
+  seedContent(dev, me, city);
   dev.serve("agent", async (call, input) => {
     if (call === "start") {
       starts.push(String(input.id));

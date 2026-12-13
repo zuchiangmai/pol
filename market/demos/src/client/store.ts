@@ -1,5 +1,5 @@
 import { defineStore } from "@pol/ui/helpers";
-import type { AgentRoleId, DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
+import type { DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
 
 import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
@@ -12,7 +12,6 @@ export interface BotEditorDraft {
   readonly id?: string;
   readonly name: string;
   readonly icon: string;
-  readonly role: AgentRoleId;
   readonly replaceSourceBotId?: string;
   readonly choosingAvatar?: boolean;
   readonly plugins: readonly string[];
@@ -67,9 +66,6 @@ export interface DemosUiState {
   canvasJobId: string | null;
   draftRef: DemosDraftRef | null;
   botEditor: BotEditorDraft | null;
-  memoryAddOpen: boolean;
-  memoryTopic: string;
-  memoryText: string;
   routineFormOpen: boolean;
   routineDraft: RoutineEditorDraft;
   libraryQuery: string;
@@ -102,9 +98,6 @@ function createInitialDemosUiState(): DemosUiState {
     canvasJobId: null,
     draftRef: null,
     botEditor: null,
-    memoryAddOpen: false,
-    memoryTopic: "Style",
-    memoryText: "",
     routineFormOpen: false,
     routineDraft: DEFAULT_ROUTINE_DRAFT,
     libraryQuery: "",
@@ -117,7 +110,6 @@ function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
     mode: "create",
     name: "",
     icon: "seal:aegean",
-    role: "general",
     plugins: [],
     ...(replaceSourceBotId ? { replaceSourceBotId } : {}),
   };
@@ -129,7 +121,6 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
     id: bot.id,
     name: localizedName,
     icon: bot.icon,
-    role: bot.role,
     plugins: bot.plugins,
   };
 }
@@ -213,8 +204,6 @@ export const demosUiStore = () =>
         state.handoffTargetBot = "";
         state.handoffIncludeWorkspace = false;
         state.confirmRemoveJob = null;
-        state.memoryAddOpen = false;
-        state.memoryText = "";
         state.routineFormOpen = false;
         state.routineDraft = DEFAULT_ROUTINE_DRAFT;
         state.canvasJobId = null;
@@ -326,17 +315,6 @@ export const demosUiStore = () =>
       },
       closeBotEditor(state) {
         state.botEditor = null;
-      },
-      setMemoryAddOpen(state, open: boolean) {
-        state.memoryAddOpen = open;
-      },
-      patchMemoryDraft(state, patch: { readonly topic?: string; readonly text?: string }) {
-        if (patch.topic !== undefined) state.memoryTopic = patch.topic;
-        if (patch.text !== undefined) state.memoryText = patch.text;
-      },
-      resetMemoryDraft(state) {
-        state.memoryText = "";
-        state.memoryAddOpen = false;
       },
       setRoutineFormOpen(state, open: boolean) {
         state.routineFormOpen = open;
