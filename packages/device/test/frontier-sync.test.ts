@@ -5,9 +5,9 @@ import { createHandler, DiffSets, deliver, LiveBus, Storage, staticKeys } from "
 import { bodyCid, decode, encode, fromHex, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { KeyService, LinkService, MemoryDb, RecordClient, SEALED_TYPE, SyncService, selfKey } from "../src/index.ts";
+import { KeyService, LinkService, MemoryDb, RecordClient, SEALED_TYPE, SyncService, type SyncSet, selfKey } from "../src/index.ts";
 import { SqliteRecordDb } from "../src/sqlite-db.ts";
-import { LINK, STORE, SYNC } from "./rig.ts";
+import { alice, city, LINK, type Made, make, rig, STORE, SYNC } from "./rig.ts";
 
 const ALICE_SEED = fromHex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
 const ALICE = "did:zu:ewvi7nxzyoun6zhxrhs64oiz";
@@ -59,7 +59,128 @@ async function bootDeviceAgainst(options: {
   };
 }
 
+async function firstSync(device: Context, set: SyncSet): Promise<void> {
+  await device.store.want(set);
+  await vi.waitFor(() => expect(device.sync.status()).toMatchObject({ syncing: false, syncedAt: expect.any(Number) }));
+}
+
 describe("device superseded body pruning and frontier sync", () => {
+  test.each(["sola/host", "me/box"])("skipped %s revisions close their gaps without requeueing settled snapshots", async (type) => {
+    const personal = type === SEALED_TYPE;
+    const set = personal ? { by: ALICE, type } : { by: CITY, type, to: CITY };
+    const r = await rig({ sync: { live: false, page: 100 } });
+    cleanups.push(() => r.stop());
+    r.device.on("sync/held", () => "paused");
+    const revisions: Made[] = [];
+    for (let i = 0; i < 37; i++) {
+      const last = revisions.at(-1);
+      revisions.push(
+        await make(personal ? alice : city, { ...set, key: "slot", at: T0 + i, prev: last ? [recordCid(last.header)] : [] }, { i }),
+      );
+    }
+    await r.hostGets(...revisions);
+    const snapshots = revisions.filter((_, i) => i % 2 === 0);
+    await r.device.store.acceptAll(snapshots.map(({ header }) => ({ header })));
+    await firstSync(r.device, set);
+    expect(await r.device.store.frontierItems(set)).toHaveLength(19);
+    await r.device.sync.now(set);
+    expect(r.device.sync.status().pending).toBe(0);
+    expect(await r.device.store.frontierItems(set)).toHaveLength(1);
+    expect(r.calls.filter((c) => c === "POST zu-pack")).toHaveLength(1);
+    const before = r.calls.length;
+    await r.device.sync.now(set);
+    expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
+    expect(r.calls).not.toContain("POST zu-recs");
+    expect(r.calls).not.toContain("GET rasl");
+  });
+
+  test.each(["busy", "malformed"])("a %s history check waits for confirmation before refilling the outbox", async (failure) => {
+    const set = { by: CITY, to: CITY, type: "sola/host" };
+    let failed = true;
+    const r = await rig({
+      sync: { live: false, liveRetryMs: 50 },
+      intercept: (call) => {
+        if (call !== "POST zu-pack" || !failed) return undefined;
+        if (failure === "busy") return new Response(null, { status: 503 });
+        return new Response(encode({ recs: [false] }).slice());
+      },
+    });
+    cleanups.push(() => r.stop());
+    const record = await make(city, { ...set, key: "lost", at: T0 }, { v: 1 });
+    await r.device.store.accept(record.header, { v: 1 });
+    await firstSync(r.device, set);
+    const before = r.device.sync.status().syncedAt;
+    await r.device.sync.now(set);
+    expect(r.calls).toContain("POST zu-pack");
+    expect(r.calls).not.toContain("POST zu-recs");
+    expect(r.device.sync.status()).toMatchObject({ syncedAt: before, pending: 0 });
+    failed = false;
+    await vi.waitFor(() => expect(r.storage.lookup(record.id)).toBeDefined());
+    await vi.waitFor(() => expect(r.device.sync.status().pending).toBe(0));
+    expect(r.calls.filter((c) => c === "POST zu-recs")).toHaveLength(1);
+  });
+
+  test("a legacy host can confirm an older head outside its current frontier without settling a local write", async () => {
+    const set = { by: ALICE, type: SEALED_TYPE, until: T0 + 2 };
+    const path = { by: ALICE, type: SEALED_TYPE, key: "notes" };
+    const r = await rig({
+      sync: { live: false },
+      intercept: (call) => (call === "POST zu-pack" ? new Response(null, { status: 405 }) : undefined),
+    });
+    cleanups.push(() => r.stop());
+    let paused = true;
+    r.device.on("sync/held", () => (paused ? "paused" : undefined));
+    const old = await make(alice, { ...path, at: T0 }, { v: 1 });
+    const current = await make(alice, { ...path, at: T0 + 2, prev: [recordCid(old.header)] }, null);
+    const local = await make(alice, { ...path, key: "outbox", at: T0 + 1 }, { v: 2 });
+    await r.hostGets(old, current);
+    await r.device.store.accept(old.header, { v: 1 });
+    await r.device.store.accept(local.header, { v: 2 });
+    await r.device.store.queue(local.id);
+    await firstSync(r.device, set);
+    await r.device.sync.now(set);
+    expect(r.calls.filter((c) => c === "GET rasl")).toHaveLength(1);
+    expect(r.device.store.pending().map((e) => e.id)).toEqual([local.id]);
+    expect(await r.device.store.hasHeld(old.id)).toBe(true);
+    paused = false;
+    expect(await r.device.sync.flushOutbox()).toMatchObject({ flushed: true, pending: 0 });
+    expect(r.storage.lookup(local.id)).toBeDefined();
+    expect(r.calls.filter((c) => c === "POST zu-recs")).toHaveLength(1);
+  });
+
+  test("a host regains a concurrent edit and deletion in one delivery without the superseded snapshot", async () => {
+    const set = { by: CITY, to: CITY, type: "sola/host" };
+    const path = { ...set, key: "host" };
+    const deliveries: unknown[] = [];
+    const r = await rig({
+      sync: { live: false },
+      intercept: async (call, _url, _answer, request) => {
+        if (call !== "POST zu-recs") return undefined;
+        deliveries.push(decode(new Uint8Array(await request.arrayBuffer())));
+        return deliveries.length > 1 ? new Response(null, { status: 403 }) : undefined;
+      },
+    });
+    cleanups.push(() => r.stop());
+    const base = await make(city, { ...path, at: T0 }, { v: 0 });
+    const prev = [recordCid(base.header)];
+    const first = await make(city, { ...path, at: T0 + 1, prev }, { v: 1 });
+    const edit = await make(city, { ...path, at: T0 + 2, prev }, { v: 2 });
+    const removal = await make(city, { ...path, at: T0 + 3, prev }, null);
+    const middle = await make(city, { ...path, at: T0 + 4, prev: [recordCid(first.header)] }, { v: 3 });
+    const latest = await make(city, { ...path, at: T0 + 5, prev: [recordCid(middle.header)] }, { v: 4 });
+    await r.hostGets(base, first);
+    await firstSync(r.device, set);
+    await r.hostGets(middle, latest);
+    expect(await r.device.store.acceptAll([{ header: edit.header, body: { v: 2 } }, { header: removal.header }])).toEqual(["kept", "kept"]);
+    await r.device.sync.now(set);
+    await vi.waitFor(() => expect(r.storage.catalog.frontierItems(set)).toHaveLength(3));
+    expect(r.storage.lookup(edit.id)).toBeDefined();
+    expect(r.storage.lookup(removal.id)?.body).toBeNull();
+    await vi.waitFor(() => expect(r.device.sync.status().pending).toBe(0));
+    expect(deliveries).toMatchObject([{ recs: [edit.header, removal.header] }]);
+    expect(await r.device.store.frontierItems(set)).toHaveLength(3);
+  });
+
   test.each(["memory", "sqlite"] as const)(
     "prunes superseded me/box and app/listing bodies on %s backend while keeping frontier tips",
     async (mode) => {

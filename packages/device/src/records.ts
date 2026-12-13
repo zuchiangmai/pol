@@ -1226,7 +1226,10 @@ export class RecordClient extends Service implements AppFacing, AppStore {
    * record follows (live winners, concurrent tips, the latest removal), plus records held back by their time.
    * Records waiting for or refused by the host are left out, as `SyncService` leaves them out of the full set.
    */
-  async frontierItems(filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">): Promise<NegentropyItem[]> {
+  async frontierItems(
+    filter: Pick<RecordQuery, "by" | "to" | "type" | "since" | "until">,
+    repair?: { suspects: ReadonlySet<string>; gaps: Map<string, Cid>; limit: number },
+  ): Promise<NegentropyItem[]> {
     await this.opened;
     const nowMs = this.now();
     const byPath = new Map<string, Held[]>();
@@ -1262,7 +1265,19 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       return h && !isHeldBack(h.at, nowMs) ? h : undefined;
     };
     for (const held of byPath.values()) {
-      for (const tip of resolvePath(held, lookup).current) out.push({ timestamp: tip.header.at, id: tip.cid.digest });
+      const { current } = resolvePath(held, lookup);
+      for (const tip of current) out.push({ timestamp: tip.header.at, id: tip.cid.digest });
+      if (!repair || current.length < 2 || repair.gaps.size >= repair.limit) continue;
+      const oldest = current.findLast((tip) => repair.suspects.has(tip.cid.toString()));
+      if (!oldest) continue;
+      for (const { header } of held) {
+        if (header.at <= oldest.header.at) continue;
+        for (const prev of header.prev) {
+          if (repair.gaps.size >= repair.limit) break;
+          const id = prev.toString();
+          if (!byCid.has(id)) repair.gaps.set(id, prev);
+        }
+      }
     }
     const since = filter.since === undefined ? undefined : BigInt(filter.since);
     const until = filter.until === undefined ? undefined : BigInt(filter.until);
