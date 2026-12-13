@@ -1,9 +1,10 @@
+import { AddTile, PageTile } from "@pol/ui-kit/app-tile";
 import { Button } from "@pol/ui-kit/button";
 import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import { Icon } from "@pol/ui-kit/figures";
 import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { screensOf } from "../home.ts";
-import { AddTile, AppTile, Library, usePager } from "./app-tiles.tsx";
+import { AppTile, Library, usePager } from "./app-tiles.tsx";
 import { useArrange } from "./drag.ts";
 import {
   DeskFrame,
@@ -33,6 +34,7 @@ function Shelves({
   renderSlot,
   signed,
   useApps,
+  useNavigation,
   useCity,
   useTile,
   useLooks,
@@ -56,8 +58,9 @@ function Shelves({
   tail,
 }: HomeProps): ReactNode {
   const editingNow = useStore((state) => state.editing) && signed;
-  const shownNow = useShown({ useApps, useCity, useLooks, useOffers, useHome, useAppOrder }, signed, editingNow);
-  const { shown, pages, byName } = shownNow;
+  const shownNow = useShown({ useApps, useNavigation, useCity, useLooks, useOffers, useHome, useAppOrder }, signed, editingNow);
+  const { shown, pages, byName, links, builtIn } = shownNow;
+  const { add } = links;
   const edit = useHomeEdit(
     { renderSlot, useStore, useLooks, useChoices, actions, arrangeHome, words, t },
     shownNow,
@@ -158,6 +161,7 @@ function Shelves({
                       widget={widget}
                       page={screen.page}
                       appId={byName.get(widget.app)?.id}
+                      system={builtIn.get(widget.app)}
                       useLooks={useLooks}
                       renderSlot={renderSlot}
                       edit={edit}
@@ -188,7 +192,7 @@ function Shelves({
           actions={actions}
           openApp={openApp}
           t={t}
-          after={<AddTile go={go} words={words} t={t} />}
+          after={add ? <AddTile {...add} open={() => go(add.path)} /> : null}
         />
       </div>
       {at > 0 ? (
@@ -228,12 +232,9 @@ function Shelves({
         onPointerMove={magnifyDock}
         onPointerLeave={resetDock}
       >
-        <button className="tile" type="button" onClick={() => go("/passport")}>
-          <span className="tile-mark p-passport">
-            <Icon name="p-passport" />
-          </span>
-          <span className="tile-name">{words.passport("Passport")}</span>
-        </button>
+        {links.tiles.map(({ key, title, icon, path }) => (
+          <PageTile key={key} title={title} icon={icon} open={() => go(path)} />
+        ))}
         {dockArrange.apps.map(tile)}
         <span className="dock-gap" aria-hidden="true" />
         <button className="tile all" type="button" aria-current={at === count - 1 ? "page" : undefined} onClick={() => turn(count - 1)}>

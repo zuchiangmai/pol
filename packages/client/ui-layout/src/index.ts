@@ -5,6 +5,7 @@ import { RESERVED_NAMES } from "@pol/contract/market";
 import { cityInPath } from "@pol/contract/places";
 import { domain, appTitle as titleOfApp } from "@pol/locale/words";
 import type { Source } from "@pol/ui";
+import type { ArtName } from "@pol/ui-theme/art";
 import { type Context, Service } from "cordis";
 import { type Address, type AppAt, appAt, appBase, appTitle, type KnownListing, type Lead, leadOf, SHIPPED_APPS } from "./addresses.ts";
 import { arriving, back, cameFrom, leaving, stepUp } from "./back.ts";
@@ -34,7 +35,28 @@ import { APP_PAGE, MISSING_PAGE, OPENING_PAGE } from "@pol/contract/routes";
 
 export { APP_PAGE, MISSING_PAGE, OPENING_PAGE };
 
+type PageMark = { readonly icon: string; readonly color: string };
+
+interface NavigationSpec {
+  readonly order: number;
+  readonly picture: { readonly art: ArtName; readonly ground?: string } | { readonly app: PageMark };
+  readonly label?: () => string;
+  readonly terms?: string;
+  readonly switcher?: boolean;
+  readonly desk?: "tile";
+  readonly add?: () => { readonly name: string; readonly title: string };
+  readonly widget?: { readonly name: string; readonly mark: PageMark; readonly signed?: boolean };
+}
+
+export interface PageLink extends Omit<NavigationSpec, "label" | "add"> {
+  readonly add?: { readonly name: string; readonly title: string };
+  readonly key: string;
+  readonly path: string;
+  readonly title: string;
+}
+
 export interface PageSpec {
+  readonly navigation?: NavigationSpec;
   readonly key: string;
   readonly exact?: readonly string[];
   readonly prefixes?: readonly string[];
@@ -133,11 +155,13 @@ export class LayoutService extends Service {
   readonly landing: Source<number>;
   /** Incremented when an on-demand app opening settles without replacing the page (confirm, blocked, or missing). */
   readonly settled: Source<number>;
+  readonly navigation: Source<readonly PageLink[]>;
 
   private readonly m: {
     prefix: string;
     readonly standalone: boolean;
     readonly pages: PageSpec[];
+    readonly navigation: ReturnType<typeof cell<readonly PageLink[]>>;
     readonly catalogs: Set<Source<ReadonlyMap<string, KnownListing>>>;
     readonly listeners: Set<() => void>;
     snapshot: PanelInfo;
@@ -153,6 +177,7 @@ export class LayoutService extends Service {
       prefix: config.prefix,
       standalone: config.standalone === true,
       pages: [],
+      navigation: cell<readonly PageLink[]>([]),
       catalogs: new Set(),
       listeners: new Set(),
       snapshot: START,
@@ -161,6 +186,8 @@ export class LayoutService extends Service {
       settled: cell(0),
     };
     this.m = m;
+    this.navigation = { getSnapshot: m.navigation.getSnapshot, subscribe: m.navigation.subscribe };
+    ctx.on("locale/change", () => this.refreshNavigation());
     this.said = { getSnapshot: said.getSnapshot, subscribe: said.subscribe };
     this.landing = { getSnapshot: m.landing.getSnapshot, subscribe: m.landing.subscribe };
     this.settled = { getSnapshot: m.settled.getSnapshot, subscribe: m.settled.subscribe };
@@ -310,13 +337,28 @@ export class LayoutService extends Service {
         const twice = addresses.find((a) => taken.includes(a));
         if (twice !== undefined) throw new LayoutError(`${spec.key}: ${twice} is ${other.key}'s already`);
       }
+      if (spec.navigation && !spec.exact?.[0]) throw new LayoutError(`${spec.key}: navigation needs an exact path`);
       m.pages.push(spec);
+      if (spec.navigation) this.refreshNavigation();
       this.again();
       return () => {
         m.pages.splice(m.pages.indexOf(spec), 1);
+        if (spec.navigation) this.refreshNavigation();
         this.again();
       };
     }, `layout.page(${spec.key})`);
+  }
+
+  private refreshNavigation(): void {
+    const links: PageLink[] = [];
+    for (const spec of this.m.pages) {
+      const path = spec.exact?.[0];
+      if (!spec.navigation || !path) continue;
+      const { label, add, ...navigation } = spec.navigation;
+      const title = label?.() ?? spec.title(path);
+      if (title) links.push({ ...navigation, key: spec.key, path, title, ...(add ? { add: add() } : {}) });
+    }
+    this.m.navigation.set(links.sort((a, b) => a.order - b.order || a.key.localeCompare(b.key)));
   }
 
   /** The registered pages, in the order they came. */

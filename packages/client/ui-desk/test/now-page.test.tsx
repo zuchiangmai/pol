@@ -89,6 +89,11 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         sub=""
         useLooks={looks}
         useWidgets={hookOf([])}
+        useNavigation={hookOf({
+          pages: [],
+          tiles: [{ key: "page.passport", title: domain("passport")("Passport"), path: "/passport", icon: "p-passport" }],
+          add: { name: domain("os")("Add Apps"), title: domain("pol-shell")("Install apps from Workshop"), path: "/workshop" },
+        })}
         useCanLogin={hookOf(setup.canLogin ?? true)}
         useNow={hookOf<NowFeed>(setup.now ?? { ready: false, at: 0, happenings: [], blocks: [], notices: [] })}
         useStore={hookOf(ui)}

@@ -52,6 +52,28 @@ afterEach(async () => {
   localStorage.removeItem("pol.dev-mode");
 });
 
+test("the live desk adds and removes page shortcuts as their owners change", async () => {
+  root.layout.go("/");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull());
+  const labels = () => [...frame.box.querySelectorAll(".grid .tile span")].map((el) => el.textContent);
+  expect(labels()).toEqual(["活动", "档案馆"]);
+  const addon = root.use({
+    inject: ["layout"],
+    apply(ctx: Context) {
+      ctx.layout.page({
+        key: "test.extra",
+        exact: ["/extra"],
+        title: () => "Extra",
+        navigation: { order: 10, desk: "tile", picture: { app: { icon: "p-shelves", color: "blue" } } },
+      });
+    },
+  });
+  await addon;
+  await vi.waitFor(() => expect(labels()).toEqual(["Extra", "活动", "档案馆"]));
+  await addon.dispose();
+  await vi.waitFor(() => expect(labels()).toEqual(["活动", "档案馆"]));
+});
+
 test("by default, the desk offers only the classic home; with now enabled it offers 此刻 too", async () => {
   expect(
     root

@@ -23,6 +23,7 @@
     "@pol/locale": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",
+    "@pol/ui-theme": "*",
     "cordis": "*",
     "react": "19.3.0"
   },

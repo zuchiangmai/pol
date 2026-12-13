@@ -14,6 +14,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Turn } from "../src/client/page.tsx";
 import type { WidgetOffer } from "../src/model.ts";
 import type { WidgetChoices } from "../src/offers.ts";
+import { navigation } from "./navigation.ts";
 
 vi.hoisted(() => globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["zh-Hans"])));
 
@@ -152,6 +153,7 @@ async function draw(setup: Setup = {}): Promise<HTMLElement> {
         arrangeHome={setup.arrangeHome ?? (() => {})}
         {...(setup.arrangeApps ? { arrangeApps: setup.arrangeApps } : {})}
         useWidgets={hookOf(setup.widgets ?? [])}
+        useNavigation={hookOf(navigation())}
         useCanLogin={hookOf(setup.canLogin ?? true)}
         useTurns={hookOf(setup.turns ?? cell<Turn>({ n: 0, by: 0 }))}
         useStore={hookOf(ui)}

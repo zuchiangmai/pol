@@ -57,6 +57,27 @@ export function AppTile({ app, look, said, open, warm, activate, still }: AppTil
   );
 }
 
+export function PageTile({
+  title,
+  icon,
+  open,
+  still,
+}: {
+  readonly title: string;
+  readonly icon: string;
+  readonly open: () => void;
+  readonly still?: boolean | undefined;
+}): ReactNode {
+  return (
+    <button className="tile" type="button" inert={still} onClick={open}>
+      <span className={`tile-mark ${icon}`}>
+        <Icon name={icon} />
+      </span>
+      <span className="tile-name">{title}</span>
+    </button>
+  );
+}
+
 export interface AddTileProps {
   /** What the tile is called under its plus. */
   readonly name: string;

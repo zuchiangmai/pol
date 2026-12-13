@@ -20,11 +20,13 @@ function CitySwitcher({
   activate,
   openCommand,
   shortcut,
-  words,
+  useNavigation,
   t,
 }: FactoryProps<"city.switcher"> & { readonly inCapsule?: boolean }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false);
-  const path = usePanelInfo((info) => info.path);
+  const panel = usePanelInfo((info) => info);
+  const path = panel.path;
+  const navigation = useNavigation((items) => items);
   const [prevPath, setPrevPath] = useState(path);
   if (prevPath !== path) {
     setPrevPath(path);
@@ -37,7 +39,7 @@ function CitySwitcher({
   const roles = useCity((c) => c.roles);
   const installed = useSwitchApps((list) => list);
 
-  const items = buildSwitchItems(installed, loaded, resident, roles, words, t, false);
+  const items = buildSwitchItems(installed, loaded, resident, roles, navigation, false);
   const jump = (target: string): void => {
     setMenuOpen(false);
     go(target);
@@ -82,7 +84,7 @@ function CitySwitcher({
         <div className="city-switch-label">{t("Switch to another app")}</div>
         <div className="city-switch-grid">
           {items.map((item) => {
-            const current = isSwitchItemCurrent(path, item.path);
+            const current = isSwitchItemCurrent(panel, item);
             const warm = item.appName ? () => preload?.(item.appName as string) : undefined;
             const press = item.appName && !current ? () => (activate ?? preload)?.(item.appName as string) : undefined;
             return (

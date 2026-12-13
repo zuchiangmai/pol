@@ -9,7 +9,6 @@ import "./classic.css";
 import type { DeskFace } from "./face.ts";
 
 type ClassicProps = MainProps<DeskFace, "pol-shell">;
-type T = ClassicProps["t"];
 
 export function ClassicPage({
   renderFactorySlot,
@@ -17,6 +16,7 @@ export function ClassicPage({
   useAvatar,
   useFile,
   useApps,
+  useNavigation,
   useCity,
   useTile,
   useLooks,
@@ -60,6 +60,7 @@ export function ClassicPage({
       </header>
       <Grid
         useApps={useApps}
+        useNavigation={useNavigation}
         useCity={useCity}
         useTile={useTile}
         useLooks={useLooks}
@@ -67,8 +68,6 @@ export function ClassicPage({
         openApp={openApp}
         {...(warmApp ? { warmApp } : {})}
         {...(activateApp ? { activateApp } : {})}
-        words={words}
-        t={t}
       />
       {me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
     </div>
@@ -77,10 +76,11 @@ export function ClassicPage({
 
 type GridProps = Pick<
   ClassicProps,
-  "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "activateApp" | "words" | "t"
+  "useNavigation" | "useApps" | "useCity" | "useTile" | "useLooks" | "go" | "openApp" | "warmApp" | "activateApp"
 >;
 
-function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, activateApp, words, t }: GridProps): ReactNode {
+function Grid({ useNavigation, useApps, useCity, useTile, useLooks, go, openApp, warmApp, activateApp }: GridProps): ReactNode {
+  const { tiles: shortcuts, add } = useNavigation((links) => links);
   const apps = useApps((list) => list);
   const forSomeIds = useLooks((looks) =>
     Object.entries(looks)
@@ -99,11 +99,12 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, activ
   const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
   return (
     <div className="grid">
-      {}
-      <button className="tile p-passport" type="button" onClick={() => go("/passport")}>
-        <Icon name="p-passport" />
-        <span>{words.passport("Passport")}</span>
-      </button>
+      {shortcuts.map(({ key, title, icon, path }) => (
+        <button className={`tile ${icon}`} key={key} type="button" onClick={() => go(path)}>
+          <Icon name={icon} />
+          <span>{title}</span>
+        </button>
+      ))}
       {tiles.map((app) => (
         <AppTile
           key={app.id}
@@ -116,7 +117,12 @@ function Grid({ useApps, useCity, useTile, useLooks, go, openApp, warmApp, activ
           activateApp={activateApp}
         />
       ))}
-      <AddTile go={go} words={words} t={t} />
+      {add ? (
+        <button className="tile add" title={add.title} type="button" onClick={() => go(add.path)}>
+          <Icon name="i-plus" />
+          <span>{add.name}</span>
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -159,15 +165,6 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp, activateApp }
       ) : marks.dot ? (
         <b className="tile-dot" aria-hidden="true" />
       ) : null}
-    </button>
-  );
-}
-
-function AddTile({ go, words, t }: Pick<ClassicProps, "go" | "words"> & { readonly t: T }): ReactNode {
-  return (
-    <button className="tile add" title={t("Install apps from Workshop")} type="button" onClick={() => go("/workshop")}>
-      <Icon name="i-plus" />
-      <span>{words.os("Add Apps")}</span>
     </button>
   );
 }

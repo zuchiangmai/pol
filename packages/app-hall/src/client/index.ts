@@ -247,6 +247,7 @@ export function apply(ctx: Context): void {
   ctx.layout.page({
     key: "app-hall",
     exact: ["/settings", ME],
+    navigation: { order: 30, switcher: true, terms: "settings preferences", picture: { app: { icon: "i-gear", color: "blue" } } },
     prefixes: ["/settings/"],
     title: (path) => (trimmed(path) === ME ? tHall("Identity") : words.kiln("Settings")),
     wide: true,
