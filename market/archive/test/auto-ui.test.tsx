@@ -154,7 +154,7 @@ test("a topic that collects by itself says so under its name, among its facts, a
   await unmount();
 
   const tagsOnly = worldOf({ auto: { events: [], tags: ["身份", "longevity"] } });
-  const home = await page("", {}, undefined, [], { useArchive: hookOf(cell(tagsOnly)) });
+  const home = await page("", { pref: { space: "me" } }, undefined, [], { useArchive: hookOf(cell(tagsOnly)) });
   const row = home.querySelector(`.ar-row[data-chan="${data.TOPIC}"] .ar-row-auto`);
   expect(row?.textContent).toBe("自动收录·#身份 #longevity");
 });

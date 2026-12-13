@@ -165,6 +165,7 @@ export interface ArcChan {
   readonly id: string;
   readonly ref: string;
   readonly kind: "channel" | "set" | "event";
+  readonly owner?: string;
   readonly by: string;
   readonly at: number;
   readonly updated: number;
@@ -180,6 +181,8 @@ export interface ArcChan {
   readonly auto?: ArcAuto;
   readonly ordered?: true;
 }
+
+export const isCommunityCollection = (c: ArcChan): boolean => c.kind !== "event" && c.city !== "" && (c.owner ?? c.by) === c.city;
 
 export const AUTO_EVENTS = 200;
 export const AUTO_TAGS = 20;

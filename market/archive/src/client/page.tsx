@@ -6,7 +6,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { zoneSuffix } from "@pol/ui-kit/zone-picker";
 import { Ellipsis } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Archive, Block, Chan } from "../model.ts";
+import { type Archive, type Block, type Chan, isCommunityCollection } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk } from "./block.tsx";
@@ -35,7 +35,7 @@ import { Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
 import { named } from "./sharer.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
-import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
+import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs, whoAdds } from "./space.tsx";
 import type { ArchiveFace, ArchiveProps, Dropped, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
 import { tidyOptions } from "./tidy.tsx";
@@ -183,7 +183,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
     return d.on || d.off !== null;
   };
   const c = w.here;
-  const onNew = (): void => ask({ kind: "channel" });
   const mine = kind === "u" && w.me !== "" && id === w.me;
   const byEvent = kind === "e" ? id : "";
   const space = root ? spaceOf(pref, w.me, c) : byEvent ? "city" : mine ? "me" : null;
@@ -255,8 +254,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         tabs={wide ? null : tabs}
         event={byEvent}
         pickEvent={pickEvent}
-        canNew={!coldSyncing && !closed && (who !== null ? who === w.me : !c || !!c.member)}
-        onNew={onNew}
+        canNew={!coldSyncing && !closed && !!w.me && (who !== null ? who === w.me : !c || c.steward)}
+        onNew={() => ask({ kind: "channel", owner: who === null && c ? c.id : w.me })}
         loadTapes={props.loadTapes}
         loadReports={props.loadReports}
         useStore={useStore}
@@ -522,7 +521,7 @@ function Channel({
   const hasZuPost = useZuPostExtension();
   if (!c) return <p className="ar-none">{ID.test(id) ? t("Loading…") : t("Event or collection not found")}</p>;
   const e = c.kind === "event" ? c.ev : undefined;
-  const own = c.by === w.me && !e;
+  const own = !!c.may.drop;
   const mine = own && !closed;
   const add = c.may.add;
   const save =
@@ -553,7 +552,7 @@ function Channel({
   const sel = select.sel;
   const can = canSelect({ cells: cells.length, add, dests: w.dests.length });
   const hidden = cells.filter((x) => x.b.state === "hide").length;
-  const who = c.kind === "set" ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
+  const who = whoAdds(c, t);
   const whose = e ? (w.cities.get(c.city)?.name ?? "") : "";
   const title = mine ? (
     <Editable
@@ -636,7 +635,7 @@ function Channel({
             {c.kind === "channel" && mine ? (
               // biome-ignore lint/a11y/useButtonType: V0.2's markup, kept: no form around it, so a button with no type does nothing more
               <button className="btn" onClick={run(() => face.setStatus(c.id, c.status === "open" ? "closed" : "open"))}>
-                {c.status === "open" ? t("Only Let Me Add") : t("Let Anyone Add")}
+                {c.status !== "open" ? t("Let Anyone Add") : isCommunityCollection(c) ? t("Coordinators only") : t("Only Let Me Add")}
               </button>
             ) : null}
             {c.may.auto && !closed ? (

@@ -1,16 +1,8 @@
-import { blobSchema, type Infer, local, record, s } from "@pol/app-kit";
+import { blobSchema, CollectionChange, type Infer, local, record, s } from "@pol/app-kit";
 import { CatalogBody, TidyInput } from "./catalog.ts";
 import { AUTO_EVENTS, AUTO_TAG_LENGTH, AUTO_TAGS, ORDER_MAX } from "./model.ts";
 
-export const Channels = record(
-  "arc/channel",
-  s.object({
-    title: s.text(80),
-    about: s.optional(s.string(400)),
-    status: s.optional(s.oneOf("open", "closed")),
-    set: s.optional(s.boolean()),
-  }),
-);
+export { ArchiveChannels as Channels } from "@pol/app-kit";
 
 export const Connects = record("arc/connect", s.object({ chan: s.string(600), to: s.string(600), off: s.optional(s.boolean()) }));
 
@@ -36,6 +28,7 @@ const CachePack = s.object({
 });
 
 const EditBody = s.object({
+  collection: s.optional(CollectionChange),
   catalog: s.optional(CatalogBody),
   title: s.optional(s.string(120)),
   body: s.optional(s.string(20_000)),

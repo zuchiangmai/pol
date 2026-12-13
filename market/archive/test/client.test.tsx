@@ -40,10 +40,11 @@ function modelOf(archive: Archive = archiveOf({})) {
     throw new Error("You don’t have permission.");
   };
   const archiveCell = cell(archive);
+  const newChannel = vi.fn(async () => data.TOPIC);
   const commands = archiveCommands({
     readArchive: async () => archiveCell.getSnapshot(),
     setPref: async () => {},
-    newChannel: async () => data.TOPIC,
+    newChannel,
     async addItem(chan, item, priv = false) {
       added.push({ chan, item, priv });
       return "9".repeat(64);
@@ -77,7 +78,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     },
   });
   const model: ArchiveModel = { sources: { archive: archiveCell, pref: cell({}) }, commands };
-  return { model, added, designed, cards };
+  return { model, added, designed, cards, newChannel };
 }
 
 async function up(m: ArchiveModel) {
@@ -97,7 +98,7 @@ async function up(m: ArchiveModel) {
 }
 
 test("the plugin comes up with the app's model, draws the archive in main, says a refusal in the person's words, and goes with the app", async () => {
-  const { model } = modelOf();
+  const { model } = modelOf(archiveOf({ community: true }));
   const { app, face } = await up(model);
   const box = frame?.box as HTMLElement;
   frame?.open("archive");
@@ -119,7 +120,7 @@ test("the plugin comes up with the app's model, draws the archive in main, says 
 
 test("under the shell, a block's layer has the focus once it is open, and its cell has it again once it is closed", async () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
-  const { model } = modelOf();
+  const { model } = modelOf(archiveOf({ community: true }));
   await up(model);
   const box = frame?.box as HTMLElement;
   frame?.open("archive", `c/${data.EVENT}`);
@@ -375,6 +376,13 @@ test("its widget 最新分享的素材 goes into the home's desk.widget place, i
   await app.dispose();
   await vi.waitFor(() => expect(keys()).toEqual([]));
   expect(box.querySelector(".desk-test .dc")).toBeNull();
+});
+
+test("the client passes the requested collection owner to the model through the command", async () => {
+  const { model, newChannel } = modelOf(archiveOf({ steward: true }));
+  const { face } = await up(model);
+  await face.newChannel("Townhall", false, data.CITY.id);
+  expect(newChannel).toHaveBeenCalledWith("Townhall", false, data.CITY.id);
 });
 
 test("an item of the add sheet reaches the model as the app takes it; a link's card is asked once and fills in what was added", async () => {

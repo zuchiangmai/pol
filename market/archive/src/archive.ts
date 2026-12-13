@@ -5,6 +5,8 @@ import {
   archiveCreditsOf,
   cell,
   cleanManuscript,
+  collectionEditKey,
+  coordinatorAt,
   derive,
   detectCameraContainer,
   extractCameraPhotoJpeg,
@@ -88,6 +90,7 @@ import {
   AUTO_TAGS,
   type Block,
   type Chan,
+  isCommunityCollection,
   ORDER_MAX,
   type TranscriptMode,
   type TranslateProgress,
@@ -349,7 +352,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
         file: fileOk(c),
         ...(mayAuto(w, c, me) ? { auto: true } : {}),
         ...(mayOrder(w, c, me) ? { order: true } : {}),
-        ...(mayDropChan(c, me) ? { drop: true } : {}),
+        ...(mayDropChan(w, c, me) ? { drop: true } : {}),
       },
     });
   const blocks = new Map<string, Block>();
@@ -664,6 +667,7 @@ export function archiveOf(
       waiting: (cid) => extras.waiting.has(cid),
       tz: zoneName(ctx.clock.zone()),
       here: data.v02.here,
+      coordinatorAt: (by, at) => coordinatorAt(view, by, at),
       who: (did) => data.v02.links.did(did),
       tapes: tapeMemo,
     });
@@ -1344,16 +1348,17 @@ export function archiveOf(
       await Prefs.put(ctx.data, "pref", next);
     },
 
-    async newChannel(title, set = false) {
+    async newChannel(title, set = false, owner = me()) {
       const view = ctx.city.now();
-      if (set && !view.roles.includes("coordinator")) throw new Error(NO.set);
+      if (!owner || (owner !== view.me && owner !== view.did)) throw new Error(NO.mark);
+      if ((set || owner === view.did) && !view.roles.includes("coordinator")) throw new Error(NO.set);
       const name = title.trim().slice(0, 80);
       if (name === "") throw new Error("Enter a name.");
-      const key = newKey(ctx.clock.now(), name);
+      const key = `${owner === view.did ? "city-" : ""}${newKey(ctx.clock.now(), name)}`;
       await Channels.put(ctx.store, {
         key,
         to: to(),
-        body: set ? { title: name, about: "", set: true } : { title: name, about: "", status: "open" },
+        body: set ? { title: name, owner, about: "", set: true } : { title: name, owner, about: "", status: "open" },
       });
       await load();
       return idOf(`${me()}~${key}`);
@@ -1816,7 +1821,7 @@ export function archiveOf(
       } else {
         const was = world.conns.get(`${chanId}|${targetId}`);
         if (!was) return;
-        const mayTake = (!was.auto && was.by === me()) || c.by === me() || (c.kind === "set" && canAdd(world, c, me()));
+        const mayTake = (!was.auto && was.by === me()) || (c.kind === "event" ? c.by === me() : mayAuto(world, c, me()));
         if (!mayTake) throw new Error(NO.mark);
         await place(c, target.ref, true);
       }
@@ -1871,19 +1876,19 @@ export function archiveOf(
     async edit(kind, id, key, value) {
       if (kind === "c") {
         const c = chanOf(id);
-        if (c.kind === "event" || c.by !== me()) throw new Error(NO.edit);
-        const mine = (await Channels.list(ctx.store, { to: to(), by: me() })).find((x) => `${x.by}~${x.key}` === c.ref);
-        if (!mine) throw new Error(NO.gone);
-        const body = { ...mine.body };
-        if (key === "title" && typeof value === "string" && value.trim() !== "") body.title = value.trim().slice(0, 80);
-        else if (key === "about" && typeof value === "string") body.about = value.slice(0, 400);
-        else if (key === "status" && (value === "open" || value === "closed") && body.set !== true) body.status = value;
+        if (!mayDropChan(world, c, me())) throw new Error(NO.edit);
+        let change: NonNullable<Edit["collection"]>;
+        if (key === "title" && typeof value === "string" && value.trim() !== "") change = { title: value.trim().slice(0, 80) };
+        else if (key === "about" && typeof value === "string") change = { about: value.slice(0, 400) };
+        else if (key === "status" && (value === "open" || value === "closed") && c.kind !== "set") change = { status: value };
         else return;
-        await Channels.put(ctx.store, {
-          key: mine.key,
-          to: to(),
-          body: clean(body),
-        });
+        if (isCommunityCollection(c) || c.kind === "set") {
+          await Edits.put(ctx.store, { key: collectionEditKey(c.ref, key), to: to(), body: { collection: change } });
+        } else {
+          const mine = (await Channels.list(ctx.store, { to: to(), by: me() })).find((x) => `${x.by}~${x.key}` === c.ref);
+          if (!mine) throw new Error(NO.gone);
+          await Channels.put(ctx.store, { key: mine.key, to: to(), body: clean({ ...mine.body, ...change }) });
+        }
         await load();
         return;
       }
@@ -1911,7 +1916,12 @@ export function archiveOf(
 
     async dropChannel(id) {
       const c = chanOf(id);
-      if (!mayDropChan(c, me())) throw new Error(NO.mark);
+      if (!mayDropChan(world, c, me())) throw new Error(NO.mark);
+      if (isCommunityCollection(c)) {
+        await Edits.put(ctx.store, { key: collectionEditKey(c.ref, "removed"), to: to(), body: { collection: { removed: true } } });
+        await load();
+        return;
+      }
       const mine = (await Channels.list(ctx.store, { to: to(), by: me() })).find((x) => `${x.by}~${x.key}` === c.ref);
       if (!mine) throw new Error(NO.gone);
       await Channels.remove(ctx.store, { key: mine.key, to: to() });

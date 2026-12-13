@@ -92,11 +92,11 @@ const hidden = { ...SEE, see: false };
 const W = worldOf(
   [
     chan("ev-a", "event", [conn("ev-a", "h1", 90), conn("ev-a", "b1", 50), conn("ev-a", "b2", 10)], { updated: 95 }),
-    chan("topic", "channel", [conn("topic", "b3", 40)], { updated: 70 }),
+    chan("topic", "channel", [conn("topic", "b3", 40)], { owner: CITY, updated: 70 }),
     chan("ev-b", "event", [conn("ev-b", "b4", 30)], { updated: 99 }),
     chan("ev-c", "event", [conn("ev-c", "h2", 80)]),
     chan("far", "channel", [conn("far", "b5", 20)], { city: "", updated: 85 }),
-    chan("set", "set", [conn("set", "b6", 60)], { updated: 60 }),
+    chan("set", "set", [conn("set", "b6", 60)], { owner: CITY, updated: 60 }),
     chan("mine", "channel", [], { by: ME, updated: 5 }),
     chan("theirs", "channel", [], { updated: 6 }),
     chan("link", "event", [conn("link", "b7", 15)], { ev: ev("link", { scope: "link" }) }),
@@ -129,15 +129,32 @@ test("the city's rows: its events with material and its topics and sets, the mos
     ["set", 60],
     ["ev-a", 50],
     ["ev-b", 30],
-    ["mine", 5],
   ]);
-  expect(cityRows(W, { here: HERE, me: ADA }).map((r) => r.chan.id)).toEqual(["topic", "set", "ev-a", "ev-b", "theirs"]);
+  expect(cityRows(W, { here: HERE, me: ADA }).map((r) => r.chan.id)).toEqual(["topic", "set", "ev-a", "ev-b"]);
   expect(restCount(W, { here: HERE, now: 1 })).toBe(1);
 });
 
-test("a person's rows: the topics and sets they made, the most recently updated first; no events, no one else's", () => {
-  expect(personRows(W, ADA).map((r) => r.chan.id)).toEqual(["far", "topic", "set", "theirs"]);
+test("a person's rows: the topics and sets they own, the most recently updated first; no events, no one else's", () => {
+  expect(personRows(W, ADA).map((r) => r.chan.id)).toEqual(["far", "theirs"]);
   expect(personRows(W, ME).map((r) => r.chan.id)).toEqual(["mine"]);
+});
+
+test("community and personal collections stay separate for the author, another resident and a guest", () => {
+  const w = worldOf(
+    [
+      chan("shared", "channel", [conn("shared", "one", 1)], { owner: CITY, by: ADA }),
+      chan("personal", "channel", [conn("personal", "one", 1)], { by: ADA }),
+      chan("other", "channel", [conn("other", "one", 1)], { owner: "did:zu:other" }),
+      chan("empty", "channel", [], { by: ADA }),
+      chan("private-set", "set", [conn("private-set", "one", 1)], { by: ADA }),
+    ],
+    [block("one", 1)],
+  );
+  for (const me of [ADA, ME, ""]) {
+    expect(cityRows(w, { here: HERE, me }).map((r) => r.chan.id)).toEqual(["shared"]);
+  }
+  expect(personRows(w, ADA).map((r) => r.chan.id)).toEqual(["empty", "personal", "private-set"]);
+  expect(cityRows(w, { here: null, me: ADA })).toEqual(personRows(w, ADA));
 });
 
 test("the city's materials: those in its events and topics and those in none, the latest added first, none hidden from the person", () => {

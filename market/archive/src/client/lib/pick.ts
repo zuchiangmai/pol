@@ -1,4 +1,4 @@
-import type { Archive, Block, Chan } from "../../model.ts";
+import { type Archive, type Block, type Chan, isCommunityCollection } from "../../model.ts";
 
 export const canSelect = (o: { readonly cells: number; readonly add: boolean; readonly dests: number }): boolean =>
   o.cells > 0 && (o.add || o.dests > 0);
@@ -31,17 +31,25 @@ export function picked(
 interface Places {
   readonly mine: readonly Chan[];
   readonly events: readonly Chan[];
+  readonly community: readonly Chan[];
   readonly others: readonly Chan[];
 }
 
 export function placesOf(w: Pick<Archive, "dests" | "chans" | "me">, typed: string): Places {
   const q = typed.trim().toLowerCase();
-  const all = w.dests.map((d) => w.chans.get(d.id)).filter((c): c is Chan => !!c && (q === "" || c.title.toLowerCase().includes(q)));
-  return {
-    mine: all.filter((c) => c.kind !== "event" && c.by === w.me),
-    events: all.filter((c) => c.kind === "event"),
-    others: all.filter((c) => c.kind !== "event" && c.by !== w.me),
-  };
+  const mine: Chan[] = [];
+  const events: Chan[] = [];
+  const community: Chan[] = [];
+  const others: Chan[] = [];
+  for (const dest of w.dests) {
+    const c = w.chans.get(dest.id);
+    if (!c?.title.toLowerCase().includes(q)) continue;
+    if (c.kind === "event") events.push(c);
+    else if (isCommunityCollection(c)) community.push(c);
+    else if ((c.owner ?? c.by) === w.me) mine.push(c);
+    else others.push(c);
+  }
+  return { mine, events, community, others };
 }
 
 export interface Mark {
@@ -54,6 +62,7 @@ export interface Mark {
 export function markOf(blocks: readonly Block[], c: Chan, me: string): Mark {
   const add: string[] = [];
   const out: string[] = [];
+  const manages = c.kind === "set" ? c.may.add : isCommunityCollection(c) ? c.may.drop : c.by === me;
   let there = 0;
   for (const b of blocks) {
     const conn = b.in.find((x) => x.chan === c.id);
@@ -62,7 +71,7 @@ export function markOf(blocks: readonly Block[], c: Chan, me: string): Mark {
       continue;
     }
     there++;
-    const may = conn !== undefined && (conn.by === me || c.by === me || (c.kind === "set" && c.may.add));
+    const may = conn !== undefined && ((!conn.auto && conn.by === me) || manages);
     if (b.event !== c.id && may) out.push(b.id);
   }
   const on = there === 0 ? "false" : there === blocks.length ? "true" : "mixed";

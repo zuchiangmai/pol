@@ -4,18 +4,28 @@ import * as data from "./data.ts";
 export interface Shape {
   readonly me?: string;
   readonly empty?: boolean;
+  readonly steward?: boolean;
+  readonly community?: boolean;
 }
 
-export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
+export function archiveOf({ me = data.ME, empty = false, steward = false, community = false }: Shape): Archive {
   const blocks = (empty ? [] : data.BLOCKS).map((b): Block => {
     const may = data.MAY[b.id] ?? { see: false, talk: false, share: false, open: false, hide: false, drop: false, mine: false };
     return { ...b, inCity: true, may: b.by === me ? { ...may, name: true } : may };
   });
   const mayOf = (c: (typeof data.CHANS)[number]): Chan["may"] => {
     const { auto, drop, ...may } = data.MAY_CHAN[c.id] ?? { add: false, file: false };
-    return c.by === me ? { ...may, ...(auto ? { auto, order: true } : {}), ...(drop ? { drop } : {}) } : may;
+    const manage = community && c.id === data.TOPIC ? steward : c.by === me;
+    return manage ? { ...may, ...(auto ? { auto, order: true } : {}), ...(drop ? { drop } : {}) } : may;
   };
-  const chans = data.CHANS.map((c): Chan => ({ ...(empty ? { ...c, list: [] } : c), may: mayOf(c) }));
+  const chans = data.CHANS.map(
+    (c): Chan => ({
+      ...c,
+      ...(empty ? { list: [] } : {}),
+      ...(community && c.id === data.TOPIC ? { owner: data.CITY.id } : {}),
+      may: mayOf(c),
+    }),
+  );
   const dests = chans
     .filter((c) => c.may.add)
     .map(
@@ -31,7 +41,7 @@ export function archiveOf({ me = data.ME, empty = false }: Shape): Archive {
   return {
     read: true,
     me,
-    here: { id: data.CITY.id, name: data.CITY.name, member: true, steward: false },
+    here: { id: data.CITY.id, name: data.CITY.name, member: true, steward },
     residents: [...data.RESIDENTS],
     chans: new Map(chans.map((c) => [c.id, c])),
     blocks: new Map(blocks.map((b) => [b.id, b])),

@@ -1,6 +1,6 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test, vi } from "vitest";
-import { cityBlocks, cityRows } from "../src/client/lib/shelf.ts";
+import { cityBlocks, cityRows, personRows } from "../src/client/lib/shelf.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
 import type { Archive, ArchiveModel } from "../src/model.ts";
@@ -668,4 +668,85 @@ test("approved going visitors and self-checked-in visitors may add materials and
   device.as(PENDING);
   await device.settle();
   expect(world().chans.get(idOf(`${HOST}~e-approve`))?.may.add).toBe(false);
+});
+
+test("the same coordinator can own a personal collection and sign one for the city offline", async () => {
+  const { device, model, world, read } = open(COORD, ["coordinator"]);
+  await read();
+  device.online(false);
+  const mine = await model.newChannel("Notes");
+  const shared = await model.newChannel("Notes", false, CITY);
+  expect(shared).not.toBe(mine);
+  const item = await model.addItem(mine, { kind: "text", body: "One source" });
+  await model.connect(shared, item, true);
+  await model.autoCollect(shared, [], ["open"]);
+  expect(world().chans.get(shared)).toMatchObject({ by: COORD, owner: CITY, pending: true, auto: { tags: ["open"] } });
+  expect(world().chans.get(mine)).toMatchObject({ by: COORD, owner: COORD });
+  expect(personRows(world(), COORD).map((r) => r.chan.id)).toEqual([mine]);
+  expect(cityRows(world(), { here: world().here, me: COORD }).map((r) => r.chan.id)).toEqual([shared]);
+  await read();
+  device.as(BOB);
+  await expect(model.edit("c", shared, "title", "No")).rejects.toThrow();
+  await expect(model.dropChannel(shared)).rejects.toThrow();
+  device.office("coordinator", [COORD, BOB]);
+  device.as(BOB, ["coordinator"]);
+  await model.edit("c", shared, "title", "Shared notes");
+  await model.edit("c", shared, "about", "Maintained by the city");
+  expect(world().chans.get(shared)).toMatchObject({ title: "Shared notes", owner: CITY, by: COORD, auto: { tags: ["open"] } });
+  expect(world().chans.get(shared)?.list[0]?.block).toBe(item);
+  await expect(model.edit("c", mine, "title", "No")).rejects.toThrow();
+  await model.dropChannel(shared);
+  expect(world().chans.has(shared)).toBe(false);
+  expect(world().chans.has(mine)).toBe(true);
+  expect(world().blocks.has(item)).toBe(true);
+});
+
+test("community claims are checked when signed and a personal topic stays personal after promotion", async () => {
+  const { device, read } = open(BOB);
+  device.terms([
+    { role: "coordinator", who: ADA, from: now - 100, until: now - 10 },
+    { role: "coordinator", who: COORD, from: now - 10 },
+  ]);
+  for (const [key, by, owner] of [
+    ["former", ADA, CITY],
+    ["future", COORD, CITY],
+    ["resident", BOB, CITY],
+    ["foreign", ADA, "did:zu:other"],
+    ["city", CITY, CITY],
+    ["mine", ADA, ADA],
+  ] as const)
+    device.seed(by, { type: "arc/channel", key, to: CITY, at: now - 50, body: { title: key, owner } });
+  device.seed(ADA, { type: "arc/auto", key: `${ADA}~former`, to: CITY, at: now - 40, body: { events: [], tags: ["open"] } });
+  const w = await read();
+  const names = [...w.chans.values()]
+    .filter((c) => c.kind !== "event" && c.owner === CITY)
+    .map((c) => c.title)
+    .sort();
+  expect(names).toEqual(["city", "former"]);
+  expect(w.chans.get(idOf(`${ADA}~former`))?.auto?.tags).toEqual(["open"]);
+  expect(personRows(w, ADA).map((r) => r.chan.title)).toEqual(["mine"]);
+});
+
+test("a coordinator's restricted personal collection keeps its owner and links after their term", async () => {
+  const { device, model, world, read } = open(COORD, ["coordinator"]);
+  await read();
+  const mine = await model.newChannel("Personal reading", true);
+  const note = await model.addItem(mine, { kind: "text", body: "Before handover" });
+  const link = device.records("arc/connect").at(-1);
+  if (!link) throw new Error("Missing placement");
+  const end = Number(link.header.at) + 100;
+  device.tick(1000);
+  device.terms([{ role: "coordinator", who: COORD, from: now - 1000, until: end }]);
+  device.office("coordinator", []);
+  device.as(COORD);
+  await read();
+  expect(
+    world()
+      .chans.get(mine)
+      ?.list.map((x) => x.block),
+  ).toEqual([note]);
+  await model.edit("c", mine, "title", "Still mine");
+  expect(world().chans.get(mine)).toMatchObject({ title: "Still mine", owner: COORD, may: { add: false } });
+  expect(personRows(world(), COORD).map((r) => r.chan.id)).toEqual([mine]);
+  expect(cityRows(world(), { here: world().here, me: COORD }).map((r) => r.chan.id)).not.toContain(mine);
 });
