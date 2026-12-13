@@ -388,6 +388,18 @@ function parseCliConfigValue(key: CliConfigKey, rawValue: string): string | bool
   return validateBooleanValue(key, rawValue);
 }
 
+export function configSetPositionals(tokens: readonly string[]) {
+  if (tokens.some((token) => token.startsWith("--") && !/^--scope(?:=|$)/.test(token))) return;
+  const { positionals, values } = parseArgs({
+    args: [...tokens],
+    options: { scope: { type: "string" } },
+    allowPositionals: true,
+  });
+  const [key, value] = positionals;
+  if (positionals.length !== 2 || !key || value === undefined) return;
+  return { key, value, ...values };
+}
+
 export function configValueProblem(args: Record<string, unknown>): string | undefined {
   if (typeof args.key !== "string" || !isCliConfigKey(args.key)) return "Unknown config key.";
   const value = args.value;

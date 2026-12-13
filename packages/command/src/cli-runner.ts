@@ -23,6 +23,7 @@ import { publicAppSchema } from "./catalog-format.ts";
 import {
   type CliConfig,
   ConfigSecurityError,
+  configSetPositionals,
   configValueProblem,
   nonEmptyEnv,
   parseEnvBoolean,
@@ -1022,18 +1023,9 @@ export async function prepareCliCommand(
 
   let parsedArgs: Record<string, unknown>;
   try {
-    const [key, value] = effectiveCmdTokens;
-    const positionalConfig =
-      appName === "config" &&
-      cmdName === "set" &&
-      !baseInput &&
-      effectiveCmdTokens.length === 2 &&
-      key !== undefined &&
-      value !== undefined &&
-      !key.startsWith("-") &&
-      !value.startsWith("--");
+    const positionalConfig = appName === "config" && cmdName === "set" && !baseInput ? configSetPositionals(effectiveCmdTokens) : undefined;
     parsedArgs = positionalConfig
-      ? coerceJsonInput({ key, value }, staticDescriptor.args)
+      ? coerceJsonInput(positionalConfig, staticDescriptor.args)
       : parseCommandFlags(effectiveCmdTokens, staticDescriptor.args, baseInput);
     if (
       staticDescriptor.args.req?.includes("city") &&

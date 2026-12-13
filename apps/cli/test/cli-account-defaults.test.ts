@@ -5,6 +5,7 @@ import { PassThrough, Readable } from "node:stream";
 import { renderCompletion } from "@pol/command/completion";
 import { readCliConfig, runConfigCli } from "@pol/command/config-store";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { runCommandCli } from "../src/command.ts";
 import { runMcpCli } from "../src/mcp.ts";
 import { client } from "../src/tui/client.ts";
 import { Session } from "../src/tui/session.ts";
@@ -57,6 +58,36 @@ test("config exposes both scopes in each shell and rejects URLs carrying credent
   }
   expect(config("list").data).toEqual({});
 });
+
+test("configuration previews, MCP and positional CLI share account scopes", async () => {
+  const account = { scope: "account", key: "readTimeoutMs" };
+  expect(await mcp("config.set", { ...account, value: 18000 })).toMatchObject({ ok: false });
+  expect(config("list").data).toEqual({});
+  await create();
+  config("set", "readTimeoutMs", "12000");
+  for (const options of [
+    ["readTimeoutMs", "15000", "--scope", "account"],
+    ["--scope=account", "readTimeoutMs", "15000"],
+  ]) {
+    const lines: string[] = [];
+    const code = await runCommandCli(["config", "set", ...options, "--dir", dir, "--dry-run", "--json"], {
+      stdout: (s) => lines.push(s),
+      stderr: (s) => lines.push(s),
+      isTTY: false,
+    });
+    expect(code, lines.join(" ")).toBe(0);
+    expect(JSON.parse(lines.join(""))).toMatchObject({ ok: true, dryRun: true, data: { args: account } });
+  }
+  expect(await mcp("config.set", { ...account, value: 16000, _dryRun: true })).toMatchObject({ ok: true, dryRun: true });
+  expect(await mcp("config.list", { scope: "account" })).toEqual({ ok: true, data: {} });
+  expect(await mcp("config.set", { ...account, value: 16000 })).toMatchObject({ ok: true });
+  expect(await mcp("config.get", account)).toEqual({ ok: true, data: { key: "readTimeoutMs", value: 16000 } });
+  expect(config("get", "readTimeoutMs").data.value).toBe(16000);
+  expect(config("get", "readTimeoutMs", "--scope", "device").data.value).toBe(12000);
+  expect(await mcp("config.list", { scope: "unrecognized" })).toMatchObject({ ok: false });
+  expect(await mcp("config.unset", account)).toMatchObject({ ok: true });
+  expect(await mcp("config.list")).toEqual({ ok: true, data: { readTimeoutMs: 12000 } });
+}, 30000);
 
 test("account overrides follow the active identity while device defaults survive account changes", async () => {
   expect(config("set", "city", "did:web:shared.invalid")).toMatchObject({ ok: true });
