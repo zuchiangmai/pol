@@ -134,6 +134,7 @@ test("asking which event materials could become an article needs grounded candid
   expect((await h.request(question)).job.state).toBe("done");
   expect((await h.request(question)).job.state).toBe("stopped");
   expect((await h.request("把社区工作坊的素材整理为图文稿。")).job.state).toBe("stopped");
+  expect(requestedGoal("哪些演讲适合写成整理稿？")).toEqual({ kind: "shortlist", count: 1 });
   expect(requestedGoal("哪些演讲适合整理成文章？")).toEqual({ kind: "shortlist", count: 1 });
   expect(requestedGoal(question, { kind: "shortlist", count: 3 })).toEqual({ kind: "shortlist", count: 3 });
   const pending = requestedGoal("把社区工作坊的素材整理为图文稿。");
@@ -321,6 +322,13 @@ test.each([
   expect(job.text).toBeUndefined();
   expect(events.some((event) => event.kind === "done")).toBe(false);
   expect(h.meter.used(asker)).toBe(10);
+});
+
+test("asking for an edited illustrated article in either wording requires one illustrated draft", () => {
+  for (const ask of ["帮我写一篇整理稿", "帮我生成整理稿", "请写图文稿", "整理稿和图文稿，写一篇就好"]) {
+    expect(requestedGoal(ask)).toMatchObject({ kind: "draft", count: 1, expected: "post_article", illustrated: true });
+  }
+  expect(requestedGoal("帮我做整理稿，先只要纯文字")).toMatchObject({ illustrated: false });
 });
 
 test("a notice cannot be substituted with an unrelated article", async () => {

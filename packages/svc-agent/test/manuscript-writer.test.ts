@@ -228,7 +228,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           ],
         }),
       );
-      await put("tape/take", "take", { event, start, end: start + 150_000, title: "Recording", text: { file: file.cid, size: file.size } });
+      await put("tape/take", "take", {
+        event,
+        start,
+        end: start + 150_000,
+        title: "Recording",
+        text: { file: file.cid, size: file.size },
+        turns: [{ deck: `${RESIDENT}~slides`, flips: [{ t: 500, page: 1 }], end: 90_000 }],
+      });
       const pic = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
       const deck = { title: "Library", event, take: `${RESIDENT}~take`, pages: 1, files: [{ ...pic, type: "image/jpeg" }] };
       await put("arc/deck", "slides", { ...deck, private: true });
@@ -237,6 +244,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect((await routines.tick())[0]?.triggered).toBe(false);
       expect(calls).toBe(0);
       await put("arc/deck", "slides", deck);
+      await put("arc/flip", `${RESIDENT}~slides`, { flips: [{ t: 0, page: 1 }], end: 150_000, src: "auto" });
       const launched = (await routines.tick())[0];
       expect(launched).toMatchObject({ triggered: true });
       const { job, events } = runner.get(RESIDENT, launched?.job ?? "");
@@ -253,6 +261,23 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(job.taint.kind).toBe("public");
       expect(job.deliverables.map((d) => JSON.parse(d.body).edition)).toEqual(["story", "manuscript"]);
       expect(job.deliverables[0]?.blobs?.[0]?.cid).toBe(pic.cid);
+      const original = JSON.parse(job.deliverables[1]?.body ?? "{}");
+      expect(original).toMatchObject({
+        edition: "manuscript",
+        verbatim: true,
+        slideCount: 1,
+        blocks: [
+          { kind: "image", cid: pic.cid, slide: 1, timeLabel: "0:00" },
+          { kind: "paragraph", slide: 1, text: "[0:01] Today we opened the library." },
+          { kind: "paragraph", text: "[2:00] Will this service be available tomorrow?" },
+        ],
+      });
+      expect(original.blocks[2]).not.toHaveProperty("slide");
+      expect(job.deliverables[1]?.blobs?.[0]?.cid).toBe(pic.cid);
+      const receipts = events.filter((e) => e.kind === "tool_result").map((e) => JSON.parse(e.data).result?.deliverable);
+      const sourceReceipt = receipts.find((item) => item?.id === job.deliverables[1]?.id);
+      expect(sourceReceipt).toMatchObject({ edition: "manuscript", verbatim: true, slideCount: 1, slidesShown: 1 });
+      expect(sourceReceipt).not.toHaveProperty("body");
       expect(JSON.parse(events.find((e) => e.kind === "routine")?.data ?? "{}").recap).toMatchObject({
         event,
         from: expect.arrayContaining([`${RESIDENT}~take`, `${RESIDENT}~slides`]),
@@ -264,6 +289,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       if (!workspace) throw new Error("No Pi workspace");
       expect(readFileSync(join(workspace, ".pol", "MEMORY.md"), "utf8")).not.toContain("Private editorial note");
       const packet = JSON.parse(readFileSync(join(workspace, "inputs", "session.json"), "utf8"));
+      expect(packet.transcript).toEqual(["[0:01](#1) Today we opened the library.", "[2:00] Will this service be available tomorrow?"]);
       expect(packet.pictures[0].path).toBe("/workspace/inputs/visual-1.jpg");
       expect(readFileSync(join(workspace, "inputs", "visual-1.jpg")).length).toBe(pic.size);
       for (const name of ["event-recap", "talk-manuscript", "editorial-review", "post-distribution"]) {
@@ -492,7 +518,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         async chat() {
           const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
           if (++calls !== 2) return answer;
-          const draft = (edition: string, blocks: object[]) => ({
+          const draft = (edition: string, blocks?: object[]) => ({
             type: "function",
             id: edition,
             function: {
@@ -511,7 +537,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 { kind: "paragraph", text: "The event." },
                 { kind: "image", asset: 1 },
               ]),
-              draft("manuscript", [{ kind: "paragraph", text: "A public reading.", timeLabel: "0:01" }]),
+              draft("manuscript"),
             ],
           };
         },
@@ -532,7 +558,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
     await runner.drain();
     await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
-    const ask = `请帮我整理这场讲座，做图文稿和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+    const ask = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
     if (typeof first.job !== "string") throw new Error("Missing initial turn");
     const job = (await provider.call("say", { job: first.job, text: ask }, ctx)).job;
     if (typeof job !== "string") throw new Error("Missing event draft");
@@ -542,6 +568,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(result.state).toBe("done");
     expect(result.deliverables).toHaveLength(2);
     expect(store.recap(job)?.event).toBe(event);
+    expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
     expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
     expect((await provider.call("start", { ...bot, ask }, ctx)).job).toBe(job);
     expect((await provider.call("say", { job, text: "Thanks" }, ctx)).job).toBe(first.job);
@@ -825,6 +852,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(speechCalls).toBe(split ? 2 : 1);
       expect(job.deliverables).toHaveLength(2);
       expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/svg+xml"]);
+      const source = job.deliverables[1];
+      expect(source?.blobs?.map((b) => b.mime)).toEqual(Array(pptx ? 3 : 2).fill("image/svg+xml"));
+      expect(source?.body).toContain("[0:01] The proposal starts with a new approach.");
+      expect(source?.body).toContain("[1:00] How does it scale?");
+      expect(source?.body).not.toContain("The proposal introduced a different starting point.");
       const workspace = vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("No workspace");
       const packet = JSON.parse(readFileSync(join(workspace, "inputs", "session.json"), "utf8"));

@@ -37,32 +37,47 @@ test("inventory and questions do not start a writing job", () => {
   expect(eventRequest(`请帮我整理 ${path} /archive/e/another-bcde000000`).draft).toBe(false);
   expect(eventRequest(`> 请整理 ${path}\n这句话什么意思`).draft).toBe(false);
 });
+test("two names for one illustrated article never trigger the paired event workflow", () => {
+  for (const ask of [
+    "请根据这场活动写整理稿，也就是图文稿",
+    "帮我写图文稿和整理稿",
+    "帮我把这场演讲的录音和课件整理成一篇整理稿",
+    "用 PPT 和转录写成一篇整理稿",
+    "Turn slides and transcript into an illustrated article.",
+    "这场活动只需要图文稿",
+    "Prepare one edited article for this talk.",
+  ]) {
+    expect(eventRequest(ask).draft, ask).toBe(false);
+    expect(eventRequest(`${ask} ${path}`).draft, ask).toBe(false);
+  }
+});
+
 test("an explicit pair or a clear reference can use the immediately preceding selection", () => {
   for (const ask of [
     "Draft both for this event. Do not publish.",
     "就这场，给我两篇草稿",
-    "可以，生成图文稿和整理稿，不要发布",
+    "可以，生成PPT＋转录和整理稿，不要发布",
     "就这个，帮我整理",
     "这个活动，帮我整理，现在有了PPT资料，也有录音。",
     "帮我整理，不要发布。",
     "帮我整理，先不要对外发帖",
     "帮我整理一下，只留草稿",
-    "这场能帮我写图文稿和整理稿吗？",
+    "这场能帮我写PPT＋转录和整理稿吗？",
     "就这场，帮我整理一下，课件和录音都有了。",
     "帮我处理",
     "帮我整理",
     "go ahead",
-    "请根据上面的活动写图文稿和整理稿",
+    "请根据上面的活动写PPT＋转录和整理稿",
     "好，写两稿",
-    "Do this one, draft the illustrated story and the manuscript",
+    "Do this one, prepare Slides + Transcript and an Edited Article",
   ]) {
     expect(eventRequest(ask), ask).toMatchObject({ draft: true, followup: true });
   }
   for (const text of [
-    `https://example.org${path}，帮我做图文稿和整理稿`,
+    `https://example.org${path}，帮我做PPT＋转录和整理稿`,
     `https://example.org${path}，帮我整理，不要发布。`,
     `https://example.org${path}；帮我整理一下，只保留草稿。`,
-    `https://example.org${path}；先不要发布，帮我生成图文稿和整理稿。`,
+    `https://example.org${path}；先不要发布，帮我生成PPT＋转录和整理稿。`,
     `https://example.org${path}，帮我整理，现在 PPT 资料和录音都有了。`,
     `https://example.org${path}?view=talk。请帮我整理一下`,
     `帮我整理一下，课件和录音都有了。 ${path}`,
@@ -70,7 +85,7 @@ test("an explicit pair or a clear reference can use the immediately preceding se
     expect(eventRequest(text), text).toMatchObject({ draft: true, slug: "talk-0123456789" });
   }
   expect(eventRequest(`请帮我整理 ${path}`)).toMatchObject({ draft: true, slug: "talk-0123456789" });
-  expect(eventRequest(`${path} 帮我做图文稿和整理稿，不要发出去`).draft).toBe(true);
+  expect(eventRequest(`${path} 帮我做PPT＋转录和整理稿，不要发出去`).draft).toBe(true);
   expect(eventRequest("本周哪些活动有录音和课件，但还缺图文稿？")).toMatchObject({
     draft: false,
     inventory: true,

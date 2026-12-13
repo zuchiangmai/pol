@@ -139,7 +139,7 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     return { kind: "publish" };
   }
   const topicQuestion =
-    /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|文章)[。?？]?$/.test(
+    /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|整理稿|文章)[。?？]?$/.test(
       text.replace(/\s+/g, ""),
     );
   if (topicQuestion) return previous.kind === "answer" ? { kind: "shortlist", count: 1 } : previous;
@@ -174,8 +174,8 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
   const prior = previous.kind === "draft" ? previous : undefined;
   const illustrated =
     !textOnly &&
-    (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text));
-  const article = /\b(?:articles?|essays?)\b|文章|图文稿/.test(text);
+    (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|整理稿|配图|插图/.test(text));
+  const article = /\b(?:articles?|essays?)\b|文章|图文稿|整理稿/.test(text);
   const report = /\breports?\b|报告/.test(text);
   const sourced =
     !/\b(?:no|without) (?:sources|citations)\b|(?:不用|无需|不要|不必)(?:附|注明)?(?:出处|来源)/.test(text) &&
@@ -184,7 +184,7 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     prior ||
     (/\b(?:write|prepare|create|draft|revise|turn|produce|synthesize|polish)\b/.test(text) &&
       (article || notice || report || illustrated || /\bdrafts\b/.test(text))) ||
-    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|起草|整理|生成|改成|做).*(?:篇|文章|图文|草稿|稿件|报告|公告|通知)|只要草稿|先给我审/.test(
+    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|起草|整理|生成|改成|做).*(?:篇|文章|图文|整理稿|草稿|稿件|报告|公告|通知)|只要(?:一篇|一份)?(?:草稿|图文稿|整理稿)|先给我审/.test(
       text,
     ) ||
     (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))

@@ -1115,6 +1115,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const source = ctx.store?.recap(ctx.jobId);
       if (source) {
         if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
+        if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
         const raw = !source.audio && source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
@@ -1247,6 +1248,21 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         await opts.onDeliverableAdded(ctx.jobId, deliverable);
       }
 
+      if (source && bodyRecord?.verbatim === true) {
+        const slidesShown = asArray(bodyRecord.blocks)?.filter((b) => asObject(b)?.kind === "image").length;
+        return {
+          ok: true,
+          deliverable: {
+            id: deliverable.id,
+            kind,
+            title,
+            edition: "manuscript",
+            verbatim: true,
+            slideCount: bodyRecord.slideCount,
+            slidesShown,
+          },
+        };
+      }
       return { ok: true, deliverable };
     },
   };

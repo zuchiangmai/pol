@@ -14,8 +14,10 @@ const statusQuestion =
 const reference =
   /这(?:个|场|次|份)|就它|这一个|该(?:场|活动|讲座)|刚才|上面|前面|刚刚|那一?场|\b(?:it|this(?: one)?|that (?:one|event|talk)|the selected (?:event|talk))\b/iu;
 const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|给我|直接|开始|替我)?(?:整理|处理)(?:一下)?|go ahead)[。！! .]*$/iu;
-const story =
-  /图文|整理稿|成稿|文章|双稿|两(?:份|篇)?(?:草)?稿|\b(?:illustrated|manuscript|recap|story|article|both|two drafts?|edited (?:talk|transcript))\b/iu;
+const editedArticle = /图文|整理稿|成稿|文章|\b(?:illustrated|manuscript|story|article|edited (?:talk|transcript))\b/iu;
+const slidesAndTranscript =
+  /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
+const pair = /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two drafts?)\b/iu;
 const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
 const reviewOnlyClause =
   /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
@@ -62,9 +64,13 @@ export function eventRequest(ask: string) {
     .replace(reviewOnlyClause, "$1")
     .replace(/^[\s，。！？、；：,;:]+|[\s，。！？、；：,;:]+$/gu, "")
     .trim();
-  const both =
-    (/(?:图文|illustrated|story)/iu.test(intent) && /整理稿|manuscript|edited (?:talk|transcript)/iu.test(intent)) ||
-    /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two drafts?)\b/iu.test(intent);
+  const article = editedArticle.test(intent);
+  const source = slidesAndTranscript.exec(intent);
+  const listedTogether =
+    source &&
+    (/(?:[、，,＋+&]|和|及|与|以及|\band)\s*$/iu.test(intent.slice(0, source.index)) ||
+      /^\s*(?:[、，,＋+&]|和|及|与|以及|再|and\b)/iu.test(intent.slice(source.index + source[0].length)));
+  const both = pair.test(intent) || (article && !!listedTogether);
   const followup = reference.test(intent) || shortRequest.test(intent) || both;
   const missingOnly = noStory.test(intent) && (!!slug || eventNoun.test(intent) || materialNoun.test(intent));
   const inventory = missingOnly || ((!!slug || eventNoun.test(intent)) && materialNoun.test(intent));
@@ -76,7 +82,8 @@ export function eventRequest(ask: string) {
     links.size <= 1 &&
     !readOnly.test(intent) &&
     !statusQuestion.test(intent) &&
-    (action || (story.test(intent) && request.test(intent))) &&
+    (!article || both) &&
+    (action || ((both || /\brecap\b/iu.test(intent)) && request.test(intent))) &&
     (!!slug || followup || (inventory && (missingOnly || /录音|音频|recording|audio/iu.test(intent))));
   const period = /这周|本周|这个星期|\bthis week\b/iu.test(text)
     ? "week"
