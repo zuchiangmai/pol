@@ -13,8 +13,7 @@ import "./themes.css";
 import "./garden.css";
 
 export function GardenPage(props: GardenProps): ReactNode {
-  const { sub, t, go, toast, useApps, useDraft, useStudio, useGarden, useCity, useFile, useKeyboard, leaveStroll, renderFactorySlot } =
-    props;
+  const { sub, t, go, toast, useApps, useDraft, useStudio, useGarden, useCity, useFile, useKeyboard, renderFactorySlot } = props;
   const face = props;
   const draft = useDraft((d) => d);
   const studio = useStudio((s) => s);
@@ -42,10 +41,6 @@ export function GardenPage(props: GardenProps): ReactNode {
       }),
     [],
   );
-
-  useEffect(() => {
-    if (!sub) leaveStroll();
-  }, [sub, leaveStroll]);
 
   useEffect(() => {
     void face.templateWords({

@@ -130,7 +130,7 @@ function VitrineStage({ ex, env }: { readonly ex: Exhibit; readonly env: Env }):
 }
 
 function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly env: Env }): ReactNode {
-  const { face, g, draft, studio, t, go, useFile } = env;
+  const { g, draft, studio, t, go, useFile } = env;
   const myRoute = "/garden/studio";
   const hasStudioDraft = studio.rev > 0;
   const hasDraft = !ex && (hasStudioDraft || draft.rev > 0 || (g.uploads.length > 0 && g.shown.off));
@@ -147,12 +147,8 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
 
   if (ex) {
     const publicHref = `/@${ex.handle}`;
-    const enter = (): void => {
-      face.enterExhibit();
-    };
     const openVisitor = (e: MouseEvent<HTMLAnchorElement>): void => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-      face.enterExhibit();
       if (!e.defaultPrevented) {
         e.preventDefault();
         go(publicHref);
@@ -178,7 +174,6 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
             href={publicHref}
             aria-label={t("Open Public Page")}
             title={t("Open Public Page")}
-            onPointerDown={enter}
             onClick={openVisitor}
           >
             <ArrowUpRight size={14} aria-hidden="true" />
@@ -244,15 +239,11 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
 }
 
 function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): ReactNode {
-  const { face, go, t, useFile } = env;
+  const { go, t, useFile } = env;
   const href = `/@${ex.handle}`;
 
-  const enter = (): void => {
-    face.enterExhibit();
-  };
   const open = (e: MouseEvent<HTMLAnchorElement>): void => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    face.enterExhibit();
     if (!e.defaultPrevented) {
       e.preventDefault();
       go(href);
@@ -263,7 +254,7 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
       <div className="gh-vitrine">
         <VitrineStage ex={ex} env={env} />
         {ex.featured ? <span className="gh-feat-badge">{t("Featured")}</span> : null}
-        <a className="gh-hit" href={href} onPointerDown={enter} onClick={open}>
+        <a className="gh-hit" href={href} onClick={open}>
           <span className="gh-sr">
             {ex.name} (@{ex.handle})
           </span>
@@ -271,7 +262,7 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
       </div>
 
       <div className="gh-plaque-row">
-        <a className="gh-plaque" href={href} onPointerDown={enter} onClick={open}>
+        <a className="gh-plaque" href={href} onClick={open}>
           <ExhibitAvatar ex={ex} useFile={useFile} />
           <span className="gh-name" dir="auto">
             {ex.name}

@@ -165,7 +165,6 @@ export function apply(ctx: Context): void {
     };
   }, "garden.keyboard");
 
-  const stroll = cell(false);
   const previewListeners = new Set<(data: Readonly<Record<string, unknown>>) => void>();
   ctx.effect(() => {
     const onMsg = (event: MessageEvent): void => {
@@ -416,12 +415,6 @@ export function apply(ctx: Context): void {
         else tab?.close();
       });
     },
-    enterExhibit() {
-      stroll.set(true);
-    },
-    leaveStroll() {
-      stroll.set(false);
-    },
     get origin() {
       return publicOrigin();
     },
@@ -439,10 +432,9 @@ export function apply(ctx: Context): void {
   const read: ReadFace = {
     canAttend: () => ctx.slots.entriesOfSlot("garden.attend").length > 0,
     watchPortfolio: model.watchPortfolio,
-    hooks: { garden: model.sources.garden, stroll, creditRevision: model.sources.creditRevision },
+    hooks: { garden: model.sources.garden, creditRevision: model.sources.creditRevision },
     credits: (args) => cmds.credits(args),
     open: (name, version) => cmds.open({ name, ...(version !== undefined ? { version } : {}) }),
-    leaveStroll: () => stroll.set(false),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
   };

@@ -185,8 +185,6 @@ export function faceOf(shape: Shape, asked: unknown[][] = []) {
     share: note("share") as GardenFace["share"],
     open: (...args) => void asked.push(["open", ...args]),
     openAfter: (...args) => void asked.push(["openAfter", ...args]),
-    enterExhibit: () => void asked.push(["enterExhibit"]),
-    leaveStroll: () => void asked.push(["leaveStroll"]),
     origin: "http://localhost:3000",
     host: "localhost:3000",
     mac: typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform),

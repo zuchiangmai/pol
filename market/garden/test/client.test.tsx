@@ -46,11 +46,15 @@ const EXHIBIT = {
   resident: true,
 };
 
-function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
+function modelOf(exhibits: Garden["exhibits"] = [EXHIBIT]): { model: GardenModel; asked: unknown[][] } {
   const asked: unknown[][] = [];
   const { face, drafts, studios, garden: snapshot } = faceOf({ exhibits }, asked);
-  const openFn = async (name: string): Promise<Opened> =>
-    name === "ada" ? { owner: data.ME, site: data.SITE as unknown as Published } : { owner: undefined, site: null };
+  const openFn = async (name: string): Promise<Opened> => {
+    const entry = exhibits.find((e) => e.handle === name);
+    if (!entry) return { owner: undefined, site: null };
+    if (entry.uploadSrc) return { owner: entry.owner, site: null, upload: { src: entry.uploadSrc, name: entry.name } };
+    return { owner: entry.owner, site: entry.site };
+  };
   const commands = gardenCommands({
     credits: async () => undefined,
     reading: async () => undefined,
@@ -188,7 +192,7 @@ test("the invitation preview coexists with the public reader without declaring a
   await vi.waitFor(() => expect(keys("passport.garden")).toEqual([]));
 });
 
-test("direct visit to /@ada shows pure personal page with zero city chrome; entering from /garden shows the stroll pill", async () => {
+test("visiting a native site directly shows the author without gallery controls", async () => {
   history.replaceState(null, "", "/");
   const { model } = modelOf();
   const { frame } = await up(model);
@@ -210,13 +214,30 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
   expect(frame.box.querySelector('.dr-read-page a[href="/garden"]')).not.toBeNull();
+});
 
-  frame.open("garden", "");
+test("only an actual trip from the gallery offers a single return icon, with no tracking in the shared URL", async () => {
+  history.replaceState(null, "", "/");
+  const { model } = modelOf([{ ...EXHIBIT, kind: "static", site: null, uploadSrc: "/site/" }]);
+  const { frame } = await up(model);
+  root?.layout.page({ key: "garden", prefixes: ["/garden"], title: () => "Garden", draws: () => [{ key: "garden", sub: "" }] });
+  act(() => root?.layout.go("/garden"));
   await vi.waitFor(() => expect(frame.box.querySelector(".gh-card-mine .gh-visit-btn")).not.toBeNull(), { timeout: 5000 });
   await act(async () => (frame.box.querySelector(".gh-card-mine .gh-visit-btn") as HTMLElement).click());
-  await vi.waitFor(() => expect(frame.box.querySelector(".dr-stroll")).not.toBeNull(), { timeout: 5000 });
-  expect(frame.box.querySelector(".dr-corner")).toBeNull();
-  expect(frame.box.querySelector('.dr-stroll a[href="/"]')).not.toBeNull();
+  const back = () => frame.box.querySelector<HTMLAnchorElement>('a.dr-garden-return[href="/garden"]');
+  expect(root?.layout.panelInfo.getSnapshot().from).toBe("/garden");
+  await vi.waitFor(() => expect(back()).not.toBeNull());
+  expect(back()?.querySelector("svg use")?.getAttribute("href")).toBe("#p-garden");
+  expect(back()?.getAttribute("aria-label")).toBeTruthy();
+  expect(back()?.textContent).toBe("");
+  expect(frame.box.querySelector(".dr-corner, .dr-stroll")).toBeNull();
+  expect(location.pathname + location.search + location.hash).toBe("/@ada");
+  await act(async () => back()?.click());
+  await vi.waitFor(() => expect(location.pathname).toBe("/garden"));
+  act(() => root?.layout.go("/events/run"));
+  act(() => root?.layout.go("/@ada?from=/garden"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-plot-frame")).not.toBeNull());
+  expect(back()).toBeNull();
 });
 
 test("visitor page scrolls inside .ui-root even with dsh's [data-slot=garden.reader] wrapper", async () => {
@@ -531,14 +552,14 @@ test("the author owns the full page, including subpages, without opening the fal
           ? { owner, site: { by: owner, id: "hidden", off: true, at: 200, pending: false } }
           : { owner, site: null, upload: { src: "/site/", name: "Reader" } },
   );
-  const draw = (sub: string, revision: number) =>
+  const draw = (sub: string, revision: number, from?: string) =>
     act(async () =>
       reactRoot.render(
         <ReadPage
           sub={sub}
           open={open}
           credits={credits}
-          useStroll={(select) => select(true)}
+          usePanelInfo={(select) => select({ from })}
           useGarden={(select) => select(listing.getSnapshot())}
           useCreditRevision={(select) => select(revision)}
           useFile={() => undefined}
@@ -552,7 +573,17 @@ test("the author owns the full page, including subpages, without opening the fal
   expect(frame?.getAttribute("src")).toBe("/site/");
   expect(host.querySelector(".dr-plot")?.childElementCount).toBe(1);
   expect(host.querySelector(".dr-credits, .dr-corner, .dr-stroll")).toBeNull();
+  await draw("speaker", 1, "/garden?topic=history");
+  expect(host.querySelector("iframe")).toBe(frame);
+  const back = () => host.querySelector('a.dr-garden-return[href="/garden"]');
+  expect(back()?.querySelector("svg use")?.getAttribute("href")).toBe("#p-garden");
+  expect(host.querySelectorAll("a")).toHaveLength(1);
+  await draw("speaker", 1, "/garden/studio");
+  expect(back()).toBeNull();
+  await draw("speaker", 1, "/gardeners");
+  expect(back()).toBeNull();
   await draw("speaker", 1);
+  expect(back()).toBeNull();
   expect(host.querySelector("iframe")).toBe(frame);
   await draw("speaker/notes/index.html", 1);
   expect(host.querySelector("iframe")?.getAttribute("src")).toBe("/site/notes/index.html");
