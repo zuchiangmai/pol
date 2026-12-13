@@ -7,7 +7,8 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
-  CreatorList,
+  CreatorReading,
+  creatorReadingFields,
   defineCommands,
   type NextStepResolver,
   recordCodeMap,
@@ -39,6 +40,7 @@ import { readZip } from "./zip-archive.ts";
 
 interface GardenCommandOps {
   credits(target: string): Promise<PublicCredits | undefined>;
+  reading(id: string): Promise<CreatorReading | undefined>;
   readState(): Promise<{ readonly garden: Garden; readonly draft: Draft }>;
   newId(n?: number): string;
   setDraftPage(input: { readonly pageId?: string; readonly title?: string; readonly blocks: Draft["pages"][string]["blocks"] }): Promise<{
@@ -78,20 +80,13 @@ interface GardenCommandOps {
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
-const eventPeople = s.array(s.object({ did: s.optional(s.text()), name: s.optional(s.text()) }));
+const creditRole = s.oneOf("creator", "performer", "related");
 const creditEntry = s.object({
-  id: s.text(),
-  name: s.text(),
+  ...creatorReadingFields,
   at: s.int(),
   href: s.text(),
   kind: s.oneOf("event", "work", "post", "article"),
-  role: s.oneOf("creator", "performer", "related"),
-  event: s.optional(s.text()),
-  isBasedOn: s.optional(s.array(s.text())),
-  creator: s.optional(CreatorList),
-  performer: s.optional(eventPeople),
-  organizer: s.optional(eventPeople),
-  creditText: s.optional(s.text()),
+  role: creditRole,
   lang: s.optional(s.string(40)),
   url: s.optional(s.text()),
 });
@@ -473,11 +468,34 @@ export function gardenCommands(ops: GardenCommandOps) {
     });
 
   const defs = {
+    reading: cmd({
+      doc: "Read one visible work or event in the Zu Creator format. Use a complete zu:// object ID from garden.credits.",
+      effect: "read",
+      args: s.object({ id: s.doc(s.text(), "Normalized Zu path of the work or event") }),
+      ret: CreatorReading,
+      run: ({ id }) =>
+        guard("Check the ID and retry garden.reading.", async () => {
+          const reading = await ops.reading(id);
+          if (!reading)
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "id",
+                retryable: false,
+                messageKey: "No public credit record found.",
+                nextStep: "Run garden.credits to find a visible event or work ID.",
+              },
+            };
+          return { ok: true, data: reading };
+        }),
+    }),
     credits: cmd({
       doc: "List a person’s public works, talks and related posts without requiring a published website.",
       effect: "read",
       args: s.object({
         target: s.doc(s.text(512), "Garden @handle, person code, DID or reserved DID"),
+        role: s.optional(s.doc(creditRole, "Filter by explicit creation, speaking or directly related coverage")),
         limit: s.optional(s.doc(s.int(), "Number of credits per page, up to 100")),
         cursor: s.optional(s.doc(s.text(), "Last object ID from the previous page")),
       }),
@@ -487,7 +505,7 @@ export function gardenCommands(ops: GardenCommandOps) {
         items: s.array(creditEntry, 100),
         nextCursor: creditCursor,
       }),
-      run: ({ target, limit = 20, cursor }) =>
+      run: ({ target, role, limit = 20, cursor }) =>
         guard("Check the person and retry garden.credits.", async () => {
           const profile = await ops.credits(target);
           if (!profile)
@@ -501,7 +519,8 @@ export function gardenCommands(ops: GardenCommandOps) {
                 nextStep: "Check the @handle or DID in this city.",
               },
             };
-          const page = paginateItems(profile.items, Math.min(100, Math.max(1, limit)), cursor, (row) => row.id);
+          const items = role ? profile.items.filter((item) => item.role === role) : profile.items;
+          const page = paginateItems(items, Math.min(100, Math.max(1, limit)), cursor, (row) => row.id);
           return {
             ok: true,
             data: { owner: profile.owner, handle: profile.handle, items: page.items, nextCursor: page.nextCursor ?? null },

@@ -131,6 +131,36 @@ test("a post can credit one person and cover someone else's talk or work without
   ).toBe(true);
 });
 
+test("object readings follow public Zu references and exclude navigation, reporting and operation metadata", () => {
+  const { device, unit, claimed } = example();
+  const index = checkUnit(unit, device.records()).resolve(claimed);
+  const id = `zu://${publisher}/post/note/story`;
+  const ev = `zu://${host}/ev/event/forum`;
+  const slides = `zu://${publisher}/arc/item/slides`;
+  expect(index.read(id)).toEqual({ id, type: "CreativeWork", name: "story", creator: [{ did: editor }], event: ev, isBasedOn: [slides] });
+  expect(index.read(slides)).toEqual({ id: slides, type: "CreativeWork", name: "Slides", creator: [{ did: seat }], event: ev });
+  expect(index.read(ev)).toEqual({
+    id: ev,
+    type: "Event",
+    name: "Field notes",
+    performer: [{ did: speaker, name: "A" }],
+    organizer: [{ did: host }],
+  });
+  expect(index.read(`zu://${publisher}/arc/item/legacy`)).toEqual({
+    id: `zu://${publisher}/arc/item/legacy`,
+    name: "Uploaded",
+    type: "CreativeWork",
+    event: ev,
+  });
+  expect(index.read(`zu://${publisher}/post/note/draft`)).toBeUndefined();
+  expect(index.read(`zu://${seat}/ev/event/forum`)).toBeUndefined();
+  expect(
+    checkUnit(unit, device.records())
+      .resolve({ ...claimed, did: "did:web:away.example" })
+      .read(id),
+  ).toBeUndefined();
+});
+
 test.each(["link", "polis"] as const)("keeps nonpublic %s events out of a visitor's related posts", (scope) => {
   const { device, unit, claimed, post } = example();
   device.seed(host, {
@@ -168,6 +198,8 @@ test("hidden works, draft receipts and hidden posts leave no direct or reverse l
     device.seed(publisher, { type: "arc/mark", key, to: city, at, body: { to: "hide" } });
   }
   const rows = checkUnit(unit, device.records()).resolve(claimed);
+  expect(rows.read(`zu://${publisher}/arc/item/slides`)).toBeUndefined();
+  expect(rows.read(`zu://${publisher}/post/note/story`)).toBeUndefined();
   expect(rows.profile(speaker).map((r) => r.name)).toEqual(["Field notes"]);
   expect(rows.profile(editor).map((r) => r.name)).toEqual(["Summary"]);
   expect(rows.profile(editor)[0]).not.toHaveProperty("isBasedOn");

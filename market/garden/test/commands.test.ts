@@ -163,6 +163,14 @@ test("an edited manuscript and its translation use distinct credit lines and ope
     [translator, "translation", "en"],
   ] as const) {
     const page = await unwrapOutcome(model.commands.credits.run({ target }));
+    const id = `zu://${desk}/arc/article/${key}`;
+    expect(await unwrapOutcome(model.commands.reading.run({ id }))).toEqual({
+      id,
+      type: "CreativeWork",
+      name: "Notes",
+      creator: [{ did: target }],
+      isBasedOn: [`zu://${desk}/arc/deck/talk`],
+    });
     expect(page.items).toMatchObject([
       {
         kind: "article",
@@ -543,6 +551,7 @@ test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor
 
   const stubOps: Parameters<typeof gardenCommands>[0] = {
     credits: async () => undefined,
+    reading: async () => undefined,
     readState: async () => ({
       garden: model.sources.garden.getSnapshot(),
       draft: model.sources.draft.getSnapshot(),

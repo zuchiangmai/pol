@@ -2,6 +2,7 @@ import { claimCode, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatLock, unwrapOut
 import { start, type TestDevice } from "@pol/app-kit/testing";
 import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
+import { idOf } from "../market/archive/src/fold.ts";
 import * as archive from "../market/archive/src/index.ts";
 import type { ArchiveModel } from "../market/archive/src/model.ts";
 import * as echo from "../market/echo/src/index.ts";
@@ -97,6 +98,19 @@ test("a published note links the speaker, the source and its actual writer acros
     const before = await credits("@reader");
     expect(before.owner).toBe(seat);
     expect(before.items).toHaveLength(3);
+    const related = await unwrapOutcome(read.credits.run({ target: seat, role: "related", limit: 1 }));
+    expect(related.items).toMatchObject([{ name: "Read the notes", role: "related" }]);
+    const idOfPost = `zu://${desk}/post/note/${noteKey}`;
+    const reading = await unwrapOutcome(read.reading.run({ id: idOfPost }));
+    expect(reading).toEqual({
+      id: idOfPost,
+      name: "Read the notes",
+      type: "CreativeWork",
+      creator: [{ did: editor }],
+      event: expect.stringContaining("/ev/event/"),
+      isBasedOn: [expect.stringContaining("/arc/item/")],
+    });
+    expect(await read.reading.run({ id: block })).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(before.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "Fieldwork", role: "performer" }),
@@ -132,5 +146,68 @@ test("a published note links the speaker, the source and its actual writer acros
     expect(studio.records("post/note")).toHaveLength(1);
   } finally {
     for (const device of devices) device.dispose();
+  }
+});
+
+test("citing a write-up reaches its credited author, and a correction moves only that edition's links", async () => {
+  const options = { me: desk, city, now, residents: [desk, guest, editor] };
+  const library = start(archive, options);
+  const studio = start(post, options);
+  const profile = start(garden, { ...options, hangHost: true, offline: true });
+  const writer = "did:web:writer.example";
+  try {
+    const deck = `${desk}~slides`;
+    const id = idOf(deck);
+    const markdown = "# Session\n\nA complete draft.\n\n## Notes #1\n\nThe speaker's notes.";
+    const arc = library.model<ArchiveModel>("archive").commands;
+    const publish = studio.model<PostModel>("post").commands;
+    const read = profile.model<GardenModel>("garden").commands;
+    const titles = async (target: string) => (await unwrapOutcome(read.credits.run({ target }))).items.map((e) => [e.kind, e.role]).sort();
+    library.seed(desk, {
+      type: "arc/deck",
+      key: "slides",
+      to: city,
+      at: now - 500,
+      body: {
+        title: "Session",
+        pages: 2,
+        files: [{ cid: "bafy-slides", type: "application/pdf", size: 400 }],
+        creator: [{ did: guest }],
+      },
+    });
+    await deliver(library, "arc/deck", [studio, profile]);
+    await library.settle();
+    await unwrapOutcome(arc.saveArticle.run({ id, lang: "", markdown, creator: [{ did: editor }] }));
+    await deliver(library, "arc/article", [profile, studio]);
+    library.tick(10);
+    await unwrapOutcome(arc.saveArticle.run({ id, lang: "es", markdown, creator: [{ did: writer }] }));
+    const from = await deliver(library, "arc/article", [profile, studio]);
+    const draft = await unwrapOutcome(publish.create.run({ text: "About the Spanish edition", from: [from] }));
+    await unwrapOutcome(
+      publish.upsertReceipt.run({ draftId: draft.id, platform: "x", url: "https://social.example/edition", archiveDraft: true }),
+    );
+    await deliver(studio, "post/note", [profile]);
+    expect(await titles(guest)).toEqual([["work", "creator"]]);
+    expect(await titles(editor)).toEqual([["article", "creator"]]);
+    expect(await titles(writer)).toEqual([
+      ["article", "creator"],
+      ["post", "related"],
+    ]);
+    const spanish = (await unwrapOutcome(read.credits.run({ target: writer, role: "creator" }))).items[0];
+    expect(spanish?.href).toContain("?article=es");
+    expect(spanish?.id).toBe(`zu://${desk}/arc/article/${from.split("~")[1]}`);
+    library.tick(10);
+    await unwrapOutcome(arc.setCredits.run({ id, articleLanguage: "es", creator: [{ did: editor }] }));
+    await deliver(library, "arc/sharer", [profile]);
+    expect(await titles(editor)).toEqual([
+      ["article", "creator"],
+      ["article", "creator"],
+      ["post", "related"],
+    ]);
+    expect(await titles(guest)).toEqual([["work", "creator"]]);
+    expect(await read.credits.run({ target: writer })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await titles(desk)).toEqual([]);
+  } finally {
+    for (const d of [library, studio, profile]) d.dispose();
   }
 });

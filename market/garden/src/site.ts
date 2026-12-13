@@ -1900,6 +1900,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const commands = gardenCommands({
+    async reading(id) {
+      await waitForLocalRead();
+      return credits.read(id);
+    },
     async credits(target) {
       await waitForLocalRead();
       return credits.profile(target);

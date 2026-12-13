@@ -40,6 +40,9 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
     async owner(target: string) {
       return find(target, target.startsWith("u-") || isCreatorDid(target) ? (await index()).people : []);
     },
+    async read(id: string) {
+      return (await index()).read(id);
+    },
     async profile(target: string) {
       const current = await index();
       const owner = find(target, current.people);

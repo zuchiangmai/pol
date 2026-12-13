@@ -51,6 +51,7 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
     name === "ada" ? { owner: data.ME, site: data.SITE as unknown as Published } : { owner: undefined, site: null };
   const commands = gardenCommands({
     credits: async () => undefined,
+    reading: async () => undefined,
     readState: async () => ({ garden: snapshot.getSnapshot(), draft: drafts.getSnapshot() }),
     newId: () => "id123456",
     setDraftPage: async ({ pageId, title, blocks }) => ({
@@ -451,6 +452,7 @@ test("public work links remain outside hosted sites, separate related posts and 
           {
             id: "zu://did:web:desk.example/post/post/note",
             name: "Highlights",
+            type: "CreativeWork" as const,
             kind: "post" as const,
             role: "related" as const,
             at: 50,
@@ -458,7 +460,17 @@ test("public work links remain outside hosted sites, separate related posts and 
             url: "https://news.example/notes",
           },
         ]
-      : [{ id: first, name: "Notebook", kind: "work" as const, role: "creator" as const, at: 100, href: "/archive/item/note" }],
+      : [
+          {
+            id: first,
+            name: "Notebook",
+            type: "CreativeWork" as const,
+            kind: "work" as const,
+            role: "creator" as const,
+            at: 100,
+            href: "/archive/item/note",
+          },
+        ],
     nextCursor: cursor ? null : first,
   }));
   const open = vi.fn(async (): Promise<Opened> => ({ owner, site: null, upload: { src: "/site/", name: "Reader" } }));

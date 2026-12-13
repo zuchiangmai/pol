@@ -3,29 +3,40 @@ import { latest, type Paths, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug } from "@pol/contract/routes";
 import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
-import { type Creator, type CreatorCredits, isCreditUrl } from "./creator.ts";
+import { type Infer, s } from "../schema.ts";
+import { type Creator, type CreatorCredits, creatorFields, isCreatorDid, isCreditUrl } from "./creator.ts";
 import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
 import { type ArchiveMaterialItem, archiveMaterialsUnit, archivePublicAccess } from "./materials.ts";
 import { type PostNoteItem, PostNotes, postNoteArchiveKey, postNoteTitle } from "./post.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
-export interface CreatorEntry extends CreatorCredits {
-  readonly id: string;
+const eventPeople = s.array(s.object({ did: s.optional(s.text()), name: s.optional(s.text()) }));
+
+export const creatorReadingFields = {
+  id: s.text(),
+  type: s.oneOf("Event", "CreativeWork"),
+  name: s.text(),
+  ...creatorFields,
+  performer: s.optional(eventPeople),
+  organizer: s.optional(eventPeople),
+  event: s.optional(s.text()),
+  isBasedOn: s.optional(s.array(s.text())),
+};
+export const CreatorReading = s.object(creatorReadingFields);
+export type CreatorReading = Infer<typeof CreatorReading>;
+
+export interface CreatorEntry extends CreatorReading {
   readonly kind: "event" | "work" | "post" | "article";
   readonly role: "performer" | "creator" | "related";
-  readonly name: string;
   readonly at: number;
   readonly href: string;
   readonly url?: string;
   readonly lang?: string;
-  readonly event?: string;
-  readonly isBasedOn?: readonly string[];
-  readonly performer?: readonly Creator[];
-  readonly organizer?: readonly Creator[];
 }
 
 export interface CreatorCatalogue {
   readonly people: readonly string[];
+  readonly read: (id: string) => CreatorReading | undefined;
   readonly profile: (did: string) => readonly CreatorEntry[];
 }
 
@@ -65,6 +76,15 @@ export function eventCredits(
   }
   const organizer = [...new Set(hosts)].filter((h) => h.trim()).map((h) => (h.startsWith("did:") ? { did: h } : { name: h }));
   return { ...(performer.length ? { performer } : {}), ...(organizer.length ? { organizer } : {}) };
+}
+
+function eventActors(people: readonly Creator[] | undefined) {
+  const distinct = new Map<string, Creator>();
+  for (const { did, name } of people ?? []) {
+    const actor = did && isCreatorDid(did) ? { did, ...(name ? { name } : {}) } : name ? { name } : undefined;
+    if (actor) distinct.set(JSON.stringify(actor), actor);
+  }
+  return [...distinct.values()];
 }
 
 function credits(value: CreatorCredits): CreatorCredits {
@@ -108,7 +128,16 @@ function catalogue(
     const { title: name, start: at } = ev.body;
     const facts = eventCredits(ev.body.agenda ?? [], ev.hosts ?? [ev.host]);
     eventIds.set(ev.ref, id);
-    entries.set(id, { id, kind: "event", role: "performer", name, at, ...facts, href: `/events/${recordSlug(ev.ref, name, eventCodes)}` });
+    entries.set(id, {
+      id,
+      type: "Event",
+      kind: "event",
+      role: "performer",
+      name,
+      at,
+      ...facts,
+      href: `/events/${recordSlug(ev.ref, name, eventCodes)}`,
+    });
     credit(id, facts.performer);
   }
 
@@ -181,11 +210,22 @@ function catalogue(
       const id = workIds.get(here(raw));
       if (id && id !== work.id) sources.add(id);
     }
-    entries.set(work.id, { ...work, role: "creator", href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
+    entries.set(work.id, { ...work, type: "CreativeWork", role: "creator", href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
   }
   const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   return {
     people: [...people].sort(),
+    read(id) {
+      const row = entries.get(id);
+      if (!row?.name.trim()) return undefined;
+      const { type, name, event, isBasedOn } = row;
+      if (type === "Event") {
+        const performer = eventActors(row.performer);
+        const organizer = eventActors(row.organizer);
+        return { id, type, name, ...(performer.length ? { performer } : {}), ...(organizer.length ? { organizer } : {}) };
+      }
+      return { id, type, name, ...credits(row), ...(event ? { event } : {}), ...(isBasedOn ? { isBasedOn } : {}) };
+    },
     profile(did) {
       const subject = resolveCityDid(city, did);
       const matches = (id: string) => direct.get(id)?.has(subject) === true;
@@ -220,7 +260,7 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
       const sources = materials.view(state);
       return {
         resolve(view) {
-          if (view.did !== city) return { people: [], profile: () => [] };
+          if (view.did !== city) return { people: [], read: () => undefined, profile: () => [] };
           const happenings = calendarFromHeld(held, view, v02);
           const { archiveMaterials } = sources.resolve(view, { ready: true, happenings }, { publicOnly: true });
           return catalogue(view, held, happenings, archiveMaterials, posts, v02.here);
