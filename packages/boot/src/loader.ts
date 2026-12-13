@@ -375,13 +375,15 @@ export class PolLoader implements SpecHost {
     return unload;
   }
 
-  /** Waits until all pending group reconciliations, spec imports, transitions, and unloads have settled. */
-  async await(): Promise<void> {
+  /** Wait for pending tree work. A component starting inside the tree can exclude its own activation. */
+  async await(starting?: Fiber): Promise<void> {
     while (true) {
       const tasks: Promise<unknown>[] = [...this.pendingOps, ...this.detaching];
       if (this.rootFiber.inertia) tasks.push(this.rootFiber.inertia);
       for (const spec of this.specs) {
-        if (spec.inertia) tasks.push(spec.inertia);
+        if (starting && spec.innerFiber === starting) continue;
+        const task = spec.inertia;
+        if (task) tasks.push(task);
       }
       if (tasks.length === 0) return;
       await Promise.allSettled(tasks);

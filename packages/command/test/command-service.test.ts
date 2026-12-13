@@ -165,6 +165,46 @@ describe("CommandService lifecycle", () => {
     }
   });
 
+  test("the command transport waits for the first Pod even when storage loads in several waves", async () => {
+    const dir = makeTempDir();
+    const steps = Array.from({ length: 10 }, (_, i) => `storage-${i}`).reverse();
+    const modules: ModuleTable = {
+      ...MODULES,
+      ...Object.fromEntries(
+        steps.map((name) => [
+          name,
+          async () => ({
+            name,
+            async apply(ctx: Context) {
+              await new Promise<void>((resolve) => setTimeout(resolve, 12));
+              ctx.provide(name, {});
+            },
+          }),
+        ]),
+      ),
+    };
+    app = await boot(
+      buildProfile(dir),
+      [
+        {
+          source: "deferred-storage",
+          patches: [
+            { op: "config", id: "commands", config: { dir, city: "", local: true, target: "" } },
+            { op: "config", id: "city", config: { city: "", label: "Polis" } },
+            { op: "inject", id: "store", inject: ["nodeStorage", "storage-9"] },
+            ...steps.map((name, index) => ({
+              op: "insert" as const,
+              row: { id: name, name, inject: steps.slice(index + 1, index + 2) },
+            })),
+          ],
+        },
+      ],
+      { modules },
+    );
+    expect(app.ctx.commands).toBeInstanceOf(CommandService);
+    expect(app.ctx.get("store")).toBeDefined();
+  });
+
   test("discovers arbitrary model.* plugins dynamically and wakes disabled app-* rows without a static model table", async () => {
     const dir = makeTempDir();
     app = await boot(buildProfile(dir, { gizmoDisabled: true }), [], { modules: MODULES });

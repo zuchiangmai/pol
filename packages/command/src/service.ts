@@ -116,7 +116,6 @@ const DEFAULT_NEXT_STEPS: Readonly<Record<ActionErrorCode, string>> = {
   needs_approval: "Approve the pending action or permission update and retry.",
 };
 const INSPECTED_COMMANDS_CACHE = new Map<string, CommandDescriptorMap>();
-const ignore = (): undefined => undefined;
 
 /** Resolves the default XDG data directory for `pol`. */
 export function defaultDataDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
@@ -772,23 +771,9 @@ export class CommandService extends Service {
     await this.awaitLoader();
   }
 
-  private async awaitLoader(): Promise<void> {
+  private awaitLoader(): Promise<void> {
     const loader = this.ctx.loader as PolLoader;
-    if (!this.initializing) {
-      await loader.await();
-      return;
-    }
-    for (let pass = 0; pass < 4; pass++) {
-      let waited = false;
-      for (const entry of loader.entries()) {
-        if (entry.options.id === "commands") continue;
-        if (entry.inertia) {
-          waited = true;
-          await entry.inertia.then(ignore, ignore);
-        }
-      }
-      if (!waited) break;
-    }
+    return loader.await(this.initializing ? this.ctx.fiber : undefined);
   }
 
   private hasRemoteHost(): boolean {
