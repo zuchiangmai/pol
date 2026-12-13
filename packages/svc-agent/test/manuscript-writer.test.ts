@@ -805,7 +805,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
-  test.each(["title", "link"])(
+  test.each(["title", "link", "archive", "selected"] as const)(
     "select a workshop by %s and reuse its drafts",
     async (selection) => {
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
@@ -838,6 +838,9 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         files: [{ ...pic, type: "image/png" }],
       });
       advance(86_400_000);
+      const path = `/archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+      const addSlides = () => put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
+      if (selection === "selected") await addSlides();
       let calls = 0;
       let writingRequest = "";
       const { provider, gate, runner, routines } = agentProvider({
@@ -853,7 +856,17 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           model: "editor",
           async chat(req) {
             const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
-            if (++calls !== 2) return answer;
+            calls++;
+            if (selection === "selected" && calls === 1) {
+              return {
+                ...answer,
+                text: "",
+                calls: [
+                  { type: "function", id: "check", function: { name: "event_materials", arguments: JSON.stringify({ event: path }) } },
+                ],
+              };
+            }
+            if (calls !== (selection === "selected" ? 3 : 2)) return answer;
             writingRequest = req.messages.map((message) => message.content).join("\n");
             const draft = (edition: string, blocks?: object[]) => ({
               type: "function",
@@ -871,7 +884,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               ...answer,
               calls: [
                 draft("story", [
-                  { kind: "paragraph", text: "The event." },
+                  { kind: "paragraph", text: "The event.", timeLabel: "0:01", slide: 1 },
                   { kind: "image", asset: 1 },
                 ]),
                 draft("manuscript"),
@@ -891,14 +904,28 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         await sandbox.dispose?.();
       });
       const ctx = { asker: RESIDENT, to: CITY };
-      const bot = { bot: "custom-editor", owner: CITY, role: "editor", profile: "writing" };
-      const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
+      const bot = {
+        bot: "custom-editor",
+        owner: CITY,
+        ...(selection === "archive" || selection === "selected"
+          ? { role: "general", profile: "assistant" }
+          : { role: "editor", profile: "writing" }),
+      };
+      const ask = selection === "selected" ? `Check the materials for ${path}` : "Hello";
+      const first = await provider.call("start", { ...bot, ask, continueBot: true }, ctx);
       await runner.drain();
-      await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
+      if (selection !== "selected") await addSlides();
       const named = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
-      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}。标题用《为什么要留一片空地？》。`;
+      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 ${path}。标题用《为什么要留一片空地？》。`;
+      const prompts = {
+        title: named,
+        link: linked,
+        selected: "用这场活动的PPT和录音，在档案馆合成图文稿。不生成或合成图片。",
+        archive: `请生成图文稿。 ${path}`,
+      };
+      const text = prompts[selection];
       if (typeof first.job !== "string") throw new Error("Missing initial turn");
-      const job = (await provider.call("say", { job: first.job, text: selection === "title" ? named : linked }, ctx)).job;
+      const job = (await provider.call("say", { job: first.job, text }, ctx)).job;
       if (typeof job !== "string") throw new Error("Missing event draft");
       await runner.drain();
       expect(job).not.toBe(first.job);
@@ -906,8 +933,14 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(result.state).toBe("done");
       expect(result.deliverables).toHaveLength(2);
       expect(store.recap(job)?.event).toBe(event);
-      expect(writingRequest).toContain(selection === "title" ? named : linked);
+      expect(writingRequest).toContain(text);
       expect(writingRequest).toContain("article brief");
+      expect(writingRequest).toMatch(/timeLabel.*slide/);
+      expect(writingRequest).toMatch(/Archive.*approval/);
+      const toolsOffered = vm.piRuns.at(-1)?.tools;
+      expect(toolsOffered).toContain("pol_deliver_draft");
+      expect(toolsOffered?.join(" ")).not.toMatch(/draw_illustration|propose_actions|publish_city|compose_article/);
+      expect(store.getJob(job)?.deliverables[0]?.body).toContain('"timeLabel":"0:01"');
       expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
       expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
       expect((await provider.call("start", { ...bot, ask: selection === "title" ? linked : named }, ctx)).job).toBe(job);

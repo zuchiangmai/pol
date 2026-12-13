@@ -2,6 +2,73 @@ import { expect, test } from "vitest";
 import { eventRequest, inPeriod, recentEvent } from "../src/event-request.ts";
 
 const path = "/archive/e/talk-0123456789";
+test.each([
+  "用这场活动的PPT和录音，在档案馆合成图文稿",
+  "把这场的录音和 PPT 整理成图文稿，放进 Archive",
+  "用录音、幻灯片和现场照片在档案馆生成图文稿。不要发布。",
+  "請把這場的錄音和課件整理成圖文稿，放進檔案館。",
+  "Create a slide transcript in Archive for this event using its recording and slides.",
+  "Use the recording and slides to prepare an illustrated article for Archive.",
+])("uses the selected event for explicit Archive composition: %s", (ask) => {
+  expect(eventRequest(ask)).toMatchObject({ draft: true, followup: true });
+  expect(eventRequest(`https://example.org${path}?view=materials，${ask}`)).toMatchObject({ draft: true, slug: "talk-0123456789" });
+});
+
+test("a single Archive link identifies the source for its compose action", () => {
+  for (const ask of ["合成图文稿", "请生成图文稿。", "帮我合成图文稿，先不要发布。", "Create a slide transcript."]) {
+    expect(eventRequest(`${path} ${ask}`), ask).toMatchObject({ draft: true, slug: "talk-0123456789" });
+    expect(eventRequest(`${path} /archive/e/other-talk-aaaa123456 ${ask}`).draft, ask).toBe(false);
+    expect(eventRequest(ask).draft, ask).toBe(false);
+  }
+});
+
+test("a constraint on synthetic images preserves the draft request and every independent stop", () => {
+  const pair = "请生成 PPT＋转录和中文整理稿两份草稿。";
+  for (const limit of ["不生成或合成图片。", "不要生成图片。", "请勿合成照片。", "Do not generate or synthesize images."]) {
+    expect(eventRequest(pair + limit).draft, limit).toBe(true);
+    expect(eventRequest(`${path} ${pair}${limit}先不要写稿。`).draft, limit).toBe(false);
+    expect(eventRequest(`${path} ${pair}别出稿。${limit}`).draft, limit).toBe(false);
+    expect(eventRequest(`${path} ${pair}${limit}先别合成图文稿。`).draft, limit).toBe(false);
+  }
+  for (const limit of ["不生成或合成图片和稿件", "不要生成文章或合成照片", "Do not generate images or drafts."])
+    expect(eventRequest(`${path} ${pair}${limit}`).draft, limit).toBe(false);
+});
+
+test.each([
+  "用这场活动的 PPT 和录音，在档案馆合成图文稿吗？",
+  "只盘点这场的录音和 PPT，先不要在档案馆合成图文稿。",
+  "为什么没有用这场的录音和 PPT 在档案馆合成图文稿？",
+  "查一下这场活动的 PPT 和录音是否已经在档案馆合成图文稿",
+  "列出这周哪些活动有录音和 PPT 可以在档案馆合成图文稿",
+  "只查素材，先不合成图文稿",
+  "只看这场的 PPT 和录音，档案馆可以合成图文稿",
+  "告诉我在哪个菜单合成图文稿",
+  "“合成图文稿”这个按钮有什么用",
+  "请说明生成图文稿的前提",
+  "帮我看看合成图文稿的进度",
+  "这场活动能在档案馆合成图文稿",
+  "合成图文稿后还能修改吗",
+  "合成图文稿。算了，取消",
+  "请不要合成图文稿",
+  "暂不生成图文稿，先盘点",
+  "已经合成图文稿了",
+  "谁能合成图文稿？",
+  "先讨论怎么生成图文稿",
+  "请只写一篇图文稿，用这场的录音和 PPT，放进 Archive。",
+  "把这场活动的 PPT 和录音整理成图文稿，放进 Archive。先不要出稿。",
+  "Can Archive create a slide transcript from this event's recording and slides?",
+  "List events with slides and recordings that could create a slide transcript in Archive.",
+  "Don't create a slide transcript in Archive using this event's recording and slides.",
+  "How do I create a slide transcript in Archive with slides and audio?",
+  "Does Archive create a slide transcript automatically",
+  "Check whether we can create a slide transcript for this event",
+  "Create a slide transcript. Actually, stop.",
+  "Create only one illustrated article for Archive using its recording and slides.",
+])("keeps questions, inventories, vetoes and single articles out of Archive composition: %s", (ask) => {
+  expect(eventRequest(ask).draft).toBe(false);
+  expect(eventRequest(`${path} ${ask}`).draft).toBe(false);
+});
+
 test("a quoted article title cannot request or veto a paired draft", () => {
   for (const brief of [
     "请生成 PPT＋转录和中文整理稿两份草稿。标题用《睡够了，为什么还有时差？》。不要发布。",
