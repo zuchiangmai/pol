@@ -3,14 +3,18 @@ import { useEffect, useState } from "react";
 import { archivePairs, availableDrafts, type RecapEdition, recapEdition } from "../bridge-pairs.ts";
 import { receiptContext } from "../bridge-receipts.ts";
 import type {
+  AccountOwner,
   ArticleBlock,
+  DraftTarget,
   MaterialItem,
   MediaAttachment,
+  MediaOrigin,
   PostDraft,
   PostEvents,
   PostSnapshot,
   PublishedNote,
   SocialAccount,
+  SocialPlatform,
   UpsertExternalReceiptInput,
 } from "../model.ts";
 
@@ -75,6 +79,73 @@ interface BuildCityPayloadOptions {
   readonly deckArticles?: ReadonlyMap<string, DeckArticleContent>;
 }
 
+export interface ZuPostSchedulableAccount {
+  readonly platform: SocialPlatform;
+  readonly id: string;
+  readonly owner: AccountOwner;
+  readonly holder?: string;
+  readonly handle?: string;
+  readonly name: string;
+  readonly entityIds: readonly string[];
+}
+
+interface ZuPostScheduleMediaInput {
+  readonly cid?: string;
+  readonly bytesBase64?: string;
+  readonly mime?: string;
+  readonly alt?: string;
+  readonly origin?: MediaOrigin;
+  readonly fromRef?: string;
+}
+
+interface ZuPostScheduleSegmentInput {
+  readonly text: string;
+  readonly media?: readonly ZuPostScheduleMediaInput[];
+}
+
+interface ZuPostScheduleInput {
+  readonly cityHost?: string;
+  readonly cityDid?: string;
+  readonly viewerDid?: string;
+  readonly runAt: number;
+  readonly title?: string;
+  readonly eventId?: string;
+  readonly fromRefs?: readonly string[];
+  readonly channel?: string;
+  readonly targets: readonly DraftTarget[];
+  readonly segments: readonly ZuPostScheduleSegmentInput[];
+}
+
+export interface ZuPostScheduleResult {
+  readonly draftId: string;
+  readonly runAt: number;
+  readonly sentCount: number;
+  readonly errors: readonly string[];
+}
+
+export interface ZuPostEditorialSuggestion {
+  readonly id: string;
+  readonly authorLabel: string;
+  readonly kind: "replace-text" | "insert-figure";
+  readonly summary: string;
+  readonly targetText?: string;
+  readonly proposedText?: string;
+  readonly figureLabel?: string;
+  readonly figureCid?: string;
+  readonly createdAt: number;
+}
+
+interface ZuPostSuggestInput {
+  readonly cityHost?: string;
+  readonly cityDid?: string;
+  readonly viewerDid?: string;
+  readonly title?: string;
+  readonly plainText: string;
+  readonly eventId?: string;
+  readonly usedCids?: readonly string[];
+  readonly fromRefs?: readonly string[];
+}
+
 interface ZuPostBridgeRpc {
   readonly readFile: (cid: string) => Promise<Uint8Array | undefined>;
   readonly upsertReceipt: (input: UpsertExternalReceiptInput) => Promise<{ readonly noteKey: string; readonly receiptCount: number }>;
@@ -87,6 +158,19 @@ interface ZuPostBridgeRpc {
       readonly marked?: boolean;
     }[]
   >;
+  readonly scheduleDraft?: (input: ZuPostScheduleInput) => Promise<ZuPostScheduleResult>;
+  readonly polishText?: (text: string, mode: "polish" | "continue" | "article") => Promise<string>;
+}
+
+export function base64ToBytes(encoded: string): Uint8Array {
+  const comma = encoded.indexOf(",");
+  const clean = (encoded.startsWith("data:") && comma >= 0 ? encoded.slice(comma + 1) : encoded).replace(/\s+/g, "");
+  const binary = atob(clean);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -142,6 +226,236 @@ function mimeExtension(mime: string | undefined): string {
   if (mime.includes("webm")) return "webm";
   if (mime.includes("quicktime")) return "mov";
   return "jpg";
+}
+
+function matchesBridgeScope(obj: Readonly<Record<string, unknown>>, snap: PostSnapshot): boolean {
+  if (!snap.me) return false;
+  if (obj.viewerDid !== undefined && obj.viewerDid !== snap.me) return false;
+  if (obj.cityHost !== undefined && obj.cityHost !== window.location.host) return false;
+  if (obj.cityDid !== undefined && (!snap.cityDid || obj.cityDid !== snap.cityDid)) return false;
+  return true;
+}
+
+function parseSchedulePayload(
+  raw: unknown,
+  snap: PostSnapshot,
+): { readonly ok: true; readonly data: ZuPostScheduleInput } | { readonly ok: false; readonly error: string } {
+  if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid schedule payload." };
+  const obj: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
+  if (!matchesBridgeScope(obj, snap)) return { ok: false, error: "City session mismatch." };
+  if (typeof obj.runAt !== "number" || !Number.isFinite(obj.runAt) || obj.runAt <= Date.now()) {
+    return { ok: false, error: "Choose a time in the future." };
+  }
+  if (!Array.isArray(obj.targets) || obj.targets.length === 0 || obj.targets.length > 32) {
+    return { ok: false, error: "Choose at least one destination." };
+  }
+  const targets: DraftTarget[] = [];
+  for (const rawTarget of obj.targets) {
+    if (!rawTarget || typeof rawTarget !== "object") return { ok: false, error: "Invalid schedule target." };
+    const tRec: Record<string, unknown> = Object.fromEntries(Object.entries(rawTarget));
+    const platform = tRec.platform;
+    if (
+      platform !== "x" &&
+      platform !== "ins" &&
+      platform !== "fb" &&
+      platform !== "threads" &&
+      platform !== "bsky" &&
+      platform !== "farcaster"
+    ) {
+      return { ok: false, error: "Invalid schedule target platform." };
+    }
+    const owner = tRec.owner;
+    if (owner !== "me" && owner !== "city" && owner !== "delegated") {
+      return { ok: false, error: "Invalid schedule target owner." };
+    }
+    if (typeof tRec.account !== "string" || tRec.account.trim() === "") {
+      return { ok: false, error: "Invalid schedule target account." };
+    }
+    if (tRec.holder !== undefined && typeof tRec.holder !== "string") {
+      return { ok: false, error: "Invalid schedule target holder." };
+    }
+    const holder = typeof tRec.holder === "string" && tRec.holder.trim() !== "" ? tRec.holder.trim() : undefined;
+    targets.push({
+      platform,
+      account: tRec.account.trim(),
+      owner,
+      ...(holder ? { holder } : {}),
+    });
+  }
+
+  if (!Array.isArray(obj.segments) || obj.segments.length === 0 || obj.segments.length > 25) {
+    return { ok: false, error: "Write something first." };
+  }
+  const segments: ZuPostScheduleSegmentInput[] = [];
+  for (const rawSeg of obj.segments) {
+    if (!rawSeg || typeof rawSeg !== "object") return { ok: false, error: "Invalid schedule segment." };
+    const sRec: Record<string, unknown> = Object.fromEntries(Object.entries(rawSeg));
+    if (typeof sRec.text !== "string") return { ok: false, error: "Invalid schedule segment." };
+    let media: ZuPostScheduleMediaInput[] | undefined;
+    if (sRec.media !== undefined) {
+      if (!Array.isArray(sRec.media) || sRec.media.length > 20) {
+        return { ok: false, error: "Invalid schedule media list." };
+      }
+      media = [];
+      for (const rawMedia of sRec.media) {
+        if (!rawMedia || typeof rawMedia !== "object") return { ok: false, error: "Invalid schedule media item." };
+        const mRec: Record<string, unknown> = Object.fromEntries(Object.entries(rawMedia));
+        if (mRec.cid !== undefined && typeof mRec.cid !== "string") return { ok: false, error: "Invalid schedule media item." };
+        if (mRec.bytesBase64 !== undefined && typeof mRec.bytesBase64 !== "string") {
+          return { ok: false, error: "Invalid schedule media item." };
+        }
+        if (mRec.mime !== undefined && typeof mRec.mime !== "string") return { ok: false, error: "Invalid schedule media item." };
+        if (mRec.alt !== undefined && typeof mRec.alt !== "string") return { ok: false, error: "Invalid schedule media item." };
+        if (mRec.fromRef !== undefined && typeof mRec.fromRef !== "string") return { ok: false, error: "Invalid schedule media item." };
+        const origin = mRec.origin;
+        if (origin !== undefined && origin !== "archive" && origin !== "pod" && origin !== "local") {
+          return { ok: false, error: "Invalid schedule media origin." };
+        }
+        const cid = typeof mRec.cid === "string" && mRec.cid.trim() !== "" ? mRec.cid.trim() : undefined;
+        const bytesBase64 = typeof mRec.bytesBase64 === "string" && mRec.bytesBase64.trim() !== "" ? mRec.bytesBase64.trim() : undefined;
+        if (!cid && !bytesBase64) return { ok: false, error: "Invalid schedule media item." };
+        const mime = typeof mRec.mime === "string" && mRec.mime.trim() !== "" ? mRec.mime.trim() : undefined;
+        const alt = typeof mRec.alt === "string" && mRec.alt !== "" ? mRec.alt : undefined;
+        const fromRef = typeof mRec.fromRef === "string" && mRec.fromRef.trim() !== "" ? mRec.fromRef.trim() : undefined;
+        media.push({
+          ...(cid ? { cid } : {}),
+          ...(bytesBase64 ? { bytesBase64 } : {}),
+          ...(mime ? { mime } : {}),
+          ...(alt ? { alt } : {}),
+          ...(origin ? { origin } : {}),
+          ...(fromRef ? { fromRef } : {}),
+        });
+      }
+    }
+    segments.push({
+      text: sRec.text,
+      ...(media && media.length > 0 ? { media } : {}),
+    });
+  }
+
+  if (!segments.some((s) => s.text.trim().length > 0 || (s.media?.length ?? 0) > 0)) {
+    return { ok: false, error: "Write something first." };
+  }
+  if (obj.title !== undefined && typeof obj.title !== "string") return { ok: false, error: "Invalid schedule payload." };
+  if (obj.eventId !== undefined && typeof obj.eventId !== "string") return { ok: false, error: "Invalid schedule payload." };
+  if (obj.channel !== undefined && typeof obj.channel !== "string") return { ok: false, error: "Invalid schedule payload." };
+  if (obj.fromRefs !== undefined && (!Array.isArray(obj.fromRefs) || obj.fromRefs.some((r) => typeof r !== "string"))) {
+    return { ok: false, error: "Invalid schedule payload." };
+  }
+  const title = typeof obj.title === "string" && obj.title.trim() !== "" ? obj.title.trim() : undefined;
+  const eventId = typeof obj.eventId === "string" && obj.eventId.trim() !== "" ? obj.eventId.trim() : undefined;
+  const channel = typeof obj.channel === "string" ? obj.channel.trim() : undefined;
+  const fromRefs = Array.isArray(obj.fromRefs)
+    ? obj.fromRefs.filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim())
+    : undefined;
+
+  return {
+    ok: true,
+    data: {
+      ...(snap.me ? { viewerDid: snap.me } : {}),
+      ...(snap.cityDid ? { cityDid: snap.cityDid } : {}),
+      ...(typeof obj.cityHost === "string" ? { cityHost: obj.cityHost } : {}),
+      runAt: Math.round(obj.runAt),
+      ...(title ? { title } : {}),
+      ...(eventId ? { eventId } : {}),
+      ...(fromRefs && fromRefs.length > 0 ? { fromRefs } : {}),
+      ...(channel !== undefined ? { channel } : {}),
+      targets,
+      segments,
+    },
+  };
+}
+
+function parseSuggestPayload(raw: unknown, snap: PostSnapshot): ZuPostSuggestInput | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
+  if (!matchesBridgeScope(obj, snap)) return null;
+  if (typeof obj.plainText !== "string") return null;
+  if (obj.title !== undefined && typeof obj.title !== "string") return null;
+  if (obj.eventId !== undefined && typeof obj.eventId !== "string") return null;
+  if (obj.usedCids !== undefined && (!Array.isArray(obj.usedCids) || obj.usedCids.some((c) => typeof c !== "string"))) return null;
+  if (obj.fromRefs !== undefined && (!Array.isArray(obj.fromRefs) || obj.fromRefs.some((r) => typeof r !== "string"))) return null;
+  const title = typeof obj.title === "string" && obj.title.trim() !== "" ? obj.title.trim() : undefined;
+  const eventId = typeof obj.eventId === "string" && obj.eventId.trim() !== "" ? obj.eventId.trim() : undefined;
+  const usedCids = Array.isArray(obj.usedCids)
+    ? obj.usedCids.filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim())
+    : undefined;
+  const fromRefs = Array.isArray(obj.fromRefs)
+    ? obj.fromRefs.filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim())
+    : undefined;
+  return {
+    ...(snap.me ? { viewerDid: snap.me } : {}),
+    ...(snap.cityDid ? { cityDid: snap.cityDid } : {}),
+    ...(typeof obj.cityHost === "string" ? { cityHost: obj.cityHost } : {}),
+    ...(title ? { title } : {}),
+    plainText: obj.plainText,
+    ...(eventId ? { eventId } : {}),
+    ...(usedCids ? { usedCids } : {}),
+    ...(fromRefs ? { fromRefs } : {}),
+  };
+}
+
+async function buildEditorialSuggestions(
+  input: ZuPostSuggestInput,
+  snap: PostSnapshot,
+  rpc: ZuPostBridgeRpc,
+): Promise<readonly ZuPostEditorialSuggestion[]> {
+  const paragraphs = input.plainText
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  const suggestions: ZuPostEditorialSuggestion[] = [];
+  const createdAt = Date.now();
+
+  if (input.eventId) {
+    const usedSet = new Set(input.usedCids ?? []);
+    let figIdx = 0;
+    for (const item of snap.archiveMaterials ?? []) {
+      if (figIdx >= 2 || suggestions.length >= 4) break;
+      if (item.kind !== "image" || item.eventRef !== input.eventId) continue;
+      const cid = (item.cid ?? item.fileCid ?? "").trim();
+      if (!cid || usedSet.has(cid)) continue;
+      usedSet.add(cid);
+      const anchor = paragraphs.length > 0 ? paragraphs[Math.min(figIdx, Math.max(0, paragraphs.length - 1))] : undefined;
+      const figureLabel = item.title.trim() || "Event photo";
+      suggestions.push({
+        id: `figure-${figIdx + 1}-${cid}`,
+        authorLabel: "City Archive",
+        kind: "insert-figure",
+        summary: `Add Archive photo: ${figureLabel}`,
+        ...(anchor ? { targetText: anchor } : {}),
+        figureLabel,
+        figureCid: cid,
+        createdAt,
+      });
+      figIdx += 1;
+    }
+  }
+
+  if (snap.aiAvailable && rpc.polishText) {
+    const candidates = paragraphs.filter((p) => p.length >= 48).slice(0, 2);
+    for (let idx = 0; idx < candidates.length && suggestions.length < 4; idx++) {
+      const para = candidates[idx];
+      if (!para) continue;
+      try {
+        const rawPolished = await rpc.polishText(para, "article");
+        const proposedText = rawPolished.trim();
+        if (proposedText && proposedText !== para) {
+          suggestions.push({
+            id: `prose-${idx + 1}-${createdAt}`,
+            authorLabel: "City Editor",
+            kind: "replace-text",
+            summary: "Tighten paragraph for publication",
+            targetText: para,
+            proposedText,
+            createdAt,
+          });
+        }
+      } catch {}
+    }
+  }
+
+  return suggestions.slice(0, 4);
 }
 
 function parseUpsertPayload(raw: unknown, snap: PostSnapshot): UpsertExternalReceiptInput | null {
@@ -626,6 +940,42 @@ export function buildZuPostCityPayload(
     }
   }
 
+  const hasCityMain = entitiesList.some((e) => e.id === "city:main");
+  const schedulableAccounts: ZuPostSchedulableAccount[] = snap.platforms
+    .flatMap((p) => p.accounts.filter((a) => !a.broken))
+    .map((acc) => {
+      const entityIds: string[] = [];
+      const addEntityId = (id: string): void => {
+        if (!entityIds.includes(id)) entityIds.push(id);
+      };
+      if (acc.owner === "me" && meDid) {
+        addEntityId(`me:${meDid}`);
+      }
+      let matchedExplicitEntity = false;
+      for (const ent of snap.entities ?? []) {
+        if (ent.accounts.some((r) => r.platform === acc.platform && r.account === acc.id)) {
+          addEntityId(`entity:${ent.key}`);
+          matchedExplicitEntity = true;
+        }
+      }
+      if (acc.owner === "city" && hasCityMain && !matchedExplicitEntity) {
+        addEntityId("city:main");
+      }
+      if (acc.owner === "delegated") {
+        addEntityId(`delegated:${acc.holder ?? acc.id}`);
+        if (hasCityMain) addEntityId("city:main");
+      }
+      return {
+        platform: acc.platform,
+        id: acc.id,
+        owner: acc.owner,
+        ...(acc.holder ? { holder: acc.holder } : {}),
+        ...(acc.handle ? { handle: acc.handle } : {}),
+        name: acc.name,
+        entityIds,
+      };
+    });
+
   const defaultEntity =
     entitiesList.find((e) => e.kind === "city" && String(e.name).toLowerCase().includes("zuchiangmai")) ??
     entitiesList.find((e) => e.kind === "city") ??
@@ -672,6 +1022,7 @@ export function buildZuPostCityPayload(
       cityDid: snap.cityDid ?? "",
       viewerDid: meDid,
       viewerName: viewerName?.trim() || "",
+      aiAvailable: Boolean(snap.aiAvailable),
       activeEntityId: typeof defaultEntity?.id === "string" ? defaultEntity.id : `me:${meDid}`,
       activeEntityKind: defaultEntity?.kind === "city" ? "city" : "me",
       activeEntityName: typeof defaultEntity?.name === "string" ? defaultEntity.name : "ZuChiangMai",
@@ -682,6 +1033,7 @@ export function buildZuPostCityPayload(
           : fallbackHandles,
     },
     entities: entitiesList,
+    schedulableAccounts,
     events: eventList,
     drafts,
     posted,
@@ -845,6 +1197,112 @@ export function attachZuPostBridge(
               reqId: msg.reqId,
               ok: false,
               error: err instanceof Error ? err.message : "Couldn’t save receipt.",
+            },
+            window.location.origin,
+          );
+        });
+      return;
+    }
+    if (msg.type === "ZUPOST_SCHEDULE_DRAFT" && typeof msg.reqId === "string") {
+      if (!rpc.scheduleDraft) {
+        window.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            direction: "from-city",
+            type: "ZUPOST_RPC_RESULT",
+            reqId: msg.reqId,
+            ok: false,
+            error: "Scheduling isn’t available.",
+          },
+          window.location.origin,
+        );
+        return;
+      }
+      const parsed = parseSchedulePayload(msg.payload, readSnap());
+      if (!parsed.ok) {
+        window.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            direction: "from-city",
+            type: "ZUPOST_RPC_RESULT",
+            reqId: msg.reqId,
+            ok: false,
+            error: parsed.error,
+          },
+          window.location.origin,
+        );
+        return;
+      }
+      void rpc
+        .scheduleDraft(parsed.data)
+        .then((res) => {
+          window.postMessage(
+            {
+              channel: BRIDGE_CHANNEL,
+              direction: "from-city",
+              type: "ZUPOST_RPC_RESULT",
+              reqId: msg.reqId,
+              ok: true,
+              data: res,
+            },
+            window.location.origin,
+          );
+        })
+        .catch((err) => {
+          window.postMessage(
+            {
+              channel: BRIDGE_CHANNEL,
+              direction: "from-city",
+              type: "ZUPOST_RPC_RESULT",
+              reqId: msg.reqId,
+              ok: false,
+              error: err instanceof Error ? err.message : "Couldn’t schedule draft.",
+            },
+            window.location.origin,
+          );
+        });
+      return;
+    }
+    if (msg.type === "ZUPOST_SUGGEST_EDITS" && typeof msg.reqId === "string") {
+      const snap = readSnap();
+      const parsed = parseSuggestPayload(msg.payload, snap);
+      if (!parsed) {
+        window.postMessage(
+          {
+            channel: BRIDGE_CHANNEL,
+            direction: "from-city",
+            type: "ZUPOST_RPC_RESULT",
+            reqId: msg.reqId,
+            ok: false,
+            error: "Invalid suggestion request.",
+          },
+          window.location.origin,
+        );
+        return;
+      }
+      void buildEditorialSuggestions(parsed, snap, rpc)
+        .then((suggestions) => {
+          window.postMessage(
+            {
+              channel: BRIDGE_CHANNEL,
+              direction: "from-city",
+              type: "ZUPOST_RPC_RESULT",
+              reqId: msg.reqId,
+              ok: true,
+              data: { suggestions },
+            },
+            window.location.origin,
+          );
+        })
+        .catch((err) => {
+          window.postMessage(
+            {
+              channel: BRIDGE_CHANNEL,
+              direction: "from-city",
+              type: "ZUPOST_RPC_RESULT",
+              reqId: msg.reqId,
+              ok: false,
+              error: err instanceof Error ? err.message : "Couldn’t build suggestions.",
             },
             window.location.origin,
           );
