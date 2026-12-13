@@ -474,9 +474,6 @@
       "s": "Files"
     },
     {
-      "s": "Translate the rest"
-    },
-    {
       "s": "Translate into"
     },
     {
@@ -493,9 +490,6 @@
     },
     {
       "s": "Translate the transcript into {lang}?"
-    },
-    {
-      "s": "The lines not yet translated will be sent to this city’s AI."
     },
     {
       "s": "The transcript will be sent to this city’s AI."

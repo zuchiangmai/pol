@@ -1066,7 +1066,6 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-lang-opt { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--ui-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .ar-lang-opt:hover { background: var(--ui-soft); }
 .ar-lang-opt.on { background: color-mix(in srgb, var(--ui-accent) 10%, transparent); color: var(--ui-accent); font-weight: 600; }
-.ar-lang-fill { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 9px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-soft); color: var(--ui-ink); font: 600 12.5px / 1 inherit; cursor: pointer; }
 .ar-lang-ai { display: grid; gap: 6px; }
 .ar-lang-pop > * + .ar-lang-ai, .ar-lang-source { padding-top: 8px; border-top: 1px solid var(--ui-line); }
 .ar-lang-ai-h { display: flex; align-items: center; gap: 5px; padding: 0 4px; font-size: 11.5px; color: var(--ui-muted); }
