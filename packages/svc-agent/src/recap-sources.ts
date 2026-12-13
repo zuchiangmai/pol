@@ -24,7 +24,6 @@ import {
   resolveCityRef,
   resolveRecordSlug,
   type Take,
-  Takes,
   transcriptGaps,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -34,7 +33,7 @@ import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { type InspectDeckOptions, inspectDeckFile, inspectPresentationLink, pdfPurpose } from "./deck-audio.ts";
 import { inPeriod } from "./event-request.ts";
 import { sha256Hex } from "./manuscript-compose.ts";
-import { buildTranscriptPromptLines, hasStoredBlob, readStoredBlob } from "./manuscript-writer.ts";
+import { buildTranscriptPromptLines, hasStoredBlob, publicRecordings, readStoredBlob } from "./manuscript-writer.ts";
 import { slideSample } from "./recap-transcript.ts";
 import { SessionTaintTracker } from "./taint.ts";
 import { detectMediaMime } from "./tools.ts";
@@ -103,6 +102,7 @@ const watchedTypes = [
   "arc/flip",
   "arc/article",
   "arc/mark",
+  "arc/connect",
   "arc/hide",
   "tape/take",
   "v02/link",
@@ -305,9 +305,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     )
       blocked.add(here(mark.key));
   }
-  const takes = old
-    .with(Takes, parseHeld(held, Takes, city))
-    .filter((t) => !t.archived && !blocked.has(ref(t)) && (!t.body.end || t.body.end <= now));
+  const takes = publicRecordings(held, view, old).filter((t) => !blocked.has(ref(t)) && (!t.body.end || t.body.end <= now));
   const files = archiveFilesFromHeld(held, view, old).filter((f) => !f.body.private && !f.archived);
   const decks = archiveDecksFromHeld(held, view, old).filter((d) => !d.body.private && !d.archived);
   function byLink<T>(rows: readonly T[], link: (item: T) => string | undefined) {

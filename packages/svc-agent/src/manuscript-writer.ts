@@ -26,8 +26,9 @@ import {
   utf8,
   v02FromHeld,
 } from "@pol/app-kit";
-import { resolveCityDid } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
 import type { Storage } from "@pol/host";
 import { SvcFailure, type Who } from "@pol/svc-kit";
 import { type BlobRef, Cid, DRISL, toHex } from "@pol/zu";
@@ -174,6 +175,24 @@ export function readStoredBlob(storage: Storage, rawCid: string | undefined): Ui
   }
 }
 
+export function publicRecordings(held: readonly HeldRecord[], view: CityView, v02: ReturnType<typeof v02FromHeld>) {
+  const publicItems = new Set(archiveFromHeld(held, view, v02).map((item) => item.cid));
+  const accepts = archivePublicAccess(held, view, calendarFromHeld(held, view, v02), (key) => resolveCityRef(view, v02.here(key)));
+  const restrictedTakes = new Set(
+    parseHeld(held, Materials, view.did)
+      .filter((item) => item.key.startsWith("tape-") && !publicItems.has(item.cid))
+      .map((item) => `${item.by}~${item.key.slice(5)}`),
+  );
+  return v02.with(Takes, parseHeld(held, Takes, view.did)).filter((take) => {
+    const ref = `${take.by}~${take.key}`;
+    return (
+      !take.archived &&
+      !restrictedTakes.has(ref) &&
+      accepts(resolveCityDid(view, take.by), [ref, `${take.by}~tape-${take.key}`], take.body.event, Takes.type)
+    );
+  });
+}
+
 export class ManuscriptWriterScheduler {
   private readonly city: string;
   private readonly storage: Storage | undefined;
@@ -315,13 +334,6 @@ export class ManuscriptWriterScheduler {
     const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
       a.at - b.at || compareCid(a.cid, b.cid);
     const chronoFlips = [...parseHeld(held, DeckFlips, this.city)].sort(byChrono);
-    const publicItems = new Set(archiveFromHeld(held, view, v02).map((item) => item.cid));
-    const accepts = archivePublicAccess(held, view, calendarFromHeld(held, view, v02), (key) => resolveCityRef(view, v02.here(key)));
-    const restrictedTakes = new Set(
-      parseHeld(held, Materials, this.city)
-        .filter((item) => item.key.startsWith("tape-") && !publicItems.has(item.cid))
-        .map((item) => `${item.by}~${item.key.slice(5)}`),
-    );
     const articles = [...parseHeld(held, DeckArticles, this.city)]
       .filter((a) => a.by === this.city || (a.body.lang.trim() !== "" && view.residents.includes(resolveCityDid(view, a.by))))
       .sort(byChrono);
@@ -332,12 +344,11 @@ export class ManuscriptWriterScheduler {
       byLang.set(translationLang(article.body.lang.trim()), article);
       published.set(key, byLang);
     }
-    const takes = v02.with(Takes, parseHeld(held, Takes, this.city));
+    const takes = publicRecordings(held, view, v02);
     const takesByRef = new Map<string, (typeof takes)[number]>();
     for (const tk of takes) {
       const ref = `${tk.by}~${tk.key}`;
       const owner = resolveCityDid(view, tk.by);
-      if (restrictedTakes.has(ref) || !accepts(owner, [ref, `${tk.by}~tape-${tk.key}`], tk.body.event, Takes.type)) continue;
       takesByRef.set(ref, tk);
       takesByRef.set(`${owner}~${tk.key}`, tk);
     }

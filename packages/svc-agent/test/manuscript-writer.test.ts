@@ -497,6 +497,43 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     30_000,
   );
 
+  test.each(["mine", "hide", "drop", "private"])("a %s recording card is excluded from event discovery, drafts and history", async (to) => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const event = `${RESIDENT}~talk`;
+    const title = "A morning session";
+    const text = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 1200, text: "Welcome.", sp: "1" }] }));
+    const image = writeRawBlob(dir, SAMPLE_PNG);
+    await put("ev/event", "talk", { title, start, end, place: "Hall", about: "A talk" });
+    await put("tape/take", "first", { event, title, start, end, text: { file: text.cid, size: text.size } });
+    await put("arc/deck", "slides", { event, title, files: [{ ...image, type: "image/png" }], pages: 1 });
+    advance(121_000);
+    const options = {
+      city: CITY,
+      storage,
+      now: now(),
+      delay: 0,
+      since: 0,
+      manual: false,
+      history: [],
+      is: (who?: string) => who === RESIDENT,
+    };
+    const previous = await nextRecap(options);
+    if (!previous) throw new Error("Expected a public session");
+    if (to === "private") await put("arc/item", "tape-first", { kind: "note", title, text: "", private: true });
+    else await put("arc/mark", `${RESIDENT}~tape-first`, { to });
+    expect(await nextRecap(options)).toBeUndefined();
+    expect(await nextRecap({ ...options, manual: true, review: true })).toBeUndefined();
+    expect((await eventMaterials(options, {})).items.some((item) => item.ready)).toBe(false);
+    expect(await recapStillPublic(options, previous.source)).toBe(false);
+    expect(await recapStillPublic(options, previous.source, "delivery")).toBe(false);
+    if (to !== "private") {
+      await put("arc/mark", `${RESIDENT}~tape-first`, { to: "open" });
+      expect(await recapStillPublic(options, previous.source)).toBe(true);
+    }
+  });
+
   test("inspects only the matching completed public session and revisits it on changes, without historical charges", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
     const start = now();
