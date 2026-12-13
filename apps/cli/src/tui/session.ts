@@ -146,6 +146,14 @@ export class Session {
             await this.start();
             return;
           }
+          if (
+            next.device &&
+            (next.device.appearance.language !== cli.device.appearance.language ||
+              next.device.appearance.theme !== cli.device.appearance.theme)
+          ) {
+            cli.device.appearance = next.device.appearance;
+            this.redraw();
+          }
         }
         if (changes.has("apps")) {
           const previous = this.plugins;

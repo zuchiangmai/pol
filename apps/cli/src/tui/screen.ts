@@ -16,6 +16,14 @@ export const color = {
 
 export type Tone = keyof typeof color;
 
+const hues = Object.values(color)
+  .filter((code) => code.includes("38;"))
+  .map((code) => `\x1b[${code}m`);
+
+export function monochrome(row: string): string {
+  return hues.reduce((line, code) => line.replaceAll(code, ""), row);
+}
+
 export function paint(tone: Tone, text: string): string {
   if (process.env.NO_COLOR && tone !== "select" && tone !== "bold") return text;
   return `\x1b[${color[tone]}m${text}\x1b[0m`;

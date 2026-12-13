@@ -1,5 +1,5 @@
 import { displayValue, type Form } from "./forms.ts";
-import { fit, footer, pad, paint, panel, width, wrap } from "./screen.ts";
+import { fit, footer, monochrome, pad, paint, panel, width, wrap } from "./screen.ts";
 import type { Session } from "./session.ts";
 
 function highlighted(row: string, selected: boolean, size: number): string {
@@ -246,5 +246,6 @@ export function draw(s: Session, columns: number, rows: number): string[] {
           : s.cli.local
             ? paint("menu", "Local")
             : "";
-  return [header, ...body, notice, footer(shortcuts(s), cols), ""].map((line) => ` ${line}`);
+  const mono = s.cli.device?.appearance.theme === "mono";
+  return [header, ...body, notice, footer(shortcuts(s), cols), ""].map((line) => ` ${mono ? monochrome(line) : line}`);
 }

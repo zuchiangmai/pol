@@ -83,9 +83,9 @@ export interface HallFace {
   readonly updateApp: (id: string) => Promise<void>;
   readonly uninstallApp: (id: string) => Promise<void>;
   readonly keep: () => Promise<boolean>;
-  readonly chooseTheme: (id: string) => void;
-  readonly setDeveloperMode?: (on: boolean) => void;
-  readonly choose: (tag: string) => void;
+  readonly chooseTheme: (id: string) => void | Promise<void>;
+  readonly setDeveloperMode?: (on: boolean) => void | Promise<void>;
+  readonly choose: (tag: string) => void | Promise<void>;
   readonly coverage: () => Promise<readonly LangRow[]>;
   readonly exportPack: (locale: string) => Promise<Dump | undefined>;
   readonly copy: (text: string) => Promise<boolean>;
@@ -93,3 +93,7 @@ export interface HallFace {
 
 export type HallProps = Omit<MainProps<HallFace, "hall">, "renderSlot"> & { readonly renderSlot: RenderSlotOf<"hall.section"> };
 export type T = HallProps["t"];
+
+export function savePreference(change: void | Promise<void>, toast: HallProps["toast"]): void {
+  change?.catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), true));
+}

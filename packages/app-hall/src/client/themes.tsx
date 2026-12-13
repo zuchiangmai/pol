@@ -1,9 +1,9 @@
 import { Icon } from "@pol/ui-kit/figures";
 import type { Sketch, SketchBox } from "@pol/ui-theme";
 import type { ReactNode } from "react";
-import type { HallProps } from "./kit.ts";
+import { type HallProps, savePreference } from "./kit.ts";
 
-export function ThemesPane({ useThemes, chooseTheme, t }: HallProps): ReactNode {
+export function ThemesPane({ useThemes, chooseTheme, t, toast }: HallProps): ReactNode {
   const list = useThemes((themes) => themes.list);
   const chosen = useThemes((themes) => themes.chosen);
   return (
@@ -13,7 +13,7 @@ export function ThemesPane({ useThemes, chooseTheme, t }: HallProps): ReactNode 
           const on = theme.id === chosen;
           return (
             <li key={theme.id}>
-              <button type="button" aria-pressed={on} className="hl-theme" onClick={() => chooseTheme(theme.id)}>
+              <button type="button" aria-pressed={on} className="hl-theme" onClick={() => savePreference(chooseTheme(theme.id), toast)}>
                 <Drawn sketch={theme.sketch} on="phone" />
                 <Drawn sketch={theme.sketch} on="computer" />
                 <b>{theme.title}</b>

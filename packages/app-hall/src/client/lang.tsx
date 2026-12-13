@@ -4,7 +4,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HOME } from "../model.ts";
-import type { Dump, HallProps, LangRow, T } from "./kit.ts";
+import { type Dump, type HallProps, type LangRow, savePreference, type T } from "./kit.ts";
 
 type SelectKit = typeof import("@pol/ui-kit/select");
 let selectKit: SelectKit | undefined;
@@ -131,7 +131,7 @@ export function Lang({
         <li>
           <span>{t("Interface language")}</span>
           {kit ? (
-            <kit.Select value={cur || AUTO} onValueChange={(v) => choose(v === AUTO ? "" : v)}>
+            <kit.Select value={cur || AUTO} onValueChange={(v) => savePreference(choose(v === AUTO ? "" : v), toast)}>
               <kit.SelectTrigger className="hl-lang-pick" aria-label={t("Interface language")}>
                 <kit.SelectValue>{cur ? <span lang={cur}>{chosenName}</span> : autoTitle}</kit.SelectValue>
               </kit.SelectTrigger>

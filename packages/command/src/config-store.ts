@@ -42,6 +42,7 @@ const DEFAULT_IO: ConfigCliIo = {
 };
 
 const CONFIG_FILE = "config.json";
+export const TERMINAL_PREFS = "terminal.json";
 
 const CONFIG_USAGE = `Usage:
   pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--dry-run] [--json]
@@ -190,24 +191,26 @@ function ensurePrivateDir(dir: string): void {
   }
 }
 
-function readPrivateConfigText(dataDir: string): string | undefined {
+type PreferenceFile = typeof CONFIG_FILE | typeof TERMINAL_PREFS;
+
+function readPrivateConfigText(dataDir: string, file: PreferenceFile = CONFIG_FILE): string | undefined {
   const dirStat = lstatSync(dataDir, { throwIfNoEntry: false });
   if (!dirStat) return undefined;
   if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
     throw new ConfigSecurityError("Refusing to read CLI config from symlink or non-directory.");
   }
-  const filePath = join(dataDir, CONFIG_FILE);
+  const filePath = join(dataDir, file);
   const st = lstatSync(filePath, { throwIfNoEntry: false });
   if (!st) return undefined;
   if (st.isSymbolicLink() || !st.isFile()) {
-    throw new ConfigSecurityError("Refusing to read symlink or non-regular config.json.");
+    throw new ConfigSecurityError(`Refusing to read symlink or non-regular ${file}.`);
   }
   const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
   const fd = openSync(filePath, constants.O_RDONLY | noFollow);
   try {
     const fst = fstatSync(fd);
     if (!fst.isFile()) {
-      throw new ConfigSecurityError("Refusing to read symlink or non-regular config.json.");
+      throw new ConfigSecurityError(`Refusing to read symlink or non-regular ${file}.`);
     }
     return readFileSync(fd, "utf8");
   } finally {
@@ -215,19 +218,19 @@ function readPrivateConfigText(dataDir: string): string | undefined {
   }
 }
 
-function writePrivateConfigText(dataDir: string, content: string): void {
+function writePrivateConfigText(dataDir: string, content: string, file: PreferenceFile = CONFIG_FILE): void {
   ensurePrivateDir(dataDir);
-  const filePath = join(dataDir, CONFIG_FILE);
+  const filePath = join(dataDir, file);
   const st = lstatSync(filePath, { throwIfNoEntry: false });
   if (st && (st.isSymbolicLink() || !st.isFile())) {
-    throw new ConfigSecurityError("Refusing to write symlink or non-regular config.json.");
+    throw new ConfigSecurityError(`Refusing to write symlink or non-regular ${file}.`);
   }
   const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
   const fd = openSync(filePath, constants.O_CREAT | constants.O_RDWR | constants.O_TRUNC | noFollow, 0o600);
   try {
     const fst = fstatSync(fd);
     if (!fst.isFile()) {
-      throw new ConfigSecurityError("Refusing to write symlink or non-regular config.json.");
+      throw new ConfigSecurityError(`Refusing to write symlink or non-regular ${file}.`);
     }
     fchmodSync(fd, 0o600);
     writeFileSync(fd, content, "utf8");
@@ -235,6 +238,9 @@ function writePrivateConfigText(dataDir: string, content: string): void {
     closeSync(fd);
   }
 }
+
+export const readTerminalConfigText = (dataDir: string) => readPrivateConfigText(dataDir, TERMINAL_PREFS);
+export const writeTerminalConfigText = (dataDir: string, content: string) => writePrivateConfigText(dataDir, content, TERMINAL_PREFS);
 
 /** Reads and validates persistent CLI settings from `config.json` in `dataDir`. */
 export function readCliConfig(dataDir: string): CliConfig {
