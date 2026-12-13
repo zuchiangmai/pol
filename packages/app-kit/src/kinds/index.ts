@@ -14,4 +14,5 @@ export * from "./site.ts";
 export * from "./source.ts";
 export * from "./spaces.ts";
 export * from "./tape.ts";
+export * from "./transcript-repair.ts";
 export * from "./v02.ts";
