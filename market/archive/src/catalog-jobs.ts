@@ -5,32 +5,50 @@ const MAX_BUFFERED_JOBS = 64;
 const jobKey = (id: string) => `catalog-${id}`;
 const RETRY_SECONDS = [3, 15, 60] as const;
 const MAX_RETRY_SECONDS = 300;
-type Entry = { job: CatalogJob; failures: number; secondsLeft: number };
+export type CatalogTarget = Pick<CatalogJob, "id" | "city" | "by">;
+type Hold = CatalogTarget & { failures: number; secondsLeft: number };
 export const retryableCatalogError = (error: unknown): error is Error =>
   error instanceof Error && "word" in error && (error.word === "offline" || error.word === "busy");
 
 export function catalogQueue(options: {
   data: AppData;
   ready: Promise<void>;
-  active: (job: CatalogJob) => boolean;
-  state?: (job: CatalogJob) => "ready" | "waiting" | "cancel";
+  active: (job: CatalogTarget) => boolean;
+  state?: (job: CatalogTarget) => "ready" | "waiting" | "cancel";
   run: (job: CatalogJob) => Promise<void>;
   pause?: ((ms: number) => Promise<void>) | undefined;
 }) {
   const { data, ready, active, run, pause } = options;
-  const pending = new Map<string, Entry>();
+  const stateOf = (job: CatalogTarget) => (active(job) ? (options.state?.(job) ?? "ready") : "cancel");
+  const pending = new Map<string, CatalogJob>();
+  const held = new Map<string, Hold>();
   const deferred = new Set<string>();
   let overflow = false;
   let draining = false;
   let changed = false;
   let disposed = false;
+  const hold = ({ id, city, by }: CatalogJob, failed: boolean) => {
+    pending.delete(id);
+    const item = held.get(id) ?? { id, city, by, failures: 0, secondsLeft: 0 };
+    if (failed) {
+      item.secondsLeft = RETRY_SECONDS[item.failures] ?? MAX_RETRY_SECONDS;
+      item.failures++;
+    }
+    held.set(id, item);
+  };
+  const finish = async (id: string) => {
+    await data.remove(Prefs.type, jobKey(id)).catch(() => deferred.add(id));
+    pending.delete(id);
+    held.delete(id);
+  };
   const enqueue = (job: CatalogJob) => {
-    if (pending.has(job.id) || deferred.has(job.id)) return;
+    if (pending.has(job.id) || deferred.has(job.id) || held.get(job.id)?.secondsLeft) return;
+    if (stateOf(job) === "waiting") return hold(job, false);
     if (pending.size >= MAX_BUFFERED_JOBS) {
       overflow = true;
       return;
     }
-    pending.set(job.id, { job, failures: 0, secondsLeft: 0 });
+    pending.set(job.id, job);
   };
   const refill = async () => {
     overflow = false;
@@ -48,7 +66,7 @@ export function catalogQueue(options: {
     ticking = true;
     try {
       while (!disposed) {
-        const delayed = [...pending.values()].filter((item) => item.secondsLeft > 0);
+        const delayed = [...held.values()].filter((item) => item.secondsLeft > 0);
         if (!delayed.length) return;
         await pause(1000);
         if (disposed) return;
@@ -63,7 +81,7 @@ export function catalogQueue(options: {
     }
   };
   const drain = async () => {
-    if (disposed || (!pending.size && !overflow)) return;
+    if (disposed || (!pending.size && !held.size && !overflow)) return;
     if (draining) {
       changed = true;
       return;
@@ -72,29 +90,34 @@ export function catalogQueue(options: {
     try {
       do {
         changed = false;
-        if (overflow && pending.size < MAX_BUFFERED_JOBS) await refill();
-        for (const item of pending.values()) {
+        for (const item of held.values()) {
           if (disposed) return;
-          const { job } = item;
-          const state = active(job) ? (options.state?.(job) ?? "ready") : "cancel";
-          if (state === "waiting") continue;
+          const state = stateOf(item);
+          if (state === "cancel") await finish(item.id);
+          else if (state === "ready" && !item.secondsLeft && !pending.has(item.id)) overflow = true;
+        }
+        if (overflow && pending.size < MAX_BUFFERED_JOBS) await refill();
+        for (const job of pending.values()) {
+          if (disposed) return;
+          const state = stateOf(job);
+          if (state === "waiting") {
+            hold(job, false);
+            continue;
+          }
           if (state === "ready") {
-            if (item.secondsLeft) continue;
             try {
               await run(job);
             } catch (error) {
               if (disposed) return;
               if (retryableCatalogError(error)) {
-                item.secondsLeft = RETRY_SECONDS[item.failures] ?? MAX_RETRY_SECONDS;
-                item.failures++;
+                hold(job, true);
                 void tick().catch(() => undefined);
                 continue;
               }
             }
           }
           if (disposed) return;
-          await data.remove(Prefs.type, jobKey(job.id)).catch(() => deferred.add(job.id));
-          pending.delete(job.id);
+          await finish(job.id);
         }
       } while (changed || (overflow && pending.size < MAX_BUFFERED_JOBS));
     } finally {
@@ -121,6 +144,7 @@ export function catalogQueue(options: {
     dispose() {
       disposed = true;
       pending.clear();
+      held.clear();
       deferred.clear();
     },
   };

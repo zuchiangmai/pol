@@ -38,7 +38,7 @@ import {
 import { type ArticleFile, articleBytes, readArticle } from "./article.ts";
 import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
-import { catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
+import { type CatalogTarget, catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
 import { archiveCommands } from "./commands.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
@@ -86,7 +86,6 @@ import {
 import {
   Articles,
   AutoCollects,
-  type CatalogJob,
   Channels,
   Comments,
   Connects,
@@ -1032,11 +1031,11 @@ export function archiveOf(
     return work;
   };
 
-  const sameAccount = (job: CatalogJob) => job.city === to() && job.by === me();
-  const catalogTarget = (job: CatalogJob) => {
+  const sameAccount = (job: CatalogTarget) => job.city === to() && job.by === me();
+  const catalogTarget = (job: CatalogTarget) => {
     if (fillDisposed || !sameAccount(job) || pref.getSnapshot().tidy === false || ctx.city.now().closed !== undefined) return;
     const b = currentWorld().blocks.get(job.id);
-    if (!b || b.by !== job.by || b.private || b.state !== "open" || b.waiting || b.catalog || b.archived) return;
+    if (!b || b.by !== job.by || b.private || b.state !== "open" || b.waiting || b.archived) return;
     if ((b.kind === "file" || b.kind === "link") && services.policy(job.city).on) return b;
   };
   const catalogJobs = catalogQueue({
@@ -1051,7 +1050,7 @@ export function archiveOf(
     async run(job) {
       const initial = catalogTarget(job);
       if (!initial) return;
-      const retry = initial.kind === "link" ? await fillCard(job.id).catch(() => undefined) : undefined;
+      const retry = initial.kind === "link" && !initial.catalog ? await fillCard(job.id).catch(() => undefined) : undefined;
       const b = catalogTarget(job);
       if (!b || (b.kind !== "file" && b.kind !== "link")) return;
       const text = b.kind === "file" ? job.input.text : [b.desc, b.cachedText || b.body].filter(Boolean).join("\n").slice(0, CATALOG_TEXT);
@@ -1060,16 +1059,33 @@ export function archiveOf(
         return;
       }
       const source: CatalogSource = { kind: b.kind, title: b.title, lang: job.input.lang, text };
-      const first = await services.catalog(source);
+      const first = b.catalog ?? (await services.catalog(source));
       if (!first || !catalogTarget(job)) return;
       const languages = catalogLanguages(source.lang).filter((lang) => !first.entries.some((entry) => entry.lang === lang));
-      const more = languages.length ? await services.catalog({ ...source, languages }).catch(() => undefined) : undefined;
+      if (b.catalog && (!languages.length || first.entries.length >= 4)) return;
+      let incomplete: Error | undefined;
+      const more = languages.length
+        ? await services.catalog({ ...source, languages }).catch((error) => {
+            if (retryableCatalogError(error)) incomplete = error;
+            return undefined;
+          })
+        : undefined;
       const added = more?.entries.filter((entry) => languages.includes(entry.lang)) ?? [];
+      if (b.catalog && !added.length) {
+        if (incomplete) throw incomplete;
+        return;
+      }
       const catalog = { ...first, entries: [...first.entries, ...added].slice(0, 4) };
       if (!catalogTarget(job)) return;
       await writeEdit(b.ref, (was) => {
         const current = catalogTarget(job);
-        if (!current || was.catalog) return;
+        if (!current) return;
+        if (was.catalog) {
+          const existing = was.catalog.entries;
+          const fresh = added.filter((entry) => !existing.some((other) => entry.lang === other.lang));
+          if (!fresh.length || existing.length >= 4) return;
+          return { ...was, catalog: { ...was.catalog, entries: [...existing, ...fresh].slice(0, 4) } };
+        }
         const rename =
           !job.input.keepTitle && !was.title && current.title === job.title && (b.kind === "file" || b.title === linkTitle(b.url));
         return {
@@ -1078,6 +1094,7 @@ export function archiveOf(
           catalog: rename ? catalog : { entries: catalog.entries },
         };
       });
+      if (incomplete) throw incomplete;
     },
   });
   ctx.effect(() => {

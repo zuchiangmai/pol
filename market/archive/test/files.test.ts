@@ -692,3 +692,81 @@ test("the queue does not automatically repeat an AI request declined by the city
     device.dispose();
   }
 });
+
+test("an offline language fill keeps the first summary and retries only the missing language", async () => {
+  const gate = gateOf();
+  const languages: string[][] = [];
+  const { api, read, device, world } = open({
+    services: {
+      ai: async (_call, input) => {
+        const payload = JSON.parse((input as { messages: { content: string }[] }).messages[1]?.content ?? "{}");
+        languages.push(payload.languages);
+        if (languages.length === 2) throw failure("offline");
+        return {
+          ...catalogReply(),
+          text: JSON.stringify({ title: "睡眠规律性", entries: [descriptions[languages.length === 1 ? 0 : 1]] }),
+        };
+      },
+    },
+  });
+  const clock = vi.spyOn(device.ctx.clock, "pause").mockImplementation(async (ms) => {
+    if (ms) await gate.wait;
+  });
+  try {
+    await read();
+    const added = await api.commands.addItem.run(upload);
+    if (!added.ok) throw new Error(added.error.code);
+    const { id } = added.data;
+    await vi.waitFor(() => expect(world().blocks.get(id)?.catalog?.entries).toEqual([descriptions[0]]));
+    expect(await jobs(device)).toHaveLength(1);
+    await api.edit("b", id, "title", "Reader's copy");
+    gate.release();
+    await vi.waitFor(() => expect(world().blocks.get(id)?.catalog?.entries).toEqual(descriptions));
+    expect(languages).toEqual([["zh-Hans", "en"], ["en"], ["en"]]);
+    expect(world().blocks.get(id)?.title).toBe("Reader's copy");
+    expect(await jobs(device)).toHaveLength(0);
+    expect(device.records("arc/file")).toHaveLength(1);
+    expect(await api.commands.search.run({ query: "peripheral clocks" })).toMatchObject({ ok: true, data: { items: [{ id }] } });
+  } finally {
+    device.dispose();
+    gate.release();
+    clock.mockRestore();
+  }
+});
+
+test.each(["busy", "waiting"] as const)("a full buffer of %s items still lets the next ready upload through", async (mode) => {
+  const { device, read } = open();
+  await read();
+  const data = device.ctx.data;
+  const gate = gateOf();
+  let blocked = true;
+  const done = new Set<string>();
+  const queue = catalogQueue({
+    data,
+    ready: Promise.resolve(),
+    active: () => true,
+    state: ({ id }) => (blocked && id !== "ready" && mode === "waiting" ? "waiting" : "ready"),
+    async run({ id }) {
+      if (blocked && id !== "ready") throw failure("busy");
+      done.add(id);
+    },
+    pause: () => gate.wait,
+  });
+  try {
+    const add = (id: string) => queue.add({ id, by: ADA, city: CITY, title: "deck", input: upload.tidy });
+    for (let i = 0; i < 64; i++) await add(String(i));
+    await add("ready");
+    await device.settle();
+    expect([...done]).toEqual(["ready"]);
+    expect(await jobs(device)).toHaveLength(64);
+    blocked = false;
+    queue.wake();
+    gate.release();
+    await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+    expect(done.size).toBe(65);
+  } finally {
+    queue.dispose();
+    gate.release();
+    device.dispose();
+  }
+});
