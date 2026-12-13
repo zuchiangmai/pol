@@ -369,6 +369,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       card: props.card,
       addItem: props.add,
       ...(props.addDeck ? { addDeck: props.addDeck } : {}),
+      ...(props.composeArticle ? { composeArticle: props.composeArticle } : {}),
       takes: (chanId) => deckTakesOf(w, chanId, t),
       slides: (chanId) => deckSlidesOf(w, chanId),
       readSlide: (sl) => readSlideFile(sl, props.readBytes),
@@ -390,6 +391,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       props.card,
       props.add,
       props.addDeck,
+      props.composeArticle,
       props.readBytes,
       props.firstPage,
       props.loadTapes,
@@ -450,9 +452,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             dest={adding.dest}
             {...(adding.initial ? { initial: adding.initial } : {})}
             onClose={() => setAdding(null)}
-            onSee={(to) => {
+            onSee={(to, href) => {
               setAdding(null);
-              go(chanHrefById(w, to, chanCodes));
+              go(href ?? chanHrefById(w, to, chanCodes));
             }}
             tidy={tidyOptions(w, pref, props.setPref)}
             t={t}
