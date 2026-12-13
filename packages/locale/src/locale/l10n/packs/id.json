@@ -78,7 +78,6 @@
   "1oa8d28u2bo": "File tidak dapat ditambahkan ke acara ini.",
   "033leqvzq47": "File tidak dapat ditambahkan ke koleksi ini.",
   "1yryf9wi61i": "Simpan dulu sebagai PPTX atau PDF.",
-  "0n7y8cecz6q": "Perlu tindakan",
   "1kead4bfte0": "Gambar",
   "0iviawny2n2": "Berkas",
   "1ht490lyxhd": "Tautan",
@@ -89,8 +88,6 @@
   "0v6sqo72k6k": "{n} tautan",
   "0xxywr5k90a": "{n} teks",
   "2eo24im1a15": "{n} sudah ada di Arsip",
-  "0qqtp9we0wc": "Merapikan",
-  "1r3xbqmlnls": "{n} perlu diberi judul",
   "1p0otn7vys9": "{n} karakter",
   "04ix1ducs6l": "Memuat",
   "21rjkq8k9uj": "Hapus",
@@ -262,7 +259,10 @@
   "1hwjjfzlbo3": "Baris yang belum diterjemahkan akan dikirim ke AI kota ini.",
   "0sc5nu2ubqj": "Transkrip akan dikirim ke AI kota ini.",
   "1bm75myb7c0": "Terjemahkan",
-  "29eaw86e41u": "AI belum diaktifkan di kota ini."
+  "29eaw86e41u": "AI belum diaktifkan di kota ini.",
+  "0e7rsuvqx07": "Ringkasan AI",
+  "23hq7o4h57e": "Bahasa ringkasan",
+  "0dl4thmswmb": "Setelah file dan tautan publik ditambahkan, cuplikan isinya akan dikirim ke AI kota ini."
  },
  "beam": {
   "0g6lw8imbol": "Serah terima",

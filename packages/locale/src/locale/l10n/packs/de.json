@@ -78,7 +78,6 @@
   "1oa8d28u2bo": "Zu dieser Veranstaltung können keine Dateien hinzugefügt werden.",
   "033leqvzq47": "Zu dieser Sammlung können keine Dateien hinzugefügt werden.",
   "1yryf9wi61i": "Speichere sie zuerst als PPTX oder PDF.",
-  "0n7y8cecz6q": "Aktion erforderlich",
   "1kead4bfte0": "Bilder",
   "0iviawny2n2": "Dateien",
   "1ht490lyxhd": "Links",
@@ -89,8 +88,6 @@
   "0v6sqo72k6k": "{n, plural, one {# Link} other {# Links}}",
   "0xxywr5k90a": "{n, plural, one {# Text} other {# Texte}}",
   "2eo24im1a15": "{n} schon im Archiv",
-  "0qqtp9we0wc": "Wird geordnet",
-  "1r3xbqmlnls": "{n, plural, one {# braucht einen Titel} other {# brauchen einen Titel}}",
   "1p0otn7vys9": "{n, plural, one {# Zeichen} other {# Zeichen}}",
   "04ix1ducs6l": "Wird geladen",
   "21rjkq8k9uj": "Entfernen",
@@ -262,7 +259,10 @@
   "1hwjjfzlbo3": "Die noch nicht übersetzten Zeilen werden an die KI dieser Stadt gesendet.",
   "0sc5nu2ubqj": "Das Transkript wird an die KI dieser Stadt gesendet.",
   "1bm75myb7c0": "Übersetzen",
-  "29eaw86e41u": "KI ist in dieser Stadt nicht eingeschaltet."
+  "29eaw86e41u": "KI ist in dieser Stadt nicht eingeschaltet.",
+  "0e7rsuvqx07": "KI-Zusammenfassung",
+  "23hq7o4h57e": "Sprache der Zusammenfassung",
+  "0dl4thmswmb": "Nach dem Hinzufügen werden Auszüge aus öffentlichen Dateien und verlinkten Seiten an die KI dieser Stadt gesendet."
  },
  "beam": {
   "0g6lw8imbol": "Übergabe",

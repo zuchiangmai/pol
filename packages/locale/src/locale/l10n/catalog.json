@@ -295,13 +295,6 @@
     "src/apps/archive/index.js"
    ]
   },
-  "0n7y8cecz6q": {
-   "s": "Needs Attention",
-   "ctx": "Add items: group title in the tray",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
   "1kead4bfte0": {
    "s": "Images",
    "ctx": "Add items: group title in the tray",
@@ -363,18 +356,6 @@
   },
   "2eo24im1a15": {
    "s": "{n} already in the Archive",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "0qqtp9we0wc": {
-   "s": "Tidying up…",
-   "f": [
-    "src/apps/archive/add.tsx"
-   ]
-  },
-  "1r3xbqmlnls": {
-   "s": "{n, plural, one {# needs a title} other {# need a title}}",
    "f": [
     "src/apps/archive/add.tsx"
    ]
