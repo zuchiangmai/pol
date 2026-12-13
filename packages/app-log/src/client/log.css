@@ -3,17 +3,21 @@
   --lg-mono: ui-monospace, "SF Mono", Menlo, monospace;
   min-height: 100%;
 }
-.lg-sum,
-.lg-check {
-  white-space: nowrap;
+.lg > .v2bar {
+  flex-wrap: wrap;
+}
+.lg .v2bar-acts {
+  flex-shrink: 0;
+  max-width: 100%;
 }
 .lg-sum {
   font: 13px var(--lg-mono);
   color: var(--muted);
 }
 .lg-check {
-  height: 36px;
-  padding: 0 14px;
+  min-height: 36px;
+  padding: 6px 14px;
+  overflow-wrap: anywhere;
   border-radius: 10px;
   background: var(--ink);
   color: var(--bg);
@@ -21,6 +25,7 @@
   font-size: 14px;
 }
 .lg-more {
+  flex: none;
   width: 36px;
   height: 36px;
   border-radius: 10px;
@@ -35,6 +40,15 @@
 }
 .lg:not([data-at=""]) .lg-check {
   display: none;
+}
+@container app (max-width: 560px) {
+  .lg .v2bar-acts {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .lg-sum {
+    margin-inline-end: auto;
+  }
 }
 
 .lg-menu,
@@ -360,11 +374,11 @@
     height: 40px;
     padding: 0 12px;
   }
-  .lg-check,
-  .lg-more {
-    height: 40px;
+  .lg-check {
+    min-height: 40px;
   }
   .lg-more {
+    height: 40px;
     width: 40px;
   }
   .lg-page {
