@@ -18685,6 +18685,21 @@
       "s": "Couldn’t start the cloud computer. Try again."
     },
     {
+      "s": "Waiting for a cloud computer. This task will start automatically."
+    },
+    {
+      "s": "All cloud computers are busy. This task will retry automatically."
+    },
+    {
+      "s": "No cloud computer became available. Please try again later."
+    },
+    {
+      "s": "The assistant queue is full. Please try again later."
+    },
+    {
+      "s": "The cloud computer stopped after work began. Review the task before continuing."
+    },
+    {
       "s": "The cloud computer needs pi. Contact a coordinator."
     },
     {

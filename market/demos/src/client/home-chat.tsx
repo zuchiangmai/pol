@@ -592,9 +592,7 @@ export function HomeChatStage({
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
   const activeErrorText =
-    activeForCurrentBot && (activeForCurrentBot.state === "failed" || Boolean(activeForCurrentBot.error))
-      ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events)
-      : undefined;
+    activeForCurrentBot?.state === "failed" ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events) : undefined;
   const taskErrorText = (message: string): string => {
     switch (cloudSetupIssue(message)) {
       case "key":
@@ -768,7 +766,7 @@ export function HomeChatStage({
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
   const starterPrompts = starterPromptsForBot(snap.activeBot);
   const liveActivity =
-    isRunning && activeForCurrentBot && !activeForCurrentBot.draftText
+    isRunning && (activeForCurrentBot.state === "queued" || !activeForCurrentBot.draftText)
       ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
       : undefined;
 
@@ -1408,7 +1406,13 @@ export function HomeChatStage({
               })}
 
               {liveActivity ? (
-                <div className="dm-thinking-row" data-tone={activeTone} data-visual={liveActivity.visual} aria-live="polite">
+                <div
+                  className="dm-thinking-row"
+                  data-tone={activeTone}
+                  data-visual={liveActivity.visual}
+                  data-state={activeForCurrentBot?.state}
+                  aria-live="polite"
+                >
                   {liveActivity.visual === "bot" ? (
                     <span className="dm-thinking-seal" aria-hidden="true">
                       <BotAvatar bot={snap.activeBot} className="dm-thinking-seal-svg" />
@@ -1422,7 +1426,12 @@ export function HomeChatStage({
                   )}
                   <span className="dm-shimmer-text" dir="auto">
                     {liveActivity.labelText ?? liveActivityLabel(liveActivity.labelKey, t)}
-                    {liveActivity.elapsedMinutes >= 1 ? ` · ${liveActivity.elapsedMinutes} ${t("min")}` : ""}
+                    {liveActivity.elapsedMinutes >= 1 ? (
+                      <>
+                        {" "}
+                        <span className="dm-thinking-elapsed">{`· ${liveActivity.elapsedMinutes} ${t("min")}`}</span>
+                      </>
+                    ) : null}
                   </span>
                 </div>
               ) : null}

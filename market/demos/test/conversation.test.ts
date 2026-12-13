@@ -1,7 +1,35 @@
 import { expect, test } from "vitest";
 import { demosUiStore, draftFor } from "../src/client/store.ts";
-import { mergeRemoteTaskSnapshot } from "../src/remote.ts";
+import { mergeListedJobSummary, mergeRemoteTaskSnapshot } from "../src/remote.ts";
+import { needsRemoteHydration } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
+
+test("queue messages only survive a queued summary and never mask the final failure", () => {
+  const cityDid = "did:zu:city";
+  const error = "All cloud computers are busy. This task will retry automatically.";
+  const existing = mergeRemoteTaskSnapshot({
+    jobId: "chat",
+    cityDid,
+    now: 100,
+    appendEvents: false,
+    remote: { state: "queued", error, steps: 0, tokens: 0, events: [] },
+  });
+  const listed = (state: string) => mergeListedJobSummary({ cityDid, existing, summary: { ...existing, state } });
+  expect(listed("queued").error).toBe(error);
+  expect(listed("running").error).toBeUndefined();
+  expect(listed("stopped").error).toBeUndefined();
+  expect(needsRemoteHydration(listed("failed"))).toBe(true);
+  const resumed = mergeRemoteTaskSnapshot({
+    jobId: existing.job,
+    cityDid,
+    existing,
+    now: 200,
+    appendEvents: true,
+    remote: { state: "running", error, steps: 1, tokens: 10, events: [] },
+  });
+  expect(resumed.error).toBeUndefined();
+  expect(projectHomeTurns(resumed).some((turn) => turn.kind === "status")).toBe(false);
+});
 
 test("real owner question events show a single permanent choice or a skipped card, never a tool approval", () => {
   const question = { callId: "q1", prompt: "Which format?", options: ["Brief", "Table"] };
