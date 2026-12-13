@@ -1564,11 +1564,19 @@ export class AgentStore {
         if (input.skill || matched?.skill || /^skill:/i.test(cleanTopic) || /^skill:/i.test(matched?.topic ?? "")) {
           throw new SvcFailure("bad", "Use skill_save for a reusable procedure.");
         }
-        if (!matched && related.length && intent === "fact") {
-          throw new SvcFailure(
-            "bad",
-            `Use the matching memory id (${related.map((m) => m.id).join(", ")}) to correct it, or distinct:true for an independent fact.`,
-          );
+        if (!matched && intent === "fact") {
+          const candidates = related.length
+            ? related
+            : existing.filter(
+                (m) => m.text === cleanText && m.tainted === (input.tainted === true) && !m.skill && !/^skill:/i.test(m.topic),
+              );
+          if (!related.length && candidates.length === 1 && candidates[0]) return candidates[0];
+          if (candidates.length) {
+            throw new SvcFailure(
+              "bad",
+              `Use the matching memory id (${candidates.map((m) => m.id).join(", ")}) to correct it, or distinct:true for an independent fact.`,
+            );
+          }
         }
       }
 

@@ -1421,7 +1421,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         topic: { type: "string", description: "Short topic category for this memory entry." },
         text: { type: "string", description: "Durable user preference, standing rule, or project fact." },
         id: { type: "string", description: "Existing memory to correct, including when the wording changes." },
-        distinct: { type: "boolean", description: "Only for another independent fact under a topic already in use." },
+        distinct: { type: "boolean", description: "Only for an independent fact that shares a topic or wording with another fact." },
       },
     },
     needsApproval: false,
