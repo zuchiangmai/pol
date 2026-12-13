@@ -87,6 +87,8 @@ test("a post can credit one person and cover someone else's talk or work without
   const { device, unit, claimed, view } = example();
   const folded = checkUnit(unit, device.records());
   const index = folded.resolve(claimed);
+  expect(index.people).toEqual([speaker, seat, editor].sort());
+  expect(folded.resolve({ ...claimed, did: "did:web:other.example" }).people).toEqual([]);
   const rows = index.profile(speaker);
   expect(rows).toEqual(index.profile(seat));
   expect(rows.map((r) => [r.name, r.role])).toEqual(

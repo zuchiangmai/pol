@@ -26,6 +26,7 @@ export interface CreatorEntry extends CreatorCredits {
 }
 
 export interface CreatorCatalogue {
+  readonly people: readonly string[];
   readonly profile: (did: string) => readonly CreatorEntry[];
 }
 
@@ -122,9 +123,17 @@ function catalogue(
   const publishers = new Set([city.did, ...city.residents, ...city.holders.coordinator]);
   const eventIds = new Map<string, string>();
   const direct = new Map<string, Set<string>>();
+  const people = new Set<string>();
   const entries = new Map<string, CreatorEntry>();
-  const credit = (id: string, people: readonly Creator[] | undefined) => {
-    const dids = new Set((people ?? []).flatMap((p) => (p.did ? [resolveCityDid(city, p.did)] : [])));
+  const credit = (id: string, creators: readonly Creator[] | undefined) => {
+    const dids = new Set<string>();
+    for (const { did } of creators ?? []) {
+      if (!did) continue;
+      const subject = resolveCityDid(city, did);
+      people.add(did);
+      people.add(subject);
+      dids.add(subject);
+    }
     if (dids.size) direct.set(id, dids);
   };
   const eventCodes = recordCodeMap(visible.keys());
@@ -211,6 +220,7 @@ function catalogue(
   }
   const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   return {
+    people: [...people].sort(),
     profile(did) {
       const subject = resolveCityDid(city, did);
       const matches = (id: string) => direct.get(id)?.has(subject) === true;
@@ -245,7 +255,7 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
       const sources = materials.view(state);
       return {
         resolve(view) {
-          if (view.did !== city) return { profile: () => [] };
+          if (view.did !== city) return { people: [], profile: () => [] };
           const happenings = calendarFromHeld(held, view, v02);
           const { archiveMaterials } = sources.resolve(view, { ready: true, happenings });
           return catalogue(view, held, happenings, archiveMaterials, posts, v02.here);
