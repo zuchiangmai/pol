@@ -622,6 +622,7 @@ function register(ctx: Context): void {
     checkHandle: identity.profile.checkHandle,
     saveHandle: profileActions.saveHandle,
   };
+  const label = () => words.hall("Identity");
   let sectionLoaded: typeof IdentitySectionComponent | undefined;
   let sectionLoading: Promise<void> | undefined;
   let sectionOpen = false;
@@ -637,8 +638,9 @@ function register(ctx: Context): void {
       ? ctx.slots.register(
           {
             name: "hall.section",
-            id: "identity",
+            id: "me",
             order: 0,
+            label,
             locale,
             children: { "app-hall.card": { kind: "list", scope: "root" } },
             inject: () => sectionFace,
@@ -648,8 +650,9 @@ function register(ctx: Context): void {
       : ctx.slots.register(
           {
             name: "hall.section",
-            id: "identity",
+            id: "me",
             order: 0,
+            label,
             locale,
             inject: () => ({ onNeed: onNeedSection }),
           },
