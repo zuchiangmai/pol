@@ -54,6 +54,7 @@ export type PublicRequester = (
 export interface FetchPublicOptions {
   readonly maxBytes: number;
   readonly timeoutMs: number;
+  readonly acceptUrl?: (url: URL) => boolean;
   readonly lookupFn?: PublicLookupFn;
   readonly lookup?: PublicLookupFn;
   readonly requester?: PublicRequester;
@@ -216,6 +217,7 @@ export async function fetchPublic(text: string, opts: FetchPublicOptions): Promi
   const requester = opts.requester ?? defaultRequester;
   const deadline = Date.now() + opts.timeoutMs;
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    if (opts.acceptUrl && !opts.acceptUrl(url)) throw new SvcFailure("blocked", "URL outside the requested service");
     const disallowedPort = url.protocol === "http:" ? url.port !== "" && url.port !== "80" : url.port !== "" && url.port !== "443";
     if (disallowedPort) throw new SvcFailure("blocked", "only the ports 80 and 443");
     const address = await resolvePublicAddress(url.hostname, lookupFn);
@@ -319,7 +321,7 @@ function extractReadableHtmlText(html: string, maxChars: number): string {
   return normalized.length > maxChars ? normalized.slice(0, maxChars) : normalized;
 }
 
-function parsePublicHtmlPage(html: string, url: string, maxChars: number): PublicWebPage {
+export function parsePublicHtmlPage(html: string, url: string, maxChars: number): PublicWebPage {
   const metas = new Map<string, string>();
   for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
     const a = parseHtmlAttrs(m[0]);

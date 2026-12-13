@@ -20,7 +20,11 @@
     "@pol/device": "*"
   },
   "dependencies": {
+    "@mdgate/containers": "0.6.26",
+    "@mdgate/document": "0.6.26",
+    "@mdgate/iwork-common": "0.6.26",
     "@pol/contract": "*",
-    "@pol/zu": "*"
+    "@pol/zu": "*",
+    "fflate": "0.8.3"
   }
 }
