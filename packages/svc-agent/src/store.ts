@@ -346,6 +346,9 @@ const SCHEMA = `
     turn_start_steps  integer not null default 0,
     turn_start_tokens integer not null default 0,
     turn_elapsed_ms   integer not null default 0,
+    capacity_attempts integer not null default 0,
+    retry_at          integer not null default 0,
+    queued_routine    integer not null default 0,
     text              text,
     stop_reason       text,
     error             text,
@@ -855,7 +858,7 @@ export class AgentStore {
     if (!this.workflows) return;
     const prior = this.db
       .prepare(`select workflow_key,payer,result from agent_runs
-      where job_id = ? and generation < ? order by generation desc limit 1`)
+      where job_id = ? and generation < ? and result is not 'capacity' order by generation desc limit 1`)
       .get(lease.jobId, lease.generation);
     if (
       prior?.payer !== asker ||
@@ -910,7 +913,7 @@ export class AgentStore {
         this.db.exec(`alter table agent_jobs add column ${col} text`);
       }
     }
-    for (const col of ["turn_start_steps", "turn_start_tokens", "turn_elapsed_ms"]) {
+    for (const col of ["turn_start_steps", "turn_start_tokens", "turn_elapsed_ms", "capacity_attempts", "retry_at", "queued_routine"]) {
       if (!existingCols.has(col)) {
         this.db.exec(`alter table agent_jobs add column ${col} integer not null default 0`);
       }

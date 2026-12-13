@@ -7,6 +7,22 @@ import type { AgentStore, PendingApproval } from "./store.ts";
 
 export const LEASE_MS = 45_000;
 const MAX_STEERS_ITEMS = 64;
+const MAX_WAITING_JOBS = 32;
+const MAX_WAITING_JOBS_PER_PERSON = 4;
+const CAPACITY_BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 120_000];
+
+interface QueueLimits {
+  readonly city: string;
+  readonly running: number;
+  readonly maxPerPerson: number;
+}
+
+export interface ClaimedJob {
+  readonly lease: RunLease;
+  readonly asker: string;
+  readonly owner: string;
+  readonly routine: boolean;
+}
 
 export interface RunLease {
   readonly jobId: string;
@@ -158,20 +174,93 @@ export class AgentInbox {
       );
   }
 
+  assertQueueSpace({ city, running, maxPerPerson }: QueueLimits, payer: string): void {
+    const row = this.db
+      .prepare(`select count(*) as total, count(*) filter (where coalesce(payer_did, asker) = ?) as mine
+        from agent_jobs where city = ? and state in ('queued', 'running')`)
+      .get(payer, city);
+    if (
+      Number(row?.total) >= running + MAX_WAITING_JOBS ||
+      Number(row?.mine) >= Math.min(maxPerPerson, running) + MAX_WAITING_JOBS_PER_PERSON
+    ) {
+      throw new SvcFailure("busy", "The assistant queue is full. Please try again later.");
+    }
+  }
+
+  schedule(jobId: string, routine: boolean): string {
+    const row = this.db
+      .prepare(`update agent_jobs set capacity_attempts = 0, retry_at = 0, queued_routine = ?, error = ?
+        where id = ? and state = 'queued' returning task_id`)
+      .get(Number(routine), "Waiting for a cloud computer. This task will start automatically.", jobId);
+    if (typeof row?.task_id !== "string") throw new SvcFailure("busy", "This task is no longer queued.");
+    return row.task_id;
+  }
+
+  claimReady(limits: QueueLimits, now: () => number, active: ReadonlyMap<string, unknown>): ClaimedJob[] {
+    if (!this.db.isOpen) return [];
+    return this.store.transaction(() => {
+      const at = now();
+      const rows = this.db
+        .prepare(`select j.id, j.state, coalesce(j.payer_did, j.asker) as payer, coalesce(j.owner_did, j.asker) as owner,
+          j.queued_routine, case when j.state = 'queued' then (
+            select seq from agent_inputs where job_id = j.id and task_id = j.task_id and state = 'queued' order by seq limit 1
+          ) end as position
+          from agent_jobs j where j.city = ? and j.state in ('queued','running') and (j.state = 'running' or j.retry_at <= ?)
+          order by position nulls first`)
+        .all(limits.city, at);
+      const running = new Map<string, number>();
+      let slots = limits.running;
+      const jobs: ClaimedJob[] = [];
+      for (const row of rows) {
+        const asker = String(row.payer);
+        const mine = running.get(asker) ?? 0;
+        if (row.state === "queued") {
+          if (row.position === null || mine >= limits.maxPerPerson || active.has(String(row.id))) continue;
+          const lease = this.claim(String(row.id), at, now);
+          if (!lease) continue;
+          jobs.push({ lease, asker, owner: String(row.owner), routine: row.queued_routine === 1 });
+        }
+        running.set(asker, mine + 1);
+        if (--slots <= 0) break;
+      }
+      return jobs;
+    });
+  }
+
   claim(jobId: string, at: number, now: () => number = Date.now): RunLease | undefined {
     return this.store.transaction(() => {
       const job = this.db
-        .prepare(`update agent_jobs set state = 'running', stop_reason = null, updated_at = ?
-        where id = ? and state = 'queued' and task_id is not null
+        .prepare(`update agent_jobs set state = 'running', stop_reason = null, error = null, updated_at = ?
+        where id = ? and state = 'queued' and task_id is not null and retry_at <= ?
           and not exists (select 1 from agent_runs where job_id = agent_jobs.id and finished_at is null)
           and exists (select 1 from agent_inputs where job_id = agent_jobs.id and task_id = agent_jobs.task_id and state = 'queued')
         returning task_id, payer_did`)
-        .get(at, jobId);
+        .get(at, jobId, at);
       if (!job) return undefined;
       const result = this.db
         .prepare("insert into agent_runs(job_id, task_id, payer, started_at, expires_at) values (?, ?, ?, ?, ?)")
         .run(jobId, String(job.task_id), String(job.payer_did), at, at + LEASE_MS);
       return { jobId, taskId: String(job.task_id), generation: Number(result.lastInsertRowid), now };
+    });
+  }
+
+  deferCapacity(lease: RunLease, message: string): "queued" | "exhausted" | "dispatched" {
+    return this.store.transaction(() => {
+      const at = lease.now();
+      this.assertCurrent(lease, at);
+      const sent = this.db
+        .prepare("select 1 from agent_inputs where job_id = ? and task_id = ? and generation = ? and dispatched_at is not null limit 1")
+        .get(lease.jobId, lease.taskId, lease.generation);
+      if (sent || !this.hasPending(lease)) return "dispatched";
+      const job = this.db.prepare("select capacity_attempts from agent_jobs where id = ?").get(lease.jobId);
+      const delay = CAPACITY_BACKOFF_MS[Number(job?.capacity_attempts)];
+      if (delay === undefined) return "exhausted";
+      this.finish(lease.jobId, "capacity", at);
+      this.db
+        .prepare(`update agent_jobs set state = 'queued', capacity_attempts = capacity_attempts + 1,
+          retry_at = ?, error = ?, updated_at = ? where id = ?`)
+        .run(at + delay, message, at, lease.jobId);
+      return "queued";
     });
   }
 
@@ -296,7 +385,7 @@ export class AgentInbox {
     this.store.updateJob(lease.jobId, { state: "queued", beginTurn: true, text: null, updatedAt: at });
   }
 
-  finish(jobId: string, result: "cancelled" | "interrupted" | "done" | "waiting_approval" | "expired", at: number): void {
+  finish(jobId: string, result: "cancelled" | "interrupted" | "done" | "waiting_approval" | "expired" | "capacity", at: number): void {
     this.db.prepare("update agent_runs set finished_at = ?, result = ? where job_id = ? and finished_at is null").run(at, result, jobId);
     if (result === "cancelled" || result === "interrupted") {
       this.db
@@ -304,14 +393,6 @@ export class AgentInbox {
           and (state = 'delivering' or (state = 'queued' and (kind != 'steer' or ? = 'cancelled')))`)
         .run(result, at, jobId, result);
     }
-  }
-
-  queued(city: string, limit: number): string[] {
-    if (!this.db.isOpen) return [];
-    return this.db
-      .prepare("select id from agent_jobs where city = ? and state = 'queued' and task_id is not null order by updated_at, id limit ?")
-      .all(city, limit)
-      .map((row) => String(row.id));
   }
 
   recover(city: string, at: number): string[] {

@@ -39,11 +39,12 @@ import { type CheckpointRecord, type CheckpointStore, DEFAULT_CHECKPOINT_KEEP_CO
 import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
-import { inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
+import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
+import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type {
   AgentEventRow,
   AgentJobRow,
@@ -238,14 +239,10 @@ interface PendingWorkspaceBootstrap {
   readonly stagedFiles: readonly SandboxStagedFile[];
 }
 
-interface ActiveRun {
-  readonly routine: boolean;
+interface ActiveRun extends ClaimedJob {
   readonly turnRoutes: Map<AiSlot, ModelTarget>;
   readonly runKey: string;
-  readonly asker: string;
-  readonly owner: string;
   readonly controller: AbortController;
-  lease?: RunLease;
   readonly backgroundHooks: Array<{
     readonly bot?: string;
     readonly incrementUnreadOnDone?: boolean;
@@ -364,8 +361,6 @@ function isReachablePublicHttpsGate(urlRaw: string | undefined): urlRaw is strin
   }
 }
 
-type ExecutingRun = ActiveRun & { readonly lease: RunLease };
-
 function isActiveTask(job: AgentJobRow): boolean {
   return job.state === "queued" || job.state === "running" || job.state === "waiting_approval";
 }
@@ -405,6 +400,8 @@ export class AgentRunner {
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
+  private readonly queuedHooks = new Map<string, { readonly taskId: string; readonly hooks: ActiveRun["backgroundHooks"] }>();
+  private pump: Promise<void> | undefined;
   private readonly pendingBootstraps = new Map<string, PendingWorkspaceBootstrap>();
   private readonly liveSandboxSessions = new Set<string>();
   private readonly liveDrafts = new Map<string, { readonly text: string; readonly updatedAt: number }>();
@@ -452,7 +449,7 @@ export class AgentRunner {
     this.recover();
     const ticker = setInterval(() => {
       for (const [jobId, run] of this.active) {
-        if (!run.stopped && run.lease && !this.store.inbox.renew(run.lease)) {
+        if (!run.stopped && !this.store.inbox.renew(run.lease)) {
           run.stopped = true;
           run.controller.abort(new Error("The job lease has expired."));
           this.gate.revokeJob(jobId);
@@ -468,17 +465,16 @@ export class AgentRunner {
     if (this.disposed || !readLive(this.limits.enabled)) return;
     this.store.recoverRunning(this.city, this.now());
     if (this.storage) this.store.receipts.reconcile(this.city, this.storage, this.now());
-    for (const jobId of this.store.inbox.queued(this.city, readLive(this.limits.running))) {
-      if (this.active.has(jobId)) continue;
+    for (const [jobId, queued] of this.queuedHooks) {
       const job = this.store.getJobInCity(this.city, jobId);
-      if (!job) continue;
-      try {
-        this.assertCapacity(job.payer);
-      } catch {
-        continue;
+      if (job?.taskId !== queued.taskId) {
+        this.queuedHooks.delete(jobId);
+      } else if (job.state !== "queued" && job.state !== "running") {
+        this.queuedHooks.delete(jobId);
+        this.notifyBackgroundHooks(jobId, { owner: job.owner, backgroundHooks: queued.hooks }, job.state);
       }
-      this.schedule(jobId, job.payer, job.owner);
     }
+    this.wakeQueue();
   }
 
   getSessionTaint(jobId: string): ReaderScope {
@@ -504,7 +500,7 @@ export class AgentRunner {
   }
 
   async waitForJob(jobId: string): Promise<void> {
-    while (this.active.has(jobId)) await this.active.get(jobId)?.promise;
+    while (this.pump || this.active.has(jobId)) await (this.pump ?? this.active.get(jobId)?.promise);
   }
 
   isReady(): boolean {
@@ -670,25 +666,12 @@ export class AgentRunner {
               ? "operations"
               : "assistant"
         : undefined);
-    const resolvedProfile = profileId
-      ? this.hub
-        ? this.hub.capabilityProfile(profileId)
-        : resolveAiCapabilityProfile(defaultCityRoutes(), profileId, () => this.keys.key !== undefined)
-      : undefined;
+    const resolvedProfile = profileId ? this.allowedProfile(asker, profileId) : undefined;
     const maxChars = resolvedProfile
       ? Math.max(readLive(this.limits.maxChars), resolvedProfile.budget.maxChars)
       : readLive(this.limits.maxChars);
     if (ask.length > maxChars) throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
 
-    const meetsStanding = (who: AiAccessStanding): boolean => {
-      if (!this.isFn) return true;
-      if (who === "coordinator") return this.isFn(asker, "coordinator");
-      if (who === "curator") return this.isFn(asker, "curator") || this.isFn(asker, "coordinator");
-      return this.isFn(asker, "resident") || this.isFn(asker, "curator") || this.isFn(asker, "coordinator");
-    };
-    if (resolvedProfile && !meetsStanding(resolvedProfile.who)) {
-      throw new SvcFailure("deny", `the ${resolvedProfile.id} capability requires ${resolvedProfile.who} standing in this city`);
-    }
     const cleanClientId = input.id !== undefined && input.id.trim() !== "" ? input.id.trim() : undefined;
     const requestedPlugins = Array.isArray(input.plugins)
       ? [
@@ -827,7 +810,7 @@ export class AgentRunner {
       if (homeJob) {
         const now = this.now();
         const steering = isActiveTask(homeJob);
-        if (!steering) this.assertCapacity(asker, homeJob.id);
+        if (!steering) this.assertCapacity(asker);
         const live =
           !bgTrigger && !input.tainted && resolvedHolder === homeJob.holder && resolvedCap === homeJob.cap && samePiContext(homeJob, input);
         this.store.inbox.enqueue({ jobId: homeJob.id, asker, prompt: ask, at: now, live, ...receipt }, steering ? "steer" : "start");
@@ -880,15 +863,10 @@ export class AgentRunner {
           ...(homeAttachmentPaths.length > 0 ? { attachmentPaths: homeAttachmentPaths } : {}),
         });
 
-        const activeRun = this.active.get(homeJob.id);
         if (steering) {
           if (bgTrigger) {
             this.store.appendEvent(homeJob.id, bgTrigger.kind, bgTrigger.eventPayload, now);
-            activeRun?.backgroundHooks.push({
-              bot,
-              ...(bgTrigger.incrementUnreadOnDone ? { incrementUnreadOnDone: true } : {}),
-              ...(bgTrigger.onComplete ? { onComplete: bgTrigger.onComplete } : {}),
-            });
+            if (homeJob.taskId && homeJob.state !== "waiting_approval") this.watchTask(homeJob.id, homeJob.taskId, bgTrigger, bot);
           }
           if (bgTrigger?.branchArchive || stagedFiles.length > 0) {
             const prevBoot = this.pendingBootstraps.get(homeJob.id);
@@ -977,18 +955,7 @@ export class AgentRunner {
           },
           now,
         );
-        this.schedule(homeJob.id, asker, owner, {
-          routine: bgTrigger?.kind === "routine" && bgTrigger.eventPayload.manual !== true,
-          ...(bgTrigger
-            ? {
-                backgroundHook: {
-                  bot,
-                  ...(bgTrigger.incrementUnreadOnDone ? { incrementUnreadOnDone: true } : {}),
-                  ...(bgTrigger.onComplete ? { onComplete: bgTrigger.onComplete } : {}),
-                },
-              }
-            : {}),
-        });
+        this.schedule(homeJob.id, bgTrigger, bot);
         return {
           job: homeJob.id,
           state: "queued",
@@ -1104,18 +1071,7 @@ export class AgentRunner {
           stagedFiles,
         });
       }
-      this.schedule(job.id, asker, owner, {
-        routine: bgTrigger?.kind === "routine" && bgTrigger.eventPayload.manual !== true,
-        ...(bgTrigger
-          ? {
-              backgroundHook: {
-                ...(bot ? { bot } : {}),
-                ...(bgTrigger.incrementUnreadOnDone ? { incrementUnreadOnDone: true } : {}),
-                ...(bgTrigger.onComplete ? { onComplete: bgTrigger.onComplete } : {}),
-              },
-            }
-          : {}),
-      });
+      this.schedule(job.id, bgTrigger, bot);
     }
     return {
       job: job.id,
@@ -1367,12 +1323,12 @@ export class AgentRunner {
       if (followUpAsk.length > maxChars) {
         throw new SvcFailure("big", `ask has more than ${maxChars} characters`);
       }
-      this.assertCapacity(asker);
       this.gate.checkBudget(asker);
       const nextMessages: StoredMessage[] = [...baseMessages, { role: "user", content: followUpAsk }];
       this.store.transaction(() => {
         const current = this.requireAccessible(asker, job.id);
         if (isActiveTask(current) || current.updatedAt !== job.updatedAt) throw new SvcFailure("busy", "Job changed during restore.");
+        this.assertCapacity(asker);
         this.store.inbox.enqueue({ jobId: job.id, asker, prompt: followUpAsk, at: now }, "say");
         this.store.updateJob(job.id, {
           state: "queued",
@@ -1389,8 +1345,8 @@ export class AgentRunner {
         });
         this.store.appendEvent(job.id, "checkpoint", { restoredSeq: seq }, now);
         this.store.appendEvent(job.id, "user", { text: followUpAsk, restoredSeq: seq }, now);
+        this.schedule(job.id);
       });
-      this.schedule(job.id, asker, job.owner);
       return { job: job.id, state: "queued", restoredSeq: seq };
     }
 
@@ -1499,7 +1455,7 @@ export class AgentRunner {
     }
 
     this.requireAccessible(job.payer, job.id);
-    this.assertCapacity(job.payer, job.id);
+    this.assertCapacity(job.payer);
     this.gate.checkBudget(job.payer);
 
     const decision: PendingApproval = {
@@ -1526,7 +1482,7 @@ export class AgentRunner {
           : "Owner declined the question; proceed with the safest default."
         : undefined;
     this.store.inbox.enqueue({ jobId: job.id, asker, prompt: resumePiPrompt ?? "", at: now }, "approval", { decision, allow: input.allow });
-    this.schedule(job.id, job.payer, job.owner);
+    this.schedule(job.id);
     return { job: job.id, state: "queued" };
   }
 
@@ -1544,7 +1500,7 @@ export class AgentRunner {
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
     if (!steering) {
       this.cloudComputer();
-      this.assertCapacity(asker, job.id);
+      this.assertCapacity(asker);
       this.gate.checkBudget(asker);
     }
 
@@ -1664,7 +1620,7 @@ export class AgentRunner {
       messages: nextMessages,
       updatedAt: now,
     });
-    this.schedule(job.id, asker, job.owner);
+    this.schedule(job.id);
     return { job: job.id, state: "queued" };
   }
 
@@ -1675,6 +1631,7 @@ export class AgentRunner {
   private cancel(asker: string, jobId: string): ReturnType<AgentRunner["stop"]> {
     const job = this.requireAccessible(asker, jobId);
     const active = this.active.get(job.id);
+    const queued = this.queuedHooks.get(job.id);
     if (active) {
       active.stopped = true;
       active.controller.abort(new Error("stopped by user"));
@@ -1689,17 +1646,24 @@ export class AgentRunner {
     this.store.updateJob(job.id, {
       state: "stopped",
       stopReason: "stopped by user",
+      error: null,
       pending: null,
       question: null,
       updatedAt: now,
     });
     this.store.inbox.finish(job.id, "cancelled", now);
     this.store.appendEvent(job.id, "stopped", { reason: "stopped by user" }, now);
+    if (active && active.lease.taskId === job.taskId) this.notifyBackgroundHooks(jobId, active, "stopped");
+    if (queued && queued.taskId === job.taskId)
+      this.notifyBackgroundHooks(jobId, { owner: job.owner, backgroundHooks: queued.hooks }, "stopped");
     return { job: job.id, state: "stopped" };
   }
 
   async drain(): Promise<void> {
-    while (this.active.size) await Promise.allSettled([...this.active.values()].map((run) => run.promise));
+    while (this.pump || this.active.size) {
+      await this.pump;
+      await Promise.allSettled([...this.active.values()].map((run) => run.promise));
+    }
   }
 
   onDispose(cb: () => void): void {
@@ -1718,7 +1682,7 @@ export class AgentRunner {
     }
     for (const [jobId, run] of this.active) {
       run.stopped = true;
-      if (run.lease) this.store.inbox.relinquish(run.lease);
+      this.store.inbox.relinquish(run.lease);
       run.controller.abort(new Error("host shutting down"));
       this.gate.revokeJob(jobId);
     }
@@ -1730,6 +1694,7 @@ export class AgentRunner {
 
   private releaseJobSession(jobId: string): void {
     this.clearLiveDraft(jobId);
+    this.queuedHooks.delete(jobId);
     this.pendingBootstraps.delete(jobId);
     this.liveSandboxSessions.delete(jobId);
     this.taint.deleteSession(jobId);
@@ -1744,19 +1709,27 @@ export class AgentRunner {
     if (!readLive(this.limits.enabled)) throw new SvcFailure("busy", "agent service is paused by operator");
   }
 
-  private assertCapacity(asker: string, excludeJobId?: string): void {
-    const maxTotal = readLive(this.limits.running);
-    const maxPerPerson = readLive(this.limits.maxPerPerson);
-    let total = 0;
-    let mine = 0;
-    for (const [id, run] of this.active) {
-      if (run.stopped || id === excludeJobId) continue;
-      total++;
-      if (run.asker === asker) mine++;
+  private allowedProfile(asker: string, id: AiCapabilityProfileId) {
+    const profile =
+      this.hub?.capabilityProfile(id) ?? resolveAiCapabilityProfile(defaultCityRoutes(), id, () => this.keys.key !== undefined);
+    const meetsStanding = (who: AiAccessStanding): boolean => {
+      if (!this.isFn) return true;
+      if (who === "coordinator") return this.isFn(asker, "coordinator");
+      if (who === "curator") return this.isFn(asker, "curator") || this.isFn(asker, "coordinator");
+      return this.isFn(asker, "resident") || this.isFn(asker, "curator") || this.isFn(asker, "coordinator");
+    };
+    if (!meetsStanding(profile.who)) {
+      throw new SvcFailure("deny", `the ${profile.id} capability requires ${profile.who} standing in this city`);
     }
-    if (total >= maxTotal || mine >= maxPerPerson) {
-      throw new SvcFailure("busy", "too many agent jobs running; wait for one to finish");
-    }
+    return profile;
+  }
+
+  private queueLimits() {
+    return { city: this.city, running: readLive(this.limits.running), maxPerPerson: readLive(this.limits.maxPerPerson) };
+  }
+
+  private assertCapacity(asker: string): void {
+    this.store.inbox.assertQueueSpace(this.queueLimits(), asker);
   }
 
   private requireAccessible(asker: string, jobId: string): AgentJobRow {
@@ -1767,49 +1740,62 @@ export class AgentRunner {
     return job;
   }
 
-  private schedule(
-    jobId: string,
-    asker: string,
-    owner: string,
-    resume?: {
-      readonly routine?: boolean;
-      readonly backgroundHook?: {
-        readonly bot?: string;
-        readonly incrementUnreadOnDone?: boolean;
-        readonly onComplete?: (jobId: string, state: AgentJobState) => void;
-      };
-    },
-  ): void {
-    const controller = new AbortController();
+  private watchTask(jobId: string, taskId: string, trigger: BackgroundBotTrigger, bot?: string): void {
+    const active = this.active.get(jobId);
+    const queued = this.queuedHooks.get(jobId);
+    const running = active?.lease.taskId === taskId;
+    const hooks = running ? active.backgroundHooks : queued?.taskId === taskId ? queued.hooks : [];
+    hooks.push({
+      ...(bot ? { bot } : {}),
+      ...(trigger.incrementUnreadOnDone ? { incrementUnreadOnDone: true } : {}),
+      ...(trigger.onComplete ? { onComplete: trigger.onComplete } : {}),
+    });
+    if (!running) this.queuedHooks.set(jobId, { taskId, hooks });
+  }
+
+  private schedule(jobId: string, trigger?: BackgroundBotTrigger, bot?: string): void {
+    const taskId = this.store.inbox.schedule(jobId, trigger?.kind === "routine" && trigger.eventPayload.manual !== true);
+    if (trigger) this.watchTask(jobId, taskId, trigger, bot);
+    this.wakeQueue();
+  }
+
+  private wakeQueue(): void {
+    if (this.disposed || this.pump) return;
+    this.pump = Promise.resolve().then(() =>
+      this.store.inbox.withRun(undefined, () => {
+        this.pump = undefined;
+        if (this.disposed || !readLive(this.limits.enabled)) return;
+        for (const job of this.store.inbox.claimReady(this.queueLimits(), this.now, this.active)) this.runClaimed(job);
+      }),
+    );
+  }
+
+  private runClaimed({ lease, asker, owner, routine }: ClaimedJob): void {
+    const { jobId } = lease;
+    const queued = this.queuedHooks.get(jobId);
     const run: ActiveRun = {
-      routine: resume?.routine === true,
+      lease,
+      routine,
       turnRoutes: new Map(),
       runKey: `${jobId}:${randomUUID()}`,
       asker,
       owner,
-      controller,
-      backgroundHooks: resume?.backgroundHook ? [resume.backgroundHook] : [],
+      controller: new AbortController(),
+      backgroundHooks: queued?.taskId === lease.taskId ? queued.hooks : [],
       stopped: false,
       promise: Promise.resolve(),
     };
-    const previous = this.active.get(jobId);
+    this.queuedHooks.delete(jobId);
     this.active.set(jobId, run);
-    run.promise = (previous?.promise ?? Promise.resolve())
-      .then(() =>
-        this.store.inbox.withRun(undefined, () => {
-          if (this.disposed || run.stopped || this.active.get(jobId) !== run) return;
-          const lease = this.store.inbox.claim(jobId, this.now(), this.now);
-          if (!lease) return;
-          const executing = Object.assign(run, { lease });
-          return this.store.inbox.withRun(lease, () => this.runLoop(jobId, executing));
-        }),
-      )
+    run.promise = this.store.inbox
+      .withRun(lease, () => this.runLoop(jobId, run))
       .finally(() => {
         if (this.active.get(jobId) === run) this.active.delete(jobId);
+        this.wakeQueue();
       });
   }
 
-  private notifyBackgroundHooks(jobId: string, run: ActiveRun, state: AgentJobState): void {
+  private notifyBackgroundHooks(jobId: string, run: Pick<ActiveRun, "owner" | "backgroundHooks">, state: AgentJobState): void {
     if (run.backgroundHooks.length === 0) return;
     const hooks = run.backgroundHooks.splice(0, run.backgroundHooks.length);
     const now = this.now();
@@ -2016,7 +2002,7 @@ export class AgentRunner {
 
   private async parkJobForApproval(
     jobId: string,
-    run: ExecutingRun,
+    run: ActiveRun,
     paused: PendingApproval,
     messages: readonly StoredMessage[],
     stepsUsed: number,
@@ -2058,7 +2044,7 @@ export class AgentRunner {
 
   private async completeJobDone(
     jobId: string,
-    run: ExecutingRun,
+    run: ActiveRun,
     text: string,
     messages: readonly StoredMessage[],
     stepsUsed: number,
@@ -2131,6 +2117,7 @@ export class AgentRunner {
       this.store.inbox.finish(jobId, "done", now);
       if (pending) {
         this.store.inbox.queueNextTurn(run.lease, now);
+        this.schedule(jobId);
         return "queued";
       }
       this.store.appendEvent(jobId, "done", { text, steps: stepsUsed, tokens: tokensUsed, verified: true }, now);
@@ -2138,7 +2125,6 @@ export class AgentRunner {
     });
     if (outcome === "continue") return false;
     if (outcome === "stopped") return true;
-    if (outcome === "queued") this.schedule(jobId, run.asker, run.owner);
     if (this.closeSandboxOnDone && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
       await this.getSandbox()
@@ -2302,7 +2288,7 @@ export class AgentRunner {
     return {
       city: this.city,
       billing: this.gate.billing(job.id, "tool"),
-      ...(run.lease ? { lease: run.lease } : {}),
+      lease: run.lease,
       ...(citySite ? { citySite } : {}),
       asker: run.asker,
       owner: job.owner,
@@ -2384,7 +2370,7 @@ export class AgentRunner {
     };
   }
 
-  private async runLoop(jobId: string, run: ExecutingRun): Promise<void> {
+  private async runLoop(jobId: string, run: ActiveRun): Promise<void> {
     let job = this.store.getJob(jobId);
     if (!job || run.stopped || this.disposed || job.state !== "running") return;
     const startedAt = this.now();
@@ -2415,6 +2401,8 @@ export class AgentRunner {
       if (job.payer !== this.city && this.limits.who && this.isFn && !this.isFn(job.payer, readLive(this.limits.who))) {
         throw new SvcFailure("deny", "The original requester no longer has access to the assistant.");
       }
+      if (job.profile) this.allowedProfile(job.payer, job.profile);
+      this.gate.checkBudget(job.payer);
       const { sandbox, gateUrl } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
       await this.prepareWorkspaceSession(job, run.controller.signal);
@@ -2589,7 +2577,29 @@ export class AgentRunner {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
         return;
       }
-      const failure = this.normalizeRunFailure(err);
+      if (err instanceof SandboxCapacityError) {
+        const outcome = this.store.inbox.deferCapacity(run.lease, err.message);
+        if (outcome === "queued") {
+          if (run.backgroundHooks.length) this.queuedHooks.set(jobId, { taskId: run.lease.taskId, hooks: run.backgroundHooks });
+          return;
+        }
+        if (outcome === "dispatched") {
+          this.finishStopped(
+            jobId,
+            run,
+            messages,
+            stepsUsed,
+            tokensUsed,
+            model,
+            "The cloud computer stopped after work began. Review the task before continuing.",
+          );
+          return;
+        }
+      }
+      const failure =
+        err instanceof SandboxCapacityError
+          ? new SvcFailure("busy", "No cloud computer became available. Please try again later.")
+          : this.normalizeRunFailure(err);
       if (failure instanceof AgentInterruption && failure.state === "stopped") {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, failure);
         return;

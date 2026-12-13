@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
-import { KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger } from "@pol/svc-kit";
-import { afterEach, expect, test } from "vitest";
+import { KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
+import { afterEach, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer } from "../src/loop.ts";
+import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -19,6 +20,7 @@ const cleanup: Array<() => void> = [];
 
 afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close();
+  vi.useRealTimers();
 });
 
 function workspace() {
@@ -31,7 +33,7 @@ function mount(
   root: string,
   chat: (prompt: string) => Partial<AgentChatAnswer> | Promise<Partial<AgentChatAnswer>> = () => ({}),
   isCoordinator = () => true,
-  isResident = () => true,
+  isResident: (who: Who) => boolean = () => true,
   quota = memoryQuota(() => 10_000),
   config = Config({}),
 ) {
@@ -64,7 +66,7 @@ function mount(
         return { model: "inbox-v1", tokens: 10, cut: false, text: `Done ${prompt}`, ...(await chat(prompt)) };
       },
     },
-    is: (_did, who) => (who === "coordinator" ? isCoordinator() : isResident()),
+    is: (_did, who) => (who === "coordinator" ? isCoordinator() : isResident(who)),
   });
   vm.attach(gate);
   let closed = false;
@@ -76,8 +78,229 @@ function mount(
     storage.close();
   }
   cleanup.push(close);
-  return { provider, runner, store, meter, prompts, close, vm, gate, userTurns };
+  return { provider, runner, store, meter, prompts, close, vm, gate, userTurns, sandbox };
 }
+
+test("a full shared pool keeps the original input, corrections and request ID across a restart", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const root = workspace();
+  const first = mount(root);
+  const stage = vi.spyOn(first.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const request = { ...home, id: "first", ask: "Draft" };
+  const { job } = first.runner.start(asker, request);
+  await first.runner.drain();
+  expect(await first.provider.call("get", { job }, { asker, to: city })).toMatchObject({
+    state: "queued",
+    error: expect.stringMatching(/cloud computer.*automatically/i),
+    steps: 0,
+    tokens: 0,
+  });
+  expect(first.runner.start(asker, request)).toMatchObject({ job, state: "queued" });
+  first.runner.say(asker, job, "Make it short");
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(first.prompts).toEqual([]);
+  first.close();
+  const second = mount(root);
+  await second.runner.drain();
+  expect(second.prompts).toEqual([]);
+  expect(second.store.inbox.claim(job, Date.now())).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(15_000);
+  await second.runner.drain();
+  expect(second.prompts).toEqual(["Draft", "Make it short"]);
+  expect(second.store.getJob(job)?.state).toBe("done");
+  expect(second.store.getJob(job)?.error).toBeUndefined();
+  expect(second.store.eventsAfter(job, 0).filter((event) => event.kind === "error")).toEqual([]);
+});
+
+test("cancelling a deferred job drops its retry and clears the queue message", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const h = mount(workspace());
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const onComplete = vi.fn();
+  const { job } = h.runner.start(asker, { ...home, ask: "Hold" }, { kind: "routine", eventPayload: {}, onComplete });
+  await h.runner.drain();
+  expect(h.runner.stop(asker, job)).toEqual({ job, state: "stopped" });
+  await vi.advanceTimersByTimeAsync(60_000);
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.error).toBeUndefined();
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(h.prompts).toEqual([]);
+  expect(onComplete).toHaveBeenCalledExactlyOnceWith(job, "stopped");
+  h.runner.say(asker, job, "A fresh request");
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["A fresh request"]);
+});
+
+test("a deferred routine retains its restrictions and notifies the scheduler once when another runner picks it up", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const root = workspace();
+  const first = mount(root);
+  vi.spyOn(first.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const onComplete = vi.fn();
+  const { job } = first.runner.start(asker, { ...home, ask: "Read events" }, { kind: "routine", eventPayload: {}, onComplete });
+  await first.runner.drain();
+  expect(first.store.getJob(job)?.state).toBe("queued");
+  expect(onComplete).not.toHaveBeenCalled();
+  vi.setSystemTime(Date.now() + 15_000);
+  const second = mount(root);
+  const issue = vi.spyOn(second.gate, "issueToken");
+  await second.runner.drain();
+  expect(issue.mock.calls[0]?.[0].routine).toBe(true);
+  expect(second.store.getJob(job)?.state).toBe("done");
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(onComplete).toHaveBeenCalledExactlyOnceWith(job, "done");
+  expect(first.prompts).toEqual([]);
+});
+
+test("an uncertain dispatch never returns to the capacity queue", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const h = mount(workspace());
+  const exec = vi.spyOn(h.sandbox, "exec").mockRejectedValueOnce(new SandboxCapacityError());
+  const { job } = h.runner.start(asker, { ...home, ask: "Only once" });
+  await h.runner.drain();
+  await vi.advanceTimersByTimeAsync(60_000);
+  await h.runner.drain();
+  expect(exec).toHaveBeenCalledTimes(1);
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: expect.stringMatching(/review/i) });
+  expect(h.prompts).toEqual([]);
+});
+
+test("repeated capacity failures back off, stop after a bounded wait and leave a fresh turn usable", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const h = mount(workspace());
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValue(new SandboxCapacityError());
+  const { job } = h.runner.start(asker, { ...home, ask: "First" });
+  await h.runner.drain();
+  await vi.advanceTimersByTimeAsync(30_000);
+  await h.runner.drain();
+  expect(stage).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(600_000);
+  await h.runner.drain();
+  expect(stage).toHaveBeenCalledTimes(6);
+  expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/cloud computer.*try again/i) });
+  expect(h.prompts).toEqual([]);
+  stage.mockRestore();
+  h.runner.say(asker, job, "Try another task");
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Try another task"]);
+});
+
+test("a pending approval answer is delivered once after the pool frees up", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
+  const h = mount(workspace(), (prompt) => (prompt === "Choose" ? { calls: [question] } : {}));
+  const { job } = h.runner.start(asker, { ...home, ask: "Choose" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("waiting_approval");
+  vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  h.runner.approve(asker, { job, callId: "q", allow: true, input: "Green" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("queued");
+  expect(() => h.runner.approve(asker, { job, callId: "q", allow: true })).toThrow(/not waiting/);
+  await vi.advanceTimersByTimeAsync(15_000);
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Choose", "Owner answered your question: Green"]);
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.store.eventsAfter(job, 0).filter((event) => event.kind === "approval_res")).toHaveLength(1);
+});
+
+test("a retry rechecks access and never spends quota after the payer loses access", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  let authorized = true;
+  const h = mount(
+    workspace(),
+    undefined,
+    () => authorized,
+    () => authorized,
+  );
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const { job } = h.runner.start(asker, { ...home, ask: "First", owner: city });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("queued");
+  authorized = false;
+  await vi.advanceTimersByTimeAsync(15_000);
+  await h.runner.drain();
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(h.prompts).toEqual([]);
+  expect(h.store.getJob(job)?.state).toBe("failed");
+  expect(h.meter.used(asker)).toBe(0);
+});
+
+test("a resident who lost the required profile standing while queued cannot run that profile", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  let curator = true;
+  const h = mount(
+    workspace(),
+    undefined,
+    () => false,
+    (who) => who !== "curator" || curator,
+  );
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new SandboxCapacityError());
+  const { job } = h.runner.start(asker, { ...home, profile: "operations", ask: "Check events" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("queued");
+  curator = false;
+  await vi.advanceTimersByTimeAsync(15_000);
+  await h.runner.drain();
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(h.prompts).toEqual([]);
+  expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/curator/i) });
+});
+
+test("a saturated payer waits in order without blocking another payer or exceeding the limit across runners", async () => {
+  const root = workspace();
+  const config = Config({ running: 2, maxPerPerson: 1 });
+  let release!: () => void;
+  let entered!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const first = mount(
+    root,
+    async () => {
+      entered();
+      await hold;
+      return {};
+    },
+    undefined,
+    undefined,
+    undefined,
+    config,
+  );
+  const second = mount(root, undefined, undefined, undefined, undefined, config);
+  const { job } = first.runner.start(asker, { ask: "Running" });
+  await started;
+  try {
+    const a = second.runner.start(asker, { ask: "First in line" });
+    const b = second.runner.start(asker, { ask: "Second in line" });
+    second.runner.start(other, { ask: "Free slot" });
+    await second.runner.drain();
+    expect(second.prompts).toEqual(["Free slot"]);
+    expect(second.store.getJob(a.job)).toMatchObject({ state: "queued", error: expect.stringMatching(/cloud computer/i) });
+    expect(second.store.getJob(b.job)?.state).toBe("queued");
+    expect(second.store.getJob(job)?.state).toBe("running");
+  } finally {
+    release();
+    await first.runner.drain();
+  }
+  expect(first.prompts).toEqual(["Running", "First in line", "Second in line"]);
+});
+
+test("a bounded waiting list refuses excess requests before accepting their request IDs", async () => {
+  const h = mount(workspace(), undefined, undefined, undefined, undefined, Config({ running: 1, maxPerPerson: 1 }));
+  for (let i = 0; i < 5; i++) h.runner.start(asker, { ask: String(i) });
+  const extra = { id: "later", ask: "Extra" };
+  expect(() => h.runner.start(asker, extra)).toThrow(/queue.*full.*try again/i);
+  expect(h.store.findJobByClientId(city, asker, extra.id)).toBeUndefined();
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["0", "1", "2", "3", "4"]);
+  h.runner.start(asker, extra);
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toBe("Extra");
+});
 
 test("Pi steers at a tool boundary and waits for the final answer before a follow-up in the same run", async () => {
   let job = "";
