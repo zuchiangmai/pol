@@ -74,7 +74,7 @@ function parseCursor(from: string): { at: bigint; cid: Cid } {
   const dot = from.indexOf(".");
   if (dot < 0) throw new BadRequest("from is not a cursor of this host");
   try {
-    return { at: BigInt(from.slice(0, dot)), cid: Cid.parse(from.slice(dot + 1)) };
+    return { at: int("from", from.slice(0, dot)), cid: Cid.parse(from.slice(dot + 1)) };
   } catch {
     throw new BadRequest("from is not a cursor of this host");
   }

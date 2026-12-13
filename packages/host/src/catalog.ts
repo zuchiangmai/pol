@@ -186,6 +186,24 @@ function parseHeader(bytes: Uint8Array): Header {
   return h;
 }
 
+export function removedAncestors(removals: readonly Header[], targets: readonly Cid[], lookup: Lookup): Cid[] {
+  if (!removals.length || !targets.length) return [];
+  const want = new Map(targets.map((cid) => [cid.toString(), cid]));
+  const found: Cid[] = [];
+  const seen = new Set<string>();
+  const stack = removals.flatMap((removal) => removal.prev);
+  while (stack.length && found.length < want.size) {
+    const id = (stack.pop() as Cid).toString();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const match = want.get(id);
+    if (match) found.push(match);
+    const rec = lookup(id);
+    if (rec) stack.push(...rec.prev);
+  }
+  return found;
+}
+
 export class Catalog {
   private readonly db: DatabaseSync;
   readonly clean: boolean;
@@ -386,7 +404,7 @@ export class Catalog {
     return true;
   }
 
-  syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = this.now()): Cid[] {
+  syncCurrentPath(by: string, type: string, key: string, lookup: Lookup, nowMs = this.now(), pruneReplaced = true): Cid[] {
     const nowInt = Math.trunc(nowMs);
     const s = this.stmt("select cid, at, is_gone, header from heads where by_did = ? and type = ? and key = ?");
     s.setReadBigInts(true);
@@ -431,7 +449,12 @@ export class Catalog {
       const id = r.cid.toString();
       if (!currentIds.has(id) && r.header.body !== null && !goneIds.has(id)) replaced.push(r.cid);
     }
-    return replaced;
+    if (pruneReplaced || !replaced.length) return replaced;
+    return removedAncestors(
+      held.filter((r) => r.header.body === null).map((r) => r.header),
+      replaced,
+      activeLookup,
+    );
   }
 
   private appendFrontierChange(entry: Omit<FrontierChange, "seq">): void {

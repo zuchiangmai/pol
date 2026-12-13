@@ -36,8 +36,8 @@ function send(opts: HostOptions, header: Header, body: ValueMap | null): Promise
   return deliver(opts, decode(encode(request)));
 }
 
-describe("invariants that do not hold yet: each test passes while its counterexample stands and fails once it is fixed", () => {
-  it.fails("a removal discards the body of every version it follows also when the version between them arrives after the removal", async () => {
+describe("record storage, comparison and service routing", () => {
+  it("a removal discards the body of every version it follows also when the version between them arrives after the removal", async () => {
     const first = { n: 1 };
     const second = { n: 2 };
     const v1 = await signRecord({ by: ALICE, to: CITY, type: "ev/event", key: "k", at: T, body: bodyCid(first) }, alice);
@@ -57,17 +57,20 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     expect(store.hasBody(bodyCid(first))).toBe(false);
   });
 
-  it.fails("GET zu-recs refuses a cursor whose time lies outside signed 64 bits with 400, as it refuses since and until", async () => {
+  it("GET zu-recs refuses a cursor whose time lies outside signed 64 bits with 400, as it refuses since and until", async () => {
     const storage = openStorage();
     const v1 = await signRecord({ by: ALICE, to: CITY, type: "ev/event", key: "k", at: T, body: null }, alice);
     await send({ storage, keys: KEYS }, v1, null);
     const handler = createHandler({ storage, keys: KEYS });
-    const from = `${2n ** 63n}.${recordCid(v1)}`;
-    const res = await handler(new Request(`${HOST}/.well-known/zu-recs?by=${ALICE}&from=${from}`));
-    expect(res.status).toBe(400);
+    const limit = 2n ** 63n;
+    for (const at of [limit, -limit - 1n, limit - 1n, -limit]) {
+      const from = `${at}.${recordCid(v1)}`;
+      const res = await handler(new Request(`${HOST}/.well-known/zu-recs?by=${ALICE}&from=${from}`));
+      expect(res.status).toBe(at >= limit || at < -limit ? 400 : 200);
+    }
   });
 
-  it.fails("POST zu-svc answers 404 for a call named constructor on a service with call wards", async () => {
+  it("POST zu-svc answers 404 for a call named constructor on a service with call wards", async () => {
     const d = service({ $type: "svc", v: 1, name: "echo", calls: { say: { args: { type: "map" }, ret: { type: "map" } } } });
     const services = new Services();
     services.load(CITY, provider(d, { say: async () => ({}) }, undefined, { say: { allows: () => true } }));
@@ -76,7 +79,7 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     expect(res.status).toBe(404);
   });
 
-  it.fails("a kept set to compare stays the set read afresh after the host forgets a person", async () => {
+  it.each([ALICE, BOB])("a kept set matches a fresh comparison when the host forgets %s", async (forgotten) => {
     const storage = openStorage();
     const sets = new DiffSets(storage, 1_000_000);
     const a = await signRecord({ by: ALICE, to: CITY, type: "ev/event", key: "a", at: T, body: null }, alice);
@@ -85,7 +88,20 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     await send({ storage, keys: KEYS }, b, null);
     const filter = { to: CITY, type: "ev/event" };
     expect(sets.view(filter).size).toBe(2);
-    storage.forget(BOB);
+    const frontier = { ...filter, frontier: true };
+    expect(sets.view(frontier).size).toBe(2);
+    expect(() =>
+      storage.write(() => {
+        storage.forget(forgotten);
+        throw new Error("cancel");
+      }),
+    ).toThrow("cancel");
+    expect(sets.view(filter).size).toBe(2);
+    storage.forget(forgotten);
     expect(sets.view(filter).size).toBe(diffSet(storage, filter).size);
+    expect(sets.view(frontier).size).toBe(diffSet(storage, frontier).size);
+    await send({ storage, keys: KEYS }, forgotten === ALICE ? a : b, null);
+    expect(sets.view(filter).size).toBe(2);
+    expect(sets.view(frontier).size).toBe(2);
   });
 });
