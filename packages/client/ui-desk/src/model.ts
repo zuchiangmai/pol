@@ -4,9 +4,14 @@ import type { Looks } from "@pol/ui-kit/app-look";
 import type { PageLink } from "@pol/ui-layout";
 
 export function deskLinks(links: readonly PageLink[]) {
-  const tiles = links.flatMap(({ key, desk, picture, title, path }) =>
-    desk === "tile" && "app" in picture ? [{ key, title, path, icon: picture.app.icon }] : [],
-  );
+  const tiles = links
+    .filter((page) => page.desk === "tile")
+    .map(({ key, title, path, picture }) => ({
+      key,
+      title,
+      path,
+      ...("app" in picture ? picture.app : { icon: `p-${picture.art}`, ...(picture.ground ? { ground: picture.ground } : {}) }),
+    }));
   const target = links.find((link) => link.add);
   const add = target?.add && { ...target.add, path: target.path };
   return { tiles, add, pages: links };

@@ -58,22 +58,30 @@ export function AppTile({ app, look, said, open, warm, activate, still }: AppTil
 }
 
 export function PageTile({
-  title,
-  icon,
+  tile,
   open,
   still,
+  full,
 }: {
-  readonly title: string;
-  readonly icon: string;
+  readonly tile: { readonly title: string; readonly icon: string; readonly color?: string; readonly ground?: string };
   readonly open: () => void;
   readonly still?: boolean | undefined;
+  readonly full?: boolean;
 }): ReactNode {
-  return (
+  const mark = { icon: tile.icon, color: tile.color ?? "blue" };
+  const ground = tile.ground ? `${markClass(mark)} ${tile.ground}` : markClass(mark);
+  const icon = <Icon name={markIcon(mark)} />;
+  return full ? (
+    <button className={`tile ${ground}`} type="button" style={groundOf(mark)} onClick={open}>
+      {icon}
+      <span>{tile.title}</span>
+    </button>
+  ) : (
     <button className="tile" type="button" inert={still} onClick={open}>
-      <span className={`tile-mark ${icon}`}>
-        <Icon name={icon} />
+      <span className={`tile-mark ${ground}`} style={groundOf(mark)}>
+        {icon}
       </span>
-      <span className="tile-name">{title}</span>
+      <span className="tile-name">{tile.title}</span>
     </button>
   );
 }

@@ -143,6 +143,90 @@ test("what an app draws into home.apps is drawn on the desktop, and drawn again 
   await vi.waitFor(() => expect(frame.box.querySelector("#desk .widgets .press")?.textContent).toBe("按了 1 次"));
 });
 
+test("home contributions stay interactive through theme switches and leave with their owner", async () => {
+  root.layout.go("/");
+  let presses = 0;
+  const owner = root.use({
+    name: "late-widget",
+    inject: ["views"],
+    apply: (ctx: Context) => {
+      ctx.views.register("home.apps", () =>
+        v(
+          "button",
+          {
+            class: "late-widget",
+            onClick: () => {
+              presses += 1;
+            },
+          },
+          `Tap ${presses}`,
+        ),
+      );
+    },
+  });
+  await owner;
+  for (const [theme, selector] of [
+    [THEMES.pages, "#desk"],
+    [THEMES.classic, "#desk-classic"],
+    [THEMES.now, "#desk-now"],
+  ] as const) {
+    expect(root.theme.choose(theme)).toBe(true);
+    const button = () => frame.box.querySelector<HTMLButtonElement>(`${selector} .late-widget`);
+    await vi.waitFor(() => expect(button()?.textContent).toBe(`Tap ${presses}`), { timeout: 2000 });
+    expect(frame.box.querySelectorAll(".late-widget")).toHaveLength(1);
+    button()?.click();
+    await vi.waitFor(() => expect(button()?.textContent).toBe(`Tap ${presses}`));
+  }
+  expect(presses).toBe(3);
+  await owner.dispose();
+  await vi.waitFor(() => expect(frame.box.querySelector(".late-widget")).toBeNull());
+  root.theme.choose(THEMES.pages);
+  localStorage.removeItem("pol.theme");
+});
+
+test("every home shows mounted page art and applies a replacement's icon, title and destination", async () => {
+  const mount = (custom: boolean) =>
+    root.use({
+      name: "late-page",
+      inject: ["layout"],
+      apply: (ctx: Context) => {
+        ctx.layout.page({
+          key: "journal",
+          exact: [custom ? "/replacement" : "/journal"],
+          title: () => (custom ? "New Journal" : "Journal"),
+          navigation: {
+            order: 12,
+            desk: "tile",
+            picture: custom ? { app: { icon: "i-gear", color: "green" } } : { art: "stele" },
+          },
+        });
+      },
+    });
+  const item = (name: string) => [...frame.box.querySelectorAll<HTMLButtonElement>("button.tile")].find((el) => el.textContent === name);
+  for (const theme of [THEMES.pages, THEMES.classic, THEMES.now]) {
+    root.layout.go("/");
+    expect(root.theme.choose(theme)).toBe(true);
+    const first = mount(false);
+    await first;
+    await vi.waitFor(() => expect(item("Journal")?.querySelector("use")?.getAttribute("href")).toBe("#p-stele"), { timeout: 2000 });
+    item("Journal")?.click();
+    expect(root.layout.panelInfo.getSnapshot().path).toBe("/journal");
+    root.layout.go("/");
+    await first.dispose();
+    const next = mount(true);
+    await next;
+    await vi.waitFor(() => expect(item("New Journal")?.querySelector("use")?.getAttribute("href")).toBe("#i-gear"));
+    expect(item("Journal")).toBeUndefined();
+    item("New Journal")?.click();
+    expect(root.layout.panelInfo.getSnapshot().path).toBe("/replacement");
+    root.layout.go("/");
+    await next.dispose();
+    await vi.waitFor(() => expect(item("New Journal")).toBeUndefined());
+  }
+  root.theme.choose(THEMES.pages);
+  localStorage.removeItem("pol.theme");
+});
+
 test("pointerdown on an app tile activates the app before click fires", async () => {
   const warmed: string[] = [];
   const activated: string[] = [];
