@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeHeld } from "@pol/contract/identity";
 import { podScope } from "@pol/contract/pod";
-import { nodeRecordDbPath, openNodeFileDb, openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
+import { DataService } from "@pol/device";
+import { NodeStorageService, nodeRecordDbPath, openNodeFileDb, openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { blobRef, bodyCid, encode, recordCid, secretKeySigner, signRecord } from "@pol/zu";
+import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { buildDeviceRuntimeBoot, startCommandRuntime } from "../src/runtime.ts";
 
@@ -190,3 +192,61 @@ test("an offline visitor reuses only the matching origin's public city cache wit
     vi.unstubAllEnvs();
   }
 });
+
+test("a second city cannot put acknowledged records and files back on the legacy outbox", async () => {
+  const { dir } = await legacyDevice();
+  const runtime = await startCommandRuntime({ dir, profile: "cli", city: cityA, local: true });
+  try {
+    const root = runtime.app.ctx;
+    const scope = root.activePod;
+    const records = root.nodeStorage.recordDb(scope.store.name);
+    const files = root.nodeStorage.fileDb(scope.files.name);
+    const acknowledged = (await records.slices([{ by: first }])).find((row) => row.to === cityA);
+    const file = (await files.load())[0];
+    if (!acknowledged || !file) throw new Error("Missing legacy outbox entry");
+    const { delivery, queued, ...record } = acknowledged;
+    expect(delivery).toBe("pending");
+    expect(queued).toBe(15);
+    await records.putRecord(record);
+    await files.update({ cid: file.cid, type: file.type, size: file.size, sentOrigins: ["https://sent.example.org"] });
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+  const reopened = await startCommandRuntime({ dir, profile: "cli", city: cityB, local: true });
+  try {
+    const root = reopened.app.ctx;
+    expect(root.store.pending().map((entry) => entry.queued)).toEqual([16]);
+    const inventory = await root.files.inventory();
+    expect(inventory).toMatchObject([{ sentOrigins: ["https://sent.example.org"] }]);
+    expect(inventory[0]?.delivery).toBeUndefined();
+  } finally {
+    await reopened.dispose({ flush: false });
+  }
+}, 30_000);
+
+test("unattributed encrypted drafts stay in the untouched legacy database and never enter either account", async () => {
+  const { dir } = await legacyDevice();
+  const shared = new Context();
+  const drafts = (ctx: Context) => ctx.intercept("data", { read: ["draft/item"], write: ["draft/item"] }).data;
+  try {
+    await shared.use(NodeStorageService, { dir });
+    await shared.use(DataService, { name: "pol-data", space: "personal" });
+    await drafts(shared).write("draft/item", "one", { text: "unknown owner" });
+    expect(await drafts(shared).read("draft/item")).toHaveLength(1);
+  } finally {
+    await shared.fiber.dispose();
+  }
+  const file = join(dir, "data-pol-data_3apersonal.sqlite");
+  const original = readFileSync(file);
+  const runtime = await startCommandRuntime({ dir, profile: "mcp", city: cityA, local: true });
+  try {
+    const root = runtime.app.ctx;
+    expect(await drafts(root).read("draft/item")).toEqual([]);
+    expect(await root.identity.commands.unlock.run({ did: second })).toMatchObject({ ok: true });
+    expect(await drafts(root).read("draft/item")).toEqual([]);
+    await drafts(root).write("draft/item", "one", { text: "second" });
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+  expect(readFileSync(file)).toEqual(original);
+}, 30_000);
