@@ -35,6 +35,7 @@ import { applyStudioTextEdit, bakeStaticSite, FOUNDATION_STYLES, normalizeSlug }
 import { cleanHref } from "./lib/blocks.ts";
 import { type PromptTool, promptLaunch, promptTool, uploadPrompt } from "./lib/prompt.ts";
 import { writeZip } from "./lib/zip.ts";
+import { usePortfolioFrame } from "./portfolio-frame.ts";
 import { formatSpace } from "./sheets.tsx";
 import { Sigil } from "./site.tsx";
 import type { Env, StudioTab, T } from "./store.ts";
@@ -188,6 +189,8 @@ export function Studio({
     mountedRef.current = { sig: styleSignature, srcDoc: injectIdiomorphBridge(bakedPreview.homeHtml), gen: mountedRef.current.gen + 1 };
   }
   const previewGen = mountedRef.current.gen;
+  const editorFrame = usePortfolioFrame(g.me, face.watchPortfolio, previewGen);
+  const visitorFrame = usePortfolioFrame(g.me, face.watchPortfolio, String(visitorSlug));
 
   useEffect(() => {
     if (loadedGenRef.current !== previewGen) return;
@@ -359,21 +362,16 @@ export function Studio({
   const sendPrompt = async (rawInput?: string): Promise<void> => {
     if (closed || g.aiBusy) return;
     const text = (rawInput ?? chatText).trim();
-    if (!text && !ui.inspireDna && attachments.length === 0) return;
+    if (!text && attachments.length === 0) return;
     setChatText("");
     const materialsText = attachments.map((a) => `【${a.label}】\n${a.text}`).join("\n\n");
-    const inspireDna = ui.inspireDna;
-    const inspireAuthor = ui.inspireAuthor;
     setAttachments([]);
-    if (inspireDna) uiActions.setInspiration("", "");
     setActiveArticleId(null);
     setZen(false);
     setDrawerOpen(false);
     try {
       await face.generateStudioSite({
         prompt: text,
-        ...(inspireDna ? { inspireDna } : {}),
-        ...(inspireAuthor ? { inspireAuthor } : {}),
         ...(materialsText ? { materialsText } : {}),
       });
     } catch (err) {
@@ -763,7 +761,7 @@ export function Studio({
             {tab === "home" ? (
               <>
                 {studio.externalHtml ? (
-                  <div className="gs-inspire-banner">
+                  <div className="gs-import-banner">
                     <span>{t("Using an imported custom webpage. Click text on the right to edit, or switch back to a template.")}</span>
                     {!closed ? (
                       <button
@@ -1260,19 +1258,6 @@ export function Studio({
 
             {tab === "style" ? (
               <>
-                {ui.inspireDna ? (
-                  <div className="gs-inspire-banner">
-                    <span>
-                      {t("Borrowing layout vibe from @{author} (layout only, never their personal content)", {
-                        author: ui.inspireAuthor || "garden",
-                      })}
-                    </span>
-                    <button type="button" className="gs-mini-btn" onClick={() => uiActions.setInspiration("", "")}>
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  </div>
-                ) : null}
-
                 <div className="gs-card-sec">
                   <div className="gs-sec-title">{t("Curated Styles")}</div>
                   <div className="gs-style-grid">
@@ -1512,8 +1497,9 @@ export function Studio({
                 sandbox="allow-scripts"
                 referrerPolicy="no-referrer"
                 srcDoc={mountedRef.current.srcDoc}
-                onLoad={() => {
+                onLoad={(event) => {
                   loadedGenRef.current = previewGen;
+                  editorFrame(event.currentTarget);
                   iframeRef.current?.contentWindow?.postMessage({ type: "garden:morph", html: latestHtmlRef.current }, "*");
                 }}
               />
@@ -1654,6 +1640,7 @@ export function Studio({
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
             srcDoc={visitorHtml}
+            onLoad={(event) => visitorFrame(event.currentTarget)}
           />
           <nav className="gs-visitor-bar">
             <span>

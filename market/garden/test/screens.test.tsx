@@ -63,6 +63,14 @@ const EXHIBITS: readonly Exhibit[] = [
   },
 ];
 
+test("the public plaque only links to the creator, including on a static site", async () => {
+  const hall = await page("", { exhibits: EXHIBITS });
+  const link = hall.querySelector<HTMLAnchorElement>('.gh-plaque[href="/@eve"]');
+  expect(link?.textContent).toContain("伊芙");
+  expect(link?.closest(".gh-plaque-row")?.querySelectorAll("button, [role=button], a")).toHaveLength(1);
+  expect(hall.querySelector('.gh-hit[href="/@eve"]')).not.toBeNull();
+});
+
 const grip = (id: string): string => `[data-block="${id}"] .dr-grip`;
 
 const SCREENS: Readonly<Record<string, () => Promise<HTMLElement>>> = {

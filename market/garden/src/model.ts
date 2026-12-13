@@ -1,5 +1,6 @@
 import type { ArchiveMaterialItem, ContactKind, CreatorEntry, MaterialChannel, Source } from "@pol/app-kit";
 import type { GardenCommands } from "./commands.ts";
+import type { WatchPortfolio } from "./portfolio.ts";
 
 declare module "cordis" {
   interface Context {
@@ -407,6 +408,7 @@ export interface Garden {
 }
 
 export interface GardenModel {
+  readonly watchPortfolio: WatchPortfolio;
   readonly sources: {
     readonly draft: Source<Draft>;
     readonly studio: Source<StudioDraft>;

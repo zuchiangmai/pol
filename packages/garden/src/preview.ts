@@ -32,6 +32,7 @@ function tags(html: string) {
       const parent = node.parent;
       if (
         Object.hasOwn(attrs, "data-share-image") ||
+        Object.hasOwn(attrs, "data-owner") ||
         /(?:^|\s)portrait(?:$|\s)/.test(attrs.class ?? "") ||
         (parent?.type === ELEMENT_NODE && /(?:^|\s)portrait(?:$|\s)/.test(parent.attributes.class ?? ""))
       )

@@ -159,7 +159,7 @@ test("an edited manuscript and its translation use distinct credit lines and ope
     });
   }
   for (const [target, key, edition] of [
-    [writer, "text", "orig"],
+    [writer, "text", ""],
     [translator, "translation", "en"],
   ] as const) {
     const page = await unwrapOutcome(model.commands.credits.run({ target }));
@@ -177,7 +177,7 @@ test("an edited manuscript and its translation use distinct credit lines and ope
         kind: "article",
         role: "creator",
         id: `zu://${desk}/arc/article/${key}`,
-        href: expect.stringContaining(`?article=${edition}`),
+        href: expect.stringMatching(edition ? /\?article=en$/ : /\?article=$/),
         isBasedOn: [`zu://${desk}/arc/deck/talk`],
       },
     ]);
