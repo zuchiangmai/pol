@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readLive } from "@pol/boot/config";
 import { Services, Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, provider, ward } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, signRecord, type ValueMap } from "@pol/zu";
@@ -18,6 +19,14 @@ import { type AgentTool, createBuiltinTools, resolveWorkspacePath, ToolRegistry 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BOB = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+test("image generation has its own time limit independent of chat and sandbox calls", () => {
+  const defaults = Config({ timeoutMs: 5_000, sandboxTimeoutMs: 10_000 });
+  expect(readLive(defaults.imageTimeoutMs)).toBe(120_000);
+  const custom = Config({ imageTimeoutMs: 180_000 });
+  expect(readLive(custom.imageTimeoutMs)).toBe(180_000);
+  expect(readLive(custom.timeoutMs)).toBe(60_000);
+});
 
 async function putRecord(
   storage: Storage,
