@@ -38,7 +38,7 @@ import {
 import { type ArticleFile, articleBytes, readArticle } from "./article.ts";
 import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
-import { catalogQueue } from "./catalog-jobs.ts";
+import { catalogQueue, retryableCatalogError } from "./catalog-jobs.ts";
 import { archiveCommands } from "./commands.ts";
 import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
@@ -923,7 +923,7 @@ export function archiveOf(
     },
     "archive.fill",
   );
-  const fillingCards = new Map<string, Promise<void>>();
+  const fillingCards = new Map<string, Promise<Error | undefined>>();
 
   const loadLinkCaches = async (cids?: readonly string[]): Promise<void> => {
     const targetCids =
@@ -959,7 +959,7 @@ export function archiveOf(
     return next;
   };
 
-  const retrieveCard = async (b: ArcBlock, city: string): Promise<void> => {
+  const retrieveCard = async (b: ArcBlock, city: string): Promise<Error | undefined> => {
     const stopped = () => fillDisposed || me() !== b.by || to() !== city || currentWorld().blocks.get(b.id)?.state === "drop";
     let linkHost = "";
     try {
@@ -977,7 +977,11 @@ export function archiveOf(
     const wantPic = !linkOnlySocial && b.pic === "" && initialWas.bare !== true && !initialWas.pic;
     if (!wantText && !wantCache && !wantPic) return;
     if (stopped()) return;
-    const card = await services.card(b.url, !linkOnlySocial).catch(() => null);
+    let retry: Error | undefined;
+    const card = await services.card(b.url, !linkOnlySocial).catch((error) => {
+      if (retryableCatalogError(error)) retry = error;
+      return null;
+    });
     if (stopped()) return;
     const firstServerPic = wantPic && card?.pictures && card.pictures.length > 0 ? card.pictures[0] : undefined;
     if (card) {
@@ -1008,15 +1012,17 @@ export function archiveOf(
         return changed ? body : undefined;
       });
     }
-    if (!wantPic || firstServerPic || stopped()) return;
-    const shotPic = services.shot ? await services.shot(b.url, stopped).catch(() => null) : null;
-    if (!shotPic || stopped()) return;
-    const latestBlock = currentWorld().blocks.get(b.id);
-    if (!latestBlock || latestBlock.state === "drop" || latestBlock.pic !== "") return;
-    await writeEdit(b.ref, (was) => (was.bare === true || was.pic ? undefined : { ...was, pic: shotPic }));
+    if (wantPic && !firstServerPic && !stopped() && services.shot) {
+      const shotPic = await services.shot(b.url, stopped).catch(() => null);
+      const latestBlock = currentWorld().blocks.get(b.id);
+      if (shotPic && !stopped() && latestBlock?.pic === "") {
+        await writeEdit(b.ref, (was) => (was.bare === true || was.pic ? undefined : { ...was, pic: shotPic }));
+      }
+    }
+    return retry;
   };
 
-  const fillCard = async (id: string): Promise<void> => {
+  const fillCard = async (id: string): Promise<Error | undefined> => {
     const b = currentWorld().blocks.get(id);
     if (b?.kind !== "link" || b.by !== me() || b.state === "drop") return;
     const running = fillingCards.get(b.ref);
@@ -1037,16 +1043,22 @@ export function archiveOf(
     data: ctx.data,
     ready: Promise.all([preferencesReady, localReady(slice)]).then(() => undefined),
     active: sameAccount,
-    waiting: (job) => !!catalogTarget(job)?.pending,
-    pause: breath,
+    state(job) {
+      const block = catalogTarget(job);
+      return !block ? "cancel" : block.pending ? "waiting" : "ready";
+    },
+    pause: ctx.clock.pause ? breath : undefined,
     async run(job) {
       const initial = catalogTarget(job);
       if (!initial) return;
-      if (initial.kind === "link") await fillCard(job.id).catch(() => undefined);
+      const retry = initial.kind === "link" ? await fillCard(job.id).catch(() => undefined) : undefined;
       const b = catalogTarget(job);
       if (!b || (b.kind !== "file" && b.kind !== "link")) return;
       const text = b.kind === "file" ? job.input.text : [b.desc, b.cachedText || b.body].filter(Boolean).join("\n").slice(0, CATALOG_TEXT);
-      if (!text?.trim()) return;
+      if (!text?.trim()) {
+        if (retry) throw retry;
+        return;
+      }
       const source: CatalogSource = { kind: b.kind, title: b.title, lang: job.input.lang, text };
       const first = await services.catalog(source);
       if (!first || !catalogTarget(job)) return;
@@ -1712,7 +1724,9 @@ export function archiveOf(
       await load();
     },
 
-    fillCard,
+    async fillCard(id) {
+      await fillCard(id);
+    },
     async card(url): Promise<ArcCard | null> {
       const got = await services.card(url).catch(() => null);
       if (!got) return null;

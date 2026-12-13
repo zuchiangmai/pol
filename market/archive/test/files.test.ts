@@ -533,3 +533,162 @@ test("search and index hide saved multilingual metadata when a public item becom
   }
   device.dispose();
 });
+
+test("an AI service busy for more than three attempts recovers without reopening Archive", async () => {
+  let tries = 0;
+  const { api, read, device, world } = open({
+    services: {
+      ai: async () => {
+        if (++tries <= 3) throw failure("busy");
+        return catalogReply();
+      },
+    },
+  });
+  try {
+    await read();
+    const saved = await api.commands.addItem.run(upload);
+    if (!saved.ok) throw new Error(saved.error.code);
+    await vi.waitFor(() => expect(world().blocks.get(saved.data.id)?.catalog?.entries).toEqual(descriptions));
+    expect(tries).toBe(4);
+    expect(await jobs(device)).toHaveLength(0);
+    expect(device.records("arc/file")).toHaveLength(1);
+    expect(await api.commands.search.run({ query: "peripheral clocks" })).toMatchObject({
+      ok: true,
+      data: { items: [{ id: saved.data.id }] },
+    });
+  } finally {
+    device.dispose();
+  }
+});
+
+test("busy catalog requests back off to a maximum interval of five minutes", async () => {
+  const { device, read } = open();
+  await read();
+  const attempts: number[] = [];
+  let elapsed = 0;
+  const queue = catalogQueue({
+    data: device.ctx.data,
+    ready: Promise.resolve(),
+    active: () => true,
+    async run() {
+      attempts.push(elapsed);
+      if (attempts.length < 6) throw failure("busy");
+    },
+    async pause(ms) {
+      elapsed += ms;
+    },
+  });
+  try {
+    await queue.add({ id: "1".repeat(64), by: ADA, city: CITY, title: "deck", input: upload.tidy });
+    await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+    expect(attempts).toEqual([0, 3000, 18000, 78000, 378000, 678000]);
+  } finally {
+    queue.dispose();
+    device.dispose();
+  }
+});
+
+test("a delayed catalog retry lets the next upload through and is canceled on close", async () => {
+  const { device, read } = open();
+  await read();
+  const delayed = gateOf();
+  const calls: string[] = [];
+  const first = { id: "1".repeat(64), by: ADA, city: CITY, title: "first", input: upload.tidy };
+  const second = { ...first, id: "2".repeat(64), title: "second" };
+  const queue = catalogQueue({
+    data: device.ctx.data,
+    ready: Promise.resolve(),
+    active: () => true,
+    async run(job) {
+      calls.push(job.title);
+      if (job.id === first.id) throw failure("offline");
+    },
+    pause: () => delayed.wait,
+  });
+  try {
+    await queue.add(first);
+    await queue.add(second);
+    await device.settle();
+    expect(calls).toEqual(["first", "second"]);
+    expect((await jobs(device)).map((x) => x.value.job?.id)).toEqual([first.id]);
+    queue.dispose();
+    delayed.release();
+    await device.settle();
+    expect(calls).toEqual(["first", "second"]);
+    expect(await jobs(device)).toHaveLength(1);
+  } finally {
+    queue.dispose();
+    delayed.release();
+    device.dispose();
+  }
+});
+
+test("a temporarily unavailable link still gets a summary from its article after recovery", async () => {
+  let reads = 0;
+  const { api, read, world, device } = open({
+    services: {
+      link: async () => {
+        if (++reads === 1) throw failure("busy");
+        return { title: "Clock study", text: "睡眠规律性 and peripheral clocks" };
+      },
+      ai: async () => catalogReply(),
+    },
+  });
+  try {
+    await read();
+    const added = await api.commands.addItem.run({ channel: EVENT, kind: "link", url: "https://example.org/study", tidy: { lang: "en" } });
+    if (!added.ok) throw new Error(added.error.code);
+    await vi.waitFor(() => expect(world().blocks.get(added.data.id)?.catalog?.entries).toEqual(descriptions));
+    expect(reads).toBe(2);
+    expect(world().blocks.get(added.data.id)?.body).toBe("睡眠规律性 and peripheral clocks");
+    expect(device.calls.filter((c) => c.call === "chat")).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
+test.each(["private", "disabled"] as const)("a delayed retry is canceled when the upload becomes %s", async (change) => {
+  const gate = gateOf();
+  const ai = vi.fn(async () => {
+    throw failure("busy");
+  });
+  const { api, read, device, world } = open({ services: { ai } });
+  const paused = vi.fn(() => gate.wait);
+  const clock = vi.spyOn(device.ctx.clock, "pause").mockImplementation(async (ms) => {
+    if (ms) await paused();
+  });
+  try {
+    await read();
+    const added = await api.commands.addItem.run(upload);
+    if (!added.ok) throw new Error(added.error.code);
+    await vi.waitFor(() => expect(paused).toHaveBeenCalled());
+    if (change === "private") await api.mark(added.data.id, "mine");
+    else await api.setPref("tidy", false);
+    await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+    gate.release();
+    await device.settle();
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(world().blocks.get(added.data.id)?.catalog).toBeUndefined();
+  } finally {
+    device.dispose();
+    gate.release();
+    clock.mockRestore();
+  }
+});
+
+test("the queue does not automatically repeat an AI request declined by the city", async () => {
+  const ai = vi.fn(async () => {
+    throw failure("deny");
+  });
+  const { api, read, device, world } = open({ services: { ai } });
+  try {
+    await read();
+    const added = await api.commands.addItem.run(upload);
+    if (!added.ok) throw new Error(added.error.code);
+    await vi.waitFor(async () => expect(await jobs(device)).toHaveLength(0));
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(world().blocks.get(added.data.id)?.title).toBe("deck");
+  } finally {
+    device.dispose();
+  }
+});
