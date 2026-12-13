@@ -6,7 +6,7 @@ const materialNoun =
 const noStory =
   /(?:没(?:有)?|缺(?:少)?|尚未|没有|未|还差|只差|尚缺)[^。？！?\n]{0,18}(?:合成|图文|成稿|整理稿|文章)|(?:图文稿?|整理稿|文章)[^。？！?\n]{0,8}(?:缺失|还没|未完成)|\b(?:without|lacking|missing|no|not yet)\b.{0,24}\b(?:illustrated|article|story|recap|write[- ]?up)\b/iu;
 const request =
-  /(?:请(?:你)?|帮我|直接|开始|给我|替我|帮忙|然后|可以|就|再|并)(?:把|将)?[^。？!\n]{0,36}(?:整理|生成|起草|写|处理|制作|做|两(?:份|篇)?稿|两篇草稿)|(?:写成|做成|整理成|生成|制作|起草|撰写|写|做).{0,10}(?:图文|整理稿|文章|双稿|两稿)|\b(?:write|draft|prepare|produce|create|make|turn|generate|go ahead)\b/iu;
+  /(?:[请請](?:你)?|帮我|直接|开始|给我|替我|帮忙|然后|可以|就|再|并)(?:把|将)?[^。？!\n]{0,36}(?:整理|生成|起草|写|处理|制作|做|两(?:份|篇)?稿|两篇草稿)|(?:写成|做成|整理成|生成|制作|起草|撰写|写|做).{0,10}(?:图文|整理稿|文章|双稿|两稿)|\b(?:write|draft|prepare|produce|create|make|turn|generate|go ahead)\b/iu;
 const readOnly =
   /(?:只(?:要|列|看|问|查|检查)|不要|不用|不必|暂不|别|先不)(?:.{0,12})(?:写|做|整理|生成|处理|制作|列|候选|清单|盘点|起草)|不(?:写|做|整理|生成|处理|起草)|为什么|怎么|如何|研究一下|请问.*(?:能否|可以)|是否可以|先讨论|先分析|先不要|别急|(?:有没有|是否|有人|已经|谁).{0,16}(?:写过|做过|生成过|整理过|完成了)|(?:素材|材料|资料|活动|课件|录音)?(?:清单|列表|目录)|(?:只|仅)(?:要|做|写|生成)(?:一篇|一份)?(?:图文|整理稿)|\b(?:only list|(?:do not|don['’]t|never)\s+(?!publish|post|send|share)|no drafts?|how to|why|list of|only (?:a |the )?(?:story|manuscript))\b/iu;
 const statusQuestion =
@@ -17,7 +17,7 @@ const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|�
 const editedArticle = /图文|整理稿|成稿|文章|\b(?:illustrated|manuscript|story|article|edited (?:talk|transcript))\b/iu;
 const slidesAndTranscript =
   /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配上?|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
-const pair = /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two) drafts?\b/iu;
+const pair = /双稿|[两兩](?:份|篇)?(?:草)?稿|\b(?:both|two) drafts?\b/iu;
 const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
 const articleTitle =
   /((?:标题|题目)\s*(?:用|为|是|[:：])?|\b(?:title|headline)\s*:)\s*(?:《[^《》\r\n]{1,300}》|“[^“”\r\n]{1,300}”|"[^"\r\n]{1,300}")/giu;
@@ -25,7 +25,7 @@ const titleOnly =
   /(?:只|仅|单独|修改|调整|更改|改写|润色|优化|更换|重拟)[^。？！？，,；;\n]{0,24}(?:标题|题目)|(?:改|起|取|拟|写|换)(?:个|一个|一下|好|两个)?(?:标题|题目)|\b(?:(?:only|just|edit|change|replace|rewrite|suggest|update)\b[^.?!,;\n]{0,30}\b(?:titles?|headlines?)|(?:titles?|headlines?) (?:only|for (?:the )?(?:two|both)))\b/iu;
 const holdDrafts = /(?:不|别|勿|无需|不用|不要|不必)(?:再|先|开始)?(?:出稿|动笔|成文|开写)/u;
 const reviewOnlyClause =
-  /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
+  /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|發[佈布]|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
 
 export function recentEvent(events: readonly { kind: string; data: string }[]) {
   const rows = new Map<string, string>();
@@ -87,12 +87,29 @@ export function eventRequest(ask: string) {
   const action =
     (organize && (shortRequest.test(intent) || materialNoun.test(intent) || reference.test(intent))) ||
     /^(?:整理|做|写)(?:这|那|成|一下)|(?:就这场|就这个|这场|这个|该活动)[^。？！?\n]{0,8}(?:整理|处理)(?:一下)?[。！! ]*$/iu.test(intent);
+  const guard = intent
+    .replaceAll("請問", "请问")
+    .replaceAll("標題", "标题")
+    .replaceAll("題目", "题目")
+    .replaceAll("動筆", "动笔")
+    .replaceAll("無需", "无需")
+    .replaceAll("開", "开")
+    .replaceAll("僅", "仅")
+    .replaceAll("為什麼", "为什么")
+    .replaceAll("怎麼", "怎么")
+    .replaceAll("已經", "已经")
+    .replaceAll("寫", "写")
+    .replaceAll("檢查", "检查")
+    .replaceAll("嗎", "吗")
+    .replaceAll("沒", "没")
+    .replaceAll("別", "别")
+    .replaceAll("暫", "暂");
   const draft =
     links.size <= 1 &&
-    !titleOnly.test(intent) &&
-    !holdDrafts.test(intent) &&
-    !readOnly.test(intent) &&
-    !statusQuestion.test(intent) &&
+    !titleOnly.test(guard) &&
+    !holdDrafts.test(guard) &&
+    !readOnly.test(guard) &&
+    !statusQuestion.test(guard) &&
     (!article || both) &&
     (action || ((both || /\brecap\b/iu.test(intent)) && request.test(intent))) &&
     (!!slug || followup || (inventory && (missingOnly || /录音|音频|recording|audio/iu.test(intent))));

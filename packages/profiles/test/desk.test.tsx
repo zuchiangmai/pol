@@ -284,19 +284,23 @@ test("the page tree mounts and releases developer themes without a web bootstrap
   page = await boot(profiles.page, [layer(await silentHost())], { modules: MODULES });
   const { ctx } = page;
   const ids = () => ctx.theme.themes().map((entry) => entry.id);
+  const available = ["pol.pages", "pol.classic", "pol.now", "pol.agent"];
   try {
     expect(ids()).toEqual(["pol.classic"]);
     ctx.theme.setDeveloperMode(true);
     ctx.theme.setDeveloperMode(false);
     ctx.theme.setDeveloperMode(true);
-    await vi.waitFor(() => expect(ids()).toEqual(["pol.pages", "pol.classic", "pol.now"]), { timeout: 5000 });
+    await vi.waitFor(() => expect(ids()).toEqual(available), { timeout: 5000 });
     expect(ctx.theme.choose("pol.pages")).toBe(true);
+    expect(ctx.theme.choose("pol.agent")).toBe(true);
+    expect(ctx.theme.chosen()).toBe("pol.agent");
     ctx.theme.setDeveloperMode(false);
     await vi.waitFor(() => expect(ids()).toEqual(["pol.classic"]));
     expect(ctx.theme.chosen()).toBe("pol.classic");
     expect(ctx.theme.choose("pol.pages")).toBe(false);
+    expect(ctx.theme.choose("pol.agent")).toBe(false);
     ctx.theme.setDeveloperMode(true);
-    await vi.waitFor(() => expect(ids()).toEqual(["pol.pages", "pol.classic", "pol.now"]));
+    await vi.waitFor(() => expect(ids()).toEqual(available));
   } finally {
     ctx.theme.setDeveloperMode(false);
   }

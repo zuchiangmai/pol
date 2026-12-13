@@ -761,6 +761,24 @@
     },
     {
       "s": "Shared by"
+    },
+    {
+      "s": "{n, plural, one {# material} other {# materials}}"
+    },
+    {
+      "s": "No materials yet"
+    },
+    {
+      "s": "Upload Materials"
+    },
+    {
+      "s": "Last caption at {time}"
+    },
+    {
+      "s": "Slides"
+    },
+    {
+      "s": "Includes an article"
     }
   ],
   "card": [
@@ -19369,6 +19387,222 @@
     },
     {
       "s": "Remove a file to include this draft."
+    },
+    {
+      "s": "Apps"
+    },
+    {
+      "s": "Hosting"
+    },
+    {
+      "s": "Going"
+    },
+    {
+      "s": "Awaiting approval"
+    },
+    {
+      "s": "Discover"
+    },
+    {
+      "s": "Ended"
+    },
+    {
+      "s": "Happening now"
+    },
+    {
+      "s": "Event Reminders"
+    },
+    {
+      "s": "My Events"
+    },
+    {
+      "s": "Mute"
+    },
+    {
+      "s": "Upcoming events in the next seven days."
+    },
+    {
+      "s": "Events in the next 24 hours and events you hosted in the last 24 hours."
+    },
+    {
+      "s": "No matching reminders."
+    },
+    {
+      "s": "Show Dismissed Events"
+    },
+    {
+      "s": "Dismiss"
+    },
+    {
+      "s": "View Event"
+    },
+    {
+      "s": "Upload Materials"
+    },
+    {
+      "s": "Link Event"
+    },
+    {
+      "s": "Attach to Chat"
+    },
+    {
+      "s": "Change"
+    },
+    {
+      "s": "Event uploads are unavailable."
+    },
+    {
+      "s": "Search events or venues"
+    },
+    {
+      "s": "No matching events."
+    },
+    {
+      "s": "No events available yet."
+    },
+    {
+      "s": "Chat attachments won’t be added to the event."
+    },
+    {
+      "s": "Event unavailable"
+    },
+    {
+      "s": "Unlink Event"
+    },
+    {
+      "s": "Change Event"
+    },
+    {
+      "s": "Ended {time}"
+    },
+    {
+      "s": "Starts {time}"
+    },
+    {
+      "s": "Pol sends reminders in this chat while it’s open."
+    },
+    {
+      "s": "Topic or venue"
+    },
+    {
+      "s": "Materials go to the event archive and may need host approval."
+    },
+    {
+      "s": "The event you hosted is over. Want to see how it went?"
+    },
+    {
+      "s": "I found an event that matches “{topic}”."
+    },
+    {
+      "s": "You asked me to look for upcoming events. How about this one?"
+    },
+    {
+      "s": "Your event is underway. Do you need the event page?"
+    },
+    {
+      "s": "The event you signed up for is underway."
+    },
+    {
+      "s": "Your event starts {time}."
+    },
+    {
+      "s": "The event you signed up for starts {time}."
+    },
+    {
+      "s": "You’re hosting this event soon. Want to check the details?"
+    },
+    {
+      "s": "You signed up for this event. Should I remind you before it starts?"
+    },
+    {
+      "s": "I’ll remind you about “{title}” at {time} in this chat."
+    },
+    {
+      "s": "15 Min Before"
+    },
+    {
+      "s": "In 15 Min"
+    },
+    {
+      "s": "Save"
+    },
+    {
+      "s": "Organize Materials"
+    },
+    {
+      "s": "Generate Content"
+    },
+    {
+      "s": "Check the recording, transcript, slides and existing articles without writing anything."
+    },
+    {
+      "s": "Check Materials"
+    },
+    {
+      "s": "Match the speaker’s words to slides and timestamps."
+    },
+    {
+      "s": "Write an illustrated article with sources for readers who missed the event."
+    },
+    {
+      "s": "Generate Drafts"
+    },
+    {
+      "s": "What would you like to make from this event’s materials?"
+    },
+    {
+      "s": "Custom Request"
+    },
+    {
+      "s": "Only list the latest public materials for this event. Check recording and transcript coverage, slide access, photos and existing articles. Flag any gaps. Don’t write or publish anything."
+    },
+    {
+      "s": "Check the latest public materials for this event and prepare two drafts. Pair slides with the timed transcript and write an illustrated article with sources. Don’t publish."
+    },
+    {
+      "s": "Your event is over. Want to upload more materials or generate content from the recording and slides?"
+    },
+    {
+      "s": "I found the recording. Want to upload slides or generate content from the recording?"
+    },
+    {
+      "s": "I found the slides. Want to upload a recording or generate content from the slides?"
+    },
+    {
+      "s": "There’s already an article. Want to upload more materials or generate something else?"
+    },
+    {
+      "s": "Want to upload more materials or generate content from what’s here?"
+    },
+    {
+      "s": "Your event is over. Want to upload recordings, slides or photos?"
+    },
+    {
+      "s": "Would you like me to generate content from the event materials?"
+    },
+    {
+      "s": "Short Post"
+    },
+    {
+      "s": "Introduce the existing article without changing it."
+    },
+    {
+      "s": "Use the public materials you have. For slides with a transcript, add a recording and slides."
+    },
+    {
+      "s": "Generate Post"
+    },
+    {
+      "s": "Write a short article with sources using only verified public materials from this event. Ask me for missing details. Don’t publish."
+    },
+    {
+      "s": "Article Introduction"
+    },
+    {
+      "s": "Generate Introduction"
+    },
+    {
+      "s": "Write a short article with sources introducing the original public article for this event. Ask me if you can’t find it. Don’t edit the original or publish anything."
     }
   ]
 }

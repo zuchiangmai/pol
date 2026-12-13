@@ -38,10 +38,11 @@ test("the apps that fill the events pages from a table of places are woken with 
 });
 
 const EXPECTED: Readonly<Record<string, readonly string[]>> = {
-  archive: ["desk", "events"],
+  archive: ["demos", "desk", "events"],
   bulletin: ["desk"],
   card: ["app-hall", "events", "garden"],
   curate: ["desk", "embassy", "events"],
+  demos: ["desk"],
   echo: ["events"],
   events: ["card", "curate", "desk", "garden"],
   garden: ["desk", "garden", "passport", "who"],

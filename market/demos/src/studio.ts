@@ -34,6 +34,7 @@ import {
   type RunPluginActionResult,
   type SaveBotInput,
 } from "./commands.ts";
+import { eventSource } from "./event-calendar.ts";
 import { handoffTurns, hasPendingHandoff } from "./handoffs.ts";
 import { LIBRARY_KEY_PREFIX, libraryItems, MAX_LIBRARY_STARS, readStars } from "./library.ts";
 import {
@@ -2301,7 +2302,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   );
 
   return {
-    sources: { state },
+    sources: { state, calendar: eventSource(ctx) },
     commands,
   };
 }

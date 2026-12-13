@@ -45,7 +45,19 @@
   padding-top: calc(28px + env(safe-area-inset-top, 0px));
 }
 
-#desk-classic .top::before {
+#desk-classic .top .back-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: var(--ui-control-h);
+  color: var(--ui-accent);
+  flex: none;
+}
+#desk-classic .back-chat svg {
+  width: 18px;
+  height: 18px;
+}
+#desk-classic .top:not(:has(.back-chat))::before {
   content: "";
   flex: 0 1000 44px;
 }

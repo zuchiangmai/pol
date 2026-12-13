@@ -25,7 +25,7 @@ import { openingPages } from "./lib/opening-pages.ts";
 import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
 import { documentExcerpt } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
-import { ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
+import { ArchiveEventUpload, ArchiveRecap, ArchiveStrip, type MaterialsFace } from "./materials.tsx";
 import { ArchivePage } from "./page.tsx";
 import { ArchiveLatestQuick, ArchiveRecapsQuick, ArchiveRecordingsQuick } from "./quick.tsx";
 import { type ArchiveFace, archiveStore, type DeckBuildInput, type DropHeard, type Shown } from "./store.ts";
@@ -769,6 +769,9 @@ export function apply(ctx: Context): void {
         part,
       ),
     );
+  ctx.slots.inject("demos.materials", () =>
+    ctx.slots.register({ name: "demos.materials", key: "archive", locale: "archive", inject: () => block }, ArchiveEventUpload),
+  );
 
   const cardFace: ArchiveCardFace = {
     hooks: { archive, names, now: minute(ctx) },

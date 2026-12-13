@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { cell } from "@pol/app-kit/source";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
@@ -39,7 +40,7 @@ async function setupDock() {
       if (!item) throw new Error(selector);
       return item;
     });
-  return { device, model, box, button };
+  return { device, model, box, button, root, frame };
 }
 
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {
@@ -212,4 +213,90 @@ test("duplicate keeps the suffix within the Bot name limit even across emoji and
     await device.settle();
   }
   expect(device.records("demos/bot")).toHaveLength(3);
+});
+
+test("Demos receives a late Archive summary and keeps a single event, reply and dismissal across both chat entrances", async () => {
+  const { device, root, frame, box, button } = await setupDock();
+  const city = "did:zu:city";
+  const me = "did:zu:writer";
+  const ref = `${me}~talk`;
+  const now = Date.now();
+  const apps = ["events", "archive"].map((name) => ({ id: name, name, title: name, publisher: "pol", enabled: true }));
+  root.provide("apps");
+  root.set("apps", { list: () => apps });
+  root.emit("apps/changed");
+  root.slots.register(
+    { name: "main", key: "home-chat", children: { "desk.agent": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }) => renderSlot("desk.agent", { sub: "", home: true }, { entryKey: "demos" }),
+  );
+  root.slots.inject("demos.materials", () =>
+    root.slots.register({ name: "demos.materials", key: "archive", inject: () => ({}) }, ({ sub, view }) =>
+      view ? (
+        <span>{sub}</span>
+      ) : (
+        <button data-upload="" type="button">
+          Upload
+        </button>
+      ),
+    ),
+  );
+  device.serve("agent", async (call) => {
+    if (call === "state") return { key: "ok" };
+    if (call === "list") return { jobs: [] };
+    if (call === "bots-status") return { bots: [] };
+    return {};
+  });
+  device.seed(me, {
+    type: "ev/event",
+    key: "talk",
+    to: city,
+    body: { title: "Community Garden", start: now - 3600000, end: now - 600000, place: "Garden", about: "" },
+    at: now - 7200000,
+  });
+  device.seed(me, { type: "ev/review", key: ref, body: { ok: true }, to: city, at: now - 3600000 });
+  await device.settle();
+  await button(".dm-notice-view");
+  expect(box.querySelector(".dm-event-generate")).toBeNull();
+  const flags = (sources: string) => new Map([[ref, { sources, canUpload: true }]]);
+  const eventMaterials = cell(flags("empty"));
+  root.provide("domain.archive");
+  root.set("domain.archive", { eventMaterials });
+  const uploader = await button(".dm-event-card [data-upload]");
+  expect(box.querySelector(".dm-invitation")?.textContent).toContain("photos");
+  expect(box.querySelector(".dm-event-generate")).toBeNull();
+  eventMaterials.set(flags("recording"));
+  (await button(".dm-event-organize")).click();
+  expect(await button(".dm-event-card [data-upload]")).toBe(uploader);
+  await button(".dm-event-check");
+  expect(box.querySelector(".dm-invitation")?.textContent).toContain("slides");
+  (await button(".dm-event-generate")).click();
+  await button(".dm-event-custom");
+  await button(".dm-event-brief");
+  expect(box.querySelector(".dm-event-create")).toBeNull();
+  eventMaterials.set(flags("pair"));
+  await button(".dm-event-create");
+  expect(box.querySelector(".dm-invitation")?.textContent).toContain(
+    "upload more materials or generate content from the recording and slides",
+  );
+  expect(box.querySelector(".dm-notice-receipt")).toBeNull();
+  eventMaterials.set(flags("article"));
+  await vi.waitFor(() => expect(box.querySelector(".dm-event-create")).toBeNull());
+  expect((await button(".dm-event-brief")).textContent).toContain("Generate Introduction");
+  expect(box.querySelector(".dm-invitation")?.textContent).toContain("already an article");
+  eventMaterials.set(flags("pair"));
+  await button(".dm-event-create");
+  (await button(".dm-event-generate")).click();
+  (await button(".dm-notice-tools button")).click();
+  await button(".dm-linked-name");
+  frame.open("home-chat");
+  await button(".dm-home-apps");
+  expect(box.querySelectorAll(".dm-event-card")).toHaveLength(1);
+  expect(box.querySelector(".dm-linked-name")?.textContent).toContain("Community Garden");
+  expect(box.querySelector(".dm-composer-quote")?.textContent).toContain("recording and slides");
+  (await button(".dm-notice-tools button:last-child")).click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-event-card")).toBeNull());
+  frame.open("demos");
+  await vi.waitFor(() => expect(box.querySelector(".dm-home-apps")).toBeNull());
+  await button(".dm-linked-name");
+  expect(box.querySelector(".dm-event-card")).toBeNull();
 });

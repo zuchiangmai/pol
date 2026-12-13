@@ -21,10 +21,13 @@ let root: Context;
 let frame: Framed;
 let row: Fiber;
 let opened: string[];
+let apps: AppStatus[];
+let coordinator: boolean;
 
 beforeEach(async () => {
   viewport("phone");
-  const apps = [status("events", "活动", "p-theatre"), status("archive", "档案馆", "p-shelves")];
+  apps = [status("events", "活动", "p-theatre"), status("archive", "档案馆", "p-shelves")];
+  coordinator = false;
   opened = [];
   root = new Context();
   await root.use(ViewService, { open: ["home.apps"] });
@@ -40,6 +43,8 @@ beforeEach(async () => {
   });
   root.provide("keys");
   root.set("keys", { did: () => "did:zu:ada-0000000001" });
+  root.provide("city");
+  root.set("city", { now: () => ({ did: "did:zu:city", loaded: true, resident: true, roles: coordinator ? ["coordinator"] : [] }) });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
   row = root.use(desk);
   await row;
@@ -50,6 +55,40 @@ afterEach(async () => {
   document.body.replaceChildren();
   localStorage.removeItem("pol.theme");
   localStorage.removeItem("pol.dev-mode");
+});
+
+test("Agent opens Demos for coordinators, activates its companion apps and withdraws when the role is lost", async () => {
+  const provider = root.use({
+    inject: ["slots"],
+    apply(ctx: Context) {
+      ctx.slots.inject("desk.agent", () =>
+        ctx.slots.register({ name: "desk.agent", key: "demos", locale: "pol-shell", inject: () => ({}) }, ({ home }) => (
+          <output data-home={home}>Demos</output>
+        )),
+      );
+    },
+  });
+  await provider;
+  apps.push(status("demos", "Demos", "p-theatre"));
+  root.emit("apps/changed");
+  root.layout.go("/");
+  root.theme.setDeveloperMode(true);
+  expect(root.theme.choose(THEMES.agent)).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
+  expect(opened).toEqual([]);
+  coordinator = true;
+  root.emit("city/changed");
+  const output = () => frame.box.querySelector("output[data-home=true]")?.textContent;
+  await vi.waitFor(() => expect(output()).toBe("Demos"));
+  expect(new Set(opened)).toEqual(new Set(["id-events", "id-archive", "id-demos"]));
+  root.layout.go("/?apps=1");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull());
+  root.layout.go("/");
+  await vi.waitFor(() => expect(output()).toBe("Demos"));
+  coordinator = false;
+  root.emit("city/changed");
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull());
+  expect(output()).toBeUndefined();
 });
 
 test("Classic can receive a late identity control without remounting the desk", async () => {
@@ -144,7 +183,7 @@ test("the Now plugin can be removed and remounted without restarting the desk or
   expect(service.choose(THEMES.now)).toBe(false);
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull());
   await root.use(now);
-  expect(service.themes().map((entry) => entry.id)).toEqual([THEMES.classic, THEMES.now]);
+  expect(service.themes().map((entry) => entry.id)).toEqual([THEMES.classic, THEMES.now, THEMES.agent]);
   expect(service.choose(THEMES.now)).toBe(true);
   await vi.waitFor(() => expect(frame.box.querySelectorAll("#desk-now")).toHaveLength(1));
   expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
@@ -177,7 +216,7 @@ test("turning developer mode on unlocks 此刻 while keeping classic active unti
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
 
   svc?.setDeveloperMode(true);
-  expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic, THEMES.now]);
+  expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic, THEMES.now, THEMES.agent]);
   expect(svc?.chosen()).toBe(THEMES.classic);
 
   expect(svc?.choose(THEMES.now)).toBe(true);
@@ -186,4 +225,20 @@ test("turning developer mode on unlocks 此刻 while keeping classic active unti
   svc?.setDeveloperMode(false);
   expect(svc?.themes().map((one) => one.id)).toEqual([THEMES.classic]);
   await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull(), { timeout: 5000 });
+});
+
+test("Agent is opt-in and keeps the app grid usable when Demos isn't available", async () => {
+  root.layout.go("/");
+  expect(root.theme.choose("pol.agent")).toBe(false);
+  root.theme.setDeveloperMode(true);
+  expect(root.theme.chosen()).toBe(THEMES.classic);
+  expect(root.theme.choose("pol.agent")).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic .grid .tile")).not.toBeNull());
+  expect(root.layout.panelInfo.getSnapshot().path).toBe("/");
+  expect(opened).toEqual([]);
+  frame.box.querySelector<HTMLButtonElement>("#desk-classic .grid .tile")?.click();
+  expect(root.layout.panelInfo.getSnapshot().path).toBe("/events");
+  root.theme.setDeveloperMode(false);
+  expect(root.theme.chosen()).toBe(THEMES.classic);
+  expect(root.theme.choose("pol.agent")).toBe(false);
 });
