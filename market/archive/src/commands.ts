@@ -14,6 +14,7 @@ import {
   defineCommands,
   hashCommandInput,
   type Infer,
+  isManuscript,
   type Manuscript,
   manuscriptMarkdown,
   manuscriptProblems,
@@ -710,7 +711,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     fn: (chan: Chan, snap: Archive) => Promise<ActionOutcome<T>>,
   ): Promise<ActionOutcome<T>> =>
     guard(failNextStep, async () => {
-      const snap = await ops.readArchive();
+      const snap = await ops.readArchive("index");
       const chan = resolveChannel(raw, snap);
       if (!chan) return notFound("channel", missingNextStep);
       return fn(chan, snap);
@@ -1245,7 +1246,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               ...(resolvedFrom !== undefined ? { from: resolvedFrom } : {}),
             };
             const id = await ops.addItem(chan.id, item, args.private === true, normalizeSharer(args.sharer));
-            const after = await ops.readArchive();
+            const after = await ops.readArchive("index");
             const codes = blockCodeMap(after);
             return {
               ok: true,
@@ -1341,7 +1342,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               args.private === true,
               normalizeSharer(args.sharer),
             );
-            const after = await ops.readArchive();
+            const after = await ops.readArchive("index");
             const codes = blockCodeMap(after);
             return {
               ok: true,
@@ -1998,11 +1999,31 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       },
       run: ({ takeId, lang, part }, env) =>
         guard("Check city AI service availability and retry archive.translate.", async () => {
-          const snap = await ops.readArchive();
+          const snap = await ops.readArchive("index");
           const block = resolveBlock(takeId, snap);
-          if (block && (!block.may.see || block.private || block.state !== "open")) return cannotRead("takeId");
+          if (block && (!block.may.see || block.private || block.waiting || block.state !== "open")) return cannotRead("takeId");
           if (part === "article" && block?.kind !== "deck")
             return invalid("takeId", "Select a deck for an article.", "Run archive.list --kind deck.");
+          if (part === "article" && block && !block.articleCredits?.has(translationLang(lang))) {
+            if (block.archived) return cannotRead("takeId");
+            for (const code of new Set(["", "en", "zh-Hans", ...(block.articleCredits?.keys() ?? [])])) {
+              if (!block.articleCredits?.has(code)) continue;
+              const fresh = await ops.readArchive({ deck: block.ref, lang: code });
+              const live = fresh.blocks.get(block.id);
+              if (
+                fresh.me !== snap.me ||
+                fresh.here?.id !== snap.here?.id ||
+                !live?.may.see ||
+                live.private ||
+                live.waiting ||
+                live.state !== "open"
+              )
+                return cannotRead("takeId");
+              if (live.revision !== block.revision) return errOutcome("conflict", "The item changed.", "Reopen the deck and try again.");
+              const article = live.articles?.get(code);
+              if (article && isManuscript(article)) break;
+            }
+          }
           const resolvedTake = part === "article" && block ? block.id : block?.take || takeId.trim();
           const res = await ops.translateTake(resolvedTake, lang, env?.signal, part);
           return {

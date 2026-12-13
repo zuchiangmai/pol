@@ -1634,6 +1634,25 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(calls).toHaveLength(3);
   });
 
+  test.each(["mine", "hide", "drop"])("skips a synthetic recording with a %s mark until its owner reopens it", async (to) => {
+    const fixture = await lectureFixture();
+    const ref = `${fixture.RESIDENT}~tape-take-long`;
+    await fixture.put("arc/mark", ref, { to });
+    let calls = 0;
+    const { writer } = fixture.start({
+      callModel: async (messages) => {
+        calls++;
+        return fixture.reply(messages);
+      },
+    });
+    expect(await writer.runOnce()).toBe(0);
+    expect(calls).toBe(0);
+    expect(fixture.articles()).toHaveLength(0);
+    await fixture.put("arc/mark", ref, { to: "open" });
+    expect(await writer.runOnce()).toBe(1);
+    expect(calls).toBe(4);
+  });
+
   test.each(["private recording", "resident editions"])("skips a deck with %s before requesting a draft", async (scenario) => {
     const fixture = await lectureFixture();
     if (scenario === "private recording") {

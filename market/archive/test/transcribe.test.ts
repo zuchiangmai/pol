@@ -266,6 +266,167 @@ describe("recording editions", () => {
     device.dispose();
   });
 
+  test("retries a missing line and a temporary failure once on upload", async () => {
+    const requests: ReturnType<typeof inputOf>[] = [];
+    const { api, read, device } = open({
+      services: {
+        stt: mixed,
+        ai: async (_, input) => {
+          const req = inputOf(input);
+          const first = !requests.some((row) => row.lang === req.lang);
+          requests.push(req);
+          if (req.lang === "zh-Hans" && first) throw Object.assign(new Error("Busy"), { word: "busy" });
+          const times = first ? req.times.slice(0, 1) : req.times;
+          return { text: JSON.stringify({ segs: times.map((t) => ({ t, text: `Line ${t}` })) }), cut: false };
+        },
+      },
+    });
+    const id = await upload(api, read);
+    const w = await until(read, (x) => x.tapes.get(id)?.langs.get("zh-Hans")?.size === 2);
+    expect(w.tapes.get(id)?.langs.get("en")?.size).toBe(2);
+    expect(requests.filter((req) => req.lang === "en").map((req) => req.times)).toEqual([[150, 2100], [2100]]);
+    expect(requests.filter((req) => req.lang === "zh-Hans")).toHaveLength(2);
+    expect(w.editionRetries?.has(id)).not.toBe(true);
+    device.dispose();
+  });
+
+  test.each(["full", "offline"])(
+    "a persistent %s response leaves a manual retry and no charges from reading or reopening",
+    async (word) => {
+      const calls: string[] = [];
+      const fail: FakeService = async (_, input) => {
+        calls.push(inputOf(input).lang ?? "");
+        throw Object.assign(new Error(word), { word });
+      };
+      const one = open({ services: { stt: mixed, ai: fail } });
+      const id = await upload(one.api, one.read);
+      const paused = await until(one.read, (w) => w.editionRetries?.has(id) === true);
+      expect(paused.editionRetries?.get(id)).toEqual(["en", "zh-Hans"]);
+      const attempts = calls.length;
+      expect(attempts).toBe(word === "full" ? 1 : 4);
+      one.device.dispose();
+      const two = reopen(one);
+      two.device.serve("ai", fail);
+      await two.read();
+      await two.api.loadTapes([id]);
+      expect((await two.read()).editionRetries?.get(id)).toEqual(["en", "zh-Hans"]);
+      expect(calls).toHaveLength(attempts);
+      two.device.serve("ai", async (_, input) => ({
+        text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: `Line ${t}` })) }),
+        cut: false,
+      }));
+      await two.api.translateTake(id, "en");
+      expect((await two.read()).editionRetries?.get(id)).toEqual(["zh-Hans"]);
+      await two.api.translateTake(id, "zh");
+      expect((await two.read()).editionRetries?.has(id)).not.toBe(true);
+      expect(two.device.kept.get("arc/pref\u0000stt")).toEqual({ stt: [] });
+      two.device.dispose();
+    },
+  );
+
+  const articleBytes = (lang: string) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        lang,
+        title: "Title",
+        lead: "Lead",
+        sections: [{ title: "Chapter", t: 0, slide: 1, paragraphs: [{ t: 0, text: "Paragraph." }] }],
+      }),
+    );
+
+  test("uploading, translating and opening a selected deck never download unrelated manuscripts", async () => {
+    const { api, read, device } = open({
+      services: {
+        stt: mixed,
+        ai: async (_, input) => ({
+          text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: `Line ${t}` })) }),
+          cut: false,
+        }),
+      },
+    });
+    await read();
+    const cards = new Map<string, Uint8Array>();
+    const addRemote = (key: string, deck: string, lang: string) => {
+      const file = `remote-${key}`;
+      const bytes = articleBytes(lang);
+      cards.set(file, bytes);
+      device.seed(ALICE, { type: "arc/article", key, to: CITY, at: NOW + 1000, body: { deck, lang, file, size: bytes.length } });
+    };
+    const local = device.ctx.files.read;
+    const fetches: string[] = [];
+    vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+      if (cards.has(cid)) {
+        fetches.push(cid);
+        return cards.get(cid);
+      }
+      return local(cid);
+    });
+    const other = await api.addDeck(EVENT, { title: "Other", bytes: PDF, name: "other.pdf", type: "application/pdf", pages: 2 });
+    const otherRef = (await read()).blocks.get(other)?.ref;
+    if (!otherRef) throw new Error("Missing unrelated deck");
+    const unsubscribe = api.sources.archive.subscribe(() => undefined);
+    addRemote("other", otherRef, "en");
+    const take = await deckWithAudio(api, read);
+    const ready = await until(read, (w) => w.tapes.get(take)?.langs.size === 2);
+    expect(fetches).toEqual([]);
+    const deck = [...ready.blocks.values()].find((b) => b.kind === "deck" && b.take === take);
+    if (!deck) throw new Error("Missing deck");
+    addRemote("selected", deck.ref, "en");
+    addRemote("another-language", deck.ref, "ja");
+    await read();
+    await api.translateTake(take, "de");
+    expect(fetches).toEqual([]);
+    await unwrapOutcome(api.commands.translate.run({ takeId: deck.id, part: "article", lang: "fr" }));
+    expect(fetches).toEqual(["remote-selected"]);
+    await api.loadTapes([take]);
+    expect(fetches).toEqual(["remote-selected"]);
+    await api.loadTapes([deck.id]);
+    expect(fetches).toEqual(["remote-selected", "remote-another-language"]);
+    expect((await read()).blocks.get(deck.id)?.articles?.get("ja")?.title).toBe("Title");
+    await api.loadTapes([take]);
+    expect(fetches).not.toContain("remote-other");
+    unsubscribe();
+    device.dispose();
+  });
+
+  test.each(["read", "reply"])("stops article generation when the deck becomes private during %s", async (phase) => {
+    const { api, read, device } = open();
+    await read();
+    const id = await api.addDeck(EVENT, { title: "Session", bytes: PDF, name: "deck.pdf", type: "application/pdf", pages: 2 });
+    const deck = (await read()).blocks.get(id)?.ref;
+    if (!deck) throw new Error("Missing deck");
+    const hide = async () => {
+      device.seed(ALICE, { type: "arc/mark", key: deck, to: CITY, at: NOW + 2000, body: { to: "mine" } });
+      await read();
+    };
+    const bytes = articleBytes("en");
+    const local = device.ctx.files.read;
+    vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+      if (cid !== "remote-article") return local(cid);
+      if (phase === "read") await hide();
+      return bytes;
+    });
+    device.seed(ALICE, {
+      type: "arc/article",
+      key: "source",
+      to: CITY,
+      at: NOW + 1000,
+      body: { deck, lang: "en", file: "remote-article", size: bytes.length },
+    });
+    await read();
+    let requests = 0;
+    device.serve("ai", async (_, input) => {
+      requests++;
+      if (phase === "reply") await hide();
+      return { text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: "Line" })) }), cut: false };
+    });
+    const result = await api.commands.translate.run({ takeId: id, part: "article", lang: "fr" });
+    expect(result.ok).toBe(false);
+    expect(requests).toBe(phase === "read" ? 0 : 1);
+    expect(device.records("arc/article")).toHaveLength(1);
+    device.dispose();
+  });
+
   test("resumes the missing edition after reopening an upload, without retranscribing or repeating saved translations", async () => {
     let release = (): void => {};
     const pending = new Promise<void>((resolve) => (release = resolve));

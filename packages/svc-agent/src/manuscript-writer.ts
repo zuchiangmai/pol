@@ -4,6 +4,8 @@ import {
   archiveCreditsOf,
   archiveDecksFromHeld,
   archiveFromHeld,
+  archivePublicAccess,
+  calendarFromHeld,
   cleanManuscript,
   DeckArticles,
   type DeckFlipPoint,
@@ -16,6 +18,7 @@ import {
   parseHeld,
   presentationFile,
   readTranscript,
+  resolveCityRef,
   Takes,
   type TranscriptSeg,
   transcriptGaps,
@@ -49,6 +52,15 @@ const WATCHED_RECORD_TYPES: ReadonlySet<string> = new Set([
   "arc/flip",
   "arc/mark",
   "arc/hide",
+  "arc/connect",
+  "ev/event",
+  "ev/edit",
+  "ev/hosts",
+  "ev/review",
+  "ev/trash",
+  "ev/places",
+  "sola/auto",
+  "sola/account",
   "tape/take",
   "v02/link",
   "city/role",
@@ -291,6 +303,9 @@ export class ManuscriptWriterScheduler {
     if (this.disposed || view.closed) return 0;
     const held = await queryMany([
       { to: this.city, type: "arc/*" },
+      { to: this.city, type: "ev/*" },
+      { to: this.city, type: "sola/auto" },
+      { to: this.city, type: "sola/account" },
       { to: this.city, type: "tape/take" },
       { to: this.city, by: this.city, type: "v02/link" },
     ]);
@@ -301,6 +316,7 @@ export class ManuscriptWriterScheduler {
       a.at - b.at || compareCid(a.cid, b.cid);
     const chronoFlips = [...parseHeld(held, DeckFlips, this.city)].sort(byChrono);
     const publicItems = new Set(archiveFromHeld(held, view, v02).map((item) => item.cid));
+    const accepts = archivePublicAccess(held, view, calendarFromHeld(held, view, v02), (key) => resolveCityRef(view, v02.here(key)));
     const restrictedTakes = new Set(
       parseHeld(held, Materials, this.city)
         .filter((item) => item.key.startsWith("tape-") && !publicItems.has(item.cid))
@@ -319,8 +335,11 @@ export class ManuscriptWriterScheduler {
     const takes = v02.with(Takes, parseHeld(held, Takes, this.city));
     const takesByRef = new Map<string, (typeof takes)[number]>();
     for (const tk of takes) {
-      takesByRef.set(`${tk.by}~${tk.key}`, tk);
-      takesByRef.set(`${resolveCityDid(view, tk.by)}~${tk.key}`, tk);
+      const ref = `${tk.by}~${tk.key}`;
+      const owner = resolveCityDid(view, tk.by);
+      if (restrictedTakes.has(ref) || !accepts(owner, [ref, `${tk.by}~tape-${tk.key}`], tk.body.event, Takes.type)) continue;
+      takesByRef.set(ref, tk);
+      takesByRef.set(`${owner}~${tk.key}`, tk);
     }
     let processed = 0;
     for (const deck of visibleDecks) {
@@ -336,7 +355,7 @@ export class ManuscriptWriterScheduler {
       const takeRef = deck.body.take ? v02.here(deck.body.take) : undefined;
       const matchedTake = takeRef ? takesByRef.get(takeRef) : undefined;
       const transcriptFileCid = matchedTake?.body.text?.file;
-      if (!matchedTake || !transcriptFileCid || restrictedTakes.has(`${matchedTake.by}~${matchedTake.key}`)) continue;
+      if (!matchedTake || !transcriptFileCid) continue;
       const existing = new Map([...(published.get(deckRef) ?? []), ...(published.get(resolvedRef) ?? [])]);
       const transcriptBytes = readStoredBlob(storage, transcriptFileCid);
       if (!transcriptBytes) continue;

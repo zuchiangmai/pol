@@ -394,6 +394,7 @@ export interface Archive extends Pick<CityView, "seatDids"> {
   readonly undoTranscript?: ReadonlySet<string>;
   readonly checkedTranscript?: ReadonlySet<string>;
   readonly stt?: ReadonlyMap<string, string>;
+  readonly editionRetries?: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface ArchivePref {
