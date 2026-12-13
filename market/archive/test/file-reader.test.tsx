@@ -5,6 +5,7 @@ import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Deck } from "../src/client/lib/deck.ts";
+import { openingPages } from "../src/client/lib/opening-pages.ts";
 import type { ArchiveFace } from "../src/client/store.ts";
 import { archiveOf } from "./screens/archive.ts";
 import { DOC } from "./screens/data.ts";
@@ -295,4 +296,78 @@ test.each([
   });
   expect(images.read).not.toHaveBeenCalled();
   expect(images.save).not.toHaveBeenCalled();
+});
+
+function slowPreview() {
+  const src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ncfoAAAAASUVORK5CYII=";
+  let release = () => {};
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("caches", {
+    open: async () => ({
+      match: async () => {
+        await ready;
+        return new Response(JSON.stringify([{ src, w: 1280, h: 720 }]));
+      },
+    }),
+  });
+  const delay = globalThis.setTimeout;
+  let expired: (() => void) | undefined;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== 120) return delay(fn, ms, ...args);
+    expired = fn;
+    return delay(fn, 60_000);
+  }) as typeof setTimeout);
+  return {
+    release,
+    src,
+    expire: () => {
+      if (!expired) throw new Error("Missing 120 ms fallback");
+      expired();
+    },
+  };
+}
+
+test("a blocked cache starts the file after 120 ms but can still show its image first", async () => {
+  const { release, src, expire } = slowPreview();
+  let finish = (_d: Deck) => {};
+  const load = vi.fn(
+    () =>
+      new Promise<Deck>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const box = await open(load, false, false, [], openingPages());
+  expect(load).not.toHaveBeenCalled();
+  await act(async () => expire());
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => release());
+  expect(box.querySelector(".ar-dslide img")?.getAttribute("src")).toBe(src);
+  const file = deck(vi.fn());
+  await act(async () => finish(file));
+  const picker = box.querySelector(".ar-ftop select") as HTMLSelectElement;
+  await act(async () => {
+    picker.selectedIndex = 49;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(box.querySelectorAll(".ar-dslide")[49]?.querySelector("iframe")).not.toBeNull();
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+test("late cached images never replace a slide already rendered from the original", async () => {
+  const { release, expire } = slowPreview();
+  const file = deck((_i, el) => {
+    if ("srcdoc" in el) el.srcdoc = "<p>first</p>";
+  });
+  const box = await open(async () => file, false, false, [], openingPages());
+  await act(async () => expire());
+  const frame = box.querySelector(".ar-dslide iframe");
+  expect(frame).not.toBeNull();
+  await act(async () => {
+    frame?.dispatchEvent(new Event("load"));
+  });
+  await act(async () => release());
+  expect(box.querySelector(".ar-dslide iframe")).toBe(frame);
+  expect(box.querySelector(".ar-dslide img")).toBeNull();
 });
