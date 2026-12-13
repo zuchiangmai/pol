@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeHeld } from "@pol/contract/identity";
-import { openNodeFileDb, openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
+import { podScope } from "@pol/contract/pod";
+import { nodeRecordDbPath, openNodeFileDb, openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { blobRef, bodyCid, encode, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { startCommandRuntime } from "../src/runtime.ts";
@@ -22,6 +23,9 @@ async function legacyDevice() {
   const files = openNodeFileDb(filesFile);
   const fileIds = new Map<string, string>();
   try {
+    const unlinked = new TextEncoder().encode("unlinked");
+    const orphan = blobRef(unlinked);
+    await files.put({ cid: orphan.ref.toString(), type: orphan.mime, size: unlinked.length, delivery: "pending", queued: 31 }, unlinked);
     for (const [i, did] of [first, second].entries()) {
       const secret = new Uint8Array(32).fill(i + 1);
       await kv.put(`account:${did}`, encodeHeld({ did, secret, homeCity: cityA }));
@@ -114,5 +118,49 @@ test("one DID collects records and files from both cities but each city's app da
     } finally {
       await runtime.dispose({ flush: false });
     }
+  }
+}, 30_000);
+
+test("an unavailable account database fails closed and a warm process recovers after the storage error is resolved", async () => {
+  const { dir } = await legacyDevice();
+  const runtime = await startCommandRuntime({ profile: "mcp", dir, local: true, city: cityA });
+  try {
+    const root = runtime.app.ctx;
+    const target = nodeRecordDbPath(dir, podScope(second, cityA, false).store.name);
+    mkdirSync(target);
+    const kv = openNodeKeyringKv(join(dir, "keys-pol-keys.sqlite"));
+    try {
+      await kv.put("current", encode(second));
+    } finally {
+      kv.close();
+    }
+    await expect(runtime.catchUp()).rejects.toThrow();
+    expect(root.keys.did()).toBeUndefined();
+    expect(root.get("store", false)).toBeUndefined();
+    await expect(runtime.catchUp()).rejects.toThrow();
+    rmdirSync(target);
+    await runtime.catchUp();
+    expect(root.keys.did()).toBe(second);
+    expect(root.store.inspect().dbName).toBe(`pol-records:${second}`);
+    expect(root.store.pending().map((entry) => entry.by)).toEqual([second, second]);
+    expect(await root.identity.commands.unlock.run({ did: first })).toMatchObject({ ok: true });
+    expect(root.store.pending().map((entry) => entry.by)).toEqual([first, first]);
+    const guest = nodeRecordDbPath(dir, podScope(undefined, cityA, false).store.name);
+    mkdirSync(guest);
+    const current = openNodeKeyringKv(join(dir, "keys-pol-keys.sqlite"));
+    try {
+      await current.delete("current");
+    } finally {
+      current.close();
+    }
+    await expect(runtime.catchUp()).rejects.toThrow();
+    expect(root.keys.did()).toBeUndefined();
+    expect(root.get("store", false)).toBeUndefined();
+    rmdirSync(guest);
+    await runtime.catchUp();
+    expect(root.store.inspect().dbName).toBe(`pol-records:pub:${cityA}`);
+    expect(root.store.pending()).toEqual([]);
+  } finally {
+    await runtime.dispose({ flush: false });
   }
 }, 30_000);

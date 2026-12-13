@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
@@ -891,6 +891,9 @@ test("the command catalog follows the active DID's installed apps through a warm
     expect(await workshop?.install?.run({ app: "chess" })).toMatchObject({ ok: true });
     expect(await hasChess()).toBe(true);
     expect(await runtime.commandsOf("chess")).toBeDefined();
+    const legacyPath = join(dir, "cli-apps.json");
+    const legacyRoster = runtime.app.ctx.apps.serializeRoster();
+    writeFileSync(legacyPath, legacyRoster);
     const identity = runtime.app.ctx.identity.commands;
     await identity.create.run({ submitPlc: false });
     expect(runtime.app.ctx.keys.did()).not.toBe(residentDid);
@@ -898,6 +901,7 @@ test("the command catalog follows the active DID's installed apps through a warm
     expect(await runtime.commandsOf("chess")).toBeUndefined();
     await identity.signOut.run({});
     expect(await hasChess()).toBe(false);
+    expect(readFileSync(legacyPath, "utf8")).toBe(legacyRoster);
     expect(await identity.unlock.run({ did: residentDid })).toMatchObject({ ok: true });
     expect(await hasChess()).toBe(true);
     expect(await runtime.commandsOf("chess")).toBeDefined();

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -145,6 +145,9 @@ test("a warm device keeps records, attachments and drafts in the active DID's Po
     expect(await entries()).toHaveLength(0);
     expect(await drafts()).toHaveLength(0);
     expect(await root.files.bytesLocal(file.cid)).toBeUndefined();
+    await caller.data.write("draft/item", "one", { text: "guest" });
+    expect(await drafts()).toMatchObject([{ value: { text: "guest" } }]);
+    expect(readdirSync(dir).filter((name) => name.startsWith("data-") && name.includes("visitor"))).toEqual([]);
     expect(await run(["identity", "unlock", "--did", first], null, runtime)).toMatchObject({ code: 0 });
     expect(root.store.inspect().dbName).toBe(`pol-records:${first}`);
     expect(await entries()).toHaveLength(1);

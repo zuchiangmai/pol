@@ -446,7 +446,7 @@ export class IdentityService extends Service implements IdentityModel {
         }
         await this.refreshSnapshot().catch(() => undefined);
       }
-    } else if (loadedDid !== undefined) {
+    } else if (loadedDid !== undefined || (this.home.get("podSession", false) && !this.home.get("activePod", false))) {
       await this.activate();
       await this.refreshSnapshot().catch(() => undefined);
     }
