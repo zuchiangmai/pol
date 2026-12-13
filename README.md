@@ -201,6 +201,38 @@ Inspect `settings` in `pol <app> --schema`, MCP `pol.describe` or
 caller's scope. Listing settings runs no command. Each plugin validates
 and saves its own values.
 
+### Add a terminal page
+
+Each running TUI mounts its pages on the CLI device's Cordis tree. Opening
+a page or refreshing the catalog reuses that tree. Changing the target city
+or offline mode closes the old profile before the next one starts.
+
+Workshop apps get an entry and command forms from their enabled schema.
+Install an app in **Workshop** and open its **+** entry to use its commands.
+Disable or remove it to close its forms and withdraw the entry. No terminal
+code from a Workshop bundle runs on the host.
+
+A trusted terminal extension can contribute a custom page to the running
+tree. Import `terminalPage` from [the terminal adapter](apps/cli/src/tui/tree.ts)
+inside the CLI package. A plugin can mount the page in its `apply(ctx)`.
+
+```ts
+ctx.use(terminalPage({
+  id: "CitySummary",
+  title: "City summary",
+  order: 15,
+  async load({ get }) {
+    const { data, status } = await get(["bulletin", "today"]);
+    const count = typeof data.residents === "number" ? data.residents : "Unknown";
+    return { kind: "detail", title: "City summary", status, lines: [`Residents  ${count}`] };
+  },
+}));
+```
+
+The page owns its title, optional search field and shortcut. Use `get` to
+call the same commands as the CLI. Disposing the parent plugin removes its
+page and shortcut, cancels pending work and closes any open form.
+
 ### Use a command in a script
 
 Run `pol --list` to find apps, `pol events --schema` for the machine-readable

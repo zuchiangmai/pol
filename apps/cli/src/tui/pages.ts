@@ -1,27 +1,12 @@
 import { type CliConfigKey, CONFIG_KEYS, type ConfigScope, parseEnvBoolean } from "@pol/command/config-store";
 import { type AppSchemaEntry, formatCommandHelp } from "@pol/command/format";
-import { loadCommandSchemas } from "../command.ts";
 import { type Client, type Data, type Reply, record, text } from "./client.ts";
 import type { Command, Form } from "./forms.ts";
 
-export const sections = [
-  "Today",
-  "Events",
-  "Archive",
-  "Notices",
-  "Spaces",
-  "Notes",
-  "Passport",
-  "Workshop",
-  "Commands",
-  "Settings",
-  "Accounts",
-] as const;
-export type Section = (typeof sections)[number];
 export type Period = "upcoming" | "past" | "all";
-export const searchFields: Partial<Record<Section, string>> = { Events: "query", Archive: "query", Notices: "search", Spaces: "q" };
 export type Action =
   | { kind: "signIn" }
+  | { kind: "session" }
   | { kind: "switch"; did: string; active: boolean }
   | { kind: "scope" }
   | { kind: "setting"; key: CliConfigKey; value: string | boolean | number | undefined }
@@ -276,144 +261,307 @@ function notice(cli: Client, n: Data): Item {
   return item(body.split("\n")[0] || "Notice", stamp(cli, n.at), body);
 }
 
+interface PageOptions {
+  scope?: ConfigScope;
+  did?: string | null;
+  period?: Period;
+  cursor?: string;
+  query?: string;
+  schemas?: readonly AppSchemaEntry[];
+  installed?: boolean;
+}
+
+interface PageContext {
+  cli: Client;
+  signal: AbortSignal;
+  section: string;
+  period: Period;
+  page: string[];
+  schemas: readonly AppSchemaEntry[];
+  scope: ConfigScope;
+  did: string | null;
+  installed: boolean;
+  get(args: string[]): Promise<Reply>;
+  list(reply: Reply, items: Item[], info?: string): Page;
+}
+
+interface PageActions {
+  installed: boolean;
+  period: Period;
+  refresh(options: Pick<PageOptions, "period" | "installed">): Promise<void>;
+  composeNote(): void;
+}
+
+export type TerminalPage = {
+  readonly id: string;
+  readonly order: number;
+  readonly title?: string | ((signedIn: boolean) => string);
+  readonly app?: string;
+  readonly appId?: string;
+  readonly catalog?: boolean;
+  readonly home?: boolean;
+  readonly searchField?: string;
+  readonly stateColumn?: boolean;
+  readonly empty?: string;
+  readonly shortcut?: {
+    key: string;
+    help: string;
+    hint(installed: boolean): string;
+    run(actions: PageActions): void | Promise<void>;
+  };
+} & ({ readonly action?: never; load(input: PageContext): Page | Promise<Page> } | { readonly action: Action; readonly load?: never });
+
+export function orderPages(entries: readonly TerminalPage[]) {
+  return [...entries].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
 export async function loadPage(
   cli: Client,
-  section: Section,
+  target: TerminalPage | string,
   signal: AbortSignal,
-  {
-    period = "upcoming",
-    cursor = "",
-    query = "",
-    schemas,
-    installed = false,
-    scope = "device",
-    did = null,
-  }: {
-    scope?: ConfigScope;
-    did?: string | null;
-    period?: Period;
-    cursor?: string;
-    query?: string;
-    schemas?: readonly AppSchemaEntry[];
-    installed?: boolean;
-  } = {},
+  { period = "upcoming", cursor = "", query = "", schemas = [], installed = false, scope = "device", did = null }: PageOptions = {},
 ): Promise<Page> {
+  const definition = typeof target === "string" ? (cli.tree?.pages ?? builtinPages).find((page) => page.id === target) : target;
+  if (!definition?.load) throw new Error("This page is no longer available.");
+  const { id: section, searchField } = definition;
   const page = ["--limit", "80", ...(cursor ? ["--cursor", cursor] : [])];
-  const field = searchFields[section];
-  if (field && query) page.push(`--${field}=${query}`);
-  const get = (args: string[]) => cli.call(args, signal);
-  const list = ({ data, status }: Reply, items: Item[], info = ""): Page => ({
-    kind: "list",
-    title: section,
-    items,
-    status,
-    info,
-    next: text(data.nextCursor),
+  if (searchField && query) page.push(`--${searchField}=${query}`);
+  return definition.load({
+    cli,
+    section,
+    signal,
+    period,
+    page,
+    schemas,
+    installed,
+    scope,
+    did,
+    get: (args) => cli.call(args, signal),
+    list: ({ data, status }, items, info = "") => ({
+      kind: "list",
+      title: section,
+      items,
+      status,
+      info,
+      next: text(data.nextCursor),
+    }),
   });
-  switch (section) {
-    case "Today": {
-      const reply = await get(["bulletin", "today"]);
-      const { events, notices, residents, city, from } = reply.data;
-      const date = stamp(cli, from);
-      const agenda = rows(events);
-      const news = rows(notices);
-      return {
-        kind: "list",
-        title: section,
-        status: reply.status,
-        get info() {
-          return date();
-        },
-        items: [...agenda.map((e) => event(cli, e)), ...news.map((n) => notice(cli, n))],
-        stats: [
-          text(record(city).name),
-          typeof residents === "number" ? `${residents} residents` : "",
-          `${agenda.length} events`,
-          `${news.length} notices`,
-        ].filter(Boolean),
-      };
-    }
-    case "Events": {
-      const reply = await get(["events", "list", "--when", period, ...page]);
-      return list(
-        reply,
-        rows(reply.data.items).map((e) => event(cli, e)),
-        period,
-      );
-    }
-    case "Archive": {
-      const reply = await get(["archive", "list", ...page]);
-      return list(
-        reply,
-        rows(reply.data.blocks).map((b) => material(cli, b)),
-      );
-    }
-    case "Notices": {
-      const reply = await get(["bulletin", "list", ...page]);
-      return list(
-        reply,
-        rows(reply.data.notices).map((n) => notice(cli, n)),
-      );
-    }
-    case "Spaces": {
-      const reply = await get(["spaces", "list", "--include-holds", "false", ...page]);
-      return list(
-        reply,
-        rows(reply.data.spaces).map((s) =>
-          item(
-            text(s.name),
-            text(s.kind),
-            text(s.place),
-            text(s.hours),
-            typeof s.cap === "number" ? `Capacity  ${s.cap}` : "",
-            text(s.about),
-          ),
-        ),
-      );
-    }
-    case "Notes": {
-      const reply = await get(["notes", "list", ...page]);
-      return list(
-        reply,
-        rows(reply.data.notes).map((n) => item(text(n.text).split("\n")[0] || "Note", stamp(cli, n.at), text(n.text))),
-      );
-    }
-    case "Passport": {
-      const reply = await get(["passport", "show"]);
-      return list(
-        reply,
-        rows(reply.data.visas).map((v) =>
-          item(text(v.name), text(v.kind), text(v.handle), v.coordinator ? "Coordinator" : "", stamp(cli, v.from)),
-        ),
-        text(record(reply.data.holder).name),
-      );
-    }
-    case "Accounts": {
-      const reply = await get(["identity", "accounts", "--local", "--no-daemon", ...page]);
-      const accounts: Item[] = rows(reply.data.accounts).map((a) => {
-        const did = text(a.did);
-        const name = text(a.handle) || text(a.name) || "Account";
-        return {
-          title: `${name} · ${did.slice(-8)}`,
-          meta: a.active ? "Active" : "Switch",
-          action: { kind: "switch", did, active: a.active === true },
-        };
-      });
-      if (!cli.local && cli.host) accounts.push({ title: "Add Account", meta: "Sign In", action: { kind: "signIn" } });
-      return list(reply, accounts);
-    }
-    case "Workshop": {
-      const reply = await get(["workshop", installed ? "installed" : "list", ...page]);
-      const entries = schemas ?? (await loadCommandSchemas(cli.device));
-      return list(
-        reply,
-        rows(reply.data.apps).map((app) => workshopItem(app, installed, entries)),
-        installed ? "Installed" : "Available",
-      );
-    }
-    case "Settings":
-      return settings(cli, schemas ?? (await loadCommandSchemas(cli.device)), scope, did, signal);
-    case "Commands":
-      return { kind: "list", title: "Commands", items: (schemas ?? (await loadCommandSchemas(cli.device))).map(commandItem) };
-  }
 }
+
+export function installedPage(entry: AppSchemaEntry): TerminalPage {
+  if (!entry.installed) throw new Error("This app is unavailable. Open Workshop.");
+  return {
+    id: `app:${entry.installed.id}`,
+    order: 1000,
+    title: `+ ${entry.title || entry.app}`,
+    appId: entry.installed.id,
+    app: entry.app,
+    load: () => commands(entry),
+  };
+}
+
+const todayPage: TerminalPage = {
+  id: "Today",
+  order: 10,
+  home: true,
+  empty: "Nothing scheduled today.",
+  async load({ cli, get, section }) {
+    const reply = await get(["bulletin", "today"]);
+    const { events, notices, residents, city, from } = reply.data;
+    const date = stamp(cli, from);
+    const agenda = rows(events);
+    const news = rows(notices);
+    return {
+      kind: "list",
+      title: section,
+      status: reply.status,
+      get info() {
+        return date();
+      },
+      items: [...agenda.map((e) => event(cli, e)), ...news.map((n) => notice(cli, n))],
+      stats: [
+        text(record(city).name),
+        typeof residents === "number" ? `${residents} residents` : "",
+        `${agenda.length} events`,
+        `${news.length} notices`,
+      ].filter(Boolean),
+    };
+  },
+};
+
+const eventsPage: TerminalPage = {
+  id: "Events",
+  order: 20,
+  searchField: "query",
+  shortcut: {
+    key: "t",
+    help: "Upcoming, past, all",
+    hint: () => "period",
+    run: ({ period, refresh }) => refresh({ period: period === "upcoming" ? "past" : period === "past" ? "all" : "upcoming" }),
+  },
+  async load({ cli, get, page, list, period }) {
+    const reply = await get(["events", "list", "--when", period, ...page]);
+    return list(
+      reply,
+      rows(reply.data.items).map((e) => event(cli, e)),
+      period,
+    );
+  },
+};
+
+const archivePage: TerminalPage = {
+  id: "Archive",
+  order: 30,
+  searchField: "query",
+  async load({ cli, get, page, list }) {
+    const reply = await get(["archive", "list", ...page]);
+    return list(
+      reply,
+      rows(reply.data.blocks).map((b) => material(cli, b)),
+    );
+  },
+};
+
+const noticesPage: TerminalPage = {
+  id: "Notices",
+  order: 40,
+  searchField: "search",
+  async load({ cli, get, page, list }) {
+    const reply = await get(["bulletin", "list", ...page]);
+    return list(
+      reply,
+      rows(reply.data.notices).map((n) => notice(cli, n)),
+    );
+  },
+};
+
+const spacesPage: TerminalPage = {
+  id: "Spaces",
+  order: 50,
+  searchField: "q",
+  async load({ get, page, list }) {
+    const reply = await get(["spaces", "list", "--include-holds", "false", ...page]);
+    return list(
+      reply,
+      rows(reply.data.spaces).map((s) =>
+        item(
+          text(s.name),
+          text(s.kind),
+          text(s.place),
+          text(s.hours),
+          typeof s.cap === "number" ? `Capacity  ${s.cap}` : "",
+          text(s.about),
+        ),
+      ),
+    );
+  },
+};
+
+const notesPage: TerminalPage = {
+  id: "Notes",
+  order: 60,
+  shortcut: { key: "n", help: "New note", hint: () => "new", run: ({ composeNote }) => composeNote() },
+  async load({ cli, get, page, list }) {
+    const reply = await get(["notes", "list", ...page]);
+    return list(
+      reply,
+      rows(reply.data.notes).map((n) => item(text(n.text).split("\n")[0] || "Note", stamp(cli, n.at), text(n.text))),
+    );
+  },
+};
+
+const passportPage: TerminalPage = {
+  id: "Passport",
+  order: 70,
+  async load({ cli, get, list }) {
+    const reply = await get(["passport", "show"]);
+    return list(
+      reply,
+      rows(reply.data.visas).map((v) =>
+        item(text(v.name), text(v.kind), text(v.handle), v.coordinator ? "Coordinator" : "", stamp(cli, v.from)),
+      ),
+      text(record(reply.data.holder).name),
+    );
+  },
+};
+
+const workshopPage: TerminalPage = {
+  id: "Workshop",
+  order: 80,
+  catalog: true,
+  stateColumn: true,
+  shortcut: {
+    key: "i",
+    help: "Available or installed apps",
+    hint: (installed) => (installed ? "available" : "installed"),
+    run: ({ installed, refresh }) => refresh({ installed: !installed }),
+  },
+  async load({ get, page, list, installed, schemas }) {
+    const reply = await get(["workshop", installed ? "installed" : "list", ...page]);
+    return list(
+      reply,
+      rows(reply.data.apps).map((app) => workshopItem(app, installed, schemas)),
+      installed ? "Installed" : "Available",
+    );
+  },
+};
+
+const commandsPage: TerminalPage = {
+  id: "Commands",
+  order: 90,
+  catalog: true,
+  async load({ schemas }) {
+    return { kind: "list", title: "Commands", items: schemas.map(commandItem) };
+  },
+};
+
+const settingsPage: TerminalPage = {
+  id: "Settings",
+  order: 100,
+  catalog: true,
+  stateColumn: true,
+  async load({ cli, schemas, scope, did, signal }) {
+    return settings(cli, schemas, scope, did, signal);
+  },
+};
+
+const accountsPage: TerminalPage = {
+  id: "Accounts",
+  order: 110,
+  async load({ cli, get, page, list }) {
+    const reply = await get(["identity", "accounts", "--local", "--no-daemon", ...page]);
+    const accounts: Item[] = rows(reply.data.accounts).map((a) => {
+      const did = text(a.did);
+      const name = text(a.handle) || text(a.name) || "Account";
+      return {
+        title: `${name} · ${did.slice(-8)}`,
+        meta: a.active ? "Active" : "Switch",
+        action: { kind: "switch", did, active: a.active === true },
+      };
+    });
+    if (!cli.local && cli.host) accounts.push({ title: "Add Account", meta: "Sign In", action: { kind: "signIn" } });
+    return list(reply, accounts);
+  },
+};
+
+const sessionAction: TerminalPage = {
+  id: "Session",
+  order: Number.MAX_SAFE_INTEGER,
+  title: (signedIn) => (signedIn ? "Sign Out" : "Sign In"),
+  action: { kind: "session" },
+};
+
+export const builtinPages: readonly TerminalPage[] = [
+  todayPage,
+  eventsPage,
+  archivePage,
+  noticesPage,
+  spacesPage,
+  notesPage,
+  passportPage,
+  workshopPage,
+  commandsPage,
+  settingsPage,
+  accountsPage,
+  sessionAction,
+];

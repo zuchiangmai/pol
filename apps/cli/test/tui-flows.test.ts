@@ -8,12 +8,15 @@ import { formFor, inputFor, outputLines } from "../src/tui/forms.ts";
 import { draw } from "../src/tui/render.ts";
 import { width } from "../src/tui/screen.ts";
 import { Session } from "../src/tui/session.ts";
+import { TerminalTree } from "../src/tui/tree.ts";
 
 function device() {
   const dir = mkdtempSync(join(tmpdir(), "pol-terminal-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const cli = client({ dir, local: true });
-  const session = new Session(cli, () => {});
+  const tree = new TerminalTree();
+  onTestFinished(() => tree.dispose());
+  const session = new Session(client({ dir, local: true }, tree), () => {});
   async function create(name: string) {
     const { data } = await cli.call(["identity", "create", "--no-submit-plc", "--name", name]);
     return String(data.did);

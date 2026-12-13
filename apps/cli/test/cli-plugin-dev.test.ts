@@ -25,6 +25,7 @@ import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } fr
 import { startCommandRuntime } from "../src/runtime.ts";
 import { client } from "../src/tui/client.ts";
 import { Session } from "../src/tui/session.ts";
+import { TerminalTree } from "../src/tui/tree.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const POL_BIN = join(REPO_ROOT, "apps", "cli", "dist", "pol.mjs");
@@ -611,7 +612,9 @@ test("a Workshop plugin installs, runs and disappears when disabled without edit
     keys: { types: ["demo-poll/item"] },
   });
   const cli = client({ dir, local: true, city: cityDid });
-  const s = new Session(cli, () => {});
+  const tree = new TerminalTree();
+  onTestFinished(() => tree.dispose());
+  const s = new Session(client({ dir, local: true, city: cityDid }, tree), () => {});
   const hasPlugin = () => s.menuLabels.some((label) => label.includes("Demo Poll"));
   const menu = async (name: string) => {
     if (!s.inMenu) await s.key("tab");
