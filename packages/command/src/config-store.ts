@@ -264,7 +264,7 @@ interface ConfigFile {
   readonly accounts: Map<string, CliConfig>;
 }
 
-function accountKey(dir: string, expectedDid?: string | null): string | undefined {
+export function readActiveDid(dir: string): string | undefined {
   const file = join(dir, "keys-pol-keys.sqlite");
   const st = lstatSync(file, { throwIfNoEntry: false });
   let did: string | undefined;
@@ -281,6 +281,11 @@ function accountKey(dir: string, expectedDid?: string | null): string | undefine
       db.close();
     }
   }
+  return did;
+}
+
+function accountKey(dir: string, expectedDid?: string | null): string | undefined {
+  const did = readActiveDid(dir);
   if (expectedDid !== undefined && expectedDid !== (did ?? null))
     throw new ConfigAccountChanged("Account changed. Reopen Settings and try again.");
   return did ? createHash("sha256").update(did).digest("hex") : undefined;

@@ -1144,8 +1144,6 @@ export class McpServerService extends Service {
       throw err;
     }
 
-    await commands.catchUp();
-    if (signal?.aborted) return undefined;
     if (pass) {
       const checked = await enforcePass(pass, appName, cmdName, spec.effect, { store: this.ctx.get("store", false) });
       if (signal?.aborted) return undefined;
@@ -1398,6 +1396,10 @@ export class McpServerService extends Service {
       if (req.method === "ping") {
         writeJsonRpc(stdout, rpcOk(id, {}));
         return;
+      }
+      if (req.method.startsWith("tools/") || req.method.startsWith("resources/")) {
+        await commands.catchUp();
+        if (signal?.aborted) return;
       }
       if (req.method === "tools/list") {
         const tools = await listMcpTools(commands, pass, allowedApps, compact);

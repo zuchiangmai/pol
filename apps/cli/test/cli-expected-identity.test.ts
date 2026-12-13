@@ -115,3 +115,44 @@ test("guarded calls follow external sign-in and sign-out before reading or issui
     await runtime.dispose({ flush: false });
   }
 }, 30_000);
+
+test("a warm device keeps records, attachments and drafts in the active DID's Pod through external and local switches", async () => {
+  const { dir, run, create } = device();
+  const first = await create();
+  const runtime = await startCommandRuntime({ profile: "cli", dir, local: true });
+  const root = runtime.app.ctx;
+  const caller = root
+    .intercept("data", { read: ["draft/item"], write: ["draft/item"] })
+    .intercept("files", { write: ["text/plain"] })
+    .intercept("keys", { types: ["pol/note"] });
+  const drafts = () => caller.data.read("draft/item");
+  const entries = () => root.store.localQuery({ by: first, type: "pol/note" });
+  const bytes = new TextEncoder().encode("first attachment");
+  try {
+    await caller.data.write("draft/item", "one", { text: "first" });
+    const file = await caller.files.put(bytes, "text/plain");
+    await caller.store.write({ type: "pol/note", key: "one", to: first, body: { text: "first", file: file.ref } });
+    expect(await entries()).toHaveLength(1);
+    expect(await drafts()).toHaveLength(1);
+    const second = await create();
+    expect(await run(["identity", "whoami"], second, runtime)).toMatchObject({ code: 0 });
+    expect(await entries()).toHaveLength(0);
+    expect(await drafts()).toHaveLength(0);
+    expect(await root.files.bytesLocal(file.cid)).toBeUndefined();
+    expect(root.store.inspect().dbName).toBe(`pol-records:${second}`);
+    await caller.data.write("draft/item", "one", { text: "second" });
+    expect(await run(["identity", "signOut"], second, runtime)).toMatchObject({ code: 0 });
+    expect(await entries()).toHaveLength(0);
+    expect(await drafts()).toHaveLength(0);
+    expect(await root.files.bytesLocal(file.cid)).toBeUndefined();
+    expect(await run(["identity", "unlock", "--did", first], null, runtime)).toMatchObject({ code: 0 });
+    expect(root.store.inspect().dbName).toBe(`pol-records:${first}`);
+    expect(await entries()).toHaveLength(1);
+    expect(await drafts()).toMatchObject([{ value: { text: "first" } }]);
+    expect(await root.files.bytesLocal(file.cid)).toEqual(bytes);
+    expect(await run(["identity", "unlock", "--did", second], first, runtime)).toMatchObject({ code: 0 });
+    expect(await drafts()).toMatchObject([{ value: { text: "second" } }]);
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+}, 30_000);

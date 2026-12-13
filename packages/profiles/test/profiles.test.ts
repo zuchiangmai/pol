@@ -33,8 +33,9 @@ test("cli, mcp, and daemon profiles overlay bundle-device with runner plugins, n
   expect(byId.get("cli-tools")?.name).toBe("@pol/command/cli-tools");
   expect(byId.get("confirm")?.config).toEqual({ policy: "prompt" });
 
-  for (const id of ["keys", "data", "store", "files"]) {
-    expect(byId.get(id)?.inject).toEqual(["nodeStorage"]);
+  expect(byId.get("keys")?.inject).toEqual(["nodeStorage"]);
+  for (const id of ["data", "store", "files"]) {
+    expect(byId.get(id)?.inject).toEqual(["nodeStorage", "activePod"]);
   }
   expect(byId.get("app-identity")?.inject).toEqual(["nodeStorage", "keys"]);
   expect(byId.get("app-notes")?.inject).toEqual(["projections"]);

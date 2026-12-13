@@ -1,15 +1,4 @@
-import {
-  chmodSync,
-  closeSync,
-  constants,
-  existsSync,
-  fchmodSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -36,14 +25,16 @@ import {
   isCommandMap,
   type MapFieldDescription,
 } from "@pol/contract/outcome";
+import { podScope } from "@pol/contract/pod";
 import type { RecordQuery } from "@pol/contract/records";
 import type {} from "@pol/device";
-import type {} from "@pol/device/node-storage";
+import { nodeRecordDbPath } from "@pol/device/node-storage";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
 import { settingsMetadata } from "./catalog-format.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
+import { readActiveDid } from "./config-store.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
 
@@ -514,7 +505,7 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
 }
 
 /** Checks whether `dataDir` contains persisted third-party apps or `app/listing` records on disk. */
-export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
+export function hasMarketplaceStateOnDisk(dataDir: string, city = ""): boolean {
   const cliAppsPath = join(dataDir, CLI_APPS_FILE);
   if (isRegularFile(cliAppsPath)) {
     try {
@@ -527,7 +518,11 @@ export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
       }
     } catch {}
   }
-  const recordsDbPath = join(dataDir, "records-pol-records.sqlite");
+  const scope = podScope(readActiveDid(dataDir), city, false);
+  return hasListing(nodeRecordDbPath(dataDir, scope.store.name)) || hasListing(nodeRecordDbPath(dataDir, "pol-records"));
+}
+
+function hasListing(recordsDbPath: string): boolean {
   if (!isRegularFile(recordsDbPath)) return false;
   let db: DatabaseSync | undefined;
   try {
@@ -544,7 +539,7 @@ export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
 }
 
 export class CommandService extends Service {
-  static readonly inject = ["store", "loader"];
+  static readonly inject = ["loader"];
   static readonly about = {
     title: "Commands",
     summary: "Headless command discovery, marketplace worker bridge, and sync barriers",
@@ -596,6 +591,15 @@ export class CommandService extends Service {
       ctx.effect(() => ctx.on("link/fetch", () => Promise.reject(new Error("offline (--local mode)"))), "commands.local-fetch");
     }
 
+    ctx.on("internal/service", (service) => {
+      if (service !== "activePod") return;
+      this.activated.clear();
+      this.lastKnownDescriptors.clear();
+      this.resolvedHandles.clear();
+      this.listingSummaries.clear();
+      this.persistedRoster = undefined;
+      this.rosterStamp = "";
+    });
     ctx.on("apps/changed", () => {
       this.activated.clear();
       this.persistCliApps();
@@ -615,6 +619,12 @@ export class CommandService extends Service {
     );
   }
 
+  private get activeStore() {
+    const store = this.ctx.get("store", false);
+    if (!store) throw new Error("The active account's record store is unavailable.");
+    return store;
+  }
+
   get cityDid(): string {
     return this.resolvedCityDid;
   }
@@ -623,12 +633,7 @@ export class CommandService extends Service {
     this.initializing = true;
     try {
       const loader = this.ctx.loader as PolLoader;
-      for (const depId of ["command-catalog", "cli-tools", "apps", "city"] as const) {
-        const dep = loader.store[depId];
-        if (dep && !dep.options.disabled && dep.inertia) {
-          await dep.inertia.then(ignore, ignore);
-        }
-      }
+      await this.awaitLoader();
       if (this.disposed) return;
 
       const appsService = this.ctx.get("apps", false) as AppsService | undefined;
@@ -640,8 +645,8 @@ export class CommandService extends Service {
       this.resolvedCityDid = cityInfo.did || bootCityDid;
 
       let inferredFromDisk = false;
-      if (this.resolvedCityDid === "" && existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-        const store = this.ctx.store;
+      if (this.resolvedCityDid === "") {
+        const store = this.activeStore;
         if (typeof store.localQuery === "function") {
           const roles = await store.localQuery({ type: "city/role", limit: 1 }).catch(() => []);
           const found = roles[0]?.header.to;
@@ -665,9 +670,7 @@ export class CommandService extends Service {
           .catch(() => undefined);
       }
 
-      if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-        await this.syncLocalMarketplaceApps();
-      }
+      await this.syncLocalMarketplaceApps();
 
       const target = this.config.target.trim();
       if (target !== "") {
@@ -841,7 +844,7 @@ export class CommandService extends Service {
 
   private async syncLocalMarketplaceApps(): Promise<void> {
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
-    const store = this.ctx.store;
+    const store = this.activeStore;
     if (!currentApps || typeof store.localQuery !== "function") return;
     let targetCity = this.resolvedCityDid;
     if (targetCity === "") {
@@ -905,7 +908,7 @@ export class CommandService extends Service {
       this.resolvedHandles.set(handle, fromNames);
       return;
     }
-    const store = this.ctx.store;
+    const store = this.activeStore;
     if (typeof store.localQuery === "function") {
       const records = await store
         .localQuery({ ...(this.resolvedCityDid !== "" ? { to: this.resolvedCityDid } : {}), type: "garden/name", key: handle })
@@ -1098,9 +1101,7 @@ export class CommandService extends Service {
     const apps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!apps) return undefined;
     await this.warmHandleIfNeeded(appName);
-    if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-      await this.syncLocalMarketplaceApps();
-    }
+    await this.syncLocalMarketplaceApps();
     const status = await apps.activateTarget(appName, {
       withClient: false,
       city: this.resolvedCityDid,
@@ -1172,10 +1173,11 @@ export class CommandService extends Service {
   }
 
   async catchUp(): Promise<number> {
-    const store = this.ctx.store;
-    const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
     const identity = getUntyped<IdentityMirror>(this.ctx, "identity");
-    await identity?.syncFromDisk?.().catch(() => undefined);
+    await identity?.syncFromDisk?.();
+    await this.ctx.get("podSession", false)?.settle();
+    const store = this.activeStore;
+    const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
     await this.ctx
       .get("env", false)
       ?.syncFromDisk()
@@ -1226,12 +1228,12 @@ export class CommandService extends Service {
 
   async flushOutbox(flushOptions?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<RuntimeFlushResult> {
     if (this.local || !this.hasRemoteHost()) {
-      const pending = this.ctx.store.pending().length;
+      const pending = this.activeStore.pending().length;
       return { pending, flushed: pending === 0, offline: this.local };
     }
     const sync = this.ctx.get("sync", false);
     if (!sync || typeof sync.flushOutbox !== "function") {
-      const pending = this.ctx.store.pending().length;
+      const pending = this.activeStore.pending().length;
       return { pending, flushed: pending === 0, offline: false };
     }
     return sync
@@ -1240,7 +1242,7 @@ export class CommandService extends Service {
         ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
       })
       .catch(() => {
-        const pending = this.ctx.store.pending().length;
+        const pending = this.activeStore.pending().length;
         return { pending, flushed: pending === 0, offline: true };
       });
   }
@@ -1265,9 +1267,7 @@ export class CommandService extends Service {
     const base = cliToolSchemas.length > 0 ? [...catalogBase, ...cliToolSchemas] : catalogBase;
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!currentApps) return base;
-    if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-      await this.syncLocalMarketplaceApps();
-    }
+    await this.syncLocalMarketplaceApps();
     const thirdParty = currentApps
       .installedThirdPartyApps()
       .filter((item) => item.enabled !== false && item.waiting === undefined && item.code !== "");

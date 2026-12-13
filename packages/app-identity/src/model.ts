@@ -408,7 +408,7 @@ export class IdentityService extends Service implements IdentityModel {
     if (unlocked) {
       const hydrated = await this.ensureVault(unlocked);
       if (this.m.disposed) return;
-      this.home.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
+      await this.activate(hydrated);
       if (hydrated.vault !== undefined) {
         void this.home
           .get("pod")
@@ -437,7 +437,7 @@ export class IdentityService extends Service implements IdentityModel {
         this.m.signedOut = false;
         const hydrated = await this.ensureVault(held);
         if (this.m.disposed) return;
-        this.home.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
+        await this.activate(hydrated);
         if (hydrated.vault !== undefined) {
           void this.home
             .get("pod")
@@ -447,7 +447,7 @@ export class IdentityService extends Service implements IdentityModel {
         await this.refreshSnapshot().catch(() => undefined);
       }
     } else if (loadedDid !== undefined) {
-      this.home.get("keys")?.unload();
+      await this.activate();
       await this.refreshSnapshot().catch(() => undefined);
     }
   }
@@ -532,13 +532,25 @@ export class IdentityService extends Service implements IdentityModel {
     return { ...held, vault };
   }
 
+  private async activate(held?: Held): Promise<void> {
+    const keys = this.home.get("keys");
+    if (!keys) return;
+    const change = () => {
+      if (held) keys.load(identityOf(held.did, held.secret, held.vault, held.recoveryAge));
+      else keys.unload();
+    };
+    const session = this.home.get("podSession", false);
+    if (session) await session.activate(held?.did, change);
+    else change();
+  }
+
   private async commitActive(held: Held): Promise<Held> {
     this.m.signedOut = false;
     const city = this.resolveCity();
     const withHome = held.homeCity === undefined && city !== "" ? { ...held, homeCity: city } : held;
     await this.keysStore().save(withHome, true);
     const hydrated = await this.ensureVault(withHome);
-    this.home.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
+    await this.activate(hydrated);
     if (hydrated.vault !== undefined) {
       void this.home
         .get("pod")
@@ -737,7 +749,7 @@ export class IdentityService extends Service implements IdentityModel {
     }
     this.m.signedOut = false;
     const hydrated = await this.ensureVault(held);
-    this.home.get("keys")?.load(identityOf(hydrated.did, hydrated.secret, hydrated.vault, hydrated.recoveryAge));
+    await this.activate(hydrated);
     if (hydrated.vault !== undefined) {
       void this.home
         .get("pod")
@@ -751,7 +763,7 @@ export class IdentityService extends Service implements IdentityModel {
   private async signOut(): Promise<void> {
     this.m.signedOut = true;
     await this.keysStore().deactivate();
-    this.home.get("keys")?.unload();
+    await this.activate();
     await this.refreshSnapshot();
   }
 
@@ -770,7 +782,7 @@ export class IdentityService extends Service implements IdentityModel {
     const removingActive = target === currentDid || target === loadedDid;
     if (removingActive) this.m.signedOut = true;
     await keys.forget(target);
-    if (removingActive) this.home.get("keys")?.unload();
+    if (removingActive) await this.activate();
     await this.refreshSnapshot();
   }
 

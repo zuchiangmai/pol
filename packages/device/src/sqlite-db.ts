@@ -64,7 +64,7 @@ class NodeSqlDriver implements SqlDriver {
 
 export class SqliteRecordDb implements PagedRecordDb {
   readonly paged = true as const;
-  private readonly core: SqliteCore;
+  protected readonly core: SqliteCore;
   private readonly now: () => number;
 
   constructor(path = ":memory:", now: () => number = () => Date.now()) {

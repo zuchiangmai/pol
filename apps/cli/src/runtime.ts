@@ -167,7 +167,9 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
       },
     });
   }
-  if (!excluded.has("app-identity")) {
+  if (excluded.has("app-identity")) {
+    patches.push({ op: "inject", id: "pod-session", inject: [] });
+  } else {
     patches.push({ op: "config", id: "app-identity", config: { city: cityInfo.did, local, registerUpgrade: true } });
   }
   if (hasKeyring && !excluded.has("app-services")) {

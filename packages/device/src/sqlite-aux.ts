@@ -382,6 +382,12 @@ export class SqliteFilesCore {
       .run(file.cid, JSON.stringify(file), bytes);
   }
 
+  putMissing(file: StoredFile, bytes: Uint8Array): void {
+    this.sql
+      .stmt("insert into files (cid, json, bytes) values (?, ?, ?) on conflict (cid) do nothing")
+      .run(file.cid, JSON.stringify(file), bytes);
+  }
+
   reconcileBatch(entries: readonly ReconcileFileInput[]): string[] {
     if (entries.length === 0) return [];
     return this.sql.tx(() => {

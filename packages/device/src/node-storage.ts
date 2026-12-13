@@ -6,11 +6,13 @@ import { deserializeActionOutcome, serializeActionOutcome } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import type { KeyringKv } from "@pol/contract/identity";
 import type { IdempotencyEntry, IdempotencyRecord, IdempotencyStore } from "@pol/contract/outcome";
+import type { PodScope } from "@pol/contract/pod";
 import type { DidStore, KeptDid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { DataDb, Sealed } from "./data-db.ts";
 import { DID_DB } from "./did-cache.ts";
 import type { FileDb, StoredFile } from "./file-db.ts";
+import { restoreNodePod } from "./node-legacy.ts";
 import { importDataCryptoKey, KEYRING_DB, SqliteDataCore, SqliteDidCore, SqliteFilesCore, SqliteKeysCore } from "./sqlite-aux.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./sqlite-core.ts";
 import { SqliteRecordDb } from "./sqlite-db.ts";
@@ -41,6 +43,10 @@ function encodeSafeFileSegment(name: string): string {
     out += safe ? ch : `_${code.toString(16).padStart(2, "0")}`;
   }
   return out === "" ? "default" : out;
+}
+
+export function nodeRecordDbPath(dir: string, name: string): string {
+  return join(dir, `records-${encodeSafeFileSegment(name)}.sqlite`);
 }
 
 function ensurePrivateDir(dir: string): void {
@@ -157,6 +163,10 @@ export class NodeRecordDb extends SqliteRecordDb {
     if (path !== ":memory:") tightenSqliteFiles(path);
   }
 
+  restorePod(dir: string, scope: PodScope, city: string, restoreFile: (file: StoredFile, bytes: Uint8Array) => void): void {
+    restoreNodePod(dir, scope, city, () => this.core, restoreFile);
+  }
+
   override async recoverViews(): Promise<void> {
     if (this.basePath !== ":memory:") precreatePrivateFile(`${this.basePath}.views.db`);
     await super.recoverViews();
@@ -231,6 +241,10 @@ export class NodeFileDb implements FileDb {
 
   load(): Promise<StoredFile[]> {
     return Promise.resolve(this.core.load());
+  }
+
+  putMissing(file: StoredFile, bytes: Uint8Array): void {
+    this.core.putMissing(file, bytes);
   }
 
   put(file: StoredFile, bytes: Uint8Array): Promise<void> {
@@ -515,10 +529,16 @@ export class NodeStorageService extends Service {
     );
   }
 
+  restorePod(scope: PodScope, city: string) {
+    this.recordDb(scope.store.name).restorePod(this.dir, scope, city, (file, bytes) =>
+      this.fileDb(scope.files.name).putMissing(file, bytes),
+    );
+  }
+
   recordDb(name: string): NodeRecordDb {
     const existing = this.m.recordDbs.get(name);
     if (existing) return existing;
-    const path = join(this.dir, `records-${encodeSafeFileSegment(name)}.sqlite`);
+    const path = nodeRecordDbPath(this.dir, name);
     const db = new NodeRecordDb(path, () => {
       if (this.m.recordDbs.get(name) === db) this.m.recordDbs.delete(name);
     });

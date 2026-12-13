@@ -54,43 +54,10 @@ function resolveFastDataDir(explicitDir?: string): string {
   return resolve(join(base, "pol"));
 }
 
-async function hasDynamicMarketplaceApps(dataDir: string): Promise<boolean> {
-  const cliAppsPath = join(dataDir, "cli-apps.json");
-  const appsSt = lstatSync(cliAppsPath, { throwIfNoEntry: false });
-  if (appsSt && !appsSt.isSymbolicLink() && appsSt.isFile()) {
-    try {
-      const parsed = JSON.parse(readFileSync(cliAppsPath, "utf8")) as { apps?: unknown };
-      if (
-        Array.isArray(parsed.apps) &&
-        parsed.apps.some(
-          (entry) =>
-            entry !== null &&
-            typeof entry === "object" &&
-            !Array.isArray(entry) &&
-            typeof (entry as { publisher?: unknown }).publisher === "string" &&
-            (entry as { publisher: string }).publisher !== "pol",
-        )
-      ) {
-        return true;
-      }
-    } catch {}
-  }
-  const recordsDbPath = join(dataDir, "records-pol-records.sqlite");
-  const recSt = lstatSync(recordsDbPath, { throwIfNoEntry: false });
-  if (!recSt || recSt.isSymbolicLink() || !recSt.isFile()) return false;
-  const { DatabaseSync } = await import("node:sqlite");
-  let db: InstanceType<typeof DatabaseSync> | undefined;
-  try {
-    db = new DatabaseSync(recordsDbPath, { readOnly: true });
-    const row = db.prepare("SELECT 1 AS ok FROM records WHERE type = 'app/listing' LIMIT 1").get();
-    return row !== undefined;
-  } catch {
-    return false;
-  } finally {
-    try {
-      db?.close();
-    } catch {}
-  }
+async function hasDynamicMarketplaceApps(dataDir: string, city?: string): Promise<boolean> {
+  if (!lstatSync(dataDir, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const { hasMarketplaceStateOnDisk } = await import("@pol/command/service");
+  return hasMarketplaceStateOnDisk(dataDir, city);
 }
 
 async function loadDynamicSchemas(dataDir: string, city?: string): Promise<readonly AppSchemaEntry[]> {
@@ -170,7 +137,7 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
 
   const dataDir = resolveFastDataDir(dir);
   let apps: readonly AppCatalogMeta[] = APP_CATALOG;
-  if (await hasDynamicMarketplaceApps(dataDir)) {
+  if (await hasDynamicMarketplaceApps(dataDir, city)) {
     const schemas = await loadDynamicSchemas(dataDir, city);
     const installed = schemas.filter((entry) => entry.installed).map(({ app, group, title, summary }) => ({ app, group, title, summary }));
     apps = [...APP_CATALOG, ...installed];
@@ -238,7 +205,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
 
   const appName = positionals[0];
   const dataDir = resolveFastDataDir(dir);
-  const hasDynamic = await hasDynamicMarketplaceApps(dataDir);
+  const hasDynamic = await hasDynamicMarketplaceApps(dataDir, city);
 
   if (!appName) {
     let apps: readonly AppSchemaEntry[];
@@ -403,7 +370,7 @@ async function main(): Promise<number> {
         loadAppSchema,
         loadDynamicSchemas: async ({ dir, city }) => {
           const dataDir = resolveFastDataDir(dir);
-          return (await hasDynamicMarketplaceApps(dataDir)) ? loadDynamicSchemas(dataDir, city) : [];
+          return (await hasDynamicMarketplaceApps(dataDir, city)) ? loadDynamicSchemas(dataDir, city) : [];
         },
       });
       if (candidates.length > 0) process.stdout.write(`${candidates.join("\n")}\n`);

@@ -28,6 +28,10 @@ export { openKeyringKv } from "./opfs-aux.ts";
 declare module "cordis" {
   interface Context {
     keys: KeyService;
+    podSession: {
+      activate(did: string | undefined, change: () => void): Promise<void>;
+      settle(): Promise<void>;
+    };
   }
   interface Events {
     "keys/loaded"(did: string): void;
