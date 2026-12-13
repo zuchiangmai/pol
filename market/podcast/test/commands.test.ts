@@ -29,6 +29,28 @@ test("podcast commands pass schema and offline dead-host checks and expose read-
   dev.dispose();
 });
 
+test("podcast.update accepts either pause setting on a new draft and preserves the other setting", async () => {
+  const dev = start(podcastApp, { me: "did:zu:owner", city: "did:zu:city", now: NOW, offline: true });
+  try {
+    const { commands, sources } = dev.model<PodcastModel>("podcast");
+    for (const patch of [{ pauseMinMs: 2000 }, { pauseKeepMs: 300 }]) {
+      const draft = await commands.create.run({ title: "Pauses" });
+      if (!draft.ok) throw new Error("Could not create a draft");
+      const id = draft.data.id;
+      expect(await commands.update.run({ id, ...patch })).toMatchObject({ ok: true });
+      const rule = () => sources.studio.getSnapshot().drafts.find((d) => d.id === id)?.pauseRule;
+      expect(rule()).toEqual({ minMs: patch.pauseMinMs ?? 1500, keepMs: patch.pauseKeepMs ?? 600 });
+      expect(await commands.update.run({ id, pauseKeepMs: 300 })).toMatchObject({ ok: true });
+      expect(rule()).toEqual({ minMs: patch.pauseMinMs ?? 1500, keepMs: 300 });
+      expect(await commands.update.run({ id, pauseKeepMs: 450 })).toMatchObject({ ok: false, error: { field: "pauseKeepMs" } });
+      expect(await commands.update.run({ id, pauseMinMs: 1200 })).toMatchObject({ ok: false, error: { field: "pauseMinMs" } });
+      expect(await commands.update.run({ id, pauseMinMs: 1000, pauseKeepMs: 1000 })).toMatchObject({ ok: false });
+    }
+  } finally {
+    dev.dispose();
+  }
+});
+
 test("cold-start headless podcast commands handle create, importAudio, edit, transcript exports, feed export, and exact error codes", async () => {
   const dev = start(podcastApp, {
     me: "did:zu:ada",

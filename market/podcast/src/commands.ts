@@ -31,7 +31,7 @@ import type {
   StoredAsset,
   SttChunkInput,
 } from "./model.ts";
-import { pauseRuleOk } from "./pauses.ts";
+import { PAUSE_KEEP_CHOICES, PAUSE_MIN_CHOICES, PAUSE_RULE, pauseRuleOk } from "./pauses.ts";
 import { exportTranscriptSrt, exportTranscriptTxt, exportTranscriptVtt } from "./transcript.ts";
 
 interface PodcastCommandOps {
@@ -575,8 +575,10 @@ export function podcastCommands(ops: PodcastCommandOps) {
         exportChapters: s.optional(s.doc(s.boolean(), "Include chapter markers in exports")),
         exportTags: s.optional(s.doc(s.boolean(), "Include metadata tags in exports")),
         denoise: s.optional(s.doc(s.oneOf("off", "light", "standard"), "Noise reduction level for the episode")),
-        pauseMinMs: s.optional(s.doc(s.int(), "Minimum pause to shorten, in milliseconds. Choose 1000, 1500, 2000 or 3000.")),
-        pauseKeepMs: s.optional(s.doc(s.int(), "Pause to keep, in milliseconds. Choose 300, 600 or 1000, below pauseMinMs.")),
+        pauseMinMs: s.optional(s.doc(s.int(), `Minimum pause to shorten in milliseconds. Choose from ${PAUSE_MIN_CHOICES.join(", ")}.`)),
+        pauseKeepMs: s.optional(
+          s.doc(s.int(), `Pause to keep in milliseconds. Choose from ${PAUSE_KEEP_CHOICES.join(", ")} and stay below pauseMinMs.`),
+        ),
       }),
       ret: s.object({ id: s.string(), code: s.string(), updated: s.boolean() }),
       errs: {
@@ -627,17 +629,23 @@ export function podcastCommands(ops: PodcastCommandOps) {
             : undefined;
           const hasPause = args.pauseMinMs !== undefined || args.pauseKeepMs !== undefined;
           const nextPause = hasPause
-            ? { minMs: args.pauseMinMs ?? draft.pauseRule?.minMs ?? 1200, keepMs: args.pauseKeepMs ?? draft.pauseRule?.keepMs ?? 450 }
+            ? {
+                minMs: args.pauseMinMs ?? draft.pauseRule?.minMs ?? PAUSE_RULE.minMs,
+                keepMs: args.pauseKeepMs ?? draft.pauseRule?.keepMs ?? PAUSE_RULE.keepMs,
+              }
             : undefined;
           if (nextPause && !pauseRuleOk(nextPause)) {
             return {
               ok: false,
               error: {
                 code: "invalid",
-                field: "pauseMinMs",
+                field:
+                  !PAUSE_MIN_CHOICES.some((min) => min === nextPause.minMs) || args.pauseKeepMs === undefined
+                    ? "pauseMinMs"
+                    : "pauseKeepMs",
                 retryable: false,
                 messageKey: "Check the long pause settings.",
-                nextStep: "Ensure pauseMinMs is between 300 and 10000 and pauseKeepMs is smaller than pauseMinMs.",
+                nextStep: `Choose pauseMinMs from ${PAUSE_MIN_CHOICES.join(", ")} and pauseKeepMs from ${PAUSE_KEEP_CHOICES.join(", ")}. Keep less than the minimum.`,
               },
             };
           }
