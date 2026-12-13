@@ -41,6 +41,18 @@ export type Take = Item<TakeBody>;
 export type TakePart = Infer<typeof PartEntry>;
 export type TakeMark = NonNullable<TakeBody["marks"]>[number];
 
+/** A migrated deck ref takes precedence over its old file id. A lone unassigned group may carry a capture label. */
+export function turnsForDeck(turns: TakeBody["turns"], file: string | undefined, matchesDeck: (ref: string) => boolean) {
+  if (!turns?.length) return undefined;
+  const exact = turns.find((turn) => turn.deck && matchesDeck(turn.deck));
+  if (exact) return exact;
+  const byFile = file && turns.find((turn) => !turn.deck && turn.src === file);
+  if (byFile) return byFile;
+  const only = turns.length === 1 ? turns[0] : undefined;
+  if (!only || only.deck) return undefined;
+  return !only.src || only.src === "hand" || only.src === "live" || only.src === "auto" ? only : undefined;
+}
+
 export const ReelBody = s.object({
   space: s.string(600),
   spaceName: s.optional(s.text(80)),

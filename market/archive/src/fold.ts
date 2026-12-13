@@ -30,6 +30,7 @@ import {
   type TranscriptFile,
   type TranslationFile,
   translationLang,
+  turnsForDeck,
 } from "@pol/app-kit";
 import type { ArticleFile } from "./article.ts";
 import type {
@@ -891,11 +892,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     b.take = tape?.id ?? takeRef;
     b.dur = tape?.dur ?? 0;
     const rawTake = takeRef !== "" ? rawTakesByRef.get(takeRef) : undefined;
-    const turns = rawTake?.body.turns ?? [];
-    const matchedTurn =
-      turns.find((tr) => tr.deck !== undefined && here(tr.deck) === b.ref) ??
-      (files[0] ? turns.find((tr) => tr.src !== undefined && tr.src === files[0]?.file) : undefined) ??
-      (turns.length === 1 ? turns[0] : undefined);
+    const matchedTurn = turnsForDeck(rawTake?.body.turns, files[0]?.file, (ref) => here(ref) === b.ref);
     if (matchedTurn) {
       const end = matchedTurn.end ?? (tape && tape.dur > 0 ? tape.dur : (matchedTurn.flips.at(-1)?.t ?? 0) + 1000);
       const src = matchedTurn.src === "hand" || matchedTurn.src === "live" ? matchedTurn.src : "auto";
