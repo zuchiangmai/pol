@@ -244,9 +244,10 @@ function parseIncomingMessages(raw: unknown): RoutedChatMessage[] {
   return out.flatMap((message, index): RoutedChatMessage[] => {
     if (index >= latest) return [message];
     if (message.role === "tool" && message.tool_call_id && pastWrites.has(message.tool_call_id)) return [];
-    if (!message.tool_calls?.length) return [message];
     const { tool_calls, ...rest } = message;
-    const keep = tool_calls.filter((call) => {
+    const calls = asArray(tool_calls);
+    if (!calls?.length) return [message];
+    const keep = calls.filter((call) => {
       const entry = asObject(call);
       const name = asObject(entry?.function)?.name;
       if (typeof entry?.id !== "string" || typeof name !== "string" || !/^(?:pol_)?(?:memory_save|memory_remove|skill_save)$/.test(name))
