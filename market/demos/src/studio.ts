@@ -1469,8 +1469,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (!disposed && (fresh.state === "running" || fresh.state === "queued")) void watch(fresh.job, lastPositiveSeq(fresh.events));
         return changed();
       }
+      const bot = state.getSnapshot().bots.find((b) => b.id === target.bot);
+      if (!bot) return changed();
       attempted = true;
-      const res = await agent.call("say", { job: target.job, text: `/resume ${input.seq}` });
+      const res = await agent.call("say", { job: target.job, text: `/resume ${input.seq}`, soul: bot.prompt.trim() });
       if (res.job !== target.job) return changed();
       if (current()) {
         const now = ctx.clock.now();
