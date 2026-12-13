@@ -1264,23 +1264,40 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const h = byCid.get(id);
       return h && !isHeldBack(h.at, nowMs) ? h : undefined;
     };
+    const disputed: { current: Held[]; after: bigint }[] = [];
     for (const held of byPath.values()) {
       const { current } = resolvePath(held, lookup);
       for (const tip of current) out.push({ timestamp: tip.header.at, id: tip.cid.digest });
-      if (!repair || current.length < 2 || repair.gaps.size >= repair.limit) continue;
+      if (!repair || current.length < 2) continue;
       const oldest = current.findLast((tip) => repair.suspects.has(tip.cid.toString()));
-      if (!oldest) continue;
-      for (const { header } of held) {
-        if (header.at <= oldest.header.at) continue;
-        for (const prev of header.prev) {
-          if (repair.gaps.size >= repair.limit) break;
-          const id = prev.toString();
-          if (!byCid.has(id)) repair.gaps.set(id, prev);
-        }
-      }
+      if (oldest) disputed.push({ current, after: BigInt(oldest.header.at) });
     }
     const since = filter.since === undefined ? undefined : BigInt(filter.since);
     const until = filter.until === undefined ? undefined : BigInt(filter.until);
+    if (repair && disputed.length > 0) {
+      const seen = new Set<Header>();
+      for (const { current, after } of disputed.sort((a, b) => Number(a.after - b.after))) {
+        if (repair.gaps.size >= repair.limit) break;
+        const walk: Header[] = [];
+        const visit = (header: Header): void => {
+          if (header.at <= after || (until !== undefined && header.at >= until) || seen.has(header)) return;
+          seen.add(header);
+          walk.push(header);
+        };
+        for (const tip of current) visit(tip.header);
+        while (walk.length > 0 && repair.gaps.size < repair.limit) {
+          const header = walk.pop();
+          if (!header) break;
+          for (const prev of header.prev) {
+            if (repair.gaps.size >= repair.limit) break;
+            const id = prev.toString();
+            const known = lookup(id);
+            if (known) visit(known);
+            else if (!byCid.has(id)) repair.gaps.set(id, prev);
+          }
+        }
+      }
+    }
     return out.filter((i) => (since === undefined || BigInt(i.timestamp) >= since) && (until === undefined || BigInt(i.timestamp) < until));
   }
 

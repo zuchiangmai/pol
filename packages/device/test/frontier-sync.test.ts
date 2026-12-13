@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHandler, DiffSets, deliver, LiveBus, Storage, staticKeys } from "@pol/host";
-import { bodyCid, decode, encode, fromHex, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
+import { bodyCid, type Cid, decode, encode, fromHex, recordCid, signRecord, utf8, type ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { KeyService, LinkService, MemoryDb, RecordClient, SEALED_TYPE, SyncService, type SyncSet, selfKey } from "../src/index.ts";
@@ -92,6 +92,57 @@ describe("device superseded body pruning and frontier sync", () => {
     expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
     expect(r.calls).not.toContain("POST zu-recs");
     expect(r.calls).not.toContain("GET rasl");
+  });
+
+  test.each(["sola/host", "me/box"])("a missing %s predecessor behind a known record on another path closes the gap", async (type) => {
+    const personal = type === SEALED_TYPE;
+    const signer = personal ? alice : city;
+    const set = personal ? { by: ALICE, type } : { by: CITY, type, to: CITY };
+    const r = await rig({ sync: { live: false } });
+    cleanups.push(() => r.stop());
+    const a0 = await make(signer, { ...set, key: "a", at: T0 }, { v: 0 });
+    const b1 = await make(signer, { ...set, key: "b", at: T0 + 1, prev: [recordCid(a0.header)] }, { v: 1 });
+    const b2 = await make(signer, { ...set, key: "b", at: T0 + 2, prev: [recordCid(b1.header)] }, { v: 2 });
+    const a3 = await make(signer, { ...set, key: "a", at: T0 + 3, prev: [recordCid(b2.header)] }, { v: 3 });
+    await r.hostGets(a0, b1, b2, a3);
+    await r.device.store.acceptAll([{ header: a0.header }, { header: a3.header }]);
+    await firstSync(r.device, set);
+    expect(await r.device.store.hasHeld(b2.id)).toBe(true);
+    expect(await r.device.store.hasHeld(b1.id)).toBe(false);
+    expect(await r.device.store.frontierItems(set)).toHaveLength(3);
+    await r.device.sync.now(set);
+    expect(await r.device.store.hasHeld(b1.id)).toBe(true);
+    expect(await r.device.store.frontierItems(set)).toHaveLength(2);
+    expect(r.calls.filter((call) => call === "POST zu-pack")).toHaveLength(1);
+    const before = r.calls.length;
+    await r.device.sync.now(set);
+    expect(r.calls.slice(before)).toEqual(["POST zu-diff"]);
+    expect(r.calls).not.toContain("POST zu-recs");
+  });
+
+  test("shared predecessors use the earliest disputed revision and stay within the subscription window", async () => {
+    const r = await rig({ storeOnly: true });
+    cleanups.push(() => r.stop());
+    const set = { by: CITY, to: CITY, type: "sola/host" };
+    const revision = (key: string, step: number, prev?: Made) =>
+      make(city, { ...set, key, at: T0 + step, prev: prev ? [recordCid(prev.header)] : [] }, { step });
+    const early = await revision("early", 0);
+    const missing = await revision("bridge", 1, early);
+    const bridge = await revision("bridge", 2, missing);
+    const late = await revision("late", 3);
+    const shared = await revision("shared", 4, bridge);
+    const lateTip = await revision("late", 5, shared);
+    const earlyTip = await revision("early", 6, shared);
+    const outside = await revision("outside", 7);
+    const future = await revision("early", 8, outside);
+    await r.device.store.acceptAll([late, lateTip, early, earlyTip, shared, bridge, future].map(({ header }) => ({ header })));
+    const gaps = new Map<string, Cid>();
+    const suspects = new Set([late.id, early.id]);
+    await r.device.store.frontierItems({ ...set, until: T0 + 8 }, { suspects, gaps, limit: 2 });
+    expect([...gaps.keys()]).toEqual([missing.id]);
+    gaps.clear();
+    await r.device.store.frontierItems(set, { suspects, gaps, limit: 1 });
+    expect(gaps.size).toBe(1);
   });
 
   test.each(["busy", "malformed"])("a %s history check waits for confirmation before refilling the outbox", async (failure) => {
