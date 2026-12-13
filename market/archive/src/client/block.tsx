@@ -13,7 +13,7 @@ import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
-import { endonym, formatDeckTranscriptText, trLines } from "./lib/flip.ts";
+import { endonym, formatDeckTranscriptText, manuscriptLang, trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import type { OpeningPage } from "./lib/opening-pages.ts";
@@ -28,6 +28,7 @@ import {
   speaker,
   transcriptFileName,
   usePlayableAudioUrl,
+  useRecordingFiles,
 } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
@@ -211,15 +212,14 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     [face],
   );
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
-  const takeId = b && (b.kind === "audio" || b.kind === "deck") && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
+  useRecordingFiles(w, b, face.loadTapes);
   const reportId = b && b.kind === "report" && b.report && b.state !== "drop" && b.may.see ? b.report : "";
   const cacheCid = b && b.kind === "link" && b.linkCache?.file && b.state !== "drop" && b.may.see ? b.linkCache.file : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
-    if (takeId) void face.loadTapes?.([takeId]);
     if (reportId) void face.loadReports?.([reportId]);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
-  }, [fillId, takeId, reportId, cacheCid, face]);
+  }, [fillId, reportId, cacheCid, face]);
   if (!b) return <p className="ar-none">{t("Item not found")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("This item was deleted.")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("Item not found")}</p>;
@@ -502,12 +502,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <div className="ar-from">
               {sources.map(({ block: x, ref, lang }) => {
                 const target = blockHrefOf(w, x.id, undefined, chanCodes, blockCodes);
+                const language = lang !== undefined ? manuscriptLang(x, lang, w.here?.id) : undefined;
                 return (
                   <a key={ref} href={lang === undefined ? target : `${target}?article=${encodeURIComponent(lang)}`}>
                     {x.reel
                       ? nameOf(x, undefined, t)
                       : x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
-                    {lang !== undefined ? ` · ${t("Edited transcript")} · ${lang ? endonym(lang) : t("Original")}` : null}
+                    {lang !== undefined ? ` · ${t("Edited transcript")} · ${language ? endonym(language) : t("Original")}` : null}
                   </a>
                 );
               })}

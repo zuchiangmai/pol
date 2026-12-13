@@ -152,7 +152,7 @@ export function DeckRead({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
-  const { target, sync, article: edited } = useReading(tp, face, b);
+  const { target, sync, articleKey, article: edited } = useReading(tp, face, b, w.here?.id);
   const trLang = sync.lang;
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
@@ -355,8 +355,8 @@ export function DeckRead({
   const articleLang = edited.lang;
   const article = edited.manuscripts.get(articleLang);
   const canArticle = article !== undefined || (!!tp && tp.segs.length > 0 && w.ai !== "" && !b.private);
-  const credits = b.articleCredits?.get(articleLang);
-  const saveCredits = !closed && b.may.creditArticle?.includes(articleLang) ? face.setCredits : undefined;
+  const credits = b.articleCredits?.get(articleKey);
+  const saveCredits = !closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;
   const hasSlideDl = !!(f && href);
   const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText && (!trLang || sync.versions.has(trLang)));
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
@@ -823,7 +823,7 @@ export function DeckRead({
                   names={names}
                   t={t}
                   save={saveCredits}
-                  articleLanguage={articleLang}
+                  articleLanguage={articleKey}
                 />
               ) : null
             }

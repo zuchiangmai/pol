@@ -6,11 +6,11 @@ import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcTape, Block, Chan } from "../model.ts";
 import { hourOf, listed, mdLabel, wall } from "./lib/ev.ts";
-import { endonym, firstLang, trLines } from "./lib/flip.ts";
+import { endonym, firstLang, manuscriptLang, trLines } from "./lib/flip.ts";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHrefById } from "./lib/routes.ts";
 import { cityBlocks, cityRows, itemsOf, niceTitle, onShelf, subsOf, whoOf } from "./lib/shelf.ts";
-import { bars, clock } from "./lib/tape.ts";
+import { bars, clock, useRecordingFiles } from "./lib/tape.ts";
 import type { Names } from "./store.ts";
 import "./card.css";
 
@@ -221,7 +221,7 @@ export function waveformBars(seed: string, count = 30, tape?: ArcTape): readonly
   return out;
 }
 
-export function tracksOf(b: Block, tape: ArcTape | undefined): readonly TapeTrack[] {
+export function tracksOf(b: Block, tape: ArcTape | undefined, city?: string): readonly TapeTrack[] {
   const tracks: TapeTrack[] = [];
   const seen = new Set<string>();
   const push = (rawCode: string, lines: readonly TapeLine[]): void => {
@@ -251,9 +251,9 @@ export function tracksOf(b: Block, tape: ArcTape | undefined): readonly TapeTrac
 
   if (b.articles) {
     for (const [langKey, art] of b.articles) {
-      if (!langKey || !isManuscript(art)) continue;
+      if (!isManuscript(art)) continue;
       const paras = art.sections.flatMap((sec) => sec.paragraphs.map((p) => ({ t: p.t, sp: "", text: p.text.trim() })));
-      push(langKey, paras);
+      push(manuscriptLang(b, langKey, city), paras);
     }
   }
 
@@ -270,7 +270,9 @@ function recordingTitleOf(b: Block, chan: Chan | undefined): string {
 }
 
 export function recentRecordings(w: Archive, n = 6): readonly RecordingItem[] {
-  const candidates = openShared(w).filter((b) => b.kind === "audio" || b.take !== "" || (b.articles?.size ?? 0) > 0);
+  const candidates = openShared(w).filter(
+    (b) => b.kind === "audio" || b.take !== "" || (b.articleCredits?.size ?? b.articles?.size ?? 0) > 0,
+  );
   return candidates.slice(0, n).map((b): RecordingItem => {
     const chan = fromOf(w, b);
     const tape = b.take ? w.tapes.get(b.take) : undefined;
@@ -279,7 +281,7 @@ export function recentRecordings(w: Archive, n = 6): readonly RecordingItem[] {
     const audioCid = firstPart?.file ?? audioFile?.file ?? "";
     const audioMime = firstPart?.mime ?? audioFile?.type ?? "audio/webm";
     const durMs = tape?.dur || b.dur || 0;
-    const tracks = tracksOf(b, tape);
+    const tracks = tracksOf(b, tape, w.here?.id);
     const quote =
       tracks[0]?.lines[0]?.text || b.desc.replace(/\s+/g, " ").trim() || b.body.replace(/\s+/g, " ").trim() || chan?.title.trim() || "";
     return {
@@ -502,10 +504,7 @@ export function ArchiveRecordingsCard({ size, mark, name, useArchive, useFile, l
   const [phase, setPhase] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
-    if (!loadTapes || !lead?.b.take || w.tapes.has(lead.b.take)) return;
-    void loadTapes([lead.b.take]);
-  }, [lead?.b.take, w.tapes, loadTapes]);
+  useRecordingFiles(w, lead?.b, loadTapes);
 
   const tracks = lead?.tracks ?? [];
   const activeTrack = tracks.find((tr) => tr.code === langCode) ?? tracks[0];

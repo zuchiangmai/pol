@@ -1,5 +1,27 @@
-import { useEffect, useState } from "react";
-import type { ArcTape, ArcTapePart } from "../../model.ts";
+import { useEffect, useRef, useState } from "react";
+import type { Archive, ArchiveModel, ArcTape, ArcTapePart, Block } from "../../model.ts";
+
+export function useRecordingFiles(w: Archive, b: Block | undefined, load: ArchiveModel["loadTapes"]): void {
+  const id = !b || b.state === "drop" || !b.may.see ? "" : b.kind === "deck" ? b.id : b.take;
+  const revision = JSON.stringify([
+    w.here?.id,
+    w.me,
+    id,
+    b?.kind === "deck" ? b.revision : "",
+    b?.take,
+    b?.take && w.tapes.get(b.take)?.revision,
+  ]);
+  const fetched = useRef("");
+  useEffect(() => {
+    if (!id || !load) {
+      fetched.current = "";
+      return;
+    }
+    if (fetched.current === revision) return;
+    fetched.current = revision;
+    void load([id]).catch(() => undefined);
+  }, [id, revision, load]);
+}
 
 type T = (s: string, v?: Record<string, unknown>) => string;
 

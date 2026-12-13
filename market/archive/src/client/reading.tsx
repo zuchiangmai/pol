@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Check, ChevronDown, Globe, Sparkles, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcTape, Block, TranslateProgress } from "../model.ts";
-import { endonym, firstLang, TR_LANGS, transcriptLanguages } from "./lib/flip.ts";
+import { endonym, firstLang, legacyCityPair, manuscriptLang, TR_LANGS, transcriptLanguages } from "./lib/flip.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 
 export type TrPref = Pick<ArchiveProps, "usePref" | "useTranslateProgress"> & Pick<ArchiveFace, "setPref" | "articleLanguage">;
@@ -13,7 +13,7 @@ export type TrPref = Pick<ArchiveProps, "usePref" | "useTranslateProgress"> & Pi
 type ReadingMode = "sync" | "article";
 type Progress = TranslateProgress & { readonly lang?: string };
 
-export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block) {
+export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block, city?: string) {
   const chosen = face.usePref((p) => p.tr);
   const translating: Progress | undefined = face.useTranslateProgress((map) => map.get(tp?.id ?? ""));
   const articleProgress = face.useTranslateProgress((map) => map.get(deck?.id ?? ""));
@@ -23,8 +23,18 @@ export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block) 
   const preferred = active?.code || chosen;
   const versions = useMemo(() => transcriptLanguages(tp), [tp]);
   const complete = useMemo(() => new Set([...versions].filter(([, full]) => full).map(([code]) => code)), [versions]);
-  const manuscripts = useMemo(() => new Map([...(deck?.articles ?? [])].filter(([, art]) => isManuscript(art))), [deck?.articles]);
-  const requested = deck ? face.articleLanguage?.() : undefined;
+  const legacy = useMemo(() => (deck ? manuscriptLang(deck, "", city) : ""), [deck, city]);
+  const manuscripts = useMemo(() => {
+    const entries = new Map([...(deck?.articles ?? [])].filter(([, art]) => isManuscript(art)));
+    const original = entries.get("");
+    if (legacy && original) {
+      entries.delete("");
+      entries.set(legacy, original);
+    }
+    return entries;
+  }, [deck?.articles, legacy]);
+  const request = deck ? face.articleLanguage?.() : undefined;
+  const requested = request === "" ? legacy : request;
   const target = requested != null && manuscripts.has(requested) ? requested : undefined;
   const timed =
     active?.mode === "sync" && (!active.code || versions.has(active.code))
@@ -40,13 +50,14 @@ export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block) 
     };
   return {
     target,
+    articleKey: article === legacy ? "" : article,
     sync: { lang: timed, onLang: choose("sync"), versions, progress: translating },
     article: { lang: article, onLang: choose("article"), manuscripts, progress: articleProgress },
   };
 }
 
 interface LanguageProps {
-  readonly w: Archive;
+  readonly w: Archive & { readonly editionRetries?: ReadonlyMap<string, readonly string[]> };
   readonly block?: Block;
   readonly lang: string;
   readonly onLang: (code: string) => void;
@@ -64,7 +75,7 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
   const { w, tp, block, lang, onLang, translateTake, toast, t, manuscripts } = props;
   const [open, setOpen] = useState(false);
   const [ask, setAsk] = useState<{ readonly lang: string; readonly rest: boolean }>();
-  const [retry, setRetry] = useState<string>();
+  const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState<Progress>();
   const stopper = useRef<AbortController | null>(null);
   useEffect(() => () => stopper.current?.abort(), []);
@@ -84,15 +95,22 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
     ? manuscripts.has("") && (block.may.creditArticle?.includes("") || block.by === w.me || block.may.flip)
     : tp.by === w.me || block?.may.flip;
   const rest = lang !== "" && canAi && !progress && versions.get(lang) === false;
-  const available = TR_LANGS.filter((code) => !existing.has(code) && !(manuscripts && block.articleCredits?.has(code)));
+  const awaitingOriginal = manuscripts && !block.articles?.has("") && legacyCityPair(block, w.here?.id);
+  const needsTranslation = (code: string): boolean =>
+    manuscripts
+      ? !manuscripts.has(code) && !block.articleCredits?.has(code) && !(code === "en" && awaitingOriginal)
+      : versions.get(code) !== true;
+  const retry =
+    failed && needsTranslation(failed) ? failed : tp && tp.by === w.me ? w.editionRetries?.get(tp.id)?.find(needsTranslation) : undefined;
+  const available = TR_LANGS.filter((code) => !existing.has(code) && needsTranslation(code));
   const shown = [...existing.keys()].filter(Boolean);
   const label = manuscripts ? t("Edited transcript") : t("Transcript");
 
   const runTranslate = async (target: string): Promise<void> => {
-    if (!canAi || !translateTake || progress || stopper.current) return;
+    if (!canAi || !translateTake || progress || stopper.current || !needsTranslation(target)) return;
     const stop = new AbortController();
     stopper.current = stop;
-    setRetry(undefined);
+    setFailed(undefined);
     const update = (done: number, total: number): void => setBusy({ lang: target, done, total });
     update(0, tp?.segs.length ?? 0);
     try {
@@ -102,14 +120,14 @@ export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
       if (stop.signal.aborted) {
         toast(manuscripts ? t("Translation stopped.") : t("Translation stopped. The lines translated so far are kept."));
       } else if (res.done < res.total) {
-        setRetry(target);
+        setFailed(target);
         toast(t("Couldn’t generate. Try again."), true);
       } else {
         onLang(target);
         if (res.total > 0) toast(t("Translated into {lang}.", { lang: endonym(target) }));
       }
     } catch (err) {
-      setRetry(target);
+      setFailed(target);
       toast(err instanceof Error ? err.message : String(err), true);
     } finally {
       stopper.current = null;

@@ -308,3 +308,44 @@ test("recordings prefer a complete language and never mix raw or stale lines int
   expect(saved.mock.calls[1]?.[0]).toContain("身份与迁移");
   expect(saved.mock.calls[1]?.[0]).not.toContain("先从迁移说起");
 });
+
+test("an open recording fetches new translations only once per revision, including failed reads", async () => {
+  const base = screenArchiveOf({});
+  const withTape = (revision: string): Archive => ({
+    ...base,
+    tapes: new Map([[data.TAPE.id, { ...data.TAPE, revision }]]),
+  });
+  const state = cell(withTape("first"));
+  const loadTapes = vi.fn(async () => undefined);
+  await page(`c/${data.EVENT}/b/${data.AUDIO}`, {}, undefined, [], { useArchive: hookOf(state), loadTapes });
+  expect(loadTapes).toHaveBeenCalledWith([data.TAPE.id]);
+  await act(async () => state.set(withTape("first")));
+  expect(loadTapes).toHaveBeenCalledTimes(1);
+  loadTapes.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => state.set(withTape("translation")));
+  expect(loadTapes).toHaveBeenCalledTimes(2);
+  await act(async () => state.set(withTape("translation")));
+  expect(loadTapes).toHaveBeenCalledTimes(2);
+});
+
+test("an open deck loads its own articles on publication even without a recording", async () => {
+  const base = screenArchiveOf({});
+  const slide = base.blocks.get(data.DOC);
+  if (!slide) throw new Error("Missing slide");
+  const withDeck = (revision: string, recording = ""): Archive => ({
+    ...base,
+    blocks: new Map(base.blocks).set(data.DOC, { ...slide, kind: "deck", take: recording ? data.TAPE.id : "", revision }),
+    tapes: new Map([[data.TAPE.id, { ...data.TAPE, revision: recording }]]),
+  });
+  const state = cell(withDeck("first"));
+  const loadTapes = vi.fn(async () => undefined);
+  await page(`c/${data.EVENT}/b/${data.DOC}`, {}, undefined, [], { useArchive: hookOf(state), loadTapes });
+  expect(loadTapes).toHaveBeenCalledWith([data.DOC]);
+  await act(async () => state.set(withDeck("article")));
+  await act(async () => state.set(withDeck("article")));
+  expect(loadTapes).toHaveBeenCalledTimes(2);
+  await act(async () => state.set(withDeck("article", "recording")));
+  await act(async () => state.set(withDeck("article", "translation")));
+  expect(loadTapes).toHaveBeenCalledTimes(4);
+  expect(loadTapes).toHaveBeenLastCalledWith([data.DOC]);
+});

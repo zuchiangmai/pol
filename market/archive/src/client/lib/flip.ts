@@ -1,5 +1,5 @@
-import { stillTranslates, translationLang } from "@pol/app-kit";
-import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
+import { isManuscript, stillTranslates, translationLang } from "@pol/app-kit";
+import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg, Block } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
 export const TR_LANGS: readonly string[] = [
@@ -123,6 +123,22 @@ export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], 
 }
 
 type LanguageKeys = Pick<ReadonlySet<string>, "has" | "keys">;
+
+export function legacyCityPair(deck: Block, city: string | undefined): boolean {
+  if (!city || deck.kind !== "deck" || deck.articleCredits?.has("en") || deck.articles?.has("en")) return false;
+  const original = deck.articleCredits?.get("");
+  const chinese = deck.articleCredits?.get("zh-Hans");
+  const key = deck.id.slice(0, 32);
+  return original?.by === city && original.key === `${key}-orig` && chinese?.by === city && chinese.key === `${key}-zh-Hans`;
+}
+
+export function manuscriptLang(deck: Block, code: string, city: string | undefined): string {
+  if (code || !legacyCityPair(deck, city)) return code;
+  const art = deck.articles?.get("");
+  if (!art || !isManuscript(art)) return code;
+  const text = [art.title, art.lead, ...art.sections.flatMap((s) => [s.title, ...s.paragraphs.map((p) => p.text)])].join(" ");
+  return /[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\P{Letter}]/u.test(text) ? "en" : code;
+}
 
 export function firstLang(kept: LanguageKeys, chosen: string | undefined, mine: string): string {
   if (chosen && kept.has(translationLang(chosen))) return translationLang(chosen);
