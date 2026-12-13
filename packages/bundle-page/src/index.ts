@@ -28,6 +28,7 @@ export const bundle = {
       },
     },
     { op: "insert", row: { id: "ui-desk", name: "@pol/ui-desk/client" } },
+    { op: "insert", row: { id: "ui-developer-widgets", name: "@pol/bundle-page/developer-widgets" } },
     { op: "insert", row: { id: "ui-notes", name: "@pol/ui-notes" } },
     { op: "insert", row: { id: "app-passport-ui", name: "@pol/app-passport/client" } },
     { op: "insert", row: { id: "app-log-ui", name: "@pol/app-log/client" } },
@@ -40,7 +41,7 @@ export const bundle = {
 
 export const devThemesBundle = {
   source: "pol-dev-themes",
-  patches: [{ op: "insert", row: { id: "ui-widgets", name: "@pol/ui-widgets/client" } }],
+  patches: [{ op: "config", id: "ui-developer-widgets", config: { enabled: true } }],
 } as const satisfies Layer;
 
 const HEALTH_STANDALONE_PATH = /^\/health(?:\/|$)/;
