@@ -454,6 +454,7 @@ function emitOutcome(
     readonly approval?: CreatedApproval;
     readonly shaping?: ShapingOptions;
     readonly sync?: RuntimeSyncResult;
+    readonly returnDoc?: string;
   },
 ): number {
   let effectiveOutcome = outcome;
@@ -512,7 +513,10 @@ function emitOutcome(
         ),
       );
     } else {
-      const rendered = formatHumanData(effectiveOutcome.data, { truncate: shouldTruncateHumanOutput(io) });
+      const rendered = formatHumanData(effectiveOutcome.data, {
+        truncate: shouldTruncateHumanOutput(io),
+        returnDoc: incomplete ? undefined : extra?.returnDoc,
+      });
       const note = formatTruncationNote(meta);
       io.stdout(note ? `${rendered}\n${note}` : rendered);
     }
@@ -1268,7 +1272,11 @@ export class CliRunnerService extends Service {
                 ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
               }
             : undefined;
-        return emitOutcome(outcome, flags.json, io, { ...(shaping ? { shaping } : {}), ...(sync ? { sync } : {}) });
+        return emitOutcome(outcome, flags.json, io, {
+          ...(shaping ? { shaping } : {}),
+          ...(sync ? { sync } : {}),
+          ...(spec.effect === "read" && !shaping && spec.ret?.doc ? { returnDoc: spec.ret.doc } : {}),
+        });
       } finally {
         restoreConfirm?.();
       }
@@ -1485,7 +1493,11 @@ export class CliRunnerService extends Service {
                 ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
               }
             : undefined;
-        return emitOutcome(outcome, flags.json, io, { ...(shaping ? { shaping } : {}), ...(sync ? { sync } : {}) });
+        return emitOutcome(outcome, flags.json, io, {
+          ...(shaping ? { shaping } : {}),
+          ...(sync ? { sync } : {}),
+          ...(spec.effect === "read" && !shaping && spec.ret?.doc ? { returnDoc: spec.ret.doc } : {}),
+        });
       } finally {
         restoreConfirm?.();
       }

@@ -118,12 +118,17 @@ test("daemon help, completion, usage errors, and read-only status/stop on missin
   expect(mainHelp.status).toBe(0);
   expect(mainHelp.stdout).toContain("pol daemon <start|status|stop>");
   expect(mainHelp.stdout).toContain("--daemon");
+  expect(mainHelp.stdout).toContain("pol tui --local");
+  expect(mainHelp.stdout).toContain("pol identity whoami --local");
+  expect(mainHelp.stdout).toContain("--no-daemon");
 
   const daemonHelp = runPol(["daemon", "--help"]);
   expect(daemonHelp.status).toBe(0);
   expect(daemonHelp.stdout).toContain("pol daemon start");
   expect(daemonHelp.stdout).toContain("pol daemon status");
   expect(daemonHelp.stdout).toContain("pol daemon stop");
+  expect(daemonHelp.stdout).toContain("pol notes list --local --daemon --json");
+  expect(daemonHelp.stdout).toContain("pol config set daemon true");
 
   const helpAlias = runPol(["--help", "daemon"]);
   expect(helpAlias.status).toBe(0);
@@ -162,6 +167,28 @@ test("daemon help, completion, usage errors, and read-only status/stop on missin
   expect(JSON.parse(stopMissing.out[0] ?? "{}")).toEqual({ ok: true, data: { stopped: false, dataDir: resolve(missingDir) } });
   expect(existsSync(missingDir)).toBe(false);
 }, 30_000);
+
+test("daemon status and terminal settings distinguish preference from a running process", async () => {
+  const { client } = await import("../src/tui/client.ts");
+  const { loadPage } = await import("../src/tui/pages.ts");
+  const settings = async () => {
+    const page = await loadPage(client({ dir, local: true }), "Settings", new AbortController().signal, { schemas: [] });
+    if (page.kind !== "list") throw new Error("Expected Settings");
+    return Object.fromEntries(page.items.map((row) => [row.title, row.meta]));
+  };
+  const status = () => runPol(["daemon", "status", "--dir", dir]);
+  expect(status().stdout).toContain("pol daemon start");
+  expect(runPol(["config", "set", "daemon", "true", "--dir", dir]).status).toBe(0);
+  expect(await settings()).toMatchObject({ Daemon: "On", "Daemon Status": "Stopped" });
+  expect(existsSync(join(dir, "daemon.json"))).toBe(false);
+  expect(runPol(["daemon", "start", "--dir", dir, "--local", "--json"]).status).toBe(0);
+  expect(status().stdout).toContain("--daemon");
+  expect(await settings()).toMatchObject({ Daemon: "On", "Daemon Status": "Running" });
+  expect(runPol(["config", "set", "daemon", "false", "--dir", dir]).status).toBe(0);
+  expect(await settings()).toMatchObject({ Daemon: "Off", "Daemon Status": "Running" });
+  expect(runPol(["daemon", "stop", "--dir", dir, "--json"]).status).toBe(0);
+  expect(await settings()).toMatchObject({ Daemon: "Off", "Daemon Status": "Stopped" });
+}, 30000);
 
 test("daemon uses the invoking shell's read timeout and ignores its startup value", () => {
   const base = ["--dir", dir, "--local", "--json"];

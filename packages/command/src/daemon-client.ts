@@ -153,7 +153,17 @@ export const DAEMON_USAGE = `Usage:
   pol daemon status [--dir <path>] [--json]
   pol daemon stop [--dir <path>] [--json]
 
-Manage a local warm Unix-socket daemon for low-latency CLI execution.`;
+Keep a local process running to speed up repeated commands.
+
+Try it offline
+  pol daemon start --local
+  pol daemon status
+  pol notes list --local --daemon --json
+  pol daemon stop
+
+Run pol config set daemon true to prefer a running daemon for future commands.
+Start the process explicitly. Match the directory, city and local mode.
+Regular commands run directly when no daemon matches.`;
 
 export const DAEMON_SUB_USAGE: Readonly<Record<"start" | "status" | "stop", string>> = {
   start: `Usage: pol daemon start [--dir <path>] [--city <did-or-url>] [--local] [--idle-ms <ms>] [--foreground] [--json]
@@ -1360,7 +1370,16 @@ async function handleDaemonStatus(args: readonly string[], io: DaemonCliIo, json
   const dataDir = resolveDaemonDataDir(parsed.values.dir);
   try {
     const status = await daemonStatus(dataDir);
-    return emitDaemonData({ ...status }, jsonMode, io);
+    const code = emitDaemonData({ ...status }, jsonMode, io);
+    if (!jsonMode) {
+      io.stdout(
+        status.running
+          ? "Use --daemon with the same directory, city and local mode."
+          : "Run pol daemon start to start one. Add --local for offline use.",
+      );
+      if (parsed.values.dir) io.stdout("Use the same --dir for each command.");
+    }
+    return code;
   } catch (err) {
     return emitDaemonError(
       "forbidden",

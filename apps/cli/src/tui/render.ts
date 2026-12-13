@@ -199,7 +199,15 @@ function shortcuts(s: Session): string[] {
   if (s.section === "Notes") result.push("n new");
   if (s.section === "Events") result.push("t period");
   if (!s.history.length && s.section === "Workshop") result.push(s.installed ? "i available" : "i installed");
-  if (!s.history.length && s.section === "Settings") result.push("backspace reset");
+  if (!s.history.length && s.section === "Settings") {
+    const selected = s.items[s.current.selection];
+    if (selected && "action" in selected && selected.action.kind === "setting") {
+      const { key } = selected.action;
+      result[1] = key === "daemon" || key === "local" ? "enter toggle" : "enter edit";
+      result.push("backspace reset");
+    }
+    result.push("r refresh");
+  }
   if (s.cursors.length > 1) result.push("[ prev");
   if (page.next) result.push("] next");
   result.push("/ search", "? keys", "q quit");

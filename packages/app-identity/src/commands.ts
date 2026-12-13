@@ -168,7 +168,10 @@ export function identityCommands(ops: IdentityCommandOps) {
       doc: "Return the active identity on this device, if any.",
       effect: "read",
       args: s.object({}),
-      ret: s.object({ active: s.optional(whoamiSchema) }),
+      ret: s.doc(
+        s.object({ active: s.optional(whoamiSchema) }),
+        "If no account is active, open Accounts in pol tui --local to switch, or choose Sign In in pol tui --city <url>.",
+      ),
       nextStep: "Check device storage availability and try identity.whoami again.",
       async run() {
         const active = await ops.whoami();
@@ -182,10 +185,13 @@ export function identityCommands(ops: IdentityCommandOps) {
         limit: s.optional(s.doc(s.int(), "Maximum number of items to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
       }),
-      ret: s.object({
-        accounts: s.array(accountSchema, Number.MAX_SAFE_INTEGER),
-        nextCursor: s.optional(s.string()),
-      }),
+      ret: s.doc(
+        s.object({
+          accounts: s.array(accountSchema, Number.MAX_SAFE_INTEGER),
+          nextCursor: s.optional(s.string()),
+        }),
+        "To add an account, run pol tui --city <url> and choose Sign In.",
+      ),
       nextStep: "Check device keyring storage and try identity.accounts again.",
       async run(args) {
         const list = (await ops.accounts()).map(serializeAccount);

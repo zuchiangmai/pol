@@ -134,6 +134,24 @@ test("unknown flags, unknown apps, unknown commands, and invalid args exit 2 wit
   expect(readdirSync(dir)).toEqual([]);
 });
 
+test("empty account reads explain how to sign in without changing JSON or filtered results", () => {
+  const flags = ["--local", "--dir", dir, "--no-daemon"];
+  for (const name of ["whoami", "accounts"]) {
+    const args = ["identity", name, ...flags];
+    const result = runPol(args);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("pol tui --city <url>");
+    expect(result.stdout).toContain("Sign In");
+    if (name === "whoami") expect(result.stdout).toContain("Accounts");
+    const json = runPol([...args, "--json"]);
+    expect(JSON.parse(json.stdout)).toEqual({ ok: true, data: name === "whoami" ? {} : { accounts: [] } });
+  }
+  const created = runPol(["identity", "create", "--name", "sample", "--json", ...flags]);
+  expect(created.status).toBe(0);
+  expect(runPol(["identity", "whoami", ...flags]).stdout).not.toContain("Sign In");
+  expect(runPol(["identity", "whoami", "--fields", "missing", ...flags]).stdout).not.toContain("Sign In");
+}, 30000);
+
 test("identity create --local defaults submitPlc to false and standalone events create works without market/dist", () => {
   const created = runPol(["identity", "create", "--name", "Alice", "--local", "--json", "--dir", dir]);
   expect(created.status, created.stderr).toBe(0);

@@ -1,4 +1,4 @@
-import { type CliConfigKey, CONFIG_KEYS } from "@pol/command/config-store";
+import { type CliConfigKey, CONFIG_KEYS, parseEnvBoolean } from "@pol/command/config-store";
 import { type AppSchemaEntry, formatCommandHelp } from "@pol/command/format";
 import { loadCommandSchemas } from "../command.ts";
 import { type Client, type Data, type Reply, record, text } from "./client.ts";
@@ -135,8 +135,31 @@ function commandItem(entry: AppSchemaEntry): Item {
   return { title: entry.title || entry.app, meta: entry.app, open: async () => commands(entry) };
 }
 
-function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Page {
+async function daemonStatusItem(cli: Client, override: boolean | undefined): Promise<Item> {
+  const title = "Daemon Status";
+  const unavailable = () => item(title, "Unavailable", "Run pol daemon status in the device directory.");
+  const device = cli.device;
+  if (!device || process.env.POL_DAEMON_BROKER?.trim()) return unavailable();
+  const { probeActiveDaemon } = await import("@pol/command/daemon-client");
+  try {
+    const daemon = await probeActiveDaemon(device.dir);
+    return item(
+      title,
+      daemon ? "Running" : "Stopped",
+      override === undefined ? "" : `POL_DAEMON sets the preference to ${override ? "On" : "Off"} in this shell.`,
+      "The Daemon setting lets CLI commands reuse a running process. Changing it leaves the process alone.",
+      daemon ? "Run pol daemon stop to stop it." : `Run pol daemon start${cli.local ? " --local" : ""} to start it.`,
+      "Use the same --dir, --city and local mode. Try a read with --daemon --json.",
+      "Run pol daemon status to check the process or press r in Settings to refresh.",
+    );
+  } catch {
+    return unavailable();
+  }
+}
+
+async function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Promise<Page> {
   const names = { city: "City", host: "Host", local: "Local Mode", daemon: "Daemon", readTimeoutMs: "Read Timeout" };
+  const daemonOverride = parseEnvBoolean(process.env.POL_DAEMON);
   const items: Item[] = CONFIG_KEYS.map((key) => {
     const value = cli.device?.config[key];
     const meta =
@@ -147,8 +170,10 @@ function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Page {
             ? "On"
             : "Off"
           : String(value ?? "Default");
-    return { title: names[key], meta, action: { kind: "setting", key } };
+    const suffix = key === "daemon" && daemonOverride !== undefined ? ` · Env ${daemonOverride ? "On" : "Off"}` : "";
+    return { title: names[key], meta: meta + suffix, action: { kind: "setting", key } };
   });
+  items.push(await daemonStatusItem(cli, daemonOverride));
   const services = schemas.find(({ app }) => app === "services");
   if (services) items.push({ ...commandItem(services), title: "Services" });
   return { kind: "list", title: "Settings", info: "CLI Defaults", items };

@@ -1,7 +1,7 @@
 import type { ActionOutcome, CommandDescriptor, FieldDescription } from "@pol/contract/outcome";
 import { commandFlag } from "./flags.ts";
 import type { CreatedApproval } from "./resume.ts";
-import { fit, pad, width, wrap } from "./terminal.ts";
+import { clean, fit, pad, width, wrap } from "./terminal.ts";
 import type { AppSchemaEntry } from "./types.ts";
 
 export { formatAppList, formatMainHelp } from "./catalog-format.ts";
@@ -13,9 +13,17 @@ const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
 const CID_BRAND = Symbol.for("pol.zu.cid");
 
+function emptyResult(options?: HumanFormatOptions): string {
+  const hint = clean(options?.returnDoc ?? "");
+  if (!hint) return "(none)";
+  const columns = terminalColumns(options);
+  return ["(none)", ...(columns ? wrap(hint, columns) : [hint])].join("\n");
+}
+
 interface HumanFormatOptions {
   readonly truncate?: boolean;
   readonly columns?: number;
+  readonly returnDoc?: string | undefined;
 }
 
 function isCidLike(value: unknown): value is { readonly bytes: Uint8Array; readonly toString: () => string } {
@@ -189,7 +197,7 @@ export function formatHumanData(data: unknown, options?: HumanFormatOptions): st
   if (!isRecord(data)) return String(data);
 
   const defined = Object.entries(data).filter(([, value]) => value !== undefined);
-  if (defined.length === 0) return "(none)";
+  if (defined.length === 0) return emptyResult(options);
 
   const scalarEntries: [string, unknown][] = [];
   const tableSections: [string, readonly Record<string, unknown>[]][] = [];
@@ -214,7 +222,7 @@ export function formatHumanData(data: unknown, options?: HumanFormatOptions): st
     return only ? formatTable(only[1], options) : "(none)";
   }
   if (scalarEntries.length === 0 && tableSections.length === 0 && emptyArrayKeys.length === 1) {
-    return "(none)";
+    return emptyResult(options);
   }
 
   const blocks: string[] = [];
