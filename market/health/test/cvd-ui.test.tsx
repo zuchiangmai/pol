@@ -362,6 +362,12 @@ describe("detail page", () => {
     expect(text).toContain("Resting heart rate62 bpm30-day average");
     expect(text).toContain("SmokingYes, now");
     expect(text).not.toContain("Remove card");
+    expect(text).toContain("Total cholesterol6.3 mmol/L");
+    expect(text).toContain("About SCORE2");
+    expect(text).toContain("UsesAge, Sex, Smoking, Systolic blood pressure, Total cholesterol, and HDL cholesterol");
+    expect(text).not.toContain("About the models");
+    expect(text).not.toContain("China-PAR");
+    expect([...host.querySelectorAll("button")].filter((b) => b.textContent === "Edit answers")).toHaveLength(1);
     expect(text).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
     const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
     const again = await draw(<CvdPageView view={seen} go={vi.fn()} />);
@@ -383,7 +389,7 @@ describe("detail page", () => {
     const text = host.textContent ?? "";
     expect(text).toContain("Numbers for the estimate");
     expect(text).toContain("Systolic blood pressure140/85 mmHg");
-    expect(text).toContain("Normal below 120/80 mmHg; high from 140/90 mmHg (Chinese guideline 2024)");
+    expect(text).toContain("Normal below 120/80 mmHg; high from 140/90 mmHg (Chinese hypertension guideline 2024)");
     expect(text).toContain("Total cholesterolNot on file");
     expect(text).toContain("Desirable below 5.2 mmol/L; high from 6.2 mmol/L (Chinese lipid guideline 2023)");
     expect(text).toContain("HDL cholesterolNot on file");
@@ -391,7 +397,7 @@ describe("detail page", () => {
     expect(text).toContain("Waist88 cm");
     expect(text).toContain("Healthy below 90 cm (Chinese standard WS/T 428)");
     expect(text).not.toContain("eGFR (kidney function)Not on file");
-    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Add blood lipid results");
+    const open = host.querySelector('button[aria-label="Add data: Blood lipids"]') as HTMLButtonElement;
     await act(async () => open?.click());
     const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
     const field = (name: string) => {
@@ -405,7 +411,14 @@ describe("detail page", () => {
         set?.call(input, v);
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
+    expect(sheet.textContent).toContain("Reference: Desirable below 5.2 mmol/L; high from 6.2 mmol/L");
+    const mg = [...sheet.querySelectorAll("button, label")].find((e) => e.textContent === "mg/dL") as HTMLElement;
+    await act(async () => mg.click());
+    expect(sheet.textContent).toContain("Reference: Desirable below 200 mg/dL; high from 240 mg/dL");
     await fill("Total cholesterol", "5.6");
+    expect(sheet.textContent).toContain("Enter a number from 40 to 770 mg/dL.");
+    const mmol = [...sheet.querySelectorAll("button, label")].find((e) => e.textContent === "mmol/L") as HTMLElement;
+    await act(async () => mmol.click());
     await fill("HDL cholesterol", "1.3");
     await fill("Date of the test", "2026-05-02");
     const save = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Save");
@@ -424,7 +437,7 @@ describe("detail page", () => {
     expect(host.textContent).toContain("Normal below 120/80 mmHg; high from 130/80 mmHg (ACC/AHA 2017)");
     expect(host.textContent).toContain("Low below 40 mg/dL (NCEP ATP III)");
     expect(host.textContent).toContain("eGFR (kidney function)Not on file");
-    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Add a blood pressure reading");
+    const open = host.querySelector('button[aria-label="Add data: Blood pressure"]') as HTMLButtonElement;
     await act(async () => open?.click());
     const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
     const inputs = [...sheet.querySelectorAll("input")].filter((i) => i.inputMode === "decimal");

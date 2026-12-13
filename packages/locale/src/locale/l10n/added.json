@@ -6678,12 +6678,6 @@
       "s": "Last answered {date}"
     },
     {
-      "s": "About the models"
-    },
-    {
-      "s": "Ages {min}–{max}"
-    },
-    {
       "s": "The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."
     },
     {
@@ -6880,19 +6874,7 @@
       "s": "The result is an estimate for people with similar results, not a diagnosis."
     },
     {
-      "s": "Add a blood pressure reading"
-    },
-    {
       "s": "Add a result from a check-up, a lab report or a home monitor. Ranges follow the guideline for where you live."
-    },
-    {
-      "s": "Add blood lipid results"
-    },
-    {
-      "s": "Add eGFR result"
-    },
-    {
-      "s": "Add waist size"
     },
     {
       "s": "Blood lipids"
@@ -6901,52 +6883,13 @@
       "s": "Blood pressure is more accurate as an average: measure at home morning and evening for 3 to 7 days."
     },
     {
-      "s": "Check this number."
-    },
-    {
       "s": "Date of the test"
-    },
-    {
-      "s": "Desirable below {a} (ESC 2016)"
-    },
-    {
-      "s": "Desirable below {a}; high from {b} (Chinese lipid guideline 2023)"
-    },
-    {
-      "s": "Desirable below {a}; high from {b} (NCEP ATP III)"
     },
     {
       "s": "Diastolic (lower number)"
     },
     {
       "s": "Enter both from the same blood test."
-    },
-    {
-      "s": "Healthy below {v} (Chinese standard WS/T 428)"
-    },
-    {
-      "s": "Healthy below {v} (IDF)"
-    },
-    {
-      "s": "Low below {v} (Chinese lipid guideline 2023)"
-    },
-    {
-      "s": "Low below {v} (ESC 2016)"
-    },
-    {
-      "s": "Low below {v} (NCEP ATP III)"
-    },
-    {
-      "s": "Normal below {a} mmHg; high from {b} mmHg (ACC/AHA 2017)"
-    },
-    {
-      "s": "Normal below {a} mmHg; high from {b} mmHg (Chinese guideline 2024)"
-    },
-    {
-      "s": "Normal below {a} mmHg; high from {b} mmHg (ESC 2024)"
-    },
-    {
-      "s": "Normal from {a}; reduced kidney function below {b} (KDIGO)"
     },
     {
       "s": "Not on file"
@@ -6962,6 +6905,78 @@
     },
     {
       "s": "{men} for men, {women} for women"
+    },
+    {
+      "s": "About {model}"
+    },
+    {
+      "s": "Add data: {name}"
+    },
+    {
+      "s": "Ages"
+    },
+    {
+      "s": "Built by the American Heart Association from US data on more than 6 million adults. It includes kidney function and doesn't use race."
+    },
+    {
+      "s": "Built from large European studies and adjusted to the risk level of each group of countries. The European Society of Cardiology (ESC) uses it for people without heart disease or diabetes."
+    },
+    {
+      "s": "Built from long-term studies of Chinese adults. Chinese guidelines use it to assess the risk of heart attack and stroke for people in China."
+    },
+    {
+      "s": "Chinese hypertension guideline 2024"
+    },
+    {
+      "s": "Chinese lipid guideline 2023"
+    },
+    {
+      "s": "Chinese standard WS/T 428"
+    },
+    {
+      "s": "Desirable below {a}"
+    },
+    {
+      "s": "Desirable below {a}; high from {b}"
+    },
+    {
+      "s": "Enter a number from {lo} to {hi} {unit}."
+    },
+    {
+      "s": "Estimates"
+    },
+    {
+      "s": "Healthy below {a}"
+    },
+    {
+      "s": "Low below {a}"
+    },
+    {
+      "s": "Normal below {a}; high from {b}"
+    },
+    {
+      "s": "Normal from {a}; reduced kidney function below {b}"
+    },
+    {
+      "s": "Ranges follow {source}."
+    },
+    {
+      "s": "Reference: {range}"
+    },
+    {
+      "s": "The version of SCORE2 for people aged 70 and over. It allows for the higher chance of dying from other causes at older ages."
+    },
+    {
+      "s": "Uses"
+    },
+    {
+      "s": "{min}–{max}"
+    },
+    {
+      "s": "{name} ({unit})"
+    },
+    {
+      "s": "{range} ({source})"
     }
   ],
   "hall": [

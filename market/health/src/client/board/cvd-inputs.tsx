@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { srcName } from "../home.tsx";
 import type { ManualEntry } from "../lib/health/db/manual.ts";
 import { MG_PER_MMOL, type ModelId } from "../lib/health/score/cvd/assess.ts";
@@ -36,55 +36,89 @@ const groupsOf = (model: ModelId): Group[] => [
   ...(model === "prevent" ? (["egfr"] as const) : []),
 ];
 
+type Key = "sbp" | "dbp" | "tc" | "hdl" | "waist" | "egfr";
+
 function bySex(sex: Sex, men: string, women: string): string {
   if (sex === "male") return men;
   if (sex === "female") return women;
   return t("{men} for men, {women} for women", { men, women });
 }
 
-const mmolText = (v: number) => `${fmt.number(v, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${unitLabel(MMOL)}`;
-const mgText = (v: number) => `${num(v, 0)} ${unitLabel(MGDL)}`;
+const fixed = (v: number, d: number) => fmt.number(v, { minimumFractionDigits: d, maximumFractionDigits: d });
+const withUnit = (v: string, u: string) => `${v} ${unitLabel(u)}`;
+const lipid = (mmol: number, mg: number, unit: string) => withUnit(unit === MMOL ? fixed(mmol, 1) : fixed(mg, 0), unit);
 
-function rangeText(k: "sbp" | "tc" | "hdl" | "waist" | "egfr", g: Guide, sex: Sex): string {
+const BP_LINES: Record<Guide, { sbp: [number, number]; dbp: [number, number] }> = {
+  cn: { sbp: [120, 140], dbp: [80, 90] },
+  esc: { sbp: [120, 140], dbp: [70, 90] },
+  other: { sbp: [120, 130], dbp: [80, 80] },
+};
+
+function rangeOf(k: Key, g: Guide, sex: Sex, unit: string): string {
   switch (k) {
     case "sbp":
-      return g === "other"
-        ? t("Normal below {a} mmHg; high from {b} mmHg (ACC/AHA 2017)", { a: "120/80", b: "130/80" })
-        : g === "cn"
-          ? t("Normal below {a} mmHg; high from {b} mmHg (Chinese guideline 2024)", { a: "120/80", b: "140/90" })
-          : t("Normal below {a} mmHg; high from {b} mmHg (ESC 2024)", { a: "120/70", b: "140/90" });
+    case "dbp": {
+      const [a, b] = BP_LINES[g][k];
+      return t("Normal below {a}; high from {b}", { a: withUnit(String(a), "mm[Hg]"), b: withUnit(String(b), "mm[Hg]") });
+    }
     case "tc":
-      return g === "other"
-        ? t("Desirable below {a}; high from {b} (NCEP ATP III)", { a: mgText(200), b: mgText(240) })
-        : g === "cn"
-          ? t("Desirable below {a}; high from {b} (Chinese lipid guideline 2023)", { a: mmolText(5.2), b: mmolText(6.2) })
-          : t("Desirable below {a} (ESC 2016)", { a: mmolText(5) });
+      return g === "esc"
+        ? t("Desirable below {a}", { a: lipid(5, 190, unit) })
+        : t("Desirable below {a}; high from {b}", { a: lipid(5.2, 200, unit), b: lipid(6.2, 240, unit) });
     case "hdl":
-      return g === "other"
-        ? t("Low below {v} (NCEP ATP III)", { v: bySex(sex, mgText(40), mgText(50)) })
-        : g === "cn"
-          ? t("Low below {v} (Chinese lipid guideline 2023)", { v: mmolText(1) })
-          : t("Low below {v} (ESC 2016)", { v: bySex(sex, mmolText(1), mmolText(1.2)) });
-    case "waist":
-      return g === "cn"
-        ? t("Healthy below {v} (Chinese standard WS/T 428)", { v: bySex(sex, "90 cm", "85 cm") })
-        : t("Healthy below {v} (IDF)", { v: bySex(sex, "94 cm", "80 cm") });
-    default:
-      return t("Normal from {a}; reduced kidney function below {b} (KDIGO)", {
-        a: `90 ${unitLabel(EGFR_UNIT)}`,
-        b: `60 ${unitLabel(EGFR_UNIT)}`,
+      return t("Low below {a}", {
+        a: g === "cn" ? lipid(1, 40, unit) : bySex(sex, lipid(1, 40, unit), g === "esc" ? lipid(1.2, 46, unit) : lipid(1.3, 50, unit)),
       });
+    case "waist":
+      return t("Healthy below {a}", { a: g === "cn" ? bySex(sex, "90 cm", "85 cm") : bySex(sex, "94 cm", "80 cm") });
+    default:
+      return t("Normal from {a}; reduced kidney function below {b}", { a: withUnit("90", EGFR_UNIT), b: withUnit("60", EGFR_UNIT) });
   }
 }
 
-const shown = (m: Measure, g: Guide): string => (g === "other" ? mgText(m.value) : `${num(m.value / MG_PER_MMOL, 2)} ${unitLabel(MMOL)}`);
+function sourceOf(k: Key, g: Guide): string {
+  if (k === "egfr") return "KDIGO";
+  if (k === "sbp" || k === "dbp") return g === "cn" ? t("Chinese hypertension guideline 2024") : g === "esc" ? "ESC 2024" : "ACC/AHA 2017";
+  if (k === "waist") return g === "cn" ? t("Chinese standard WS/T 428") : "IDF";
+  return g === "cn" ? t("Chinese lipid guideline 2023") : g === "esc" ? "ESC 2016" : "NCEP ATP III";
+}
+
+function rowRange(k: Key, g: Guide, sex: Sex): string {
+  const unit = g === "other" ? MGDL : MMOL;
+  const range =
+    k === "sbp"
+      ? t("Normal below {a}; high from {b}", {
+          a: withUnit(`${BP_LINES[g].sbp[0]}/${BP_LINES[g].dbp[0]}`, "mm[Hg]"),
+          b: withUnit(`${BP_LINES[g].sbp[1]}/${BP_LINES[g].dbp[1]}`, "mm[Hg]"),
+        })
+      : rangeOf(k, g, sex, unit);
+  return t("{range} ({source})", { range, source: sourceOf(k, g) });
+}
+
+const LIMITS: Record<Key, { mmol?: [number, number]; mg?: [number, number]; any?: [number, number] }> = {
+  sbp: { any: [60, 260] },
+  dbp: { any: [30, 160] },
+  tc: { mmol: [1, 20], mg: [40, 770] },
+  hdl: { mmol: [0.1, 5], mg: [4, 190] },
+  waist: { any: [40, 200] },
+  egfr: { any: [1, 200] },
+};
+
+const limitOf = (k: Key, unit: string): [number, number] =>
+  (LIMITS[k].any ?? (unit === MMOL ? LIMITS[k].mmol : LIMITS[k].mg)) as [number, number];
+
+const unitOf = (k: Key, lipidUnit: string): string =>
+  k === "sbp" || k === "dbp" ? "mm[Hg]" : k === "waist" ? "cm" : k === "egfr" ? EGFR_UNIT : lipidUnit;
+
+const shown = (m: Measure, g: Guide): string =>
+  g === "other" ? `${num(m.value, 0)} ${unitLabel(MGDL)}` : `${num(m.value / MG_PER_MMOL, 2)} ${unitLabel(MMOL)}`;
 
 function meta(m: Measure): string {
   return [day(m.at), m.connector ? srcName({ connector: m.connector, sourceName: m.source }) : m.source].join(" · ");
 }
 
 interface Row {
-  key: "sbp" | "tc" | "hdl" | "waist" | "egfr";
+  key: Exclude<Key, "dbp">;
   value: string | null;
   meta: string | null;
 }
@@ -166,24 +200,22 @@ export function CvdInputs({ view, model, enter }: { view: CvdView; model: ModelI
                   <span className="h-cvd-l">{inputLabel(r.key)}</span>
                   <span className="h-cvd-v">{r.value ?? t("Not on file")}</span>
                   {r.meta ? <span className="h-cvd-m">{r.meta}</span> : null}
-                  <span className="h-cvd-g">{rangeText(r.key, g, sex)}</span>
+                  <span className="h-cvd-g">{rowRange(r.key, g, sex)}</span>
                 </li>
               ))}
             </ul>
-            <Button variant={have ? "ghost" : "secondary"} onClick={() => setOpen(group)}>
-              {group === "bp"
-                ? t("Add a blood pressure reading")
-                : group === "lipids"
-                  ? t("Add blood lipid results")
-                  : group === "waist"
-                    ? t("Add waist size")
-                    : t("Add eGFR result")}
+            <Button
+              variant={have ? "ghost" : "secondary"}
+              aria-label={t("Add data: {name}", { name: groupTitle(group) })}
+              onClick={() => setOpen(group)}
+            >
+              {t("Add data")}
             </Button>
           </div>
         );
       })}
       <p className="h-note">{t("Blood pressure is more accurate as an average: measure at home morning and evening for 3 to 7 days.")}</p>
-      <InputSheet group={open} guide={g} enter={enter} now={Date.now()} close={() => setOpen(null)} />
+      <InputSheet group={open} guide={g} sex={sex} enter={enter} now={Date.now()} close={() => setOpen(null)} />
     </section>
   );
 }
@@ -199,20 +231,32 @@ function dateOf(s: string): { date: string; tz_min: number } | null {
 
 type Field = "a" | "b" | "when";
 
+const keysOf = (g: Group): [Key, Key | null] =>
+  g === "bp" ? ["sbp", "dbp"] : g === "lipids" ? ["tc", "hdl"] : g === "waist" ? ["waist", null] : ["egfr", null];
+
+function fieldLabel(k: Key): string {
+  if (k === "sbp") return t("Systolic (upper number)");
+  if (k === "dbp") return t("Diastolic (lower number)");
+  return inputLabel(k);
+}
+
 function InputSheet({
   group,
   guide,
+  sex,
   enter,
   now,
   close,
 }: {
   group: Group | null;
   guide: Guide;
+  sex: Sex;
   enter: Enter;
   now: number;
   close: () => void;
 }) {
   const host = useSheetHost();
+  const id = useId();
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [unit, setUnit] = useState(guide === "other" ? MGDL : MMOL);
@@ -230,30 +274,30 @@ function InputSheet({
     setTried(false);
     setErr(undefined);
   }
-  const mmol = unit === MMOL;
-  const check = (s: string, lo: number, hi: number): number | null => {
-    const n = parseNumber(s);
-    return n !== null && n >= lo && n <= hi ? n : null;
-  };
+  const [ka, kb] = group ? keysOf(group) : (["sbp", null] as const);
   const bad = new Map<Field, string>();
-  const va =
-    group === "bp"
-      ? check(a, 60, 260)
-      : group === "lipids"
-        ? check(a, mmol ? 1 : 40, mmol ? 20 : 770)
-        : group === "waist"
-          ? check(a, 40, 200)
-          : check(a, 1, 200);
-  const vb = group === "bp" ? check(b, 30, 160) : group === "lipids" ? check(b, mmol ? 0.1 : 4, mmol ? 5 : 190) : 0;
-  if (va === null) bad.set("a", a.trim() ? t("Check this number.") : t("Enter a value first."));
-  if (vb === null) bad.set("b", b.trim() ? t("Check this number.") : t("Enter a value first."));
+  const read = (f: Field, k: Key | null, s: string): number | null => {
+    if (!k) return 0;
+    const n = parseNumber(s);
+    const [lo, hi] = limitOf(k, unit);
+    if (n !== null && n >= lo && n <= hi) return n;
+    bad.set(
+      f,
+      s.trim()
+        ? t("Enter a number from {lo} to {hi} {unit}.", { lo: fmt.number(lo), hi: fmt.number(hi), unit: unitLabel(unitOf(k, unit)) })
+        : t("Enter a value first."),
+    );
+    return null;
+  };
+  const va = read("a", ka, a);
+  const vb = read("b", kb, b);
   if (group === "bp" && va !== null && vb !== null && vb >= va) bad.set("b", t("The lower number must be smaller than the upper number."));
+  const live = (f: Field, s: string) => (tried || (s.trim() && parseNumber(s) !== null) ? bad.get(f) : undefined);
   const at = group === "bp" ? parseLocal(when) : null;
   const on = group === "bp" ? null : dateOf(when);
   const whenMs = at?.ms ?? (on ? new Date(`${on.date}T00:00`).getTime() : null);
   if (whenMs === null) bad.set("when", t("Enter a time first."));
   else if (whenMs > now + (group === "bp" ? 60_000 : DAY_MS)) bad.set("when", t("Enter a time that isn’t in the future."));
-  const show = (f: Field) => (tried ? bad.get(f) : undefined);
 
   const save = async () => {
     setTried(true);
@@ -286,7 +330,22 @@ function InputSheet({
       );
   };
 
-  const unitNote = (u: string) => `${t("Unit")} ${unitLabel(u)}`;
+  const field = (f: "a" | "b", k: Key, v: string, set: (s: string) => void) => (
+    <div className="h-cvd-field">
+      <Input
+        label={t("{name} ({unit})", { name: fieldLabel(k), unit: unitLabel(unitOf(k, unit)) })}
+        value={v}
+        onChange={(e) => set(e.target.value)}
+        inputMode="decimal"
+        autoComplete="off"
+        aria-describedby={`${id}-${f}-ref`}
+        error={live(f, v)}
+      />
+      <p id={`${id}-${f}-ref`} className="h-cvd-ref">
+        {t("Reference: {range}", { range: rangeOf(k, guide, sex, unit) })}
+      </p>
+    </div>
+  );
   return (
     <Sheet
       open={group !== null}
@@ -306,33 +365,17 @@ function InputSheet({
       {group ? (
         <div className="h-form-in">
           {group === "lipids" ? <UnitChoice units={[MMOL, MGDL]} value={unit} onChange={setUnit} label={t("Unit (required)")} /> : null}
-          <Input
-            label={group === "bp" ? t("Systolic (upper number)") : inputLabel(group === "lipids" ? "tc" : group)}
-            value={a}
-            onChange={(e) => setA(e.target.value)}
-            inputMode="decimal"
-            autoComplete="off"
-            error={show("a")}
-          />
-          {group === "bp" || group === "lipids" ? (
-            <Input
-              label={group === "bp" ? t("Diastolic (lower number)") : inputLabel("hdl")}
-              value={b}
-              onChange={(e) => setB(e.target.value)}
-              inputMode="decimal"
-              autoComplete="off"
-              error={show("b")}
-            />
-          ) : null}
-          {group === "lipids" ? null : <p className="h-m">{unitNote(group === "bp" ? "mm[Hg]" : group === "waist" ? "cm" : EGFR_UNIT)}</p>}
+          {field("a", ka, a, setA)}
+          {kb ? field("b", kb, b, setB) : null}
           <Input
             label={group === "bp" ? t("Time") : t("Date of the test")}
             type={group === "bp" ? "datetime-local" : "date"}
             value={when}
             onChange={(e) => setWhen(e.target.value)}
-            error={show("when")}
+            error={tried ? bad.get("when") : undefined}
           />
           {group === "lipids" ? <p className="h-note">{t("Enter both from the same blood test.")}</p> : null}
+          <p className="h-note">{t("Ranges follow {source}.", { source: sourceOf(ka, guide) })}</p>
         </div>
       ) : null}
     </Sheet>

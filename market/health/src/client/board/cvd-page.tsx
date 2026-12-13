@@ -4,9 +4,17 @@ import { ChevronRight, HeartPulse, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import type { Deps } from "../deps.ts";
 import { srcName } from "../home.tsx";
-import type { Assessment, Flag, Question, Used } from "../lib/health/score/cvd/assess.ts";
+import {
+  type Assessment,
+  type Flag,
+  type InputKey,
+  MG_PER_MMOL,
+  type ModelId,
+  type Question,
+  type Used,
+} from "../lib/health/score/cvd/assess.ts";
 import type { Measure } from "../lib/health/score/cvd/facts.ts";
-import type { LabRow } from "../lib/health/score/cvd/labs.ts";
+import { guideOf, type LabRow } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
 import { unitLabel } from "../model.ts";
 import { TopBar } from "../parts.tsx";
@@ -57,12 +65,12 @@ function flagText(f: Flag): string {
   }
 }
 
-function usedValue(u: Used): string {
+function usedValue(u: Used, region: string | null): string {
   if (u.key === "age") return t("{n, number} years", { n: u.value });
   if (u.key === "sbp") return `${num(u.value, 0)} ${unitLabel(u.unit)}`;
   if (u.key === "waist") return `${num(u.value)} cm`;
   if (u.key === "egfr") return `${num(u.value, 0)} ${unitLabel(u.unit)}`;
-  return `${num(u.value, 0)} mg/dL`;
+  return guideOf(region) === "other" ? `${num(u.value, 0)} mg/dL` : `${num(u.value / MG_PER_MMOL, 2)} ${unitLabel("mmol/L")}`;
 }
 
 function usedMeta(u: Used): string {
@@ -190,7 +198,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
             {risk.used.map((u) => (
               <li key={u.key} className="h-cvd-row">
                 <span className="h-cvd-l">{inputLabel(u.key)}</span>
-                <span className="h-cvd-v">{usedValue(u)}</span>
+                <span className="h-cvd-v">{usedValue(u, facts.region)}</span>
                 <span className="h-cvd-m">
                   {usedMeta(u)}
                   {u.stale ? <span className="h-tag">{t("Over a year old")}</span> : null}
@@ -204,9 +212,6 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
             "This is an estimate for people with similar results, not a diagnosis. Guidelines suggest discussing your heart health with a doctor.",
           )}
         </p>
-        <Button variant="secondary" onClick={() => go("health/cvd/survey")}>
-          {t("Edit answers")}
-        </Button>
       </Section>
 
       {model && enter && result.kind !== "group" ? <CvdInputs view={view} model={model} enter={enter} /> : null}
@@ -292,23 +297,75 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
         </Button>
       </Section>
 
-      <Section title={t("About the models")}>
-        <ul className="h-cvd-list">
-          {Object.values(MODELS).map((m) => (
-            <li key={m.name} className="h-cvd-row">
-              <span className="h-cvd-l">{m.name}</span>
-              <span className="h-cvd-m">
-                {m.version} · {t("Ages {min}–{max}", { min: m.ages[0], max: m.ages[1] })}
-              </span>
-              <span className="h-cvd-m">{m.source}</span>
-            </li>
-          ))}
-        </ul>
-        <Button variant="ghost" onClick={() => go("health/references")}>
-          {t("References")}
-        </Button>
-      </Section>
+      {model ? <ModelAbout model={model} go={go} /> : null}
     </>
+  );
+}
+
+const MODEL_INPUTS: Record<ModelId, readonly (InputKey | Question | "sex")[]> = {
+  chinaPar: ["age", "sex", "sbp", "bpMed", "tc", "hdl", "waist", "smoking", "diabetes", "north", "urban", "family"],
+  score2: ["age", "sex", "smoking", "sbp", "tc", "hdl"],
+  score2op: ["age", "sex", "smoking", "diabetes", "sbp", "tc", "hdl"],
+  prevent: ["age", "sex", "tc", "hdl", "sbp", "bpMed", "lipidMed", "diabetes", "smoking", "egfr"],
+};
+
+const INPUT_KEYS = new Set<string>(["age", "sbp", "tc", "hdl", "waist", "egfr"]);
+
+function modelAbout(m: ModelId): string {
+  switch (m) {
+    case "chinaPar":
+      return t(
+        "Built from long-term studies of Chinese adults. Chinese guidelines use it to assess the risk of heart attack and stroke for people in China.",
+      );
+    case "score2":
+      return t(
+        "Built from large European studies and adjusted to the risk level of each group of countries. The European Society of Cardiology (ESC) uses it for people without heart disease or diabetes.",
+      );
+    case "score2op":
+      return t(
+        "The version of SCORE2 for people aged 70 and over. It allows for the higher chance of dying from other causes at older ages.",
+      );
+    default:
+      return t(
+        "Built by the American Heart Association from US data on more than 6 million adults. It includes kidney function and doesn't use race.",
+      );
+  }
+}
+
+function ModelAbout({ model, go }: { model: ModelId; go: (path: string) => void }) {
+  const m = MODELS[model];
+  const uses = MODEL_INPUTS[model].map((k) =>
+    k === "sex" ? t("Sex") : INPUT_KEYS.has(k) ? inputLabel(k as InputKey) : questionLabel(k as Question),
+  );
+  return (
+    <Section title={t("About {model}", { model: m.name })}>
+      <p className="h-help">{modelAbout(model)}</p>
+      <ul className="h-cvd-list">
+        <li className="h-cvd-row">
+          <span className="h-cvd-l">{t("Estimates")}</span>
+          <span className="h-cvd-m">{outcomeLabel(model)}</span>
+        </li>
+        <li className="h-cvd-row">
+          <span className="h-cvd-l">{t("Ages")}</span>
+          <span className="h-cvd-v">{t("{min}–{max}", { min: m.ages[0], max: m.ages[1] })}</span>
+        </li>
+        <li className="h-cvd-row">
+          <span className="h-cvd-l">{t("Uses")}</span>
+          <span className="h-cvd-m">{fmt.list(uses)}</span>
+        </li>
+        <li className="h-cvd-row">
+          <span className="h-cvd-l">{t("Version")}</span>
+          <span className="h-cvd-m">{m.version}</span>
+        </li>
+        <li className="h-cvd-row">
+          <span className="h-cvd-l">{t("Source")}</span>
+          <span className="h-cvd-m">{m.source}</span>
+        </li>
+      </ul>
+      <Button variant="ghost" onClick={() => go("health/references")}>
+        {t("References")}
+      </Button>
+    </Section>
   );
 }
 
@@ -441,7 +498,7 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
           {risk.used.map((u) => (
             <li key={u.key} className="h-cvd-row">
               <span className="h-cvd-l">{inputLabel(u.key)}</span>
-              <span className="h-cvd-v">{usedValue(u)}</span>
+              <span className="h-cvd-v">{usedValue(u, facts.region)}</span>
             </li>
           ))}
         </ul>
