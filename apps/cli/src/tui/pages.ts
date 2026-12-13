@@ -1,4 +1,4 @@
-import { type CliConfigKey, CONFIG_KEYS, parseEnvBoolean } from "@pol/command/config-store";
+import { type CliConfigKey, CONFIG_KEYS, type ConfigScope, parseEnvBoolean, readCliConfig } from "@pol/command/config-store";
 import { type AppSchemaEntry, formatCommandHelp } from "@pol/command/format";
 import { loadCommandSchemas } from "../command.ts";
 import { type Client, type Data, type Reply, record, text } from "./client.ts";
@@ -23,7 +23,8 @@ export const searchFields: Partial<Record<Section, string>> = { Events: "query",
 export type Action =
   | { kind: "signIn" }
   | { kind: "switch"; did: string; active: boolean }
-  | { kind: "setting"; key: CliConfigKey }
+  | { kind: "scope" }
+  | { kind: "setting"; key: CliConfigKey; value: string | boolean | number | undefined }
   | { kind: "manage"; name: string; app: string; label: string };
 export type Item = { title: string; meta: string } & ({ open: (signal: AbortSignal) => Promise<Page> } | { action: Action });
 export type Page =
@@ -190,22 +191,33 @@ async function daemonStatusItem(cli: Client, override: boolean | undefined): Pro
   }
 }
 
-async function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Promise<Page> {
+async function settings(cli: Client, schemas: readonly AppSchemaEntry[], scope: ConfigScope, did: string | null): Promise<Page> {
   const names = { city: "City", host: "Host", local: "Local Mode", daemon: "Daemon", readTimeoutMs: "Read Timeout" };
   const daemonOverride = parseEnvBoolean(process.env.POL_DAEMON);
-  const items: Item[] = CONFIG_KEYS.map((key) => {
-    const value = cli.device?.config[key];
-    const meta =
-      key === "readTimeoutMs" && cli.device
-        ? `${cli.device.readTimeoutMs} ms`
-        : typeof value === "boolean"
-          ? value
-            ? "On"
-            : "Off"
-          : String(value ?? "Default");
-    const suffix = key === "daemon" && daemonOverride !== undefined ? ` · Env ${daemonOverride ? "On" : "Off"}` : "";
-    return { title: names[key], meta: meta + suffix, action: { kind: "setting", key } };
-  });
+  const saved = cli.device ? readCliConfig(cli.device.dir, scope, did) : {};
+  const items: Item[] = [];
+  if (did) items.push({ title: "Save For", meta: scope === "account" ? "This Account" : "This Device", action: { kind: "scope" } });
+  for (const key of CONFIG_KEYS) {
+    const value = saved[key];
+    const inherited = scope === "account" && value === undefined;
+    const label = (v: string | number | boolean | undefined) =>
+      typeof v === "boolean" ? (v ? "On" : "Off") : typeof v === "number" ? `${v} ms` : (v ?? "Default");
+    const effective =
+      key === "readTimeoutMs"
+        ? cli.device?.readTimeoutMs
+        : key === "city"
+          ? cli.device?.city
+          : key === "local"
+            ? cli.local
+            : key === "host"
+              ? process.env.POL_HOST?.trim() || cli.device?.config.host
+              : cli.device?.config[key];
+    let meta = label(value);
+    if (inherited) meta = `Inherit · ${label(effective)}`;
+    else if (effective !== value && effective !== undefined) meta += ` · Using ${label(effective)}`;
+    if (key === "daemon" && daemonOverride !== undefined) meta += ` · Env ${label(daemonOverride)}`;
+    items.push({ title: names[key], meta, action: { kind: "setting", key, value } });
+  }
   items.push(await daemonStatusItem(cli, daemonOverride));
   for (const entry of schemas) {
     if (!entry.settings?.length) continue;
@@ -267,7 +279,17 @@ export async function loadPage(
     query = "",
     schemas,
     installed = false,
-  }: { period?: Period; cursor?: string; query?: string; schemas?: readonly AppSchemaEntry[]; installed?: boolean } = {},
+    scope = "device",
+    did = null,
+  }: {
+    scope?: ConfigScope;
+    did?: string | null;
+    period?: Period;
+    cursor?: string;
+    query?: string;
+    schemas?: readonly AppSchemaEntry[];
+    installed?: boolean;
+  } = {},
 ): Promise<Page> {
   const page = ["--limit", "80", ...(cursor ? ["--cursor", cursor] : [])];
   const field = searchFields[section];
@@ -383,7 +405,7 @@ export async function loadPage(
       );
     }
     case "Settings":
-      return settings(cli, schemas ?? (await loadCommandSchemas(cli.device)));
+      return settings(cli, schemas ?? (await loadCommandSchemas(cli.device)), scope, did);
     case "Commands":
       return { kind: "list", title: "Commands", items: (schemas ?? (await loadCommandSchemas(cli.device))).map(commandItem) };
   }

@@ -62,7 +62,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "  pol --list [--json]",
     "  pol --version [--json]",
     "  pol [<app>] --schema",
-    "  pol config <set|get|list|unset> [key] [value] [--dir <path>] [--json]",
+    "  pol config <set|get|list|unset> [key] [value] [--scope device|account] [--dir <path>] [--json]",
     "  pol resume <token> [--dir <path>] [--json]",
     "  pol mcp [--dir <path>] [--city <did-or-url>] [--local | --no-local] [--pass <token-or-file>] [--apps <a,b,c>] [--compact]",
     "  pol svc <list|schema|call> --host <url> [options]",

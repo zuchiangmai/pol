@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -12,7 +13,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { decode } from "@pol/zu";
 import { DEFAULT_READ_TIMEOUT_MS, READ_TIMEOUT_HINT, readTimeoutValue } from "./flags.ts";
 import { formatHumanData } from "./format.ts";
 import { containsControlChar } from "./shaping.ts";
@@ -21,6 +24,7 @@ import { suggestClosest } from "./suggest.ts";
 export const CONFIG_KEYS = ["city", "host", "local", "daemon", "readTimeoutMs"] as const;
 export const CONFIG_SUBCOMMANDS = ["set", "get", "list", "unset"] as const;
 
+export type ConfigScope = "device" | "account";
 export type CliConfigKey = (typeof CONFIG_KEYS)[number];
 
 export interface CliConfig {
@@ -45,26 +49,28 @@ const CONFIG_FILE = "config.json";
 export const TERMINAL_PREFS = "terminal.json";
 
 const CONFIG_USAGE = `Usage:
-  pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--dry-run] [--json]
-  pol config get <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
-  pol config list [--dir <path>] [--json]
-  pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--dry-run] [--json]
+  pol config set <${CONFIG_KEYS.join("|")}> <value> [--scope device|account] [--dir <path>] [--dry-run] [--json]
+  pol config get <${CONFIG_KEYS.join("|")}> [--scope device|account] [--dir <path>] [--json]
+  pol config list [--scope device|account] [--dir <path>] [--json]
+  pol config unset <${CONFIG_KEYS.join("|")}> [--scope device|account] [--dir <path>] [--dry-run] [--json]
 
+Account settings override device defaults. Sign in to use --scope account.
+Reads show the combined defaults unless a scope is specified. Writes default to this device.
 Read or update persistent user defaults in config.json (0600).`;
 
 const CONFIG_SUB_USAGE: Readonly<Record<string, string>> = {
-  set: `Usage: pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--dry-run] [--json]
+  set: `Usage: pol config set <${CONFIG_KEYS.join("|")}> <value> [--scope device|account] [--dir <path>] [--dry-run] [--json]
 
 Persist a default CLI setting in config.json with 0600 permissions.
 daemon true prefers a running process. Start it with pol daemon start.
 readTimeoutMs ${READ_TIMEOUT_HINT}`,
-  get: `Usage: pol config get <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
+  get: `Usage: pol config get <${CONFIG_KEYS.join("|")}> [--scope device|account] [--dir <path>] [--json]
 
 Read a single CLI setting from config.json without modifying disk.`,
-  list: `Usage: pol config list [--dir <path>] [--json]
+  list: `Usage: pol config list [--scope device|account] [--dir <path>] [--json]
 
 List all persisted CLI settings from config.json without modifying disk.`,
-  unset: `Usage: pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--dry-run] [--json]
+  unset: `Usage: pol config unset <${CONFIG_KEYS.join("|")}> [--scope device|account] [--dir <path>] [--dry-run] [--json]
 
 Remove a persisted CLI setting from config.json.`,
 };
@@ -76,6 +82,8 @@ export class ConfigSecurityError extends Error {
 export class ConfigValidationError extends Error {
   override name = "ConfigValidationError";
 }
+
+export class ConfigAccountChanged extends ConfigValidationError {}
 
 export function isCliConfigKey(value: string): value is CliConfigKey {
   return CONFIG_KEYS.some((key) => key === value);
@@ -134,6 +142,7 @@ function validateCityValue(raw: string): string {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new ConfigValidationError(`city URL must use http or https, got "${parsed.protocol}".`);
     }
+    if (parsed.username || parsed.password) throw new ConfigValidationError("Enter a city URL without credentials.");
     return trimmed;
   }
   throw new ConfigValidationError(`city must be a DID (did:...) or http(s) URL, got "${raw}".`);
@@ -153,6 +162,7 @@ function validateHostValue(raw: string): string {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new ConfigValidationError(`host must use http or https, got "${parsed.protocol}".`);
   }
+  if (parsed.username || parsed.password) throw new ConfigValidationError("Enter a host URL without credentials.");
   return trimmed;
 }
 
@@ -242,20 +252,73 @@ function writePrivateConfigText(dataDir: string, content: string, file: Preferen
 export const readTerminalConfigText = (dataDir: string) => readPrivateConfigText(dataDir, TERMINAL_PREFS);
 export const writeTerminalConfigText = (dataDir: string, content: string) => writePrivateConfigText(dataDir, content, TERMINAL_PREFS);
 
-/** Reads and validates persistent CLI settings from `config.json` in `dataDir`. */
-export function readCliConfig(dataDir: string): CliConfig {
+interface ConfigFile {
+  readonly device: CliConfig;
+  readonly accounts: Map<string, CliConfig>;
+}
+
+function accountKey(dir: string, expectedDid?: string | null): string | undefined {
+  const file = join(dir, "keys-pol-keys.sqlite");
+  const st = lstatSync(file, { throwIfNoEntry: false });
+  let did: string | undefined;
+  if (st) {
+    if (!st.isFile() || st.isSymbolicLink()) throw new ConfigSecurityError("Can’t read the account from this directory.");
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const raw = db.prepare("SELECT v FROM kv WHERE k = 'current'").get()?.v;
+      if (raw instanceof Uint8Array) {
+        const current = decode(raw);
+        if (typeof current === "string" && current) did = current;
+      }
+    } finally {
+      db.close();
+    }
+  }
+  if (expectedDid !== undefined && expectedDid !== (did ?? null))
+    throw new ConfigAccountChanged("Account changed. Reopen Settings and try again.");
+  return did ? createHash("sha256").update(did).digest("hex") : undefined;
+}
+
+function currentAccount(dir: string, expectedDid?: string | null): string {
+  const id = accountKey(dir, expectedDid);
+  if (!id) throw new ConfigValidationError("Sign in to use account settings.");
+  return id;
+}
+
+function isConfigMap(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readConfigFile(dataDir: string): ConfigFile {
   const rawText = readPrivateConfigText(dataDir);
-  if (rawText === undefined) return {};
+  const accounts = new Map<string, CliConfig>();
+  if (rawText === undefined) return { device: {}, accounts };
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
   } catch {
     throw new ConfigValidationError("Malformed JSON in config.json.");
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new ConfigValidationError("config.json must contain a JSON object.");
+  if (!isConfigMap(parsed)) throw new ConfigValidationError("config.json must contain a JSON object.");
+  if (parsed.accounts !== undefined) {
+    if (!isConfigMap(parsed.accounts)) throw new ConfigValidationError("Invalid account defaults in config.json.");
+    for (const [key, value] of Object.entries(parsed.accounts)) {
+      if (!/^[0-9a-f]{64}$/.test(key) || !isConfigMap(value)) throw new ConfigValidationError("Invalid account defaults in config.json.");
+      accounts.set(key, validateConfig(value));
+    }
   }
-  const rec = parsed as Record<string, unknown>;
+  return { device: validateConfig(parsed), accounts };
+}
+
+export function readCliConfig(dataDir: string, scope?: ConfigScope, expectedDid?: string | null): CliConfig {
+  const { device, accounts } = readConfigFile(dataDir);
+  if (scope === "device") return device;
+  if (scope === "account") return accounts.get(currentAccount(dataDir, expectedDid)) ?? {};
+  const id = accounts.size ? accountKey(dataDir, expectedDid) : undefined;
+  return id ? { ...device, ...accounts.get(id) } : device;
+}
+
+function validateConfig(rec: Record<string, unknown>): CliConfig {
   let city: string | undefined;
   let host: string | undefined;
   let local: boolean | undefined;
@@ -313,14 +376,9 @@ export function resolveCliDefaults(
   };
 }
 
-function serializeConfig(config: CliConfig): string {
-  const ordered: Record<string, string | boolean | number> = {};
-  if (config.city !== undefined) ordered.city = config.city;
-  if (config.host !== undefined) ordered.host = config.host;
-  if (config.local !== undefined) ordered.local = config.local;
-  if (config.daemon !== undefined) ordered.daemon = config.daemon;
-  if (config.readTimeoutMs !== undefined) ordered.readTimeoutMs = config.readTimeoutMs;
-  return `${JSON.stringify(ordered, null, 2)}\n`;
+interface ConfigTarget {
+  readonly scope?: ConfigScope | undefined;
+  readonly expectedDid?: string | null;
 }
 
 function parseCliConfigValue(key: CliConfigKey, rawValue: string): string | boolean | number {
@@ -343,32 +401,38 @@ export function configValueProblem(args: Record<string, unknown>): string | unde
   }
 }
 
-export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: string): string | boolean | number {
-  const parsedValue = parseCliConfigValue(key, rawValue);
-  const current = readCliConfig(dataDir);
-  const next: CliConfig = {
-    ...current,
-    [key]: parsedValue,
+function changeCliConfig(dataDir: string, target: ConfigTarget, key: CliConfigKey, value?: string | boolean | number): boolean {
+  const file = readConfigFile(dataDir);
+  const account = target.scope === "account" ? currentAccount(dataDir, target.expectedDid) : undefined;
+  if (!account && target.expectedDid !== undefined) accountKey(dataDir, target.expectedDid);
+  const current = account ? (file.accounts.get(account) ?? {}) : file.device;
+  if (value === undefined && !Object.hasOwn(current, key)) return false;
+  const next = validateConfig({ ...current, [key]: value });
+  if (account) {
+    if (Object.keys(next).length) file.accounts.set(account, next);
+    else file.accounts.delete(account);
+  }
+  const document = {
+    ...(account ? file.device : next),
+    ...(file.accounts.size ? { accounts: Object.fromEntries(file.accounts) } : {}),
   };
-  writePrivateConfigText(dataDir, serializeConfig(next));
+  writePrivateConfigText(dataDir, `${JSON.stringify(document, null, 2)}\n`);
+  return true;
+}
+
+export function setCliConfigValue(
+  dataDir: string,
+  key: CliConfigKey,
+  rawValue: string,
+  target: ConfigTarget = {},
+): string | boolean | number {
+  const parsedValue = parseCliConfigValue(key, rawValue);
+  changeCliConfig(dataDir, target, key, parsedValue);
   return parsedValue;
 }
 
-/** Removes a single CLI configuration key from `config.json` (`0600`). */
-export function unsetCliConfigValue(dataDir: string, key: CliConfigKey): boolean {
-  const existingText = readPrivateConfigText(dataDir);
-  if (existingText === undefined) return false;
-  const current = readCliConfig(dataDir);
-  const hadKey = Object.hasOwn(current, key);
-  const next: CliConfig = {
-    ...(key !== "city" && current.city !== undefined ? { city: current.city } : {}),
-    ...(key !== "host" && current.host !== undefined ? { host: current.host } : {}),
-    ...(key !== "local" && current.local !== undefined ? { local: current.local } : {}),
-    ...(key !== "daemon" && current.daemon !== undefined ? { daemon: current.daemon } : {}),
-    ...(key !== "readTimeoutMs" && current.readTimeoutMs !== undefined ? { readTimeoutMs: current.readTimeoutMs } : {}),
-  };
-  writePrivateConfigText(dataDir, serializeConfig(next));
-  return hadKey;
+export function unsetCliConfigValue(dataDir: string, key: CliConfigKey, target: ConfigTarget = {}): boolean {
+  return changeCliConfig(dataDir, target, key);
 }
 
 function emitConfigError(
@@ -408,7 +472,7 @@ function invalidKeyNextStep(rawKey: string, sub: string): string {
 export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_IO): number {
   const jsonHint = argv.includes("--json");
 
-  let values: { dir?: string; json?: boolean; help?: boolean };
+  let values: { dir?: string; scope?: string; json?: boolean; help?: boolean };
   let positionals: string[];
   try {
     const parsed = parseArgs({
@@ -416,6 +480,7 @@ export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_
       allowPositionals: true,
       options: {
         dir: { type: "string" },
+        scope: { type: "string" },
         json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -485,6 +550,10 @@ export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_
   }
 
   try {
+    const scope = values.scope;
+    if (scope !== undefined && scope !== "device" && scope !== "account") {
+      throw new ConfigValidationError("Choose --scope device or --scope account.");
+    }
     if (sub === "list") {
       if (rest.length > 0) {
         return emitConfigError(
@@ -496,7 +565,7 @@ export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_
           2,
         );
       }
-      const cfg = readCliConfig(dataDir);
+      const cfg = readCliConfig(dataDir, scope);
       if (jsonMode) {
         io.stdout(JSON.stringify({ ok: true, data: cfg }));
       } else {
@@ -516,7 +585,7 @@ export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_
       if (!isCliConfigKey(rawKey)) {
         return emitConfigError("invalid", `Unknown config key "${rawKey}".`, invalidKeyNextStep(rawKey, "get"), jsonMode, io, 2);
       }
-      const cfg = readCliConfig(dataDir);
+      const cfg = readCliConfig(dataDir, scope);
       const val = cfg[rawKey];
       if (jsonMode) {
         io.stdout(JSON.stringify({ ok: true, data: { key: rawKey, value: val ?? null } }));
@@ -537,7 +606,7 @@ export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_
       if (!isCliConfigKey(rawKey)) {
         return emitConfigError("invalid", `Unknown config key "${rawKey}".`, invalidKeyNextStep(rawKey, "unset"), jsonMode, io, 2);
       }
-      unsetCliConfigValue(dataDir, rawKey);
+      unsetCliConfigValue(dataDir, rawKey, { scope });
       if (jsonMode) {
         io.stdout(JSON.stringify({ ok: true, data: { key: rawKey, unset: true } }));
       } else {
@@ -566,7 +635,7 @@ export function runConfigCli(argv: readonly string[], io: ConfigCliIo = DEFAULT_
     if (extra !== undefined) {
       return emitConfigError("invalid", `Unexpected argument "${extra}".`, 'Run "pol config set --help" for usage.', jsonMode, io, 2);
     }
-    const saved = setCliConfigValue(dataDir, rawKey, rawValue);
+    const saved = setCliConfigValue(dataDir, rawKey, rawValue, { scope });
     if (jsonMode) {
       io.stdout(JSON.stringify({ ok: true, data: { key: rawKey, value: saved } }));
     } else {

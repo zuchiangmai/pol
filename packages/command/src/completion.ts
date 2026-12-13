@@ -152,6 +152,11 @@ function renderBash(apps: readonly AppCatalogMeta[]): string {
       fi
       ;;
     config)
+      if [[ "\${prev}" == "--scope" ]]; then
+        COMPREPLY=( $(compgen -W "device account" -- "\${cur}") )
+        return 0
+      fi
+      suggestions="\${suggestions} --scope"
       if [[ \${COMP_CWORD} -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "${CONFIG_SUBS.join(" ")} --help" -- "\${cur}") )
         return 0
@@ -249,6 +254,11 @@ ${flagItems}
       fi
       ;;
     config)
+      if [[ "\${words[CURRENT-1]}" == "--scope" ]]; then
+        compadd -- device account
+        return
+      fi
+      compadd -- --scope
       if (( CURRENT == 3 )); then
         compadd -- ${CONFIG_SUBS.join(" ")} --help
         return
@@ -323,6 +333,7 @@ function renderFish(apps: readonly AppCatalogMeta[]): string {
   for (const sub of CONFIG_SUBS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from config' -a '${sub}'`);
   }
+  lines.push("complete -c pol -n '__fish_seen_subcommand_from config' -l scope -r -a 'device account'");
   for (const key of CONFIG_KEYS) {
     lines.push(`complete -c pol -n '__fish_seen_subcommand_from set get unset' -a '${key}'`);
   }

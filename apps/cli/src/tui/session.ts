@@ -1,4 +1,10 @@
-import { type CliConfigKey, setCliConfigValue, unsetCliConfigValue } from "@pol/command/config-store";
+import {
+  type CliConfigKey,
+  ConfigAccountChanged,
+  type ConfigScope,
+  setCliConfigValue,
+  unsetCliConfigValue,
+} from "@pol/command/config-store";
 import type { AppSchemaEntry } from "@pol/command/format";
 import { hasMarketplaceStateOnDisk } from "@pol/command/service";
 import { loadCommandSchemas } from "../command.ts";
@@ -30,6 +36,7 @@ function placeholder(title: string): View {
 export class Session {
   cli: Client;
   private did: string | null = null;
+  private scope: ConfigScope = "device";
   private schemas: readonly AppSchemaEntry[] = [];
   private pluginId = "";
   private loadingToday: AbortSignal | undefined;
@@ -101,7 +108,7 @@ export class Session {
       await work(controller.signal);
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (error instanceof AccountChanged) {
+        if (error instanceof AccountChanged || error instanceof ConfigAccountChanged) {
           await this.start();
           this.message = "Account changed. Check the active account and try again.";
           this.redraw();
@@ -186,6 +193,8 @@ export class Session {
               {
                 schemas: this.schemas,
                 installed: this.installed,
+                scope: this.scope,
+                did: this.did,
                 cursor: this.cursors.at(-1) ?? "",
               },
             );
@@ -222,6 +231,7 @@ export class Session {
   }
 
   private reset() {
+    this.scope = "device";
     this.who = "";
     this.did = null;
     this.schemas = [];
@@ -307,6 +317,8 @@ export class Session {
         cursor: cursors.at(-1) ?? "",
         schemas: this.schemas,
         installed: this.installed,
+        scope: this.scope,
+        did: this.did,
       });
       if (!signal.aborted) this.show(page);
     });
@@ -382,10 +394,13 @@ export class Session {
         });
       case "signIn":
         return this.account(true);
+      case "scope":
+        this.scope = this.scope === "account" ? "device" : "account";
+        return this.load("Settings");
       case "setting": {
-        const key = action.key;
-        const value = this.cli.device?.config[key];
-        if (key === "local" || key === "daemon") return this.configure(key, String(!value));
+        const { key, value } = action;
+        if (key === "local" || key === "daemon")
+          return this.configure(key, String(!(value ?? (this.scope === "account" && this.cli.device?.config[key]))));
         this.prompt = { kind: "setting", key, input: String(value ?? "") };
         return;
       }
@@ -405,15 +420,9 @@ export class Session {
     const device = this.cli.device;
     if (!device) return;
     try {
-      if (value) {
-        if (key === "city" || key === "host") {
-          if (/^https?:\/\//i.test(value)) {
-            const url = new URL(value);
-            if (url.username || url.password) throw new Error("Enter a URL without credentials.");
-          }
-        }
-        setCliConfigValue(device.dir, key, value);
-      } else unsetCliConfigValue(device.dir, key);
+      const target = { scope: this.scope, expectedDid: this.did };
+      if (value) setCliConfigValue(device.dir, key, value, target);
+      else unsetCliConfigValue(device.dir, key, target);
       this.cli = client(device.options);
       this.stats = [];
       this.prompt = undefined;
@@ -431,6 +440,12 @@ export class Session {
         this.message = effective !== undefined && value && String(effective) !== value ? "Default saved. A launch option is active." : "";
       });
     } catch (error) {
+      if (error instanceof ConfigAccountChanged) {
+        return this.start().then(() => {
+          this.message = error.message;
+          this.redraw();
+        });
+      }
       this.message = error instanceof Error ? clean(error.message) : "Check this setting.";
     }
   }
