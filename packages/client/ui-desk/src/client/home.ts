@@ -1,7 +1,7 @@
 import { cell } from "@pol/app-kit/source";
+import { loadSlotPart } from "@pol/ui/lazy";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
-import { loadThemePart } from "@pol/ui-theme/lazy";
 import type { Context } from "cordis";
 import type { DeskFace } from "./face.ts";
 import type { NowFeed } from "./now-rules.ts";
@@ -25,7 +25,7 @@ export function showHome<T>(ctx: Context, id: string, load: () => Promise<T>, st
       stop?.();
       stop = undefined;
     } else if (!stop) {
-      stop = ctx.slots.inject("main", () => loadThemePart(ctx, load(), start, (error) => ctx.logger(id).warn(error)));
+      stop = ctx.slots.inject("main", () => loadSlotPart(ctx, load(), start, (error) => ctx.logger(id).warn(error)));
     }
   };
   ctx.on("theme/chosen", draw);

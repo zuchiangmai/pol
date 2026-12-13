@@ -1,6 +1,6 @@
 import type { Context } from "cordis";
 
-export function loadThemePart<T>(
+export function loadSlotPart<T>(
   ctx: Context,
   loading: Promise<T>,
   start: (loaded: T) => () => void,

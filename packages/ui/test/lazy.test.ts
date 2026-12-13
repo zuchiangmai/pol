@@ -1,12 +1,12 @@
 import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
-import { loadThemePart } from "../src/lazy.ts";
+import { loadSlotPart } from "../src/lazy.ts";
 
 test("a deferred theme part never registers after the owner's teardown starts", async () => {
   const ctx = new Context();
   const start = vi.fn(() => () => {});
   const warn = vi.fn();
-  const cancel = loadThemePart(ctx, Promise.resolve("page"), start, warn);
+  const cancel = loadSlotPart(ctx, Promise.resolve("page"), start, warn);
   await ctx.fiber.dispose();
   cancel();
   expect(start).not.toHaveBeenCalled();
@@ -17,7 +17,7 @@ test("a theme switch during registration immediately removes the new part once",
   const ctx = new Context();
   const removed = vi.fn();
   const warn = vi.fn();
-  const cancel = loadThemePart(
+  const cancel = loadSlotPart(
     ctx,
     Promise.resolve("page"),
     () => {
@@ -38,7 +38,7 @@ test("an error in a loaded theme part reaches the owning plugin", async () => {
   const ctx = new Context();
   const failure = new Error("unable to draw");
   const warn = vi.fn();
-  const cancel = loadThemePart(
+  const cancel = loadSlotPart(
     ctx,
     Promise.resolve("page"),
     () => {

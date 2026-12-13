@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./fresh": "./src/fresh.ts",
     "./helpers": "./src/helpers.ts",
+    "./lazy": "./src/lazy.ts",
     "./modules": "./src/modules.ts",
     "./renderer": "./src/renderer.ts",
     "./testing": "./src/testing.ts"
