@@ -1,4 +1,4 @@
-import { cell } from "@pol/app-kit/source";
+import { cell, derive } from "@pol/app-kit/source";
 import type { AppsService } from "@pol/apps";
 import { field, fields } from "@pol/boot/config";
 import type { KeyService } from "@pol/device";
@@ -7,7 +7,7 @@ import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
 import { HOME_APPS, looksOf, widgetsOf } from "../desk.ts";
-import type { DeskModel } from "../model.ts";
+import { type DeskModel, deskLinks } from "../model.ts";
 import type { DeskFace, Say } from "./face.ts";
 import type { NowFeed } from "./now-rules.ts";
 import { deskStore } from "./store.ts";
@@ -57,7 +57,7 @@ export function apply(ctx: Context, config: DeskConfig = { now: false }): void {
   const now = cell<NowFeed>({ ready: false, at: 0, happenings: [], blocks: [], notices: [] });
   const warn = (err: unknown): void => ctx.logger("ui-desk").warn(err);
   const model: DeskModel = {
-    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin },
+    hooks: { looks: looksOf(ctx), widgets: widgets.source, canLogin, navigation: derive([layout.navigation], deskLinks) },
     openApp: (id) => {
       const apps = ctx.get("apps") as AppsService | undefined;
       const app = apps?.installed(id);

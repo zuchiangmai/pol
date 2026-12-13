@@ -3,7 +3,7 @@
 import { cell } from "@pol/app-kit";
 import type { SyncStatus } from "@pol/device";
 import * as locale from "@pol/locale";
-import { applyLanguages } from "@pol/locale/words";
+import { applyLanguages, domain } from "@pol/locale/words";
 import type { EntryProps } from "@pol/ui";
 import * as renderer from "@pol/ui/renderer";
 import * as layout from "@pol/ui-layout/client";
@@ -194,8 +194,64 @@ test("what a page does most is at the bar's right, just before the city's word, 
   expect(plain.box.querySelector(".v2bar-acts")).toBeNull();
 });
 
+test("the open switcher and command palette follow page plugins through mount, unload and remount", async () => {
+  const { box } = await start();
+  const pane = (ctx: Context) => {
+    ctx.layout.page({
+      key: "test.late",
+      exact: ["/later"],
+      title: () => "Late Page",
+      navigation: { order: 2, switcher: true, picture: { app: { icon: "i-gear", color: "blue" } } },
+    });
+    ctx.layout.page({
+      key: "test.early",
+      exact: ["/early"],
+      title: () => "Early Page",
+      navigation: { order: 1, picture: { art: "stoa" } },
+    });
+  };
+  const labels = (selector: string) => [...document.querySelectorAll(selector)].map((el) => el.textContent);
+  box.querySelector<HTMLButtonElement>(".city-switch")?.click();
+  await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());
+  expect(labels(".city-switch-app")).toEqual([]);
+  const plugin = root.use({ inject: ["layout"], apply: pane });
+  await plugin;
+  await vi.waitFor(() => expect(labels(".city-switch-app")).toEqual(["Late Page"]));
+  await plugin.dispose();
+  await vi.waitFor(() => expect(labels(".city-switch-app")).toEqual([]));
+  document.querySelector<HTMLButtonElement>(".city-switch-cmd")?.click();
+  await vi.waitFor(() => expect(labels(".city-cmd-item-title")).toHaveLength(1));
+  const next = root.use({ inject: ["layout"], apply: pane });
+  await next;
+  await vi.waitFor(() => expect(labels(".city-cmd-item-title").slice(1)).toEqual(["Early Page", "Late Page"]));
+  await next.dispose();
+  await vi.waitFor(() => expect(labels(".city-cmd-item-title")).toHaveLength(1));
+});
+
+function mountPages() {
+  root.layout.page({
+    key: "page.settings",
+    exact: ["/settings"],
+    title: () => domain("kiln")("Settings"),
+    navigation: { order: 30, switcher: true, picture: { app: { icon: "i-gear", color: "blue" } } },
+  });
+  root.layout.page({
+    key: "page.passport",
+    exact: ["/passport"],
+    title: () => domain("passport")("Passport"),
+    navigation: { order: 20, switcher: true, picture: { app: { icon: "p-passport", color: "blue" } } },
+  });
+  root.layout.page({
+    key: "page.vault",
+    exact: ["/settings/vault"],
+    title: () => "数据舱",
+    navigation: { order: 40, picture: { art: "pithos" } },
+  });
+}
+
 test("the bar's app switcher pill opens a portaled popover to return to desktop or switch apps", async () => {
   const { box } = await start();
+  mountPages();
   const pill = box.querySelector(".v2bar .city-switch") as HTMLButtonElement;
   expect(pill).not.toBeNull();
   expect(document.querySelector(".city-switch-pop")).toBeNull();
@@ -266,6 +322,7 @@ test("app switcher translates pol-published app titles into English and updates 
     });
     root.emit("apps/changed");
 
+    mountPages();
     const pill = box.querySelector(".city-switch") as HTMLButtonElement;
     pill.click();
     await vi.waitFor(() => expect(document.querySelector(".city-switch-pop")).not.toBeNull());

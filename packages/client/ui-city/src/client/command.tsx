@@ -1,24 +1,20 @@
 import type { EntryProps, SourceHook } from "@pol/ui";
 import { Icon, Sigil } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
+import type { PageLink, PanelInfo } from "@pol/ui-layout";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
-import type { BarPicture, CityWords, CommandPaletteFace, CommandPaletteUi, SwitchApp } from "../model.ts";
+import type { BarPicture, CommandPaletteFace, CommandPaletteUi, SwitchApp } from "../model.ts";
 import { BarImage } from "./parts.tsx";
 
 interface SwitchItem {
   readonly key: string;
   readonly appName?: string;
+  readonly page?: string;
   readonly title: string;
   readonly path: string;
   readonly picture: BarPicture;
   readonly terms: string;
 }
-
-const SETTINGS_MARK = { icon: "i-gear", color: "blue" } as const;
-const PASSPORT_MARK = { icon: "p-passport", color: "blue" } as const;
-const WORKSHOP_PICTURE: BarPicture = { art: "stoa", ground: "kiln" };
-const VAULT_PICTURE: BarPicture = { art: "pithos" };
-const LOG_PICTURE: BarPicture = { art: "stele" };
 
 export function isAppleShortcutPlatform(platform: string, userAgent: string): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(platform) || /Mac OS X|Macintosh|iPhone|iPad|iPod/i.test(userAgent);
@@ -55,12 +51,12 @@ export function matchesCommandShortcut(
   return false;
 }
 
-export function isSwitchItemCurrent(path: string, itemPath: string): boolean {
-  if (itemPath === "/") return path === "/";
-  if (itemPath === "/settings") {
-    return path === "/settings" || path === "/me" || path.startsWith("/settings/hall");
-  }
-  return path === itemPath || path.startsWith(`${itemPath}/`);
+export function isSwitchItemCurrent(
+  { path, activePanelId }: Pick<PanelInfo, "path" | "activePanelId">,
+  item: Pick<PaletteChoice, "path" | "page">,
+): boolean {
+  if (item.page) return activePanelId === item.page;
+  return path === item.path || (item.path !== "/" && path.startsWith(`${item.path}/`));
 }
 
 export function buildSwitchItems(
@@ -68,8 +64,7 @@ export function buildSwitchItems(
   loaded: boolean,
   resident: boolean,
   roles: readonly string[],
-  words: CityWords,
-  t: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+  navigation: readonly PageLink[],
   includeExtendedShell: boolean,
 ): SwitchItem[] {
   const canSee = (audience: readonly string[]): boolean => {
@@ -94,54 +89,18 @@ export function buildSwitchItems(
       terms: `${app.title} ${app.name} ${app.path}`.toLowerCase(),
     });
   }
-  if (includeExtendedShell && !items.some((i) => i.path === "/workshop")) {
-    const title = words.kiln("Workshop");
+  const seen = new Set(items.map((item) => item.path));
+  for (const page of navigation) {
+    if (!includeExtendedShell && !page.switcher) continue;
+    if (seen.has(page.path)) continue;
+    seen.add(page.path);
     items.push({
-      key: "workshop",
-      title,
-      path: "/workshop",
-      picture: WORKSHOP_PICTURE,
-      terms: `${title} workshop store apps /workshop`.toLowerCase(),
-    });
-  }
-  if (!items.some((i) => i.path === "/passport")) {
-    const title = words.passport("Passport");
-    items.push({
-      key: "passport",
-      title,
-      path: "/passport",
-      picture: { app: PASSPORT_MARK },
-      terms: `${title} passport identity /passport`.toLowerCase(),
-    });
-  }
-  if (!items.some((i) => i.path === "/settings")) {
-    const title = words.kiln("Settings");
-    items.push({
-      key: "settings",
-      title,
-      path: "/settings",
-      picture: { app: SETTINGS_MARK },
-      terms: `${title} settings preferences /settings`.toLowerCase(),
-    });
-  }
-  if (includeExtendedShell && !items.some((i) => i.path === "/settings/vault")) {
-    const title = t("Data Vault");
-    items.push({
-      key: "vault",
-      title,
-      path: "/settings/vault",
-      picture: VAULT_PICTURE,
-      terms: `${title} vault pod backup data /settings/vault`.toLowerCase(),
-    });
-  }
-  if (includeExtendedShell && !items.some((i) => i.path === "/settings/log")) {
-    const title = t("Signed Records");
-    items.push({
-      key: "log",
-      title,
-      path: "/settings/log",
-      picture: LOG_PICTURE,
-      terms: `${title} log records signatures /settings/log`.toLowerCase(),
+      key: `page:${page.key}`,
+      page: page.key,
+      title: page.title,
+      path: page.path,
+      picture: page.picture,
+      terms: `${page.title} ${page.terms ?? ""} ${page.path}`.toLowerCase(),
     });
   }
   return items;
@@ -161,6 +120,7 @@ type CommandPaletteProps = EntryProps<"shell.overlay", CommandPaletteFace, never
 interface PaletteChoice {
   readonly key: string;
   readonly appName?: string;
+  readonly page?: string;
   readonly title: string;
   readonly path: string;
   readonly home?: boolean;
@@ -175,7 +135,7 @@ export function CommandPaletteView({
   usePanelInfo,
   useStore,
   actions,
-  words,
+  useNavigation,
   close,
   go,
   preload,
@@ -183,7 +143,9 @@ export function CommandPaletteView({
   t,
 }: CommandPaletteProps): ReactNode {
   const open = useCommandOpen((v) => v);
-  const path = usePanelInfo((info) => info.path);
+  const panel = usePanelInfo((info) => info);
+  const path = panel.path;
+  const navigation = useNavigation((items) => items);
   const did = useCity((c) => c.did);
   const cityName = useCity((c) => c.name) || t("This city");
   const loaded = useCity((c) => c.loaded);
@@ -200,7 +162,7 @@ export function CommandPaletteView({
   }, [open, actions]);
 
   const homeTitle = t("Back to {name} Home", { name: cityName });
-  const appItems = buildSwitchItems(installed, loaded, resident, roles, words, t, true);
+  const appItems = buildSwitchItems(installed, loaded, resident, roles, navigation, true);
   const allChoices: PaletteChoice[] = [
     {
       key: "home",
@@ -286,7 +248,7 @@ export function CommandPaletteView({
           <p className="city-cmd-empty">{t("No matching apps or pages")}</p>
         ) : (
           choices.map((item, idx) => {
-            const current = isSwitchItemCurrent(path, item.path);
+            const current = isSwitchItemCurrent(panel, item);
             const selected = idx === safeIndex;
             const warm = item.appName ? () => preload?.(item.appName as string) : undefined;
             return (

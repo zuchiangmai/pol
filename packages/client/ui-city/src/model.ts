@@ -1,5 +1,6 @@
 import type { Source } from "@pol/app-kit/source";
 import type { LinkState } from "@pol/device";
+import type { PageLink } from "@pol/ui-layout";
 import type { ArtName } from "@pol/ui-theme/art";
 import type { ReactNode } from "react";
 
@@ -103,13 +104,13 @@ export interface CityWords {
   readonly kernel: Say;
   readonly passport: Say;
   readonly "pol-passport": Say;
-  readonly kiln: Say;
 }
 
 export interface CityMarkFace {
   readonly hooks: {
     readonly mark: Source<CityMark>;
     readonly switchApps: Source<readonly SwitchApp[]>;
+    readonly navigation: Source<readonly PageLink[]>;
     readonly sheet: Source<CitySheet>;
     readonly viewportWidth: Source<number>;
   };
@@ -157,8 +158,8 @@ export interface CommandPaletteFace {
   readonly hooks: {
     readonly commandOpen: Source<boolean>;
     readonly switchApps: Source<readonly SwitchApp[]>;
+    readonly navigation: Source<readonly PageLink[]>;
   };
-  readonly words: CityWords;
   readonly close: () => void;
   readonly shortcut: string;
   readonly preload?: (appName: string) => void;

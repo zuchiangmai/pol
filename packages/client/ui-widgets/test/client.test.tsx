@@ -15,6 +15,7 @@ import { Context, type Fiber } from "cordis";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as widgets from "../src/client/index.ts";
 import { CARDS } from "../src/client/themes.ts";
+import { mountPages } from "./navigation.ts";
 
 const THEMES = { pages: CARDS, classic: "pol.classic", now: "pol.now" } as const;
 
@@ -61,6 +62,7 @@ beforeEach(async () => {
   root.provide("keys");
   root.set("keys", { did: () => ME });
   frame = await framed(root, { city: "did:zu:city", label: "测试城" });
+  mountPages(root);
   deskRow = root.use(desk, { now: true });
   await deskRow;
   row = root.use(widgets);
@@ -204,6 +206,43 @@ test("a widget an app registers into desk.widget is drawn on its page at its sha
   expect(root.slots.entriesOfSlot("desk.widget").map((entry) => entry.options.id)).toEqual(["city/about"]);
 });
 
+test("a mounted page supplies its tile and widget mark to the open desk until it unloads", async () => {
+  root.layout.go("/");
+  const card = () => frame.box.querySelector('#desk .card-place[data-id="journal/entry"] .said');
+  await root.use({
+    name: "journal-widget",
+    inject: ["slots"],
+    apply: (ctx: Context) => void widgetOf(ctx, "journal/entry", "large", "events"),
+  });
+  await vi.waitFor(() => expect(tile("活动")).not.toBeNull());
+  expect(card()).toBeNull();
+  const mount = () =>
+    root.use({
+      name: "journal-page",
+      inject: ["layout"],
+      apply: (ctx: Context) => {
+        const mark = { icon: "p-shelves", color: "blue" };
+        ctx.layout.page({
+          key: "journal",
+          exact: ["/journal"],
+          title: () => "Journal",
+          navigation: { order: 30, desk: "tile", picture: { app: mark }, widget: { name: "journal", mark } },
+        });
+      },
+    });
+  const first = mount();
+  await first;
+  await vi.waitFor(() => expect(card()?.textContent).toContain("p-shelves"));
+  expect(tile("Journal")).not.toBeNull();
+  await first.dispose();
+  await vi.waitFor(() => expect(card()).toBeNull());
+  expect(tile("Journal")).toBeNull();
+  await mount();
+  await vi.waitFor(() => expect(card()?.textContent).toContain("p-shelves"));
+  tile("Journal")?.click();
+  expect(root.layout.panelInfo.getSnapshot().path).toBe("/journal");
+});
+
 test("a widget whose ID or face is not a widget's is left out", async () => {
   await root.use({
     name: "odd-widget",
@@ -223,7 +262,33 @@ test("a widget whose ID or face is not a widget's is left out", async () => {
   expect(root.slots.entriesOfSlot("desk.widget")).toHaveLength(3);
 });
 
+test("city/about follows the visible apps while the guide is open, even if the enabled count is unchanged", async () => {
+  root.layout.go("/");
+  const chips = () => [...frame.box.querySelectorAll(".ac-chip")].map((chip) => chip.getAttribute("href"));
+  await vi.waitFor(() => expect(chips()).toEqual(["/events"]));
+  frame.box.querySelector<HTMLElement>(".ac-chip")?.click();
+  const pills = () => [...document.querySelectorAll(".ac-q-nav-pill")].map((btn) => btn.textContent);
+  await vi.waitFor(() => expect(pills()).toHaveLength(1));
+  apps = [
+    { ...status("events", "活动", "p-theatre"), enabled: false },
+    status("spaces", "空间", "p-theatre"),
+    { ...status("plaza", "广场", "p-theatre"), for: ["resident"] },
+  ];
+  root.emit("apps/changed");
+  await vi.waitFor(() => expect(chips()).toEqual(["/spaces"]));
+  expect(pills()).toHaveLength(1);
+  expect(document.querySelectorAll("button.ac-q-card")).toHaveLength(1);
+  apps = [];
+  root.emit("apps/changed");
+  await vi.waitFor(() => expect(pills()).toHaveLength(0));
+  expect(chips()).toHaveLength(0);
+  expect(document.querySelectorAll(".ac-q-tab")).toHaveLength(1);
+  expect(document.querySelector(".ac-q-panel")?.textContent).toContain("did:zu");
+});
+
 test("city/about stands on Page 1 with the city's name, standing and chips, and opens the 3-tab City Guide quick-look sheet", async () => {
+  apps.push(status("spaces", "空间", "p-theatre"), status("plaza", "广场", "p-theatre"));
+  root.emit("apps/changed");
   root.layout.go("/");
   const aboutCard = (): HTMLElement | null => frame.box.querySelector('#desk .card-place[data-id="city/about"]');
   await vi.waitFor(() => expect(aboutCard()).not.toBeNull(), { timeout: 5000 });

@@ -17,6 +17,7 @@ export interface AboutCityData {
   readonly waiting: boolean;
   readonly signedOut: boolean;
   readonly appCount: number;
+  readonly links: ReadonlyMap<string, string>;
   readonly residentCount?: number | undefined;
   readonly eventCount?: number | undefined;
   readonly spaceCount?: number | undefined;
@@ -25,6 +26,7 @@ export interface AboutCityData {
 export interface AboutCityFace {
   readonly hooks: {
     readonly about: Source<AboutCityData>;
+    readonly canLogin: Source<boolean>;
   };
   readonly login: () => void;
   readonly signup: () => void;
@@ -97,7 +99,7 @@ export function AboutCityCard({ size, mark, name, useAbout, t }: WidgetProps): R
         <DeskHead
           mark={mark}
           name={name}
-          href="/events"
+          href={data.links.get("events") ?? "/"}
           aside={
             <span className="ac-badge" data-standing={data.standing}>
               {badge}
@@ -116,36 +118,59 @@ export function AboutCityCard({ size, mark, name, useAbout, t }: WidgetProps): R
           ) : null}
         </div>
         <div className="ac-chips">
-          <a className="ac-chip" href="/events" data-quick-item="overview">
-            {t("Open Sessions")}
-          </a>
-          <a className="ac-chip" href="/spaces" data-quick-item="participate">
-            {t("Shared Spaces")}
-          </a>
-          <a className="ac-chip" href="/plaza" data-accent="" data-quick-item="local">
-            {t("How It Works →")}
-          </a>
+          {data.links.has("events") ? (
+            <a className="ac-chip" href={data.links.get("events")} data-quick-item="overview">
+              {t("Open Sessions")}
+            </a>
+          ) : null}
+          {data.links.has("spaces") ? (
+            <a className="ac-chip" href={data.links.get("spaces")} data-quick-item="participate">
+              {t("Shared Spaces")}
+            </a>
+          ) : null}
+          {data.links.has("plaza") ? (
+            <a className="ac-chip" href={data.links.get("plaza")} data-accent="" data-quick-item="local">
+              {t("How It Works →")}
+            </a>
+          ) : null}
         </div>
       </DeskCard>
     </div>
   );
 }
 
+function GuideCard({ href, go, children }: { href: string | undefined; go: QuickProps["go"]; children: ReactNode }): ReactNode {
+  return href ? (
+    <button className="ac-q-card" type="button" onClick={() => go(href)}>
+      {children}
+    </button>
+  ) : null;
+}
+
 type GuideTab = "overview" | "participate" | "local";
 
-export function AboutCityQuick({ item, useAbout, login, signup, openCity, kernelSay, close, go, t }: QuickProps): ReactNode {
-  const [tab, setTab] = useState<GuideTab>(() => (item === "participate" || item === "local" ? item : "overview"));
+export function AboutCityQuick({ item, useAbout, useCanLogin, login, signup, openCity, kernelSay, close, go, t }: QuickProps): ReactNode {
+  const [selected, setTab] = useState<GuideTab>(() => (item === "participate" || item === "local" ? item : "overview"));
   const data = useAbout((now) => now);
+  const canLogin = useCanLogin((value) => value);
+  const { links } = data;
+  const overview = links.has("events") || links.has("spaces") || links.has("plaza");
+  const participate = links.has("events") || links.has("spaces") || links.has("garden");
+  const visible = { overview, participate, local: true };
+  const tab = visible[selected] ? selected : overview ? "overview" : participate ? "participate" : "local";
   const cityTitle = data.name !== "" ? data.name : t("This city");
   const tagline = data.about.trim() !== "" ? data.about.trim() : t("Walkable spaces, open sessions, and local-first community memory.");
   const badge = standingLabel(data.standing, t);
 
-  const navItems: readonly { readonly href: string; readonly label: string }[] = [
-    { href: "/events", label: t("Events") },
-    { href: "/plaza", label: t("Plaza") },
-    { href: "/spaces", label: t("Space") },
-    { href: "/garden", label: t("Garden") },
-  ];
+  const navItems = [
+    { name: "events", label: t("Events") },
+    { name: "plaza", label: t("Plaza") },
+    { name: "spaces", label: t("Space") },
+    { name: "garden", label: t("Garden") },
+  ].flatMap(({ name, label }) => {
+    const href = links.get(name);
+    return href ? [{ href, label }] : [];
+  });
 
   return (
     <div className="ac-q">
@@ -171,7 +196,7 @@ export function AboutCityQuick({ item, useAbout, login, signup, openCity, kernel
           </div>
         </div>
         <p className="ac-q-about">{tagline}</p>
-        {data.signedOut ? (
+        {data.signedOut && canLogin ? (
           <div className="ac-q-ctas">
             <Button
               variant="primary"
@@ -207,12 +232,16 @@ export function AboutCityQuick({ item, useAbout, login, signup, openCity, kernel
       </section>
 
       <div className="ac-q-tabs" role="tablist" aria-label={t("City Guide")}>
-        <button className="ac-q-tab" type="button" role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
-          {t("Overview")}
-        </button>
-        <button className="ac-q-tab" type="button" role="tab" aria-selected={tab === "participate"} onClick={() => setTab("participate")}>
-          {t("Participate")}
-        </button>
+        {overview ? (
+          <button className="ac-q-tab" type="button" role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
+            {t("Overview")}
+          </button>
+        ) : null}
+        {participate ? (
+          <button className="ac-q-tab" type="button" role="tab" aria-selected={tab === "participate"} onClick={() => setTab("participate")}>
+            {t("Participate")}
+          </button>
+        ) : null}
         <button className="ac-q-tab" type="button" role="tab" aria-selected={tab === "local"} onClick={() => setTab("local")}>
           {t("Local-First")}
         </button>
@@ -220,64 +249,64 @@ export function AboutCityQuick({ item, useAbout, login, signup, openCity, kernel
 
       {tab === "overview" ? (
         <div className="ac-q-panel" role="tabpanel">
-          <button className="ac-q-card" type="button" onClick={() => go("/events")}>
+          <GuideCard href={links.get("events")} go={go}>
             <div className="ac-q-card-main">
               <b>{t("Open Sessions")}</b>
               <p>{t("Daily roundtables, longevity labs, and open tea hours across walkable campus venues.")}</p>
             </div>
             <span className="ac-q-card-cta">{t("Schedule →")}</span>
-          </button>
-          <button className="ac-q-card" type="button" onClick={() => go("/spaces")}>
+          </GuideCard>
+          <GuideCard href={links.get("spaces")} go={go}>
             <div className="ac-q-card-main">
               <b>{t("Shared Spaces")}</b>
               <p>{t("Library halls, commons lounges, and recording studios bookable in two-hour blocks.")}</p>
             </div>
             <span className="ac-q-card-cta">{t("Rooms →")}</span>
-          </button>
-          <button className="ac-q-card" type="button" onClick={() => go("/plaza")}>
+          </GuideCard>
+          <GuideCard href={links.get("plaza")} go={go}>
             <div className="ac-q-card-main">
               <b>{t("Community Memory")}</b>
               <p>{t("Event photos, multilingual audio transcripts, and resident field notes kept together.")}</p>
             </div>
             <span className="ac-q-card-cta">{t("Moments →")}</span>
-          </button>
+          </GuideCard>
         </div>
       ) : tab === "participate" ? (
         <div className="ac-q-panel" role="tabpanel">
-          <button className="ac-q-card" type="button" onClick={() => go("/events")}>
+          <GuideCard href={links.get("events")} go={go}>
             <span className="ac-q-step">01</span>
             <div className="ac-q-card-main">
               <b>{t("Join or Host a Session")}</b>
               <p>{t("Drop into public sessions as a visitor, or propose a workshop and invite co-hosts.")}</p>
             </div>
             <span className="ac-q-card-cta">{t("Events →")}</span>
-          </button>
-          <button className="ac-q-card" type="button" onClick={() => go("/spaces")}>
+          </GuideCard>
+          <GuideCard href={links.get("spaces")} go={go}>
             <span className="ac-q-step">02</span>
             <div className="ac-q-card-main">
               <b>{t("Book a Space")}</b>
               <p>{t("Reserve a quiet study room, gallery floor, or podcast studio directly from the schedule.")}</p>
             </div>
             <span className="ac-q-card-cta">{t("Spaces →")}</span>
-          </button>
-          <button className="ac-q-card" type="button" onClick={() => go("/garden")}>
+          </GuideCard>
+          <GuideCard href={links.get("garden")} go={go}>
             <span className="ac-q-step">03</span>
             <div className="ac-q-card-main">
               <b>{t("Write in Garden")}</b>
               <p>{t("Publish your personal page, research notes, and ongoing projects at your own @handle.")}</p>
             </div>
             <span className="ac-q-card-cta">{t("Garden →")}</span>
-          </button>
+          </GuideCard>
         </div>
       ) : (
         <div className="ac-q-panel" role="tabpanel">
-          <button className="ac-q-card" type="button" onClick={() => go("/passport")}>
+          <GuideCard href={links.get("passport")} go={go}>
             <div className="ac-q-card-main">
               <b>{t("Self-Certifying Passport")}</b>
               <p>{t("Your did:zu identity key stays on your device, with no central password and offline QR check-in.")}</p>
             </div>
             <span className="ac-q-card-cta">did:zu</span>
-          </button>
+          </GuideCard>
           <div className="ac-q-card">
             <div className="ac-q-card-main">
               <b>{t("Offline-First Sync")}</b>
@@ -285,26 +314,30 @@ export function AboutCityQuick({ item, useAbout, login, signup, openCity, kernel
             </div>
             <span className="ac-q-card-cta">0 ms</span>
           </div>
-          <button className="ac-q-card" type="button" onClick={() => go("/archive")}>
+          <GuideCard href={links.get("archive")} go={go}>
             <div className="ac-q-card-main">
               <b>{t("Shared Archive")}</b>
               <p>
-                {t("Browse slides, bilingual audio transcripts, and shared references across {count} city apps.", { count: data.appCount })}
+                {t("Browse slides, bilingual audio transcripts, and shared references across {count} city apps.", {
+                  count: data.appCount,
+                })}
               </p>
             </div>
             <span className="ac-q-card-cta">{t("Archive →")}</span>
-          </button>
+          </GuideCard>
         </div>
       )}
 
-      <nav className="ac-q-nav" aria-label={t("Explore City")}>
-        {navItems.map((item) => (
-          <button key={item.href} className="ac-q-nav-pill" type="button" onClick={() => go(item.href)}>
-            <span>{item.label}</span>
-            <span aria-hidden="true">→</span>
-          </button>
-        ))}
-      </nav>
+      {navItems.length > 0 ? (
+        <nav className="ac-q-nav" aria-label={t("Explore City")}>
+          {navItems.map((item) => (
+            <button key={item.href} className="ac-q-nav-pill" type="button" onClick={() => go(item.href)}>
+              <span>{item.label}</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          ))}
+        </nav>
+      ) : null}
     </div>
   );
 }

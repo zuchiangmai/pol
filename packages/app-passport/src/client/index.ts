@@ -82,6 +82,14 @@ export async function apply(ctx: Context): Promise<void> {
   layout.page({
     key: KEY,
     exact: ["/passport", "/join"],
+    navigation: {
+      order: 20,
+      switcher: true,
+      desk: "tile",
+      terms: "passport identity",
+      picture: { app: { icon: "p-passport", color: "blue" } },
+      widget: { name: "passport", mark: { icon: "p-passport", color: "blue" } },
+    },
     prefixes: ["/passport/"],
     title: () => domain("passport")("Passport"),
     wide: true,

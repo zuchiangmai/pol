@@ -16,7 +16,6 @@ export const WORDS: CityWords = {
   kernel: domain("kernel"),
   passport: domain("passport"),
   "pol-passport": domain("pol-passport"),
-  kiln: domain("kiln"),
 };
 export const T = domain("pol-shell");
 
@@ -83,6 +82,7 @@ export function markProps(model: CityModel) {
   return {
     useMark: hookOf(model.sources.mark),
     useSwitchApps: hookOf([]),
+    useNavigation: hookOf([]),
     useSheet: hookOf(model.sources.sheet),
     useViewportWidth: hookOf(1280),
     words: WORDS,
