@@ -64,9 +64,9 @@ describe("events", () => {
 });
 
 describe("archive items", () => {
-  test("a note whose title is its first line does not repeat it", () => {
-    expect(from("item-note").body).toMatchObject({ kind: "note", title: "厨房的规矩", text: "用完洗碗" });
-    expect(from("item-webvh-note").body).toMatchObject({ kind: "note", title: "望远镜", text: "周五借出" });
+  test("an imported note becomes text without repeating its title in the body", () => {
+    expect(from("item-note").body).toMatchObject({ kind: "text", title: "厨房的规矩", text: "用完洗碗" });
+    expect(from("item-webvh-note").body).toMatchObject({ kind: "text", title: "望远镜", text: "周五借出" });
   });
 
   test("a link keeps its caption and its card", () => {
