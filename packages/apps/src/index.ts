@@ -397,9 +397,9 @@ export class AppsService extends Service {
     return this.shippedEntries;
   }
 
-  private reconcileShipped(): void {
+  private reconcileShipped(): boolean {
     const { listings, catalogued } = this.shippedEntries;
-    if (listings.length === 0) return;
+    if (listings.length === 0) return false;
     const byId = new Map(listings.map((l) => [l.id, l]));
     let changed = false;
     const nextApps: Installed[] = [];
@@ -443,9 +443,9 @@ export class AppsService extends Service {
       if (JSON.stringify(updated) !== JSON.stringify(app)) changed = true;
       nextApps.push(updated);
     }
-    if (!changed) return;
+    if (!changed) return false;
     this.roster = { ...this.roster, apps: nextApps };
-    this.write();
+    return true;
   }
 
   async *[Service.init](): AsyncGenerator<() => void, void, unknown> {
@@ -453,7 +453,7 @@ export class AppsService extends Service {
     if (!loader) throw new AppsError("the apps service runs in a tree started by a profile");
     this.loader = loader;
     this.roster = this.read();
-    this.reconcileShipped();
+    if (this.reconcileShipped()) this.write();
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
     yield this.ctx.provide("commandBus", this.commandBus);
     yield () => {
@@ -692,7 +692,8 @@ export class AppsService extends Service {
         }
       }
     } catch {}
-    this.reconcileShipped();
+    if (this.reconcileShipped()) this.write();
+    else this.changed();
   }
 
   serializeRoster(): string {

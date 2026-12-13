@@ -576,6 +576,24 @@ test("a newer version, a default read again or an app agreed to elsewhere keeps 
   expect(ids()).toEqual([a.id, b.id, c.id, d.id]);
 });
 
+test("loading an external roster updates live readers without recording a new local choice", async () => {
+  const { apps, changed, chosen } = await device();
+  const a = app("a");
+  await apps.install(a, CITY, {});
+  const enabled = apps.serializeRoster();
+  await apps.setEnabled(a.id, false);
+  const disabled = apps.serializeRoster();
+  const before = changed();
+  const choices = chosen();
+  apps.hydrateRoster(enabled);
+  expect(apps.installed(a.id)?.enabled).toBe(true);
+  expect(changed()).toBe(before + 1);
+  apps.hydrateRoster(disabled);
+  expect(apps.installed(a.id)?.enabled).toBe(false);
+  expect(changed()).toBe(before + 2);
+  expect(chosen()).toBe(choices);
+});
+
 test("what a pass over the roster changes is heard once, however many apps it touched", async () => {
   const { apps, changed } = await device();
   const listings = [app("a"), app("b"), app("c"), app("d")];
