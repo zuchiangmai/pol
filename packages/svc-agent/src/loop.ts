@@ -50,6 +50,7 @@ import { eventRequest, recentEvent } from "./event-request.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
+import { stageRecapPreviews } from "./recap-previews.ts";
 import { eventMaterials, nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { resumeSequence, typedContinuation } from "./resume.ts";
 import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } from "./roles.ts";
@@ -2169,7 +2170,7 @@ export class AgentRunner {
       }
     }
     if (overlayFiles.length > 0) {
-      await stageWorkspaceFiles(overlayFiles);
+      await stageWorkspaceFiles(editorial ? await stageRecapPreviews(overlayFiles) : overlayFiles);
     }
     if (archive || sandbox.ensureSession) this.liveSandboxSessions.add(job.id);
     if (bootstrap && this.pendingBootstraps.get(job.id) === bootstrap) this.pendingBootstraps.delete(job.id);

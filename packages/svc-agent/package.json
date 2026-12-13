@@ -12,6 +12,7 @@
     "@earendil-works/chord": "1.6.0",
     "@earendil-works/pi-ai": "1.6.0",
     "@earendil-works/pi-durable": "1.6.0",
+    "@napi-rs/canvas": "1.1.1",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
@@ -19,6 +20,7 @@
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
     "cordis": "*",
+    "image-size": "2.3.0",
     "pdfjs-dist": "6.4.299"
   }
 }
