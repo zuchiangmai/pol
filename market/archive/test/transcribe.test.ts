@@ -584,7 +584,7 @@ describe("editing an existing recording transcript", () => {
 
   test("retranscribes every part but does not attach old translations or speaker names to new sentences", async () => {
     const started: unknown[] = [];
-    const { read, run, takeId, segs } = await partial(async (action, input) => {
+    const { api, read, run, takeId, segs } = await partial(async (action, input) => {
       if (action === "start") {
         started.push(input.ref);
         return { job: String(started.length) };
@@ -599,7 +599,21 @@ describe("editing an existing recording transcript", () => {
     expect(spoken?.names.size).toBe(0);
     expect(spoken?.langs.get("zh-Hans")?.get(0)).toBeUndefined();
     expect(spoken?.langs.get("zh-Hans")?.get(180_000)?.text).toBe("概述");
+    const ref = `${ALICE}~tape-split`;
+    const translated = { ref, part: "transcript", lang: "zh-Hans" } as const;
+    const unavailable = { ok: false, error: { code: "unavailable" } };
+    expect(await api.commands.exportTranscript.run({ id: takeId, format: "srt", lang: "zh-Hans" })).toMatchObject(unavailable);
+    expect(await api.commands.exportTranscript.run({ id: takeId, lang: "fr" })).toMatchObject(unavailable);
+    expect(await api.commands.readRange.run(translated)).toMatchObject(unavailable);
+    expect(await api.commands.readRange.run({ ...translated, fromMs: 180_000, toMs: 270_000 })).toMatchObject({
+      ok: true,
+      data: { content: expect.stringContaining("概述") },
+    });
     await run("restore");
+    expect(await api.commands.exportTranscript.run({ id: takeId, format: "vtt", lang: "zh" })).toMatchObject({
+      ok: true,
+      data: { content: expect.stringContaining("开场") },
+    });
     const original = (await read()).tapes.get(takeId);
     expect(original?.segs).toEqual(segs);
     expect(original?.names.get("1")).toBe("Author");

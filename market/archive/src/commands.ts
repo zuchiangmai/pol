@@ -624,7 +624,9 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
       if (!tape?.segs.length || (lang && !tape.langs.has(lang))) return missing();
       const segs = tape.segs.filter((seg) => seg.t >= (fromMs ?? 0) && (toMs === undefined || seg.t < toMs));
       if (!segs.length) return notFound("fromMs", retry, "No transcript segments in this interval.");
-      text = formatTranscriptExport({ ...tape, segs }, "", "txt", lang).content;
+      const exported = formatTranscriptExport({ ...tape, segs }, "", "txt", lang);
+      if (!exported) return missing();
+      text = exported.content;
     } else {
       if (!current.cachedText) return missing();
       text = current.cachedText;
@@ -1875,17 +1877,35 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Recording or transcript not found.",
         forbidden: "You can’t read this item.",
+        unavailable: "The selected language is missing or incomplete.",
       },
       run: ({ id, format, lang }) =>
         guard("Verify the recording ID and retry archive.exportTranscript.", async () => {
-          const snap = await ops.readArchive();
+          const snap = await ops.readArchive("index");
           const block = resolveBlock(id, snap);
           const takeId = block?.take || id.trim();
           if (block?.may.see === false || restrictedRecordings(snap).has(takeId)) return cannotRead("id");
-          const tape = snap.tapes.get(takeId);
+          const language = translationLang(lang?.trim() ?? "");
+          const fresh = await ops.readArchive({ take: takeId, lang: language });
+          const current = block && fresh.blocks.get(block.id);
+          if (
+            fresh.me !== snap.me ||
+            fresh.here?.id !== snap.here?.id ||
+            restrictedRecordings(fresh).has(takeId) ||
+            (block && (!current?.may.see || current.take !== block.take))
+          )
+            return cannotRead("id");
+          const tape = fresh.tapes.get(takeId);
           if (!tape) return notFound("id", "Run archive.list --kind audio to inspect recordings with transcripts.");
           const fmt = format ?? "txt";
-          const exported = formatTranscriptExport(tape, block?.title || "transcript", fmt, lang);
+          const exported = formatTranscriptExport(tape, current?.title || "transcript", fmt, language);
+          if (!exported)
+            return errOutcome(
+              "unavailable",
+              "The selected language is missing or incomplete.",
+              "Complete this translation in Archive and try again.",
+              "lang",
+            );
           return {
             ok: true,
             data: {
