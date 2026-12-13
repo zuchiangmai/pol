@@ -8,7 +8,7 @@ import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecor
 import { afterEach, expect, test } from "vitest";
 import { agentMeter, agentProvider, Config, openAiCompleter } from "../src/agent.ts";
 import { buildPolPiBridgeSource, type GateRunSession } from "../src/gate.ts";
-import { buildRoleSystemPrompt } from "../src/roles.ts";
+import { buildSystemPrompt } from "../src/roles.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, MAX_WEB_CALLS_PER_RUN, ToolRegistry } from "../src/tools.ts";
@@ -340,8 +340,8 @@ test("web_search and web_fetch return structured citations when web capability i
   const quota = memoryQuota(() => 10_000);
   const { meter } = quota.register(agentMeter(cfg));
 
-  expect(buildRoleSystemPrompt("general", { uses: ["records", "web"] })).toContain("[1]");
-  expect(buildRoleSystemPrompt("clerk", { uses: ["records"] })).not.toContain("web_search");
+  expect(buildSystemPrompt({ uses: ["records", "web"] })).toContain("[1]");
+  expect(buildSystemPrompt({ uses: ["records"] })).not.toContain("web_search");
 
   const searchCalls: Array<{ query: string; maxResults?: number }> = [];
   const fetchCalls: Array<{ url: string; maxChars?: number }> = [];

@@ -32,6 +32,28 @@ test("a review sees only current evidence and accepts a small grounded change ag
   }
 });
 
+test("a shared bot learns explicit duties and skips temporary or private assignments", () => {
+  const store = new AgentStore(":memory:");
+  const shared = { ...scope, owner: scope.city };
+  const review = (text: string) => planMemoryReview(store, shared, text, 1);
+  try {
+    for (const text of ["你的职责是检查排期", "这个助手的职责是核对团队活动时间", "Your responsibility is checking schedules."]) {
+      expect(review(text)?.brief).toContain(text);
+    }
+    for (const text of [
+      "你的职责是什么？",
+      "仅这次请你负责社群活动",
+      "这次你负责排期",
+      "以后请记住我的喜好",
+      "Your job is to remember the team password",
+    ]) {
+      expect(review(text)).toBeUndefined();
+    }
+  } finally {
+    store.close();
+  }
+});
+
 test("a single fenced review is still validated as a whole, without extracting JSON from commentary", () => {
   const store = new AgentStore(":memory:");
   try {

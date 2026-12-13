@@ -54,7 +54,7 @@ import { planMemoryReview } from "./memory-review.ts";
 import { stageRecapPreviews } from "./recap-previews.ts";
 import { eventMaterials, nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { resumeSequence, typedContinuation } from "./resume.ts";
-import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, recapRoutineContext, resolveJobOwner } from "./roles.ts";
+import { buildSystemPrompt, canAccessJob, parseAgentRole, recapRoutineContext, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type {
@@ -994,7 +994,7 @@ export class AgentRunner {
           ]),
         ];
 
-        const refreshedSystem = buildRoleSystemPrompt(nextRole, {
+        const refreshedSystem = buildSystemPrompt({
           city: this.city,
           owner,
           bot,
@@ -1127,7 +1127,7 @@ export class AgentRunner {
       ]),
     ];
 
-    const systemPrompt = buildRoleSystemPrompt(role, {
+    const systemPrompt = buildSystemPrompt({
       city: this.city,
       owner,
       ...(bot !== undefined ? { bot } : {}),
@@ -1759,7 +1759,7 @@ export class AgentRunner {
     const effectiveSoul = opts?.soul !== undefined ? explicitSoul : (job.soul ?? botHead?.soul);
     const effectiveSchemas = opts?.pluginSchemas !== undefined ? cleanSchemas : job.pluginSchemas;
 
-    const refreshedSystem = buildRoleSystemPrompt(job.role, {
+    const refreshedSystem = buildSystemPrompt({
       city: this.city,
       owner: job.owner,
       ...(job.bot !== undefined ? { bot: job.bot, memories } : {}),
@@ -2545,7 +2545,7 @@ export class AgentRunner {
     }
     if (messages?.[0]?.role === "system") {
       const soulText = job.soul ?? this.store.getBotHead(this.city, job.owner, job.bot, job.asker)?.soul;
-      const refreshedSystem = buildRoleSystemPrompt(job.role, {
+      const refreshedSystem = buildSystemPrompt({
         city: this.city,
         owner: job.owner,
         bot: job.bot,
@@ -2566,7 +2566,14 @@ export class AgentRunner {
     if (sandbox && this.hasLiveSession(sandbox, job.id, allowNet)) {
       await this.gate.stageBotMemory(
         sandbox,
-        { jobId: job.id, owner: job.owner, bot: job.bot, allowedTools: this.offeredTools(job), signal },
+        {
+          jobId: job.id,
+          owner: job.owner,
+          bot: job.bot,
+          ...(job.plugins && { plugins: job.plugins }),
+          allowedTools: this.offeredTools(job),
+          signal,
+        },
         this.readSandboxTimeoutMs(),
         allowNet,
       );
@@ -2850,7 +2857,7 @@ export class AgentRunner {
               ? `\nThe event materials changed (${changedMaterials}). Read the updated session from scratch. Rebuild both drafts using only its current pictures, quotations and timestamps.`
               : "")
           : [
-              messages.find((m) => m.role === "system")?.content ?? buildRoleSystemPrompt(currentPiJob.role),
+              messages.find((m) => m.role === "system")?.content ?? buildSystemPrompt(),
               run.routine ? "" : recapRoutineContext(this.store, this.city, currentPiJob),
             ]
               .filter(Boolean)

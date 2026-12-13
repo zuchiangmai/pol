@@ -8,7 +8,7 @@ import { createVolatile, updateVolatile } from "cordis";
 import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import { AGENT_ROLE_IDS, buildRoleSystemPrompt } from "../src/roles.ts";
+import { buildSystemPrompt } from "../src/roles.ts";
 import { exeDevSandbox, type SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm, GATE_URL, type PiVm } from "../src/testing.ts";
@@ -288,22 +288,19 @@ test("mid-run say() steers the in-VM pi run, bash runs inside the cloud computer
   }
 });
 
-test.each(AGENT_ROLE_IDS)("the %s role runs in a cloud computer even when no apps are granted", (role) => {
-  const restricted = buildRoleSystemPrompt(role, { plugins: [], attachmentPaths: ["/workspace/inputs/deck.pdf"] });
+test("one assistant keeps the active app boundaries without preloading workflows", () => {
+  const restricted = buildSystemPrompt({ plugins: [], attachmentPaths: ["/workspace/inputs/deck.pdf"] });
   expect(restricted).toContain("cloud computer");
   expect(restricted).not.toMatch(/without (requiring )?a sandbox/);
   expect(restricted).toContain("inspect_deck");
   expect(restricted).toContain("No plugins are granted");
   expect(restricted).not.toContain("pol --list");
-  expect(buildRoleSystemPrompt(role, { plugins: ["spaces"] })).toContain("pol --list --json");
-  expect(buildRoleSystemPrompt(role, { plugins: ["spaces"] })).not.toContain("pol archive");
-  expect(buildRoleSystemPrompt(role, { plugins: ["archive"], uses: ["web"] })).not.toContain("pol archive");
-  const prompt = buildRoleSystemPrompt(role, { plugins: ["archive"], uses: ["records"] });
-  expect(prompt).toContain("pol archive index --json");
-  expect(prompt).toContain("--cursor");
-  expect(prompt).toContain("pol archive readRange --json");
-  expect(prompt).toContain("--version");
-  expect(prompt).toContain("--offset");
+  expect(buildSystemPrompt({ plugins: ["spaces"] })).toContain("pol --list --json");
+  expect(buildSystemPrompt({ plugins: ["spaces"] })).not.toContain("pol archive");
+  expect(buildSystemPrompt({ plugins: ["archive"], uses: ["web"] })).not.toContain("pol archive");
+  const prompt = buildSystemPrompt({ plugins: ["archive"], uses: ["records"] });
+  expect(prompt).not.toContain("pol archive index");
+  expect(prompt).not.toContain("readRange");
 });
 
 test.each(["create", "init", "network"])("a cloud computer %s failure hides provider details in the job and events", async (phase) => {

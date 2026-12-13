@@ -15,7 +15,15 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
-import { BOT_SKILL_DIR, type BotSkill, CLEAR_BOT_SKILLS, skillProposal, skillSaveParameters, stageBotMemory } from "./bot-skills.ts";
+import {
+  archiveReading,
+  BOT_SKILL_DIR,
+  type BotSkill,
+  CLEAR_BOT_SKILLS,
+  skillProposal,
+  skillSaveParameters,
+  stageBotMemory,
+} from "./bot-skills.ts";
 import { editorialSkills } from "./editorial-skills.ts";
 import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
@@ -434,7 +442,7 @@ export class AgentGate {
 
   async stageBotMemory(
     sandbox: SandboxBackend,
-    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal" | "allowedTools">,
+    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal" | "allowedTools" | "plugins">,
     timeoutMs: number,
     allowNet?: boolean,
   ): Promise<boolean> {
@@ -442,6 +450,8 @@ export class AgentGate {
     if (!bot) return false;
     const write = () => {
       const recap = this.opts.store.recap(jobId);
+      const skills = recap ? editorialSkills : this.sharedSkills(session);
+      const archive = !recap && session.allowedTools?.has("search_records") && (!session.plugins || session.plugins.includes("archive"));
       return stageBotMemory(
         sandbox,
         jobId,
@@ -449,7 +459,7 @@ export class AgentGate {
         timeoutMs,
         signal,
         allowNet,
-        recap ? editorialSkills : this.sharedSkills(session),
+        archive ? [...skills, archiveReading] : skills,
       );
     };
     const previous = this.memoryWrites.get(jobId);

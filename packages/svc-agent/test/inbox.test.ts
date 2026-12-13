@@ -200,6 +200,30 @@ test("messages sent while Pi is greeting keep their own tool mode", async () => 
   expect(h.store.getJob(job)?.state).toBe("done");
 });
 
+test("old bot roles share one voice and learn responsibilities without changing SOUL or resuming work", async () => {
+  const duty = "这个助手的职责是核对团队活动时间";
+  const soul = "Answer in the language of the question.";
+  const h = reviewFixture(() => JSON.stringify({ topic: "职责", text: duty }));
+  const ctx = { asker, to: city };
+  for (const role of ["editor", "clerk", "curator", "general"]) {
+    await h.provider.call("start", { ...home, owner: city, role, soul, ask: "What can you help with?" }, ctx);
+    await h.runner.drain();
+  }
+  expect(h.systems).toHaveLength(4);
+  expect(new Set(h.systems).size).toBe(1);
+  expect(h.systems[0]).toContain(soul);
+  expect(h.systems[0]).not.toMatch(/Selected-draft|archive readRange|talk-manuscript|editorial article/i);
+  await h.provider.call("start", { ...home, owner: city, ask: duty }, ctx);
+  await h.runner.drain();
+  expect(h.store.listMemories(city, city, home.bot)).toMatchObject([{ text: duty }]);
+  await h.provider.call("start", { ...home, owner: city, ask: "What are your duties?" }, ctx);
+  await h.runner.drain();
+  expect(h.systems.at(-1)).toContain(duty);
+  expect(h.systems.at(-1)).toContain(soul);
+  expect(h.store.getBotHead(city, city, home.bot, asker)?.soul).toBe(soul);
+  expect(h.reviews).toHaveLength(1);
+});
+
 test("the editor keeps conversation language separate from tools, source material and drafts", async () => {
   const h = mount(workspace());
   const ask = "现在有什么活动，素材可以整理为图文稿。";

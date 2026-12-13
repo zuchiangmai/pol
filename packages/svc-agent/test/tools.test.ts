@@ -179,6 +179,13 @@ test("an eligible custom city bot can read the shared editorial skills and reque
     const workspace = h.vm.vmDirs.values().next().value?.workspace;
     if (!workspace) throw new Error("Expected a bot workspace");
     const source = (name: string) => readFileSync(join(workspace, BOT_SKILL_DIR, name, "SKILL.md"), "utf8");
+    const archive = source("archive-reading");
+    expect(archive).toContain("pol archive index --json");
+    expect(archive).toContain("--cursor");
+    expect(archive).toContain("pol archive readRange --json");
+    expect(archive).toContain("--version");
+    expect(archive).toContain("--offset");
+    expect(JSON.stringify(h.requests[0])).not.toContain("pol archive readRange --json");
     for (const skill of editorialSkills) {
       expect(source(skill.name)).toContain(skill.summary);
       expect(JSON.stringify(h.requests[0]?.tools)).toContain(skill.name);
