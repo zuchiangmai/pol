@@ -37,13 +37,16 @@ export type ArchiveCreditUpdate = Item<{ readonly credits: CreatorCredits }>;
 export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
   const byKey = new Map<string, ArchiveCreditUpdate[]>();
   for (const record of [...records].sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid))) {
+    if (Object.keys(record.body.credits).some((field) => field !== "creator" && field !== "creditText")) continue;
     const rows = byKey.get(record.key);
     if (rows) rows.push(record);
     else byKey.set(record.key, [record]);
   }
-  return (source: string, allowed: (by: string) => boolean, article = false) => {
+  return (source: string, allowed: (by: string) => boolean, article?: Pick<Item<unknown>, "at">) => {
     if (!byKey.size) return;
-    const applied = byKey.get(archiveCreatorKey(source, article))?.find((row) => allowed(row.by));
+    const applied = byKey
+      .get(archiveCreatorKey(source, article !== undefined))
+      ?.find((row) => (!article || row.at >= article.at) && allowed(row.by));
     return applied ? { cid: applied.cid, credits: archiveCreditsOf(applied.body.credits) } : undefined;
   };
 }

@@ -1211,3 +1211,56 @@ test("archiveMaterialsUnit folds authorized tape/reel immediately while recordin
 
   device.dispose();
 });
+
+test("a public creator catalogue respects event review through placement and keeps personal drafts only in the private picker", async () => {
+  const visitor = "did:web:visitor.example";
+  const event = `${HOST}~community`;
+  const speaker = "did:web:speaker.example";
+  const device = start(dummyApp, { me: ADA, residents: [HOST, ADA, BOB, COORD], now: NOW });
+  device.office("coordinator", [COORD]);
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "community",
+    to: CITY,
+    at: NOW - 200,
+    body: {
+      title: "Talk",
+      start: NOW,
+      end: NOW + 3_600_000,
+      tz: "UTC",
+      place: "Hall",
+      about: "",
+      agenda: [{ at: NOW, title: "Presentation", who: "Speaker", by: speaker }],
+    },
+  });
+  device.seed(COORD, { type: "ev/review", key: event, to: CITY, at: NOW - 199, body: { ok: true } });
+  device.seed(visitor, { type: "ev/join", key: event, to: CITY, at: NOW - 180, body: {} });
+  const note = (by: string, key: string, extra: object = {}) => {
+    device.seed(by, { type: "arc/item", key, to: CITY, at: NOW - 160, body: { kind: "note", title: key, ...extra } });
+    device.seed(by, { type: "arc/connect", key, to: CITY, at: NOW - 150, body: { chan: event, to: `${by}~${key}` } });
+  };
+  note(ADA, "draft", { private: true });
+  note(ADA, "placed", { creator: [{ did: speaker }] });
+  note(ADA, "hidden");
+  note(BOB, "recording", { event });
+  note(visitor, "submitted");
+  note(visitor, "accepted");
+  device.seed(HOST, { type: "arc/mark", key: `${ADA}~hidden`, to: CITY, at: NOW - 140, body: { to: "hide" } });
+  device.seed(visitor, { type: "arc/mark", key: `${visitor}~submitted`, to: CITY, at: NOW - 120, body: { to: "open" } });
+  device.seed(HOST, { type: "arc/mark", key: `${visitor}~accepted`, to: CITY, at: NOW - 100, body: { to: "open" } });
+  await device.settle();
+  const unit = archiveMaterialsUnit(CITY);
+  const folded = checkUnit(unit, device.records());
+  const view = device.ctx.city.now();
+  expect(folded.resolve(view).ownPrivateMaterials.map((m) => m.title)).toEqual(["draft"]);
+  const pub = folded.resolve(view, undefined, { publicOnly: true });
+  expect(pub.ownPrivateMaterials).toEqual([]);
+  expect(pub.archiveMaterials.map((m) => m.title).sort()).toEqual(["accepted", "placed", "recording"]);
+  const placed = pub.archiveMaterials.find((m) => m.title === "placed");
+  expect(placed?.eventRef).toBe(event);
+  expect(placed?.sourceEvent).toBeUndefined();
+  const recording = pub.archiveMaterials.find((m) => m.title === "recording");
+  expect(recording?.sourceEvent).toBe(event);
+  expect(recording?.creator).toBeUndefined();
+  device.dispose();
+});

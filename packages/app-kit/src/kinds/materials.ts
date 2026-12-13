@@ -206,7 +206,11 @@ export interface ArchiveMaterialsResolved {
 
 /** Pure projection view returned by `archiveMaterialsUnit`. */
 export interface ArchiveMaterialsFolded {
-  readonly resolve: (city: CityView, sharedCalendar?: DomainCalendarSnap) => ArchiveMaterialsResolved;
+  readonly resolve: (
+    city: CityView,
+    sharedCalendar?: DomainCalendarSnap,
+    options?: { readonly publicOnly?: boolean },
+  ) => ArchiveMaterialsResolved;
 }
 
 const ArcChannelBody = s.object({
@@ -241,6 +245,79 @@ const ArcSharerBody = s.object({
   }),
 });
 const ArcSharers = record("arc/sharer", ArcSharerBody);
+
+const visibleEvent = (ev: Happening, city: CityView): boolean =>
+  ev.standing === "on" && !ev.binned && ev.body.scope !== "link" && (ev.body.scope !== "polis" || city.resident);
+
+export function archivePublicAccess(
+  held: readonly HeldRecord[],
+  city: CityView,
+  happenings: readonly Happening[],
+  here: (source: string) => string = (ref) => ref,
+) {
+  const events = new Map(happenings.filter((e) => e.standing === "on" && !e.binned).map((e) => [e.ref, e]));
+  const residents = new Set(city.residents);
+  const coordinators = new Set(city.holders.coordinator);
+  const reviewers = new Set([...coordinators, ...city.holders.curator]);
+  const local = (who: string) => who === city.did || residents.has(who) || coordinators.has(who);
+  const hosts = (e: Happening, who: string) => (e.hosts ?? [e.host]).includes(who);
+  const mayPlace = (e: Happening, who: string) =>
+    local(who) || hosts(e, who) || (e.approved ?? e.joined).includes(who) || e.seen.includes(who);
+  type Placement = { event: Happening; by: string; off: boolean };
+  const placements = new Map<string, Placement[]>();
+  const order = (a: { at: number; cid: string }, b: { at: number; cid: string }) => a.at - b.at || compareCid(a.cid, b.cid);
+  for (const c of parseHeld(held, ArcConnects, city.did).sort(order)) {
+    const event = events.get(here(c.body.chan));
+    if (!event || c.pending || (!c.body.off && !mayPlace(event, c.by))) continue;
+    const target = here(c.body.to);
+    const rows = placements.get(target) ?? [];
+    rows.push({ event, by: c.by, off: c.body.off === true });
+    placements.set(target, rows);
+  }
+  const marks = [
+    ...parseHeld(held, Marks, city.did).map((m) => ({ ...m, to: m.body.to, hide: false })),
+    ...parseHeld(held, Hidden, city.did).map((m) => ({ ...m, to: "hide" as const, hide: true })),
+  ];
+  const byRef = new Map<string, typeof marks>();
+  for (const m of marks) {
+    if (m.pending && m.to === "open") continue;
+    const key = here(m.key);
+    const rows = byRef.get(key) ?? [];
+    rows.push(m);
+    byRef.set(key, rows);
+  }
+  return (by: string, refs: readonly string[], event?: string, type?: string): boolean => {
+    const keys = [...new Set(refs.map(here))];
+    const homes = new Map<string, { event: Happening; by: string; own: boolean }>();
+    const direct = event && events.get(here(event));
+    if (direct && mayPlace(direct, by)) homes.set(direct.ref, { event: direct, by, own: true });
+    for (const key of keys) {
+      for (const p of placements.get(key) ?? []) {
+        const prior = homes.get(p.event.ref);
+        if (p.off) {
+          if (prior && (prior.by === p.by || p.event.host === p.by)) homes.delete(p.event.ref);
+        } else if (prior) {
+          if (p.by === by) prior.own = true;
+        } else homes.set(p.event.ref, { event: p.event, by: p.by, own: p.by === by });
+      }
+    }
+    const reel = type === Reels.type;
+    const allowedEvents = [...homes.values()].filter((p) => p.own || local(by)).map((p) => p.event);
+    const host = (who: string) => allowedEvents.some((e) => hosts(e, who));
+    let approved = local(by) || host(by) || (reel && reviewers.has(by));
+    let open = true;
+    let personal = false;
+    for (const m of keys.flatMap((key) => byRef.get(key) ?? []).sort(order)) {
+      if (m.by === by && (m.to === "mine" || m.to === "open")) personal = m.to === "mine";
+      if (m.to === "mine") continue;
+      const review = coordinators.has(m.by) || (m.to !== "drop" && (host(m.by) || ((reel || m.hide) && reviewers.has(m.by))));
+      if (m.by !== by && !review) continue;
+      if (m.by !== by && review && (local(by) || type === "post/note" || allowedEvents.length)) approved = true;
+      open = m.to === "open";
+    }
+    return open && approved && !personal;
+  };
+}
 
 function isRelevantType(type: string, includeEvents: boolean): boolean {
   if (
@@ -858,7 +935,8 @@ export function archiveMaterialsUnit(
       const arcHidden = parseHeld(all, Hidden, city);
       const arcEdits = parseHeld(all, ArcEdits, city);
       const arcSharers = parseHeld(all, ArcSharers, city);
-      const corrections = archiveCreditUpdates(parseHeld(all, ArchiveCredits, city));
+      const updates = parseHeld(all, ArchiveCredits, city);
+      const allUpdates = archiveCreditUpdates(updates);
       const arcChannels = parseHeld(all, ArcChannels, city);
       const arcConnects = parseHeld(all, ArcConnects, city);
       const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
@@ -903,14 +981,14 @@ export function archiveMaterialsUnit(
       }
 
       return {
-        resolve(cityView: CityView, sharedCalendar?: DomainCalendarSnap): ArchiveMaterialsResolved {
+        resolve(cityView: CityView, sharedCalendar?: DomainCalendarSnap, { publicOnly = false } = {}): ArchiveMaterialsResolved {
+          const corrections = publicOnly ? archiveCreditUpdates(updates.filter((u) => !u.pending)) : allUpdates;
           const mapEvent = sharedCalendar?.hereEvent
             ? (raw: string): string => sharedCalendar.hereEvent?.(v02.here(raw)) ?? v02.here(raw)
             : (raw: string): string => v02.here(raw);
           const mergedV02: V02Archive = sharedCalendar?.hereEvent ? { ...v02, here: mapEvent } : v02;
-          const cal = (sharedCalendar ? sharedCalendar.happenings : calendarFromHeld(all, cityView, v02)).filter(
-            (e) => e.standing === "on",
-          );
+          const happenings = sharedCalendar ? sharedCalendar.happenings : calendarFromHeld(all, cityView, v02);
+          const cal = happenings.filter((e) => (publicOnly ? visibleEvent(e, cityView) : e.standing === "on"));
           const eventByRef = new Map<string, EventMeta>();
           const channels: MaterialChannel[] = [];
 
@@ -1023,7 +1101,7 @@ export function archiveMaterialsUnit(
                 tags,
               };
             }
-            if (primaryEvRef) return { channelRef: primaryEvRef, eventRef: primaryEvRef, ...topicFields, tags };
+            if (primaryEvRef && !publicOnly) return { channelRef: primaryEvRef, eventRef: primaryEvRef, ...topicFields, tags };
             return { ...topicFields, tags };
           };
 
@@ -1093,13 +1171,7 @@ export function archiveMaterialsUnit(
             return {
               ...credits,
               origin: { by: item.by, key: item.key, type, blockRef },
-              ...(sourceEvent &&
-              event &&
-              eventAllows(event, item.by) &&
-              event.body.scope !== "link" &&
-              (event.body.scope !== "polis" || cityView.resident)
-                ? { sourceEvent }
-                : {}),
+              ...(sourceEvent && event && eventAllows(event, item.by) && visibleEvent(event, cityView) ? { sourceEvent } : {}),
               ...(from?.length ? { from } : {}),
             };
           };
@@ -1167,9 +1239,10 @@ export function archiveMaterialsUnit(
             const canEditDeck = (signerDid: string): boolean => {
               if (!signerDid) return false;
               if (signerDid === deck.by) return true;
-              if (resolvedSharerDid !== undefined && signerDid === resolvedSharerDid) return true;
+              if (!publicOnly && resolvedSharerDid !== undefined && signerDid === resolvedSharerDid) return true;
               if (matchedTake !== undefined && signerDid === matchedTake.by) return true;
-              if (coordinators.has(signerDid)) return true;
+              if (coordinators.has(signerDid) && (!publicOnly || managed(deck.by, deckRef, deck.body.event ?? matchedTake?.body.event)))
+                return true;
               return isDeckEventHost(signerDid);
             };
 
@@ -1229,14 +1302,14 @@ export function archiveMaterialsUnit(
             const articleByLang = new Map<string, DeckArticleRef>();
             for (const art of chronoArticles) {
               if (mergedV02.here(art.body.deck) !== deckRef) continue;
-              if (deck.archived === true) continue;
+              if (deck.archived === true || (publicOnly && art.pending)) continue;
               const lang = art.body.lang === "" ? "" : translationLang(art.body.lang.trim());
-              const allowed = canEditDeck(art.by) || (!articleByLang.has(lang) && residents.has(art.by));
+              const allowed = art.by === cityView.did || canEditDeck(art.by) || (!articleByLang.has(lang) && residents.has(art.by));
               if (allowed) {
                 const update = corrections(
                   ref(art.by, art.key),
                   (by) => by === art.by || (coordinators.has(by) && managed(deck.by, deckRef, deck.body.event ?? matchedTake?.body.event)),
-                  true,
+                  art,
                 );
                 articleByLang.set(lang, {
                   by: art.by,
@@ -1463,7 +1536,9 @@ export function archiveMaterialsUnit(
             const ev = calByRef.get(evRef);
             if (!ev) continue;
             const canMod =
-              ev.host === rep.by || (ev.hosts?.some((h) => resolveCityDid(cityView, h) === rep.by) ?? false) || coordinators.has(rep.by);
+              (ev.hosts ?? [ev.host]).some((h) => resolveCityDid(cityView, h) === rep.by) ||
+              !!ev.body.mods?.includes(rep.by) ||
+              inOffice.has(rep.by);
             if (!canMod) continue;
             latestReportByEvent.set(evRef, rep);
           }
@@ -1493,11 +1568,8 @@ export function archiveMaterialsUnit(
               }),
               kind: "text",
               title: title || "现场讨论",
-              excerpt: (about?.trim() || rep.body.agree?.trim() || fullText).slice(0, 220),
-              fullText,
-              fileCid: rep.body.pack.file,
-              fileMime: LIVE_PACK_TYPE,
-              size: rep.body.pack.size,
+              excerpt: publicOnly ? (about ?? "").slice(0, 220) : (about?.trim() || rep.body.agree?.trim() || fullText).slice(0, 220),
+              ...(!publicOnly ? { fullText, fileCid: rep.body.pack.file, fileMime: LIVE_PACK_TYPE, size: rep.body.pack.size } : {}),
               ...auth,
               ...ctxInfo,
               at: rep.at,
@@ -1553,7 +1625,7 @@ export function archiveMaterialsUnit(
           archiveMaterials.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
           const ownPrivateMaterials: ArchiveMaterialItem[] = [];
-          const me = cityView.me;
+          const me = publicOnly ? "" : cityView.me;
           if (me) {
             const latestOwnMark = new Map<string, string>();
             for (const m of [...arcMarks].filter((x) => x.by === me).sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
@@ -1639,9 +1711,27 @@ export function archiveMaterialsUnit(
 
           ownPrivateMaterials.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
+          let visible = archiveMaterials;
+          if (publicOnly) {
+            const accepts = archivePublicAccess(all, cityView, happenings, mergedV02.here);
+            const pending = new Set(
+              [...rawItems, ...rawFiles, ...rawDecks, ...realTakes, ...realReels, ...rawReports]
+                .filter((r) => r.pending)
+                .map((r) => ref(r.by, r.key)),
+            );
+            visible = archiveMaterials.filter((item) => {
+              if (!item.origin) return false;
+              const { by, key, type, blockRef } = item.origin;
+              const aliases = [blockRef, item.ref, ref(by, key)];
+              if (!aliases.some((r) => pending.has(r)) && accepts(by, aliases, item.sourceEvent, type)) return true;
+              takesByItemId.delete(item.id);
+              reelsByItemId.delete(item.id);
+              return false;
+            });
+          }
           return {
             channels,
-            archiveMaterials,
+            archiveMaterials: visible,
             ownPrivateMaterials,
             takesByItemId,
             reelsByItemId,
