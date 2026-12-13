@@ -549,6 +549,31 @@ test("Pi sends fresh images, keeps references in later text steps and revisits t
   expect(meter.used(asker)).toBe(5 * answer.tokens);
 });
 
+test("changing models does not replay an entire previously answered gallery", async () => {
+  const seen: AgentChatRequest[] = [];
+  const { gate, session } = fixture(async (request) => {
+    seen.push(request);
+    return answer;
+  });
+  const ask = await imageConversation(gate, session);
+  const reply = await ask([{ role: "user", content: "Read the gallery", timestamp: 0 }]);
+  const history: Message[] = [{ role: "system", content: "Gallery", timestamp: 0 }];
+  for (let i = 0; i < 90; i++) {
+    history.push(
+      {
+        role: "user",
+        content: [{ type: "image", mimeType: "image/png", data: Buffer.from([i]).toString("base64") }],
+        timestamp: 2 * i + 1,
+      },
+      { ...reply, model: "deepseek-flash", timestamp: 2 * i + 2 },
+    );
+  }
+  history.push({ role: "user", content: "Read the last picture again", timestamp: 181 });
+  history.push(await ask(history), { role: "user", content: "Finish", timestamp: 183 });
+  await ask(history);
+  expect(seen.map((req) => req.messages.flatMap((m) => m.images ?? []))).toEqual([[], ["data:image/png;base64,WQ=="], []]);
+});
+
 test("Pi retains interrupted image inputs and one tool-only hop, then stops replaying them", async () => {
   const seen: AgentChatRequest[] = [];
   const { gate, session } = fixture(async (req) => {

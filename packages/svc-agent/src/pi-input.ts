@@ -25,7 +25,7 @@ export const PI_IMAGE_CONTEXT = `
     const latestImage = messages.findLastIndex(hasImage);
     if (latestImage < 0) return;
     const hasText = m => m.content.some(part => part.type === "text" && part.text.trim());
-    const answered = m => m.role === "assistant" && m.model === model.id &&
+    const answered = m => m.role === "assistant" &&
       ((m.stopReason === "stop" && hasText(m)) ||
         (m.stopReason === "toolUse" && m.content.some(part => part.type === "toolCall")));
     const last = messages.findLastIndex(answered);
