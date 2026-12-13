@@ -1880,8 +1880,10 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   await vi.waitFor(() => expect(routineRunCount).toBe(2));
 
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
+  memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", tainted: false, updatedAt: NOW });
   libraryTabBtn.click();
   await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Search"]')).not.toBeNull());
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')?.textContent).toContain("Prefer short headings."));
   expect([...box.querySelectorAll(".dm-drawer .dm-lib-pill")].map((b) => b.textContent)).toEqual(["All", "Pages", "Files"]);
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Microgrid Synthesis");
 

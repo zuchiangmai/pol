@@ -26,7 +26,7 @@ export interface DemosFace
     | "steer"
     | "restore"
     | "branchCheckpoint"
-    | "saveMemory"
+    | "memories"
     | "deleteMemory"
     | "saveRoutine"
     | "deleteRoutine"

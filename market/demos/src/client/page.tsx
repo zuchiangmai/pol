@@ -39,6 +39,7 @@ export function DemosPage({
   steer,
   restore,
   branchCheckpoint,
+  memories: refreshMemories,
   deleteMemory,
   saveRoutine,
   runRoutine,
@@ -114,6 +115,10 @@ export function DemosPage({
   }, [snap.ready, snap.canManageCity, snap.activeBot.id, snap.bots, configure, uiActions]);
 
   const returnTab = useRef<"activity" | "library">("activity");
+  useEffect(() => {
+    if (snap.ready && snap.canManageCity && ui.drawerOpen && ui.drawerTab !== "canvas") void refreshMemories({ bot: snap.activeBot.id });
+  }, [snap.ready, snap.canManageCity, snap.activeBot.id, ui.drawerOpen, ui.drawerTab, refreshMemories]);
+
   useEffect(() => {
     if (!ui.drawerOpen) returnTab.current = "activity";
     else if (ui.drawerTab !== "canvas") returnTab.current = ui.drawerTab;

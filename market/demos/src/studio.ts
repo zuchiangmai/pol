@@ -75,13 +75,15 @@ import {
   MAX_DELETED_TASKS_ITEMS,
   MAX_WATCH_TRANSIENT_ERRORS,
   MEMORIES_STORE_TYPE,
+  type MemoryCache,
+  memoryScope,
   needsRemoteHydration,
   parseCheckpointList,
-  parseMemoryItem,
   parseRoutineItem,
   parseStoredTask,
   ROUTINES_STORE_TYPE,
   raceClockPause,
+  readMemories,
   serializeTask,
   TASKS_STORE_TYPE,
   toSummary,
@@ -126,7 +128,7 @@ interface LocalDemosState {
   readonly localReceipts: ReadonlyMap<string, DemosReceipt>;
   readonly botStatuses: ReadonlyMap<string, DemosBotStatus>;
   readonly cityPasses: ReadonlyMap<string, DemosCityPass>;
-  readonly memories: ReadonlyMap<string, DemosMemoryItem>;
+  readonly memories: MemoryCache;
   readonly routines: ReadonlyMap<string, DemosRoutineItem>;
   readonly plugins: readonly AppCommandSummary[];
   readonly error?: string;
@@ -396,13 +398,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         nextLocalReceipts.set(parsed.key, parsed);
       }
     }
-    const nextMemories = new Map(cur.memories);
-    for (const row of memRows) {
-      const parsed = parseMemoryItem(row.value, row.key);
-      if (parsed && !nextMemories.has(parsed.id)) {
-        nextMemories.set(parsed.id, parsed);
-      }
-    }
     const nextRoutines = new Map(cur.routines);
     for (const row of routineRows) {
       const parsed = parseRoutineItem(row.value, row.key);
@@ -436,7 +431,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       deletedJobs: nextDeleted,
       deviceRemovals: new Set(deviceBotRows.filter((row) => row.value.removed === true).map((row) => row.key)),
       localReceipts: nextLocalReceipts,
-      memories: nextMemories,
+      memories: readMemories(cityDid, memRows),
       routines: nextRoutines,
       disabledPlugins: loadedDisabledPlugins,
       pinnedBots: loadedPinnedBots,
@@ -505,6 +500,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         selected && inChat(selected) === false ? chatDetails.find((task) => task.bot === activeBot.id && inChat(task) === true) : selected;
 
       const statusRecord: Record<string, DemosBotStatus> = Object.create(null);
+      const memories: DemosMemoryItem[] = [];
       if (canManageCity) {
         for (const bot of bots) {
           const remoteStatus = local.botStatuses.get(bot.id);
@@ -524,8 +520,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             head?.job,
           );
 
-          const botMemories = [...local.memories.values()].filter((m) => m.bot === bot.id);
-          const memCount = botMemories.length;
+          const cached = local.memories.get(memoryScope(cityDid, bot.id));
+          const botMemories = cached ? Array.from(cached.values(), (entry) => entry.item) : [];
+          memories.push(...botMemories);
           const routCount = [...local.routines.values()].filter((r) => r.bot === bot.id).length;
           const tainted = remoteStatus?.tainted === true || botJobs.some((j) => j.tainted === true) || botMemories.some((m) => m.tainted);
           statusRecord[bot.id] = {
@@ -536,7 +533,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             ...(head?.state ? { state: head.state } : {}),
             ...(tainted ? { tainted: true } : {}),
             unread: remoteStatus?.unread ?? 0,
-            memoryCount: Math.max(remoteStatus?.memoryCount ?? 0, memCount),
+            memoryCount: cached?.size ?? remoteStatus?.memoryCount ?? 0,
             routineCount: Math.max(remoteStatus?.routineCount ?? 0, routCount),
             ...(summary ? { lastSummary: summary.slice(0, 180) } : {}),
             ...(remoteStatus?.workspaceSeq !== undefined ? { workspaceSeq: remoteStatus.workspaceSeq } : {}),
@@ -547,11 +544,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
 
       const visibleBotIds = new Set(bots.map((b) => b.id));
-      const memories = canManageCity
-        ? [...local.memories.values()]
-            .filter((m) => visibleBotIds.has(m.bot))
-            .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
-        : [];
+      memories.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
       const routines = canManageCity
         ? [...local.routines.values()]
             .filter((r) => visibleBotIds.has(r.bot))
@@ -731,6 +724,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             delayMs = idleDelay;
             idleDelay = Math.min(15000, idleDelay * 2);
           } else {
+            if (
+              snap.events.some((event) => {
+                if (event.kind !== "tool_result") return false;
+                const tool = parseEventJson(event.data)?.tool;
+                return tool === "memory_save" || tool === "memory_remove" || tool === "skill_save";
+              })
+            )
+              void syncMemories(detail.bot);
             delayMs = computeAdaptivePollDelayMs(snap, 0);
           }
         } catch (err) {
@@ -827,7 +828,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const open = async (jobId: string, output?: string): Promise<DemosTaskDetail | undefined> => {
-    if (output === undefined) return openTask(jobId, true);
+    if (output === undefined) {
+      const detail = await openTask(jobId, true);
+      if (detail && detail.owner === ctx.city.now().did) void syncMemories(detail.bot);
+      return detail;
+    }
     const auth = requireCoordinator();
     if (!auth.ok || !output || localState.getSnapshot().deletedJobs.has(jobId)) return undefined;
     const cached = localState.getSnapshot().byJob.get(jobId);
@@ -1123,7 +1128,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const isBotTainted =
       existingForBot?.tainted === true ||
       curLocal.botStatuses.get(botId)?.tainted === true ||
-      [...curLocal.memories.values()].some((m) => m.bot === botId && m.tainted);
+      state.getSnapshot().memories.some((m) => m.bot === botId && m.tainted);
 
     const shouldSpecifyUses = options.web !== undefined || !curLocal.webEnabled || isBotTainted;
     const effectiveWeb = !isBotTainted && options.includeLocalPluginContext !== true && (options.web ?? curLocal.webEnabled);
@@ -1768,7 +1773,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     });
   };
 
-  const { syncBotsStatus, syncBotBrain, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine, handoffBot } =
+  const { syncBotsStatus, syncBotBrain, syncMemories, saveMemory, deleteMemory, saveRoutine, deleteRoutine, runRoutine, handoffBot } =
     createBrainOperations({
       ctx,
       selectionRevision: () => selectionRevision,
@@ -2278,6 +2283,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       checkpoints,
       restore,
       branchCheckpoint,
+      async syncMemories(bot) {
+        await raceClockPause(syncMemories(bot), ctx.clock.pause);
+      },
       saveMemory,
       deleteMemory,
       saveRoutine,

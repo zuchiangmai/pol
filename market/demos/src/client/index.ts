@@ -29,7 +29,7 @@ export function apply(ctx: Context): void {
     steer: (input) => cmds.steer({ ...input, uiLang: uiLanguage() }),
     restore: cmds.restore,
     branchCheckpoint: (input) => cmds.branchCheckpoint({ ...input, uiLang: uiLanguage() }),
-    saveMemory: cmds.saveMemory,
+    memories: cmds.memories,
     deleteMemory: cmds.deleteMemory,
     saveRoutine: cmds.saveRoutine,
     deleteRoutine: cmds.deleteRoutine,
