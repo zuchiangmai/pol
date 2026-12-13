@@ -199,6 +199,7 @@ export function apply(ctx: Context): void {
   };
 
   const face: GardenFace = {
+    watchPortfolio: model.watchPortfolio,
     hooks: { draft: model.sources.draft, studio: model.sources.studio, garden: model.sources.garden, keyboard },
     change: (fn, key) => model.change(fn, key).catch(throwLocalized),
     setHere: (fn) => model.setHere(fn).catch(throwLocalized),
@@ -436,6 +437,8 @@ export function apply(ctx: Context): void {
   );
 
   const read: ReadFace = {
+    canAttend: () => ctx.slots.entriesOfSlot("garden.attend").length > 0,
+    watchPortfolio: model.watchPortfolio,
     hooks: { garden: model.sources.garden, stroll, creditRevision: model.sources.creditRevision },
     credits: (args) => cmds.credits(args),
     open: (name, version) => cmds.open({ name, ...(version !== undefined ? { version } : {}) }),
@@ -450,7 +453,7 @@ export function apply(ctx: Context): void {
         id: "garden",
         order: 0,
         locale: "garden",
-        children: { "garden.card": { kind: "list", scope: "root" } },
+        children: { "garden.card": { kind: "list", scope: "root" }, "garden.attend": { kind: "list", scope: "root" } },
         inject: () => read,
       },
       ReadPage,
@@ -463,7 +466,7 @@ export function apply(ctx: Context): void {
         id: "garden",
         order: 0,
         locale: "garden",
-        inject: () => read,
+        inject: () => ({ ...read, canAttend: () => false }),
       },
       ReadPage,
     ),

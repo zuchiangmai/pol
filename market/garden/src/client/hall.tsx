@@ -1,6 +1,6 @@
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
-import { ArrowUpRight, Plus, Search, Sparkles, Star, X } from "lucide-react";
+import { ArrowUpRight, Plus, Search, Star, X } from "lucide-react";
 import { type CSSProperties, type MouseEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import type { Exhibit } from "../model.ts";
 import { useNear, useResize } from "./lib/dom.ts";
@@ -9,6 +9,13 @@ import type { Env } from "./store.ts";
 import "./hall.css";
 
 const STAGE_WIDTH = 1040;
+
+export function previewSource(path: string, language: string): string {
+  const base = language.toLowerCase().split(/[-_]/)[0];
+  const tag = base === "zh" || base === "th" ? base : "en";
+  return `${path}?garden-lang=${tag}`;
+}
+
 const GARDEN_PICTURE = { app: { icon: "p-garden", color: "green" } } as const;
 
 function ExhibitAvatar({ ex, useFile }: { readonly ex: Exhibit; readonly useFile: Env["useFile"] }): ReactNode {
@@ -109,7 +116,7 @@ function VitrineStage({ ex, env }: { readonly ex: Exhibit; readonly env: Env }):
         ) : ex.kind === "static" && ex.uploadSrc && near ? (
           <iframe
             className="gh-stage-iframe"
-            src={ex.uploadSrc}
+            src={previewSource(ex.uploadSrc, document.documentElement.lang)}
             title={`/@${ex.handle}`}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
@@ -237,7 +244,7 @@ function MyGardenCard({ ex, env }: { readonly ex: Exhibit | undefined; readonly 
 }
 
 function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): ReactNode {
-  const { face, go, t, uiActions, useFile, closed } = env;
+  const { face, go, t, useFile } = env;
   const href = `/@${ex.handle}`;
 
   const enter = (): void => {
@@ -251,15 +258,6 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
       go(href);
     }
   };
-  const inspire = (): void => {
-    uiActions.setInspiration(
-      ex.handle,
-      ex.styleDna || "Expressive bespoke static personal site with custom layout rhythm and clean typography.",
-    );
-    uiActions.setStudioTab("style");
-    go("/garden/studio");
-  };
-
   return (
     <article className="gh-card">
       <div className="gh-vitrine">
@@ -281,12 +279,6 @@ function ExhibitCard({ ex, env }: { readonly ex: Exhibit; readonly env: Env }): 
           <span className="gh-handle">@{ex.handle}</span>
           <ArrowUpRight className="gh-arrow" size={14} aria-hidden="true" />
         </a>
-        {!closed && ex.kind === "static" ? (
-          <button type="button" className="gh-inspire-btn" onClick={inspire}>
-            <Sparkles size={11} aria-hidden="true" />
-            <span>{t("Borrow Style")}</span>
-          </button>
-        ) : null}
       </div>
     </article>
   );

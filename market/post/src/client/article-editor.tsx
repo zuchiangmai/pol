@@ -1,4 +1,5 @@
 import { CAMERA_IMAGE_ACCEPT, formatMaterialClock, isDeckMaterial, isImageFileLike, newKey } from "@pol/app-kit";
+import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
   type Editor,
@@ -73,8 +74,6 @@ import {
   tiptapDocToBlocks,
 } from "./article-doc.ts";
 import { cleanMaterialDisplayTitle, DRAG_MATERIAL_MIME, decodeDragPayload, mediaAttachmentFromItem } from "./article-reference.tsx";
-import type { OpenedDeckSlides } from "./deck-slides.ts";
-import { openDeckSlides } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
 
 export interface ArticleEditorHandle {

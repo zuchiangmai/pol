@@ -207,7 +207,13 @@ function Drawn({ k, e, kind, shown }: { readonly k: Kit; readonly e: PosterOf; r
   );
 }
 
-export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactNode {
+export function WhenWhere({
+  k,
+  e,
+}: {
+  readonly k: Pick<Kit, "t"> & Partial<Pick<Kit, "open">>;
+  readonly e: Pick<Ev, "start" | "end" | "tz" | "place" | "allDay" | "link">;
+}): ReactNode {
   const { t } = k;
   const w0 = wall(e.start, e.tz);
   const w1 = e.end ? wall(e.end, e.tz) : null;
@@ -245,14 +251,14 @@ export function WhenWhere({ k, e }: { readonly k: Kit; readonly e: Ev }): ReactN
           <b>{e.place}</b>
           {!e.place ? <span className="m">{t("Location not decided yet")}</span> : null}
         </span>
-        {mapLinks(e.place).length ? (
-          <button type="button" className="ev-map" onClick={() => k.open({ kind: "map", place: e.place })}>
+        {k.open && mapLinks(e.place).length ? (
+          <button type="button" className="ev-map" onClick={() => k.open?.({ kind: "map", place: e.place })}>
             <Raw>{MAP}</Raw>
             {t("Map")}
           </button>
         ) : null}
       </div>
-      {e.link ? (
+      {k.open && e.link ? (
         <div className="ev-row">
           <span className="ev-tile pin">
             <Link2 aria-hidden />

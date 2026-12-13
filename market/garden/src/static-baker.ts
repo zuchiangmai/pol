@@ -1,5 +1,5 @@
 import Mustache from "mustache";
-import { ELEMENT_NODE, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
+import { type DocumentNode, ELEMENT_NODE, type ElementNode, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
 import type {
   CardLink,
   CoverSnap,
@@ -13,6 +13,7 @@ import type {
   StudioProfile,
   StudioTurn,
 } from "./model.ts";
+import { PORTFOLIO_BRIDGE } from "./portfolio-bridge.ts";
 import { fileRef } from "./records.ts";
 
 interface FoundationStyle {
@@ -771,6 +772,7 @@ export function validateStaticHtml(html: string): StaticValidation {
       if (child.type !== ELEMENT_NODE) return true;
       const tag = (child.name ?? "").toLowerCase();
       const attrs = child.attributes ?? {};
+      if (typeof attrs["data-i"] === "string") attrs["data-i"] = attrs["data-i"].replaceAll('"', "&quot;");
       if (tag === "script" && typeof attrs.src === "string" && EXTERNAL_URL.test(attrs.src.trim())) {
         issues.push(`external-script:${attrs.src}`);
         return false;
@@ -879,12 +881,16 @@ function transformStaticPageHtml(
 ): string {
   const { cleanHtml } = validateStaticHtml(rawHtml);
   const ast = parse(cleanHtml);
+  let portfolio = false;
+  let bridged = false;
   let seq = 0;
 
   walkSync(ast, (node) => {
     if (node.type !== ELEMENT_NODE) return;
     const tag = (node.name ?? "").toLowerCase();
     const attrs = node.attributes ?? {};
+    if (Object.hasOwn(attrs, "data-garden-portfolio")) portfolio = true;
+    if (tag === "script" && Object.hasOwn(attrs, "data-portfolio-bridge")) bridged = true;
     delete attrs.contenteditable;
     delete attrs.spellcheck;
     delete attrs["data-edit-id"];
@@ -942,6 +948,9 @@ function transformStaticPageHtml(
   });
 
   let out = renderSync(ast);
+  if (portfolio && !bridged) {
+    out = out.includes("</body>") ? out.replace("</body>", () => `${PORTFOLIO_BRIDGE}</body>`) : out + PORTFOLIO_BRIDGE;
+  }
   if (opts.preview) {
     out = out.includes("</body>") ? out.replace("</body>", `${PREVIEW_BRIDGE}</body>`) : `${out}${PREVIEW_BRIDGE}`;
   }
@@ -1132,14 +1141,20 @@ export function buildStudioAiMessages(
 ): readonly { readonly role: "system" | "user"; readonly content: string }[] {
   const system = [
     "You are a master bespoke personal website designer creating a 100% static HTML personal garden.",
-    "Design visual atmosphere, SVG/Canvas generative craft, and typography tailored uniquely to the author.",
+    "Study this creator’s actual work, voice and aesthetic choices. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
+    "The following bindings are optional. Use only the sections that serve this particular site. Keep an intentionally quiet page quiet.",
+    "Include one author-owned home link with data-garden-home, an img with data-owner when a portrait is available, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
+    'Include <span data-locale></span> and <button data-garden-portfolio="articles" hidden></button> <button data-garden-portfolio="events" hidden></button> in your design. They update automatically. Use data-i on plain text for a JSON array of English, Simplified Chinese and Thai translations. Write the English version into the initial HTML for previews without a language preference. The reader selects the display language. Preserve official names. Never use a native language select.',
+    'Give events a dedicated area on the homepage, beyond navigation. Include <section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>. The articles collection works the same way. Style the reader and event card for this author with --lib-bg, --lib-ink, --lib-accent, --lib-font, --lib-head, --event-radius and --prose.',
+    "Only display Articles and Events. Never hardcode one featured event or display an inventory of files. Never present an organizer or uploader as the author. Finished events open the matching edited article immediately. A finished event without an article opens details only. Future events offer registration inside the page. Keep all three interactions in the supplied reader. Never send the visitor to an archive or event site.",
+    "Repeat this creator’s actual mark and wordmark from the home link throughout the reader. A template with data-garden-art can carry original art into the library, article and event card. Match their own publications, visual material and way of teaching. Let the single top locale control select the edition. Never add a second language switch or labels under the byline.",
+    "For an original interaction listen for garden:portfolio on window. Its detail has events, articles, locale and open(id). Call open only from a deliberate user action. Render titles with textContent. Design for zero, one and many results.",
     "Strict sandbox rules: zero external CDN/font/script/stylesheet URLs, zero fetch/WebSocket/cookies/localStorage.",
     "Motion restraint: subtle entrance or interactive SVG/Canvas effects that settle to 0 continuous CPU loops and respect prefers-reduced-motion.",
     "Use Mustache placeholders with data-bind attributes so the author can click any text to edit in-place without calling AI:",
     '- Avatar & Profile: {{#hasAvatar}}<img class="avatar" src="{{avatarUrl}}" alt="" />{{/hasAvatar}}, {{#profile.kicker}}<span data-bind="profile.kicker">{{profile.kicker}}</span>{{/profile.kicker}}, <h1 data-bind="profile.name">{{profile.name}}</h1>, <p data-bind="profile.tagline">{{profile.tagline}}</p>, {{#hasLinks}}{{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}{{/hasLinks}}',
     '- Articles section: {{#hasArticles}} ... <h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2> {{#articles}} {{#pinned}}<span>精选</span>{{/pinned}} <h3 data-bind="article:{{id}}:title">{{title}}</h3> <p data-bind="article:{{id}}:summary">{{summary}}</p> <a href="{{&href}}" data-open-article="{{id}}">阅读全文 →</a> {{/articles}} {{/hasArticles}}',
     '- Curations section: {{#hasCurations}} ... <h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2> {{#curations}} <h3 data-bind="curation:{{id}}:title">{{title}}</h3> <p data-bind="curation:{{id}}:note">{{note}}</p> {{#hasItems}}<ul>{{#items}}<li>{{#url}}<a href="{{url}}">{{title}}</a>{{/url}}{{^url}}{{title}}{{/url}}</li>{{/items}}</ul>{{/hasItems}} {{/curations}} {{/hasCurations}}',
-    '- Hosted Events section: {{#hasEvents}} ... <h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2> {{#events}} <strong data-bind="event:{{id}}:title">{{title}}</strong> <span data-bind="event:{{id}}:place">{{place}}</span> <span data-bind="event:{{id}}:note">{{note}}</span> <span data-bind="event:{{id}}:date">{{date}}</span> {{/events}} {{/hasEvents}}',
     "If the author's prompt or attached notes introduce their name, location/role, or bio while their current name is still '我的花园' or default, also return optional suggestedName, suggestedKicker, and suggestedTagline.",
     "Return ONLY a JSON object with keys: styleLabel (short Chinese phrase), styleDna (English summary of visual craft, no personal facts), bg (hex), ink (hex), accent (hex), summaryReply (1-2 warm, plain Chinese sentences without technical jargon), suggestedName (optional), suggestedKicker (optional), suggestedTagline (optional), homeTemplate (full <!doctype html>...), postTemplate (full <!doctype html>... with {{{article.bodyHtml}}} and ../index.html link).",
   ].join("\n");
@@ -1156,6 +1171,65 @@ export function buildStudioAiMessages(
     { role: "system", content: system },
     { role: "user", content: userParts.join("\n\n") },
   ];
+}
+
+function generatedHome(html: string) {
+  const tree = parse(html);
+  const elements: ElementNode[] = [];
+  walkSync(tree, (node) => {
+    if (node.type === ELEMENT_NODE) elements.push(node);
+  });
+  const tag = (name: string) => elements.find((node) => node.name === name);
+  const has = (key: string, value?: string) =>
+    elements.some(({ attributes }) => (value === undefined ? Object.hasOwn(attributes, key) : attributes[key] === value));
+  const added: string[] = [];
+  for (const key of ["articles", "events"]) {
+    if (!has("data-garden-portfolio", key)) added.push(`<button type="button" hidden data-garden-portfolio="${key}"></button>`);
+  }
+  if (!has("data-locale")) added.push("<span data-locale></span>");
+  if (!has("data-garden-home")) {
+    const home = elements.find(
+      ({ name, attributes }) => name === "a" && ["#home", "#top", "./", "./index.html"].includes(attributes.href ?? ""),
+    );
+    if (home) home.attributes["data-garden-home"] = "";
+    else added.unshift('<a data-garden-home href="#home">{{profile.name}}</a>');
+  }
+  const portrait = elements.find(({ name, attributes }) => name === "img" && attributes.src?.includes("avatarUrl"));
+  if (portrait && !has("data-owner")) portrait.attributes["data-owner"] = "";
+  if (added.length) {
+    const fragment: DocumentNode = parse(`<nav data-garden-tools>${added.join("")}</nav>`);
+    const header = tag("header");
+    if (header) header.children.push(...fragment.children);
+    else (tag("body") ?? tag("html"))?.children.unshift(...fragment.children);
+  }
+  if (!elements.some(({ name, attributes }) => name !== "button" && attributes["data-garden-portfolio"] === "events")) {
+    const section = parse(
+      '<section data-garden-agenda data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button type="button" data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>',
+    );
+    const parent = tag("main") ?? tag("body") ?? tag("html");
+    if (parent) {
+      const footer = parent.children.findIndex((child) => child.type === ELEMENT_NODE && child.name === "footer");
+      parent.children.splice(footer < 0 ? parent.children.length : footer, 0, ...section.children);
+    }
+  }
+  const meta: string[] = [];
+  if (!tag("title")) meta.push("<title>{{profile.name}}</title>");
+  for (const [key, value] of [
+    ["og:site_name", "{{profile.name}}"],
+    ["og:title", "{{profile.name}}"],
+    ["og:description", "{{profile.tagline}}"],
+    ["og:type", "profile"],
+  ] as const) {
+    if (!has("property", key)) meta.push(`<meta property="${key}" content="${value}">`);
+  }
+  if (!has("name", "description")) meta.push('<meta name="description" content="{{profile.tagline}}">');
+  if (meta.length) {
+    const head = tag("head");
+    const fragment: DocumentNode = parse(head ? meta.join("") : `<head>${meta.join("")}</head>`);
+    if (head) head.children.push(...fragment.children);
+    else tag("html")?.children.unshift(...fragment.children);
+  }
+  return renderSync(tree);
 }
 
 export function parseStudioAiResponse(rawText: string): {
@@ -1208,7 +1282,7 @@ export function parseStudioAiResponse(rawText: string): {
       ...(suggestedName ? { suggestedName } : {}),
       ...(suggestedKicker ? { suggestedKicker } : {}),
       ...(suggestedTagline ? { suggestedTagline } : {}),
-      homeTemplate: homeCheck.cleanHtml,
+      homeTemplate: generatedHome(homeCheck.cleanHtml),
       ...(postCheck ? { postTemplate: postCheck.cleanHtml } : {}),
     };
   } catch {

@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   applyStudioTextEdit,
   bakeStaticSite,
+  buildStudioAiMessages,
   defaultStudioDraft,
   parseStudioAiResponse,
   studioFrom,
@@ -158,4 +159,53 @@ test("parseStudioAiResponse extracts fenced JSON and sanitizes AI-generated temp
   expect(parsed?.styleLabel).toBe("水系手卷");
   expect(parsed?.homeTemplate).not.toContain("cdn.example");
   expect(parsed?.homeTemplate).toContain("{{profile.name}}");
+  expect(parsed?.homeTemplate).toContain('data-garden-portfolio="events"');
+  expect(parsed?.homeTemplate).toContain("data-garden-home");
+  expect(parsed?.homeTemplate).toContain('property="og:site_name"');
+  expect(parsed?.homeTemplate).toContain("data-locale");
+  const again = parseStudioAiResponse(JSON.stringify(parsed));
+  expect(again?.homeTemplate.match(/data-garden-portfolio=/g)).toHaveLength(3);
+  expect(again?.homeTemplate.match(/data-garden-agenda/g)).toHaveLength(1);
+  expect(again?.homeTemplate).toContain("data-action");
+  expect(again?.homeTemplate).toContain("data-collection-title");
+});
+
+test("a live section is an explicit per-page choice and survives a Studio round trip", () => {
+  const draft = defaultStudioDraft({ name: "Reader", bio: "", now: 100 });
+  const homeTemplate =
+    '<!doctype html><html><body><aside data-garden-portfolio="events" hidden><template><button data-open><strong data-title></strong></button></template><div data-output></div></aside></body></html>';
+  const studio = { ...draft, homeTemplate };
+  const custom = parseStudioAiResponse(JSON.stringify({ homeTemplate }));
+  expect(custom?.homeTemplate).not.toContain("data-garden-agenda");
+  const plain = bakeStaticSite(draft, []).homeHtml;
+  expect(plain).not.toContain("garden:portfolio:v1");
+  const site = bakeStaticSite(studio, []).homeHtml;
+  expect(site).toContain("garden:portfolio:v1");
+  expect(site).toContain("data-title");
+  expect(bakeStaticSite(studio, [], [], { preview: true }).homeHtml).toContain("garden:portfolio:v1");
+  expect(bakeStaticSite({ ...studio, externalHtml: site }, []).homeHtml.match(/garden:portfolio:v1/g)).toHaveLength(1);
+});
+
+test("a translated span keeps all editions through authoring, preview and another bake", () => {
+  const draft = defaultStudioDraft({ name: "Poet", now: 1 });
+  const source = `<!doctype html><html><body><p data-i='["A line","一行","บรรทัด"]'>A line</p></body></html>`;
+  const parsed = parseStudioAiResponse(JSON.stringify({ homeTemplate: source }));
+  if (!parsed) throw new Error("Missing home");
+  const authoring = { ...draft, homeTemplate: parsed.homeTemplate };
+  const preview = bakeStaticSite(authoring, [], [], { preview: true }).homeHtml;
+  const saved = bakeStaticSite(authoring, []).homeHtml;
+  const uploaded = bakeStaticSite({ ...draft, externalHtml: saved }, []).homeHtml;
+  for (const html of [preview, saved, uploaded]) {
+    expect(html).toContain('data-i="[&quot;A line&quot;,&quot;一行&quot;,&quot;บรรทัด&quot;]"');
+  }
+});
+
+test("the design brief reserves the stage for the author and opens finished events in the site reader", () => {
+  const draft = defaultStudioDraft({ name: "Reader", bio: "", now: 100 });
+  const brief = buildStudioAiMessages(draft, { prompt: "My personal home" })[0]?.content;
+  expect(brief).toContain('data-garden-portfolio="events"');
+  expect(brief).toContain('data-garden-portfolio="articles"');
+  expect(brief).toContain("data-garden-home");
+  expect(brief).toContain("Finished events open the matching edited article immediately");
+  expect(brief).not.toMatch(/Hosted Events section|data-link|data-include/);
 });

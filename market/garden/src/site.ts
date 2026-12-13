@@ -1995,6 +1995,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   return {
     sources: { draft: drafts, studio: studios, garden, guide, creditRevision: credits.revision },
+    watchPortfolio: credits.watchPortfolio,
     commands,
     async change(fn, key) {
       change(fn, key);

@@ -1,6 +1,7 @@
 import {
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
+  type CityView,
   creatorCatalogueUnit,
   draftMap,
   EMPTY_PATHS,
@@ -11,7 +12,7 @@ import {
   handlesOf,
   type Item,
   latest,
-  Names,
+  type PathEntry,
   type Paths,
   parseHeld,
   retractPath,
@@ -19,7 +20,6 @@ import {
   revokedAtOf,
   SEAT_STEP_TYPES,
   type SeatOffice,
-  seatDid,
   seatOfDid,
   seatsOf,
   type Unit,
@@ -214,7 +214,26 @@ export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly
 }
 
 export function gardenCreditsUnit(city: string) {
-  return creatorCatalogueUnit(city, "garden.credits");
+  const unit = creatorCatalogueUnit(city, "garden.credits");
+  return {
+    ...unit,
+    view(state: Paths<HeldRecord>) {
+      const folded = unit.view(state);
+      return {
+        ...folded,
+        publicIndex(view: CityView) {
+          let confirmed: Map<string, PathEntry<HeldRecord>> | undefined;
+          for (const [key, row] of state) {
+            if (!row.pending) continue;
+            confirmed ??= new Map(state);
+            confirmed.delete(key);
+          }
+          const publicRecords = confirmed ? unit.view(confirmed) : folded;
+          return publicRecords.resolve({ ...view, me: undefined, resident: false, roles: [] });
+        },
+      };
+    },
+  };
 }
 
 export function gardenMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {

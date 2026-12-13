@@ -170,3 +170,30 @@ test("a head with no tagline, or none filled: the home page is the name alone", 
   filled("测试城邦");
   expect((await titles("本城", { home: true })).at(-1)).toBe("测试城邦");
 });
+
+test("a direct personal link keeps its author title without relabelling the city or another author", async () => {
+  filled("River");
+  document.title = "River — selected work";
+  const meta = document.createElement("meta");
+  meta.name = "author";
+  meta.content = "River";
+  document.head.append(meta);
+  history.replaceState(null, "", "/@river");
+  const root = new Context();
+  try {
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await framed(root, { label: "City" });
+    root.layout.page({ key: "test.author", prefixes: ["/@"], title: (path) => path.slice(1), draws: () => [{ key: "", sub: "" }] });
+    root.layout.go("/@river");
+    await vi.waitFor(() => expect(document.title).toBe("River — selected work"));
+    root.layout.go("/@reed");
+    await vi.waitFor(() => expect(document.title).toBe("@reed"));
+    root.layout.go("/");
+    await vi.waitFor(() => expect(document.title).toBe("City"));
+  } finally {
+    await root.fiber.dispose();
+    meta.remove();
+  }
+});

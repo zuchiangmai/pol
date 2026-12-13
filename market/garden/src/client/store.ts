@@ -26,8 +26,6 @@ interface GardenUiState {
   activeArticleId: string | null;
   zenWriting: boolean;
   mobileDrawerOpen: boolean;
-  inspireAuthor: string;
-  inspireDna: string;
 }
 
 interface GardenUiActions {
@@ -39,7 +37,6 @@ interface GardenUiActions {
   readonly setActiveArticleId: (id: string | null) => void;
   readonly setZenWriting: (zen: boolean) => void;
   readonly setMobileDrawerOpen: (open: boolean) => void;
-  readonly setInspiration: (author: string, dna: string) => void;
 }
 
 const DEFAULT_GARDEN_UI: GardenUiState = {
@@ -51,8 +48,6 @@ const DEFAULT_GARDEN_UI: GardenUiState = {
   activeArticleId: null,
   zenWriting: false,
   mobileDrawerOpen: false,
-  inspireAuthor: "",
-  inspireDna: "",
 };
 
 const fallbackGardenStore: SourceHook<GardenUiState> = (pick) => pick(DEFAULT_GARDEN_UI);
@@ -85,10 +80,6 @@ export const gardenUiStore = () =>
       setMobileDrawerOpen(state, open: boolean) {
         state.mobileDrawerOpen = open;
       },
-      setInspiration(state, author: string, dna: string) {
-        state.inspireAuthor = author;
-        state.inspireDna = dna;
-      },
     },
   });
 
@@ -112,7 +103,6 @@ export function useGardenUi(
       setActiveArticleId: (activeArticleId) => setLocal((s) => ({ ...s, activeArticleId })),
       setZenWriting: (zenWriting) => setLocal((s) => ({ ...s, zenWriting })),
       setMobileDrawerOpen: (mobileDrawerOpen) => setLocal((s) => ({ ...s, mobileDrawerOpen })),
-      setInspiration: (inspireAuthor, inspireDna) => setLocal((s) => ({ ...s, inspireAuthor, inspireDna })),
     }),
     [],
   );
@@ -162,6 +152,7 @@ type Actions = Pick<
 >;
 
 export interface GardenFace extends Actions {
+  readonly watchPortfolio?: GardenModel["watchPortfolio"];
   readonly restoreVersion: GardenModel["useVersion"];
   generateStudioSite(input: StudioGenerateInput): Promise<void>;
   publishStudioSite(): Promise<PublishResult>;

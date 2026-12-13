@@ -135,3 +135,21 @@ test("AddHosts finds open did:seat:<cid> when searching @<reserved-handle> and H
   const hostLinks = [...drawn.box.querySelectorAll(".ev-hosts-list a.ev-who-link")].map((a) => a.getAttribute("href"));
   expect(hostLinks).toEqual(["/@host", "/@dr-lin"]);
 });
+
+test.each([
+  { by: SEAT, expected: "/@dr-lin" },
+  { by: "did:zu:speaker", expected: "/@lin" },
+  { by: undefined, expected: null },
+])("speaker and agenda links use the projected identity $by", async ({ by, expected }) => {
+  drawn = await draw(ev.id, {
+    me: "",
+    city,
+    events: [{ ...ev, agenda: [{ at: ev.start, title: "Talk", who: "Dr. Lin", ...(by ? { by } : {}) }] }],
+    handles: { [SEAT]: "dr-lin", "did:zu:speaker": "lin" },
+    now: NOW,
+  });
+  const speakers = drawn.box.querySelector(".ev-pub > .ev-performers");
+  expect(speakers?.textContent).toContain("Dr. Lin");
+  expect(speakers?.querySelector("a")?.getAttribute("href") ?? null).toBe(expected);
+  expect(drawn.box.querySelector(".ev-pub a.ev-ag-who")?.getAttribute("href") ?? null).toBe(expected);
+});

@@ -184,8 +184,8 @@ export function PublicPage(props: PageProps): ReactNode {
 interface CardActs {
   readonly join: () => void;
   readonly leave: () => void;
-  readonly calendar: () => void;
-  readonly scan: () => void;
+  readonly calendar?: () => void;
+  readonly scan?: () => void;
 }
 
 interface ActionCardProps {
@@ -281,7 +281,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
           <span className="grow" />
           {checked ? null : leave}
         </div>
-        {at === "day" && !checked ? (
+        {at === "day" && !checked && acts.scan ? (
           event.checkin === "host" ? (
             <a className="btn primary wide" href={`${from}/ticket`}>
               {t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" })}
@@ -292,7 +292,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
             </button>
           ) : null
         ) : null}
-        {at === "before" ? (
+        {at === "before" && acts.calendar ? (
           <button type="button" className="btn wide ev-ic" onClick={acts.calendar}>
             <Raw>{CAL}</Raw>
             {t("Add to Calendar")}

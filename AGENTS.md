@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`pol` is an all-plugin Cordis application implementing the Zu protocol.
+Pol implements Zu in Cordis plugins.
 
 ## Red Lines
 
@@ -14,16 +14,16 @@
 
 ```sh
 npx vitest run <pkg-or-dir>         # targeted tests
-npm run verify:static               # local pre-PR static gates
-npm run test:affected -- --direct   # local pre-PR affected tests
+npm run verify:static               # pre-PR static gates
+npm run test:affected -- --direct   # pre-PR affected tests
 node scripts/check-market.ts <name> # bundle + offline + commands check
 npm run build:cli                   # bundle apps/cli/dist/pol.mjs
 node scripts/check-deps.ts --write  # sync package.json deps
 npm run verify                      # full suite (sharded PR CI)
 ```
 
-## Ops Skills & Docs
+## Routing
 
 - Architecture: [ARCHITECTURE.md](ARCHITECTURE.md)
-- Skills: [pol-issue](.agents/skills/pol-issue/SKILL.md), [pol-pr](.agents/skills/pol-pr/SKILL.md), [pol-merge](.agents/skills/pol-merge/SKILL.md), [pol-release](.agents/skills/pol-release/SKILL.md)
+- Skills: [Garden sites](.agents/skills/garden-creator-site/SKILL.md), [pol-issue](.agents/skills/pol-issue/SKILL.md), [pol-pr](.agents/skills/pol-pr/SKILL.md), [pol-merge](.agents/skills/pol-merge/SKILL.md), [pol-release](.agents/skills/pol-release/SKILL.md)
 - Vendor: [vendor/cordis](vendor/cordis/README.md), [vendor/cordis-spec](vendor/cordis-spec/README.md), [vendor/cordis-group](vendor/cordis-group/README.md)
