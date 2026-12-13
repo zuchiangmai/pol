@@ -19,6 +19,7 @@ import {
   GROUPS,
   type ModelSelection,
   type ModelSlot,
+  modelLabel,
   modelPatch,
   modelSuggestionsFor,
   policyChanges,
@@ -286,6 +287,7 @@ function TargetFields({
     return selected?.provider === provider && !options.includes(selected.model) ? [selected.model, ...options] : options;
   };
   const choices = choicesFor(target.provider);
+  const suggestions = modelSuggestionsFor(target.provider, slot, config.routes);
   const [manual, setManual] = useState(!choices.includes(target.model));
   const status = selected ? modelStatus(t, selected) : "";
   return (
@@ -342,8 +344,8 @@ function TargetFields({
             }}
           >
             {choices.map((option) => (
-              <option key={option} value={option}>
-                {option}
+              <option key={option} value={option} title={option}>
+                {suggestions.includes(option) ? modelLabel({ provider: target.provider, model: option }) : `${t("Selected")} · ${option}`}
               </option>
             ))}
             <option value="">{t("Other Model…")}</option>

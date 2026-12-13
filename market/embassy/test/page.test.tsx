@@ -719,6 +719,46 @@ test("model rows name each fallback and show a pinned assistant model without ch
   expect(asked).toEqual([]);
 });
 
+test("a previous illustration choice is distinct from current suggestions and only art changes on save", async () => {
+  const base = data.modelConfig();
+  const art = { provider: "openrouter", model: "google/gemini-2.5-flash-image" };
+  const config = {
+    ...base,
+    providers: base.providers.map((p) => (p.id === "openrouter" ? { ...p, powers: [...p.powers, "art" as const] } : p)),
+    routes: { ...base.routes, art },
+    resolved: { ...base.resolved, art: [art] },
+  };
+  const { box, asked } = await draw({ sub: "models", config });
+  await click(box.querySelector('[data-model-slot="art"]'));
+  const open = await sheet();
+  const select = open.querySelector<HTMLSelectElement>('[data-route="art-model"]');
+  expect(select?.value).toBe(art.model);
+  expect(select?.selectedOptions[0]?.textContent).toContain("已指定");
+  const sunburst = "openai/gpt-image-2.5-sunburst";
+  const next = open.querySelector<HTMLOptionElement>(`option[value="${sunburst}"]`);
+  expect(next?.textContent).toBe("GPT-Image-2.5 Sunburst");
+  expect(next?.title).toBe(sunburst);
+  expect(asked).toEqual([]);
+  await changeField(open, '[data-route="art-model"]', sunburst);
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"art":{"provider":"openrouter","model":"openai/gpt-image-2.5-sunburst"}}']);
+});
+
+test("the image recognition editor only suggests providers with visual input", async () => {
+  const base = data.modelConfig();
+  const ready = base.providers.find((v) => v.id === "openrouter");
+  if (!ready) throw new Error("Missing fixture");
+  const config = { ...base, providers: [...base.providers, { ...ready, id: "groq", label: "Groq" }] };
+  const { box } = await draw({ sub: "models", config });
+  await click(box.querySelector('[data-model-slot="vision"]'));
+  const open = await sheet();
+  await click(open.querySelector('[data-route="vision-pin"]'));
+  expect(open.querySelector('[data-route="vision-provider"] option[value="groq"]')).toBeNull();
+  await changeField(open, '[data-route="vision-provider"]', "deepseek");
+  expect(open.querySelector<HTMLSelectElement>('[data-route="vision-model"]')?.value).toBe("deepseek-flash");
+  expect(open.querySelector('option[value="deepseek-v4-pro"]')).toBeNull();
+});
+
 test("fallbacks reorder with their original flags, including explicit false", async () => {
   const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
   await click(box.querySelector('[data-model-slot="fallbacks"]'));
