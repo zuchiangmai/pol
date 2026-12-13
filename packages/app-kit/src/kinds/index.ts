@@ -8,6 +8,7 @@ export * from "./live.ts";
 export * from "./manuscript.ts";
 export * from "./materials.ts";
 export * from "./post.ts";
+export * from "./presentation.ts";
 export * from "./recap.ts";
 export * from "./seat.ts";
 export * from "./site.ts";
