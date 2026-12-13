@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { hashCommandInput } from "@pol/app-kit";
 import { SvcFailure } from "@pol/svc-kit";
-import type { AgentStore, PendingApproval } from "./store.ts";
+import { resumeInstruction } from "./resume.ts";
+import type { AgentJobRow, AgentStore, PendingApproval } from "./store.ts";
 
 export const LEASE_MS = 45_000;
 const MAX_STEERS_ITEMS = 64;
@@ -126,7 +127,11 @@ export class AgentInbox {
     return String(row.job_id);
   }
 
-  enqueue(input: Incoming, kind: "start" | "say" | "steer" | "approval", approval?: Dispatch["approval"]): void {
+  resumePrompt(job: AgentJobRow, seq: number) {
+    return resumeInstruction(this.db, job, seq);
+  }
+
+  enqueue(input: Incoming, kind: "start" | "say" | "steer" | "approval" | "resume", approval?: Dispatch["approval"]): void {
     const { jobId, asker, at } = input;
     const followUp = kind === "steer" ? /^\/followup\s+([\s\S]+)$/i.exec(input.prompt)?.[1] : undefined;
     const prompt = followUp ?? input.prompt;
@@ -343,7 +348,7 @@ export class AgentInbox {
       );
       const steers = selected.filter((row) => row.kind === "steer").map((row) => String(row.prompt));
       const prompt = primary ? String(primary.prompt) : "";
-      if (primary?.kind !== "approval") return { prompt, steers };
+      if (primary?.kind !== "approval") return { prompt: primary ? this.store.handoffs.withResults(jobId, prompt) : prompt, steers };
       const decision = { callId: String(primary.call_id), tool: String(primary.tool), input: String(primary.tool_input) };
       return { prompt, steers, approval: { decision, allow: primary.allowed === 1 } };
     });

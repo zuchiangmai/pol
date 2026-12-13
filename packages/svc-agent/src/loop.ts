@@ -48,6 +48,7 @@ import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { recapStillPublic } from "./recap-sources.ts";
+import { resumeSequence } from "./resume.ts";
 import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -1168,6 +1169,7 @@ export class AgentRunner {
       if (candidate.owner !== owner) {
         throw new SvcFailure("deny", "cannot hand off across different owners");
       }
+      if (candidate.bot !== fromBot) throw new SvcFailure("bad", "Choose a task from the current Bot.");
       srcJob = candidate;
     } else {
       const fromHead = this.store.getBotHead(this.city, owner, fromBot, asker);
@@ -1207,46 +1209,33 @@ export class AgentRunner {
       ask,
       includeWorkspace: input.includeWorkspace === true,
     };
-    const started = this.start(
-      asker,
-      {
-        bot: toBot,
-        continueBot: true,
-        owner,
-        ...(input.toRole !== undefined ? { role: input.toRole } : {}),
-        ask: handoffPrompt,
-      },
-      {
-        kind: "handoff",
-        eventPayload,
-        extraTaint: sourceTaint,
-        ...(handoffArchive ? { branchArchive: handoffArchive } : {}),
-        ...(input.includeWorkspace === true && srcJob ? { copyAttachmentsFromJobId: srcJob.id } : {}),
-        incrementUnreadOnStart: true,
-      },
-    );
-
-    if (srcJob && srcJob.id !== started.job) {
-      this.store.appendEvent(
-        srcJob.id,
-        "handoff",
+    return this.store.transaction(() => {
+      const target = this.store.getBotHead(this.city, owner, toBot, asker);
+      const home = target?.homeJobId ? this.store.getOwnedJob(this.city, owner, target.homeJobId) : undefined;
+      const currentSource = srcJob ? this.requireAccessible(asker, srcJob.id) : undefined;
+      if (currentSource) sourceTaint = intersectReaderScopes(sourceTaint, currentSource.taint);
+      const started = this.start(
+        asker,
         {
-          fromBot,
-          toBot,
-          toJob: started.job,
-          summary,
-          ask,
-          includeWorkspace: input.includeWorkspace === true,
+          bot: toBot,
+          continueBot: !home || home.state === "done",
+          owner,
+          ...(input.toRole !== undefined ? { role: input.toRole } : {}),
+          ask: handoffPrompt,
         },
-        this.now(),
+        {
+          kind: "handoff",
+          eventPayload,
+          extraTaint: sourceTaint,
+          ...(handoffArchive ? { branchArchive: handoffArchive } : {}),
+          ...(input.includeWorkspace === true && srcJob ? { copyAttachmentsFromJobId: srcJob.id } : {}),
+          incrementUnreadOnStart: true,
+        },
       );
-    }
 
-    return {
-      job: started.job,
-      state: started.state,
-      toBot,
-    };
+      if (currentSource) this.store.handoffs.link(currentSource, started.job, eventPayload, this.now());
+      return { job: started.job, state: started.state, toBot };
+    });
   }
 
   get(asker: string, jobId: string, after = 0): { readonly job: AgentJobRow; readonly events: readonly AgentEventRow[] } {
@@ -1491,12 +1480,17 @@ export class AgentRunner {
 
   private acceptSay(asker: string, jobId: string, rawText: string, opts?: SayJobOptions): ReturnType<AgentRunner["say"]> {
     this.assertEnabled();
-    const text = rawText.trim();
-    if (!text) throw new SvcFailure("bad", "give non-empty text");
-    if (text.length > readLive(this.limits.maxChars)) throw new SvcFailure("big", "Message too long.");
+    const message = rawText.trim();
+    if (!message) throw new SvcFailure("bad", "give non-empty text");
+    if (message.length > readLive(this.limits.maxChars)) throw new SvcFailure("big", "Message too long.");
     const job = this.requireAccessible(asker, jobId);
     const steering = isActiveTask(job);
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
+    const resumeSeq = resumeSequence(message);
+    if (resumeSeq !== undefined && (opts?.attachments?.length || opts?.soul !== undefined || opts?.pluginSchemas !== undefined)) {
+      throw new SvcFailure("bad", "This task can’t be resumed.");
+    }
+    const text = resumeSeq === undefined ? message : this.store.inbox.resumePrompt(job, resumeSeq);
     if (!steering) {
       this.cloudComputer();
       this.assertCapacity(asker);
@@ -1507,7 +1501,10 @@ export class AgentRunner {
     const preparedAtts = this.prepareAttachments(asker, job.owner, opts?.attachments, blobsAllowed);
 
     const now = this.now();
-    this.store.inbox.enqueue({ jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts) }, steering ? "steer" : "say");
+    this.store.inbox.enqueue(
+      { jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts) },
+      resumeSeq !== undefined ? "resume" : steering ? "steer" : "say",
+    );
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
     const editorial = this.store.recap(job.id);
     const memories = job.bot && !editorial ? this.store.listMemories(this.city, job.owner, job.bot) : [];
@@ -1602,7 +1599,7 @@ export class AgentRunner {
       job.id,
       "user",
       {
-        text,
+        ...(resumeSeq === undefined ? { text } : { text: "Resume", resumeSeq }),
         ...(preparedAtts.attachmentPaths.length > 0 ? { attachments: preparedAtts.attachmentPaths } : {}),
       },
       now,
@@ -2150,6 +2147,7 @@ export class AgentRunner {
       if (pending && !saving) return "continue";
       this.store.inbox.finish(jobId, "done", now);
       if (pending) {
+        this.store.handoffs.report(jobId, verdict.ok ? "done" : "stopped", now, verdict.ok ? text : undefined);
         this.store.inbox.queueNextTurn(run.lease, now);
         this.schedule(jobId);
         return "queued";
@@ -2633,6 +2631,10 @@ export class AgentRunner {
         err instanceof SandboxCapacityError
           ? new SvcFailure("busy", "No cloud computer became available. Please try again later.")
           : this.normalizeRunFailure(err);
+      if (failure instanceof AgentInterruption && this.liveSandboxSessions.has(jobId) && !run.controller.signal.aborted) {
+        await this.saveJobCheckpoint(jobId, "Progress saved", messages, undefined, run.controller.signal).catch(() => undefined);
+        if (this.active.get(jobId) !== run || !this.store.inbox.isCurrent(run.lease)) return;
+      }
       if (failure instanceof AgentInterruption && failure.state === "stopped") {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, failure);
         return;

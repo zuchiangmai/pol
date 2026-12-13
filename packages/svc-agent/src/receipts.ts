@@ -121,14 +121,23 @@ export class AgentReceipts {
 
   private instructions({ jobId, taskId }: RunLease, previous?: { version: number; goal: Goal }) {
     const inputs = this.db
-      .prepare(`select seq, prompt from agent_inputs
+      .prepare(`select seq, kind, prompt from agent_inputs
       where job_id = ? and task_id = ? and seq > ? and state in ('delivering','consumed') and kind != 'approval' order by seq`)
       .all(jobId, taskId, previous?.version ?? 0);
     const last = inputs.at(-1);
     if (!last) return;
     let goal: Goal = previous?.goal ?? { kind: "answer" };
-    for (const input of inputs) goal = requestedGoal(String(input.prompt), goal);
-    return { goal, version: Number(last.seq) };
+    for (const input of inputs) {
+      if (input.kind !== "resume") goal = requestedGoal(String(input.prompt), goal);
+      else if (!previous?.version) {
+        const original = this.db
+          .prepare(`select prompt from agent_inputs where job_id = ? and task_id = ?
+          and kind in ('start','say','steer') order by seq limit 1`)
+          .get(jobId, taskId);
+        if (typeof original?.prompt === "string") goal = requestedGoal(original.prompt, goal);
+      }
+    }
+    return { goal, version: Number(last.seq), resume: inputs.every((input) => input.kind === "resume") };
   }
 
   requestsPictures(lease: RunLease): boolean {
@@ -138,12 +147,13 @@ export class AgentReceipts {
 
   consume(lease: RunLease): void {
     const { jobId, taskId } = lease;
-    const check = this.instructions(lease, this.latest(taskId));
+    const previous = this.latest(taskId);
+    const check = this.instructions(lease, previous);
     if (!check) return;
     this.db
       .prepare(`insert into agent_checks (task_id, version, job_id, after_seq, kind, count, expected, illustrated, sourced, target)
-      values (?, ?, ?, (select coalesce(max(seq), 0) from agent_events where job_id = ?), ?, ?, ?, ?, ?, ?)`)
-      .run(taskId, check.version, jobId, jobId, ...goalFields(check.goal));
+      values (?, ?, ?, coalesce(?, (select coalesce(max(seq), 0) from agent_events where job_id = ?)), ?, ?, ?, ?, ?, ?)`)
+      .run(taskId, check.version, jobId, check.resume && previous.version ? previous.after : null, jobId, ...goalFields(check.goal));
   }
 
   declare(lease: RunLease, input: Record<string, unknown>) {

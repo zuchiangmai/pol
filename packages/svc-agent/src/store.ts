@@ -15,6 +15,7 @@ import {
 } from "@pol/svc-kit";
 import { type BotSkill, readBotSkill } from "./bot-skills.ts";
 import type { CheckpointRecord } from "./checkpoints.ts";
+import { AgentHandoffs } from "./handoffs.ts";
 import { AgentInbox, inputDigest, type RunLease } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
 import { AgentReceipts } from "./receipts.ts";
@@ -889,6 +890,7 @@ export class AgentStore {
   private readonly insertEventStmt: StatementSync;
   private readonly eventsAfterStmt: StatementSync;
   readonly inbox: AgentInbox;
+  readonly handoffs: AgentHandoffs;
   readonly receipts: AgentReceipts;
   private readonly saveCkptStateStmt: StatementSync;
   private readonly getCkptStateStmt: StatementSync;
@@ -958,6 +960,7 @@ export class AgentStore {
       "select seq, kind, payload_json, at from agent_events where job_id = ? and seq > ? order by seq asc",
     );
     this.inbox = new AgentInbox(this.db, this);
+    this.handoffs = new AgentHandoffs(this.db, this);
     this.receipts = new AgentReceipts(this.db, this);
     this.saveCkptStateStmt = this.db.prepare(
       "insert or replace into agent_checkpoint_states (job_id, seq, snapshot_json) values (?, ?, ?)",
@@ -1152,6 +1155,10 @@ export class AgentStore {
       const seq = Number((this.maxSeqStmt.get(jobId) as { m?: number } | undefined)?.m ?? 0) + 1;
       const data = JSON.stringify(payload);
       this.insertEventStmt.run(jobId, seq, kind, data, at);
+      if (kind === "done") {
+        const result = asObject(payload);
+        if (result?.verified === true && typeof result.text === "string") this.handoffs.report(jobId, "done", at, result.text);
+      }
       return { seq, kind, data, at };
     });
   }
@@ -1298,7 +1305,10 @@ export class AgentStore {
       args.push(JSON.stringify(patch.messages));
     }
     args.push(id);
-    this.transaction(() => this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args));
+    this.transaction(() => {
+      this.db.prepare(`update agent_jobs set ${sets.join(", ")} where id = ?`).run(...args);
+      if (patch.state && patch.state !== "done") this.handoffs.report(id, patch.state, patch.updatedAt);
+    });
   }
 
   recoverRunning(city: string, at: number): string[] {

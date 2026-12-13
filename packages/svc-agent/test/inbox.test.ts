@@ -938,3 +938,276 @@ test("repeating the same lookup and result stops before a fourth debit and a new
   expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "Understood." });
   expect(ai.history(asker).items).toHaveLength(4);
 });
+
+test("resume binds to one interruption across restarts without steering another run or discarding the task", async () => {
+  const root = workspace();
+  const h = mount(root);
+  const ask = "Review the workshop agenda";
+  const { job } = h.runner.start(asker, { ...home, ask, owner: city });
+  h.runner.stop(asker, job);
+  await h.runner.drain();
+  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  expect(seq).toBeGreaterThan(0);
+  h.close();
+  const again = mount(root, () => ({ text: "Agenda reviewed" }));
+  const resume = () => again.runner.say(asker, job, `/resume ${seq}`);
+  expect(() => again.runner.say(other, job, `/resume ${seq}`)).toThrow();
+  expect(() => again.runner.say(asker, job, `/resume ${seq - 1}`)).toThrow(/changed/);
+  expect(resume()).toMatchObject({ job, state: "queued" });
+  expect(resume).toThrow(/changed/);
+  await again.runner.drain();
+  expect(again.prompts).toHaveLength(1);
+  expect(again.prompts[0]).toContain(ask);
+  expect(again.prompts[0]).not.toContain("/resume");
+  expect(again.store.getJob(job)).toMatchObject({ state: "done", text: "Agenda reviewed" });
+  const events = again.store.eventsAfter(job, seq);
+  expect(events.filter((e) => e.kind === "user").map((e) => JSON.parse(e.data))).toEqual([{ text: "Resume", resumeSeq: seq }]);
+  expect(events.some((e) => e.kind === "steer")).toBe(false);
+  expect(resume).toThrow(/changed/);
+});
+
+test("resume keeps the previous delivery goal even when the model only claims it finished", async () => {
+  const h = mount(workspace(), () => ({ text: "Finished." }));
+  const { job } = h.runner.start(asker, { ...home, ask: "Write two articles for review." });
+  await h.runner.drain();
+  const before = h.store.getJob(job);
+  expect(before?.state).toBe("stopped");
+  expect(before?.stopReason).toMatch(/not all been delivered/);
+  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
+  h.runner.say(asker, job, `/resume ${seq}`);
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", stopReason: before?.stopReason });
+  expect(h.prompts).toHaveLength(2);
+});
+
+test("resume rechecks quota before changing the interrupted job", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Continue this review" });
+  h.runner.stop(asker, job);
+  await h.runner.drain();
+  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq ?? 0;
+  h.meter.add(asker, h.meter.limit(asker));
+  expect(() => h.runner.say(asker, job, `/resume ${seq}`)).toThrow(/limit|allowance/i);
+  expect(h.store.eventsAfter(job, seq)).toHaveLength(0);
+  expect(h.store.getJob(job)?.state).toBe("stopped");
+});
+
+function returnsFor(h: ReturnType<typeof mount>, job: string) {
+  return h.store
+    .eventsAfter(job, 0)
+    .filter((event) => event.kind === "handoff")
+    .map((event) => JSON.parse(event.data));
+}
+
+test("a handoff delivers one verified answer back to the exact source and never returns a later conversation", async () => {
+  const h = mount(workspace(), (prompt) => ({ text: prompt.includes("Workshop") ? "The workshop opens at noon." : "Other conversation" }));
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Check the agenda" });
+  await h.runner.drain();
+  const prior = h.store.getJob(job);
+  const target = await h.runner.handoff(asker, {
+    fromJob: job,
+    fromBot: "pol",
+    toBot: "content",
+    ask: "Workshop schedule",
+    summary: "Review",
+  });
+  const outgoing = h.store.eventsAfter(job, 0).at(-1);
+  await h.runner.drain();
+  const result = {
+    phase: "result",
+    fromJob: job,
+    fromBot: "pol",
+    toBot: "content",
+    toJob: target.job,
+    state: "done",
+    handoffSeq: outgoing?.seq,
+    summary: "The workshop opens at noon.",
+    deliverableIds: [],
+  };
+  expect(returnsFor(h, job)).toMatchObject([{ phase: "sent", toJob: target.job }, result]);
+  expect(h.store.getJob(job)).toMatchObject({ state: prior?.state, text: prior?.text, messages: prior?.messages });
+  expect(h.store.eventsAfter(job, outgoing?.seq ?? 0).map((e) => e.kind)).toEqual(["handoff"]);
+  h.runner.say(asker, target.job, "Another question");
+  await h.runner.drain();
+  expect(returnsFor(h, job)).toMatchObject([{ phase: "sent" }, result]);
+});
+
+test("handoff interruption and explicit resumption survive a service restart", async () => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { bot: "pol", ask: "Source", continueBot: true });
+  await h.runner.drain();
+  const target = await h.runner.handoff(asker, { fromJob: job, fromBot: "pol", toBot: "content", ask: "Review", summary: "Notes" });
+  h.runner.stop(asker, target.job);
+  await h.runner.drain();
+  const seq = h.store.eventsAfter(target.job, 0).at(-1)?.seq;
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "stopped", summary: "" });
+  h.close();
+  const again = mount(root, () => ({ text: "Corrected" }));
+  again.runner.say(asker, target.job, `/resume ${seq}`);
+  await again.runner.drain();
+  const rows = returnsFor(again, job);
+  expect(rows.map((r) => r.state)).toEqual(["running", "stopped", "running", "done"]);
+  expect(rows.at(-1)).toMatchObject({ phase: "result", toJob: target.job, summary: "Corrected" });
+  expect(new Set(rows.slice(1).map((r) => r.handoffSeq)).size).toBe(1);
+});
+
+test("handoff refuses a source bot that does not own the supplied job", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Notes" });
+  await h.runner.drain();
+  await expect(
+    h.runner.handoff(asker, { fromJob: job, fromBot: "other", toBot: "writer", ask: "Revise", summary: "Notes" }),
+  ).rejects.toThrow();
+  expect(returnsFor(h, job)).toEqual([]);
+});
+
+function article(title: string, text: string) {
+  const args = { kind: "post_article", title, body: { title, blocks: [{ kind: "paragraph", text }] } };
+  return { calls: [{ id: title, type: "function", function: { name: "deliver_draft", arguments: JSON.stringify(args) } }] };
+}
+
+test("resume keeps the partial delivery from this request, never a previous draft on the same Bot", async () => {
+  const answers = [
+    article("Earlier", "Earlier separate announcement"),
+    { text: "Earlier ready." },
+    article("First", "A live workshop"),
+    { text: "One ready." },
+    article("Second", "A walk around the grounds"),
+    { text: "Both ready." },
+  ];
+  const h = mount(workspace(), () => answers.shift() ?? {});
+  const { job } = h.runner.start(asker, { ...home, ask: "Write an article." });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Write two articles for review.");
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "stopped", deliverables: [{ title: "Earlier" }, { title: "First" }] });
+  const seq = h.store.eventsAfter(job, 0).at(-1)?.seq;
+  h.runner.say(asker, job, `/resume ${seq}`);
+  await h.runner.drain();
+  expect(h.prompts[4]).toContain("First");
+  expect(h.prompts[4]).not.toContain("Earlier");
+  expect(h.store.getJob(job)).toMatchObject({
+    state: "done",
+    deliverables: [{ title: "Earlier" }, { title: "First" }, { title: "Second" }],
+  });
+});
+
+test("a handoff returns only its own draft IDs even on the same target Bot", async () => {
+  const answers = [
+    { text: "Source" },
+    article("First", "We are organizing a workshop."),
+    { text: "Ready." },
+    article("Second", "We are hosting a reading group."),
+    { text: "New draft." },
+  ];
+  const h = mount(workspace(), () => answers.shift() ?? {});
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan" });
+  await h.runner.drain();
+  const request = { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Write an article." };
+  const a = await h.runner.handoff(asker, request);
+  await h.runner.drain();
+  const b = await h.runner.handoff(asker, request);
+  await h.runner.drain();
+  expect(a.job).toBe(b.job);
+  const drafts = h.store.getJob(b.job)?.deliverables;
+  expect(drafts).toHaveLength(2);
+  const results = returnsFor(h, job).filter((r) => r.phase === "result");
+  expect(results).toMatchObject([
+    { state: "done", deliverableIds: [drafts?.[0]?.id] },
+    { state: "done", deliverableIds: [drafts?.[1]?.id] },
+  ]);
+  expect(results[0].handoffSeq).not.toBe(results[1].handoffSeq);
+});
+
+test("a waiting handoff cannot be resumed, skipped or completed by a second request to that Bot", async () => {
+  const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
+  const h = mount(workspace(), (prompt) =>
+    prompt.includes("First ask") ? { calls: [question] } : { text: prompt.includes("Second ask") ? "Second reply" : "Source" },
+  );
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
+  await h.runner.drain();
+  const request = { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "First ask" };
+  const a = await h.runner.handoff(asker, request);
+  await h.runner.drain();
+  const retry = () => h.runner.say(asker, a.job, `/resume ${h.store.eventsAfter(a.job, 0).at(-1)?.seq}`);
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "waiting_approval", toJob: a.job, summary: "" });
+  expect(retry).toThrow();
+  const b = await h.runner.handoff(asker, { ...request, ask: "Second ask" });
+  await h.runner.drain();
+  expect(a.job).not.toBe(b.job);
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", toJob: b.job, summary: "Second reply" });
+  expect(h.store.getJob(a.job)?.state).toBe("waiting_approval");
+  h.runner.approve(asker, { job: a.job, callId: "q", allow: false, input: JSON.stringify({ skip: true }) });
+  await h.runner.drain();
+  expect(retry).toThrow(/resumed/);
+  const rows = returnsFor(h, job);
+  expect(rows.at(-1)).toMatchObject({ state: "stopped", toJob: a.job, handoffSeq: rows[1].handoffSeq, summary: "" });
+});
+
+test("a handoff does not return private text or drafts to a wider source", async () => {
+  const h = mount(workspace(), () => ({ text: "Only for this Bot" }));
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
+  await h.runner.drain();
+  const target = await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Check" });
+  h.store.setJobTaint(target.job, { kind: "readers", dids: new Set([asker]), sources: ["me/private"] });
+  await h.runner.drain();
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "", deliverableIds: [] });
+});
+
+test("a handoff approval stays with the target and completes once the owner answers", async () => {
+  const question = { id: "q", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ prompt: "Which?" }) } };
+  let i = 0;
+  const h = mount(workspace(), () => (++i === 2 ? { calls: [question] } : { text: "The blue one." }));
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
+  await h.runner.drain();
+  const target = await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Choose" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.pending).toBeUndefined();
+  h.runner.approve(asker, { job: target.job, callId: "q", allow: true, input: "Blue" });
+  await h.runner.drain();
+  expect(returnsFor(h, job).map((r) => r.state)).toEqual(["running", "waiting_approval", "running", "done"]);
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ summary: "The blue one." });
+});
+
+test("a returned answer is usable in the next message to the source, without creating a user turn or another model run", async () => {
+  const h = mount(workspace(), (prompt) => ({ text: prompt.includes("Quick check") ? "Doors at noon" : "Read the answer" }));
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
+  await h.runner.drain();
+  await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Quick check" });
+  await h.runner.drain();
+  expect(h.prompts).toHaveLength(2);
+  h.runner.say(asker, job, "Use that in my summary");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toContain("Doors at noon");
+  expect(h.prompts.at(-1)).toContain("Use that in my summary");
+  expect(
+    h.store
+      .eventsAfter(job, 0)
+      .filter((e) => e.kind === "user")
+      .map((e) => JSON.parse(e.data).text),
+  ).toEqual(["Start", "Use that in my summary"]);
+  h.runner.say(asker, job, "New topic");
+  await h.runner.drain();
+  expect(h.prompts.at(-1)).toBe("New topic");
+});
+
+test("a failed handoff saves available progress, reports no provider data and can finish on resume", async () => {
+  let turn = 0;
+  const h = mount(workspace(), () => {
+    if (++turn === 2) throw new ProviderError("Provider", 503, "Technical detail");
+    return { text: "Ready now." };
+  });
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
+  await h.runner.drain();
+  const target = await h.runner.handoff(asker, { fromBot: "pol", fromJob: job, toBot: "content", summary: "Context", ask: "Check" });
+  await h.runner.drain();
+  const previous = h.store.getJob(target.job);
+  expect(previous?.state).toBe("failed");
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "failed", summary: "", deliverableIds: [] });
+  expect(previous?.checkpoints.length).toBeGreaterThan(0);
+  const seq = h.store.eventsAfter(target.job, 0).at(-1)?.seq;
+  h.runner.say(asker, target.job, `/resume ${seq}`);
+  await h.runner.drain();
+  expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "Ready now." });
+});
