@@ -203,7 +203,7 @@ function catalogue(
   for (const { block, from, ...work } of works) {
     const blockId = blockIds.get(block);
     if (!blockId) continue;
-    const article = work.kind === "article" ? `?article=${encodeURIComponent(work.lang || "orig")}` : "";
+    const article = work.kind === "article" ? `?article=${encodeURIComponent(work.lang ?? "")}` : "";
     const href = `/archive/b/${recordSlug(blockId, work.name, blockCodes)}${article}`;
     const sources = new Set<string>();
     for (const raw of from ?? []) {
