@@ -77,6 +77,10 @@ test("CLI, TUI and MCP apply the same online read wait without changing writes o
   vi.stubEnv("POL_READ_TIMEOUT_MS", "17000");
   await check(17000);
   await check(500, 500);
+  vi.stubEnv("POL_READ_TIMEOUT_MS", "invalid");
+  await check(850, 850);
+  expect(await read()).not.toBe(0);
+  vi.stubEnv("POL_READ_TIMEOUT_MS", undefined);
   settle.mockClear();
   expect(await read("--local")).toBe(0);
   expect(await runCommandCli(["notes", "write", "--text", "Example", "--dir", dir, "--dry-run", "--json"], io)).toBe(0);

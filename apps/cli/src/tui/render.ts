@@ -225,12 +225,14 @@ export function draw(s: Session, columns: number, rows: number): string[] {
     body = menu(s, inset, height).map((line, i) => `${line} ${main[i]}`);
   } else body = s.inMenu ? menu(s, cols, height) : content(s, cols, height);
   const status = s.current.page.kind === "form" ? "" : s.current.page.status;
+  const partial = "Sync incomplete · r refresh";
+  const partialHint = `${partial} · Settings → Read Timeout`;
   const notice = s.message
     ? paint("error", fit(s.message, cols))
     : s.pending && s.prompt?.kind !== "login"
       ? paint("page", "Loading…")
       : status === "partial"
-        ? paint("menu", "Sync incomplete · r refresh · Settings → Read Timeout")
+        ? paint("menu", width(partialHint) <= cols ? partialHint : fit(partial, cols))
         : status === "offline"
           ? paint("menu", "Offline · saved data")
           : s.cli.local
