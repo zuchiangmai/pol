@@ -4,8 +4,8 @@ import { field, fields } from "../src/config.ts";
 import { ConfigError, compose, PolLoader, parseLayer } from "../src/index.ts";
 import { facade, SandboxError } from "../src/sandbox/index.ts";
 
-describe("invariants that do not hold yet: each test passes while its counterexample stands and fails once it is fixed", () => {
-  it.fails("a layer whose group holds null as a row is refused with ConfigError, as every other malformed row is", () => {
+describe("plugin tree and service regressions", () => {
+  it("a layer whose group holds null as a row is refused with ConfigError, as every other malformed row is", () => {
     const layer = parseLayer(
       { source: "s", patches: [{ op: "insert", row: { id: "g", name: "group", group: true, config: [null] } }] },
       "w",
@@ -13,7 +13,7 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     expect(() => compose([layer])).toThrow(ConfigError);
   });
 
-  it.fails("a patch to one row of a group inserted whole is listed in that row's sources only, not in its sibling's", () => {
+  it("a patch to one row of a group inserted whole is listed only in that row's sources", () => {
     const { sources } = compose([
       {
         source: "L1",
@@ -37,7 +37,7 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     expect(sources.get("b")).toEqual(["L1"]);
   });
 
-  it.fails("a tree with a module table refuses a package named constructor, which the table does not hold, with ConfigError", async () => {
+  it("a tree with a module table refuses a package named constructor, which the table does not hold, with ConfigError", async () => {
     const root = new Context();
     await root.use(PolLoader, { modules: {} });
     const loader = root.get("loader") as PolLoader;
@@ -49,12 +49,12 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     }
   });
 
-  it.fails("a config field named constructor that is left out takes its fallback", () => {
+  it("a config field named constructor that is left out takes its fallback", () => {
     const schema = fields<{ constructor: string }>({ constructor: field.string("kept") } as never);
     expect(schema({})).toEqual({ constructor: "kept" });
   });
 
-  it.fails("a service that is a function reaches an app wrapped, so a Context it returns is refused", async () => {
+  it("a service that is a function reaches an app wrapped, so a Context it returns is refused", async () => {
     const root = new Context();
     root.provide("callable", () => root);
     let view: Context | undefined;

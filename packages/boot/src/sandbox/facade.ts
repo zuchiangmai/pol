@@ -148,21 +148,23 @@ export function facade(
   return view as Context;
 }
 
+function serviceMember(value: unknown, receiver: unknown, name: string): unknown {
+  if (typeof value !== "function") return checked(value, name);
+  return (...args: unknown[]) => {
+    const out: unknown = Reflect.apply(value, receiver, args);
+    return out instanceof Promise ? out.then((v: unknown) => checked(v, name)) : checked(out, name);
+  };
+}
+
 function surfaceOf(service: unknown, name: string): unknown {
-  if (service === undefined) return undefined;
-  if (service === null || typeof service !== "object") return service;
+  if (service === null || typeof service !== "object") return serviceMember(service, undefined, name);
   const allowed = new Set(isAppFacing(service) ? service[appSurface] : []);
   return new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       if (typeof prop !== "string" || !allowed.has(prop)) {
         throw new SandboxError(`service ${name} does not offer ${String(prop)} to apps`);
       }
-      const value: unknown = Reflect.get(service, prop, service);
-      if (typeof value !== "function") return checked(value, name);
-      return (...args: unknown[]) => {
-        const out: unknown = Reflect.apply(value, service, args);
-        return out instanceof Promise ? out.then((v: unknown) => checked(v, name)) : checked(out, name);
-      };
+      return serviceMember(Reflect.get(service, prop, service), service, name);
     },
     set(_target, prop) {
       throw new SandboxError(`service ${name} is read-only; cannot set ${String(prop)}`);

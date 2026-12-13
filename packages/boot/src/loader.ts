@@ -404,8 +404,8 @@ export class PolLoader implements SpecHost {
 
   private async load(name: string): Promise<unknown> {
     if (this.modules) {
-      const load = this.modules[name];
-      if (!load) throw new ConfigError(`${name} is not in this tree's module table`);
+      const load = this.has(name) && this.modules[name];
+      if (typeof load !== "function") throw new ConfigError(`${name} is not in this tree's module table`);
       return await load();
     }
     return await import(name);
