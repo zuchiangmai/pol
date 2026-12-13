@@ -126,6 +126,48 @@ test("a notice requested only in chat finishes without creating a draft", async 
   expect(requestedGoal(ask, pending)).toEqual(pending);
 });
 
+test("asking about a writing preference accepts an answer and keeps actual delivery requirements", async () => {
+  const question = "今天要写一篇社群稿件，默认用什么语言？";
+  const h = mount({ text: "英文。" }, { text: "英文。" });
+  expect((await h.request(question)).job).toMatchObject({ state: "done", text: "英文。" });
+  expect((await h.request("请用默认语言写一篇文章。")).job.state).toBe("stopped");
+  for (const ask of [
+    "我写一篇文章默认用什么语言？",
+    "我们团队写文章默认用什么语言",
+    "寫一篇社群稿件時，預設用什麼語言？",
+    "我们写图文稿时，一般用哪种格式？",
+    "以后我们团队写文章默认用英文。",
+    "我们团队以后写文章默认用英文。",
+    "以后你负责写图文稿。",
+    "Which language do we use by default when we write articles?",
+  ]) {
+    expect(requestedGoal(ask), ask).toEqual({ kind: "answer" });
+  }
+  const pending = requestedGoal("帮我写两篇图文稿，附来源。");
+  expect(requestedGoal(question, pending)).toEqual(pending);
+  for (const ask of [
+    "请帮我用默认语言写一篇社群稿件，暂不发布。",
+    "帮我按默认语言写一篇图文稿好吗？",
+    "请写一篇文章，默认用什么语言？",
+    "写一篇关于默认用什么语言的文章。",
+    "以后我们团队写文章默认用英文。现在写一篇图文稿。",
+    "以后你负责写稿，先写两篇文章。",
+    "以后你负责写两篇文章。",
+    "写一篇文章，标题是《默认用什么语言？》",
+    "我们写文章默认用什么语言？按这个规则写一篇。",
+    "Can you write an article in our default language?",
+  ]) {
+    expect(requestedGoal(ask), ask).toMatchObject({ kind: "draft" });
+  }
+});
+
+test("quoted title text cannot require, block or resize a draft", () => {
+  expect(requestedGoal("请只改写标题，标题用《写一篇社群稿件》。")).toEqual({ kind: "answer" });
+  expect(requestedGoal('Edit the title: "Write two articles"')).toEqual({ kind: "answer" });
+  expect(requestedGoal("写一篇文章，标题用《请写两篇图文稿》。")).toMatchObject({ kind: "draft", count: 1, illustrated: false });
+  expect(requestedGoal("标题用《默认用什么语言？》，写两篇文章。")).toMatchObject({ kind: "draft", count: 2 });
+});
+
 test("a title and opening requested in chat are a reply, not a full draft", async () => {
   const ask = "请根据讲座内容写一个中文标题及一段不超过120字的开场。只在此处回复草稿，不用工具、不发布。";
   const h = mount({ text: "同样长的两晚，睡在同一时段吗？把两晚的记录上下对齐，就能看到差别。" });

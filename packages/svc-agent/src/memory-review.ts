@@ -3,7 +3,7 @@ import type { AgentStore } from "./store.ts";
 
 const feedback =
   /以后|今后|以後|今後|偏好|喜欢|喜歡|惯例|記住|记住|默认|預設|每次|每场|改用|\b(?:always|remember|prefer|instead|default|from now on|every time)\b/iu;
-const responsibility =
+export const responsibility =
   /(?:你|这个助手|這個助手)(?:的)?(?:主要)?(?:职责|職責|分工)(?:是|为|為)|(?:以后|今后|以後|今後)你(?:主要)?(?:负责|負責)|你(?:以后|今后|以後|今後)(?:主要)?(?:负责|負責)|\b(?:your|this bot['’]s) (?:job|duties|responsibilit(?:y|ies)) (?:is|are)\b/iu;
 const temporary = /这次|這次|本次|临时|臨時|仅限今天|僅限今天|\b(?:this time|for today|temporarily|just once)\b/iu;
 const sensitive =
