@@ -125,8 +125,11 @@ function dialog(s: Session, cols: number, rows: number): string[] {
         "v             Split or single view",
         "q   Ctrl+C    Quit",
       ]);
-    case "setting":
-      return show(prompt.key, [prompt.key === "city" ? "City URL or DID" : "Host URL", "", `${prompt.input}▏`], true);
+    case "setting": {
+      const wait = prompt.key === "readTimeoutMs";
+      const hint = wait ? "Wait for city data in milliseconds (1–60000)" : prompt.key === "city" ? "City URL or DID" : "Host URL";
+      return show(wait ? "Read Timeout" : prompt.key, [hint, "", `${prompt.input}▏`], true);
+    }
     case "field":
       return show(
         prompt.field.name,
@@ -222,12 +225,14 @@ export function draw(s: Session, columns: number, rows: number): string[] {
     body = menu(s, inset, height).map((line, i) => `${line} ${main[i]}`);
   } else body = s.inMenu ? menu(s, cols, height) : content(s, cols, height);
   const status = s.current.page.kind === "form" ? "" : s.current.page.status;
+  const partial = "Sync incomplete · r refresh";
+  const partialHint = `${partial} · Settings → Read Timeout`;
   const notice = s.message
     ? paint("error", fit(s.message, cols))
     : s.pending && s.prompt?.kind !== "login"
       ? paint("page", "Loading…")
       : status === "partial"
-        ? paint("menu", "Sync incomplete · r refresh")
+        ? paint("menu", width(partialHint) <= cols ? partialHint : fit(partial, cols))
         : status === "offline"
           ? paint("menu", "Offline · saved data")
           : s.cli.local

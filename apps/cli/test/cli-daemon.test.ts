@@ -163,6 +163,20 @@ test("daemon help, completion, usage errors, and read-only status/stop on missin
   expect(existsSync(missingDir)).toBe(false);
 }, 30_000);
 
+test("daemon uses the invoking shell's read timeout and ignores its startup value", () => {
+  const base = ["--dir", dir, "--local", "--json"];
+  const invalid = { env: { POL_READ_TIMEOUT_MS: "invalid" } };
+  const clean = { env: { POL_READ_TIMEOUT_MS: undefined } };
+  expect(runPol(["daemon", "start", ...base], invalid).status).toBe(0);
+  const args = ["notes", "list", "--daemon", ...base];
+  expect(runPol(args, clean).status).toBe(0);
+  expect(runPol([...args, "--input", "{}"], clean).status).toBe(0);
+  expect(runPol([...args, "--read-timeout-ms", "200"], invalid).status).toBe(0);
+  const failed = runPol(args, invalid);
+  expect(failed.status).toBe(2);
+  expect(JSON.parse(failed.stdout).error.nextStep).toContain("POL_READ_TIMEOUT_MS");
+}, 30000);
+
 test("daemon start idempotency, conflict guard, socket 0600 permissions, long path fallback, and stop cleanup", async () => {
   const started = runPol(["daemon", "start", "--dir", dir, "--local", "--json"]);
   expect(started.status, started.stderr).toBe(0);

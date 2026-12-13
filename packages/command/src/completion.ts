@@ -1,6 +1,7 @@
 import { type CommandMap, defineCommands, s } from "@pol/app-kit";
 import { CliUsageError, extractGlobalFlags } from "./args.ts";
 import type { CliSchemaResolver } from "./cli-runner.ts";
+import { CONFIG_KEYS } from "./config-store.ts";
 import { commandFlag } from "./flags.ts";
 import type { AppCatalogMeta } from "./types.ts";
 
@@ -44,6 +45,7 @@ const GLOBAL_FLAGS = [
   "--fields",
   "--max-items",
   "--cursor",
+  "--read-timeout-ms",
   "--idempotency-key",
   "--pass",
   "--dir",
@@ -56,7 +58,7 @@ const GLOBAL_FLAGS = [
 export const HOST_AGENT_SUBS = ["start", "get", "watch", "approve", "say", "stop", "list"] as const;
 export const AGENT_SUBS = ["status", "list", "open", "start", "approve", "say", "stop"] as const;
 const CONFIG_SUBS = ["set", "get", "list", "unset"] as const;
-const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
+
 const SVC_SUBS = ["list", "schema", "call"] as const;
 export const HOST_SUBS = ["status", "backup", "verify", "restore", "copy", "push"] as const;
 export const PASS_SUBS = ["grant", "list", "revoke", "inspect"] as const;

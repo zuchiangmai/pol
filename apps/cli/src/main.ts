@@ -17,6 +17,7 @@ const FAST_VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--fields",
   "--max-items",
   "--cursor",
+  "--read-timeout-ms",
 ]);
 
 const GLOBAL_SWITCHES = new Set(["--help", "-h", "--json", "--local", "--no-local", "--daemon", "--no-daemon", "--dry-run", "--yes"]);

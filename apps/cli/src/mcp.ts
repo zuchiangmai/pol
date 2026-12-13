@@ -12,6 +12,7 @@ export interface McpServerOptions {
   readonly dir?: string;
   readonly city?: string;
   readonly local?: boolean;
+  readonly readTimeoutMs?: number;
   readonly pass?: ScopedPass;
   readonly apps?: readonly string[];
   readonly compact?: boolean;
@@ -63,6 +64,7 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<numb
         config: {
           apps: normalizedApps ? [...normalizedApps] : [],
           compact,
+          readTimeoutMs: defaults.readTimeoutMs,
           pass: "",
           version: pkg.version,
           autoStart: true,
@@ -132,6 +134,7 @@ export async function runMcpCli(
     ...(flags.dir !== undefined ? { dir: flags.dir } : {}),
     ...(flags.city !== undefined ? { city: flags.city } : {}),
     ...(flags.localSet ? { local: flags.local } : {}),
+    ...(flags.readTimeoutMs !== undefined ? { readTimeoutMs: flags.readTimeoutMs } : {}),
     ...(pass !== undefined ? { pass } : {}),
     ...(mcpFlags.apps !== undefined ? { apps: mcpFlags.apps } : {}),
     ...(mcpFlags.compact ? { compact: true } : {}),

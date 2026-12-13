@@ -393,6 +393,7 @@ export function formatCommandHelp(
       "  --local  --daemon  --json  --yes  --help  --out <path>  --pass <token>",
       "  --dir <path>  --city <did-or-url>  --input <json|->",
       "  --fields <a,b>  --max-items <n>  --cursor <token|offset>",
+      "  --read-timeout-ms <ms>  Wait for city data before returning a partial read",
       "  --dry-run checks arguments and a supplied pass. Access is checked at execution.",
     );
     if (descriptor.effect === "write") lines.push("  --idempotency-key <key>  Deduplicate write retries");
