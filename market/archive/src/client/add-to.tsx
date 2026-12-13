@@ -88,9 +88,10 @@ export function AddTo({
   const groups: readonly (readonly [string, string, readonly Chan[]])[] = [
     ["mine", t("My Collections"), places.mine],
     ["events", t("Events", { $ctx: "Channel type tag" }), places.events],
-    ["others", w.here ? t("Collections in {city}", { city: w.here.name }) : t("Collections"), places.others],
+    ["community", w.here ? t("Collections in {city}", { city: w.here.name }) : t("Collections"), places.community],
+    ["others", t("Collections"), places.others],
   ];
-  const listed = [...places.mine, ...places.events, ...places.others];
+  const listed = groups.flatMap(([, , list]) => list);
   const marks = new Map(listed.map((c) => [c.id, markOf(blocks, c, w.me)]));
   const order = listed.filter((c) => !marks.get(c.id)?.locked).map((c) => c.id);
   const move = (from: string | null, by: 1 | -1): void => {

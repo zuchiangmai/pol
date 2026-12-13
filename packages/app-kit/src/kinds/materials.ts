@@ -5,12 +5,14 @@ import type { HeldRecord } from "@pol/contract/records";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import {
+  ArchiveChannels,
   ArchiveCredits,
   archiveCreditsOf,
   archiveCreditUpdates,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
+  CollectionChange,
   DeckArticles,
   DeckFlips,
   type DeckMaterial,
@@ -19,9 +21,10 @@ import {
   Hidden,
   Marks,
   Materials,
+  resolveArchiveChannels,
 } from "./archive.ts";
 import type { CreatorCredits } from "./creator.ts";
-import { calendarFromHeld, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
+import { calendarFromHeld, coordinatorAt, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { SpaceItems } from "./spaces.ts";
 import {
@@ -214,14 +217,6 @@ export interface ArchiveMaterialsFolded {
   ) => ArchiveMaterialsResolved;
 }
 
-const ArcChannelBody = s.object({
-  title: s.text(80),
-  about: s.optional(s.string(400)),
-  status: s.optional(s.oneOf("open", "closed")),
-  set: s.optional(s.boolean()),
-});
-const ArcChannels = record("arc/channel", ArcChannelBody);
-
 const ArcConnectBody = s.object({
   chan: s.string(600),
   to: s.string(600),
@@ -230,6 +225,7 @@ const ArcConnectBody = s.object({
 const ArcConnects = record("arc/connect", ArcConnectBody);
 
 const ArcEditBody = s.object({
+  collection: s.optional(CollectionChange),
   title: s.optional(s.string(120)),
   body: s.optional(s.string(20_000)),
   desc: s.optional(s.string(400)),
@@ -938,7 +934,7 @@ export function archiveMaterialsUnit(
       const arcSharers = parseHeld(all, ArcSharers, city);
       const updates = parseHeld(all, ArchiveCredits, city);
       const allUpdates = archiveCreditUpdates(updates);
-      const arcChannels = parseHeld(all, ArcChannels, city);
+      const rawChannels = parseHeld(all, ArchiveChannels, city);
       const arcConnects = parseHeld(all, ArcConnects, city);
       const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
       const realReels = parseHeld(all, Reels, city);
@@ -1012,9 +1008,9 @@ export function archiveMaterialsUnit(
             });
           }
 
+          const arcChannels = resolveArchiveChannels(rawChannels, arcEdits, city, (by, at) => coordinatorAt(cityView, by, at));
           const topicTitleByRef = new Map<string, string>();
           for (const ch of arcChannels) {
-            if (ch.body.set === true && !cityView.holders.coordinator.includes(ch.by)) continue;
             const chRef = ref(ch.by, ch.key);
             topicTitleByRef.set(chRef, ch.body.title);
             channels.push({
@@ -1117,9 +1113,7 @@ export function archiveMaterialsUnit(
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
           const coordinators = new Set(cityView.holders.coordinator);
           const cityChannels = new Map(
-            arcChannels
-              .filter((ch) => (ch.body.set ? coordinators.has(ch.by) : residents.has(ch.by)))
-              .map((ch) => [ref(ch.by, ch.key), ch]),
+            arcChannels.filter((ch) => ch.body.owner === city || ch.body.set || residents.has(ch.by)).map((ch) => [ref(ch.by, ch.key), ch]),
           );
           const eventAllows = (event: Happening, by: string) =>
             by === cityView.did ||
@@ -1134,16 +1128,19 @@ export function archiveMaterialsUnit(
             const channels = placedChansByTo.get(blockRef) ?? [];
             if (origin && eventAllows(origin, by) && !connectMap.get(`${origin.ref}|${blockRef}`)?.off) return true;
             return channels.some((chan) => {
-              const placedBy = connectMap.get(`${chan}|${blockRef}`)?.by;
-              if (!placedBy || (placedBy !== by && !residents.has(by))) return false;
+              const placement = connectMap.get(`${chan}|${blockRef}`);
+              if (!placement || (placement.by !== by && !residents.has(by))) return false;
+              const placedBy = placement.by;
               const ev = calByRef.get(chan);
               if (ev) return eventAllows(ev, placedBy);
               const topic = cityChannels.get(chan);
               if (!topic) return false;
               if (placedBy === cityView.did) return true;
-              return topic.body.set
-                ? coordinators.has(placedBy)
-                : topic.by === placedBy || (topic.body.status !== "closed" && residents.has(placedBy));
+              if (topic.body.set || topic.body.owner === city) {
+                if (coordinatorAt(cityView, placedBy, placement.at)) return true;
+                if (topic.body.set) return false;
+              }
+              return topic.body.owner === placedBy || (topic.body.status !== "closed" && residents.has(placedBy));
             });
           };
           const identity = (

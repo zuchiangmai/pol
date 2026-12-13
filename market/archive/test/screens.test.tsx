@@ -37,10 +37,10 @@ const ev = `c/${data.EVENT}`;
 const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg button:nth-child(2)");
 
 const PAGES: Readonly<Record<string, () => Promise<string>>> = {
-  home: async () => pageHtml(await page("")),
+  home: async () => pageHtml(await page("", { community: true })),
   "home-wide": async () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
-    return pageHtml(await page(""));
+    return pageHtml(await page("", { community: true, steward: true }));
   },
   "home-empty": async () => pageHtml(await page("", { empty: true })),
   "person-wide": async () => {

@@ -42,7 +42,7 @@ test("cold-start headless reads and writes work immediately on a seeded offline 
   if (!chans.ok) return;
   expect(chans.data.channels).toHaveLength(1);
   const historyChan = chans.data.channels[0];
-  expect(historyChan?.title).toBe("History");
+  expect(historyChan).toMatchObject({ title: "History", by: ME, owner: ME });
 
   const listed = await model.commands.list.run({ channel: historyChan?.code ?? "" });
   expect(listed.ok).toBe(true);
@@ -188,6 +188,38 @@ function expectCommandError(
   expect(res.error.retryable).toBe(false);
   expect(typeof res.error.nextStep === "string" && res.error.nextStep.trim().length > 0).toBe(true);
 }
+
+test("a coordinator can list personal and city collections separately from their signer offline", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: ["coordinator"], offline: true, hangHost: true });
+  const { commands } = device.model<ArchiveModel>("archive");
+  const mine = await commands.newChannel.run({ title: "Notebook" });
+  const city = await commands.newChannel.run({ title: "Exhibition", owner: CITY });
+  expect(mine.ok && city.ok).toBe(true);
+  if (!mine.ok || !city.ok) return;
+  const cityCollection = { id: city.data.id, by: ME, owner: CITY };
+  expect(await commands.channels.run({ by: ME })).toMatchObject({ ok: true, data: { count: 2 } });
+  expect(await commands.channels.run({ by: CITY, owner: CITY })).toMatchObject({ ok: true, data: { count: 0 } });
+  expect(await commands.channels.run({ by: ME, owner: CITY })).toMatchObject({
+    ok: true,
+    data: { channels: [cityCollection] },
+  });
+  expect(await commands.channels.run({ owner: ME })).toMatchObject({
+    ok: true,
+    data: { channels: [{ id: mine.data.id, by: ME, owner: ME }] },
+  });
+  expect(await commands.show.run({ id: city.data.id })).toMatchObject({ ok: true, data: { channel: cityCollection } });
+  expectCommandError(await commands.newChannel.run({ title: "Other", owner: OTHER }), "forbidden");
+  device.dispose();
+});
+
+test("a resident cannot create a city collection by selecting the city owner", async () => {
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], roles: [], offline: true, hangHost: true });
+  const { commands } = device.model<ArchiveModel>("archive");
+  expectCommandError(await commands.newChannel.run({ title: "Exhibition", owner: CITY }), "forbidden");
+  expect(await commands.channels.run({})).toMatchObject({ ok: true, data: { count: 0 } });
+  expect(await commands.newChannel.run({ title: "Notebook", owner: ME })).toMatchObject({ ok: true });
+  device.dispose();
+});
 
 test("unauthorized archive writes return forbidden with retryable false and nextStep", async () => {
   const outsiderDevice = start(archive, { me: OTHER, city: CITY, residents: [ME], roles: [], offline: true, hangHost: true });

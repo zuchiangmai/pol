@@ -84,14 +84,15 @@ test("a click selects a cell or lets it go; a Shift-click adds the range and let
   expect([...picked(new Set(["c"]), order, null, "c", true)]).toEqual([]);
 });
 
-test("the sheet lists where the person may add in three groups, each in the order of dests, and what was typed narrows them", () => {
+test("the sheet lists where the person may add by owner, each in the order of dests, and what was typed narrows them", () => {
   const ev1 = chan("ev1", "event", ADA, "开幕夜");
   const ev2 = chan("ev2", "event", ADA, "读书会");
   const own = chan("own", "channel", ME, "城史");
   const theirs = chan("theirs", "channel", ADA, "海报与视觉");
   const set = chan("set", "set", ADA, "精选");
   const mineToo = chan("mine2", "channel", ME, "读书摘录");
-  const all = [ev1, ev2, own, theirs, set, mineToo];
+  const community = { ...chan("city", "channel", ME), owner: "did:zu:city" };
+  const all = [ev1, ev2, own, theirs, set, mineToo, community];
   const dests: ArcDest[] = all.map((c) => ({
     id: c.id,
     kind: c.kind === "event" ? "event" : "topic",
@@ -100,14 +101,15 @@ test("the sheet lists where the person may add in three groups, each in the orde
     open: true,
   }));
   const w = { me: ME, dests, chans: new Map(all.map((c) => [c.id, c])) };
-  const ids = (p: ReturnType<typeof placesOf>) => [p.mine.map((c) => c.id), p.events.map((c) => c.id), p.others.map((c) => c.id)];
-  expect(ids(placesOf(w, ""))).toEqual([
-    ["own", "mine2"],
-    ["ev1", "ev2"],
-    ["theirs", "set"],
-  ]);
-  expect(ids(placesOf(w, " 读书"))).toEqual([["mine2"], ["ev2"], []]);
-  expect(ids(placesOf({ ...w, chans: new Map([[own.id, own]]) }, ""))).toEqual([["own"], [], []]);
+  const ids = (p: ReturnType<typeof placesOf>) => [
+    p.mine.map((c) => c.id),
+    p.events.map((c) => c.id),
+    p.community.map((c) => c.id),
+    p.others.map((c) => c.id),
+  ];
+  expect(ids(placesOf(w, ""))).toEqual([["own", "mine2"], ["ev1", "ev2"], ["city"], ["theirs", "set"]]);
+  expect(ids(placesOf(w, " 读书"))).toEqual([["mine2"], ["ev2"], [], []]);
+  expect(ids(placesOf({ ...w, chans: new Map([[own.id, own]]) }, ""))).toEqual([["own"], [], [], []]);
 });
 
 test("a place's checkbox: ticked when every block is there, a dash when some are, empty when none is", () => {
@@ -128,6 +130,11 @@ test("unticking takes out only what the person may take out: hers, any in her ow
   expect(markOf([ada], theirs, ME)).toEqual({ on: "true", add: [], out: [], locked: true });
   expect(markOf([ada], chan("t", "channel", ME), ME).out).toEqual(["x"]);
   expect(markOf([ada], chan("t", "set", ADA), ME).out).toEqual(["x"]);
+  const community = { ...chan("t", "channel", ME), owner: "did:zu:city" };
+  expect(markOf([ada], community, ME).locked).toBe(true);
+  const collected = block("automatic", [{ ...conn("t", "automatic", ME), auto: true }]);
+  expect(markOf([collected], community, ME).locked).toBe(true);
+  expect(markOf([ada], { ...community, by: ADA, may: { ...community.may, drop: true } }, ME).out).toEqual(["x"]);
 });
 
 test("a block stays in the event it came from: alone, that row is ticked and locked; among others, it is left there", () => {

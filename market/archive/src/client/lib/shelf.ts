@@ -1,6 +1,6 @@
 import { type CityView, creatorMatches, resolveCityDid, resolvedCreators } from "@pol/app-kit";
 import { catalogFields } from "../../catalog.ts";
-import type { ArchivePref, Block, Chan } from "../../model.ts";
+import { type ArchivePref, type Block, type Chan, isCommunityCollection } from "../../model.ts";
 import { listed } from "./ev.ts";
 
 export interface Shelf extends Pick<CityView, "seatDids"> {
@@ -8,7 +8,7 @@ export interface Shelf extends Pick<CityView, "seatDids"> {
   readonly blocks: ReadonlyMap<string, Block>;
 }
 const seen = (b: Block): boolean => b.may.see;
-type Here = { readonly id: string; readonly member?: boolean } | null;
+type Here = { readonly id: string; readonly member?: boolean; readonly steward?: boolean } | null;
 
 export type Row = {
   readonly chan: Chan;
@@ -59,14 +59,15 @@ export function onShelf(c: Chan, here: Here): boolean {
 const topicHere = (c: Chan, here: Here): boolean => (c.kind === "channel" || c.kind === "set") && (!here || c.city === here.id);
 
 export function cityRows(w: Shelf, { here, me }: { readonly here: Here; readonly me: string }): Row[] {
+  if (!here && me) return personRows(w, me);
   const out: Row[] = [];
   for (const c of w.chans.values()) {
     if (onShelf(c, here)) {
       const r = rowOf(w, c);
       if (r.items.length) out.push(r);
-    } else if (topicHere(c, here)) {
+    } else if (here && c.city === here.id && isCommunityCollection(c)) {
       const r = rowOf(w, c);
-      if (r.items.length || (c.kind === "set" && subsOf(w, c).length) || c.by === me) out.push(r);
+      if (r.items.length || (c.kind === "set" && subsOf(w, c).length) || here.steward) out.push(r);
     }
   }
   return out.sort(newest);
@@ -76,7 +77,8 @@ export function personRows(w: Shelf, who: string): Row[] {
   const out: Row[] = [];
   const did = resolveCityDid(w, who);
   for (const c of w.chans.values())
-    if ((c.kind === "channel" || c.kind === "set") && resolveCityDid(w, c.by) === did) out.push(rowOf(w, c));
+    if ((c.kind === "channel" || c.kind === "set") && !isCommunityCollection(c) && resolveCityDid(w, c.owner ?? c.by) === did)
+      out.push(rowOf(w, c));
   return out.sort(newest);
 }
 

@@ -46,8 +46,8 @@ const blocksView = (box: HTMLElement): void => click(box, ".ar-sp-tools .ar-seg 
 const wallOf = (box: HTMLElement) => [...box.querySelectorAll(".ar-wall > .ar-wc")].map((x) => x.getAttribute("data-block"));
 const short = (id: string): string => id.slice(0, 10);
 
-test("the home is the city's space: 专题 lists only the topics people gathered, with no one's name, no events, in no months", async () => {
-  const box = await page("");
+test("a resident sees city collections on the home page and cannot create one for the city", async () => {
+  const box = await page("", { community: true });
   expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-month, .ar-month > h2")).toBeNull();
   expect(headOf(box)).toEqual(["测试城", "活动 1 场·专题 1 个·素材 10 件"]);
@@ -56,11 +56,30 @@ test("the home is the city's space: 专题 lists only the topics people gathered
   expect(topic?.querySelector(".ar-row-who")?.textContent).toBe("所有人可添加");
   expect(box.querySelector(`.ar-row[data-chan="${data.EVENT}"], .ar-row.event, .ar-rest`)).toBeNull();
   expect(box.querySelector(".ar-fab [data-add]")?.textContent).toBe("添加素材");
-  expect(box.querySelector(".ar-sp-tools .ar-new-t")?.textContent).toBe("新建专题");
+  expect(box.querySelector(".ar-sp-tools .ar-new-t")).toBeNull();
+});
+
+test("a coordinator sees only community collections in the city, even when they also own personal ones", async () => {
+  const a = archiveOf({ community: true, steward: true });
+  const shared = a.chans.get(data.TOPIC);
+  if (!shared) throw new Error("Missing collection");
+  const personal = { ...shared, id: "4".repeat(64), ref: `${data.ME}~t2`, owner: data.ME };
+  const empty = { ...personal, id: "5".repeat(64), ref: `${data.ME}~t3`, list: [] };
+  const chans = new Map(a.chans);
+  chans.set(shared.id, { ...shared, status: "closed" });
+  chans.set(personal.id, personal);
+  chans.set(empty.id, empty);
+  const useArchive = hookOf(cell({ ...a, chans }));
+  const city = await page("", {}, undefined, [], { useArchive });
+  expect(rowsOf(city)).toEqual([`/archive/c/${short(shared.id)}`]);
+  expect(city.querySelector(".ar-row-who")?.textContent).toBe(appWords("archive")("Coordinators only"));
+  await unmount();
+  const mine = await page("", { pref: { space: "me" } }, undefined, [], { useArchive });
+  expect(rowsOf(mine)).toEqual([`/archive/c/${short(personal.id)}`, `/archive/c/${short(empty.id)}`]);
 });
 
 test("a row shows its latest materials: five cells on a wide screen, four on a phone, the last 「+N」 when there are more", async () => {
-  const a = archiveOf({});
+  const a = archiveOf({ community: true });
   const topic = a.chans.get(data.TOPIC) as Chan;
   const full: Archive = { ...a, chans: new Map(a.chans).set(data.TOPIC, { ...topic, list: (a.chans.get(data.EVENT) as Chan).list }) };
   const cellsOf = (box: HTMLElement) => {
@@ -73,7 +92,7 @@ test("a row shows its latest materials: five cells on a wide screen, four on a p
   const wide = await page("", {}, undefined, [], { useArchive: hookOf(cell(full)) });
   expect(cellsOf(wide)).toEqual([4, "+3"]);
   await unmount();
-  const plain = await page("");
+  const plain = await page("", { community: true });
   expect(plain.querySelectorAll(`.ar-row[data-chan="${data.TOPIC}"] .ar-row-cell`)).toHaveLength(2);
   expect(plain.querySelector(`.ar-row[data-chan="${data.TOPIC}"] .ar-row-more`)).toBeNull();
 });
@@ -335,6 +354,34 @@ test("a topic's page names no one: no creator before its title, in its line or i
   expect([...box.querySelectorAll(".ar-wh .ar-kv dt, .ar-wh .ar-kv .k")].map((x) => x.textContent)).not.toContain("创建者");
 });
 
+test.each([
+  { space: "city", steward: true, owner: data.CITY.id, restricted: false },
+  { space: "city", steward: true, owner: data.CITY.id, restricted: true },
+  { space: "me", steward: true, owner: data.ME, restricted: false },
+  { space: "me", steward: false, owner: data.ME, restricted: false },
+] as const)(
+  "a collection created in $space uses its owner with steward=$steward and restricted=$restricted",
+  async ({ space, steward, owner, restricted }) => {
+    const asked: unknown[][] = [];
+    await page("", { steward, pref: { space } }, (box) => click(box, ".ar-new-t"), asked);
+    const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+    await act(async () => type(sheet.querySelector("input.ar-sheet-in") as HTMLInputElement, "读书"));
+    if (restricted) await act(async () => click(sheet, ".ar-only input"));
+    await act(async () => click(sheet, "[data-yes]"));
+    expect(asked.at(-1)).toEqual(["newChannel", "读书", restricted, owner]);
+  },
+);
+
+test("city collection management follows the granted role, including for the original signer", async () => {
+  const signer = await page(`c/${data.TOPIC}`, { community: true });
+  expect(signer.querySelector('[data-edit="title"], .ar-bmore')).toBeNull();
+  await unmount();
+  const editor = await page(`c/${data.TOPIC}`, { community: true, me: data.ADA, steward: true });
+  expect(editor.querySelector('[data-edit="title"]')).not.toBeNull();
+  expect(editor.querySelector(".ar-bmore")).not.toBeNull();
+  expect(editor.querySelector(".ar-wh-act")?.textContent).toContain(appWords("archive")("Coordinators only"));
+});
+
 test("a new topic is made from the person's page, and the page moves to it", async () => {
   const asked: unknown[][] = [];
   const went: string[] = [];
@@ -345,7 +392,7 @@ test("a new topic is made from the person's page, and the page moves to it", asy
   await act(async () => type(sheet.querySelector("input.ar-sheet-in") as HTMLInputElement, "读书"));
   await act(async () => click(sheet, "[data-yes]"));
   await settle();
-  expect(asked.at(-1)).toEqual(["newChannel", "读书", false]);
+  expect(asked.at(-1)).toEqual(["newChannel", "读书", false, data.ME]);
   expect(went).toEqual([`/archive/c/${short(data.TOPIC)}`]);
 });
 
@@ -836,7 +883,7 @@ test("选择 is there for someone who may add here or has somewhere to add to; t
   expect(box.querySelector(".ar-sel-b")).toBeNull();
   await unmount();
 
-  box = await page("", {}, undefined, [], { go: (to: string) => void went.push(to) });
+  box = await page("", { community: true }, undefined, [], { go: (to: string) => void went.push(to) });
   expect(box.querySelector(".ar-sel-b")).toBeNull();
   await act(async () => blocksView(box));
   await choosing(box, [data.LOOSE, data.NOTE]);
@@ -1228,7 +1275,7 @@ test("素材 lists no events at the top; an event's way in opens them narrowed t
 });
 
 test("channels, blocks, and contributor pages use readable slugs and @handles while surviving title renames", async () => {
-  const base = archiveOf({});
+  const base = archiveOf({ community: true });
   const topic = base.chans.get(data.TOPIC) as Chan;
   const doc = base.blocks.get(data.DOC) as Block;
   const world: Archive = {

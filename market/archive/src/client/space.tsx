@@ -7,7 +7,7 @@ import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Calendar as CalendarIcon, ChevronDown, Lock, Search, Shield, X } from "lucide-react";
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react";
-import type { Archive, Block, Chan } from "../model.ts";
+import { type Archive, type Block, type Chan, isCommunityCollection } from "../model.ts";
 import { KindIcon, Results } from "./home.tsx";
 import { autoLine } from "./lib/auto.ts";
 import { monLabel, noonInZone, openDay, wall, weekday } from "./lib/ev.ts";
@@ -40,11 +40,13 @@ function EventOn({ c, clear, t }: { readonly c: Chan; readonly clear: () => void
   );
 }
 
-const whoAdds = (c: Chan, t: T): string =>
-  c.kind === "set" ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
+const coordinatorsOnly = (c: Chan): boolean => c.kind === "set" || (isCommunityCollection(c) && c.status === "closed");
+
+export const whoAdds = (c: Chan, t: T): string =>
+  coordinatorsOnly(c) ? t("Coordinators only") : c.status === "open" ? t("Anyone can add") : t("Only the creator can add");
 
 function RowVis({ c, label }: { readonly c: Chan; readonly label: string }): ReactNode {
-  const vis = c.kind === "set" ? "set" : c.status === "open" ? "open" : "closed";
+  const vis = coordinatorsOnly(c) ? "set" : c.status === "open" ? "open" : "closed";
   return (
     <span className={`ar-row-who vis-${vis}`} data-vis={vis} title={label}>
       {vis === "set" ? (
@@ -234,8 +236,8 @@ export function SpacePage({
   const hereMember = !!c?.member;
   const rows = useMemo(() => {
     if (who !== null) return personRows(w, who);
-    return cityRows(w, { here: hereId ? { id: hereId, member: hereMember } : null, me: w.me });
-  }, [w, who, hereId, hereMember]);
+    return cityRows(w, { here: w.here, me: w.me });
+  }, [w, who]);
   const blocks = useMemo(
     () => (who !== null ? personBlocks(w, who) : cityBlocks(w, hereId ? { id: hereId, member: hereMember } : null)),
     [w, who, hereId, hereMember],

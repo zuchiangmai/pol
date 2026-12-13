@@ -1,9 +1,11 @@
 import { expect, test } from "vitest";
 import {
   type AppContext,
+  archiveCreatorKey,
   archiveMaterialsUnit,
   buildDeckChapters,
   checkUnit,
+  collectionEditKey,
   extractTapeQuotes,
   formatMaterialClock,
   isDeckMaterial,
@@ -1262,5 +1264,56 @@ test("a public creator catalogue respects event review through placement and kee
   const recording = pub.archiveMaterials.find((m) => m.title === "recording");
   expect(recording?.sourceEvent).toBe(event);
   expect(recording?.creator).toBeUndefined();
+  device.dispose();
+});
+
+test("a change of coordinator preserves placements, credits and authorized edits on the original city collection", async () => {
+  const device = start(dummyApp, { me: BOB, residents: [HOST, ADA, BOB, COORD], now: NOW });
+  device.office("coordinator", [COORD]);
+  device.terms([
+    { role: "coordinator", who: HOST, from: NOW - 500, until: NOW - 200 },
+    { role: "coordinator", who: COORD, from: NOW - 200 },
+  ]);
+  const chan = `${HOST}~shared`;
+  const item = `${ADA}~source`;
+  device.seed(HOST, { type: "arc/channel", key: "shared", to: CITY, at: NOW - 410, body: { owner: CITY, title: "Reading", set: true } });
+  device.seed(ADA, { type: "arc/item", key: "source", to: CITY, at: NOW - 400, body: { title: "Source", kind: "note", text: "Notes" } });
+  device.seed(HOST, { type: "arc/connect", key: "link", to: CITY, at: NOW - 390, body: { chan, to: item } });
+  device.seed(COORD, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(item),
+    to: CITY,
+    at: NOW - 110,
+    body: { credits: { creator: [{ did: "did:web:writer.example" }] } },
+  });
+  device.seed(COORD, {
+    type: "arc/edit",
+    key: collectionEditKey(chan, "title"),
+    to: CITY,
+    at: NOW - 100,
+    body: { collection: { title: "Library" } },
+  });
+  device.seed(HOST, {
+    type: "arc/edit",
+    key: collectionEditKey(chan, "title"),
+    to: CITY,
+    at: NOW - 50,
+    body: { collection: { title: "Invalid" } },
+  });
+  device.seed(ADA, {
+    type: "arc/edit",
+    key: collectionEditKey(chan, "removed"),
+    to: CITY,
+    at: NOW - 10,
+    body: { collection: { removed: true } },
+  });
+  await device.settle();
+  const resolved = checkUnit(archiveMaterialsUnit(CITY), device.records()).resolve(device.ctx.city.now());
+  expect(resolved.channels.find((c) => c.id === chan)?.title).toBe("Library");
+  expect(resolved.archiveMaterials[0]).toMatchObject({
+    title: "Source",
+    creator: [{ did: "did:web:writer.example" }],
+    topicTitles: ["Library"],
+  });
   device.dispose();
 });
