@@ -2,7 +2,7 @@ import type { EntryProps, MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ChevronRight, Upload } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { eventBlocks, hasArticle, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
@@ -67,11 +67,13 @@ function Adding({
   w,
   c,
   close,
+  notify,
 }: {
   readonly p: UploadProps;
   readonly w: Archive;
   readonly c: Chan;
   readonly close: () => void;
+  readonly notify: (message: string) => void;
 }): ReactNode {
   const {
     usePref,
@@ -88,7 +90,6 @@ function Adding({
     loadTapes,
     transcribeTake,
     go,
-    toast,
     t,
   } = p;
   const pref = usePref((x) => x);
@@ -133,7 +134,7 @@ function Adding({
       onClose={close}
       onAdded={(n) => {
         close();
-        toast(
+        notify(
           resident || (c.ev ? (c.ev.hosts ?? [c.ev.host]).includes(w.me) : false)
             ? t("{n, plural, one {Added # item} other {Added # items}}", { n })
             : t("Sent {n}. They’ll be public once the host approves them.", {
@@ -185,14 +186,33 @@ function UploadButton({
   readonly agent?: boolean;
 }): ReactNode {
   const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const { t } = p;
   return (
     <>
-      <button type="button" className={agent ? "arc-mat-up arc-agent-upload" : "arc-mat-up"} data-upload="" onClick={() => setAdding(true)}>
+      <button
+        type="button"
+        className={agent ? "arc-mat-up arc-agent-upload" : "arc-mat-up"}
+        data-upload=""
+        onClick={() => {
+          setNotice(undefined);
+          setAdding(true);
+        }}
+      >
         {agent ? <Upload aria-hidden="true" /> : <PlusIcon />}
         <span>{agent ? t("Upload Materials") : t("Upload")}</span>
       </button>
-      {adding ? <Adding p={p} w={w} c={c} close={() => setAdding(false)} /> : null}
+      {notice && (
+        <span className="arc-agent-added" role="status">
+          {notice}
+        </span>
+      )}
+      {adding ? <Adding p={p} w={w} c={c} close={() => setAdding(false)} notify={agent ? setNotice : p.toast} /> : null}
     </>
   );
 }

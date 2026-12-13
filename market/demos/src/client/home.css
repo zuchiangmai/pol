@@ -66,6 +66,21 @@
   border-radius: var(--ui-radius-lg);
   font-size: 14px;
 }
+.dm-linked-event:has(.arc-agent-added) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.arc-agent-added {
+  display: block;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  padding: 3px 7px;
+  color: var(--ui-ok);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .dm-linked-name {
   min-width: 0;
   margin-inline-end: auto;
@@ -709,8 +724,10 @@
 .dm-material-actions {
   gap: 7px;
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dm-material-actions:has(.arc-agent-upload):has(.dm-event-generate) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .dm-material-actions button {
   min-height: 44px;

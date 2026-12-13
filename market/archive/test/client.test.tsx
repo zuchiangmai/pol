@@ -431,9 +431,12 @@ test("the agent uploads to the selected event only and loses the entry when acce
   await vi.waitFor(() =>
     expect(added).toMatchObject([{ chan: data.EVENT, item: { kind: "link", url: "https://docs.google.com/presentation/d/deck-id/edit" } }]),
   );
+  const confirmation = () => frame?.box.querySelector(".arc-agent-added[role=status]");
   await vi.waitFor(() => expect(sheet()).toBeNull());
+  expect(confirmation()?.textContent).toBe("Added 1 item");
   upload()?.click();
   await vi.waitFor(() => expect(sheet()).not.toBeNull());
+  expect(confirmation()).toBeNull();
   archiveCell.set({ ...archive, chans: new Map(archive.chans).set(chan.id, { ...chan, may: { add: false, file: false } }) });
   await vi.waitFor(() => expect(upload()).toBeNull());
   expect(sheet()).toBeNull();
