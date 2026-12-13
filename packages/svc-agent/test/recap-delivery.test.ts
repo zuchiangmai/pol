@@ -26,7 +26,7 @@ const story = {
     { kind: "image", asset: 1, caption: "The library" },
   ],
 };
-const manuscript = (blocks: object[]) => ({ edition: "manuscript", title: "Full conversation", blocks });
+const article = (blocks: object[]) => ({ ...story, blocks: [...blocks, { kind: "image", asset: 1 }] });
 const submit = (body: unknown) => bindRecapEdition(source, body, [], segs);
 const receipt = (body: unknown) => ({ kind: "post_article", title: "Draft", body: JSON.stringify(body) });
 describe("scheduled event draft evidence", () => {
@@ -110,7 +110,10 @@ describe("scheduled event draft evidence", () => {
   test("anchors a continuous verbatim quote to its first cue and keeps the public slide", () => {
     const a = submit(story);
     expect(a.blocks[1]).toMatchObject({ cid: "one", slide: 3, caption: "The library" });
-    const b = submit(manuscript([intro, { kind: "quote", timeLabel: "0:01", text: "Welcome to the neighborhood." }, middle, final]));
+    const b = submit({ edition: "manuscript" });
+    expect(
+      submit(article([intro, { kind: "quote", timeLabel: "0:01", text: "Welcome to the neighborhood." }, middle, final])).blocks[1],
+    ).toMatchObject({ kind: "quote", text: "Welcome to the neighborhood." });
     expect(recapEditions([receipt(a), receipt(b)], source)).toBeDefined();
     expect(recapEditions([receipt(a)], source)).toBeUndefined();
     expect(recapEditions([receipt(a), receipt(a)], source)).toBeUndefined();
@@ -123,52 +126,33 @@ describe("scheduled event draft evidence", () => {
     { text: "the neighborhood.", timeLabel: "0:01" },
     { text: "how do i join?", timeLabel: "1:10" },
   ])("rejects ungrounded quote $text at $timeLabel", (block) => {
-    expect(() => submit(manuscript([intro, { kind: "quote", ...block }, final]))).toThrow(/quote|quotation|verbatim|recording/i);
+    expect(() => submit(article([intro, { kind: "quote", ...block }, final]))).toThrow(/quote|quotation|verbatim|recording/i);
   });
   test("accepts the transcript's bracketed labels without skipping time or quote checks", () => {
     const accepted = submit(
-      manuscript([
+      article([
         { ...intro, timeLabel: " [0:01] " },
         { ...final, timeLabel: "[1:10]" },
       ]),
     );
-    expect(accepted.blocks).toMatchObject([{ timeLabel: "0:01" }, { timeLabel: "1:10" }]);
+    expect(accepted.blocks.slice(0, 2)).toMatchObject([{ timeLabel: "0:01" }, { timeLabel: "1:10" }]);
     for (const timeLabel of ["[1:10", "1:10]", "[1:02]", "[0:39]"]) {
-      expect(() => submit(manuscript([intro, { ...final, timeLabel }]))).toThrow(/time|quot|recording/i);
+      expect(() => submit(article([intro, { ...final, timeLabel }]))).toThrow(/time|quot|recording/i);
     }
   });
-  test("requires a real closing anchor and a real image, with no invented slide", () => {
-    expect(() => submit(manuscript([intro, middle]))).toThrow(/closing/);
-    expect(() => submit(manuscript([intro, { ...middle, timeLabel: "1:02" }]))).toThrow(/recording|timestamp/);
-    expect(() => submit(manuscript([{ ...intro, slide: 9 }, final]))).toThrow(/slide/);
+  test("requires a grounded article image and time anchors, with no invented slide", () => {
+    expect(() => submit(article([intro, { ...middle, timeLabel: "1:02" }]))).toThrow(/recording|timestamp/);
+    expect(() => submit(article([{ ...intro, slide: 9 }, final]))).toThrow(/slide/);
     expect(() => submit({ ...story, blocks: [intro, { kind: "image", asset: 2 }] })).toThrow(/picture|asset/);
     expect(() => submit({ ...story, blocks: [intro, { kind: "image", cid: "unknown" }] })).toThrow(/picture|asset/);
     expect(() => submit({ ...story, blocks: [intro] })).toThrow();
   });
-  test("requires an opening, middle and closing for longer recordings", () => {
+  test("always includes the opening, middle and closing of longer recordings", () => {
     const long = segs.map((s) => ({ ...s, t: s.t * 100 }));
-    expect(() =>
-      bindRecapEdition(
-        source,
-        manuscript([
-          { ...intro, timeLabel: "2:00" },
-          { ...final, timeLabel: "116:40" },
-        ]),
-        [],
-        long,
-      ),
-    ).toThrow(/middle/);
-    expect(() =>
-      bindRecapEdition(
-        source,
-        manuscript([
-          { ...intro, timeLabel: "2:00" },
-          { ...middle, timeLabel: "65:00" },
-          { ...final, timeLabel: "116:40" },
-        ]),
-        [],
-        long,
-      ),
-    ).not.toThrow();
+    const result = bindRecapEdition(source, { edition: "manuscript" }, [], long);
+    const body = result.blocks.map((b) => b.text).join("\n");
+    expect(body).toContain("[2:00] 1 · Welcome to");
+    expect(body).toContain("[65:00] 1 · The doors open at ten.");
+    expect(body).toContain("[116:40] 2 · How do I join?");
   });
 });

@@ -35,6 +35,7 @@ import { type InspectDeckOptions, inspectDeckFile, inspectPresentationLink, pdfP
 import { inPeriod } from "./event-request.ts";
 import { sha256Hex } from "./manuscript-compose.ts";
 import { buildTranscriptPromptLines, hasStoredBlob, readStoredBlob } from "./manuscript-writer.ts";
+import { slideSample } from "./recap-transcript.ts";
 import { SessionTaintTracker } from "./taint.ts";
 import { detectMediaMime } from "./tools.ts";
 
@@ -134,11 +135,12 @@ function rasterExtension(mime: string) {
 async function preparePictures(opts: RecapOptions, candidate: Candidate) {
   const { deck, deckRef, photos } = candidate;
   const pictures: RecapPicture[] = [];
+  let slideCount = deck.body.files.length;
   const visuals: object[] = [];
   const attachments: { name: string; cid: string; mime: string }[] = [];
   let remaining = 12 * 1024 * 1024;
   const add = (pic: RecapPicture, info: object) => {
-    if (pictures.length >= 200 || pictures.some((p) => p.cid === pic.cid)) return;
+    if (pictures.length >= 200 || pictures.some((p) => p.cid === pic.cid && p.slide === pic.slide)) return;
     pictures.push(pic);
     const extension = rasterExtension(pic.mime);
     if (extension && pic.size <= remaining && attachments.length < 12) {
@@ -152,6 +154,7 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
     const pic = photo(opts.storage, p.body.file, `${p.by}~${p.key}`);
     if (pic) add(pic, { photo: p.body.title, description: p.body.about });
   }
+  const remainingPages = 200 - pictures.length;
   const first = deck.body.files[0];
   if (candidate.url || (first && isSlides(first))) {
     const keep = opts.keepBlob;
@@ -175,7 +178,8 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
           ? await inspectDeckFile({ ...options, bytes, mime: first.type, ...(first.name ? { fileName: first.name } : {}) })
           : undefined;
     if (!result) return;
-    const slides = result.slides.slice(0, 200 - pictures.length).map((page) => ({
+    slideCount = result.pages;
+    const slides = slideSample(result.slides, remainingPages).map((page) => ({
       page,
       media: page.mediaCids.filter((cid) => rasters.has(cid)).slice(0, 8),
       paths: new Set<string>(),
@@ -207,14 +211,15 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
       );
     }
   } else {
-    let slide = 0;
-    for (const file of deck.body.files) {
-      const pic = photo(opts.storage, file, deckRef, ++slide);
+    const pages = deck.body.files.map((file, i) => ({ file, slide: i + 1 }));
+    for (const { file, slide } of slideSample(pages, remainingPages)) {
+      const pic = photo(opts.storage, file, deckRef, slide);
       if (!pic) return;
       add(pic, { slide, name: file.name });
     }
   }
-  return pictures.length ? { pictures, visuals, attachments } : undefined;
+  if (!pictures.some((p) => p.slide)) throw new Error("This presentation has no readable slides.");
+  return { pictures, visuals, attachments, slideCount };
 }
 
 interface EventEntry {
@@ -480,7 +485,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
             !deck.body.files.some((f) => f.cid === p.body.file.cid),
         )
         .slice(0, 12);
-      if (!manual && Math.max(ev.body.end + delay * 60_000, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
+      if (!manual && Math.max(ev.body.end, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
       const id = sha256Hex(
         JSON.stringify([
           city,
@@ -653,13 +658,25 @@ export async function nextRecap(opts: RecapOptions): Promise<RecapInput | undefi
     const flip = parseHeld(held, DeckFlips, city)
       .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
       .sort((a, b) => b.at - a.at)[0];
-    const turns = flip?.body.flips ?? take?.body.turns?.find((t) => t.deck && here(t.deck) === deckRef)?.flips;
+    const recorded = take?.body.turns?.find((t) =>
+      t.deck ? here(t.deck) === deckRef : t.src && t.src === candidate.deck.body.files[0]?.cid,
+    );
+    const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
+    const turns = sync?.flips
+      .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))
+      .map((f) => ({ t: f.t, page: f.page > 0 && f.page <= media.slideCount ? f.page : 0 }))
+      .sort((a, b) => a.t - b.t);
+    const timeline = turns?.length
+      ? [{ t: 0, page: 0 }, ...turns, ...(sync?.end !== undefined ? [{ t: sync.end, page: 0 }] : [])]
+      : undefined;
     const speakers = new Map(take?.body.speakers?.map((s) => [s.sp, s.name]));
     const source: RecapSource = {
       id,
       event,
       from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
       pictures: media.pictures,
+      slideCount: media.slideCount,
+      ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
       ...(transcript ? { transcript } : {}),
       ...(recording.durationMs ? { durationMs: recording.durationMs } : {}),
       ...(opts.review ? { reviewOnly: true } : {}),
@@ -672,7 +689,7 @@ export async function nextRecap(opts: RecapOptions): Promise<RecapInput | undefi
         session: recording.title,
         slides: candidate.deck.body.title,
         pictures: media.visuals,
-        transcript: talk && !recording.audio ? buildTranscriptPromptLines(talk.segs, turns, speakers) : undefined,
+        transcript: talk && !recording.audio ? buildTranscriptPromptLines(talk.segs, timeline, speakers) : undefined,
         ...(recording.audio && transcript ? { repair: true } : {}),
         audio: recording.audio ? { cid: recording.audio.cid, mime: recording.audio.type } : undefined,
       },

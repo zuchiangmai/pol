@@ -181,6 +181,37 @@ test("the bot menu supports keyboard, reactions and quoting, leaving a link or s
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
 });
 
+test("a completed reply offers one copy action, retry and handoff through its message menu", async () => {
+  const retry = vi.fn();
+  const handoff = vi.fn();
+  render(
+    <Message
+      text="Ready"
+      kind="assistant"
+      toast={vi.fn()}
+      t={(key) => key}
+      onReply={vi.fn()}
+      taskActions={{ followUp: false, disabled: false, onRetry: retry, onHandoff: handoff }}
+    >
+      <span>Ready</span>
+    </Message>,
+  );
+  await vi.waitFor(() => get(".dm-message-trigger"));
+  expect(document.body.textContent).toBe("Ready");
+  get(".dm-message-trigger").click();
+  await vi.waitFor(() => get('[role="menu"]'));
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent)).toEqual(["Reply", "Copy", "Retry", "Handoff"]);
+  choose("Handoff");
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  expect(handoff).toHaveBeenCalledTimes(1);
+  expect(retry).not.toHaveBeenCalled();
+  expect(rightClick(get(".dm-message"))).toBe(false);
+  await vi.waitFor(() => get('[role="menu"]'));
+  choose("Retry");
+  await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
 test("a generated file offers a local download without opening the attachment", async () => {
   const names: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {

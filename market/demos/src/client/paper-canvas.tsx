@@ -1,6 +1,9 @@
+import { type RecapSource, recapSlidesHref } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
+import { Icon } from "@pol/ui-kit/figures";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   type AdoptTarget,
   type DemosDeliverable,
@@ -21,6 +24,7 @@ import {
   deliverableKindLabel,
   outcomeErrorMessage,
 } from "./shared.ts";
+import "./paper-canvas.css";
 
 interface PaperCanvasProps {
   readonly useFile: DemosProps["useFile"];
@@ -28,6 +32,7 @@ interface PaperCanvasProps {
   readonly deliverable: DemosDeliverable;
   readonly deliverables: readonly DemosDeliverable[];
   readonly pair?: string | undefined;
+  readonly source?: RecapSource | undefined;
   readonly receipts: readonly DemosReceipt[];
   readonly canManageCity: boolean;
   readonly cityClosed: boolean;
@@ -42,8 +47,30 @@ interface PaperCanvasProps {
   readonly t: DemosTranslator;
 }
 
+function editionsOf(drafts: readonly DemosDeliverable[]) {
+  const editions = drafts.map(({ id, body }) => ({ id, data: parseBodyJson(body) }));
+  const manuscript = editions.find(({ data }) => data?.edition === "manuscript");
+  const article = editions.find(({ data }) => data?.edition === "story");
+  if (!manuscript || !article) return;
+  return { manuscript: manuscript.id, article: article.id, verbatim: manuscript.data?.verbatim === true };
+}
+
+function Transcript({ text, timeLabel }: { readonly text: string; readonly timeLabel?: string | undefined }) {
+  return Array.from(text.matchAll(/^(.+)$/gm), (match) => {
+    const cue = /^\[(\d{1,4}:\d\d(?::\d\d)?)\]\s?/.exec(match[0]);
+    const time = cue?.[1] ?? (match.index === 0 ? timeLabel : undefined);
+    return (
+      <div className="dm-recording-line" key={match.index}>
+        <time dir="ltr">{time}</time>
+        <p dir="auto">{match[0].slice(cue?.[0].length ?? 0)}</p>
+      </div>
+    );
+  });
+}
+
 export function PaperCanvasPane({
   pair,
+  source,
   useFile,
   job,
   deliverable,
@@ -61,19 +88,10 @@ export function PaperCanvasPane({
   onClose,
   t,
 }: PaperCanvasProps): ReactNode {
-  const [view, setView] = useState<"illustrated" | "manuscript">("illustrated");
-  const edition = pair ? (parseBodyJson(deliverable.body)?.edition === "manuscript" ? "manuscript" : "illustrated") : view;
-  const selectEdition = (next: "illustrated" | "manuscript") => {
-    if (!pair) {
-      setView(next);
-      return;
-    }
-    const target = deliverables.find((item) => parseBodyJson(item.body)?.edition === (next === "illustrated" ? "story" : "manuscript"));
-    if (target) onSelectDeliverable(target.id);
-  };
-  const [copiedMdId, setCopiedMdId] = useState<string | null>(null);
-  const [copiedTextId, setCopiedTextId] = useState<string | null>(null);
-  const preview = previewDeliverable(deliverable);
+  const editions = useMemo(() => (pair ? editionsOf(deliverables) : undefined), [pair, deliverables]);
+  const edition = editions && (deliverable.id === editions.manuscript ? "manuscript" : "story");
+  const [copied, setCopied] = useState<{ id: string; format: "text" | "markdown" }>();
+  const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
   const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
   const latestReceipt = matchingReceipts[0];
 
@@ -84,36 +102,36 @@ export function PaperCanvasPane({
     }
   };
 
-  const handleCopyMarkdown = async (): Promise<void> => {
-    const md = deliverableToMarkdown(deliverable);
-    await copyToClipboardSafe(md);
-    setCopiedMdId(deliverable.id);
-  };
-
-  const handleCopyCleanText = async (): Promise<void> => {
-    const cleanText = deliverableToCleanArticleText(deliverable);
-    await copyToClipboardSafe(cleanText);
-    setCopiedTextId(deliverable.id);
+  const copy = async (format: "text" | "markdown"): Promise<void> => {
+    const text = format === "text" ? deliverableToCleanArticleText(deliverable) : deliverableToMarkdown(deliverable);
+    if (!(await copyToClipboardSafe(text))) {
+      setCopied(undefined);
+      toast(t("Couldn’t copy."), true);
+    } else if (pair || (preview.kind === "post_article" && format === "markdown")) toast(t("Copied"));
+    else setCopied({ id: deliverable.id, format });
   };
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
-  const articleBlocks =
-    preview.kind === "post_article"
-      ? !pair && edition === "manuscript"
-        ? preview.blocks.filter((b) => b.kind !== "image" && b.kind !== "divider")
-        : preview.blocks
-      : [];
+  const article = preview.kind === "post_article";
+  const slides = article ? preview.transcriptSlides : undefined;
+  const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;
+  const partial = slides && preview.kind === "post_article" && preview.blocks.filter((b) => b.kind === "image").length < slides;
 
   return (
-    <aside className="dm-canvas-pane" aria-label={t("Canvas")}>
+    <aside
+      className="dm-canvas-pane"
+      aria-label={t("Canvas")}
+      data-recap={editions ? "" : undefined}
+      data-reader={article ? "" : undefined}
+    >
       <div className="dm-drawer-top">
         <div className="dm-acts">
           {onBackToProfile ? (
-            <button type="button" className="dm-pill-btn" onClick={onBackToProfile}>
-              ← {t("Profile")}
+            <button type="button" className={article ? "dm-icon-pill" : "dm-pill-btn"} aria-label={t("Profile")} onClick={onBackToProfile}>
+              ← {article ? null : t("Profile")}
             </button>
           ) : null}
-          <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>
+          {article ? null : <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>}
           {latestReceipt ? (
             <>
               <span className="dm-badge" data-tone="ok">
@@ -124,29 +142,31 @@ export function PaperCanvasPane({
           ) : null}
         </div>
 
+        {editions ? (
+          <nav className="dm-seg-bar dm-canvas-editions" aria-label={t("Article Edition")}>
+            <button
+              type="button"
+              className="dm-seg-btn"
+              data-edition="manuscript"
+              aria-pressed={edition === "manuscript"}
+              onClick={() => onSelectDeliverable(editions.manuscript)}
+            >
+              {editions.verbatim ? t("Slides + Transcript") : t("Edited Transcript")}
+            </button>
+            <button
+              type="button"
+              className="dm-seg-btn"
+              data-edition="illustrated"
+              aria-pressed={edition === "story"}
+              onClick={() => onSelectDeliverable(editions.article)}
+            >
+              {t("Edited Article")}
+            </button>
+          </nav>
+        ) : article ? (
+          <span className="dm-paper-kind">{deliverableKindLabel(deliverable.kind, t)}</span>
+        ) : null}
         <div className="dm-acts">
-          {preview.kind === "post_article" ? (
-            <nav className="dm-seg-bar dm-canvas-editions" aria-label={t("Article Edition")}>
-              <button
-                type="button"
-                className="dm-seg-btn"
-                data-edition="illustrated"
-                aria-pressed={edition === "illustrated"}
-                onClick={() => selectEdition("illustrated")}
-              >
-                {t("Illustrated")}
-              </button>
-              <button
-                type="button"
-                className="dm-seg-btn"
-                data-edition="manuscript"
-                aria-pressed={edition === "manuscript"}
-                onClick={() => selectEdition("manuscript")}
-              >
-                {t("Manuscript")}
-              </button>
-            </nav>
-          ) : null}
           <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
             ×
           </button>
@@ -171,18 +191,23 @@ export function PaperCanvasPane({
 
       <div className="dm-paper-scroll">
         {actionCard ?? (
-          <article className="dm-paper-doc" data-article-edition={preview.kind === "post_article" ? edition : undefined}>
+          <article className="dm-paper-doc" data-article-edition={edition}>
             {preview.kind === "post_article" ? (
               <div className="dm-article">
                 <h2 className="dm-article-title" dir="auto">
                   {preview.title}
                 </h2>
+                {deck && slides ? (
+                  <a href={recapSlidesHref(deck)} className="dm-deck-link">
+                    {partial ? t("View all {count} slides", { count: slides }) : t("Open Slides")}
+                  </a>
+                ) : null}
                 {preview.lead ? (
                   <p className="dm-article-lead" dir="auto">
                     {preview.lead}
                   </p>
                 ) : null}
-                {articleBlocks.map((block) => {
+                {preview.blocks.map((block) => {
                   if (block.kind === "divider") return <hr key={block.id} className="dm-hr" />;
                   if (block.kind === "heading") {
                     return (
@@ -205,17 +230,26 @@ export function PaperCanvasPane({
                     );
                   }
                   if (block.kind === "image" && block.blob) {
+                    const caption = slides && block.slide ? t("Slide {number}", { number: block.slide }) : block.caption;
                     return (
                       <figure key={block.id} className="dm-figure dm-slide-figure">
                         <ArticleImage
                           className="dm-img dm-slide-img"
                           blob={block.blob}
-                          alt={block.caption ?? block.blob.alt ?? preview.title}
+                          alt={caption ?? block.blob.alt ?? preview.title}
                           useFile={useFile}
                         />
-                        {block.caption ? <figcaption className="dm-caption">{block.caption}</figcaption> : null}
+                        {caption ? (
+                          <figcaption className="dm-caption">
+                            {caption}
+                            {block.timeLabel ? <time dir="ltr">{block.timeLabel}</time> : null}
+                          </figcaption>
+                        ) : null}
                       </figure>
                     );
+                  }
+                  if (slides && block.kind === "paragraph") {
+                    return <Transcript key={block.id} text={block.text ?? ""} timeLabel={block.timeLabel} />;
                   }
                   if (block.timeLabel) {
                     return (
@@ -300,37 +334,78 @@ export function PaperCanvasPane({
 
       {actionCard ? null : (
         <div className="dm-canvas-foot">
-          <div className="dm-acts">
-            {preview.kind === "post_article" ? (
-              <Button type="button" variant="ghost" onClick={() => void handleCopyCleanText()}>
-                {copiedTextId === deliverable.id ? t("Copied") : t("Copy Text")}
-              </Button>
-            ) : null}
-            <Button type="button" variant="ghost" onClick={() => void handleCopyMarkdown()}>
-              {copiedMdId === deliverable.id ? t("Copied") : t("Copy Markdown")}
-            </Button>
-          </div>
+          {pair ? (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button type="button" variant="ghost">
+                  {t("Copy")}
+                  <Icon name="i-down" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent side="top" aria-label={t("Copy")}>
+                <PopoverClose asChild>
+                  <button type="button" className="dm-dock-menu-item" onClick={() => void copy("text")}>
+                    {t("Copy Text")}
+                  </button>
+                </PopoverClose>
+                <PopoverClose asChild>
+                  <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
+                    {t("Copy Markdown")}
+                  </button>
+                </PopoverClose>
+              </PopoverContent>
+            </Popover>
+          ) : (
+            <div className="dm-acts">
+              {preview.kind === "post_article" ? (
+                <Button type="button" variant="ghost" onClick={() => void copy("text")}>
+                  {copied?.id === deliverable.id && copied.format === "text" ? t("Copied") : t("Copy Text")}
+                </Button>
+              ) : null}
+              {article ? (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button type="button" variant="ghost" aria-label={t("More")}>
+                      <Icon name="i-more" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" aria-label={t("More")}>
+                    <PopoverClose asChild>
+                      <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
+                        {t("Copy Markdown")}
+                      </button>
+                    </PopoverClose>
+                    {!cityClosed ? (
+                      <PopoverClose asChild>
+                        <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
+                          {t("Publish Note")}
+                        </button>
+                      </PopoverClose>
+                    ) : null}
+                  </PopoverContent>
+                </Popover>
+              ) : (
+                <Button type="button" variant="ghost" onClick={() => void copy("markdown")}>
+                  {copied?.id === deliverable.id && copied.format === "markdown" ? t("Copied") : t("Copy Markdown")}
+                </Button>
+              )}
+            </div>
+          )}
 
           <div className="dm-acts">
-            {navSpec ? (
-              <Button type="button" variant="ghost" onClick={() => go(navSpec.route)}>
+            {navSpec && !pair ? (
+              <Button type="button" variant={article ? "primary" : "ghost"} onClick={() => go(navSpec.route)}>
                 {navSpec.label}
               </Button>
             ) : null}
 
             {pair ? (
-              <Button type="button" variant="primary" onClick={() => go(pair)}>
+              <Button type="button" variant="primary" onClick={() => go(edition ? `${pair}/${edition}` : pair)}>
                 {t("Open in Post")}
               </Button>
-            ) : (
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
+            ) : !article || !navSpec ? (
+              <Button type="button" variant={article ? "primary" : "ghost"} disabled={busy} onClick={() => void handleAdopt("post_draft")}>
                 {t("Save Draft")}
-              </Button>
-            )}
-
-            {!pair && deliverable.kind === "post_article" && !cityClosed ? (
-              <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("post_note")}>
-                {t("Publish Note")}
               </Button>
             ) : null}
 

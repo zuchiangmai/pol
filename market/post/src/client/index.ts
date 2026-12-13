@@ -235,7 +235,7 @@ export function apply(ctx: Context): void {
     takeDownNote: async (key) => {
       await cmds.takeDown({ id: key });
     },
-    syncRecaps: async (job) => (await cmds.syncRecaps(job ? { job } : {})).draftId,
+    syncRecaps: async (request) => (await cmds.syncRecaps(request ?? {})).draftId,
     refreshConnections: async () => {
       await cmds.refreshConnections();
     },

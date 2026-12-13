@@ -8,55 +8,6 @@ import {
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
 
-export const CONTENT_RECORDING_PPT_STARTER = "Synthesize recording and PPT into an illustrated article";
-
-const POL_STARTER_PROMPTS: readonly string[] = [
-  "Check today’s events, room conflicts, and pending notices",
-  "Prepare a weekly city operations briefing for Notices",
-  "Hand off latest Archive recording and deck to Content",
-  "Summarize recent residents, roles, and active city services",
-];
-
-const CONTENT_STARTER_PROMPTS: readonly string[] = [
-  CONTENT_RECORDING_PPT_STARTER,
-  "Turn an Archive talk recording and deck into a publishable article",
-  "Polish talk transcript into a clean publishable article",
-];
-
-const CUSTOM_BOT_STARTER_PROMPTS: readonly string[] = [
-  "Check today’s events, room conflicts, and pending notices",
-  CONTENT_RECORDING_PPT_STARTER,
-  "Organize raw seminar links and notes into tagged Archive items",
-  "Prepare a weekly city operations briefing for Notices",
-];
-
-const STARTER_PROMPTS_BY_BOT: Readonly<Record<string, readonly string[]>> = {
-  pol: POL_STARTER_PROMPTS,
-  content: CONTENT_STARTER_PROMPTS,
-};
-
-const STARTER_PROMPTS_BY_ROLE: Readonly<Record<AgentRoleId, readonly string[]>> = {
-  general: CUSTOM_BOT_STARTER_PROMPTS,
-  editor: CONTENT_STARTER_PROMPTS,
-  curator: [
-    "Organize raw seminar links and notes into tagged Archive items",
-    "Extract key references and takeaways from attached notes",
-    "Watch for new Archive transcripts and prepare clean summaries",
-  ],
-  clerk: [
-    "Check room availability and draft a Friday venue notice",
-    "Prepare a weekly city operations briefing for Notices",
-    "Resolve schedule overlaps across upcoming sessions",
-  ],
-};
-
-export function starterPromptsForBot(bot: Pick<DemosBot, "id" | "role" | "custom">): readonly string[] {
-  if (!bot.custom && STARTER_PROMPTS_BY_BOT[bot.id]) {
-    return STARTER_PROMPTS_BY_BOT[bot.id] ?? POL_STARTER_PROMPTS;
-  }
-  return STARTER_PROMPTS_BY_ROLE[bot.role];
-}
-
 export function hexId(bytes: Uint8Array): string {
   let out = "";
   for (const b of bytes) out += b.toString(16).padStart(2, "0");

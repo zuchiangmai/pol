@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { readTranscript, recapDelay } from "@pol/app-kit";
+import { RECAP_BOT, RECAP_DEFAULT_DELAY, readTranscript, recapDelay } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -678,7 +678,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         event: { type: "string", description: "An Archive event URL or its slug." },
         missingOnly: { type: "boolean" },
-        period: { type: "string", enum: ["today", "week", "lastWeek"] },
+        period: { type: "string", enum: ["today", "yesterday", "week", "lastWeek"] },
         cursor: { type: "string" },
       },
     },
@@ -1115,6 +1115,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const source = ctx.store?.recap(ctx.jobId);
       if (source) {
         if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
+        if (summary.length > 1000) throw new Error("Shorten your draft summary to 1000 characters.");
         if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
         const raw = !source.audio && source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
@@ -1247,6 +1248,21 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         await opts.onDeliverableAdded(ctx.jobId, deliverable);
       }
 
+      if (source && bodyRecord?.verbatim === true) {
+        const slidesShown = asArray(bodyRecord.blocks)?.filter((b) => asObject(b)?.kind === "image").length;
+        return {
+          ok: true,
+          deliverable: {
+            id: deliverable.id,
+            kind,
+            title,
+            edition: "manuscript",
+            verbatim: true,
+            slideCount: bodyRecord.slideCount,
+            slidesShown,
+          },
+        };
+      }
       return { ok: true, deliverable };
     },
   };
@@ -1462,7 +1478,6 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const VALID_ROUTINE_EVENTS = new Set(["ev/event", "arc/item", "bulletin/notice", "tape/take", "tape/reel", "post/page"]);
 
   const isValidRoutineScheduleString = (raw: string): boolean => {
-    if (recapDelay(raw) !== undefined) return true;
     if (/^once:(\d+)$/.test(raw)) {
       const ms = Number(raw.slice(5));
       return Number.isSafeInteger(ms) && ms > 0;
@@ -1528,21 +1543,102 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
     },
   };
 
+  const canManageRecaps = (ctx: ToolRunContext) =>
+    ctx.bot?.trim() === RECAP_BOT &&
+    ctx.owner === ctx.city &&
+    ctx.publication?.kind !== "routine" &&
+    ctx.is?.(ctx.asker, "coordinator") === true;
+  const recapSettings = (input: Record<string, unknown>) =>
+    Object.keys(input).every((key) => key === "schedule" || key === "enabled" || key === "id") &&
+    (input.enabled === undefined || typeof input.enabled === "boolean") &&
+    (input.id === undefined || (typeof input.id === "string" && input.id.trim() !== ""));
+  const saveChatRoutine = (input: Record<string, unknown>, ctx: ToolRunContext) => {
+    const bot = ctx.bot?.trim();
+    if (!bot) throw new Error("routine_save requires an active persistent bot session");
+    const store = ctx.store ?? opts.store;
+    if (!store) throw new Error("agent store is not configured");
+    const rawSchedule = typeof input.schedule === "string" ? input.schedule.trim() || undefined : undefined;
+    const enabled = input.enabled !== false;
+    const id = typeof input.id === "string" ? input.id.trim() || undefined : undefined;
+    if (rawSchedule?.startsWith("after-event:")) {
+      if (!canManageRecaps(ctx)) throw new SvcFailure("deny", "Only a city coordinator can manage event recaps in a chat with Pol.");
+      if (recapDelay(rawSchedule) === undefined) throw new Error("Use after-event:<minutes> with a whole number from 0 to 1440.");
+      if (!recapSettings(input))
+        throw new Error("Event recaps cover all eligible public events. Only send schedule and enabled. Never broaden a narrower request.");
+      const existing = store.listRoutines(ctx.city, ctx.city, RECAP_BOT).find((item) => recapDelay(item.schedule) !== undefined);
+      if (id && id !== existing?.id) throw new Error("That event recap routine has changed. Check it again.");
+      if (!enabled) return existing?.enabled ? store.saveRoutine({ ...existing, enabled, now: readNow(ctx) }) : existing;
+      if (ctx.publication?.kind !== "approved") throw new SvcFailure("deny", "Event recaps require approval.");
+      return store.saveRoutine({
+        ...(existing ?? {
+          city: ctx.city,
+          owner: ctx.city,
+          bot,
+          role: ctx.role ?? "general",
+          name: "Event Recaps",
+          prompt: "Use the original language.",
+          triggerKind: "schedule",
+          timezone: "UTC",
+          plugins: [],
+        }),
+        asker: ctx.asker,
+        enabled,
+        schedule: rawSchedule,
+        now: readNow(ctx),
+      });
+    }
+    if (id && recapDelay(store.getRoutine(ctx.city, id)?.schedule) !== undefined)
+      throw new Error("Use after-event:<minutes> to change or pause event recaps.");
+    const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
+    if (!name) throw new Error("routine_save requires a non-empty name");
+    const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
+    if (!prompt) throw new Error("routine_save requires a non-empty prompt");
+    const rawEvent = typeof input.eventType === "string" && input.eventType.trim() !== "" ? input.eventType.trim() : undefined;
+    if (rawEvent !== undefined && !VALID_ROUTINE_EVENTS.has(rawEvent)) {
+      throw new Error(`eventType must be one of ${[...VALID_ROUTINE_EVENTS].join(", ")}`);
+    }
+    const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
+    if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
+      throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<0-1440>");
+    }
+    const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: rawTz }).format(new Date(0));
+    } catch {
+      throw new Error(`invalid timezone ${rawTz}`);
+    }
+    return store.saveRoutine({
+      ...(id ? { id } : {}),
+      city: ctx.city,
+      owner: ctx.owner ?? ctx.asker,
+      asker: ctx.asker,
+      bot,
+      role: ctx.role ?? "general",
+      name,
+      prompt,
+      enabled,
+      triggerKind: rawEvent ? "event" : "schedule",
+      ...(schedule ? { schedule, timezone: rawTz } : {}),
+      ...(rawEvent ? { eventType: rawEvent } : {}),
+      ...(ctx.allowedPlugins !== undefined ? { plugins: [...ctx.allowedPlugins] } : {}),
+      now: readNow(ctx),
+    });
+  };
+
   const routineSaveTool: AgentTool = {
     name: "routine_save",
     description:
-      "Create, schedule, or toggle an automated Routine for the active bot directly from conversation (renders an inline Routine switch card).",
+      "Schedule or pause recurring work. For city Pol event drafts use only schedule and optional enabled. The single routine covers all eligible public events. Never widen a request for a subset. For other routines supply name and prompt.",
     requiresBot: true,
     parameters: {
       type: "object",
-      required: ["name", "prompt"],
+      additionalProperties: false,
       properties: {
-        name: { type: "string", description: "Concise Routine title shown on the switch card." },
-        prompt: { type: "string", description: "Self-contained workflow instruction the bot runs when triggered." },
+        name: { type: "string", description: "Required title except for after-event." },
+        prompt: { type: "string", description: "Required instructions except for after-event." },
         schedule: {
           type: "string",
-          description:
-            "Time schedule matching `daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, `once:<epochMs>`, or `after-event:30` on city Pol for two reviewed Post drafts 30 minutes after public events.",
+          description: `daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<minutes> (0–1440, default after-event:${RECAP_DEFAULT_DELAY}) for Slides + Transcript and an Edited Article in Post drafts. Enabling and changes require review.`,
         },
         eventType: {
           type: "string",
@@ -1554,52 +1650,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         id: { type: "string", description: "Optional existing Routine identifier to update or toggle." },
       },
     },
-    needsApproval: (input) =>
-      typeof input.schedule === "string" && recapDelay(input.schedule.trim()) !== undefined && input.enabled !== false,
+    needsApproval: (input, ctx) =>
+      typeof input.schedule === "string" &&
+      recapDelay(input.schedule.trim()) !== undefined &&
+      input.enabled !== false &&
+      recapSettings(input) &&
+      canManageRecaps(ctx),
     async execute(input, ctx) {
-      const bot = ctx.bot?.trim();
-      if (!bot) throw new Error("routine_save requires an active persistent bot session");
-      const store = ctx.store ?? opts.store;
-      if (!store) throw new Error("agent store is not configured");
-      const name = typeof input.name === "string" ? input.name.trim().slice(0, 120) : "";
-      if (!name) throw new Error("routine_save requires a non-empty name");
-      const prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, 4000) : "";
-      if (!prompt) throw new Error("routine_save requires a non-empty prompt");
-      const rawEvent = typeof input.eventType === "string" && input.eventType.trim() !== "" ? input.eventType.trim() : undefined;
-      const rawSchedule = typeof input.schedule === "string" && input.schedule.trim() !== "" ? input.schedule.trim() : undefined;
-      if (rawEvent !== undefined && !VALID_ROUTINE_EVENTS.has(rawEvent)) {
-        throw new Error(`eventType must be one of ${[...VALID_ROUTINE_EVENTS].join(", ")}`);
-      }
-      const schedule = rawEvent === undefined ? (rawSchedule ?? "daily:08:00") : undefined;
-      if (recapDelay(schedule) !== undefined && !ctx.is?.(ctx.asker, "coordinator"))
-        throw new SvcFailure("deny", "Only a city coordinator can enable event recaps.");
-      if (schedule !== undefined && !isValidRoutineScheduleString(schedule)) {
-        throw new Error("schedule must match daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM, once:<epochMs>, or after-event:<0-1440>");
-      }
-      const rawTz = typeof input.timezone === "string" && input.timezone.trim() !== "" ? input.timezone.trim() : "UTC";
-      try {
-        new Intl.DateTimeFormat("en-US", { timeZone: rawTz }).format(new Date(0));
-      } catch {
-        throw new Error(`invalid timezone ${rawTz}`);
-      }
-      const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
-      const enabled = input.enabled !== false;
-      const saved = store.saveRoutine({
-        ...(id ? { id } : {}),
-        city: ctx.city,
-        owner: ctx.owner ?? ctx.asker,
-        asker: ctx.asker,
-        bot,
-        role: ctx.role ?? "general",
-        name,
-        prompt,
-        enabled,
-        triggerKind: rawEvent ? "event" : "schedule",
-        ...(schedule ? { schedule, timezone: rawTz } : {}),
-        ...(rawEvent ? { eventType: rawEvent } : {}),
-        ...(ctx.allowedPlugins !== undefined ? { plugins: [...ctx.allowedPlugins] } : {}),
-        now: readNow(ctx),
-      });
+      const saved = saveChatRoutine(input, ctx);
+      if (!saved) return { ok: true, enabled: false };
       return {
         ok: true,
         widget: "routine",

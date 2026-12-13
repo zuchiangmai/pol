@@ -7,10 +7,11 @@ import { type DemosDeliverable, previewDeliverable } from "../model.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
+import { ChatHeader } from "./chat-header.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath } from "./shared.ts";
+import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapSourceFor } from "./shared.ts";
 import { draftFor } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -80,7 +81,7 @@ export function DemosPage({
       return;
     }
     setReturned({ source, job: target.job, bot: target.bot, deliverables: [item] });
-    uiActions.openCanvas({ job: target.job, deliverableId: item.id });
+    uiActions.openCanvas({ job: target.job, deliverableId: item.id }, false);
   };
 
   useEffect(() => {
@@ -130,12 +131,41 @@ export function DemosPage({
   const actionPreview = canvasDeliverable?.kind === "plugin_actions" ? previewDeliverable(canvasDeliverable) : undefined;
 
   const backTarget = { label: t("Home"), go: () => go("/") };
-  const plain = <PageBar title={title} picture={null} back={backTarget} />;
+  const mast = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (!mast.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setCompact(entry.contentRect.width <= 760);
+    });
+    observer.observe(mast.current);
+    return () => observer.disconnect();
+  }, []);
+  const header =
+    snap.ready && snap.canManageCity && snap.bots.length ? (
+      <ChatHeader
+        key={snap.activeBot.id}
+        snap={snap}
+        activeForCurrentBot={activeForCurrentBot}
+        ui={ui}
+        uiActions={uiActions}
+        isWebLocked={isWebLocked}
+        saving={lifecycle.saving}
+        duplicate={lifecycle.duplicate}
+        adopt={adopt}
+        go={go}
+        toast={toast}
+        t={t}
+      />
+    ) : undefined;
+  const plain = <PageBar title={title} picture={null} back={backTarget} named={!compact || !header} actions={header} />;
   const bar =
     renderFactorySlot(
       "city.bar",
       {
         title,
+        actions: header,
+        named: !compact || !header,
         picture: { app: { icon: "p-grammateus", color: "green" } },
       },
       { fallback: plain },
@@ -146,40 +176,31 @@ export function DemosPage({
     const ed = ui.botEditor;
     if (!ed) return;
     if (removeBot && ed.id) return lifecycle.requestDelete(ed.id);
-    const nextPrompt = ed.custom ? ed.description.trim() : ed.prompt;
-    const res = await saveBot({
-      ...(ed.id ? { id: ed.id } : {}),
-      name: ed.name.trim() || "Agent",
-      icon: ed.icon,
-      scope: "city",
-      role: ed.role,
-      prompt: nextPrompt,
-      plugins: ed.plugins,
-    });
-    if (res.ok) {
-      if (ed.mode === "create" && ed.replaceSourceBotId) {
-        const patch = computeReplaceBotSidebarPatch({
-          bots: [...snap.bots, res.data.bot],
-          pinnedBots: snap.pinnedBots,
-          hiddenBots: snap.hiddenBots,
-          botOrder: snap.botOrder,
-          sourceBotId: ed.replaceSourceBotId,
-          targetBotId: res.data.bot.id,
-        });
-        uiActions.syncDraftBot(res.data.bot.id);
-        void configure({ bot: res.data.bot.id, ...patch });
-      }
-      uiActions.closeBotEditor();
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t save Agent settings. Try again.")), true);
+    const name = ed.name.trim();
+    if (!name) return;
+    const saved = await lifecycle.save({ ...(ed.id ? { id: ed.id } : {}), name, icon: ed.icon });
+    if (!saved) return;
+    if (ed.mode === "create" && ed.replaceSourceBotId) {
+      const patch = computeReplaceBotSidebarPatch({
+        bots: [...snap.bots, saved],
+        pinnedBots: snap.pinnedBots,
+        hiddenBots: snap.hiddenBots,
+        botOrder: snap.botOrder,
+        sourceBotId: ed.replaceSourceBotId,
+        targetBotId: saved.id,
+      });
+      void configure({ bot: saved.id, ...patch });
     }
+    uiActions.closeBotEditor();
   };
 
   const drawerMode = !ui.drawerOpen || !snap.bots.length ? "closed" : canvasDeliverable ? "canvas" : "open";
 
   return (
     <div className="frame dm-root">
-      {bar}
+      <div ref={mast} className="dm-mast">
+        {bar}
+      </div>
       {line}
       {!snap.ready ? (
         <main className="dm-skeleton-wrap">
@@ -200,7 +221,6 @@ export function DemosPage({
         <>
           <div className="dm-shell" data-drawer={drawerMode}>
             <AgentRosterDock
-              me={snap.me}
               activeBot={snap.activeBot}
               bots={snap.bots}
               deletedBots={snap.deletedBots}
@@ -216,7 +236,6 @@ export function DemosPage({
               botStatuses={snap.botStatuses}
               tasks={snap.tasks}
               allAgentsOpen={ui.allAgentsOpen}
-              connectorsOpen={ui.connectorsOpen}
               configure={configure}
               onSelectBot={(botId) => {
                 visit.current += 1;
@@ -224,9 +243,9 @@ export function DemosPage({
                 uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
               }}
+              onDuplicateBot={lifecycle.duplicate}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
-              onSetConnectorsOpen={(openFlag) => uiActions.setConnectorsOpen(openFlag)}
               toast={toast}
               t={t}
             />
@@ -234,6 +253,7 @@ export function DemosPage({
             {snap.bots.length ? (
               <HomeChatStage
                 key={snap.activeBot.id}
+                composerInputRef={lifecycle.composerInputRef}
                 useFile={useFile}
                 snap={snap}
                 {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
@@ -261,6 +281,7 @@ export function DemosPage({
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
                   pair={recapPath("events" in canvasTask ? canvasTask : undefined)}
+                  source={recapSourceFor("events" in canvasTask ? canvasTask : undefined)}
                   key={JSON.stringify([canvasTask.job, canvasDeliverable.id])}
                   actionCard={
                     actionPreview?.kind === "plugin_actions" ? (
@@ -307,6 +328,8 @@ export function DemosPage({
                   libraryTasks={snap.libraryTasks}
                   starredItems={snap.starredItems}
                   activeBot={snap.activeBot}
+                  onRename={async (name) => Boolean(await lifecycle.save({ id: snap.activeBot.id, name }))}
+                  renameDisabled={snap.busy || snap.cityClosed || lifecycle.saving}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
                   memories={snap.memories}

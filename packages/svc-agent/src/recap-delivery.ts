@@ -10,6 +10,7 @@ import {
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { formatClock } from "./manuscript-compose.ts";
+import { sourceTranscript } from "./recap-transcript.ts";
 import type { DeliverableItem } from "./store.ts";
 
 const captionPath = "inputs/recap-captions.json";
@@ -83,17 +84,10 @@ function seconds(label: unknown) {
     .map(Number)
     .reduce((n, part) => n * 60 + part);
 }
-interface Speech {
-  readonly t: number;
-  readonly d: number;
-  readonly text: string;
-  readonly sp?: string;
-}
-
 const normalize = (s: string) => s.replace(/\s+/gu, " ").trim();
-const covers = (cue: Speech, time: number) => time >= Math.floor(cue.t / 1000) && time <= Math.floor((cue.t + cue.d) / 1000);
+const covers = (cue: TranscriptSeg, time: number) => time >= Math.floor(cue.t / 1000) && time <= Math.floor((cue.t + cue.d) / 1000);
 
-function matchesQuote(spoken: readonly Speech[], time: number, text: string): boolean {
+function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: string): boolean {
   const wanted = normalize(text);
   if (!wanted) return false;
   return spoken.some((cue, index) => {
@@ -113,33 +107,19 @@ function matchesQuote(spoken: readonly Speech[], time: number, text: string): bo
   });
 }
 
-function checkCoverage(spoken: readonly Speech[], anchors: readonly number[]) {
-  const first = spoken[0],
-    last = spoken.at(-1);
-  if (!first || !last) return;
-  const span = last.t - first.t;
-  if (!anchors.some((t) => t >= Math.floor((first.t + span * 0.8) / 1000)))
-    throw new Error("Cover the closing discussion with a timeLabel from the last part of the transcript.");
-  if (span < 600_000) return;
-  const opening = Math.ceil((first.t + span * 0.25) / 1000);
-  const closing = Math.floor((first.t + span * 0.75) / 1000);
-  if (!anchors.some((t) => t <= opening)) throw new Error("Cover the opening of the talk with a timestamp from the first quarter.");
-  if (spoken.some((s) => s.t / 1000 > opening && s.t / 1000 < closing) && !anchors.some((t) => t > opening && t < closing))
-    throw new Error("Include the middle of the talk with a timestamped paragraph.");
-}
-
 export function bindRecapEdition(
   source: RecapSource,
   raw: unknown,
   previous: readonly DeliverableItem[],
-  segs: readonly Speech[] | undefined,
+  segs: readonly TranscriptSeg[] | undefined,
 ) {
   const body = asObject(raw);
   if (!segs?.length || !body) throw new Error("Read the session transcript before delivering either edition.");
-  const spoken = segs.filter((s) => s.text.trim().length > 0);
-  const last = spoken.at(-1);
-  if (!last) throw new Error("This recording contains no speech.");
-  const anchors: number[] = [];
+  const spoken = segs.filter((s) => s.text.trim()).sort((a, b) => a.t - b.t);
+  if (!spoken.length) throw new Error("This recording contains no speech.");
+  if (previous.some((item) => readRecapEdition(item.body, source)?.edition === body.edition))
+    throw new Error("That edition has already been submitted. Deliver the other edition.");
+  if (body.edition === "manuscript") return sourceTranscript(source, spoken);
   const blocks = (asArray(body.blocks) ?? []).map((rawBlock) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
@@ -148,7 +128,6 @@ export function bindRecapEdition(
       const time = seconds(timeLabel);
       if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
         throw new Error("Use a timestamp from an actual spoken segment of this recording.");
-      if (b.kind === "paragraph" || b.kind === "quote") anchors.push(time);
       if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text)))
         throw new Error("Use an exact quotation at its actual recording time or convert it to a paraphrased paragraph.");
     }
@@ -173,10 +152,13 @@ export function bindRecapEdition(
   const draft = readRecapEdition(JSON.stringify(result), source);
   if (!draft)
     throw new Error(
-      "Provide body.edition story or manuscript, plain text paragraphs, an asset image for the story, and timeLabel on manuscript paragraphs and all quotes.",
+      "Use edition manuscript for Slides + Transcript, or story for an Edited Article with paragraphs, at least one supplied image and timestamps on quotes.",
     );
-  if (draft.edition === "manuscript") checkCoverage(spoken, anchors);
-  if (previous.some((item) => readRecapEdition(item.body, source)?.edition === draft.edition))
-    throw new Error("That edition has already been submitted. Deliver the other edition.");
-  return result;
+  const prose = draft.blocks
+    .filter((b) => b.kind === "paragraph" || b.kind === "quote")
+    .map((b) => b.text)
+    .join(" ");
+  if (normalize(prose) === normalize(spoken.map((s) => s.text).join(" ")))
+    throw new Error("Write a distinct Edited Article using the talk as evidence.");
+  return draft;
 }

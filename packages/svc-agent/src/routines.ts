@@ -541,6 +541,7 @@ export class RoutineScheduler {
         saved.schedule === routine.schedule &&
         saved.asker === routine.asker &&
         saved.prompt === routine.prompt &&
+        saved.lastCursor === routine.lastCursor &&
         saved.lastJob === routine.lastJob &&
         this.isCoordinator(asker)
       );
@@ -549,12 +550,13 @@ export class RoutineScheduler {
     const history = this.store.recapHistory(this.city);
     if (history.some((h) => h.state === "queued" || h.state === "running" || h.state === "waiting_approval"))
       return skip("already_running");
+    const resumedAt = Number(routine.lastCursor);
     const input = await nextRecap({
       storage,
       city: this.city,
       now,
       delay,
-      since: routine.createdAt,
+      since: Number.isSafeInteger(resumedAt) ? Math.max(routine.createdAt, resumedAt) : routine.createdAt,
       manual,
       history,
       ...(this.opts.is ? { is: this.opts.is } : {}),
@@ -568,7 +570,7 @@ export class RoutineScheduler {
       const ask = [
         `${RECAP_TASK_PREFIX + source.id}]`,
         editorialInstructions(!!source.audio),
-        `Editorial preference: ${routine.prompt}`,
+        `Apply compatible style preferences to the Edited Article only: ${routine.prompt}`,
       ].join("\n");
       const started = this.runner.start(
         asker,

@@ -1,4 +1,4 @@
-import { type DemosTaskDetail, parseBodyJson } from "./model.ts";
+import { type DemosDraftRef, type DemosTaskDetail, parseBodyJson } from "./model.ts";
 import { type DemosHomeTurn, projectHomeTurns } from "./turns.ts";
 
 interface ChatRow {
@@ -15,6 +15,25 @@ export function inChat(task: DemosTaskDetail): boolean | undefined {
     const mine = parseBodyJson(event.data)?.inChat;
     if (typeof mine === "boolean") return mine;
   }
+}
+
+export function selectedArticle(active: DemosTaskDetail | undefined, source: DemosTaskDetail | undefined, ref: DemosDraftRef) {
+  if (
+    !active ||
+    !source ||
+    active.state !== "done" ||
+    source.state !== "done" ||
+    active.tainted ||
+    source.tainted ||
+    active.scope !== source.scope ||
+    active.bot !== source.bot ||
+    active.owner !== source.owner ||
+    source.job !== ref.job ||
+    inChat(active) !== true ||
+    inChat(source) !== true
+  )
+    return;
+  return source.deliverables.find((item) => item.id === ref.deliverableId && item.kind === "post_article");
 }
 
 export function projectChat(active: DemosTaskDetail | undefined, tasks: readonly DemosTaskDetail[]) {

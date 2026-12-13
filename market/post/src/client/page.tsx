@@ -4,6 +4,7 @@ import {
   type DeckChapter,
   isDeckMaterial,
   newKey,
+  recapSlidesHref,
   ref,
   resolveCityDid,
   resolvedCreators,
@@ -114,7 +115,7 @@ import { extractDeckAssetsForDraft } from "./deck-slides.ts";
 import { LinkEvent } from "./link-event.tsx";
 import { SourceLoupe } from "./loupe.tsx";
 import { SendResults } from "./results.tsx";
-import { type EventDraftMode, postRouteOf } from "./route.ts";
+import { type EventDraftMode, postRouteOf, recapRouteOf } from "./route.ts";
 import type { SignInReturn } from "./sign-in.ts";
 import { EntityMatrixModal, InboxModule, ScheduleModule, SentModule } from "./views.tsx";
 
@@ -174,7 +175,7 @@ export interface PostFace {
   readonly setCredits?: (key: string, credits: CreatorCredits) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
-  readonly syncRecaps?: (job?: string) => Promise<string | undefined>;
+  readonly syncRecaps?: (request?: ReturnType<typeof recapRouteOf>) => Promise<string | undefined>;
   readonly startPlatformAuth: (platform: SocialPlatform, owner?: AccountOwner) => Promise<{ readonly kind: string; readonly url?: string }>;
   readonly connectPlatform: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
   readonly disconnectPlatform: (
@@ -578,12 +579,23 @@ export function PostPage(props: PostPageProps): ReactNode {
     () => (activeDraft?.id.startsWith("recap-") ? recapEdition(activeDraft, availableDrafts(snap.drafts)) : undefined),
     [activeDraft, snap.drafts],
   );
-  const editionName = (edition: "story" | "manuscript") => (edition === "story" ? t("Illustrated Story") : t("Edited Transcript"));
+  const peer = recap?.pairedDraftId ? snap.drafts.find((d) => d.id === recap.pairedDraftId) : undefined;
+  const editions = activeDraft && peer ? (recap?.edition === "manuscript" ? [activeDraft, peer] : [peer, activeDraft]) : undefined;
+  const editionName = (draft: PostDraft) =>
+    recapEdition(draft).edition === "story"
+      ? t("Edited Article")
+      : draft.transcriptSlides
+        ? t("Slides + Transcript")
+        : t("Edited Transcript");
+  const deck =
+    activeDraft?.transcriptSlides && recap?.edition === "manuscript"
+      ? activeDraft.blocks?.find((b) => b.kind === "image" && b.slide && b.media?.fromRef)?.media?.fromRef
+      : undefined;
 
   useEffect(() => {
     if (!syncRecaps) return;
     let live = true;
-    const requested = props.sub?.startsWith("recap/") ? props.sub.slice("recap/".length).trim() : undefined;
+    const requested = recapRouteOf(props.sub);
     const pull = () => {
       if (document.visibilityState !== "hidden")
         void syncRecaps(requested)
@@ -2285,7 +2297,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                           >
                             <div className="ps-row-meta">
                               <span className="ps-kind-tag">
-                                {edition ? editionName(edition) : d.format === "article" ? t("Article") : t("Thread")}
+                                {edition ? editionName(d) : d.format === "article" ? t("Article") : t("Thread")}
                               </span>
                               {d.pinned ? <span>★</span> : null}
                               {d.tag ? <span className="ps-tag-used">#{d.tag}</span> : null}
@@ -2381,19 +2393,32 @@ export function PostPage(props: PostPageProps): ReactNode {
                   ) : null}
 
                   <div className="ps-draft-meta-bar">
-                    {recap?.pairedDraftId ? (
+                    {editions ? (
                       <span className="ps-linked-pill">
-                        {editionName(recap.edition ?? "story")}
-                        <button
-                          type="button"
-                          className="ps-link-inline"
-                          onClick={() => {
-                            if (recap.pairedDraftId) uiActions.setSelectedId(recap.pairedDraftId);
-                          }}
-                        >
-                          {editionName(recap.edition === "story" ? "manuscript" : "story")}
-                        </button>
+                        {editions.map((draft) =>
+                          draft.id === activeDraft.id ? (
+                            <span key={draft.id} aria-current="true">
+                              {editionName(draft)}
+                            </span>
+                          ) : (
+                            <button
+                              key={draft.id}
+                              type="button"
+                              className="ps-link-inline"
+                              onClick={() => uiActions.setSelectedId(draft.id)}
+                            >
+                              {editionName(draft)}
+                            </button>
+                          ),
+                        )}
                       </span>
+                    ) : null}
+                    {deck && activeDraft.transcriptSlides ? (
+                      <a className="ps-meta-chip" href={recapSlidesHref(deck)}>
+                        {(activeDraft.blocks?.filter((b) => b.kind === "image").length ?? 0) < activeDraft.transcriptSlides
+                          ? t("View all {count} slides", { count: activeDraft.transcriptSlides })
+                          : t("Open Slides")}
+                      </a>
                     ) : null}
                     {activeDraft.event ? (
                       <span className="ps-linked-pill">

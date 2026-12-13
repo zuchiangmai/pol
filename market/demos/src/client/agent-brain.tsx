@@ -20,12 +20,13 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "../model.ts";
+import { projectHomeTurns } from "../turns.ts";
+import { Activity } from "./activity.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import { BotLibrary } from "./library.tsx";
 import { RecapControl } from "./recap-control.tsx";
 import {
-  botSummaryOf,
   botTitleOf,
   type DemosFace,
   type DemosProps,
@@ -72,12 +73,17 @@ export function BotEditorSheet({
   readonly onClose: () => void;
   readonly t: DemosTranslator;
 }): ReactNode {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const avatarRef = useRef<HTMLButtonElement>(null);
   const [selectedScopes, setSelectedScopes] = useState<readonly string[]>(() =>
     cityPass && cityPass.can.length > 0 ? cityPass.can : CITY_PASS_SCOPE_OPTIONS.map((item) => item.scope),
   );
   useEffect(() => {
-    dialogRef.current?.focus();
+    if (avatarRef.current?.ariaExpanded === "true") avatarRef.current.focus();
+    else {
+      nameRef.current?.focus();
+      nameRef.current?.select();
+    }
   }, []);
   const cityPassCap = cityPass?.cap;
   const cityPassCan = cityPass?.can;
@@ -115,14 +121,13 @@ export function BotEditorSheet({
     <div className="dm-modal-backdrop">
       <button type="button" className="dm-backdrop-close" aria-label={t("Close")} tabIndex={-1} onClick={onClose} />
       <div
-        ref={dialogRef}
         className="dm-sheet dm-creator-sheet"
         role="dialog"
         aria-modal="true"
         aria-label={sheetTitle}
         tabIndex={-1}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
+          if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.stopPropagation();
             onClose();
           }
@@ -136,11 +141,24 @@ export function BotEditorSheet({
         </div>
 
         <div className="dm-creator-body">
-          <div className="dm-creator-preview">
+          <button
+            ref={avatarRef}
+            type="button"
+            className="dm-creator-preview"
+            aria-label={t("Edit Bot avatar")}
+            aria-expanded={editor.choosingAvatar ?? false}
+            onClick={() => onPatch({ choosingAvatar: !editor.choosingAvatar })}
+          >
             <BotAvatar shape={selectedShape} tone={selectedTone} className="dm-creator-preview-svg" />
-          </div>
+            <span className="dm-avatar-pencil">
+              <DrawerIcon icon="edit" />
+            </span>
+          </button>
 
           <input
+            ref={nameRef}
+            maxLength={120}
+            dir="auto"
             className="dm-creator-input"
             type="text"
             aria-label={t("Bot name")}
@@ -148,136 +166,114 @@ export function BotEditorSheet({
             placeholder={t("Bot name")}
             onChange={(e) => onPatch({ name: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && editor.name.trim() !== "" && !busy) {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && editor.name.trim() !== "" && !busy) {
                 e.preventDefault();
                 onSave(false);
               }
             }}
           />
 
-          {editor.mode === "edit" ? (
-            <div className="dm-bot-meta-block">
-              <input
-                className="dm-creator-desc-input"
-                type="text"
-                aria-label={t("Description")}
-                value={editor.description}
-                disabled={!editor.custom}
-                placeholder={t("Add a one-line description…")}
-                onChange={(e) => onPatch({ description: e.target.value })}
-              />
-              <span className="dm-visibility-pill">{t("Only visible to coordinators")}</span>
-            </div>
-          ) : null}
-
-          <fieldset className="dm-shape-picker" aria-label={t("Character")}>
-            {SHAPE_ROWS.map((row, rowIdx) => (
-              <div key={row[0] ?? rowIdx} className="dm-shape-row">
-                {row.map((shapeId) => (
-                  <button
-                    key={shapeId}
-                    type="button"
-                    className="dm-shape-btn"
-                    data-shape-choice={shapeId}
-                    aria-label={shapeId}
-                    aria-pressed={selectedShape === shapeId}
-                    onClick={() => selectShape(shapeId)}
-                  >
-                    <BotAvatar shape={shapeId} tone={selectedTone} className="dm-shape-choice-svg" />
-                  </button>
+          {editor.choosingAvatar ? (
+            <>
+              <fieldset className="dm-shape-picker" aria-label={t("Character")}>
+                {SHAPE_ROWS.map((row, rowIdx) => (
+                  <div key={row[0] ?? rowIdx} className="dm-shape-row">
+                    {row.map((shapeId) => (
+                      <button
+                        key={shapeId}
+                        type="button"
+                        className="dm-shape-btn"
+                        data-shape-choice={shapeId}
+                        aria-label={shapeId}
+                        aria-pressed={selectedShape === shapeId}
+                        onClick={() => selectShape(shapeId)}
+                      >
+                        <BotAvatar shape={shapeId} tone={selectedTone} className="dm-shape-choice-svg" />
+                      </button>
+                    ))}
+                  </div>
                 ))}
-              </div>
-            ))}
-          </fieldset>
+              </fieldset>
 
-          <fieldset className="dm-color-picker" aria-label={t("Color")}>
-            {TONE_ROWS.map((row, rowIdx) => (
-              <div key={row[0] ?? rowIdx} className="dm-color-row">
-                {row.map((toneId) => (
-                  <button
-                    key={toneId}
-                    type="button"
-                    className="dm-color-dot"
-                    data-tone={toneId}
-                    data-tone-choice={toneId}
-                    aria-label={toneId}
-                    aria-pressed={selectedTone === toneId}
-                    onClick={() => selectTone(toneId)}
-                  >
-                    <span className="dm-color-swatch" />
-                  </button>
+              <fieldset className="dm-color-picker" aria-label={t("Color")}>
+                {TONE_ROWS.map((row, rowIdx) => (
+                  <div key={row[0] ?? rowIdx} className="dm-color-row">
+                    {row.map((toneId) => (
+                      <button
+                        key={toneId}
+                        type="button"
+                        className="dm-color-dot"
+                        data-tone={toneId}
+                        data-tone-choice={toneId}
+                        aria-label={toneId}
+                        aria-pressed={selectedTone === toneId}
+                        onClick={() => selectTone(toneId)}
+                      >
+                        <span className="dm-color-swatch" />
+                      </button>
+                    ))}
+                  </div>
                 ))}
-              </div>
-            ))}
-          </fieldset>
-
-          {editor.mode === "edit" ? (
-            <section className="dm-bot-connectors-box" aria-label={t("Bot Connectors")}>
-              <div className="dm-brain-head">
-                <span>{t("Bot Connectors")}</span>
-                <button type="button" className="dm-brain-link" onClick={onOpenConnectors}>
-                  {t("Connect Apps")}
-                </button>
-              </div>
-              <button type="button" className="dm-connector-notice-card" onClick={onOpenConnectors}>
-                <span className="dm-drawer-glyph" aria-hidden="true">
-                  ⚯
-                </span>
-                <span className="dm-work-main">
-                  <span className="dm-work-title">{t("Uses all connected city MCP plugins")}</span>
-                  <span className="dm-work-sub">{t("{count} connected", { count: connectedCount })}</span>
-                </span>
-                <span className="dm-drawer-chev" aria-hidden="true">
-                  ›
-                </span>
-              </button>
-            </section>
+              </fieldset>
+            </>
           ) : null}
 
           {editor.mode === "edit" && editor.id
             ? (() => {
                 const editorBotId = editor.id;
                 return (
-                  <section className="dm-bot-connectors-box" aria-label={t("City Pass")}>
-                    <div className="dm-brain-head">
-                      <span>{t("City Pass")}</span>
-                      <span className="dm-visibility-pill">{cityPass?.active ? t("Active") : t("Not issued")}</span>
-                    </div>
-                    {cityPass?.active ? (
-                      <div className="dm-pass-meta">
-                        <span className="dm-pass-id">{`${cityPass.who.slice(0, 18)}…`}</span>
-                        <span className="dm-pass-id">{`${cityPass.cap.slice(0, 14)}…`}</span>
+                  <div className="dm-bot-connectors-box">
+                    <button type="button" className="dm-bot-setting" onClick={onOpenConnectors}>
+                      <DrawerIcon icon="apps" />
+                      <span>{t("Connect Apps")}</span>
+                      <span className="dm-work-sub">{t("{count} connected", { count: connectedCount })}</span>
+                      <DrawerIcon icon="chevron" />
+                    </button>
+                    <details>
+                      <summary className="dm-bot-setting">
+                        <DrawerIcon icon="pass" />
+                        <span>{t("City Pass")}</span>
+                        <span className="dm-work-sub">{cityPass?.active ? t("Active") : t("Not issued")}</span>
+                        <DrawerIcon icon="chevron" />
+                      </summary>
+                      <div className="dm-pass-options">
+                        {cityPass?.active ? (
+                          <div className="dm-pass-meta">
+                            <span className="dm-pass-id">{`${cityPass.who.slice(0, 18)}…`}</span>
+                            <span className="dm-pass-id">{`${cityPass.cap.slice(0, 14)}…`}</span>
+                          </div>
+                        ) : null}
+                        <div className="dm-lib-filters">
+                          {CITY_PASS_SCOPE_OPTIONS.map((item) => (
+                            <button
+                              key={item.scope}
+                              type="button"
+                              className="dm-lib-pill"
+                              aria-pressed={selectedScopes.includes(item.scope)}
+                              onClick={() => toggleScope(item.scope)}
+                            >
+                              {t(item.label)}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="dm-acts dm-pass-actions">
+                          <button
+                            type="button"
+                            className="dm-pill-btn dm-pill-primary"
+                            disabled={busy || selectedScopes.length === 0}
+                            onClick={() => void onGrantPass?.(editorBotId, selectedScopes)}
+                          >
+                            {cityPass?.active ? t("Reissue") : t("Grant Pass")}
+                          </button>
+                          {cityPass?.active ? (
+                            <button type="button" className="dm-pill-btn" disabled={busy} onClick={() => void onRevokePass?.(editorBotId)}>
+                              {t("Revoke")}
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
-                    ) : null}
-                    <div className="dm-lib-filters">
-                      {CITY_PASS_SCOPE_OPTIONS.map((item) => (
-                        <button
-                          key={item.scope}
-                          type="button"
-                          className="dm-lib-pill"
-                          aria-pressed={selectedScopes.includes(item.scope)}
-                          onClick={() => toggleScope(item.scope)}
-                        >
-                          {t(item.label)}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="dm-acts dm-pass-actions">
-                      <button
-                        type="button"
-                        className="dm-pill-btn dm-pill-primary"
-                        disabled={busy || selectedScopes.length === 0}
-                        onClick={() => void onGrantPass?.(editorBotId, selectedScopes)}
-                      >
-                        {cityPass?.active ? t("Reissue") : t("Grant Pass")}
-                      </button>
-                      {cityPass?.active ? (
-                        <button type="button" className="dm-pill-btn" disabled={busy} onClick={() => void onRevokePass?.(editorBotId)}>
-                          {t("Revoke")}
-                        </button>
-                      ) : null}
-                    </div>
-                  </section>
+                    </details>
+                  </div>
                 );
               })()
             : null}
@@ -483,6 +479,8 @@ export function ConnectorsSheet({
 }
 
 interface AgentBrainDrawerProps {
+  readonly onRename: (name: string) => Promise<boolean>;
+  readonly renameDisabled: boolean;
   readonly restore: DemosFace["restore"];
   readonly branchCheckpoint: DemosFace["branchCheckpoint"];
   readonly activeBot: DemosBot;
@@ -509,6 +507,8 @@ interface AgentBrainDrawerProps {
 }
 
 export function AgentBrainDrawer({
+  onRename,
+  renameDisabled,
   restore,
   branchCheckpoint,
   activeBot,
@@ -537,8 +537,10 @@ export function AgentBrainDrawer({
   const tone = agentToneOf(activeBot);
   const botMemories = memories.filter((m) => m.bot === activeBot.id);
   const botRoutines = routines.filter((r) => r.bot === activeBot.id);
-  const canRecap = activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity;
-  const recap = botRoutines.find((r) => recapDelay(r.schedule) !== undefined);
+  const recap =
+    activeBot.id === RECAP_BOT && activeBot.scope === "city" && mode === "agent" && canManageCity
+      ? botRoutines.find((r) => recapDelay(r.schedule) !== undefined)
+      : undefined;
 
   const handleForgetMemory = async (id: string): Promise<void> => {
     const res = await deleteMemory({ id, bot: activeBot.id });
@@ -562,10 +564,7 @@ export function AgentBrainDrawer({
     }
   };
 
-  const prefillSuggestion = (promptText: string): void => {
-    uiActions.setDraft(activeBot.id, promptText);
-  };
-
+  const completed = activeTask?.state === "done" ? projectHomeTurns(activeTask).filter((turn) => turn.kind === "tools") : [];
   const taskStatus = () => {
     if (mode === "none") return t("Unavailable");
     switch (activeTask?.state) {
@@ -594,7 +593,7 @@ export function AgentBrainDrawer({
           className="dm-icon-pill"
           aria-label={t("Settings")}
           title={t("Settings")}
-          onClick={() => uiActions.openEditBot(activeBot, botTitle, botSummaryOf(activeBot, t))}
+          onClick={() => uiActions.openEditBot(activeBot, botTitle)}
         >
           <DrawerIcon icon="settings" />
         </button>
@@ -604,11 +603,44 @@ export function AgentBrainDrawer({
       </div>
 
       <div className="dm-brain-hero">
-        <span className="dm-hero-avatar" data-tone={tone}>
+        <button
+          type="button"
+          className="dm-hero-avatar"
+          data-tone={tone}
+          aria-label={t("Edit Bot avatar")}
+          onClick={() => uiActions.openEditBot(activeBot, botTitle, "avatar")}
+        >
           <BotAvatar bot={activeBot} className="dm-drawer-bot-svg" />
-        </span>
+          <span className="dm-avatar-pencil">
+            <DrawerIcon icon="edit" />
+          </span>
+        </button>
         <div className="dm-acts">
-          <strong className="dm-hero-name">{botTitle}</strong>
+          <input
+            key={botTitle}
+            className="dm-hero-name"
+            type="text"
+            aria-label={t("Bot name")}
+            dir="auto"
+            maxLength={120}
+            defaultValue={botTitle}
+            readOnly={renameDisabled}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key !== "Enter" && event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.key === "Escape") event.currentTarget.value = botTitle;
+              event.currentTarget.blur();
+            }}
+            onBlur={async (event) => {
+              const field = event.currentTarget;
+              const name = field.value.trim();
+              field.value = name || botTitle;
+              if (name && name !== botTitle && !(await onRename(name))) field.value = botTitle;
+            }}
+          />
           {activeBot.pending ? <Unsent pending={true} /> : null}
         </div>
 
@@ -678,7 +710,7 @@ export function AgentBrainDrawer({
               />
             ) : null}
 
-            {canRecap || botRoutines.length > 0 ? (
+            {botRoutines.length > 0 ? (
               <section className="dm-brain-section">
                 <div className="dm-brain-head">
                   <span>{t("Routines")}</span>
@@ -710,94 +742,22 @@ export function AgentBrainDrawer({
                         </button>
                       </div>
                     ))}
-                  {canRecap ? (
-                    <RecapControl
-                      {...(recap ? { routine: recap } : {})}
-                      save={saveRoutine}
-                      run={runRoutine}
-                      busy={busy}
-                      go={go}
-                      toast={toast}
-                      t={t}
-                    />
+                  {recap ? (
+                    <RecapControl routine={recap} save={saveRoutine} run={runRoutine} busy={busy} go={go} toast={toast} t={t} />
                   ) : null}
                 </div>
               </section>
             ) : null}
 
-            {!ui.suggestionsHidden ? (
-              <section className="dm-brain-section">
-                <div className="dm-brain-head">
-                  <span>{t("Suggestions")}</span>
-                  <button type="button" className="dm-drawer-hide-btn" onClick={() => uiActions.setSuggestionsHidden(true)}>
-                    {t("Hide")}
-                  </button>
-                </div>
-                <div className="dm-drawer-card">
-                  {botRoutines.length === 0 ? (
-                    <button
-                      type="button"
-                      className="dm-drawer-item"
-                      onClick={() =>
-                        prefillSuggestion(
-                          t("Help me set up a routine. Ask me what it should do, when it should run, and suggest a few ideas."),
-                        )
-                      }
-                    >
-                      <span className="dm-drawer-glyph" aria-hidden="true">
-                        <DrawerIcon icon="routine" />
-                      </span>
-                      <span className="dm-work-title">{t("Create Routine")}</span>
-                    </button>
-                  ) : null}
-
-                  {activeBot.id === "content" || activeBot.role === "editor" ? (
-                    <button
-                      type="button"
-                      className="dm-drawer-item"
-                      onClick={() =>
-                        prefillSuggestion(
-                          t(
-                            "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
-                          ),
-                        )
-                      }
-                    >
-                      <span className="dm-drawer-glyph" aria-hidden="true">
-                        <DrawerIcon icon="page" />
-                      </span>
-                      <span className="dm-work-title">{t("Synthesize Recording & Slides")}</span>
-                    </button>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    className="dm-drawer-item"
-                    onClick={() =>
-                      prefillSuggestion(t("Check upcoming city events and ask me which session needs notices, room checks, or materials."))
-                    }
-                  >
-                    <span className="dm-drawer-glyph" aria-hidden="true">
-                      <DrawerIcon icon="calendar" />
-                    </span>
-                    <span className="dm-work-title">{t("Connect to Events")}</span>
-                  </button>
-                </div>
-              </section>
+            {completed.map((group) => (
+              <Activity key={group.id} group={group} t={t} />
+            ))}
+            {webLocked ? <p className="dm-activity-empty">{t("Private · Web Locked")}</p> : null}
+            {mode === "none" || (activeTask && activeTask.state !== "done") ? (
+              <p className="dm-activity-empty">{taskStatus()}</p>
+            ) : !botRoutines.length && !deliverables.length && !completed.length && !activeTask?.checkpoints.length && !webLocked ? (
+              <p className="dm-activity-empty">{t("No activity yet")}</p>
             ) : null}
-
-            <section className="dm-brain-section">
-              <div className="dm-brain-head">
-                <span>{t("Task Status")}</span>
-              </div>
-              <div className="dm-computer-card">
-                <div className="dm-work-main">
-                  <strong className="dm-work-title">{t("Bot’s Computer")}</strong>
-                  <span className="dm-work-sub">{taskStatus()}</span>
-                  {webLocked ? <span className="dm-work-sub">{t("Private · Web Locked")}</span> : null}
-                </div>
-              </div>
-            </section>
           </>
         ) : (
           <BotLibrary

@@ -3,19 +3,10 @@ import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo,
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
-import {
-  botSummaryOf,
-  botTitleOf,
-  copyToClipboardSafe,
-  type DemosFace,
-  type DemosProps,
-  type DemosTranslator,
-  roleLabel,
-} from "./shared.ts";
+import { botSummaryOf, botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./bot-lifecycle.css";
 
 interface AgentRosterProps {
-  readonly me: string;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
@@ -31,12 +22,11 @@ interface AgentRosterProps {
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly allAgentsOpen: boolean;
-  readonly connectorsOpen: boolean;
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
+  readonly onDuplicateBot: (bot: DemosBot) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
-  readonly onSetConnectorsOpen: (open: boolean) => void;
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
 }
@@ -77,12 +67,6 @@ function resolveBotPresence(
     needsApproval,
     ...(summary ? { summary } : {}),
   };
-}
-
-function coordinatorInitialOf(me: string): string {
-  const clean = me.replace(/^did:zu:/, "").trim();
-  if (!clean) return "C";
-  return (clean[0] ?? "C").toUpperCase();
 }
 
 function clampPopoverTop(rawTop: number, estimatedHeight: number): number {
@@ -199,7 +183,6 @@ function PinnedStarBadge(): ReactNode {
 }
 
 export function AgentRosterDock({
-  me,
   activeBot,
   bots,
   deletedBots,
@@ -215,12 +198,11 @@ export function AgentRosterDock({
   botStatuses,
   tasks,
   allAgentsOpen,
-  connectorsOpen,
   configure,
   onSelectBot,
+  onDuplicateBot,
   onCreateBot,
   onSetAllAgentsOpen,
-  onSetConnectorsOpen,
   toast,
   t,
 }: AgentRosterProps): ReactNode {
@@ -282,7 +264,7 @@ export function AgentRosterDock({
     setHovered(null);
     setContextMenu({
       botId,
-      top: clampPopoverTop(rect.top + 2, 338),
+      top: clampPopoverTop(rect.top + 2, 378),
       left: Math.max(0, Math.round(rect.right + 3)),
       mode: "actions",
     });
@@ -341,6 +323,7 @@ export function AgentRosterDock({
         onPointerUp={cancelPress}
         onClick={(event) => {
           if (event.detail > 1 || (event.detail && held.current)) return;
+          setHovered(null);
           setContextMenu(null);
           onSelectBot(bot.id);
         }}
@@ -421,14 +404,14 @@ export function AgentRosterDock({
                   </span>
                 ) : meta.unread > 0 || unreadSet.has(bot.id) ? (
                   <span className="dm-unread-pill">{meta.unread > 0 ? meta.unread : "•"}</span>
-                ) : (
-                  <span className="dm-badge">{roleLabel(bot.role, t)}</span>
-                )}
+                ) : null}
               </span>
             </span>
-            <span className="dm-roster-sub" dir="auto">
-              {snippet}
-            </span>
+            {snippet ? (
+              <span className="dm-roster-sub" dir="auto">
+                {snippet}
+              </span>
+            ) : null}
           </span>
         </button>
         {isHidden ? (
@@ -568,27 +551,6 @@ export function AgentRosterDock({
             </svg>
             <span className="dm-sr-only">{t("New Bot")}</span>
           </button>
-
-          <button
-            type="button"
-            className="dm-dock-iconbtn"
-            data-dock-action="connectors"
-            aria-label={t("Connect Apps")}
-            aria-expanded={connectorsOpen}
-            title={t("Connect Apps")}
-            onClick={() => onSetConnectorsOpen(!connectorsOpen)}
-          >
-            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
-              <rect x="2" y="2" width="6" height="6" rx="1.5" />
-              <rect x="12" y="2" width="6" height="6" rx="1.5" />
-              <rect x="2" y="12" width="6" height="6" rx="1.5" />
-              <rect x="12" y="12" width="6" height="6" rx="1.5" />
-            </svg>
-          </button>
-
-          <span className="dm-resident-badge" aria-hidden="true" title={me || t("City Agents")}>
-            {coordinatorInitialOf(me)}
-          </span>
         </div>
       </aside>
 
@@ -611,15 +573,17 @@ export function AgentRosterDock({
             </span>
             <span className="dm-dock-preview-title">{botTitleOf(previewBot, t)}</span>
           </div>
-          <div className="dm-dock-preview-body" dir="auto">
-            {previewDraft !== "" ? (
-              <>
-                <span className="dm-dock-preview-draft">{t("Draft:")}</span> {previewDraft}
-              </>
-            ) : (
-              previewSnippet
-            )}
-          </div>
+          {previewDraft || previewSnippet ? (
+            <div className="dm-dock-preview-body" dir="auto">
+              {previewDraft !== "" ? (
+                <>
+                  <span className="dm-dock-preview-draft">{t("Draft:")}</span> {previewDraft}
+                </>
+              ) : (
+                previewSnippet
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -688,6 +652,24 @@ export function AgentRosterDock({
                 >
                   <CopyLinkMenuIcon />
                   <span>{t("Copy Bot Link")}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="dm-dock-menu-item"
+                  role="menuitem"
+                  data-menu-action="duplicate"
+                  disabled={locked}
+                  onClick={() => {
+                    setContextMenu(null);
+                    onDuplicateBot(menuBot);
+                  }}
+                >
+                  <svg className="dm-ctx-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                    <rect x="2" y="2" width="9" height="9" rx="2" />
+                    <path d="M5 6.5h3M6.5 5v3M6 14h6a2 2 0 0 0 2-2V6" strokeLinecap="round" />
+                  </svg>
+                  <span>{t("Duplicate Bot")}</span>
                 </button>
 
                 <hr className="dm-dock-menu-sep" />

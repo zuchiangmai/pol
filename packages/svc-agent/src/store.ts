@@ -1677,6 +1677,7 @@ export class AgentStore {
         }
       }
 
+      let lastCursor = input.lastCursor === undefined ? (existing?.lastCursor ?? null) : input.lastCursor;
       if (recapDelay(input.schedule) !== undefined) {
         if (input.owner !== input.city || cleanBot !== RECAP_BOT || input.triggerKind !== "schedule")
           throw new SvcFailure("deny", "Only the city’s Pol assistant can prepare event recaps.");
@@ -1684,6 +1685,9 @@ export class AgentStore {
           this.listRoutines(input.city, input.owner, cleanBot).some((r) => r.id !== existing?.id && recapDelay(r.schedule) !== undefined)
         ) {
           throw new SvcFailure("bad", "Edit the existing event recap routine.");
+        }
+        if (existing && recapDelay(existing.schedule) !== undefined) {
+          lastCursor = !existing.enabled && input.enabled ? String(now) : (existing.lastCursor ?? null);
         }
       }
       if (!existing) {
@@ -1696,7 +1700,6 @@ export class AgentStore {
 
       const id = explicitId ?? `rtn_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
       const createdAt = existing?.createdAt ?? now;
-      const lastCursor = input.lastCursor === undefined ? (existing?.lastCursor ?? null) : input.lastCursor;
 
       this.db
         .prepare(`

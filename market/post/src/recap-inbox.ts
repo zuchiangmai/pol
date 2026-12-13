@@ -71,7 +71,11 @@ interface Expected {
 function recapDraft(source: RecapSource, edition: RecapEdition & { title: string }, seed: PostDraft, at: number): PostDraft {
   const id = `recap-${source.id}-${edition.edition}`;
   const blocks = edition.blocks.map((b, i): ArticleBlock => {
-    const p = b.kind === "image" ? source.pictures.find((p) => p.cid === b.cid) : undefined;
+    const p =
+      b.kind === "image"
+        ? (source.pictures.find((p) => p.cid === b.cid && (b.slide === undefined || p.slide === b.slide)) ??
+          source.pictures.find((p) => p.cid === b.cid))
+        : undefined;
     return {
       id: `block-${i}`,
       kind: b.kind,
@@ -92,6 +96,7 @@ function recapDraft(source: RecapSource, edition: RecapEdition & { title: string
     format: "article",
     title: edition.title,
     ...(edition.lead ? { lead: edition.lead } : {}),
+    ...(edition.verbatim && edition.slideCount ? { transcriptSlides: edition.slideCount } : {}),
     blocks,
     event: source.event,
     from: source.from,
@@ -260,15 +265,16 @@ export function recapInbox(
         start(next);
       });
   };
-  return async (job?: string): Promise<{ draftId?: string }> => {
+  return async (job?: string, edition?: RecapEdition["edition"]): Promise<{ draftId?: string }> => {
     await opts.ready;
     if (!opts.active()) return {};
     const view = ctx.city.now();
     const match = job && [...opts.receipts().values()].find((r) => visible(r, view) && (r.job === job || r.retries?.includes(job)));
     start(match ? undefined : job);
     if (!match) return {};
-    const prefix = `recap-${match.recap}-`;
-    const draftId = [`${prefix}story`, `${prefix}manuscript`].find((k) => opts.drafts().some((d) => d.id === k && !d.withdrawn));
+    const draft = (kind: RecapEdition["edition"]) => opts.drafts().find((d) => d.id === `recap-${match.recap}-${kind}` && !d.withdrawn);
+    const manuscript = draft("manuscript");
+    const draftId = (edition ? draft(edition) : manuscript?.transcriptSlides ? manuscript : (draft("story") ?? manuscript))?.id;
     return draftId ? { draftId } : {};
   };
 }

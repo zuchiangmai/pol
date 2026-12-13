@@ -1,8 +1,14 @@
+import { recordSlug } from "@pol/contract/routes";
+import { sha256, toHex, utf8 } from "@pol/zu";
 import { type Infer, s } from "../schema.ts";
 
 export const RECAP_TASK_PREFIX = "[Event recap ";
 export const RECAP_DEFAULT_DELAY = 30;
 export const RECAP_BOT = "pol";
+
+export function recapSlidesHref(ref: string): string {
+  return `/archive/b/${recordSlug(toHex(sha256(utf8(ref))), "")}`;
+}
 
 export function recapDelay(schedule: string | undefined): number | undefined {
   const match = /^after-event:(0|[1-9]\d{0,3})$/.exec(schedule ?? "");
@@ -23,6 +29,9 @@ const RecapSource = s.object({
   event: s.text(600),
   from: s.array(s.text(600), 40),
   pictures: s.array(RecapPicture, 200),
+  slideCount: s.optional(s.int()),
+  flips: s.optional(s.array(s.object({ t: s.int(), page: s.int() }), 5000)),
+  flipEnd: s.optional(s.int()),
   transcript: s.optional(s.text(200)),
   audio: s.optional(s.text(200)),
   durationMs: s.optional(s.int()),
@@ -59,6 +68,8 @@ const RecapBlock = s.object({
 });
 export const RecapEdition = s.object({
   edition: s.oneOf("story", "manuscript"),
+  verbatim: s.optional(s.boolean()),
+  slideCount: s.optional(s.int()),
   lead: s.optional(s.string(1000)),
   blocks: s.array(RecapBlock, 120),
 });
@@ -75,7 +86,12 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
   const { blocks, edition } = draft;
   if (!blocks.some((b) => b.kind === "paragraph" && b.text?.trim())) return;
   const images = blocks.filter((b) => b.kind === "image");
-  if (images.length > 20 || images.some((b) => !source.pictures.some((p) => p.cid === b.cid))) return;
+  if (draft.verbatim) {
+    const pages = source.pictures.filter((p) => p.slide && p.slide > 0);
+    if (edition !== "manuscript" || !images.length || draft.slideCount !== (source.slideCount ?? pages.length)) return;
+    if (images.some((b) => !pages.some((p) => p.cid === b.cid && p.slide === b.slide))) return;
+    if (blocks.some((b) => b.kind !== "image" && (b.kind !== "paragraph" || !b.timeLabel))) return;
+  } else if (images.length > 20 || images.some((b) => !source.pictures.some((p) => p.cid === b.cid))) return;
   if (edition === "story" && images.length === 0) return;
   if (edition === "manuscript" && !blocks.some((b) => b.timeLabel && (b.kind === "paragraph" || b.kind === "quote"))) return;
   if (blocks.some((b) => (b.kind !== "divider" && b.kind !== "image" && !b.text?.trim()) || (b.kind === "quote" && !b.timeLabel))) return;

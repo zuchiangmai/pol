@@ -1,3 +1,4 @@
+import { RECAP_BOT, recapDelay } from "@pol/app-kit";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import { eventRequest } from "./event-request.ts";
@@ -138,7 +139,7 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     return { kind: "publish" };
   }
   const topicQuestion =
-    /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|文章)[。?？]?$/.test(
+    /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|整理稿|文章)[。?？]?$/.test(
       text.replace(/\s+/g, ""),
     );
   if (topicQuestion) return previous.kind === "answer" ? { kind: "shortlist", count: 1 } : previous;
@@ -173,8 +174,8 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
   const prior = previous.kind === "draft" ? previous : undefined;
   const illustrated =
     !textOnly &&
-    (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|配图|插图/.test(text));
-  const article = /\b(?:articles?|essays?)\b|文章|图文稿/.test(text);
+    (prior?.illustrated || /\billustrated\b|\bwith (?:an? |the )?(?:images?|illustrations?|pictures?)\b|图文|整理稿|配图|插图/.test(text));
+  const article = /\b(?:articles?|essays?)\b|文章|图文稿|整理稿/.test(text);
   const report = /\breports?\b|报告/.test(text);
   const sourced =
     !/\b(?:no|without) (?:sources|citations)\b|(?:不用|无需|不要|不必)(?:附|注明)?(?:出处|来源)/.test(text) &&
@@ -183,7 +184,7 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     prior ||
     (/\b(?:write|prepare|create|draft|revise|turn|produce|synthesize|polish)\b/.test(text) &&
       (article || notice || report || illustrated || /\bdrafts\b/.test(text))) ||
-    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|起草|整理|生成|改成|做).*(?:篇|文章|图文|草稿|稿件|报告|公告|通知)|只要草稿|先给我审/.test(
+    /\b(?:drafts? only|only (?:a |the )?drafts?)\b|(?:写|起草|整理|生成|改成|做).*(?:篇|文章|图文|整理稿|草稿|稿件|报告|公告|通知)|只要(?:一篇|一份)?(?:草稿|图文稿|整理稿)|先给我审/.test(
       text,
     ) ||
     (review && (previous.kind === "publish" || /\bdrafts?\b|草稿/.test(text)))
@@ -307,6 +308,43 @@ function matchingSources(sources: Map<string, string[]>, text: string) {
   return [...sources].filter(([ref, labels]) => labels.some((label) => unique.get(label) === ref && mentions(text, label)));
 }
 
+function resolvedEventSchedule(events: readonly AgentEventRow[]): boolean {
+  let request: { callId: string; schedule: string; decision: "pause" | "pending" | "approve" | "decline" } | undefined;
+  let decided = false;
+  for (const event of events) {
+    if (event.kind === "deliverable") return false;
+    if (event.kind !== "approval_req" && event.kind !== "approval_res" && event.kind !== "tool_call" && event.kind !== "tool_result")
+      continue;
+    const data = objectFromJson(event.data);
+    if (!data || !present(data.tool)) continue;
+    if (["declare_goal", "deliver_draft", "synthesize_deck_article", "handoff_to_bot", "propose_draft"].includes(data.tool)) return false;
+    if (data.tool !== "routine_save" || !present(data.callId)) continue;
+    if (event.kind === "approval_req" || event.kind === "tool_call") {
+      const args = present(data.input) ? objectFromJson(data.input) : asObject(data.input);
+      if (!args || !present(args.schedule) || recapDelay(args.schedule.trim()) === undefined) return false;
+      if (event.kind === "tool_call" && args.enabled !== false) continue;
+      request = { callId: data.callId, schedule: args.schedule.trim(), decision: args.enabled === false ? "pause" : "pending" };
+      decided = false;
+    } else if (event.kind === "approval_res" && data.callId === request?.callId && typeof data.allow === "boolean") {
+      request.decision = data.allow ? "approve" : "decline";
+    } else if (event.kind === "tool_result" && data.callId === request?.callId) {
+      const result = asObject(data.result);
+      const saved = asObject(result?.routine);
+      if (request.decision === "decline") decided = result?.denied === true;
+      else if (request.decision === "pause")
+        decided = result?.ok === true && (result.enabled === false || (saved?.bot === RECAP_BOT && saved.enabled === false));
+      else
+        decided =
+          request.decision === "approve" &&
+          result?.ok === true &&
+          saved?.bot === RECAP_BOT &&
+          saved.enabled === true &&
+          saved.schedule === request.schedule;
+    }
+  }
+  return decided;
+}
+
 export function verifyDelivery(input: {
   readonly goal: Goal;
   readonly text: string;
@@ -408,6 +446,14 @@ export function verifyDelivery(input: {
     distinct.set(draft.digest, item.id);
   }
   if (goal.kind === "draft" && distinct.size < goal.count) {
+    if (
+      !distinct.size &&
+      !attemptedPublication &&
+      goal.count <= 2 &&
+      (!goal.expected || goal.expected === "post_article") &&
+      resolvedEventSchedule(events)
+    )
+      return { ok: true, references: [] };
     const result = missing(
       "The requested drafts have not all been delivered.",
       "deliver_draft",

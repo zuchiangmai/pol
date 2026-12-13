@@ -2,9 +2,18 @@ import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presenta
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type projectChat, selectedArticle } from "../chat.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
-import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
+import {
+  attachmentMediaBadge,
+  botTitleOf,
+  type DemosFace,
+  type DemosProps,
+  type DemosTranslator,
+  eventReview,
+  outcomeErrorMessage,
+} from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 const MAX_TEXT_FILE_BYTES = 180_000;
@@ -79,6 +88,7 @@ export async function readBrowserFileAttachment(
 }
 
 interface HomeComposerProps {
+  readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
@@ -93,11 +103,11 @@ interface HomeComposerProps {
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
-  readonly externalFileInputRef?: RefObject<HTMLInputElement | null>;
   readonly externalTextareaRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 export function HomeComposer({
+  rows,
   snap,
   activeForCurrentBot,
   ui,
@@ -112,12 +122,10 @@ export function HomeComposer({
   stop,
   toast,
   t,
-  externalFileInputRef,
   externalTextareaRef,
 }: HomeComposerProps): ReactNode {
-  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = externalFileInputRef ?? localFileInputRef;
   const textareaRef = externalTextareaRef ?? localTextareaRef;
 
   const botId = snap.activeBot.id;
@@ -131,8 +139,19 @@ export function HomeComposer({
       activeForCurrentBot.state === "waiting_approval" &&
       (activeForCurrentBot.pending ? activeForCurrentBot.pending.tool === "ask_owner" : activeForCurrentBot.question !== undefined),
   );
+  const review = eventReview(activeForCurrentBot);
+  const draftRef =
+    snap.mode === "agent" && activeForCurrentBot?.bot === botId && !ui.replyQuote && !ui.includeLocalContext ? ui.draftRef : null;
+  const selected = draftRef
+    ? selectedArticle(
+        activeForCurrentBot,
+        draftRef.job === activeForCurrentBot?.job ? activeForCurrentBot : snap.libraryTasks.find((task) => task.job === draftRef.job),
+        draftRef,
+      )
+    : undefined;
   const isPendingToolApproval = Boolean(
-    activeForCurrentBot &&
+    !review &&
+      activeForCurrentBot &&
       activeForCurrentBot.state === "waiting_approval" &&
       !isWaitingQuestion &&
       activeForCurrentBot.pending !== undefined,
@@ -204,9 +223,13 @@ export function HomeComposer({
   const submitComposer = async (): Promise<void> => {
     const message = ui.draft.trim();
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
+    if (review && (ui.attachments.length || ui.includeLocalContext || ui.replyQuote)) {
+      toast(t("Send the schedule change as a message without attachments or a quote."), true);
+      return;
+    }
     const text = ui.replyQuote ? `> ${ui.replyQuote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
     const answerQuestion = isWaitingQuestion && activeForCurrentBot && !skipQuestion;
-    const limit = answerQuestion ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
+    const limit = answerQuestion || review ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
     if (text.length > limit) {
       toast(t("Shorten the message to {limit} characters, including quotes.", { limit: String(limit) }), true);
       return;
@@ -217,6 +240,7 @@ export function HomeComposer({
     try {
       if (
         activeForCurrentBot &&
+        !selected &&
         !ui.attachments.length &&
         !ui.replyQuote &&
         !ui.includeLocalContext &&
@@ -233,6 +257,12 @@ export function HomeComposer({
           else toast(outcomeErrorMessage(result, t("Couldn’t resume. Check the task and try again.")), true);
           return;
         }
+      }
+      if (review) {
+        const res = await answer({ job: review.job, callId: review.callId, choice: text, allow: false });
+        if (res.ok) uiActions.markSent(botId, ui);
+        else toast(outcomeErrorMessage(res, t("Couldn’t send message. Try again.")), true);
+        return;
       }
       if (answerQuestion) {
         const callId = activeForCurrentBot.question?.callId ?? activeForCurrentBot.pending?.callId;
@@ -257,7 +287,7 @@ export function HomeComposer({
       }
       const continuing = activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext;
       const res = continuing
-        ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local })
+        ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local, ...(selected && draftRef ? { draftRef } : {}) })
         : await dispatch({
             ask: text,
             bot: botId,
@@ -280,11 +310,28 @@ export function HomeComposer({
   };
 
   const onComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === "Escape" && ui.replyQuote && !composing.current && !e.nativeEvent.isComposing && !ui.plusOpen) {
+    if (e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.key === "Process" || e.keyCode === 229) return;
+    if (e.key === "ArrowUp") {
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.currentTarget.value || ui.draft) return;
+      if (selected || ui.plusOpen || ui.handoffJob || ui.replyQuote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext)
+        return;
+      if (!activeForCurrentBot || activeForCurrentBot.bot !== botId || activeForCurrentBot.state === "waiting_approval" || sending.current)
+        return;
+      const previous = rows.findLast(({ turn }) => turn.kind === "user" && !turn.resumed && turn.text)?.turn;
+      if (previous?.kind !== "user") return;
+      e.preventDefault();
+      uiActions.setDraft(botId, previous.text);
+      return;
+    }
+    if (e.key === "Escape" && selected && !ui.plusOpen) {
+      uiActions.removeDraftReference();
+      return;
+    }
+    if (e.key === "Escape" && ui.replyQuote && !ui.plusOpen) {
       uiActions.setReplyQuote(botId, "");
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submitComposer();
     }
@@ -506,6 +553,19 @@ export function HomeComposer({
         </div>
       ) : null}
 
+      {selected ? (
+        <div className="dm-composer-quote" title={t("Send with this draft")}>
+          <blockquote dir="auto">{selected.title}</blockquote>
+          <button
+            type="button"
+            className="dm-file-rm"
+            aria-label={t("Remove Draft Reference")}
+            onClick={() => uiActions.removeDraftReference()}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       {ui.replyQuote ? (
         <div className="dm-composer-quote">
           <blockquote dir="auto">{ui.replyQuote}</blockquote>
@@ -520,7 +580,7 @@ export function HomeComposer({
           className="dm-plus-btn"
           aria-label={t("Attach Files")}
           aria-expanded={ui.plusOpen}
-          disabled={ui.readingFiles}
+          disabled={ui.readingFiles || isPendingToolApproval || !!review}
           onClick={(event) => {
             event.currentTarget.focus();
             uiActions.setPlusOpen(!ui.plusOpen);
@@ -556,13 +616,15 @@ export function HomeComposer({
           placeholder={
             isPendingToolApproval
               ? t("Approve or deny the pending action above…")
-              : ui.replyQuote
-                ? t("Reply…")
-                : isWaitingQuestion && !skipQuestion
-                  ? t("Answer or skip…")
-                  : isRunning
-                    ? t("Add an instruction…")
-                    : t("Message {name}…", { name: activeBotTitle })
+              : review
+                ? t("What would you like to change?")
+                : ui.replyQuote
+                  ? t("Reply…")
+                  : isWaitingQuestion && !skipQuestion
+                    ? t("Answer or skip…")
+                    : isRunning
+                      ? t("Add an instruction…")
+                      : t("Message {name}…", { name: activeBotTitle })
           }
         />
 
@@ -581,6 +643,7 @@ export function HomeComposer({
         ) : (
           <button
             type="submit"
+            hidden={!ui.draft.trim()}
             className="dm-send-btn"
             data-tone={activeTone}
             aria-label={t("Send")}
