@@ -125,7 +125,10 @@ function makeTaintHarness(
 }
 
 function hasFullEgress(vm: PiVm, name: string | undefined): boolean {
-  return vm.rawCommands.includes(`egress ${name ?? ""} all`);
+  const clone = vm.rawCommands.find((cmd) => cmd.startsWith(`cp pol-agent-base ${name} `));
+  expect(clone).toContain("--pool=default");
+  expect(clone).toMatch(/--egress=(all|integrations)\b/);
+  return !!clone?.includes("--egress=all") || vm.rawCommands.includes(`egress ${name ?? ""} all`);
 }
 
 test("ReaderScope lattice satisfies identity, commutativity, associativity, monotonicity, subset flow D <= S, disjoint collapse to empty set, and bounded provenance", () => {

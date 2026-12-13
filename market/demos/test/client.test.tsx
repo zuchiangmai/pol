@@ -777,9 +777,13 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   await vi.waitFor(() => expect(banner()).toBeNull());
   expect(box.textContent).not.toContain(problem);
   expect(box.textContent).toContain(failure("busy").message);
+  problem = "The assistant queue is full. Please try again later.";
+  await applyLanguages(["zh-Hans"]);
+  expect(await model.commands.dispatch.run({ ask: "Again" })).toMatchObject({ ok: false, error: { retryable: true } });
+  await vi.waitFor(() => expect(box.querySelector(".dm-alert")?.textContent).toContain("助手队列已满，请稍后再试。"));
+  expect(banner()).toBeNull();
   refusal = "full";
   problem = "Your daily assistant limit has been reached. Try again after midnight UTC.";
-  await applyLanguages(["zh-Hans"]);
   await model.commands.dispatch.run({ ask: "Continue" });
   await vi.waitFor(() => expect(box.querySelector(".dm-alert")?.textContent).toContain("今日助手用量已达上限"));
   expect(banner()).toBeNull();
@@ -792,6 +796,13 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   await model.commands.open.run({ job: "failed-start" });
   await vi.waitFor(() => expect(failed()?.textContent).toContain(problem));
   expect(failed()?.querySelector("button")).not.toBeNull();
+  problem = "No cloud computer became available. Please try again later.";
+  await applyLanguages(["zh-Hans"]);
+  await model.commands.open.run({ job: "queue-expired" });
+  await vi.waitFor(() => expect(failed()?.textContent).toContain("暂时没有可用的云电脑，请稍后再试。"));
+  expect(failed()?.querySelector("button")?.textContent).toBe("重试");
+  expect(box.querySelector(".dm-thinking-row")).toBeNull();
+  await applyLanguages(["en"]);
   device.dispose();
 });
 
@@ -2019,24 +2030,28 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
   });
   seedCoordinatorRole(device);
 
-  let phase: "queued" | "tool" | "plan" | "done" = "queued";
+  const waiting = "Waiting for a cloud computer. This task will start automatically.";
+  const retrying = "All cloud computers are busy. This task will retry automatically.";
+  let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "done" = "queued";
   device.serve("agent", async (call) => {
     if (call === "state") return { key: "ok", provider: "DeepSeek" };
     if (call === "list") return { jobs: [] };
     if (call === "start") {
       return { job: "dm_shimmer_1", bot: "pol", owner: "did:zu:city", role: "general", state: "queued" };
     }
+    if (call === "stop") return { job: "dm_shimmer_1", state: "stopped" };
     if (call === "get") {
-      if (phase === "queued") {
+      if (phase === "queued" || phase === "retrying" || phase === "thinking") {
         return {
           job: "dm_shimmer_1",
           bot: "pol",
           owner: "did:zu:city",
           role: "general",
-          state: "queued",
+          state: phase === "thinking" ? "running" : "queued",
+          ...(phase === "thinking" ? {} : { error: phase === "retrying" ? retrying : waiting }),
           steps: 0,
           tokens: 0,
-          plan: [],
+          plan: phase === "retrying" ? [{ title: "Previous step", status: "done" }] : [],
           checkpoints: [],
           deliverables: [],
           events: [{ seq: 1, kind: "user", at: Date.now() - 10_000, data: '{"text":"Research the Zu protocol"}' }],
@@ -2124,9 +2139,24 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
   await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
   (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
 
-  await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")).not.toBeNull());
+  const progress = () => box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent;
+  await vi.waitFor(() => expect(progress()).toBe(waiting));
+  expect(box.querySelector('[role="alert"], .dm-status-card')).toBeNull();
+  expect(box.querySelector<HTMLButtonElement>(".dm-stop-pill")?.disabled).toBe(false);
+  phase = "retrying";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(progress()).toBe(retrying));
+  expect(box.querySelector('[role="alert"], .dm-status-card')).toBeNull();
+  await applyLanguages(["zh-Hans"]);
+  await vi.waitFor(() => expect(progress()).toBe("云电脑目前都在使用中，任务将自动重试。"));
+  await applyLanguages(["zh-Hant"]);
+  await vi.waitFor(() => expect(progress()).toBe("雲電腦目前都在使用中，任務將自動重試。"));
+  await applyLanguages(["en"]);
+  phase = "thinking";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(progress()).toBe("Thinking carefully"));
   expect(box.querySelector(".dm-thinking-row")?.getAttribute("data-visual")).toBe("dots");
-  expect(box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent).toContain("Thinking carefully");
+  expect(box.querySelector('[role="alert"], .dm-status-card')).toBeNull();
   expect(box.querySelector("details.dm-trace-details")).toBeNull();
 
   phase = "tool";
@@ -2145,6 +2175,15 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
   await model.commands.open.run({ job: "dm_shimmer_1" });
   await vi.waitFor(() => expect(box.querySelector(".dm-thinking-row")).toBeNull());
   expect(box.textContent).toContain("All clear.");
+
+  phase = "retrying";
+  await model.commands.open.run({ job: "dm_shimmer_1" });
+  await vi.waitFor(() => expect(progress()).toBe(retrying));
+  box.querySelector<HTMLButtonElement>(".dm-stop-pill")?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-status="stopped"] button')?.textContent).toBe("Follow Up"));
+  expect(model.sources.state.getSnapshot().active?.error).toBeUndefined();
+  expect(box.textContent).not.toContain(retrying);
+  expect(box.querySelector('[role="alert"], .dm-thinking-row')).toBeNull();
 
   await app.dispose();
   device.dispose();

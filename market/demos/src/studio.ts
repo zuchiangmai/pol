@@ -14,6 +14,7 @@ import {
 import { createBrainOperations } from "./brain.ts";
 import {
   agentLimitMessage,
+  agentQueueFullMessage,
   collectGrantedPluginSchemasFromBus,
   coordinatorForbiddenOutcome,
   type DemosCtx,
@@ -1091,7 +1092,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
       };
       const started = await agent.call("start", { id, ...request }).catch(async (err: unknown) => {
-        if (!retryId && agentLimitMessage(err)) await clearPending();
+        if (!retryId && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
         throw err;
       });
       await clearPending();
@@ -1288,7 +1289,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           tokens: target.tokens,
           ...(target.text !== undefined ? { text: target.text } : {}),
           ...(target.tainted === true ? { tainted: true } : {}),
-          ...(target.error !== undefined ? { error: target.error } : {}),
           plan: target.plan,
           checkpoints: target.checkpoints,
           deliverables: target.deliverables,
@@ -1381,10 +1381,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             localContext: input.includeLocalPluginContext === true,
           }),
         };
-        const { pending, question, ...previous } = target;
+        const { pending, question, error, stopReason, ...previous } = target;
         await upsertTask(
           {
             ...previous,
+            ...(res.state === target.state && error !== undefined ? { error } : {}),
             ...(res.state === "waiting_approval" && pending ? { pending } : {}),
             ...(res.state === "waiting_approval" && question ? { question } : {}),
             state: res.state,
@@ -1625,7 +1626,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     try {
       const res = await agent.call("stop", { job: target.job });
       if (!disposed) {
-        await upsertTask({ ...target, state: res.state, updatedAt: ctx.clock.now() }, true);
+        const { error, ...previous } = target;
+        await upsertTask({ ...previous, state: res.state, updatedAt: ctx.clock.now() }, true);
         updateLocal({ clearError: true });
       }
       return { ok: true, data: { stopped: true, job: target.job, state: res.state } };

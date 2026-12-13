@@ -54,7 +54,14 @@ import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
-import { type ExeEgressPolicy, exeDevSandbox, type IronProxyConfig, parseProxyTokens, type SandboxBackend } from "./sandbox.ts";
+import {
+  type ExeDevSandboxOptions,
+  type ExeEgressPolicy,
+  exeDevSandbox,
+  type IronProxyConfig,
+  parseProxyTokens,
+  type SandboxBackend,
+} from "./sandbox.ts";
 import { type AgentRoutineRow, AgentStore, agentDbPath } from "./store.ts";
 import { type ReaderScope, SessionTaintTracker } from "./taint.ts";
 import {
@@ -119,7 +126,6 @@ export interface Config {
   readonly sandboxEgress: Volatile<ExeEgressPolicy>;
   readonly sandboxTimeoutMs: Volatile<number>;
   readonly sandboxIdleTtlMs: Volatile<number>;
-  readonly exeStandalone: Volatile<boolean>;
   readonly exeIntegrations: Volatile<string>;
 }
 
@@ -140,7 +146,7 @@ export const Config = fields<Config>({
   tokensPerDay: field.volatile(field.integer(0, 1_000_000_000, 1_000_000)),
   cityTokensPerDay: field.volatile(field.integer(0, 10_000_000_000, 10_000_000)),
   microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 420_000)),
-  running: field.volatile(field.integer(1, 256, 8)),
+  running: field.volatile(field.integer(1, 256, 2)),
   maxPerPerson: field.volatile(field.integer(1, 32, 4)),
   maxSteps: field.volatile(field.integer(1, 100, 36)),
   maxTokensPerJob: field.volatile(field.integer(0, 2_000_000, 0)),
@@ -152,7 +158,6 @@ export const Config = fields<Config>({
   sandboxEgress: field.volatile(egressField("integrations")),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
   sandboxIdleTtlMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
-  exeStandalone: field.volatile(field.boolean(true)),
   exeIntegrations: field.volatile(field.string("")),
 });
 
@@ -1066,7 +1071,7 @@ function createHostSandbox(
   root: string,
   city: string,
   egressLive: Live<ExeEgressPolicy>,
-  onCleanupError?: (vmName: string, err: unknown) => void,
+  lifecycle: Pick<ExeDevSandboxOptions, "leases" | "onCleanupError" | "onProviderFailure">,
 ): SandboxBackend {
   return exeDevSandbox({
     baseUrl: config.exeBase,
@@ -1075,13 +1080,8 @@ function createHostSandbox(
     baseVm: config.exeBaseVm,
     egress: egressLive,
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
-    ...(onCleanupError ? { onCleanupError } : {}),
-    standalone: () => {
-      const envVal = process.env.EXE_STANDALONE?.trim().toLowerCase();
-      if (envVal === "0" || envVal === "false") return false;
-      if (envVal === "1" || envVal === "true") return true;
-      return readLive(config.exeStandalone);
-    },
+    maxSessions: config.running,
+    ...lifecycle,
     integrations: () => {
       const configured = parseIntegrationList(readLive(config.exeIntegrations));
       if (configured.length > 0) return configured;
@@ -1164,8 +1164,11 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.on("loader/volatile-update", () => syncSandboxEgress());
 
-  const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, (vmName, err) => {
-    log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : String(err));
+  const defaultSandbox = createHostSandbox(config, root, city, sandboxEgressLive, {
+    leases: store.sandboxLeases(city),
+    onCleanupError: (vmName, err) => log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : "unknown"),
+    onProviderFailure: (phase, category, status, exit) =>
+      log.warn("exe.dev default pool %s failed (%s, HTTP %d, exit %d)", phase, category, status, exit),
   });
   const taint = new SessionTaintTracker();
   const attachments = new HostAttachmentStore(root);

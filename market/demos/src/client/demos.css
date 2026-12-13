@@ -818,6 +818,16 @@
   animation: dm-text-shimmer 1.85s linear infinite;
 }
 
+.dm-thinking-row[data-state="queued"] .dm-shimmer-text {
+  text-wrap: balance;
+  animation: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+.dm-thinking-elapsed {
+  white-space: nowrap;
+}
+
 @keyframes dm-text-shimmer {
   0% {
     background-position: 100% 0;

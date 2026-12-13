@@ -113,22 +113,24 @@ test("only a known host limit can replace the generic service message", () => {
   }
 });
 
-test("a confirmed preflight refusal releases the pending slot before a new message after a top-up", async () => {
+test.each([
+  ["full", 429, "Your daily assistant limit has been reached. Try again after midnight UTC.", false],
+  ["busy", 503, "The assistant queue is full. Please try again later.", true],
+] as const)("a confirmed %s refusal releases the pending slot before a new message", async (word, status, messageKey, retryable) => {
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const blocked = device(rows, starts);
-  const daily = "Your daily assistant limit has been reached. Try again after midnight UTC.";
   blocked.serve("agent", async (call, input) => {
     if (call === "start") {
       starts.push(String(input.id));
-      throw failure("full", `agent/start answered 429: ${daily}`, "agent", "start");
+      throw failure(word, `agent/start answered ${status}: ${messageKey}`, "agent", "start");
     }
     if (call === "list") return { jobs: [] };
     return {};
   });
   await blocked.settle();
   const dispatch = blocked.model<DemosModel>("demos").commands.dispatch;
-  expect(await dispatch.run({ ask: "A", bot: "content" })).toMatchObject({ ok: false, error: { messageKey: daily, retryable: false } });
+  expect(await dispatch.run({ ask: "A", bot: "content" })).toMatchObject({ ok: false, error: { messageKey, retryable } });
   expect([...rows.values()].flatMap((table) => [...table.keys()].filter((key) => key.startsWith("start.")))).toEqual([]);
   blocked.dispose();
   const restored = device(rows, starts);
@@ -144,7 +146,10 @@ test("a confirmed preflight refusal releases the pending slot before a new messa
   }
 });
 
-test("a later limit refusal cannot erase an earlier request with an uncertain receipt", async () => {
+test.each([
+  ["full", "agent/start answered 429: Your monthly AI budget is paused. Contact a coordinator to restore access."],
+  ["busy", "agent/start answered 503: The assistant queue is full. Please try again later."],
+] as const)("a later %s refusal cannot erase an earlier request with an uncertain receipt", async (word, detail) => {
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const request = { ask: "A", bot: "content" };
@@ -156,12 +161,7 @@ test("a later limit refusal cannot erase an earlier request with an uncertain re
   retry.serve("agent", async (call, input) => {
     if (call === "start") {
       starts.push(String(input.id));
-      throw failure(
-        "full",
-        "agent/start answered 429: Your monthly AI budget is paused. Contact a coordinator to restore access.",
-        "agent",
-        "start",
-      );
+      throw failure(word, detail, "agent", "start");
     }
     if (call === "list") return { jobs: [] };
     return {};

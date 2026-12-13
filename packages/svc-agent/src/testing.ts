@@ -348,6 +348,7 @@ export interface FakePiVmOptions {
 export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
   const createdVms: string[] = [];
+  const createdAt = new Map<string, string>();
   const removedVms: string[] = [];
   const pausedVms: string[] = [];
   const resumedVms: string[] = [];
@@ -368,6 +369,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     mkdirSync(tmp, { recursive: true });
     vmDirs.set(vmName, { workspace, tmp });
     createdVms.push(vmName);
+    createdAt.set(vmName, new Date().toISOString());
   };
 
   const ok = (text: string): Response => new Response(text, { status: 200, headers: { "x-exe-exit": "0" } });
@@ -397,6 +399,18 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   const handle = async (_input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : "";
     rawCommands.push(body);
+    if (body === "ls --json") {
+      const vms = Array.from(vmDirs.keys(), (vm_name) => ({
+        vm_name,
+        created_at: createdAt.get(vm_name),
+        type: "pool",
+        pool_name: "default",
+        tags: ["pol-sbx"],
+        status:
+          pausedVms.filter((name) => name === vm_name).length > resumedVms.filter((name) => name === vm_name).length ? "paused" : "running",
+      }));
+      return ndjson(JSON.stringify({ vms }), "", 0);
+    }
     if (body.startsWith("cp ")) {
       const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);
       if (!m?.[2]) return new Response("bad cp", { status: 400, headers: { "x-exe-exit": "1" } });

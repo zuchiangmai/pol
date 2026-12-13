@@ -879,9 +879,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     });
   }
 
-  const isFailed = detail.state === "failed" || Boolean(detail.error);
-  const isStopped = !isFailed && detail.state === "stopped";
-  if (isFailed) {
+  if (detail.state === "failed") {
     const errText = detail.error || extractErrorEventText(detail.events) || "Task failed.";
     turns.push({
       id: `status-failed-${detail.job}`,
@@ -891,7 +889,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       status: "failed",
       message: errText,
     });
-  } else if (isStopped) {
+  } else if (detail.state === "stopped") {
     const stopText = detail.stopReason || extractStoppedReason(detail.events) || "Task stopped.";
     turns.push({
       id: `status-stopped-${detail.job}`,
@@ -949,6 +947,10 @@ export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readon
   }
   const turnStartAt = (lastUserIdx >= 0 ? turns[lastUserIdx]?.at : undefined) || detail.updatedAt || detail.createdAt;
   const elapsedMinutes = turnStartAt > 0 && nowMs > turnStartAt ? Math.floor((nowMs - turnStartAt) / 60_000) : 0;
+
+  if (detail.state === "queued") {
+    return { visual: "dots", labelKey: detail.error || "Task queued", elapsedMinutes };
+  }
 
   const recentTurns = lastUserIdx >= 0 ? turns.slice(lastUserIdx + 1) : turns;
   const recentTraces = recentTurns.flatMap((item) => (item.kind === "tools" ? item.traces : []));

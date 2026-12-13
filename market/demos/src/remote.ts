@@ -116,7 +116,8 @@ export function mergeRemoteTaskSnapshot(params: {
   const question = remote.question !== undefined ? parseQuestion(remote.question) : undefined;
   const pending = remote.pending !== undefined ? parsePending(remote.pending) : undefined;
   const mergedText = remote.text !== undefined ? remote.text : appendEvents ? existing?.text : undefined;
-  const resolvedError = remote.error ?? (remote.state === "failed" ? extractErrorEventText(events) : undefined);
+  const resolvedError =
+    remote.state === "failed" ? (remote.error ?? extractErrorEventText(events)) : remote.state === "queued" ? remote.error : undefined;
   const liveDraft =
     typeof remote.draftText === "string" && remote.draftText.length > 0 && (remote.state === "running" || remote.state === "queued")
       ? remote.draftText
@@ -181,8 +182,8 @@ export function mergeListedJobSummary(params: {
     tokens: Number(j.tokens),
     ...(existing?.text !== undefined ? { text: existing.text } : {}),
     ...(existing?.tainted === true ? { tainted: true } : {}),
-    ...(existing?.stopReason !== undefined ? { stopReason: existing.stopReason } : {}),
-    ...(existing?.error !== undefined ? { error: existing.error } : {}),
+    ...(j.state === "stopped" && existing?.stopReason !== undefined ? { stopReason: existing.stopReason } : {}),
+    ...(existing?.state === j.state && existing.error !== undefined ? { error: existing.error } : {}),
     ...(j.state === "waiting_approval" && existing?.pending !== undefined ? { pending: existing.pending } : {}),
     ...(j.state === "waiting_approval" && existing?.question !== undefined ? { question: existing.question } : {}),
     plan: existing?.plan ?? [],

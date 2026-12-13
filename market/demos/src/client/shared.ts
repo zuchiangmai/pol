@@ -216,6 +216,13 @@ export function roleLabel(role: AgentRoleId, t: DemosTranslator): string {
 }
 
 export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslator): string {
+  if (labelKey === "Task queued") return t("Task queued");
+  if (labelKey === "Waiting for a cloud computer. This task will start automatically.") {
+    return t("Waiting for a cloud computer. This task will start automatically.");
+  }
+  if (labelKey === "All cloud computers are busy. This task will retry automatically.") {
+    return t("All cloud computers are busy. This task will retry automatically.");
+  }
   if (labelKey === "Checking connections") return t("Checking connections");
   if (labelKey === "Searching the web") return t("Searching the web");
   if (labelKey === "Running on Bot computer") return t("Running on Bot computer");

@@ -63,9 +63,15 @@ export function agentLimitMessage(err: unknown): string | undefined {
   if (match?.[1] === err.call && match?.[2] && limitMessages.has(match[2])) return match[2];
 }
 
+export function agentQueueFullMessage(err: unknown): string | undefined {
+  if (!isPlainRecord(err) || err.service !== "agent" || err.word !== "busy" || typeof err.call !== "string") return;
+  const message = "The assistant queue is full. Please try again later.";
+  if (err.detail === `agent/${err.call} answered 503: ${message}`) return message;
+}
+
 export function errorMessage(err: unknown): string {
-  const limit = agentLimitMessage(err);
-  if (limit) return limit;
+  const refusal = agentLimitMessage(err) ?? agentQueueFullMessage(err);
+  if (refusal) return refusal;
   if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
     const reason = err.detail.replace(/^agent\/\w+ answered 503: /, "");
     if (cloudSetupIssue(reason)) return reason;
