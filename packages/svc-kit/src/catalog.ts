@@ -1,3 +1,7 @@
+import { modelMetadata } from "./model-metadata.ts";
+
+export { chatParameters } from "./model-metadata.ts";
+
 /** Domain categories organizing capabilities and third-party providers across Embassy and Settings. */
 export type ServiceCategory = "ai" | "voice" | "media" | "web" | "channels" | "infra";
 
@@ -152,6 +156,13 @@ function singleKeyField(
   return [{ name: "key", label, envName, storeKey, ...(legacyKeys.length > 0 ? { legacyKeys } : {}) }];
 }
 
+export const SONIOX_ASYNC_MODEL = "stt-async-v6";
+export const DEEPSEEK_FLASH = "deepseek-flash";
+const NEON = "google/gemini-4-neon";
+const HYDROGEN = "google/gemini-4-hydrogen";
+const SUNBURST = "gpt-image-2.5-sunburst";
+export const OPENROUTER_IMAGE_MODEL = `openai/${SUNBURST}`;
+
 /** Authoritative catalog of third-party providers across AI, voice, web discovery, and social OAuth apps. */
 export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
   {
@@ -162,17 +173,11 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "多模型聚合网关，一把密钥同时支撑 AI 对话、视觉理解、纪念章生图与回声核验",
     defaultBase: "https://openrouter.ai/api/v1",
     models: {
-      main: ["anthropic/claude-sonnet-4.6", "openai/gpt-5.4", "google/gemini-2.5-pro", "deepseek/deepseek-chat", "google/gemini-4-neon"],
-      writing: [
-        "anthropic/claude-opus-4.6",
-        "anthropic/claude-sonnet-4.6",
-        "openai/gpt-5.4",
-        "google/gemini-2.5-pro",
-        "google/gemini-4-neon",
-      ],
-      fast: ["google/gemini-2.5-flash", "deepseek/deepseek-chat", "anthropic/claude-haiku-4.5"],
-      vision: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4.6", "openai/gpt-5.4", "google/gemini-4-neon"],
-      art: ["google/gemini-2.5-flash-image", "black-forest-labs/flux.2-pro"],
+      main: [NEON, HYDROGEN, "anthropic/claude-sonnet-5.5", "openai/gpt-6.3-astra"],
+      writing: [NEON, "anthropic/claude-sonnet-5.5", "openai/gpt-6.3-astra"],
+      fast: [HYDROGEN, "anthropic/claude-haiku-5.5"],
+      vision: [NEON, HYDROGEN, "anthropic/claude-sonnet-5.5", "openai/gpt-6.3-astra"],
+      art: [OPENROUTER_IMAGE_MODEL, "openai/gpt-image-2.5-flare"],
     },
     fields: singleKeyField("openrouter", "OPENROUTER_API_KEY", "openrouter"),
     powers: ["ai", "agent", "art", "echo", "zutalk"],
@@ -186,9 +191,10 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "高性价比中英推理与快速批处理模型，支撑观点归纳、机翻补全、回声判定与 ZuTalk 翻译",
     defaultBase: "https://api.deepseek.com",
     models: {
-      main: ["deepseek-chat", "deepseek-flash", "deepseek-reasoner"],
-      writing: ["deepseek-reasoner", "deepseek-chat"],
-      fast: ["deepseek-flash", "deepseek-chat"],
+      main: [DEEPSEEK_FLASH, "deepseek-v4-pro"],
+      writing: ["deepseek-v4-pro", DEEPSEEK_FLASH],
+      fast: [DEEPSEEK_FLASH],
+      vision: [DEEPSEEK_FLASH],
     },
     fields: singleKeyField("deepseek", "DEEPSEEK_API_KEY", "ai", ["deepseek", "echo.ai"]),
     powers: ["ai", "agent", "echo", "zutalk"],
@@ -202,11 +208,11 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "官方 GPT 对话视觉模型、GPT-Image 生图与 Whisper 录音转写",
     defaultBase: "https://api.openai.com/v1",
     models: {
-      main: ["gpt-5.4", "gpt-4.1", "o4-mini"],
-      writing: ["gpt-5.4", "gpt-4.1"],
-      fast: ["gpt-4.1-mini", "gpt-5.4-mini"],
-      vision: ["gpt-5.4", "gpt-4.1"],
-      art: ["gpt-image-2.5-flare"],
+      main: ["gpt-6-luna", "gpt-6.3-astra"],
+      writing: ["gpt-6.3-astra", "gpt-6-luna"],
+      fast: ["gpt-6-luna"],
+      vision: ["gpt-6-luna", "gpt-6.3-astra"],
+      art: [SUNBURST, "gpt-image-2.5-flare"],
       stt: ["gpt-4o-mini-transcribe", "whisper-1"],
     },
     fields: singleKeyField("openai", "OPENAI_API_KEY"),
@@ -221,10 +227,10 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "Claude 原生接口，适合深度文本总结、议题分析与多模态理解",
     defaultBase: "https://api.anthropic.com",
     models: {
-      main: ["claude-sonnet-4-6", "claude-opus-4-6"],
-      writing: ["claude-opus-4-6", "claude-sonnet-4-6"],
-      fast: ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"],
-      vision: ["claude-sonnet-4-6", "claude-opus-4-6"],
+      main: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+      writing: ["claude-sonnet-5-5", "claude-opus-5-5"],
+      fast: ["claude-haiku-5-5"],
+      vision: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
     },
     fields: singleKeyField("anthropic", "ANTHROPIC_API_KEY"),
     powers: ["ai", "agent", "echo", "zutalk"],
@@ -238,10 +244,10 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "Gemini 长上下文、多模态视觉与低延迟批处理接口",
     defaultBase: "https://generativelanguage.googleapis.com/v1beta/openai",
     models: {
-      main: ["gemini-2.5-pro", "gemini-2.5-flash"],
-      writing: ["gemini-2.5-pro", "gemini-2.5-flash"],
-      fast: ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-      vision: ["gemini-2.5-flash", "gemini-2.5-pro"],
+      main: ["gemini-4-neon", "gemini-4-hydrogen"],
+      writing: ["gemini-4-neon"],
+      fast: ["gemini-4-hydrogen"],
+      vision: ["gemini-4-neon", "gemini-4-hydrogen"],
     },
     fields: singleKeyField("gemini", "GEMINI_API_KEY"),
     powers: ["ai", "agent", "echo", "zutalk"],
@@ -255,8 +261,9 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "超低延迟 Whisper 录音转写与高速开源模型推理",
     defaultBase: "https://api.groq.com/openai/v1",
     models: {
-      main: ["llama-3.3-70b-versatile"],
-      fast: ["llama-3.1-8b-instant"],
+      main: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+      writing: ["openai/gpt-oss-120b"],
+      fast: ["openai/gpt-oss-20b"],
       stt: ["whisper-large-v3-turbo", "whisper-large-v3"],
     },
     fields: singleKeyField("groq", "GROQ_API_KEY"),
@@ -271,8 +278,9 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "GLM 对话模型与搜狗微信/知乎网页检索源",
     defaultBase: "https://open.bigmodel.cn/api/paas/v4",
     models: {
-      main: ["glm-4-plus", "glm-4-air"],
-      fast: ["glm-4-flash", "glm-4-air"],
+      main: ["glm-4.7-flash", "glm-4.6v-flash"],
+      fast: ["glm-4.7-flash"],
+      vision: ["glm-4.6v-flash"],
     },
     fields: singleKeyField("zhipu", "ZHIPU_API_KEY", "echo.zhipu", ["zhipu"]),
     powers: ["ai", "agent", "echo"],
@@ -297,7 +305,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "高精度多语种混合录音转写、说话人分离与 ZuTalk 实时字幕临时令牌签发",
     defaultBase: "https://api.soniox.com",
     models: {
-      stt: ["stt-async-v5", "stt-async-v6"],
+      stt: [SONIOX_ASYNC_MODEL],
     },
     fields: singleKeyField("soniox", "SONIOX_API_KEY", "stt", ["soniox"]),
     powers: ["stt", "zutalk"],
@@ -806,16 +814,18 @@ export interface CityRoutes {
 export function defaultCityRoutes(): CityRoutes {
   return {
     ai: {
-      main: { provider: "deepseek", model: "deepseek-flash" },
+      main: { provider: "deepseek", model: DEEPSEEK_FLASH },
       fallbacks: [],
     },
-    art: { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
-    stt: { provider: "soniox", model: "stt-async-v5" },
+    art: { provider: "openrouter", model: OPENROUTER_IMAGE_MODEL },
+    stt: { provider: "soniox", model: SONIOX_ASYNC_MODEL },
     customProviders: [],
   };
 }
 
-const VISION_UNSUPPORTED_PROVIDERS: ReadonlySet<string> = new Set(["deepseek"]);
+export function supportsVision(target: ModelTarget): boolean {
+  return modelMetadata(target).input?.includes("image") === true;
+}
 
 const AUTO_AI_ORDER: readonly ProviderId[] = ["openrouter", "deepseek", "openai", "anthropic", "gemini", "groq", "zhipu"];
 
@@ -893,17 +903,9 @@ export function resolveAiChain(
   hasKey: (provider: string) => boolean,
   isConfigured: (provider: string) => boolean = hasKey,
 ): ModelTarget[] {
-  const explicit: ModelTarget[] = [];
   const pinned = dedicatedAiTarget(routes, slot);
-  if (pinned) explicit.push(pinned);
-  if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(routes.ai.main.provider)) {
-    explicit.push(routes.ai.main);
-  }
-  for (const fb of routes.ai.fallbacks) {
-    if (slot !== "vision" || !VISION_UNSUPPORTED_PROVIDERS.has(fb.provider)) {
-      explicit.push(fb);
-    }
-  }
+  const configured = [...(pinned ? [pinned] : []), routes.ai.main, ...routes.ai.fallbacks];
+  const explicit = slot === "vision" ? configured.filter(supportsVision) : configured;
 
   const usableExplicit = dedupeUsableTargets(explicit, hasKey);
   if (usableExplicit.length > 0) return usableExplicit;
@@ -914,7 +916,8 @@ export function resolveAiChain(
   for (const pid of AUTO_AI_ORDER) {
     if (!hasKey(pid)) continue;
     const model = defaultModelForSlot(pid, slot, routes.customProviders);
-    if (model) return [{ provider: pid, model, ...(pid === "openrouter" ? { zdr: true } : {}) }];
+    if (model && (slot !== "vision" || supportsVision({ provider: pid, model })))
+      return [{ provider: pid, model, ...(pid === "openrouter" ? { zdr: true } : {}) }];
   }
   for (const custom of routes.customProviders) {
     const pid = `custom:${custom.id}`;
@@ -926,28 +929,16 @@ export function resolveAiChain(
 
 /** Resolves the ordered execution chain for `art` image generation across configured providers. */
 export function resolveArtChain(routes: CityRoutes, hasKey: (provider: string) => boolean): ModelTarget[] {
-  const candidates: ModelTarget[] = [
-    routes.art,
-    { provider: "openrouter", model: "google/gemini-2.5-flash-image" },
-    { provider: "openai", model: "gpt-image-2.5-flare" },
-  ];
-  const seen = new Set<string>();
-  const out: ModelTarget[] = [];
-  for (const item of candidates) {
-    if (!item.provider || !item.model || !hasKey(item.provider)) continue;
-    const sig = `${item.provider}\u0000${item.model}`;
-    if (seen.has(sig)) continue;
-    seen.add(sig);
-    out.push(item);
-  }
-  return out;
+  const { art } = routes;
+  const routed = { provider: "openrouter", model: OPENROUTER_IMAGE_MODEL };
+  return dedupeUsableTargets(art.zdr ? [art, { ...routed, zdr: true }] : [art, routed, { provider: "openai", model: SUNBURST }], hasKey);
 }
 
 /** Resolves the ordered execution chain for `stt` speech-to-text across configured providers. */
 export function resolveSttChain(routes: CityRoutes, hasKey: (provider: string) => boolean): ModelTarget[] {
   const candidates: ModelTarget[] = [
     routes.stt,
-    { provider: "soniox", model: "stt-async-v5" },
+    { provider: "soniox", model: SONIOX_ASYNC_MODEL },
     { provider: "groq", model: "whisper-large-v3-turbo" },
     { provider: "openai", model: "gpt-4o-mini-transcribe" },
   ];

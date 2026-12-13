@@ -19,11 +19,11 @@ import {
   GROUPS,
   type ModelSelection,
   type ModelSlot,
+  modelLabel,
   modelPatch,
   modelSuggestionsFor,
   policyChanges,
   policyFor,
-  providerLabel,
   providerReady,
   sameModel,
   sameTargets,
@@ -45,7 +45,7 @@ function summary(t: T, config: EmbassyConfigState, slot: ModelSelection) {
     const list = config.routes.ai.fallbacks;
     const issues = list.filter((target) => !config.providers.some((p) => p.id === target.provider && providerReady(p)));
     return {
-      detail: list.map((item) => providerLabel(config.providers, item.provider)).join(" → ") || t("No fallback models"),
+      detail: list.map((item) => formatTarget(config.providers, item)).join(" → ") || t("No fallback models"),
       mode: list.length ? String(list.length) : t("Add"),
       issue: issues.length ? t("Needs Attention") : "",
     };
@@ -287,6 +287,7 @@ function TargetFields({
     return selected?.provider === provider && !options.includes(selected.model) ? [selected.model, ...options] : options;
   };
   const choices = choicesFor(target.provider);
+  const suggestions = modelSuggestionsFor(target.provider, slot, config.routes);
   const [manual, setManual] = useState(!choices.includes(target.model));
   const status = selected ? modelStatus(t, selected) : "";
   return (
@@ -343,8 +344,8 @@ function TargetFields({
             }}
           >
             {choices.map((option) => (
-              <option key={option} value={option}>
-                {option}
+              <option key={option} value={option} title={option}>
+                {suggestions.includes(option) ? modelLabel({ provider: target.provider, model: option }) : `${t("Selected")} · ${option}`}
               </option>
             ))}
             <option value="">{t("Other Model…")}</option>
@@ -611,7 +612,7 @@ function FallbackEditor(editor: EditorProps) {
   return (
     <SaveSheet {...editor} title={t("Fallback Models")} update={update} blocked={false} stale={stale}>
       <p className="em-sheet-meta">
-        {t("Tried in order after {model}.", { model: formatTarget(config.providers, config.routes.ai.main) })}
+        {t("Default Model")} · {formatTarget(config.providers, config.routes.ai.main)}
       </p>
       {items.map((item, i) => {
         const name = formatTarget(config.providers, item);

@@ -268,6 +268,30 @@ test("personal BYOK / Ollama AI source offers svc.ai offline with host-scoped ke
   expect(table().rows.find((r) => r.name === "ai")?.active).toBe("city");
 });
 
+test("personal OpenAI uses the same Luna tool and output settings as the city adapter", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  fetched.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ choices: [{ message: { content: "done" }, finish_reason: "stop" }], usage: { total_tokens: 42 } });
+  });
+  await unwrapOutcome(
+    model().commands.configurePersonalAi.run({
+      label: "OpenAI",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6-luna",
+      activate: true,
+    }),
+  );
+  const ai = app.ctx.get("svc.ai") as { call(name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> };
+  await ai.call("chat", {
+    messages: [{ role: "user", content: "Read" }],
+    max: 640,
+    tools: [{ type: "function", function: { name: "inspect" } }],
+  });
+  expect(bodies).toMatchObject([{ max_completion_tokens: 640, reasoning_effort: "none" }]);
+  expect(bodies[0]?.max_tokens).toBeUndefined();
+});
+
 test("saving a personal AI key without opting in does not replace the city source", async () => {
   await app.ctx.use({
     name: "city-ai-stub",

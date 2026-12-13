@@ -123,6 +123,7 @@ export interface Config {
   readonly maxChars: Volatile<number>;
   readonly wallTimeMs: Volatile<number>;
   readonly timeoutMs: Volatile<number>;
+  readonly imageTimeoutMs: Volatile<number>;
   readonly probeMs: Volatile<number>;
   readonly sandboxEgress: Volatile<ExeEgressPolicy>;
   readonly sandboxTimeoutMs: Volatile<number>;
@@ -155,6 +156,7 @@ export const Config = fields<Config>({
   maxChars: field.volatile(field.integer(2_000, 10_000_000, 160_000)),
   wallTimeMs: field.volatile(field.integer(5_000, 3_600_000, 600_000)),
   timeoutMs: field.volatile(field.integer(1_000, 600_000, 60_000)),
+  imageTimeoutMs: field.volatile(field.integer(1_000, 1_800_000, 120_000)),
   probeMs: field.volatile(probeMsField()),
   sandboxEgress: field.volatile(egressField("integrations")),
   sandboxTimeoutMs: field.volatile(field.integer(1_000, 600_000, 120_000)),
@@ -1212,7 +1214,7 @@ export function apply(ctx: Context, config: Config): void {
       sandboxTimeoutMs: config.sandboxTimeoutMs,
       listServices: (asker) => (hostSvc ? hostSvc.listServices(city, asker) : summarizeCityServices(ctx.svc.services, city, asker)),
       keepBlob,
-      imageTimeoutMs: config.timeoutMs,
+      imageTimeoutMs: config.imageTimeoutMs,
       is: (asker, who) => isWho(ctx, city, asker, who),
       citySigner,
       now: storage.now,

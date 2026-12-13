@@ -193,7 +193,7 @@ test("art through the loader: a round drawn by a stand-in for OpenRouter, each p
       got = await callService(origin, "art", "get", { job: String(job) });
       expect(got.done).toBe(true);
     });
-    expect(got).toMatchObject({ drawn: 2, model: "google/gemini-2.5-flash-image" });
+    expect(got).toMatchObject({ drawn: 2, model: "openai/gpt-image-2.5-sunburst" });
     const [first] = got.pictures as { ref: Cid; mime: string }[];
     const res = await fetch(`${origin}/.well-known/rasl/${first?.ref}`);
     expect(Buffer.from(await res.arrayBuffer())).toEqual(png);

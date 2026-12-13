@@ -42,6 +42,7 @@ import {
   resolveSttChain,
   retryMedia,
   runTranscription,
+  SONIOX_ASYNC_MODEL,
   SvcFailure,
   timedFetch,
   transcriptExcerpts,
@@ -2008,7 +2009,7 @@ async function transcribeViaSonioxEndpoint(opts: {
             method: "POST",
             headers: { ...auth, "content-type": "application/json" },
             body: JSON.stringify({
-              model: opts.model || "stt-async-v5",
+              model: opts.model || SONIOX_ASYNC_MODEL,
               file_id: fileId,
               language_hints: hints,
               enable_speaker_diarization: true,
@@ -2251,7 +2252,7 @@ export async function transcribeHostAudio(opts: TranscribeHostAudioOptions): Pro
             return transcribeViaSonioxEndpoint({
               ...shared,
               baseUrl: "https://api.soniox.com",
-              model: target.model || "stt-async-v5",
+              model: target.model || SONIOX_ASYNC_MODEL,
               ...(opts.signal ? { signal: opts.signal } : {}),
               sleep,
             });

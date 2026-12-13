@@ -1,4 +1,4 @@
-import { CAPABILITY_BY_ID, SERVICE_CATEGORIES } from "@pol/svc-kit/catalog";
+import { CAPABILITY_BY_ID, PROVIDER_BY_ID, SERVICE_CATEGORIES } from "@pol/svc-kit/catalog";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
@@ -735,9 +735,11 @@ function platformTitle(platform: SocialPlatform): string {
 
 const PERSONAL_AI_PRESETS: readonly { readonly id: string; readonly label: string; readonly baseUrl: string; readonly model: string }[] = [
   { id: "ollama", label: "本机 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen3:8b" },
-  { id: "openrouter", label: "个人 OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4.6" },
-  { id: "deepseek", label: "个人 DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
-  { id: "openai", label: "个人 OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
+  ...["openrouter", "deepseek", "openai"].flatMap((id) => {
+    const meta = PROVIDER_BY_ID.get(id);
+    const model = meta?.models?.main?.[0];
+    return meta?.defaultBase && model ? [{ id, label: `个人 ${meta.label}`, baseUrl: meta.defaultBase, model }] : [];
+  }),
 ];
 
 function PersonalAiSheet({

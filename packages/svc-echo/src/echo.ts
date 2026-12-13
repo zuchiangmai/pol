@@ -13,6 +13,7 @@ import {
   CityServiceHub,
   callOpenAiCompatible,
   cityKeys,
+  DEEPSEEK_FLASH,
   isWho,
   type KeyStore,
   operatedCity,
@@ -88,7 +89,7 @@ export const Config = fields<Config>({
     return prices;
   }),
   aiBase: field.string("https://api.deepseek.com"),
-  aiModel: field.volatile(field.string("deepseek-chat")),
+  aiModel: field.volatile(field.string(DEEPSEEK_FLASH)),
   twitterApiKeyEnv: field.string("TWITTERAPI_KEY"),
   socialDataKeyEnv: field.string("SOCIALDATA_API_KEY"),
   neynarKeyEnv: field.string("NEYNAR_API_KEY"),
