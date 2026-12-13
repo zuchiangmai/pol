@@ -2,8 +2,10 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
-import { SleepCard } from "./board/sleep-card.tsx";
+import { CvdPage } from "./board/cvd-page.tsx";
+import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
+import { Board } from "./board/tracks.tsx";
 import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
@@ -299,6 +301,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub.startsWith("sources/") ||
     sub.startsWith("sleep-room/history") ||
     sub === "sleep" ||
+    sub === "cvd" ||
+    sub === "cvd/survey" ||
     device !== null ||
     secaDevice !== null;
   if (needsDb && view !== "opening" && view !== "ready") {
@@ -362,7 +366,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
-  } else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
+  } else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
+  else if (sub === "cvd/survey")
+    page = (
+      <CvdSurvey
+        deps={deps}
+        back={() => go("health/cvd")}
+        on={ready}
+        done={() => {
+          refresh();
+          go("health/cvd");
+        }}
+      />
+    );
+  else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
   else if (sub === "sleep-room/history")
     page = (
       <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go(`health/s/${navRoom.room}`) : up} go={go} />
@@ -431,41 +448,46 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     at = "home";
     page = (
       <>
-        <Home
-          view={view}
-          rows={rows}
-          scans={scans}
-          fd={fd}
-          rides={rides}
-          dynamo={dyn}
-          counts={counts}
-          fresh={fresh}
-          dropped={dropped}
-          first={first}
-          onDismissFirst={() => setTip(false)}
-          onDismissFresh={() => setFresh(0)}
-          onRetry={retryNow}
-          onClear={clearDamaged}
-          trying={trying}
-          readFailed={readFailed}
-          dbDetail={dbDetail}
-          onReload={refresh}
-          go={go}
-          scan={() => scanDevice(deps)}
-          upload={(file) => {
-            deps.report.put(file);
-            go("health/chat/new");
-          }}
-          copy={copier(deps)}
-          nameOf={nameOf}
-          open={setEditing}
-          apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
-          keepStart={appleSheet}
-          room={<RoomNotices deps={deps} room={room} />}
-          roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
-          roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
-          sleep={ready ? <SleepCard deps={deps} go={go} stamp={version} /> : undefined}
-        />
+        <Board deps={deps} go={go} stamp={version} on={ready}>
+          {(board) => (
+            <Home
+              view={view}
+              rows={rows}
+              scans={scans}
+              fd={fd}
+              rides={rides}
+              dynamo={dyn}
+              counts={counts}
+              fresh={fresh}
+              dropped={dropped}
+              first={first}
+              onDismissFirst={() => setTip(false)}
+              onDismissFresh={() => setFresh(0)}
+              onRetry={retryNow}
+              onClear={clearDamaged}
+              trying={trying}
+              readFailed={readFailed}
+              dbDetail={dbDetail}
+              onReload={refresh}
+              go={go}
+              scan={() => scanDevice(deps)}
+              upload={(file) => {
+                deps.report.put(file);
+                go("health/chat/new");
+              }}
+              copy={copier(deps)}
+              nameOf={nameOf}
+              open={setEditing}
+              apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
+              keepStart={appleSheet}
+              room={<RoomNotices deps={deps} room={room} />}
+              roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
+              roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
+              tracks={board.tracks}
+              board={board.cards}
+            />
+          )}
+        </Board>
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );

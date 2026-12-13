@@ -1,0 +1,469 @@
+// @vitest-environment happy-dom
+
+import { applyLanguages } from "@pol/locale/words";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
+import { viewOf } from "../src/client/board/cvd-data.ts";
+import type { Enter } from "../src/client/board/cvd-inputs.tsx";
+import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
+import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
+import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
+import { boardTiles, orderOf, sleepTile, Tracks } from "../src/client/board/tracks.tsx";
+import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
+import type { Profile } from "../src/client/profile.ts";
+
+vi.hoisted(() => {
+  process.env.TZ = "UTC";
+  globalThis.localStorage?.setItem("sibian-os:langs", JSON.stringify(["en"]));
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeAll(async () => {
+  await applyLanguages(["en"]);
+});
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+const NOW = Date.UTC(2026, 11, 13);
+const DAY = 86_400_000;
+const lab = (value: number, unit = "mg/dL", ago = 30) => ({ value, unit, at: NOW - ago * DAY, source: "Lab", connector: "lab" });
+const PROFILE: Profile = { birth: "1976-06", gender: "Male" };
+
+function record(over: Partial<CvdRecord> = {}): CvdRecord {
+  const r: Omit<CvdRecord, "lipids"> & Partial<Pick<CvdRecord, "lipids">> = {
+    panel: true,
+    region: "DE",
+    north: null,
+    urban: null,
+    chinese: null,
+    dismissed: { add: null, lpa: null, bp: null, flag: null },
+    answers: {
+      smoking: "current",
+      diabetes: "no",
+      bpMed: "no",
+      lipidMed: "no",
+      known: "no",
+      fh: "no",
+      ckd: "no",
+      family: null,
+      pregnant: null,
+    },
+    answeredAt: NOW - DAY,
+    bp: { ...lab(140, "mm[Hg]", 3), source: "Cuff", connector: "manual", dbp: 85, n: 10, days: 5, from: NOW - 9 * DAY },
+    waist: null,
+    labs: { tc: lab(6.3 * 38.67), hdl: lab(1.4 * 38.67), ldl: lab(4.2 * 38.6654), lpaMass: lab(60) },
+    restingHr: lab(62, "/min", 1),
+    hrv: null,
+    vo2max: null,
+    ...over,
+  };
+  const { tc, hdl } = r.labs;
+  return { ...r, lipids: over.lipids !== undefined ? over.lipids : tc && hdl ? { tc, hdl } : null };
+}
+
+async function draw(node: React.ReactNode) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    createRoot(host).render(node);
+  });
+  return host;
+}
+
+const SLEEP: SleepBoard = {
+  summary: {
+    duration: { asleep: 440, bed: 480, nap: null, n: 7, bedOnly: false },
+    goal: null,
+    deviation: null,
+    regularity: null,
+    jetlag: null,
+    trend: [{ day: "2026-12-12", asleep: 457, bed: 480, shifted: false, sourceId: 1, efficiency: 90 }],
+    score: {
+      day: "2026-12-12",
+      total: 84,
+      asleep: 457,
+      duration: { points: 50, max: 50 },
+      efficiency: { points: 24, max: 25, value: 92 },
+      bedtime: { points: 10, max: 25, shift: -84 },
+    },
+    recent: 7,
+  },
+  sources: [],
+};
+
+const noLpa = { tc: lab(6.3 * 38.67), hdl: lab(1.4 * 38.67), ldl: lab(4.2 * 38.6654) };
+const quiet = { add: null, lpa: null, bp: NOW, flag: null };
+
+function tileText(m: TileModel): string {
+  const host = document.createElement("div");
+  document.body.append(host);
+  act(() => {
+    createRoot(host).render(<Tracks tiles={[m]} go={vi.fn()} move={vi.fn()} />);
+  });
+  return host.querySelector(".h-tile")?.textContent ?? "";
+}
+
+describe("health tracking row", () => {
+  it("keeps the saved order, drops unknown keys and adds tiles the order misses", () => {
+    expect(orderOf(null)).toEqual(["sleep", "cvd"]);
+    expect(orderOf("cvd,bogus,cvd")).toEqual(["cvd", "sleep"]);
+  });
+
+  it("puts tracked tiles first in the saved order and the coming ones after, without a button", async () => {
+    const go = vi.fn();
+    const tiles = boardTiles(
+      orderOf("cvd,sleep"),
+      { board: SLEEP, failed: false },
+      { view: viewOf(record({ dismissed: quiet, labs: noLpa }), PROFILE, NOW), failed: false },
+    );
+    const host = await draw(<Tracks tiles={tiles} go={go} move={vi.fn()} />);
+    const names = [...host.querySelectorAll(".h-tile-n")].map((n) => n.textContent);
+    expect(names).toEqual(["Cardiovascular", "Sleep", "Metabolic", "Cognition", "Cancer screening"]);
+    expect(host.querySelectorAll("button.h-tile")).toHaveLength(2);
+    expect(host.querySelectorAll("[data-soon]")).toHaveLength(3);
+    expect(host.querySelector("[data-soon]")?.textContent).toContain("Coming soon");
+    host.querySelectorAll<HTMLButtonElement>("button.h-tile")[1]?.click();
+    expect(go).toHaveBeenCalledWith("health/sleep");
+  });
+
+  it("moves tiles in edit mode and stops opening them", async () => {
+    const go = vi.fn();
+    const move = vi.fn();
+    const tiles = boardTiles(orderOf(null), { board: SLEEP, failed: false }, { view: viewOf(record(), PROFILE, NOW), failed: false });
+    const host = await draw(<Tracks tiles={tiles} go={go} move={move} />);
+    const edit = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit");
+    await act(async () => edit?.click());
+    expect(edit?.textContent).toBe("Done");
+    expect(host.querySelector<HTMLButtonElement>("button.h-tile")?.disabled).toBe(true);
+    const earlier = host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep earlier"]');
+    expect(earlier?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => earlier?.click());
+    expect(move).not.toHaveBeenCalled();
+    const later = host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep later"]');
+    await act(async () => later?.click());
+    expect(move).toHaveBeenCalledWith("sleep", 1);
+    expect(document.activeElement).toBe(later);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sleep moved to position 2 of 2");
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("shows the sleep level, a missing-nights count or a way to connect", () => {
+    expect(tileText(sleepTile(undefined))).toBe("SleepLoading…");
+    expect(tileText(boardTiles(["cvd"], { board: SLEEP, failed: false }, { view: null, failed: false })[0] as TileModel)).toBe(
+      "CardiovascularLoading…",
+    );
+    expect(tileText(sleepTile(SLEEP))).toBe("SleepGood7 hr 37 min");
+    const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
+    expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");
+    expect(tileText(sleepTile(null))).toBe("SleepNo recent nightsConnect a device");
+    const stale = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 6 } };
+    expect(tileText(sleepTile(stale))).toBe("SleepNo recent nightsConnect a device");
+    expect(tileText(sleepTile(undefined, true))).toBe("SleepCan’t read the data.");
+    const lost = boardTiles(orderOf(null), { board: undefined, failed: false }, { view: null, failed: true });
+    expect(lost.map((x) => x.sub)).toEqual([null, "Can’t read the data."]);
+  });
+
+  it("walks the cardiovascular tile through its states", () => {
+    const at = (r: CvdRecord, p: Profile = PROFILE) => cvdTile(viewOf(r, p, NOW));
+    expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd", cta: "Start", dot: false });
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year estimate");
+    const nudged = at(record());
+    expect(nudged).toMatchObject({ dot: true, sub: "Lp(a) at the guideline line" });
+    expect(at(record({ answers: { ...record().answers, known: "yes" } }))).toMatchObject({
+      dot: true,
+      sub: "Known heart disease",
+      cta: "See a doctor",
+    });
+    expect(at(record({ panel: false }))).toMatchObject({ to: "health/cvd", dot: true, sub: "Lp(a) at the guideline line" });
+    const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
+    expect(seen.nudges).toEqual([]);
+    expect(seen.reminders).toEqual(["lpa", "bp"]);
+    expect(cvdTile(seen)).toMatchObject({ dot: false, sub: "10-year estimate" });
+    expect(tileText(at(record({ bp: null, labs: noLpa })))).toBe("Cardiovascular3 of 4 collectedAdd data");
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, known: "yes" } })))).toBe(
+      "CardiovascularHigher riskKnown heart diseaseSee a doctor",
+    );
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, smoking: null, ckd: null } })))).toBe(
+      "Cardiovascular2 more questionsContinue",
+    );
+    const old = { tc: lab(6.3 * 38.67, "mg/dL", 400), hdl: lab(1.4 * 38.67, "mg/dL", 400) };
+    expect(at(record({ dismissed: quiet, labs: old }))).toMatchObject({ dim: true, sub: "Over a year old", cta: "Update" });
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa }), { birth: "2000-01", gender: "Male" }))).toBe(
+      "CardiovascularDoesn't applyFor ages 40–89",
+    );
+  });
+});
+
+describe("dashboard card", () => {
+  it("shows the estimate, its level on the guideline scale, the inputs and the reminder", async () => {
+    const go = vi.fn();
+    const host = await draw(<CvdBoardCard view={viewOf(record(), PROFILE, NOW)} go={go} />);
+    expect(host.querySelector(".h-cvd-num")?.textContent).toBe("8.1%High");
+    expect(host.querySelector(".h-cvd-band")?.getAttribute("data-tone")).toBe("warn");
+    expect(host.querySelector(".h-cvd-ticks")?.textContent).toBe("Low to moderate <5%High ≥5%Very high ≥10%");
+    const text = host.textContent ?? "";
+    expect(text).toContain("SCORE2");
+    expect(text).toContain("10-year estimate, not a diagnosis");
+    expect(text).toContain("Systolic blood pressure140 mmHg");
+    expect(text).toContain("lipoprotein(a) result is in the range guidelines treat as raised");
+    expect(text).toContain("3 of 8 heart-related lab tests on file");
+    host.querySelector<HTMLButtonElement>(".h-sl-open")?.click();
+    expect(go).toHaveBeenCalledWith("health/cvd");
+  });
+
+  it("shows a higher-risk group with its reason and nothing until data is in", async () => {
+    const known = record({ answers: { ...record().answers, known: "yes" } });
+    const group = await draw(<CvdBoardCard view={viewOf(known, PROFILE, NOW)} go={vi.fn()} />);
+    expect(group.textContent).toContain("Higher risk group");
+    expect(group.textContent).toContain("Risk scores are for people without heart or blood vessel disease");
+    expect((await draw(<CvdBoardCard view={viewOf(record({ bp: null }), PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
+  });
+
+  it("explains why there is no number", async () => {
+    const blank = record({ answers: { ...record().answers, smoking: null, ckd: null } });
+    expect((await draw(<RiskLine result={viewOf(blank, PROFILE, NOW).result} />)).textContent).toBe(
+      "Answer 2 more questions to see an estimate.",
+    );
+    expect((await draw(<RiskLine result={viewOf(record({ bp: null }), PROFILE, NOW).result} />)).textContent).toBe(
+      "Needs a blood pressure reading from the past year to give an estimate.",
+    );
+  });
+});
+
+describe("questionnaire", () => {
+  it("asks only what the chosen model and the gate use", () => {
+    expect(shownQuestions({ region: "DE" }, "male", 50)).toEqual(["known", "fh", "diabetes", "ckd", "lipidMed", "smoking"]);
+    expect(shownQuestions({ region: "US" }, "female", 50)).toEqual(["known", "fh", "pregnant", "diabetes", "bpMed", "lipidMed", "smoking"]);
+    expect(shownQuestions({ region: "CN" }, "male", 50)).toEqual(["chinese", "known", "fh", "diabetes", "bpMed", "lipidMed", "smoking"]);
+    expect(shownQuestions({ region: "CN", chinese: "yes" }, "male", 50)).toEqual([
+      "chinese",
+      "north",
+      "urban",
+      "known",
+      "fh",
+      "diabetes",
+      "ckd",
+      "bpMed",
+      "lipidMed",
+      "smoking",
+      "family",
+    ]);
+    expect(shownQuestions({ region: "CN", chinese: "yes" }, "female", 50)).not.toContain("urban");
+  });
+
+  const blank = record({
+    panel: false,
+    region: null,
+    answers: { smoking: null, diabetes: null, bpMed: null, lipidMed: null, known: null, fh: null, ckd: null, family: null, pregnant: null },
+  });
+
+  const pick = async (host: HTMLElement, legend: string, label: string) => {
+    const set = [...host.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === legend);
+    const opt = [...(set?.querySelectorAll("label") ?? [])].find((l) => l.textContent === label)?.querySelector("input");
+    if (!opt) throw new Error(`${legend} / ${label}`);
+    await act(async () => opt.click());
+  };
+  const legendOf = (host: HTMLElement, i: number) => host.querySelectorAll("fieldset legend")[i]?.textContent ?? "";
+  const choose = async (host: HTMLElement, value: string) => {
+    const sel = [...host.querySelectorAll<HTMLLabelElement>(".h-field")]
+      .find((l) => l.textContent?.startsWith("Country or region"))
+      ?.querySelector("select");
+    if (!sel) throw new Error("select");
+    await act(async () => {
+      sel.value = value;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+
+  it("keeps the form open with a message on each unanswered question", async () => {
+    const onSave = vi.fn();
+    const host = await draw(<SurveyView record={blank} profile={PROFILE} now={NOW} saving={false} failed={false} onSave={onSave} />);
+    await choose(host, "FR");
+    await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")?.click());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(host.querySelectorAll("fieldset[aria-invalid=true]").length).toBe(6);
+    expect(host.textContent).toContain("Choose an answer. “Not sure” is fine.");
+  });
+
+  it("starts with no country and keeps focus where the person answers", async () => {
+    const host = await draw(<SurveyView record={blank} profile={PROFILE} now={NOW} saving={false} failed={false} onSave={vi.fn()} />);
+    const country = [...host.querySelectorAll<HTMLLabelElement>(".h-field")]
+      .find((l) => l.textContent?.startsWith("Country or region"))
+      ?.querySelector("select");
+    expect(country?.value).toBe("");
+    await choose(host, "FR");
+    await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")?.click());
+    const second = host.querySelectorAll("fieldset")[1]?.querySelector("input");
+    second?.focus();
+    await pick(host, legendOf(host, 1), "No");
+    expect(document.activeElement).toBe(second);
+  });
+
+  it("saves answers, residence and the panel together", async () => {
+    let got: SurveyResult | null = null;
+    const host = await draw(<SurveyView record={blank} profile={{}} now={NOW} saving={false} failed={false} onSave={(r) => (got = r)} />);
+    await choose(host, "CN");
+    await pick(host, "Sex", "Female");
+    await pick(host, "Are you of Chinese descent?", "Yes");
+    expect(host.textContent).toContain("Do you live north or south of the Yangtze River?");
+    expect(host.textContent).not.toContain("city or in the countryside");
+    const [year, month] = [...host.querySelectorAll<HTMLSelectElement>(".h-birth select")];
+    await act(async () => {
+      if (year) {
+        year.value = "1980";
+        year.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (month) {
+        month.value = "4";
+        month.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    await pick(host, "Do you live north or south of the Yangtze River?", "South");
+    for (const legend of [
+      "Have you ever had heart or blood vessel disease?",
+      "Has a doctor told you that you have inherited high cholesterol (familial hypercholesterolaemia)?",
+      "Are you pregnant now?",
+      "Has a doctor told you that you have diabetes?",
+      "Has a doctor told you that you have chronic kidney disease?",
+      "Do you take medicine prescribed for high blood pressure?",
+      "Do you take medicine prescribed to lower cholesterol?",
+    ])
+      await pick(host, legend, "No");
+    await pick(host, "Do you smoke cigarettes?", "Not sure");
+    const waist = host.querySelector<HTMLInputElement>("input[type=number]");
+    await act(async () => {
+      if (!waist) return;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      set?.call(waist, "82");
+      waist.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => host.querySelector<HTMLButtonElement>("button[type=submit]")?.click());
+    expect(got).toEqual({
+      profile: { gender: "Female", birth: "1980-04" },
+      answers: { known: "no", fh: "no", pregnant: "no", diabetes: "no", ckd: "no", bpMed: "no", lipidMed: "no", smoking: "unsure" },
+      settings: { "board.panel.cvd": "on", "cvd.region": "CN", "cvd.cn.chinese": "yes", "cvd.cn.north": "south" },
+      waistCm: 82,
+    });
+  });
+});
+
+describe("detail page", () => {
+  it("lists the inputs, lab lines, readings and answers", async () => {
+    const host = await draw(<CvdPageView view={viewOf(record(), PROFILE, NOW)} go={vi.fn()} />);
+    const text = host.textContent ?? "";
+    expect(text).toContain("Uses SCORE2 because you live in Germany.");
+    expect(text).toContain("Systolic blood pressure140 mmHgaverage of 10 readings over 5 days");
+    expect(text).toContain("LDL cholesterol4.2 mmol/L");
+    expect(text).toContain("Guideline line: 4.9 mmol/L");
+    expect(text).toContain("Lipoprotein(a)60 mg/dL");
+    expect(text).toContain(
+      "Not on file in the past 5 years: Triglycerides, Apolipoprotein B, HbA1c, eGFR (kidney function), and Urine albumin-to-creatinine ratio.",
+    );
+    expect(text).toContain("Resting heart rate62 bpm30-day average");
+    expect(text).toContain("SmokingYes, now");
+    expect(text).not.toContain("Remove card");
+    expect(text).toContain("Total cholesterol6.3 mmol/L");
+    expect(text).toContain("About SCORE2");
+    expect(text).toContain("UsesAge, Sex, Smoking, Systolic blood pressure, Total cholesterol, and HDL cholesterol");
+    expect(text).not.toContain("About the models");
+    expect(text).not.toContain("China-PAR");
+    expect([...host.querySelectorAll("button")].filter((b) => b.textContent === "Edit answers")).toHaveLength(1);
+    expect(text).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
+    const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
+    const again = await draw(<CvdPageView view={seen} go={vi.fn()} />);
+    expect(again.textContent).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
+  });
+
+  it("lists every number the model needs with the guideline range and saves a lipid result from one blood test", async () => {
+    const cn = record({
+      region: "CN",
+      chinese: "yes",
+      north: "south",
+      urban: "urban",
+      labs: {},
+      lipids: null,
+      waist: { ...lab(0.88, "m", 40), source: "Tape", connector: "manual" },
+    });
+    const enter = vi.fn<Enter>(async () => "ok");
+    const host = await draw(<CvdPageView view={viewOf(cn, PROFILE, NOW)} go={vi.fn()} enter={enter} />);
+    const text = host.textContent ?? "";
+    expect(text).toContain("Numbers for the estimate");
+    expect(text).toContain("Systolic blood pressure140/85 mmHg");
+    expect(text).toContain("Normal below 120/80 mmHg; high from 140/90 mmHg (Chinese hypertension guideline 2024)");
+    expect(text).toContain("Total cholesterolNot on file");
+    expect(text).toContain("Desirable below 5.2 mmol/L; high from 6.2 mmol/L (Chinese lipid guideline 2023)");
+    expect(text).toContain("HDL cholesterolNot on file");
+    expect(text).toContain("Low below 1.0 mmol/L (Chinese lipid guideline 2023)");
+    expect(text).toContain("Waist88 cm");
+    expect(text).toContain("Healthy below 90 cm (Chinese standard WS/T 428)");
+    expect(text).not.toContain("eGFR (kidney function)Not on file");
+    const open = host.querySelector('button[aria-label="Add data: Blood lipids"]') as HTMLButtonElement;
+    await act(async () => open?.click());
+    const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+    const field = (name: string) => {
+      const label = [...sheet.querySelectorAll("label")].find((l) => l.textContent?.startsWith(name));
+      return label?.querySelector("input") ?? (label?.htmlFor ? document.getElementById(label.htmlFor) : null);
+    };
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const fill = async (name: string, v: string) =>
+      act(async () => {
+        const input = field(name) as HTMLInputElement;
+        set?.call(input, v);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    expect(sheet.textContent).toContain("Reference: Desirable below 5.2 mmol/L; high from 6.2 mmol/L");
+    const mg = [...sheet.querySelectorAll("button, label")].find((e) => e.textContent === "mg/dL") as HTMLElement;
+    await act(async () => mg.click());
+    expect(sheet.textContent).toContain("Reference: Desirable below 200 mg/dL; high from 240 mg/dL");
+    await fill("Total cholesterol", "5.6");
+    expect(sheet.textContent).toContain("Enter a number from 40 to 770 mg/dL.");
+    const mmol = [...sheet.querySelectorAll("button, label")].find((e) => e.textContent === "mmol/L") as HTMLElement;
+    await act(async () => mmol.click());
+    await fill("HDL cholesterol", "1.3");
+    await fill("Date of the test", "2026-05-02");
+    const save = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Save");
+    await act(async () => save?.click());
+    const at = { date: "2026-05-02", tz_min: -new Date("2026-05-02T12:00").getTimezoneOffset() };
+    expect(enter).toHaveBeenCalledWith([
+      { metric: "loinc:2093-3", value: 5.6, unit: "mmol/L", at },
+      { metric: "loinc:2085-9", value: 1.3, unit: "mmol/L", at },
+    ]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("does not save a blood pressure reading whose lower number is not below the upper one", async () => {
+    const enter = vi.fn<Enter>(async () => "ok");
+    const host = await draw(<CvdPageView view={viewOf(record({ region: "US" }), PROFILE, NOW)} go={vi.fn()} enter={enter} />);
+    expect(host.textContent).toContain("Normal below 120/80 mmHg; high from 130/80 mmHg (ACC/AHA 2017)");
+    expect(host.textContent).toContain("Low below 40 mg/dL (NCEP ATP III)");
+    expect(host.textContent).toContain("eGFR (kidney function)Not on file");
+    const open = host.querySelector('button[aria-label="Add data: Blood pressure"]') as HTMLButtonElement;
+    await act(async () => open?.click());
+    const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+    const inputs = [...sheet.querySelectorAll("input")].filter((i) => i.inputMode === "decimal");
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    for (const [i, v] of [
+      [0, "120"],
+      [1, "130"],
+    ] as const)
+      await act(async () => {
+        const input = inputs[i] as HTMLInputElement;
+        set?.call(input, v);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const save = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Save");
+    await act(async () => save?.click());
+    expect(enter).not.toHaveBeenCalled();
+    expect(sheet.textContent).toContain("The lower number must be smaller than the upper number.");
+  });
+
+  it("offers a start when the questions are not answered", async () => {
+    const go = vi.fn();
+    const off = await draw(<CvdPageView view={viewOf(record({ panel: false }), PROFILE, NOW)} go={go} />);
+    off.querySelector("button")?.click();
+    expect(go).toHaveBeenCalledWith("health/cvd/survey");
+  });
+});

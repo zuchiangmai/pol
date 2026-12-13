@@ -498,32 +498,42 @@ const reportMsg = (name: string) => [
   { type: "end", reason: "done" },
 ];
 
-test("the assistant tab goes on with the last conversation of the past 12 hours; after a new conversation it starts empty", async () => {
-  const recent = hoursAgo(3, 1);
+test("a page load starts a new conversation even right after the last one", async () => {
   const seed = async (deps: Deps) => {
-    const at = hoursAgo;
     await deps.db.rpc.chatAdd({
-      session_uid: at(30),
-      uid: at(30),
-      role: "user",
-      blocks: JSON.stringify([{ type: "text", text: "很久以前" }]),
-    });
-    await deps.db.rpc.chatAdd({
-      session_uid: recent,
-      uid: at(2),
+      session_uid: hoursAgo(0, 1),
+      uid: hoursAgo(0, 2),
       role: "user",
       blocks: JSON.stringify([{ type: "text", text: "刚才的问题" }]),
     });
   };
-  const { box, went, draw } = await open("chat", seed);
-  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("刚才的问题");
+  const { box } = await open("chat", seed);
+  expect(box.querySelector(".h-msg")).toBeNull();
+  expect(box.querySelector(".h-chat[data-empty] .h-hello")).not.toBeNull();
+});
+
+test("the assistant tab goes on with the conversation open on this page; after a new conversation it starts empty", async () => {
+  const recent = hoursAgo(40, 1);
+  const seed = async (deps: Deps) => {
+    await deps.db.rpc.chatAdd({
+      session_uid: recent,
+      uid: recent,
+      role: "user",
+      blocks: JSON.stringify([{ type: "text", text: "旧对话" }]),
+    });
+  };
+  const { box, went, draw } = await open(`chat/${recent}`, seed);
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("旧对话");
+  await draw("more");
+  await draw("chat");
+  await tick();
+  expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("旧对话");
   expect(box.querySelector(".h-hello")).toBeNull();
   await act(async () => (box.querySelector('button[aria-label="新对话"]') as HTMLButtonElement).click());
   expect(went.at(-1)).toBe("health/chat/new");
   await draw("chat/new");
   await tick();
   expect(box.querySelector(".h-msg")).toBeNull();
-  expect(box.querySelector(".h-chat[data-empty] .h-hello")).not.toBeNull();
   await draw("more");
   await draw("chat");
   await tick();
@@ -545,16 +555,6 @@ test("an old conversation opened from history comes back the same after the list
   await draw(`chat/${old}`);
   expect(box.querySelector(".h-hello")).toBeNull();
   expect(box.querySelector('.h-msg[data-role="user"]')?.textContent).toBe("旧对话");
-});
-
-test("a conversation last changed more than 12 hours ago is not reopened", async () => {
-  const seed = async (deps: Deps) => {
-    const old = hoursAgo(13);
-    await deps.db.rpc.chatAdd({ session_uid: old, uid: old, role: "user", blocks: JSON.stringify([{ type: "text", text: "昨天" }]) });
-  };
-  const { box } = await open("chat", seed);
-  expect(box.querySelector(".h-msg")).toBeNull();
-  expect(box.querySelector(".h-hello")).not.toBeNull();
 });
 
 test("the same file uploaded again after a decline gets its own choice, and the old decision is not told again", async () => {
@@ -1359,15 +1359,16 @@ test("a finished answer puts its suggested next message in an empty box once; it
 });
 
 test("a suggestion saved with an earlier answer does not fill the box when the conversation is opened again", async () => {
+  const at = hoursAgo(1);
   const seed = async (deps: Deps) => {
     await deps.db.rpc.chatAdd({
-      session_uid: hoursAgo(1),
-      uid: hoursAgo(1),
+      session_uid: at,
+      uid: at,
       role: "user",
       blocks: JSON.stringify([{ type: "text", text: "Earlier question" }]),
     });
     await deps.db.rpc.chatAdd({
-      session_uid: hoursAgo(1),
+      session_uid: at,
       uid: hoursAgo(1, 2),
       role: "assistant",
       blocks: JSON.stringify([
@@ -1376,7 +1377,7 @@ test("a suggestion saved with an earlier answer does not fill the box when the c
       ]),
     });
   };
-  const { box } = await open("chat", seed);
+  const { box } = await open(`chat/${at}`, seed);
   expect(box.querySelector('.h-msg[data-role="assistant"]')?.textContent).toContain("Earlier answer.");
   expect((box.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
 });

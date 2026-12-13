@@ -4,6 +4,15 @@ import { LAB_TERMS } from "./lib/health/metrics/lab-terms.data.ts";
 const t = domain("health");
 
 const NAMES: Record<string, () => string> = {
+  "x:cvd_smoking": () => t("Smoking"),
+  "x:cvd_diabetes": () => t("Diabetes"),
+  "x:cvd_bp_med": () => t("Blood pressure medicine"),
+  "x:cvd_lipid_med": () => t("Cholesterol medicine"),
+  "x:cvd_known": () => t("Heart or blood vessel disease"),
+  "x:cvd_fh": () => t("Inherited high cholesterol"),
+  "x:cvd_ckd": () => t("Kidney disease"),
+  "x:cvd_family": () => t("Family history"),
+  "x:cvd_pregnant": () => t("Pregnancy"),
   "x:hrv_rmssd": () => t("HRV (RMSSD)"),
   "loinc:40443-4": () => t("Resting heart rate"),
   "loinc:59408-5": () => t("Blood oxygen"),

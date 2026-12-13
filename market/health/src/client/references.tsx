@@ -28,6 +28,60 @@ export function References({ back }: { back: () => void }) {
         ],
       ],
     ],
+    [
+      t("Cardiovascular risk"),
+      t("The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."),
+      [
+        [
+          t("China-PAR model"),
+          "Yang X, et al. Predicting the 10-year risks of atherosclerotic cardiovascular disease in Chinese population: the China-PAR project. Circulation. 2016;134(19):1430–1440.",
+        ],
+        [
+          t("Chinese guideline on cardiovascular risk assessment"),
+          "Chinese Society of Cardiology, et al. Guideline on the assessment and management of cardiovascular risk in China. Chin J Prev Med. 2019;53(1):13–35.",
+        ],
+        [
+          t("Chinese lipid guideline"),
+          "Joint Committee on the Chinese Guidelines for Lipid Management. Chinese guidelines for lipid management (2023). Chin Circ J. 2023;38(3):237–271.",
+        ],
+        [
+          t("SCORE2 model"),
+          "SCORE2 working group and ESC Cardiovascular risk collaboration. SCORE2 risk prediction algorithms. Eur Heart J. 2021;42(25):2439–2454.",
+        ],
+        [
+          t("SCORE2-OP model"),
+          "SCORE2-OP working group and ESC Cardiovascular risk collaboration. SCORE2-OP risk prediction algorithms. Eur Heart J. 2021;42(25):2455–2467.",
+        ],
+        [
+          t("ESC prevention guideline and risk regions"),
+          "Visseren FLJ, et al. 2021 ESC Guidelines on cardiovascular disease prevention in clinical practice. Eur Heart J. 2021;42(34):3227–3337.",
+        ],
+        [
+          t("PREVENT model"),
+          "Khan SS, et al. Development and validation of the American Heart Association’s PREVENT equations. Circulation. 2024;149(6):430–449.",
+        ],
+        [
+          t("eGFR from creatinine"),
+          "Inker LA, et al. New creatinine- and cystatin C-based equations to estimate GFR without race. N Engl J Med. 2021;385(19):1737–1749.",
+        ],
+        [
+          t("Lipoprotein(a)"),
+          "Kronenberg F, et al. Lipoprotein(a) in atherosclerotic cardiovascular disease and aortic stenosis: a European Atherosclerosis Society consensus statement. Eur Heart J. 2022;43(39):3925–3946.",
+        ],
+        [
+          t("Lipid risk enhancers"),
+          "Grundy SM, et al. 2018 AHA/ACC guideline on the management of blood cholesterol. Circulation. 2019;139(25):e1082–e1143.",
+        ],
+        [
+          t("Home blood pressure"),
+          "Stergiou GS, et al. 2021 European Society of Hypertension practice guidelines for office and out-of-office blood pressure measurement. J Hypertens. 2021;39(7):1293–1302.",
+        ],
+        [
+          t("HbA1c ranges"),
+          "American Diabetes Association Professional Practice Committee. Diagnosis and classification of diabetes: Standards of Care in Diabetes—2026. Diabetes Care. 2026;49(Suppl 1).",
+        ],
+      ],
+    ],
   ];
   return (
     <div className="h-page h-priv">

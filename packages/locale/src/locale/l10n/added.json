@@ -6305,6 +6305,687 @@
     },
     {
       "s": "The score covers the latest night: time asleep against your sleep goal, or 7–9 hours if your age isn’t set (50 points); sleep efficiency as recorded by the source (25 points, full at 85% or more); and how close bedtime was to your usual time over the last 4 weeks (25 points, full within 30 minutes). It’s Good at 80 points or more, Fair at 60 to 79, and Poor below 60. Parts without data are left out. It isn’t a medical assessment."
+    },
+    {
+      "s": "Chance of a heart attack or stroke in the next 10 years"
+    },
+    {
+      "s": "Chance of a heart attack, stroke or death from heart or blood vessel disease in the next 10 years"
+    },
+    {
+      "s": "Low",
+      "ctx": "cardiovascular risk level"
+    },
+    {
+      "s": "Moderate",
+      "ctx": "cardiovascular risk level"
+    },
+    {
+      "s": "High",
+      "ctx": "cardiovascular risk level"
+    },
+    {
+      "s": "Low to moderate",
+      "ctx": "cardiovascular risk level"
+    },
+    {
+      "s": "Very high",
+      "ctx": "cardiovascular risk level"
+    },
+    {
+      "s": "Chinese guideline levels: low below 5%, moderate 5% to 9.9%, high 10% or more."
+    },
+    {
+      "s": "ESC 2021 levels depend on age: under 50, high from 2.5% and very high from 7.5%; 50 to 69, from 5% and 10%; 70 and over, from 7.5% and 15%."
+    },
+    {
+      "s": "Age"
+    },
+    {
+      "s": "Waist"
+    },
+    {
+      "s": "eGFR (kidney function)"
+    },
+    {
+      "s": "Where you live"
+    },
+    {
+      "s": "Chinese descent"
+    },
+    {
+      "s": "North or south of the Yangtze"
+    },
+    {
+      "s": "City or countryside"
+    },
+    {
+      "s": "Smoking"
+    },
+    {
+      "s": "Diabetes"
+    },
+    {
+      "s": "Blood pressure medicine"
+    },
+    {
+      "s": "Cholesterol medicine"
+    },
+    {
+      "s": "Heart or blood vessel disease"
+    },
+    {
+      "s": "Inherited high cholesterol"
+    },
+    {
+      "s": "Kidney disease"
+    },
+    {
+      "s": "Family history"
+    },
+    {
+      "s": "Pregnancy"
+    },
+    {
+      "s": "Risk scores are for people without heart or blood vessel disease. Follow-up for people who have it is planned with a doctor."
+    },
+    {
+      "s": "Risk scores don't apply to inherited high cholesterol. Guidelines suggest planning follow-up with a doctor."
+    },
+    {
+      "s": "Risk scores don't apply during pregnancy. Ask about heart health at your pregnancy check-ups."
+    },
+    {
+      "s": "Guidelines place an LDL cholesterol of 4.9 mmol/L (190 mg/dL) or more in a higher-risk group without a score. Guidelines suggest discussing it with a doctor."
+    },
+    {
+      "s": "Guidelines place a total cholesterol this high in a higher-risk group without a score. Guidelines suggest discussing it with a doctor."
+    },
+    {
+      "s": "Chinese guidelines place people with diabetes aged 40 or over in a higher-risk group without a score. Guidelines suggest discussing it with a doctor."
+    },
+    {
+      "s": "Guidelines place chronic kidney disease in a higher-risk group without a score. Guidelines suggest discussing it with a doctor."
+    },
+    {
+      "s": "Guidelines place an eGFR below 60 in a higher-risk group without a score. Guidelines suggest discussing it with a doctor."
+    },
+    {
+      "s": "Add your sex and birth month to see an estimate."
+    },
+    {
+      "s": "{n, plural, one {Answer # more question to see an estimate.} other {Answer # more questions to see an estimate.}}"
+    },
+    {
+      "s": "No estimate while these answers are “Not sure”: {list}."
+    },
+    {
+      "s": "{model} is for ages {min} to {max}, so it doesn't give an estimate for your age."
+    },
+    {
+      "s": "Needs {list} to give an estimate."
+    },
+    {
+      "s": "{input} is outside the range {model} was built on ({min}–{max} {unit}), so there's no estimate."
+    },
+    {
+      "s": "SCORE2 doesn't apply to people with diabetes. The version for diabetes isn't available here yet."
+    },
+    {
+      "s": "For ages 70 and over, whether to use SCORE2-OP is for a doctor to decide, so there's no estimate here."
+    },
+    {
+      "s": "a blood pressure reading from the past year"
+    },
+    {
+      "s": "total cholesterol from the past 5 years"
+    },
+    {
+      "s": "HDL cholesterol from the same test as total cholesterol"
+    },
+    {
+      "s": "a waist measurement from the past 2 years"
+    },
+    {
+      "s": "eGFR or creatinine from the past 5 years"
+    },
+    {
+      "s": "Non-HDL cholesterol"
+    },
+    {
+      "s": "Lipoprotein(a)"
+    },
+    {
+      "s": "Apolipoprotein B"
+    },
+    {
+      "s": "Urine albumin-to-creatinine ratio"
+    },
+    {
+      "s": "Your lipoprotein(a) result is in the range guidelines treat as raised."
+    },
+    {
+      "s": "A recent cholesterol or HbA1c result was marked high on the lab report."
+    },
+    {
+      "s": "Not sure"
+    },
+    {
+      "s": "10-year estimate · {model}"
+    },
+    {
+      "s": "Cardiovascular risk"
+    },
+    {
+      "s": "{n, number} of {total, number} heart-related lab tests on file"
+    },
+    {
+      "s": "Yes"
+    },
+    {
+      "s": "No"
+    },
+    {
+      "s": "Are you of Chinese descent?"
+    },
+    {
+      "s": "China-PAR was built from Chinese cohorts, so it is used only for people of Chinese descent."
+    },
+    {
+      "s": "Do you live north or south of the Yangtze River?"
+    },
+    {
+      "s": "North"
+    },
+    {
+      "s": "South"
+    },
+    {
+      "s": "Do you live in a city or in the countryside?"
+    },
+    {
+      "s": "City"
+    },
+    {
+      "s": "Countryside"
+    },
+    {
+      "s": "Have you ever had heart or blood vessel disease?"
+    },
+    {
+      "s": "For example a heart attack, angina, a stroke or mini-stroke, a stent or bypass, narrowed leg arteries, an aortic aneurysm or heart failure."
+    },
+    {
+      "s": "Has a doctor told you that you have inherited high cholesterol (familial hypercholesterolaemia)?"
+    },
+    {
+      "s": "Are you pregnant now?"
+    },
+    {
+      "s": "Has a doctor told you that you have diabetes?"
+    },
+    {
+      "s": "Has a doctor told you that you have chronic kidney disease?"
+    },
+    {
+      "s": "Reduced kidney function lasting 3 months or more."
+    },
+    {
+      "s": "Do you take medicine prescribed for high blood pressure?"
+    },
+    {
+      "s": "Do you take medicine prescribed to lower cholesterol?"
+    },
+    {
+      "s": "Do you smoke cigarettes?"
+    },
+    {
+      "s": "Yes, now"
+    },
+    {
+      "s": "I quit"
+    },
+    {
+      "s": "Never"
+    },
+    {
+      "s": "Has a parent, brother or sister had a heart attack or stroke?"
+    },
+    {
+      "s": "Where do you live now?"
+    },
+    {
+      "s": "Choose an answer. “Not sure” is fine."
+    },
+    {
+      "s": "Guidelines differ by country. These answers choose the model that fits where you live and check whether a risk score applies to you. Answers are stored only on your devices."
+    },
+    {
+      "s": "About you"
+    },
+    {
+      "s": "The risk equations were built separately for men and women."
+    },
+    {
+      "s": "Choose your birth year and month."
+    },
+    {
+      "s": "Country or region where you live now"
+    },
+    {
+      "s": "Choose where you live."
+    },
+    {
+      "s": "Your health"
+    },
+    {
+      "s": "Waist in cm, measured 1 cm above the navel"
+    },
+    {
+      "s": "China-PAR needs it. You can leave it empty and add it later."
+    },
+    {
+      "s": "Enter a waist between 50 and 200 cm."
+    },
+    {
+      "s": "Save answers"
+    },
+    {
+      "s": "Save and add card"
+    },
+    {
+      "s": "Cardiovascular risk questions"
+    },
+    {
+      "s": "PREVENT was developed with US data and hasn't been checked for people where you live."
+    },
+    {
+      "s": "In the UK, NHS guidance uses a different tool, QRISK3."
+    },
+    {
+      "s": "You take medicine to lower cholesterol, so this estimate may be lower than your actual risk."
+    },
+    {
+      "s": "{n, number} years"
+    },
+    {
+      "s": "{n, plural, one {# reading} other {average of # readings}} over {d, plural, one {# day} other {# days}}"
+    },
+    {
+      "s": "calculated from creatinine (CKD-EPI 2021)"
+    },
+    {
+      "s": "Not answered"
+    },
+    {
+      "s": "Guideline line: below {v}"
+    },
+    {
+      "s": "Guideline line: {v}"
+    },
+    {
+      "s": "At or past the line"
+    },
+    {
+      "s": "Close to the line"
+    },
+    {
+      "s": "Start"
+    },
+    {
+      "s": "Your estimate"
+    },
+    {
+      "s": "Uses {model} because you live in {place}."
+    },
+    {
+      "s": "Used in the estimate"
+    },
+    {
+      "s": "Over a year old"
+    },
+    {
+      "s": "This is an estimate for people with similar results, not a diagnosis. Guidelines suggest discussing your heart health with a doctor."
+    },
+    {
+      "s": "Edit answers"
+    },
+    {
+      "s": "Lab tests"
+    },
+    {
+      "s": "Not on file in the past 5 years: {list}."
+    },
+    {
+      "s": "Guidelines suggest checking cholesterol at least yearly from age 40, HbA1c every 3 years, and lipoprotein(a) once in adulthood."
+    },
+    {
+      "s": "Everyday readings"
+    },
+    {
+      "s": "Home blood pressure"
+    },
+    {
+      "s": "average of {n, number} readings over {d, plural, one {# day} other {# days}}"
+    },
+    {
+      "s": "30-day average"
+    },
+    {
+      "s": "HRV"
+    },
+    {
+      "s": "Guidelines use 135/85 mmHg for home readings taken morning and evening for 3 to 7 days with an upper-arm cuff."
+    },
+    {
+      "s": "In studies these readings are linked with heart health, but they aren't used in the estimate. Watch estimates of VO2 max can be far off for one person."
+    },
+    {
+      "s": "Your answers"
+    },
+    {
+      "s": "Last answered {date}"
+    },
+    {
+      "s": "The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."
+    },
+    {
+      "s": "China-PAR model"
+    },
+    {
+      "s": "Chinese guideline on cardiovascular risk assessment"
+    },
+    {
+      "s": "Chinese lipid guideline"
+    },
+    {
+      "s": "SCORE2 model"
+    },
+    {
+      "s": "SCORE2-OP model"
+    },
+    {
+      "s": "ESC prevention guideline and risk regions"
+    },
+    {
+      "s": "PREVENT model"
+    },
+    {
+      "s": "eGFR from creatinine"
+    },
+    {
+      "s": "Lipid risk enhancers"
+    },
+    {
+      "s": "HbA1c ranges"
+    },
+    {
+      "s": "Dashboard Cards"
+    },
+    {
+      "s": "Self-reported"
+    },
+    {
+      "s": "Blood pressure"
+    },
+    {
+      "s": "Your recent blood pressure readings averaged 135/85 or more."
+    },
+    {
+      "s": "If you take medicine to lower cholesterol, this estimate may be lower than your actual risk."
+    },
+    {
+      "s": "Cardiovascular",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "{n, number} of {total, number} collected"
+    },
+    {
+      "s": "Answer a few questions"
+    },
+    {
+      "s": "Update"
+    },
+    {
+      "s": "Doesn't apply"
+    },
+    {
+      "s": "Higher risk"
+    },
+    {
+      "s": "See a doctor"
+    },
+    {
+      "s": "{n, plural, one {# more question} other {# more questions}}"
+    },
+    {
+      "s": "Add data"
+    },
+    {
+      "s": "No estimate"
+    },
+    {
+      "s": "Some answers are “Not sure”"
+    },
+    {
+      "s": "Needs sex and birth month"
+    },
+    {
+      "s": "For ages {min}–{max}"
+    },
+    {
+      "s": "Not for people with diabetes"
+    },
+    {
+      "s": "A result is out of range"
+    },
+    {
+      "s": "During pregnancy"
+    },
+    {
+      "s": "High LDL cholesterol"
+    },
+    {
+      "s": "High total cholesterol"
+    },
+    {
+      "s": "Diabetes at 40 or over"
+    },
+    {
+      "s": "Chronic kidney disease"
+    },
+    {
+      "s": "eGFR below 60"
+    },
+    {
+      "s": "Lp(a) at the guideline line"
+    },
+    {
+      "s": "Recent blood pressure is raised"
+    },
+    {
+      "s": "A lab result was marked high"
+    },
+    {
+      "s": "<{n, number}%"
+    },
+    {
+      "s": "≥{n, number}%"
+    },
+    {
+      "s": "10-year estimate, not a diagnosis"
+    },
+    {
+      "s": "Higher risk group"
+    },
+    {
+      "s": "{n, plural, one {Needs # more night} other {Needs # more nights}}"
+    },
+    {
+      "s": "No recent nights"
+    },
+    {
+      "s": "Connect a device"
+    },
+    {
+      "s": "Metabolic",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "Cognition",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "Cancer screening",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "Health tracking"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Move {name} earlier"
+    },
+    {
+      "s": "Move {name} later"
+    },
+    {
+      "s": "Coming soon"
+    },
+    {
+      "s": "Heart and Circulation"
+    },
+    {
+      "s": "{name} moved to position {n, number} of {total, number}"
+    },
+    {
+      "s": "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live."
+    },
+    {
+      "s": "10-year estimate"
+    },
+    {
+      "s": "Known heart disease"
+    },
+    {
+      "s": "New reminder"
+    },
+    {
+      "s": "Use the arrows to change the order. Coming soon tiles stay at the end."
+    },
+    {
+      "s": "Before you start"
+    },
+    {
+      "s": "The result is an estimate for people with similar results, not a diagnosis."
+    },
+    {
+      "s": "Add a result from a check-up, a lab report or a home monitor. Ranges follow the guideline for where you live."
+    },
+    {
+      "s": "Blood lipids"
+    },
+    {
+      "s": "Blood pressure is more accurate as an average: measure at home morning and evening for 3 to 7 days."
+    },
+    {
+      "s": "Date of the test"
+    },
+    {
+      "s": "Diastolic (lower number)"
+    },
+    {
+      "s": "Enter both from the same blood test."
+    },
+    {
+      "s": "Not on file"
+    },
+    {
+      "s": "Numbers for the estimate"
+    },
+    {
+      "s": "Systolic (upper number)"
+    },
+    {
+      "s": "The lower number must be smaller than the upper number."
+    },
+    {
+      "s": "{men} for men, {women} for women"
+    },
+    {
+      "s": "About {model}"
+    },
+    {
+      "s": "Add data: {name}"
+    },
+    {
+      "s": "Ages"
+    },
+    {
+      "s": "Built by the American Heart Association from US data on more than 6 million adults. It includes kidney function and doesn't use race."
+    },
+    {
+      "s": "Built from large European studies and adjusted to the risk level of each group of countries. The European Society of Cardiology (ESC) uses it for people without heart disease or diabetes."
+    },
+    {
+      "s": "Built from long-term studies of Chinese adults. Chinese guidelines use it to assess the risk of heart attack and stroke for people in China."
+    },
+    {
+      "s": "Chinese hypertension guideline 2024"
+    },
+    {
+      "s": "Chinese lipid guideline 2023"
+    },
+    {
+      "s": "Chinese standard WS/T 428"
+    },
+    {
+      "s": "Desirable below {a}"
+    },
+    {
+      "s": "Desirable below {a}; high from {b}"
+    },
+    {
+      "s": "Enter a number from {lo} to {hi} {unit}."
+    },
+    {
+      "s": "Estimates"
+    },
+    {
+      "s": "Healthy below {a}"
+    },
+    {
+      "s": "Low below {a}"
+    },
+    {
+      "s": "Normal below {a}; high from {b}"
+    },
+    {
+      "s": "Normal from {a}; reduced kidney function below {b}"
+    },
+    {
+      "s": "Ranges follow {source}."
+    },
+    {
+      "s": "Reference: {range}"
+    },
+    {
+      "s": "The version of SCORE2 for people aged 70 and over. It allows for the higher chance of dying from other causes at older ages."
+    },
+    {
+      "s": "Uses"
+    },
+    {
+      "s": "{min}–{max}"
+    },
+    {
+      "s": "{name} ({unit})"
+    },
+    {
+      "s": "{range} ({source})"
     }
   ],
   "hall": [

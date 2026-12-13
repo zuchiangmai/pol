@@ -23,6 +23,7 @@ import {
   readSession,
   writeKey,
 } from "../lib/health/db/chat.ts";
+import { type CvdRecord, cvdRecord, enterSurvey, type SurveyAnswers } from "../lib/health/db/cvd.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
@@ -925,6 +926,21 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     getSettings(a: { keys: string[] }): Record<string, SettingValue> {
       return getSettings(db, a.keys);
+    },
+
+    cvdRecord(a: { now: number }): CvdRecord {
+      return cvdRecord(db, a.now);
+    },
+
+    cvdSurvey(a: { answers: SurveyAnswers; settings: Record<string, SettingValue>; tz_min: number; waistCm?: number }): void {
+      const t = now();
+      db.tx(() => {
+        enterSurvey(db, { answers: a.answers, settings: a.settings, tz_min: a.tz_min, at: t, settingAt: nextAt(db, t) });
+        if (a.waistCm !== undefined) {
+          if (!(a.waistCm >= 50 && a.waistCm <= 200)) throw new HealthDbError("rejected", "waist");
+          enterManual(db, [{ metric: "x:waist_circumference", value: a.waistCm, unit: "cm", at: { ms: t, tz_min: a.tz_min } }], { now: t });
+        }
+      });
     },
 
     setSettings(a: { values: Record<string, SettingValue> }): void {

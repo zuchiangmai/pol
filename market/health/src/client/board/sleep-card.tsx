@@ -19,13 +19,7 @@ export interface SleepBoard {
   sources: SleepSource[];
 }
 
-async function loadSleepBoard(deps: Pick<Deps, "db" | "profile">, now: number): Promise<SleepBoard> {
-  const p = await deps.profile.get().catch(() => ({ birth: undefined }));
-  const age = p.birth ? ageOf(p.birth, now) : null;
-  return deps.db.rpc.sleepSummary({ today: localToday(now), age });
-}
-
-const NEED = 5;
+export const NEED = 5;
 
 function versus(d: number, show: (d: number) => string): string {
   if (show(d) === show(0)) return t("Same as average");
@@ -156,19 +150,44 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
   );
 }
 
-export function SleepCard({ deps, go, stamp }: { deps: Pick<Deps, "db" | "profile">; go: (path: string) => void; stamp: number }) {
-  const [board, setBoard] = useState<SleepBoard | null>(null);
+export function useSleepBoard(
+  deps: Pick<Deps, "db" | "profile">,
+  stamp: number,
+  on: boolean,
+): { board: SleepBoard | null | undefined; failed: boolean; now: number } {
+  const [board, setBoard] = useState<SleepBoard | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
   const now = useToday();
+  const [birth, setBirth] = useState<{ birth: string | undefined } | null>(null);
   useEffect(() => {
     let live = true;
     void stamp;
-    void loadSleepBoard(deps, now).then(
-      (b) => live && setBoard(b),
-      () => live && setBoard(null),
+    void deps.profile.get().then(
+      (p) => live && setBirth({ birth: p.birth }),
+      () => live && setBirth({ birth: undefined }),
     );
     return () => {
       live = false;
     };
-  }, [deps, now, stamp]);
-  return <SleepCardView board={board} today={localToday(now)} go={go} />;
+  }, [deps, stamp]);
+  useEffect(() => {
+    if (!on || !birth) return;
+    let live = true;
+    void deps.db.rpc.sleepSummary({ today: localToday(now), age: birth.birth ? ageOf(birth.birth, now) : null }).then(
+      (b) => {
+        if (!live) return;
+        setBoard(b);
+        setFailed(false);
+      },
+      () => {
+        if (!live) return;
+        setBoard((b) => b ?? null);
+        setFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, now, on, birth]);
+  return { board, failed, now };
 }

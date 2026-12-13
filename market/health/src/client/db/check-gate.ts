@@ -30,6 +30,7 @@ const READS = new Set([
   "sleepSummary",
   "sleepPage",
   "getSettings",
+  "cvdRecord",
   "libWithdrawn",
   "libFlags",
   "libMine",

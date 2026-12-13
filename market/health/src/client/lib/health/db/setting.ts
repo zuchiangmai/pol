@@ -17,11 +17,27 @@ const sourceRef = (v: SettingValue): boolean => {
 };
 const minutes = (v: SettingValue): boolean => Number.isInteger(v) && (v as number) > 0 && (v as number) <= MINUTES_PER_DAY;
 
+const oneOf =
+  (...ok: string[]) =>
+  (v: SettingValue): boolean =>
+    typeof v === "string" && ok.includes(v);
+const stamp = (v: SettingValue): boolean => Number.isSafeInteger(v) && (v as number) > 0;
+
 const KEYS: Record<string, (v: SettingValue) => boolean> = {
   "sleep.source": sourceRef,
   "sleep.workdays": (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 127,
   "sleep.goal.min": minutes,
   "sleep.goal.max": minutes,
+  "board.panel.cvd": oneOf("on", "off"),
+  "board.order": (v) => typeof v === "string" && v.length <= 200 && /^[a-z]+(,[a-z]+)*$/.test(v),
+  "cvd.region": (v) => typeof v === "string" && /^[A-Z]{2}$/.test(v),
+  "cvd.cn.north": oneOf("north", "south", "unsure"),
+  "cvd.cn.urban": oneOf("urban", "rural", "unsure"),
+  "cvd.cn.chinese": oneOf("yes", "no", "unsure"),
+  "cvd.nudge.add": stamp,
+  "cvd.nudge.lpa": stamp,
+  "cvd.nudge.bp": stamp,
+  "cvd.nudge.flag": stamp,
 };
 
 export const hasSetting = (db: Db, schema = "main"): boolean =>

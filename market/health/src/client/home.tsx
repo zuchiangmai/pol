@@ -19,7 +19,7 @@ import {
   Shapes,
   SmartphoneNfc,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
@@ -44,7 +44,7 @@ const label = (c: Category): string => {
     case "body":
       return t("Body Composition", { $ctx: "health category" });
     case "cardio":
-      return t("Cardiovascular");
+      return t("Heart and Circulation");
     case "sleep":
       return t("Sleep");
     case "activity":
@@ -141,8 +141,9 @@ const sources = (rows: LatestRow[]): LatestRow[] => {
   return [...newest.values()];
 };
 
-function srcName(r: LatestRow): string {
+export function srcName(r: Pick<LatestRow, "connector" | "sourceName">): string {
   const kind = sourceKind(r);
+  if (r.connector === "survey") return t("Self-reported");
   if (kind === "lab") return t("Testing room");
   if (kind === "staff") return t("Manual entry");
   if (kind === "manual") return t("Manual");
@@ -224,7 +225,8 @@ interface HomeProps {
   keepStart?: boolean;
   room?: ReactNode;
   roomPast?: ReactNode;
-  sleep?: ReactNode;
+  tracks?: ReactNode;
+  board?: { key: string; node: ReactNode }[] | undefined;
   roomLive?: ReactNode;
 }
 
@@ -292,7 +294,7 @@ export function Home(p: HomeProps) {
   const grouped = p.rows
     ? groupLatest(
         withBestJump(withoutScans(p.rows, scans), latestFd).filter(
-          (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/"),
+          (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/") && !r.code.startsWith("x:cvd_"),
         ),
         latestDyn ? ["force"] : [],
       )
@@ -314,7 +316,7 @@ export function Home(p: HomeProps) {
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
   const empty = view === "ready" && !!p.rows && !groups.length && !scans.length && !p.roomPast;
   const cards = useMasonry();
-  const sleepFirst = !!p.sleep && groups.some((g) => g.category === "sleep");
+  const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node) && groups.some((g) => g.category === "sleep");
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   return (
     <div className="h-page h-dash">
@@ -400,11 +402,12 @@ export function Home(p: HomeProps) {
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
 
+      {view === "ready" && p.rows ? p.tracks : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
-      {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive) ? (
+      {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
         <div className="h-cards" ref={cards}>
-          {sleepFirst ? p.sleep : null}
+          {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
           {p.roomLive}
           {groups.map((g) =>
             g.category === "sleep" && sleepFirst ? null : (

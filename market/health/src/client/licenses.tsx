@@ -27,6 +27,12 @@ const ITEMS: Item[] = [
     by: "Copyright (c) 2014-2025 Giampaolo Bellavite and contributors",
     url: "https://daypicker.dev",
   },
+  {
+    name: "PyCVDRisk (China-PAR coefficients)",
+    license: "MIT",
+    by: "Copyright (c) 2024 CVD Risk Calculator Contributors",
+    url: "https://github.com/m-aljasem/PyCVDRisk",
+  },
   { name: "cmdk", license: "MIT", by: "Copyright (c) 2022 Paco Coursey", url: "https://github.com/pacocoursey/cmdk" },
   {
     name: "SQLite3 Multiple Ciphers",

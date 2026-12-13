@@ -973,9 +973,7 @@ const quiet = (m: Msg): boolean => m.blocks.length > 0 && m.blocks.every((b) => 
 
 const isOcr = (c: ReviewItem["candidates"] | undefined): c is OcrCandidates => c?.kind === "ocr";
 
-const RESUME_MS = 12 * 3600_000;
 const offeredNext = new Set<string>();
-const msOf = (uid: string): number => Number.parseInt(uid.slice(0, 8) + uid.slice(9, 13), 16);
 const NEAR = 24;
 
 export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: boolean; changed?: () => void }) {
@@ -1069,20 +1067,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     latest.current = route;
     if (!db || listing) return;
     const n = ++asked.current;
-    const target = async (): Promise<string | null> => {
-      if (route === "new") return null;
-      if (route) return route;
-      const [last, fresh] = await Promise.all([
-        deps.db.rpc.chatSessions().then(
-          (l) => l[0],
-          () => undefined,
-        ),
-        deps.chatNew.at().catch(() => 0),
-      ]);
-      const used = last ? msOf(last.last) : 0;
-      return last && deps.now() - used < RESUME_MS && used > fresh ? last.session_uid : null;
-    };
-    void target().then((want) => {
+    const want = route === "new" ? null : route || deps.chatOpen.session;
+    deps.chatOpen.session = want;
+    void Promise.resolve().then(() => {
       if (n !== asked.current) return;
       if (want === mine.current) {
         if (!want || loading.current !== want) setDone(route);
@@ -1104,7 +1091,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         if (mine.current !== want) return;
         loading.current = null;
         if (rows) setMsgs(rows);
-        else mine.current = null;
+        else {
+          mine.current = null;
+          if (deps.chatOpen.session === want) deps.chatOpen.session = null;
+        }
         setDone(latest.current);
       };
       void deps.db.rpc.chatRead({ session: want }).then(
@@ -1167,6 +1157,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     setMsgs([...before, user]);
     if (!sid) {
       mine.current = session;
+      deps.chatOpen.session = session;
       setSid(session);
       setDone(session);
       deps.shell.go(`health/chat/${session}`);
@@ -1573,7 +1564,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         aria-label={t("New conversation")}
         disabled={!msgs.length}
         onClick={() => {
-          void deps.chatNew.mark().catch(() => {});
+          deps.chatOpen.session = null;
           deps.shell.go("health/chat/new");
         }}
       >

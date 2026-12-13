@@ -157,6 +157,9 @@ describe("setting", () => {
   it("accepts only known keys with valid values", () => {
     const db = device();
     expect(() => setSetting(db, "sleep.unknown", 1, at(T))).toThrow("key");
+    setSetting(db, "board.order", "cvd,sleep", at(T));
+    expect(getSettings(db, ["board.order"])).toEqual({ "board.order": "cvd,sleep" });
+    expect(() => setSetting(db, "board.order", "cvd;drop", at(T))).toThrow("value");
     expect(() => setSetting(db, "sleep.workdays", 200, at(T))).toThrow("value");
     expect(() => setSetting(db, "sleep.goal.min", 0, at(T))).toThrow("value");
     expect(() => setSetting(db, "sleep.source", '["oura"]', at(T))).toThrow("value");

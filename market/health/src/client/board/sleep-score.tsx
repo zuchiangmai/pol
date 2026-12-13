@@ -22,7 +22,7 @@ function arc(from: number, to: number): string {
 
 const bands = (): string[] => [t("Good", { $ctx: "sleep score" }), t("Fair", { $ctx: "sleep score" }), t("Poor", { $ctx: "sleep score" })];
 
-function scoreBand(total: number): string {
+export function scoreBand(total: number): string {
   const [good, fair, poor] = bands();
   return (total >= 80 ? good : total >= 60 ? fair : poor) ?? "";
 }
