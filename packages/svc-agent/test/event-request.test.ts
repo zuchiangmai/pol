@@ -102,6 +102,13 @@ test("an explicit pair or a clear reference can use the immediately preceding se
   });
 });
 test("last night's named workshop requests both formats only when the user asks for both", () => {
+  expect(eventRequest("把昨晚社区花园工作坊整理为逐页原文和一篇图文回顾，各一份，只要草稿。")).toMatchObject({
+    draft: true,
+    period: "yesterday",
+    title: "社区花园工作坊",
+  });
+  expect(eventRequest("把昨晚的社区花园工作坊逐页原文整理为一篇图文回顾。").draft).toBe(false);
+  expect(eventRequest("请问昨晚社区花园工作坊是否已经整理为逐页原文和图文回顾？").draft).toBe(false);
   const request = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
   expect(eventRequest(request)).toMatchObject({ draft: true, inventory: true, period: "yesterday", title: "社区花园工作坊" });
   expect(eventRequest("整理昨晚的社区花园工作坊。用 PPT 和转录写成一篇图文稿。").draft).toBe(false);

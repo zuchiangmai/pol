@@ -138,6 +138,12 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     if (/\barchive\b|档案/.test(text)) return { kind: "publish", target: "arc/item" };
     return { kind: "publish" };
   }
+  if (
+    notice &&
+    /(?:只|仅)在(?:这里|此处|对话中|聊天里)|\bonly (?:here|in (?:this|the) chat)\b/.test(text) &&
+    !/(?:保存|存成|存为|存入|交付)|\b(?:save|deliver)\b/.test(text)
+  )
+    return previous;
   const topicQuestion =
     /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|整理稿|文章)[。?？]?$/.test(
       text.replace(/\s+/g, ""),

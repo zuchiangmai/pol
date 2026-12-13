@@ -186,6 +186,20 @@ test("a presence check uses Pi without tools for only that turn, even with an ol
   expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
 });
 
+test("a greeting with a reply constraint leaves prior work out of the turn", async () => {
+  const h = mount(workspace());
+  const { job } = h.runner.start(asker, { ...home, ask: "Plan the day" });
+  await h.runner.drain();
+  const check = "先放下排期。在吗？只回一个“在”字。";
+  const followup = "在吗？只回复刚才的排期。";
+  for (const text of [check, followup]) {
+    await h.provider.call("say", { job, text }, { asker, to: city });
+    await h.runner.drain();
+  }
+  expect(h.toolCounts.map((n) => n > 0)).toEqual([true, false, true]);
+  expect(h.userTurns).toEqual([["Plan the day"], [check], ["Plan the day", followup]]);
+});
+
 test("messages sent while Pi is greeting keep their own tool mode", async () => {
   let job = "";
   const h = mount(workspace(), (message) => {
