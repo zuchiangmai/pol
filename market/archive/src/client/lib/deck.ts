@@ -1,7 +1,8 @@
+import { presentationBinary, presentationFile, readPresentationPages } from "@pol/app-kit";
 import { createPdfWorker, type PdfAnswer, type PdfAsk, type PdfHello } from "@pol/ui-kit/pdf-worker";
 
 export interface Deck {
-  readonly kind: "pdf" | "pptx";
+  readonly kind: "pdf" | "pptx" | "ppt" | "key";
   readonly count: number;
   ratio(i: number): number;
   draw(i: number, el: HTMLCanvasElement | HTMLIFrameElement, width: number): Promise<void> | void;
@@ -238,8 +239,27 @@ function slideText(slide: El | undefined, includeNotes: boolean): string {
 }
 
 export async function openDeck(bytes: Uint8Array, type: string): Promise<Deck> {
-  if (type === "application/pdf") return openPdf(bytes);
-  return openPptx(bytes);
+  const format = presentationBinary(bytes) ?? presentationFile({ type });
+  if (format === "pdf") return openPdf(bytes);
+  if (format !== "ppt" && format !== "key") return openPptx(bytes);
+  const pages = await readPresentationPages(bytes, format);
+  return {
+    kind: format,
+    count: pages.length,
+    ratio: () => 9 / 16,
+    draw(i, el) {
+      if (!("srcdoc" in el)) return;
+      const [title, ...lines] = pages[i]?.lines ?? [];
+      el.srcdoc = `<meta charset="utf-8"><style>body{padding:4vw 6vw;font:2.5vw/1.45 system-ui;overflow-wrap:anywhere;color:#202124;background:white}h1{font-size:4.4vw;line-height:1.15;margin:0 0 3vw}p{margin:0 0 1.4vw}</style><h1>${escAttr(title ?? "")}</h1>${lines.map((line) => `<p>${escAttr(line)}</p>`).join("")}`;
+    },
+    text: async (i, includeNotes = true) => {
+      const page = pages[i];
+      if (!page) return "";
+      return [...page.lines, ...(includeNotes && page.notes ? [page.notes] : [])].join("\n");
+    },
+    cover: async () => null,
+    close: () => {},
+  };
 }
 
 async function openPdf(bytes: Uint8Array): Promise<Deck> {
@@ -360,7 +380,7 @@ async function slideCover(slide: El | undefined, size: El, width: number): Promi
 }
 
 async function openPptx(bytes: Uint8Array): Promise<Deck> {
-  const { parse } = await import("pptxtojson");
+  const { parse } = await import("pptxtojson/dist/index.js");
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const json = (await parse(buf, { imageMode: "base64", videoMode: "none", audioMode: "none" })) as El;
   const size: El = json.size || { width: 960, height: 540 };

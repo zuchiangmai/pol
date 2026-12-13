@@ -2,8 +2,9 @@ import { RECAP_TASK_PREFIX } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
+import { buildZuPostCityPayload } from "../src/client/zupost-bridge.ts";
 import * as postApp from "../src/index.ts";
-import type { PostModel } from "../src/model.ts";
+import type { PostModel, PostSnapshot } from "../src/model.ts";
 import { drivePost } from "./cmd-driver.ts";
 
 const city = "did:zu:city";
@@ -52,6 +53,59 @@ const complete = {
   deliverables: [draft("manuscript", manuscript), draft("story", story)],
 };
 
+const comms = {
+  ...summary,
+  job: "editor-task",
+  owner: me,
+  bot: "bot-reports",
+  ask: "Turn the latest recording and slides into a story and an edited transcript.",
+};
+const finished = {
+  ...complete,
+  ...comms,
+  events: [{ kind: "routine", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }],
+};
+
+function editorial(agent: FakeService, coordinator = false) {
+  const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { agent } });
+  const model = drivePost(device.model<PostModel>("post"));
+  const snapshot = () => model.sources.studio.getSnapshot();
+  return { device, model, snapshot, drafts: () => snapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
+}
+
+function checkBridge(snapshot: PostSnapshot) {
+  const lead = `recap-${id}-story`;
+  const edited = `recap-${id}-manuscript`;
+  const payload = buildZuPostCityPayload(snapshot);
+  expect(payload.drafts).toHaveLength(2);
+  expect(payload.drafts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: lead, edition: "story", pairedDraftId: edited, eventId: event, fromRefs: from }),
+      expect.objectContaining({ id: edited, edition: "manuscript", pairedDraftId: lead, eventId: event, fromRefs: from }),
+    ]),
+  );
+  return { lead, edited };
+}
+
+test("an editor’s own ad hoc recap arrives as one linked, unscheduled ZuPost pair", async () => {
+  const { device, model, drafts, snapshot } = editorial(async (method, input) => {
+    if (method === "list" && input.owner === me) return { jobs: [comms] };
+    if (method === "get" && input.job === comms.job) return finished;
+    throw new Error(method);
+  });
+  await device.settle();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  expect(device.calls.map((c) => c.call)).toEqual(["list", "get"]);
+  const { lead } = checkBridge(snapshot());
+  expect(await model.commands.syncRecaps.run({ job: comms.job })).toEqual({ ok: true, data: { draftId: lead } });
+  expect(drafts()).toMatchObject([
+    { event, from, targets: [] },
+    { event, from, targets: [] },
+  ]);
+  expect(drafts().some((d) => d.scheduledAt || d.submitted)).toBe(false);
+  expect(device.records("post/note")).toHaveLength(0);
+});
+
 function setup(detail: ValueMap, coordinator = true, older = false) {
   const calls: string[] = [];
   const agent: FakeService = async (method) => {
@@ -93,7 +147,12 @@ test("imports a completed city recap once as two editable, unscheduled drafts wi
   await model.refreshConnections();
   expect(drafts().map((d) => d.title)).toEqual(["Reviewed by the coordinator"]);
   expect(calls.every((c) => ["list", "get", "routine-list"].includes(c))).toBe(true);
-  expect(calls.filter((c) => c === "list")).toHaveLength(1);
+  expect(
+    device.calls
+      .filter((c) => c.call === "list")
+      .map((c) => c.input.owner)
+      .sort(),
+  ).toEqual([city, me].sort());
   expect(await model.commands.syncRecaps.run({ job: summary.job })).toMatchObject({ ok: true, data: { draftId: lead.id } });
   await model.deleteDraft(lead.id);
   expect(await model.commands.syncRecaps.run({ job: summary.job })).toEqual({ ok: true, data: {} });
@@ -168,8 +227,163 @@ test("a disconnected host never blocks the local editor or a direct link", async
 });
 
 test("never reads city jobs for a non-coordinator", async () => {
-  const { device, model, calls } = setup(complete, false);
+  const { device, model, calls, drafts } = setup(complete, false);
   await device.settle();
   await model.refreshConnections();
-  expect(calls).toEqual([]);
+  expect(calls).toEqual(["list"]);
+  expect(device.calls[0]?.input.owner).toBe(me);
+  expect(drafts()).toEqual([]);
+});
+
+test("a coordinator also sees city-owned ad hoc work without a scheduled routine", async () => {
+  const { device, drafts } = editorial(async (method, input) => {
+    if (method === "routine-list") return { routines: [] };
+    if (method === "list") return { jobs: input.owner === city ? [{ ...comms, owner: city }] : [] };
+    return { ...finished, owner: city };
+  }, true);
+  await device.settle();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  device.as(me, []);
+  expect(drafts()).toEqual([]);
+});
+
+test("a job link outside the latest 100 works despite an empty previous scan", async () => {
+  const { device, model, drafts } = editorial(async (method, input) => {
+    if (method === "list") return { jobs: [] };
+    if (method === "get" && input.job === comms.job) return finished;
+    throw new Error(method);
+  });
+  await device.settle();
+  await Promise.all([model.commands.syncRecaps.run({ job: comms.job }), model.commands.syncRecaps.run({ job: comms.job })]);
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(1);
+  expect(await model.commands.syncRecaps.run({ job: comms.job })).toMatchObject({ data: { draftId: `recap-${id}-story` } });
+  device.as("did:zu:other", []);
+  expect(drafts()).toEqual([]);
+});
+
+test("new completions become visible and a retried job cannot replace edits or restore a deleted edition", async () => {
+  let job = "";
+  const { device, model, drafts } = editorial(async (method) => {
+    if (method === "list") return { jobs: job ? [{ ...comms, job }] : [] };
+    if (method === "get") return { ...finished, job };
+    throw new Error(method);
+  });
+  await device.settle();
+  job = comms.job;
+  device.tick(60_000);
+  await model.refreshConnections();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  const lead = drafts().find((d) => d.id.endsWith("-story"));
+  if (!lead) throw new Error("Missing story");
+  await model.saveDraft({ ...lead, title: "Cut by the editor" });
+  await model.deleteDraft(`recap-${id}-manuscript`);
+  job = "another-attempt";
+  device.tick(60_000);
+  await model.refreshConnections();
+  await vi.waitFor(async () => expect(await model.commands.syncRecaps.run({ job })).toMatchObject({ data: { draftId: lead.id } }));
+  expect(drafts().map((d) => d.title)).toEqual(["Cut by the editor"]);
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(2);
+});
+
+test.each([
+  { owner: city },
+  { owner: "did:zu:someone" },
+  { bot: "other-bot" },
+  { profile: "assistant" },
+  { state: "running" },
+  { job: "another" },
+  { tainted: true },
+  { events: [{ kind: "user", at: now, seq: 1, data: JSON.stringify({ manual: true, recap }) }] },
+  { events: complete.events },
+  { deliverables: [draft("story", story)] },
+])("keeps unrelated, hidden or incomplete results out of personal Post (%#)", async (patch) => {
+  const { device, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : { ...finished, ...patch }));
+  await device.settle();
+  expect(device.calls.some((c) => c.call === "get")).toBe(true);
+  expect(drafts()).toHaveLength(0);
+});
+
+test("does not import across an account change while waiting for a result", async () => {
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { device, drafts } = editorial(async (method) => {
+    if (method === "list") return { jobs: [comms] };
+    await waiting;
+    return finished;
+  });
+  await device.settle();
+  expect(device.calls.some((c) => c.call === "get")).toBe(true);
+  device.as("did:zu:someone", []);
+  release();
+  await device.settle();
+  expect(drafts()).toHaveLength(0);
+  expect((await device.ctx.data.read("post/draft")).filter((d) => d.key.startsWith("recap-"))).toEqual([]);
+});
+
+test("an interrupted local import stays out of ZuPost and resumes after the job leaves the recent window", async () => {
+  let recent = true;
+  const { device, model, snapshot, drafts } = editorial(async (method) => {
+    if (method === "list") return { jobs: recent ? [comms] : [] };
+    return finished;
+  });
+  const persist = device.ctx.data.write;
+  const write = vi.spyOn(device.ctx.data, "write").mockImplementation(async (type, key, value) => {
+    if (type === "post/draft" && key.endsWith("-manuscript")) throw new Error("Storage unavailable");
+    await persist(type, key, value);
+  });
+  await device.settle();
+  expect((await device.ctx.data.read("post/draft")).some((d) => d.key.endsWith("-story"))).toBe(true);
+  expect(buildZuPostCityPayload(snapshot()).drafts).toHaveLength(0);
+  recent = false;
+  write.mockRestore();
+  await model.refreshConnections();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  checkBridge(snapshot());
+});
+
+test("unchanged unrelated two-draft conversations are not downloaded again", async () => {
+  let updatedAt = now;
+  const { device, model, drafts } = editorial(async (method) => {
+    if (method === "list") return { jobs: [{ ...comms, updatedAt }] };
+    return updatedAt === now ? { ...finished, events: [] } : finished;
+  });
+  await device.settle();
+  device.tick(60_000);
+  await model.refreshConnections();
+  await device.settle();
+  expect(device.calls.filter((c) => c.call === "get")).toHaveLength(1);
+  updatedAt += 1;
+  device.tick(60_000);
+  await model.refreshConnections();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+});
+
+test("receipt retries preserve the source event, both editions and the external note key", async () => {
+  const { device, model, snapshot, drafts } = editorial(async (method) => (method === "list" ? { jobs: [comms] } : finished));
+  await device.settle();
+  await vi.waitFor(() => expect(drafts()).toHaveLength(2));
+  const { edited } = checkBridge(snapshot());
+  const input = {
+    draftId: edited,
+    viewerDid: me,
+    cityDid: city,
+    noteKey: "zupost-recap",
+    platform: "substack",
+    url: "https://example.com/story",
+    archiveDraft: false,
+  };
+  const record = model.commands.upsertReceipt.run;
+  const first = await record(input);
+  expect(first).toEqual({ ok: true, data: { noteKey: input.noteKey, receiptCount: 1 } });
+  device.tick(2_000);
+  expect(await record(input)).toEqual(first);
+  expect((await record({ ...input, platform: "linkedin", url: "https://example.com/summary" })).ok).toBe(true);
+  expect(snapshot().posted).toMatchObject([
+    { event, from, key: input.noteKey, receipts: [{ platform: "substack" }, { platform: "linkedin" }] },
+  ]);
+  expect(device.records("post/note")).toHaveLength(1);
+  expect(drafts()).toHaveLength(2);
 });

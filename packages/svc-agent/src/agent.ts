@@ -492,7 +492,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async start(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
-        return runner.start(asker, {
+        return runner.startChat(asker, {
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(input.bot !== undefined ? { bot: input.bot } : {}),
           ...(input.soul !== undefined ? { soul: input.soul } : {}),
@@ -519,7 +519,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
-        const recap = job.state === "done" && job.clientId?.startsWith("recap-") ? opts.store.recap(job.id) : undefined;
+        const recap = job.state === "done" ? opts.store.recap(job.id) : undefined;
         const available =
           !recap ||
           (!!opts.storage && (await recapStillPublic({ city: opts.city, storage: opts.storage, now: readNow(), is: opts.is }, recap)));
@@ -628,7 +628,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async say(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
-        return runner.say(asker, input.job, input.text, {
+        return runner.sayChat(asker, input.job, input.text, {
           ...(input.uiLang && { uiLang: input.uiLang }),
           ...(attachments ? { attachments } : {}),
           ...(input.soul !== undefined ? { soul: input.soul } : {}),

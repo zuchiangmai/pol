@@ -82,6 +82,7 @@ test("inspectDeckFile extracts .pptx presentation order, notes, media, and .pdf 
   expect(pptxRes.slides[0]?.title).toBe("Sub-Second BFT Finality");
   expect(pptxRes.slides[0]?.notes).toContain("380ms median commit latency");
   expect(pptxRes.slides[1]?.title).toBe("optimistic Dag Transport & Topology");
+  expect(pptxRes.slides[1]?.bullets).toEqual(expect.arrayContaining(["Network Delay", "Boston", "Berlin"]));
   expect(pptxRes.slides[1]?.mediaCids.length).toBe(1);
   expect(pptxRes.slides[1]?.mediaCids[0]).toMatch(/^bafkrei/);
   expect(pptxRes.slides[2]?.bullets).toContain("128 Nodes · 380 ms p50");

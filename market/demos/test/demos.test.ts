@@ -163,6 +163,7 @@ describe("Stage-1 Assistant positioning: default Pol & Content agents, clean man
     expect(DEFAULT_CITY_BOTS[0]?.role).toBe("general");
     expect(DEFAULT_CITY_BOTS[1]?.scope).toBe("city");
     expect(DEFAULT_CITY_BOTS[1]?.role).toBe("editor");
+    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("event_materials");
     expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("inspect_deck");
     expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("transcribe_audio");
     expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("synthesize_deck_article");

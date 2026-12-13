@@ -105,6 +105,24 @@ test("a cached preview cannot reintroduce commentary or unverified output as a r
   );
 });
 
+test("an answer starts a fresh activity instead of counting time spent waiting for the owner", () => {
+  const answeredAt = 240 * 60_000;
+  const task = conversation(
+    [
+      ...work,
+      event(8, "question", { callId: "q", prompt: "Which lecture?" }),
+      { ...event(9, "approval_res", { callId: "q", tool: "ask_owner", allow: true, answer: "Sleep" }), at: answeredAt },
+      { ...event(10, "tool_call", { callId: "slides", tool: "web_search" }), at: answeredAt + 100 },
+    ],
+    "running",
+  );
+  const turns = projectHomeTurns(task);
+  const status = resolveLiveActivityStatus(task, turns, answeredAt + 15_000);
+  expect(status.elapsedMinutes).toBe(0);
+  expect(status.group?.traces.map((trace) => trace.callId)).toEqual(["slides"]);
+  expect(resolveLiveActivityStatus(task, turns, answeredAt + 120_000).elapsedMinutes).toBe(2);
+});
+
 test("approvals, answers and requests from another Bot never disappear into activity", () => {
   const task = conversation(
     [
@@ -121,8 +139,8 @@ test("approvals, answers and requests from another Bot never disappear into acti
     "running",
   );
   const turns = projectHomeTurns(task);
-  expect(turns.map((turn) => turn.kind)).toEqual(["user", "tools", "ask_card", "permission_card", "handoff", "tools"]);
+  expect(turns.map((turn) => turn.kind)).toEqual(["user", "tools", "ask_card", "tools", "permission_card", "handoff", "tools"]);
   expect(turns[2]).toMatchObject({ answer: "Yes" });
-  expect(turns[3]).toMatchObject({ status: "denied" });
-  expect(turns[5]).toMatchObject({ traces: [{ callId: "d" }] });
+  expect(turns[4]).toMatchObject({ status: "denied" });
+  expect(turns[6]).toMatchObject({ traces: [{ callId: "d" }] });
 });

@@ -102,6 +102,24 @@ describe("fetchPublic & readPublicWebPage SSRF protection and HTML text extracti
     expect(requesterCalls).toEqual(["public.example@93.184.216.34"]);
   });
 
+  test("observes the caller's URL scope at each hop before resolving the next address", async () => {
+    const seen: string[] = [];
+    const accepted = "https://slides.example";
+    await expect(
+      fetchPublic(`${accepted}/download`, {
+        maxBytes: 1024,
+        timeoutMs: 2000,
+        acceptUrl: (url) => url.origin === accepted,
+        lookupFn: async (host) => {
+          seen.push(host);
+          return [{ address: "93.184.216.34", family: 4 }];
+        },
+        requester: async () => ({ status: 302, type: "", bytes: new Uint8Array(), location: "https://login.example/form" }),
+      }),
+    ).rejects.toMatchObject({ word: "blocked" });
+    expect(seen).toEqual(["slides.example"]);
+  });
+
   test("extracts OG/Twitter metadata and strips script, style, svg, template, comments into clean readable text", async () => {
     const html = `<!doctype html>
 <html>

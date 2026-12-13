@@ -1192,6 +1192,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const resolvedRole: AgentRoleId = isAgentRole(started.role) ? started.role : role;
       const resolvedBot = started.bot ?? botId;
       const existingSameJob = localState.getSnapshot().byJob.get(started.job);
+      if (started.state === "done") {
+        const activate = state.getSnapshot().activeBot.id === botId;
+        await openTask(started.job, activate);
+        return {
+          ok: true,
+          data: {
+            job: started.job,
+            bot: resolvedBot,
+            state: started.state,
+            mode: "agent",
+            owner: resolvedOwner,
+            scope: "city",
+            role: resolvedRole,
+          },
+        };
+      }
       const startCursor = existingSameJob ? lastPositiveSeq(existingSameJob.events) : 0;
       const optimisticUserEvent: DemosEventItem = {
         seq: existingSameJob ? -now : 1,
@@ -1544,6 +1560,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             }
           : {}),
       });
+      if (!disposed && res.job !== target.job) {
+        const activate = state.getSnapshot().activeBot.id === target.bot;
+        if (!(await openTask(res.job, activate))) followJob(res.job);
+        return { ok: true, data: { sent: true, job: res.job, state: res.state } };
+      }
       if (!disposed) {
         const lastSeq = lastPositiveSeq(target.events);
         const now = ctx.clock.now();

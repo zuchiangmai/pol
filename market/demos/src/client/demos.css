@@ -2626,6 +2626,12 @@
   object-fit: contain;
 }
 
+.dm-article time.dm-caption {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  margin-block-end: 4px;
+}
+
 .dm-canvas-editions {
   margin-top: 0;
 }

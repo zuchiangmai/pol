@@ -1,7 +1,7 @@
 import type { CreatorCredits } from "@pol/app-kit";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcTapePart, Block } from "../model.ts";
+import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcTapePart, Block, TranscriptComparison, TranscriptMode } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { WallView } from "./lib/wall.ts";
@@ -118,7 +118,8 @@ export interface ArchiveFace {
     onProgress?: (done: number, total: number) => void,
     stop?: AbortSignal,
   ) => Promise<{ readonly done: number; readonly total: number }>;
-  transcribeTake?: (takeId: string) => Promise<void>;
+  transcribeTake?: (takeId: string, mode?: TranscriptMode) => Promise<void>;
+  compareTranscript?: (takeId: string, cursor: string) => Promise<TranscriptComparison>;
   importTranscript?: (takeId: string, file: File) => Promise<number>;
   addText(chanId: string, title: string, body: string, from: readonly string[], priv: boolean): Promise<string>;
   addCanvas(chanId: string, canvas: HTMLCanvasElement, title: string, from: readonly string[], priv: boolean): Promise<string>;

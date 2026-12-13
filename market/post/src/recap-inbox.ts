@@ -1,4 +1,5 @@
 import {
+  type Infer,
   local,
   RECAP_BOT,
   RECAP_TASK_PREFIX,
@@ -14,7 +15,58 @@ import type { ArticleBlock, PostDraft } from "./model.ts";
 import { cleanDraft, DraftStore, hydrateDraft, storedDraft } from "./pod-store.ts";
 import type { PostCtx } from "./studio.ts";
 
-const Imports = local("post/slot", s.object({ recap: s.text(64), job: s.text(160), city: s.text(600), viewer: s.text(600) }));
+const JOB_LIMIT = 100;
+const REFRESH_MS = 30_000;
+const Trigger = s.object({ manual: s.boolean() });
+const Receipt = s.object({
+  recap: s.text(64),
+  job: s.text(160),
+  city: s.text(600),
+  viewer: s.text(600),
+  owner: s.optional(s.text(600)),
+  pending: s.optional(s.boolean()),
+  retries: s.optional(s.array(s.text(160), JOB_LIMIT)),
+});
+const Imports = local("post/slot", Receipt);
+type Receipt = Infer<typeof Receipt>;
+type View = ReturnType<PostCtx["city"]["now"]>;
+
+export async function recapReceipts(data: PostCtx["data"]) {
+  return new Map((await Imports.list(data)).map(({ value }) => [value.recap, value]));
+}
+
+function visible(r: Receipt, view: View): boolean {
+  return (
+    !r.pending &&
+    r.viewer === view.me &&
+    r.city === view.did &&
+    (r.owner === view.me || ((r.owner ?? r.city) === view.did && view.roles.includes("coordinator")))
+  );
+}
+
+export function visibleDrafts(drafts: readonly PostDraft[], receipts: ReadonlyMap<string, Receipt>, view: View) {
+  const allowed = drafts.filter((d) => {
+    const id = /^recap-([0-9a-f]{32})-(?:story|manuscript)$/.exec(d.id)?.[1];
+    if (!id) return true;
+    const receipt = receipts.get(id);
+    return !!receipt && visible(receipt, view);
+  });
+  return allowed.length === drafts.length ? drafts : allowed;
+}
+
+function manualSource(data: string, pol: boolean) {
+  const source = recapSource(data);
+  if (!source || pol) return source;
+  const payload: unknown = JSON.parse(data);
+  return Trigger.is(payload) && payload.manual ? source : undefined;
+}
+
+interface Expected {
+  readonly owner?: string;
+  readonly bot?: string;
+  readonly id?: string;
+  readonly at?: number;
+}
 
 function recapDraft(source: RecapSource, edition: RecapEdition & { title: string }, seed: PostDraft, at: number): PostDraft {
   const id = `recap-${source.id}-${edition.edition}`;
@@ -56,104 +108,166 @@ export function recapInbox(
     active: () => boolean;
     seed: (at: number) => PostDraft;
     drafts: () => readonly PostDraft[];
-    accept: (drafts: readonly PostDraft[]) => void;
+    receipts: () => ReadonlyMap<string, Receipt>;
+    accept: (drafts: readonly PostDraft[], receipt: Receipt) => void;
   },
 ) {
-  let pending: Promise<number> | undefined;
-  let checked = "";
-  const receive = async () => {
+  let checked: { key: string; until: number } | undefined;
+  let unrelated = new Map<string, number>();
+  let pending = false;
+  let queued: string | undefined;
+
+  const receive = async (requested?: string) => {
     const view = ctx.city.now();
     const viewer = view.me,
       city = view.did;
     const agent = ctx["svc.agent"];
-    if (!agent || !viewer || !city || !view.roles.includes("coordinator")) return 0;
+    if (!agent || !viewer || !city) return;
+    const coordinator = view.roles.includes("coordinator");
     const current = () => {
       const v = ctx.city.now();
-      return opts.active() && v.me === viewer && v.did === city && v.roles.includes("coordinator");
+      return opts.active() && v.me === viewer && v.did === city && coordinator === v.roles.includes("coordinator");
     };
-    await opts.ready;
-    if (!current()) return 0;
-    const scope = { owner: city, bot: RECAP_BOT };
-    const state = await agent.call("routine-list", scope).catch(() => undefined);
-    if (!current()) return 0;
-    const routine = state?.routines?.find((r) => r.owner === city && r.bot === RECAP_BOT && recapDelay(r.schedule) !== undefined);
-    const last = routine?.lastStatus === "done" ? routine.lastJob : undefined;
-    const imports = (await Imports.list(ctx.data)).filter((i) => i.value.city === city && i.value.viewer === viewer);
-    const key = JSON.stringify([viewer, city, routine?.id, last]);
-    if (!current() || (state?.routines && checked === key && (!last || imports.some((i) => i.value.job === last)))) return 0;
-    const { jobs } = await agent.call("list", { ...scope, limit: 100 });
-    const seen = new Set(imports.map((i) => i.value.recap));
-    const wanted = new Map<string, string | undefined>();
-    if (last && !imports.some((i) => i.value.job === last)) wanted.set(last, undefined);
-    for (const summary of jobs) {
-      if (
-        summary.owner !== city ||
-        summary.bot !== RECAP_BOT ||
-        summary.state !== "done" ||
-        summary.profile !== "writing" ||
-        summary.deliverableCount !== 2 ||
-        !summary.ask.startsWith(RECAP_TASK_PREFIX)
-      )
-        continue;
-      const id = summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0];
-      if (id && !seen.has(id)) wanted.set(summary.job, id);
+    const key = JSON.stringify([viewer, city, coordinator]);
+    const scan = checked?.key !== key || checked.until <= ctx.clock.now();
+    if (!scan && !requested) return;
+    const known = new Set<string>();
+    const wanted = new Map<string, Expected>();
+    for (const r of opts.receipts().values()) {
+      if (r.city !== city || r.viewer !== viewer) continue;
+      if (r.pending && (r.owner === viewer || coordinator)) wanted.set(r.job, { id: r.recap, owner: r.owner ?? city });
+      else {
+        known.add(r.job);
+        for (const job of r.retries ?? []) known.add(job);
+      }
     }
-    let added = 0;
-    let complete = true;
-    for (const [job, id] of wanted) {
-      if (!current()) return added;
+    if (requested && !known.has(requested) && !wanted.has(requested)) wanted.set(requested, {});
+
+    if (scan) {
+      const scopes = coordinator ? [viewer, city] : [viewer];
+      const [lists, state] = await Promise.all([
+        Promise.all(
+          scopes.map(async (owner) => ({
+            owner,
+            result: await agent.call("list", { owner, limit: JOB_LIMIT }).catch(() => undefined),
+          })),
+        ),
+        coordinator ? agent.call("routine-list", { owner: city, bot: RECAP_BOT }).catch(() => undefined) : undefined,
+      ]);
+      if (!current()) return;
+      const unchanged = new Map<string, number>();
+      const routine = state?.routines?.find((r) => r.owner === city && r.bot === RECAP_BOT && recapDelay(r.schedule) !== undefined);
+      const last = routine?.lastStatus === "done" ? routine.lastJob : undefined;
+      if (last && !known.has(last)) wanted.set(last, { owner: city, bot: RECAP_BOT, at: Number(routine?.lastRunAt ?? ctx.clock.now()) });
+      for (const { owner, result } of lists) {
+        for (const summary of result?.jobs ?? []) {
+          if (
+            summary.owner !== owner ||
+            !summary.bot ||
+            summary.state !== "done" ||
+            summary.profile !== "writing" ||
+            summary.deliverableCount !== 2 ||
+            wanted.get(summary.job)?.id ||
+            known.has(summary.job)
+          )
+            continue;
+          const at = Number(summary.updatedAt);
+          if (checked?.key === key && unrelated.get(summary.job) === at) {
+            unchanged.set(summary.job, at);
+            continue;
+          }
+          const id = summary.ask.startsWith(RECAP_TASK_PREFIX) ? summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
+          wanted.set(summary.job, { owner, bot: summary.bot, at, ...(id ? { id } : {}) });
+        }
+      }
+      unrelated = unchanged;
+      if (lists.every(({ result }) => result)) checked = { key, until: ctx.clock.now() + REFRESH_MS };
+    }
+    for (const [job, expected] of wanted) {
+      if (!current()) return;
       const result = await agent.call("get", { job }).catch(() => undefined);
+      if (!current()) return;
       if (!result) {
-        complete = false;
+        checked = undefined;
         continue;
       }
-      if (!current()) return added;
+      const owner = result.owner;
       if (
         result.job !== job ||
-        result.owner !== city ||
-        result.bot !== RECAP_BOT ||
+        !result.bot ||
+        (owner !== viewer && !(owner === city && coordinator)) ||
+        (expected.owner && owner !== expected.owner) ||
+        (expected.bot && result.bot !== expected.bot) ||
         result.state !== "done" ||
         result.tainted !== false ||
         result.profile !== "writing"
       )
         continue;
-      const source = recapSource(result.events.find((e) => e.kind === "routine")?.data ?? "");
-      if (!source || (id && source.id !== id) || seen.has(source.id)) continue;
+      const source = manualSource(result.events.find((e) => e.kind === "routine")?.data ?? "", owner === city && result.bot === RECAP_BOT);
+      if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
+      if (!source || (expected.id && source.id !== expected.id)) continue;
       const pair = recapEditions(result.deliverables ?? [], source);
       if (!pair) continue;
-      const at = Number(jobs.find((j) => j.job === job)?.updatedAt ?? routine?.lastRunAt ?? ctx.clock.now());
+      const slot = `recap-${source.id}`;
+      const previous = opts.receipts().get(source.id);
+      if (previous && (previous.viewer !== viewer || previous.city !== city || (previous.pending && previous.job !== job))) continue;
+      if (previous && !previous.pending) {
+        if (!visible(previous, view)) continue;
+        const linked = { ...previous, retries: [...(previous.retries ?? []), job].slice(-JOB_LIMIT) };
+        await Imports.put(ctx.data, slot, linked);
+        if (current()) opts.accept([], linked);
+        continue;
+      }
+      const receipt = { recap: source.id, city, viewer, job, owner };
+      const at = expected.at ?? ctx.clock.now();
       const existing = new Map((await DraftStore.list(ctx.data)).map((d) => [d.key, d.value]));
+      if (!current()) return;
+      const staging = { ...receipt, pending: true };
+      await Imports.put(ctx.data, slot, staging);
+      if (!current()) return;
+      opts.accept([], staging);
       const fresh: PostDraft[] = [];
       for (const edition of [pair.story, pair.manuscript]) {
-        if (!current()) return added;
+        if (!current()) return;
         const draft = recapDraft(source, edition, opts.seed(at), at);
-        if (opts.drafts().some((saved) => saved.id === draft.id)) continue;
         const stored = existing.get(draft.id);
         if (!stored) await DraftStore.put(ctx.data, draft.id, storedDraft(draft));
         fresh.push(stored ? hydrateDraft(stored) : draft);
       }
-      if (!current()) return added;
-      await Imports.put(ctx.data, `recap-${source.id}`, { recap: source.id, city, viewer, job });
-      if (!current()) return added;
-      if (fresh.length) opts.accept(fresh);
-      seen.add(source.id);
-      added += fresh.length;
+      if (!current()) return;
+      await Imports.put(ctx.data, slot, receipt);
+      if (!current()) return;
+      opts.accept(fresh, receipt);
     }
-    if (complete && current()) checked = key;
-    return added;
+  };
+
+  const start = (job?: string) => {
+    if (!opts.active()) return;
+    if (pending) {
+      if (job) queued = job;
+      return;
+    }
+    pending = true;
+    void receive(job)
+      .catch(() => {
+        checked = undefined;
+      })
+      .finally(() => {
+        pending = false;
+        if (!queued) return;
+        const next = queued;
+        queued = undefined;
+        start(next);
+      });
   };
   return async (job?: string): Promise<{ draftId?: string }> => {
-    pending ??= receive().finally(() => {
-      pending = undefined;
-    });
-    void pending.catch(() => {});
-    if (!job || !opts.active()) return {};
-    const rows = await Imports.list(ctx.data);
+    await opts.ready;
+    if (!opts.active()) return {};
     const view = ctx.city.now();
-    if (!opts.active() || !view.roles.includes("coordinator")) return {};
-    const match = rows.find((i) => i.value.job === job && i.value.city === view.did && i.value.viewer === view.me);
+    const match = job && [...opts.receipts().values()].find((r) => visible(r, view) && (r.job === job || r.retries?.includes(job)));
+    start(match ? undefined : job);
     if (!match) return {};
-    const prefix = `recap-${match.value.recap}-`;
+    const prefix = `recap-${match.recap}-`;
     const draftId = [`${prefix}story`, `${prefix}manuscript`].find((k) => opts.drafts().some((d) => d.id === k && !d.withdrawn));
     return draftId ? { draftId } : {};
   };

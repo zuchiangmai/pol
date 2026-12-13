@@ -78,7 +78,7 @@ function goalFields(goal: Goal) {
   return [
     goal.kind,
     "count" in goal ? goal.count : 1,
-    goal.kind === "draft" ? (goal.expected ?? null) : null,
+    goal.kind === "draft" ? (goal.expected ?? null) : goal.kind === "shortlist" && goal.missingOnly ? "missing_article" : null,
     Number(goal.kind === "draft" && goal.illustrated),
     Number(goal.kind === "draft" && goal.sourced),
     goal.kind === "publish" ? (goal.target ?? null) : null,
@@ -112,7 +112,7 @@ export class AgentReceipts {
         sourced: row.sourced === 1,
       };
     } else if (row?.kind === "shortlist") {
-      goal = { kind: "shortlist", count: Number(row.count) };
+      goal = { kind: "shortlist", count: Number(row.count), ...(row.expected === "missing_article" ? { missingOnly: true } : {}) };
     } else if (row?.kind === "publish") {
       goal = row.target === "arc/item" || row.target === "notice/post" ? { kind: "publish", target: row.target } : { kind: "publish" };
     }

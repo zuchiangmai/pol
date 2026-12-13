@@ -16,6 +16,22 @@ const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const cleanup: Array<() => void> = [];
 
+test("missing illustrated recaps require matched event evidence, not a title from a generic search", () => {
+  const goal = requestedGoal("你看这周有哪些活动同时有录音和课件，还没有合成图文稿？");
+  expect(goal).toMatchObject({ kind: "shortlist", count: 1 });
+  const input = { goal, text: "City talks", deliverables: [], readable: () => false, published: [], pending: false };
+  const result = (tool: string, items: unknown[]) => ({
+    seq: 1,
+    at: 1,
+    kind: "tool_result" as const,
+    data: JSON.stringify({ tool, result: { items } }),
+  });
+  const row = { ref: "a~talk", title: "City talks", session: "key", article: "missing", ready: true };
+  expect(verifyDelivery({ ...input, events: [result("search_records", [row])] }).ok).toBe(false);
+  expect(verifyDelivery({ ...input, events: [result("event_materials", [{ ...row, article: "published" }])] }).ok).toBe(false);
+  expect(verifyDelivery({ ...input, events: [result("event_materials", [row])] }).ok).toBe(true);
+});
+
 afterEach(() => {
   for (const close of cleanup.splice(0)) close();
 });
@@ -97,6 +113,18 @@ function search(limit = 10) {
 function declare(args: Record<string, unknown>) {
   return { calls: [{ id: "goal", type: "function", function: { name: "pol_declare_goal", arguments: JSON.stringify(args) } }] };
 }
+
+test("a title and opening requested in chat are a reply, not a full draft", async () => {
+  const ask = "请根据讲座内容写一个中文标题及一段不超过120字的开场。只在此处回复草稿，不用工具、不发布。";
+  const h = mount({ text: "同样长的两晚，睡在同一时段吗？把两晚的记录上下对齐，就能看到差别。" });
+  expect((await h.request(ask)).job.state).toBe("done");
+  expect(requestedGoal("只写这篇图文稿的标题和导语，给我看看草稿。")).toEqual({ kind: "answer" });
+  expect(requestedGoal("Draft a title and an opening for this article.")).toEqual({ kind: "answer" });
+  expect(requestedGoal("写一篇图文稿，附上标题和导语。")).toMatchObject({ kind: "draft", illustrated: true });
+  expect(requestedGoal("Write an article with a title and opening.")).toMatchObject({ kind: "draft" });
+  const pending = requestedGoal("请写两篇文章。");
+  expect(requestedGoal(ask, pending)).toEqual(pending);
+});
 
 test("asking which event materials could become an article needs grounded candidates, not a finished draft", async () => {
   const question = "现在有什么活动，素材可以整理为图文稿。";

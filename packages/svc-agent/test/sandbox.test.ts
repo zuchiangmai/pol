@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createVolatile, updateVolatile } from "cordis";
@@ -184,6 +185,9 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
   const vmRoot = mkdtempSync(join(tmpdir(), "pol-sbx-archive-"));
   const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
   const sshBodies: string[] = [];
+  let writing = 0;
+  let maxWriting = 0;
+  let skipPart = false;
 
   const unquote = (raw: string): string => {
     const t = raw.trim();
@@ -207,6 +211,17 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
     }
     if (body.startsWith("ssh ")) {
       sshBodies.push(body);
+      if (body.includes("base64 -d")) {
+        if (skipPart) {
+          skipPart = false;
+          return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
+        }
+        writing++;
+        maxWriting = Math.max(maxWriting, writing);
+        expect(Buffer.byteLength(body)).toBeLessThan(64_000);
+        await new Promise((resolve) => setTimeout(resolve, writing === 1 ? 7 : 1));
+        writing--;
+      }
       const m = /^ssh\s+([a-z0-9-]+)\s+([\s\S]+)$/i.exec(body);
       const dirs = m?.[1] ? vmDirs.get(m[1]) : undefined;
       if (!dirs || !m?.[2]) return new Response("missing vm", { status: 404, headers: { "x-exe-exit": "1" } });
@@ -245,8 +260,7 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
       /escapes \/workspace/,
     );
 
-    const largeBytes = new Uint8Array(65_000);
-    for (let i = 0; i < largeBytes.length; i++) largeBytes[i] = (i * 31 + 7) & 0xff;
+    const largeBytes = new Uint8Array(randomBytes(460_015));
     const noteBytes = new Uint8Array(Buffer.from("# Manuscript\nChapter 1\n", "utf8"));
 
     sshBodies.length = 0;
@@ -259,7 +273,10 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
       10_000,
     );
 
-    const stageCalls = sshBodies.filter((b) => b.includes("manuscript.bin"));
+    expect(maxWriting).toBeGreaterThan(1);
+    expect(maxWriting).toBeLessThanOrEqual(8);
+    maxWriting = 0;
+    const stageCalls = sshBodies.filter((b) => b.includes("dd of="));
     expect(stageCalls.length).toBeGreaterThanOrEqual(3);
     for (const body of stageCalls) {
       expect(body.length).toBeLessThan(STAGE_BASE64_CHUNK_BYTES + 512);
@@ -277,9 +294,35 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
     if (vm2Entry) {
       const ws2 = vm2Entry[1].workspace;
       const restoredBin = new Uint8Array(readFileSync(join(ws2, "inputs", "manuscript.bin")));
-      expect(restoredBin).toEqual(largeBytes);
+      expect(Buffer.compare(restoredBin, largeBytes)).toBe(0);
+      expect(maxWriting).toBeGreaterThan(1);
+      expect(maxWriting).toBeLessThanOrEqual(8);
       expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
-      expect(existsSync(join(vm2Entry[1].tmp, "pol-ckpt.tar.zst"))).toBe(false);
+      expect(readdirSync(vm2Entry[1].tmp).filter((name) => name.startsWith("pol-ckpt."))).toEqual([]);
+      skipPart = true;
+      await expect(sandbox.stageFiles?.("s-2", [{ path: "inputs/outline.md", bytes: largeBytes }], 10_000)).rejects.toThrow();
+      expect(readdirSync(join(ws2, "inputs")).sort()).toEqual(["manuscript.bin", "outline.md"]);
+      expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
+      if (archive) {
+        skipPart = true;
+        await expect(sandbox.importWorkspace?.("s-2", archive, 10_000)).rejects.toThrow();
+      }
+      await sandbox.stageFiles?.("s-2", [{ path: "inputs/a b'c.txt", bytes: new Uint8Array() }], 5_000);
+      expect(readFileSync(join(ws2, "inputs", "a b'c.txt"))).toHaveLength(0);
+      maxWriting = 0;
+      const graphics = Array.from({ length: 12 }, (_, n) => ({ path: `inputs/slide-${n}`, bytes: noteBytes }));
+      await sandbox.stageFiles?.("s-2", graphics, 10_000);
+      expect(maxWriting).toBeGreaterThan(1);
+      expect(maxWriting).toBeLessThanOrEqual(8);
+      await sandbox.stageFiles?.(
+        "s-2",
+        [
+          { path: "inputs/temp", bytes: largeBytes },
+          { path: "inputs/./temp", bytes: noteBytes },
+        ],
+        10_000,
+      );
+      expect(readFileSync(join(ws2, "inputs", "temp"))).toEqual(Buffer.from(noteBytes));
       await expect(sandbox.importWorkspace?.("s-2", new Uint8Array([1, 2, 3]), 10000)).rejects.toThrow();
       expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
     }

@@ -412,6 +412,36 @@ test("the gate preserves inline image parts and never silently drops an image", 
   expect((await request(message("https://example.org/picture"))).status).toBe(400);
 });
 
+test("the shared Neon route keeps images in the Pi declaration and the subsequent tool conversation", async () => {
+  const model = "google/gemini-4-neon";
+  const image = "data:image/png;base64,QUJD";
+  const received: AgentChatRequest[] = [];
+  const { run, request } = fixture(
+    async (req) => {
+      received.push(req);
+      return { ...answer, model };
+    },
+    { modelForSlot: () => ({ provider: "openrouter", model, zdr: true }) },
+  );
+  const files = new Map<string, string>();
+  await run(end("Done", "stop"), 0, async (_, staged) => {
+    for (const file of staged) files.set(file.path, Buffer.from(file.bytes).toString());
+  });
+  const declared = JSON.parse(files.get(".pol/agent-dir/models.json") ?? "{}").providers["pol-gate"].models;
+  expect(declared).toMatchObject([{ id: model, input: ["text", "image"], contextWindow: 1_048_576 }]);
+  const res = await request({
+    model,
+    messages: [
+      { role: "user", content: "Read the slide" },
+      { role: "assistant", content: "", tool_calls: [{ id: "pic", type: "function", function: { name: "read", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "pic", content: "Slide" },
+      { role: "user", content: [{ type: "image_url", image_url: { url: image } }] },
+    ],
+  });
+  expect(res.status).toBe(200);
+  expect(received[0]?.messages.at(-1)).toMatchObject({ role: "user", images: [image] });
+});
+
 test("pi sees the bot's routed model and disabled thinking, unknown limits stay unspecified", async () => {
   for (const model of ["deepseek-flash", "custom"]) {
     const { run, request, session } = fixture(

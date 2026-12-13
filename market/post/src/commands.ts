@@ -948,7 +948,7 @@ export function postCommands(ops: PostCommandOps) {
       },
     }),
     syncRecaps: cmd({
-      doc: "Check for completed city event recaps in the background and return the requested local draft if available. Existing edits and removed editions stay untouched.",
+      doc: "Check for completed personal and authorized city event recaps in the background. Return the requested local draft if available, preserving edits and deletions.",
       effect: "write",
       args: s.object({ job: s.optional(s.doc(s.text(160), "Completed event recap job to open")) }),
       ret: s.object({ draftId: s.optional(s.text(128)) }),
