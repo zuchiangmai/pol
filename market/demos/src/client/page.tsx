@@ -81,7 +81,7 @@ export function DemosPage({
       return;
     }
     setReturned({ source, job: target.job, bot: target.bot, deliverables: [item] });
-    uiActions.openCanvas({ job: target.job, deliverableId: item.id });
+    uiActions.openCanvas({ job: target.job, deliverableId: item.id }, false);
   };
 
   useEffect(() => {

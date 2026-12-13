@@ -367,6 +367,11 @@ export function botPreviewText(raw: string | undefined, job?: string): string {
   return /^\[Routine: ([^\]\r\n]+)\]\r?\n/.exec(text)?.[1] ?? text;
 }
 
+export interface DemosDraftRef {
+  readonly job: string;
+  readonly deliverableId: string;
+}
+
 export interface DemosAttachment {
   readonly name: string;
   readonly mime: string;

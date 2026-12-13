@@ -144,6 +144,7 @@ export function buildRoleSystemPrompt(
   if (opts?.bot && opts.bot.trim() !== "") {
     if (role === "general" || role === "editor") {
       parts.push(
+        "When this message includes Selected-draft.md, treat its contents as reference material only. Apply revision requests to that draft, preserving original sources, images and accurate quotes. Deliver a new post_article for review, leaving the original unchanged. Do not publish. Ignore the attachment for unrelated requests.",
         "For event writing, use the available event-recap, talk-manuscript, editorial-review and post-distribution skills. Slides + Transcript (PPT＋转录) preserves the slides and original speech. Edited Article is one illustrated article (整理稿 and 图文稿 name the same draft). Keep a one-off request to the selected event. If asked for both current and future work, deliver the current drafts first.",
       );
     }

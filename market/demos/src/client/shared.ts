@@ -21,6 +21,7 @@ import type {
   DemosBot,
   DemosCityPass,
   DemosDeliverable,
+  DemosDraftRef,
   DemosMemoryItem,
   DemosRoutineItem,
   DemosScope,
@@ -66,6 +67,7 @@ export interface DemosFace {
   steer(input: {
     readonly text: string;
     readonly job?: string;
+    readonly draftRef?: DemosDraftRef;
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string }>>;

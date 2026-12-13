@@ -106,3 +106,82 @@ test("ArrowUp recalls only the current Bot’s last visible request as an editab
     device.dispose();
   }
 });
+
+test("one visible draft follows the reader out of the drawer and clears after a successful reply", async () => {
+  const device = start(demos, { me: "did:zu:writer", city: "did:zu:city", roles: ["coordinator"] });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await device.settle();
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    const { actions, getSnapshot } = demosUiStore().create();
+    const { id } = snap.activeBot;
+    actions.syncDraftBot(id);
+    const send = vi.fn().mockResolvedValue({ ok: true, data: {} });
+    const task = mergeRemoteTaskSnapshot({
+      jobId: "daily",
+      cityDid: "did:zu:city",
+      now: 100,
+      appendEvents: false,
+      remote: {
+        bot: id,
+        state: "done",
+        steps: 1,
+        tokens: 10,
+        events: [{ seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "Prepare both", inChat: true }) }],
+        deliverables: ["article", "source"].map((id) => ({ id, kind: "post_article", title: id, summary: "", body: "{}", createdAt: 1 })),
+      },
+    });
+    const render = (active = task) => {
+      flushSync(() =>
+        root.render(
+          <HomeComposer
+            snap={{ ...snap, mode: "agent", busy: false }}
+            activeForCurrentBot={active}
+            rows={projectChat(active, []).rows}
+            ui={{ ...getSnapshot(), ...draftFor(getSnapshot(), id) }}
+            skipQuestion={false}
+            uiActions={actions}
+            configure={send}
+            dispatch={send}
+            answer={send}
+            steer={send}
+            resume={send}
+            handoffBot={send}
+            stop={send}
+            toast={send}
+            t={(key) => key}
+          />,
+        ),
+      );
+      return box.querySelector("blockquote")?.textContent;
+    };
+    const ref = { job: task.job, deliverableId: "article" };
+    actions.openCanvas({ ...ref, deliverableId: "source" });
+    expect(render()).toBe("source");
+    actions.openCanvas(ref);
+    actions.setDrawerOpen(false);
+    expect(render()).toBe("article");
+    expect(render({ ...task, tainted: true })).toBeUndefined();
+    expect(render({ ...task, state: "waiting_approval" })).toBeUndefined();
+    expect(render({ ...task, bot: "other" })).toBeUndefined();
+    expect(render()).toBe("article");
+    box.querySelector<HTMLButtonElement>('[aria-label="Remove Draft Reference"]')?.click();
+    expect(render()).toBeUndefined();
+    actions.openCanvas(ref);
+    actions.setDraft(id, "Make it shorter.");
+    render();
+    box.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(getSnapshot().draftRef).toBeNull());
+    expect(send).toHaveBeenCalledExactlyOnceWith({ job: task.job, text: "Make it shorter.", draftRef: ref });
+    expect(render()).toBeUndefined();
+    actions.openCanvas(ref);
+    actions.syncDraftBot("another");
+    expect(getSnapshot().draftRef).toBeNull();
+  } finally {
+    root.unmount();
+    box.remove();
+    device.dispose();
+  }
+});

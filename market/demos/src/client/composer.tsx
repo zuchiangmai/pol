@@ -2,7 +2,7 @@ import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presenta
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
-import type { projectChat } from "../chat.ts";
+import { type projectChat, selectedArticle } from "../chat.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import {
@@ -140,6 +140,15 @@ export function HomeComposer({
       (activeForCurrentBot.pending ? activeForCurrentBot.pending.tool === "ask_owner" : activeForCurrentBot.question !== undefined),
   );
   const review = eventReview(activeForCurrentBot);
+  const draftRef =
+    snap.mode === "agent" && activeForCurrentBot?.bot === botId && !ui.replyQuote && !ui.includeLocalContext ? ui.draftRef : null;
+  const selected = draftRef
+    ? selectedArticle(
+        activeForCurrentBot,
+        draftRef.job === activeForCurrentBot?.job ? activeForCurrentBot : snap.libraryTasks.find((task) => task.job === draftRef.job),
+        draftRef,
+      )
+    : undefined;
   const isPendingToolApproval = Boolean(
     !review &&
       activeForCurrentBot &&
@@ -231,6 +240,7 @@ export function HomeComposer({
     try {
       if (
         activeForCurrentBot &&
+        !selected &&
         !ui.attachments.length &&
         !ui.replyQuote &&
         !ui.includeLocalContext &&
@@ -277,7 +287,7 @@ export function HomeComposer({
       }
       const continuing = activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext;
       const res = continuing
-        ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local })
+        ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local, ...(selected && draftRef ? { draftRef } : {}) })
         : await dispatch({
             ask: text,
             bot: botId,
@@ -303,13 +313,18 @@ export function HomeComposer({
     if (e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.key === "Process" || e.keyCode === 229) return;
     if (e.key === "ArrowUp") {
       if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.currentTarget.value || ui.draft) return;
-      if (ui.plusOpen || ui.handoffJob || ui.replyQuote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext) return;
+      if (selected || ui.plusOpen || ui.handoffJob || ui.replyQuote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext)
+        return;
       if (!activeForCurrentBot || activeForCurrentBot.bot !== botId || activeForCurrentBot.state === "waiting_approval" || sending.current)
         return;
       const previous = rows.findLast(({ turn }) => turn.kind === "user" && !turn.resumed && turn.text)?.turn;
       if (previous?.kind !== "user") return;
       e.preventDefault();
       uiActions.setDraft(botId, previous.text);
+      return;
+    }
+    if (e.key === "Escape" && selected && !ui.plusOpen) {
+      uiActions.removeDraftReference();
       return;
     }
     if (e.key === "Escape" && ui.replyQuote && !ui.plusOpen) {
@@ -538,6 +553,19 @@ export function HomeComposer({
         </div>
       ) : null}
 
+      {selected ? (
+        <div className="dm-composer-quote" title={t("Send with this draft")}>
+          <blockquote dir="auto">{selected.title}</blockquote>
+          <button
+            type="button"
+            className="dm-file-rm"
+            aria-label={t("Remove Draft Reference")}
+            onClick={() => uiActions.removeDraftReference()}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       {ui.replyQuote ? (
         <div className="dm-composer-quote">
           <blockquote dir="auto">{ui.replyQuote}</blockquote>

@@ -23,7 +23,7 @@ import {
   fetchMissingDeliverablePluginSummaries,
   isAgentStateUnconfigured,
 } from "./bus.ts";
-import { inChat } from "./chat.ts";
+import { inChat, selectedArticle } from "./chat.ts";
 import {
   type ConfigureInput,
   type DispatchOptions,
@@ -48,6 +48,7 @@ import {
   type DemosCheckpoint,
   type DemosCityPass,
   type DemosDeliverable,
+  type DemosDraftRef,
   type DemosEventItem,
   type DemosMemoryItem,
   type DemosModel,
@@ -56,6 +57,7 @@ import {
   type DemosScope,
   type DemosSnapshot,
   type DemosTaskDetail,
+  deliverableToMarkdown,
   isAgentRole,
   isMissingAiKeyText,
   isPlainRecord,
@@ -1506,6 +1508,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     readonly text: string;
     readonly uiLang?: string;
     readonly job?: string;
+    readonly draftRef?: DemosDraftRef;
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
   }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string; readonly state: string }>> => {
@@ -1539,11 +1542,46 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       effectivePlugins,
       input.includeLocalPluginContext === true,
     );
-    const allAttachments: readonly DemosAttachment[] = [...(input.attachments ?? []), ...contextAttachments].slice(0, 20);
+    const allAttachments: DemosAttachment[] = [...(input.attachments ?? []), ...contextAttachments].slice(0, 20);
     const trimmedSoul = targetBot.prompt.trim();
 
     updateLocal({ busy: true, clearError: true });
     try {
+      if (input.draftRef) {
+        const ref = input.draftRef;
+        const unavailable = {
+          ok: false,
+          error: { code: "invalid", retryable: false, messageKey: "This draft is unavailable. Reopen it to continue." },
+        } as const;
+        if (input.includeLocalPluginContext || target.owner !== auth.cityDid || !selectedArticle(target, resolveTargetTask(ref.job), ref))
+          return unavailable;
+        if (allAttachments.length >= 20)
+          return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Remove a file to include this draft." } };
+        const remote = await agent.call("get", { job: ref.job, after: 0 });
+        if (
+          disposed ||
+          remote.job !== ref.job ||
+          remote.owner !== target.owner ||
+          remote.bot !== target.bot ||
+          state.getSnapshot().me !== auth.me ||
+          resolveTargetTask(target.job) !== target
+        )
+          return unavailable;
+        const fresh = mergeRemoteTaskSnapshot({ jobId: ref.job, remote, cityDid: auth.cityDid, now: ctx.clock.now(), appendEvents: false });
+        const draft = selectedArticle(target, fresh, ref);
+        if (!draft) return unavailable;
+        const text = deliverableToMarkdown(draft);
+        if (text.length > 200_000)
+          return {
+            ok: false,
+            error: {
+              code: "invalid",
+              retryable: false,
+              messageKey: "This draft is too long to attach. Quote the passage you want to edit.",
+            },
+          };
+        allAttachments.unshift({ name: "Selected-draft.md", mime: "text/plain", text });
+      }
       const res = await agent.call("say", {
         job: target.job,
         text: input.text,

@@ -835,7 +835,7 @@ export function HomeChatStage({
                             <div className="dm-user-chips">
                               {turn.attachments.map((att) => (
                                 <span key={att} className="dm-user-chip">
-                                  {att}
+                                  {att === "Selected-draft.md" ? t("Draft") : att}
                                 </span>
                               ))}
                               {turn.localContext ? <span className="dm-user-chip">{t("Local Plugin Data")}</span> : null}

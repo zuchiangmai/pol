@@ -1,6 +1,6 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { AgentRoleId, DemosAttachment, DemosBot } from "../model.ts";
+import type { AgentRoleId, DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
@@ -59,6 +59,7 @@ export interface DemosUiState {
   confirmRemoveJob: string | null;
   canvasDeliverableId: string | null;
   canvasJobId: string | null;
+  draftRef: DemosDraftRef | null;
   botEditor: BotEditorDraft | null;
   memoryAddOpen: boolean;
   memoryTopic: string;
@@ -92,6 +93,7 @@ function createInitialDemosUiState(): DemosUiState {
     confirmRemoveJob: null,
     canvasDeliverableId: null,
     canvasJobId: null,
+    draftRef: null,
     botEditor: null,
     memoryAddOpen: false,
     memoryTopic: "Style",
@@ -149,7 +151,17 @@ export const demosUiStore = () =>
       setReplyQuote(state, bot: string, replyQuote: string) {
         patchDraft(state, bot, { replyQuote });
       },
-      markSent(state, bot: string, sent: BotDraft) {
+      removeDraftReference(state) {
+        state.draftRef = null;
+      },
+      markSent(state, bot: string, sent: BotDraft & { readonly draftRef?: DemosDraftRef | null }) {
+        if (
+          state.draftBotId === bot &&
+          state.draftRef &&
+          state.draftRef.job === sent.draftRef?.job &&
+          state.draftRef.deliverableId === sent.draftRef.deliverableId
+        )
+          state.draftRef = null;
         const current = draftFor(state, bot);
         const patch =
           current.revision === sent.revision
@@ -187,6 +199,7 @@ export const demosUiStore = () =>
         state.routineFormOpen = false;
         state.routineDraft = DEFAULT_ROUTINE_DRAFT;
         state.canvasJobId = null;
+        state.draftRef = null;
         state.canvasDeliverableId = null;
         state.drawerOpen = false;
         state.drawerTab = "activity";
@@ -238,12 +251,14 @@ export const demosUiStore = () =>
       setDrawerOpen(state, open: boolean, tab?: DrawerTab) {
         state.drawerOpen = open;
         if (tab !== undefined) state.drawerTab = tab;
+        if (open && state.drawerTab !== "canvas") state.draftRef = null;
         if (open) {
           state.allAgentsOpen = false;
           state.shareMenuOpen = false;
         }
       },
       setDrawerTab(state, tab: DrawerTab) {
+        if (tab !== "canvas") state.draftRef = null;
         state.drawerTab = tab;
         state.drawerOpen = true;
       },
@@ -265,7 +280,8 @@ export const demosUiStore = () =>
       askRemove(state, job: string | null) {
         state.confirmRemoveJob = job;
       },
-      openCanvas(state, target: { readonly job: string; readonly deliverableId: string } | null) {
+      openCanvas(state, target: DemosDraftRef | null, reference = true) {
+        state.draftRef = reference ? target : null;
         state.canvasJobId = target ? target.job : null;
         state.canvasDeliverableId = target ? target.deliverableId : null;
         if (target) {
