@@ -2811,7 +2811,9 @@ export class AgentRunner {
       while (true) {
         const currentPiJob: AgentJobRow = job;
         await this.flushMidRunBootstrapFiles(currentPiJob, run.controller.signal);
-        const input = retry ? { prompt: "", steers: [], approval: undefined } : this.store.inbox.dispatch(run.lease, this.now());
+        const input = retry
+          ? { prompt: "", steers: [], approval: undefined, greeting: false }
+          : this.store.inbox.dispatch(run.lease, this.now());
         retry = false;
         if (!input) throw new SvcFailure("busy", "No pending input for this job.");
         const { approval, steers } = input;
