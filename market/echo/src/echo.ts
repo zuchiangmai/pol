@@ -896,8 +896,8 @@ export function echoOf(ctx: Ctx): EchoModel {
           const creatorFold = creatorWorksAndDualOf(rawConfirmed, zone);
           const confirmedByKey = new Map(creatorFold.confirmed.map((m) => [m.key, m]));
           const mentions = rawMentions.map((m) => confirmedByKey.get(m.key) ?? m);
-          const outward = outwardSummaryOf(mentions);
-          const platformStats = platformStatsOf(creatorFold.confirmed, true);
+          const outward = outwardSummaryOf([...creatorFold.ownPosts, ...creatorFold.externalPosts, ...pending]);
+          const platformStats = platformStatsOf(creatorFold.externalPosts, true);
           const ownCount = creatorFold.ownPosts.length;
           const externalCount = creatorFold.externalPosts.length;
           const ampRatio = ownCount > 0 ? Math.round((externalCount / ownCount) * 10) / 10 : null;
@@ -1338,7 +1338,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           }
         }
         const handles = cleanHandles(input.handles);
-        const safeHandles = handles.length > 0 ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
+        const safeHandles = handles.length > 0 || targetDid ? handles : [{ pf: "web", handle: title.slice(0, 60) }];
         const creatorSources =
           input.sources && input.sources.length > 0
             ? sources

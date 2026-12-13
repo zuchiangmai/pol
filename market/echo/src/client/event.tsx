@@ -178,6 +178,7 @@ export function WatchReportView(
   }
 
   const canManage = watch.canManage && !closed;
+  const creatorRole = watch.kind === "creator" ? creatorRoleText(watch.roleLabel, t) : "";
   const canAdd = watch.canAddLink && !closed;
   const baseRoute = watchRouteOf(watch, codes);
   const eventSlug = watch.kind === "event" && watch.eventRef ? recordSlug(watch.eventRef, watch.title, codes) : "";
@@ -210,15 +211,15 @@ export function WatchReportView(
             <div className="ec-report-title-block">
               <div className="ec-report-kicker">
                 <span className="ec-kind-tag creator">{t("Creator")}</span>
-                {watch.roleLabel ? <span>{creatorRoleText(watch.roleLabel, t)}</span> : null}
-                {person ? (
+                {creatorRole && creatorRole !== t("Creator") ? <span>{creatorRole}</span> : null}
+                {watch.did && (person || watch.ownPosts.some((m) => m.post?.credited)) ? (
                   <a
                     className="ec-cat-pill"
                     href={
                       "/@" +
                       personSlug(
-                        person.did,
-                        person.handle,
+                        watch.did,
+                        person?.handle,
                         residents.map((p) => p.did),
                       ).replace(/^@/, "")
                     }

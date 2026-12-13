@@ -247,6 +247,7 @@ const summaryEventSchema = s.object({
 });
 
 const ledgerItemSchema = s.object({
+  post: s.optional(s.object({ ref: s.string(), credited: s.optional(s.boolean()) })),
   targetId: s.string(),
   targetCode: s.string(),
   key: s.string(),
@@ -400,6 +401,7 @@ function metricsOf(summary: EchoPeriodSummary) {
 
 function serializeMention(targetId: string, targetCode: string, m: EchoMentionView) {
   return {
+    ...(m.post ? { post: m.post } : {}),
     targetId,
     targetCode,
     key: m.key,
@@ -673,6 +675,7 @@ export function echoCommands(ops: EchoCommandOps) {
           const matched: ReturnType<typeof serializeMention>[] = [];
           for (const m of mentions) {
             if (verdictFilter !== "all" && m.verdict !== verdictFilter) continue;
+            if (roleFilter === "own" && m.post?.credited === false) continue;
             if (roleFilter === "ext") {
               if (m.role === "own") continue;
             } else if (roleFilter !== "all" && m.role !== roleFilter) {

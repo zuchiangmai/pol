@@ -68,6 +68,43 @@ test("a creator watch matches explicit credits across seat claims and keeps acco
         .sort(),
     ).toEqual(["after", "before"]);
     expect(read().ownPosts.every((p) => p.by === me && p.author === "publisher")).toBe(true);
+    expect(read().outward).toMatchObject({ ownMentions: 2, mentions: 0, authors: 0 });
+    expect(read().platformStats).toEqual([]);
+    expect(read().dailyDual).toMatchObject([{ ownCount: 2, externalCount: 0 }]);
+    expect(read().handles).toEqual([]);
+    expect(model.sources.echo.getSnapshot().accounts).toEqual([]);
+    const ledger = async (target: string, role: "own" | "ext" | "all") => unwrapOutcome(model.commands.ledger.run({ target, role }));
+    expect((await ledger(id, "own")).total).toBe(2);
+    expect((await ledger(id, "ext")).total).toBe(0);
+    await unwrapOutcome(model.commands.addLink.run({ target: id, url: "https://news.example/response", role: "person" }));
+    await dev.settle();
+    expect(read().outward).toMatchObject({ ownMentions: 2, mentions: 1, authors: 1 });
+    expect(read().externalPosts).toHaveLength(1);
+    expect(read().platformStats).toMatchObject([{ count: 1 }]);
+    expect((await ledger(id, "ext")).total).toBe(1);
+    const account = await unwrapOutcome(
+      model.commands.saveWatch.run({
+        kind: "creator",
+        title: "Speaker and account",
+        did: author,
+        handles: [{ pf: "x", handle: "publisher" }],
+        terms: ["session"],
+      }),
+    );
+    await dev.settle();
+    const tracked = model.sources.echo.getSnapshot().watchReports.get(account.id);
+    if (tracked?.kind !== "creator") throw new Error("Missing account watch");
+    expect(tracked.dailyDual).toMatchObject([{ ownCount: 2, externalCount: 0 }]);
+    expect(tracked.outward).toMatchObject({ ownMentions: 2, mentions: 0, authors: 0 });
+    expect((await ledger(account.id, "own")).total).toBe(2);
+    expect((await ledger(account.id, "ext")).total).toBe(0);
+    expect((await ledger(account.id, "all")).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ post: { ref: `${me}~before`, credited: true } }),
+        expect.objectContaining({ post: { ref: `${author}~unattributed`, credited: false } }),
+        expect.objectContaining({ post: { ref: `${author}~publishedForOthers`, credited: false } }),
+      ]),
+    );
     dev.seed(me, { type: "post/note", key: "before", to: city, at: now + 2000, body: { segments: ["before"], receipts: [] } });
     await dev.settle();
     expect(read().ownPosts.map((p) => p.quote)).toEqual(["after"]);

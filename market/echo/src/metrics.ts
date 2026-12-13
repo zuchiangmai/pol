@@ -1022,13 +1022,14 @@ export function creatorWorksAndDualOf(
   readonly dailyDual: readonly EchoCreatorDailyBin[];
   readonly spark: readonly number[];
 } {
-  const isWork = (m: EchoMentionView) => m.post?.credited ?? m.role === "own";
-  const owns = confirmed.filter(isWork).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  const normalized = confirmed.map((m) => (m.post?.credited && m.role !== "own" ? { ...m, role: "own" as const } : m));
+  const isWork = (m: EchoMentionView) => m.role === "own" && m.post?.credited !== false;
+  const owns = normalized.filter(isWork).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const ownKeys = new Set(owns.map((o) => o.key));
   const ownsAsc = [...owns].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
-  const resolved = confirmed.map((m) => {
-    if (isWork(m) || m.role === "own") return m;
+  const resolved = normalized.map((m) => {
+    if (m.role === "own") return m;
     if (m.replyTo && ownKeys.has(m.replyTo)) return m;
     const hay = `${m.title} ${m.quote} ${m.url}`.toLowerCase();
     const byUrl = ownsAsc.find((o) => o.url && hay.includes(o.url.toLowerCase()));
@@ -1042,7 +1043,7 @@ export function creatorWorksAndDualOf(
     return fallbackOwn ? { ...m, replyTo: fallbackOwn } : m;
   });
 
-  const externalPosts = resolved.filter((m) => !isWork(m) && m.role !== "own");
+  const externalPosts = resolved.filter((m) => m.role !== "own");
   const sortedScores = owns.map((o) => o.eng + Math.round((o.views ?? 0) * 0.02)).sort((a, b) => a - b);
   const midIdx = Math.floor(sortedScores.length / 2);
   const medianOwnScore =
@@ -1077,7 +1078,7 @@ export function creatorWorksAndDualOf(
 
   const byDate = new Map<string, { date: string; ownCount: number; ownTitle?: string; externalCount: number; externalEng: number }>();
   for (const m of [...resolved].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
-    if (m.at === undefined) continue;
+    if (m.at === undefined || (m.role === "own" && !isWork(m))) continue;
     const d = mdLabelWithZone(m.at, zone);
     const cur = byDate.get(d) ?? { date: d, ownCount: 0, externalCount: 0, externalEng: 0 };
     if (m.role === "own") {

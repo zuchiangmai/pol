@@ -640,6 +640,7 @@ export function WatchPostLedgerSection({
     if (isCreator && workFilter && m.key !== workFilter && m.replyTo !== workFilter) return false;
     if (pfFilter !== "all" && m.pf !== pfFilter) return false;
     if (roleFilter !== "all") {
+      if (roleFilter === "own" && m.post?.credited === false) return false;
       if (roleFilter === "ext") {
         if (m.role === "own") return false;
       } else if (m.role !== roleFilter) {
@@ -816,7 +817,11 @@ export function WatchPostLedgerSection({
               <article key={m.key} className={`ec-ev-card${m.gone ? " gone" : ""}`}>
                 <div className="ec-ev-top">
                   <PlatformPill pf={m.pf} />
-                  <RolePill role={m.role} creatorMode={isCreator} t={t} />
+                  {isCreator && m.role === "own" && m.post?.credited === false ? (
+                    <span className="ec-role">{t("Account post")}</span>
+                  ) : (
+                    <RolePill role={m.role} creatorMode={isCreator} t={t} />
+                  )}
                   {m.author ? <span className="ec-ev-author">@{m.author}</span> : null}
                   <span className="ec-muted">{isCreator ? (m.at ? ymdLabel(m.at) : t("Ongoing")) : dayBadgeText(m.day, t)}</span>
                   {stepObj ? <span className="ec-prec">{stepTitleText(stepObj.title, t)}</span> : null}
