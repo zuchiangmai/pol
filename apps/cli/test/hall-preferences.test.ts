@@ -36,6 +36,11 @@ test("Hall preferences travel between CLI, MCP and TUI in the selected device di
   const open = () => client({ dir, local: true });
   const initial = { target: "terminal", languageUse: "dates", language: "auto", theme: "default", storage: "unavailable" };
   expect((await open().call(["hall", "preferences"])).data).toMatchObject(initial);
+  const first = (await open().call(["hall", "preferences", "--limit", "1"])).data;
+  expect(first).toMatchObject({ ...initial, themes: ["default"], nextCursor: expect.any(String) });
+  const last = await mcp("hall.preferences", { cursor: first.nextCursor, limit: 1 });
+  expect(last).toMatchObject({ result: { structuredContent: { ok: true, data: { ...initial, themes: ["mono"] } } } });
+  expect(last).not.toHaveProperty("result.structuredContent.data.nextCursor");
   expect(await open().call(["hall", "setLanguage", "--language", "fr"])).toMatchObject({ data: { language: "fr" } });
   expect(await mcp("hall.setTheme", { theme: "mono" })).toMatchObject({
     result: { structuredContent: { ok: true, data: { language: "fr", theme: "mono" } } },

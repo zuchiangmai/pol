@@ -22,7 +22,7 @@ export type HallAddCityInput = {
   readonly host?: string;
 };
 
-const preferenceSchema = s.object({
+const preferenceFields = {
   target: s.oneOf("browser", "terminal", "headless"),
   languageUse: s.oneOf("interface", "dates", "none"),
   language: s.string(),
@@ -32,7 +32,8 @@ const preferenceSchema = s.object({
   themes: s.array(s.string()),
   developerMode: s.optional(s.boolean()),
   storage: s.oneOf("unavailable", "requestable", "persistent"),
-});
+};
+const preferenceSchema = s.object(preferenceFields);
 
 export type Preferences = Infer<typeof preferenceSchema>;
 
@@ -55,7 +56,7 @@ export interface HallCommandOps {
 }
 
 interface Args {
-  readonly preferences: Readonly<Record<string, never>>;
+  readonly preferences: { readonly limit?: number; readonly cursor?: string };
   readonly setLanguage: { readonly language: string };
   readonly setTheme: { readonly theme: string };
   readonly setDeveloperMode: { readonly on: boolean };
@@ -77,7 +78,7 @@ interface Args {
 }
 
 interface Ret {
-  readonly preferences: Preferences;
+  readonly preferences: Preferences & { readonly nextCursor?: string };
   readonly setLanguage: Preferences;
   readonly setTheme: Preferences;
   readonly setDeveloperMode: Preferences;
@@ -242,13 +243,30 @@ export function hallCommands(ops: HallCommandOps) {
   const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check ID.", "id");
   return defineCommands<Args, Ret>({
     preferences: {
-      doc: "Show language, themes and storage options for this browser or terminal.",
+      doc: "Show language, theme and storage settings for this browser or terminal. Page through themes first, then languages.",
       effect: "read",
-      args: E,
-      ret: preferenceSchema,
-      async run() {
+      args: PAGE_ARGS,
+      ret: s.object({ ...preferenceFields, nextCursor: s.optional(s.string()) }),
+      async run(args) {
         const controls = ops.preferences?.();
-        if (controls) return readBack(controls);
+        if (controls) {
+          if (args.limit === undefined && !args.cursor) return readBack(controls);
+          const data = await controls.read();
+          const choices = [
+            ...data.themes.map((id) => ({ kind: "theme", id })),
+            ...(data.languages ?? []).map((id) => ({ kind: "language", id })),
+          ];
+          const { items, nextCursor } = paginate(choices, args, ({ kind, id }) => `${kind}:${id}`);
+          return {
+            ok: true,
+            data: {
+              ...data,
+              themes: items.filter(({ kind }) => kind === "theme").map(({ id }) => id),
+              ...(data.languages ? { languages: items.filter(({ kind }) => kind === "language").map(({ id }) => id) } : {}),
+              ...(nextCursor ? { nextCursor } : {}),
+            },
+          };
+        }
         return {
           ok: true,
           data: {

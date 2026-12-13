@@ -176,6 +176,13 @@ test("Hall commands use the live language, theme gate and storage permission on 
     expect(document.documentElement.lang).toBe("en");
     expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(await cmds.setDeveloperMode.run({ on: true })).toMatchObject({ ok: true, data: { developerMode: true } });
+    const choices = await cmds.preferences.run({});
+    if (!choices.ok) throw new Error(choices.error.messageKey);
+    const first = await cmds.preferences.run({ limit: choices.data.themes.length });
+    if (!first.ok) throw new Error(first.error.messageKey);
+    expect(first.data).toMatchObject({ themes: choices.data.themes, languages: [], nextCursor: expect.any(String) });
+    const rest = await cmds.preferences.run({ cursor: first.data.nextCursor ?? "" });
+    expect(rest).toMatchObject({ ok: true, data: { themes: [], languages: choices.data.languages } });
     expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: true, data: { theme: "pol.test" } });
     expect(app.ctx.theme.chosen()).toBe("pol.test");
     expect(await cmds.setTheme.run({ theme: "default" })).toMatchObject({ ok: true, data: { developerMode: true } });
