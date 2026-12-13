@@ -646,6 +646,7 @@ export class PodService extends Service implements AppFacing, AppPod {
 
   private pickInitialAnchor(): string | undefined {
     const places = this.home.get("places") as PlacesService | undefined;
+    if (places && !places.own && !places.shown && this.home.get("nodeStorage", false)) return undefined;
     const candidate = this.ownCity() || this.activeCity();
     if (!places || typeof places.list !== "function") return isDid(candidate) ? candidate : undefined;
     const list = places.list();
@@ -1334,7 +1335,7 @@ export class PodService extends Service implements AppFacing, AppPod {
       }
     }
     this.s.seededPlaces = true;
-    if (mode === "read") return;
+    if (mode === "read" || (mode === "auto" && this.s.pendingAnchor === undefined && this.home.get("nodeStorage", false))) return;
     this.captureLocalPlaces();
     const mergedCities = mergePodPlaceChoices(folded.cities, this.s.localChoices);
     this.s.localChoices = mergedCities;

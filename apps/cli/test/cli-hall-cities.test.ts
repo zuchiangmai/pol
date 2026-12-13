@@ -103,6 +103,17 @@ test("cold CLI commands keep city details, quiet and forget changes only for the
   expect(await cli("hall", "cities")).toMatchObject({ data: { cities: [] } });
 }, 30_000);
 
+test("a city passed to a read never becomes an account bookmark or sync target", async () => {
+  await create();
+  for (const command of ["cities", "current"]) {
+    expect(await cli("hall", command, "--city", city.did)).toMatchObject({ ok: true });
+    expect(await cli("hall", "cities")).toMatchObject({ data: { cities: [] } });
+  }
+  expect(await cli("hall", "addCity", "--input", JSON.stringify(secondCity))).toMatchObject({ ok: true });
+  expect(await cli("hall", "current", "--city", city.did)).toMatchObject({ ok: true });
+  expect(await cli("hall", "cities")).toMatchObject({ data: { cities: [secondCity] } });
+}, 30_000);
+
 test("reading Hall in a local runtime does not sign transient cities into the account", async () => {
   await create();
   const runtime = await startCommandRuntime({ profile: "mcp", dir, local: true });
