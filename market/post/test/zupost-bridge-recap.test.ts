@@ -247,7 +247,7 @@ test("the extension can read a source SVG with its original bytes, type and file
       cid: "figure",
       mime,
       name: "media.svg",
-      source: { url: "/.well-known/pol-social/media/figure.svg" },
+      source: { url: "/.well-known/rasl/figure" },
     });
     target.dispatchEvent(
       Object.assign(new Event("message"), {

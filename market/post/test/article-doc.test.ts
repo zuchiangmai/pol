@@ -1,9 +1,55 @@
 import { expect, test } from "vitest";
-import { articleToRichHtml, articleToXArticlePayload } from "../src/article.ts";
+import { articleToLongPostText, articleToRichHtml, articleToXArticlePayload } from "../src/article.ts";
 import { blocksToTiptapDoc, measureArticleReading, tiptapDocToBlocks } from "../src/client/article-doc.ts";
 import type { ArticleBlock } from "../src/model.ts";
 
 const NOW = 1_760_000_000_000;
+
+test("a long manuscript keeps its cover outside the editable body and every paragraph across an edit and export", () => {
+  const cover = { id: "cover", kind: "image", media: { cid: "cover", mime: "image/jpeg" }, cover: true, caption: "Cover credit" } as const;
+  const opening = { id: "opening", kind: "image", media: { cid: "opening", mime: "image/jpeg" }, caption: "Opening scene" } as const;
+  const blocks: ArticleBlock[] = [
+    cover,
+    opening,
+    ...Array.from({ length: 357 }, (_, i) => ({
+      id: `p${i}`,
+      kind: "paragraph" as const,
+      text: `Paragraph ${i}. ${"A long manuscript. ".repeat(5)}`,
+      timeLabel: `${i}:00`,
+    })),
+    { id: "last", kind: "quote", text: "See https://example.org/source", cite: "Speaker", timeLabel: "359:00" },
+  ];
+  const doc = blocksToTiptapDoc(blocks);
+  const figures = doc.content?.filter((n) => n.type === "articleFigure");
+  expect(figures?.map((node) => node.attrs?.blockId)).toEqual(["opening"]);
+  const first = doc.content?.find((node) => node.type === "paragraph");
+  if (!first) throw new Error("Missing body");
+  first.content = [{ type: "text", text: "Revised first paragraph." }];
+  const edited = tiptapDocToBlocks(doc, NOW, blocks);
+  expect(edited).toHaveLength(360);
+  expect(edited[0]).toEqual(cover);
+  expect(edited[1]).toMatchObject(opening);
+  expect(edited[2]).toMatchObject({ text: "Revised first paragraph.", timeLabel: "0:00" });
+  expect(edited.at(-1)).toEqual(blocks.at(-1));
+  const article = { title: "Field notes", blocks: edited, segments: [] };
+  const rich = articleToRichHtml(article, (media) => `https://example.org/${media.cid}`);
+  expect(rich.html).not.toContain("cover");
+  expect(rich.html).toContain("https://example.org/opening");
+  expect(rich.markdown).not.toContain("Cover credit");
+  expect(rich.plainText).toContain("https://example.org/source");
+  expect(articleToLongPostText(article).text).toContain("https://example.org/source");
+  expect(articleToRichHtml(article, undefined, { mode: "x-articles" }).html).not.toContain("Cover credit");
+  const x = articleToXArticlePayload(article);
+  expect(x.article.blocks[0]).toEqual({ kind: "image", media: { cid: "cover", mime: "image/jpeg", alt: "Cover credit" } });
+  expect(x.article.blocks[1]).toMatchObject({ kind: "image", media: { cid: "opening" }, caption: "Opening scene" });
+  expect(x.article.blocks.at(-1)?.text).toContain("https://example.org/source");
+
+  doc.content?.unshift({ type: "paragraph", content: [{ type: "text", text: "New introduction" }] });
+  const overLimit = tiptapDocToBlocks(doc, NOW, blocks);
+  expect(overLimit).toHaveLength(361);
+  expect(overLimit.at(-1)?.text).toContain("https://example.org/source");
+  expect(new Set(overLimit.map((block) => block.id)).size).toBe(overLimit.length);
+});
 
 test("blocksToTiptapDoc and tiptapDocToBlocks round-trip headings, rich marks, lists, cited quotes, dividers, and wide paired figures", () => {
   const initial: ArticleBlock[] = [

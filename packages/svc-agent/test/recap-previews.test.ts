@@ -67,6 +67,30 @@ describe("the editor's visual inputs", () => {
     expect(check.getImageData(6, 2, 1, 1).data[2]).toBeGreaterThan(220);
     for (const [i, file] of files.entries()) expect(Buffer.from(file.bytes).equals(originals[i] ?? Buffer.alloc(0))).toBe(true);
   });
+  it("lets the editor read every slide in one batch of bounded line ranges", async () => {
+    const pictures = Array.from({ length: 79 }, (_, index) => ({
+      asset: index + 1,
+      notes: "A longer paragraph. ".repeat(40) + "中文资料".repeat(45),
+    }));
+    const source = packet(pictures);
+    const staged = await stageRecapPreviews([source]);
+    const manifest = read(staged);
+    expect(manifest.pictures).toEqual(pictures);
+    expect(manifest.readRanges.length).toBeGreaterThan(1);
+    expect(manifest.readRanges.length).toBeLessThan(6);
+    const lines = Buffer.from(staged[0]?.bytes ?? [])
+      .toString()
+      .split("\n");
+    expect(lines[0]).toContain("readRanges");
+    const pages = manifest.readRanges.map(({ offset, limit }: { offset: number; limit: number }) => {
+      const page = lines.slice(offset - 1, offset - 1 + limit);
+      expect(limit).toBeLessThanOrEqual(2000);
+      expect(Buffer.byteLength(page.join("\n"))).toBeLessThan(50 * 1024);
+      return page;
+    });
+    expect(pages.flat()).toEqual(lines);
+  });
+
   it("leaves a small packet alone and never strips unrelated inputs", async () => {
     const files = [packet([{ asset: 1, path: "/workspace/inputs/visual-1.png" }]), stage("inputs/visual-1.png", photo("black"))];
     expect(await stageRecapPreviews(files)).toBe(files);

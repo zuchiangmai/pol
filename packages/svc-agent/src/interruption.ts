@@ -7,6 +7,7 @@ const reasons = {
   reservation: ["busy", "stopped", "The assistant could not reserve the cost of this request. Try again later."],
   settlement: ["busy", "stopped", "A charge is unconfirmed. Wait before retrying."],
   no_progress: ["busy", "stopped", "The same tool kept returning the same result. Try a different source or give a new instruction."],
+  materials: ["busy", "stopped", "The event source changed or is no longer public. Review the materials before retrying."],
   turn_steps: ["full", "stopped", "This turn reached its step limit. Send a new message with the next step."],
   turn_web: ["full", "stopped", "This turn reached its outbound web call limit. Send a new message with the next source to check."],
   turn_tokens: ["full", "stopped", "This turn reached its processing limit. Send a new message with the next part to work on."],

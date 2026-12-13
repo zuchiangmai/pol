@@ -45,7 +45,7 @@ import {
   draftHasArticleContent,
   threadSegmentsToArticle,
 } from "../article.ts";
-import { availableDrafts, recapEdition } from "../bridge-pairs.ts";
+import { availableDrafts, recapEdition, supportsDraft } from "../bridge-pairs.ts";
 import {
   cityAccounts,
   cityWaiting,
@@ -61,6 +61,7 @@ import {
   type AccountOwner,
   type ArticleBlock,
   accountOf,
+  articleParts,
   type ConnectPlatformInput,
   type CreateDeckDraftInput,
   type DeckSlideAttachment,
@@ -494,7 +495,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     mobilePane,
     selectedId,
     activeReplyUid,
-    proofTab,
+    proofTab: selectedProofTab,
     scope: rawScope,
     query,
     sourceCat,
@@ -591,6 +592,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     activeDraft?.transcriptSlides && recap?.edition === "manuscript"
       ? activeDraft.blocks?.find((b) => b.kind === "image" && b.slide && b.media?.fromRef)?.media?.fromRef
       : undefined;
+  const proofTab = recap?.edition && selectedProofTab !== "substack" ? "x-article" : selectedProofTab;
 
   useEffect(() => {
     if (!syncRecaps) return;
@@ -702,6 +704,13 @@ export function PostPage(props: PostPageProps): ReactNode {
     }
     return snap.platforms.flatMap((p) => p.accounts.filter((a) => a.owner !== "city"));
   }, [allCityAccounts, scope, snap.platforms, views]);
+
+  const articleAccounts = activeEntityAccounts.filter(
+    (a) =>
+      !activeDraft ||
+      supportsDraft(activeDraft, a.platform) ||
+      activeDraft.targets.some((tg) => sameTarget(snap.platforms, tg, { ...a, account: a.id })),
+  );
 
   const elsewhereAccounts = useMemo((): readonly SocialAccount[] => {
     if (!activeDraft) return [];
@@ -958,7 +967,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         {
           ...activeDraft,
           blocks,
-          segments: articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
+          segments: recap?.edition ? [] : articleToThreadSegments({ ...activeDraft, blocks }, now + 50),
           from: nextFrom,
         },
         t("Merged {n} sources", { n: items.length }),
@@ -1292,7 +1301,7 @@ export function PostPage(props: PostPageProps): ReactNode {
         {
           ...activeDraft,
           blocks: nextBlocks,
-          segments: articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
+          segments: recap?.edition ? [] : articleToThreadSegments({ ...activeDraft, blocks: nextBlocks }, now + 200),
         },
         t("Polished article"),
       );
@@ -2536,7 +2545,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         t={t}
                         useFile={useFile}
                         onRememberUrl={(cid, mime, url) => mediaUrlsRef.current.set(`${cid}|${mime}`, url)}
-                        onSwitchToThread={() => switchFormat("short")}
+                        {...(recap?.edition ? {} : { onSwitchToThread: () => switchFormat("short") })}
                         onToggleSidebar={() => setArticleSidebarOpen((v) => !v)}
                         onToggleDistribute={() => setArticleDistributeOpen((v) => !v)}
                         {...(hasZuPost && !articleDistributeOpen
@@ -2889,7 +2898,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                 {isArticle && activeDraft ? (
                   <div className="ps-dist-head">
                     <div className="ps-composer-tools">
-                      {activeEntityAccounts.map((acc) => {
+                      {articleAccounts.map((acc) => {
                         const candidate: DraftTarget = {
                           platform: acc.platform,
                           owner: acc.owner,
@@ -2919,7 +2928,7 @@ export function PostPage(props: PostPageProps): ReactNode {
                         );
                       })}
                       <button type="button" className="ps-dest-pill" onClick={() => setMatrixOpen(true)}>
-                        {activeEntityAccounts.length === 0 ? (
+                        {articleAccounts.length === 0 ? (
                           <>
                             <Plus size={12.5} aria-hidden="true" />
                             <span>{t("Connect Account")}</span>
@@ -2962,18 +2971,20 @@ export function PostPage(props: PostPageProps): ReactNode {
                         ["farcaster", "Farcaster"],
                         ["fb", "Facebook"],
                       ] as const)
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={proofTab === id}
-                      className={`ps-comp-tab${proofTab === id ? " on" : ""}`}
-                      onClick={() => uiActions.setProofTab(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  )
+                    .filter(([id]) => !recap?.edition || id === "x-article" || id === "substack")
+                    .map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={proofTab === id}
+                        className={`ps-comp-tab${proofTab === id ? " on" : ""}`}
+                        onClick={() => uiActions.setProofTab(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                 </div>
 
                 {activeDraft ? (
@@ -3719,16 +3730,27 @@ function ArticleLiveProof(props: {
   readonly onCopyMedia: (media: MediaAttachment, copyKey: string, url?: string) => void;
 }): ReactNode {
   const { draft, copiedKey, t, useFile, onRememberUrl, onCopyMedia } = props;
-  const blocks = draft.blocks ?? [];
+  const { cover, body } = articleParts(draft.blocks);
   const cleanTitle = (draft.title ?? "").trim();
   const cleanLead = (draft.lead ?? "").trim();
   return (
     <div className="ps-article-proof">
+      {cover?.media ? (
+        <ProofFigure
+          media={cover.media}
+          caption={cover.caption}
+          copied={copiedKey === `proof-img-${cover.id}`}
+          t={t}
+          useFile={useFile}
+          onRememberUrl={onRememberUrl}
+          onCopy={(url) => onCopyMedia(cover.media!, `proof-img-${cover.id}`, url)}
+        />
+      ) : null}
       {cleanTitle ? <h2>{cleanTitle}</h2> : null}
       {cleanLead && cleanLead.toLowerCase() !== cleanTitle.toLowerCase() ? (
         <p style={{ color: "var(--ps-ink-2)", fontStyle: "italic" }}>{cleanLead}</p>
       ) : null}
-      {blocks.map((b) => {
+      {body.map((b) => {
         if (b.kind === "divider") return <hr key={b.id} />;
         if (b.kind === "heading") {
           if (!b.text && !b.html) return null;

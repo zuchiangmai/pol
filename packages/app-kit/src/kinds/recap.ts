@@ -65,13 +65,14 @@ const RecapBlock = s.object({
   level: s.optional(s.int()),
   slide: s.optional(s.int()),
   cid: s.optional(s.string(200)),
+  cover: s.optional(s.boolean()),
 });
 export const RecapEdition = s.object({
   edition: s.oneOf("story", "manuscript"),
   verbatim: s.optional(s.boolean()),
   slideCount: s.optional(s.int()),
   lead: s.optional(s.string(1000)),
-  blocks: s.array(RecapBlock, 120),
+  blocks: s.array(RecapBlock, 360),
 });
 export type RecapEdition = Infer<typeof RecapEdition>;
 
@@ -92,7 +93,14 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
     if (images.some((b) => !pages.some((p) => p.cid === b.cid && p.slide === b.slide))) return;
     if (blocks.some((b) => b.kind !== "image" && (b.kind !== "paragraph" || !b.timeLabel))) return;
   } else if (images.length > 20 || images.some((b) => !source.pictures.some((p) => p.cid === b.cid))) return;
-  if (edition === "story" && images.length === 0) return;
+  const covers = blocks.filter((b) => b.cover);
+  if (
+    (draft.verbatim && covers.length) ||
+    covers.length > 1 ||
+    covers.some((b) => b.kind !== "image" || images.some((i) => i !== b && i.cid === b.cid))
+  )
+    return;
+  if (edition === "story" && !images.some((b) => !b.cover)) return;
   if (edition === "manuscript" && !blocks.some((b) => b.timeLabel && (b.kind === "paragraph" || b.kind === "quote"))) return;
   if (blocks.some((b) => (b.kind !== "divider" && b.kind !== "image" && !b.text?.trim()) || (b.kind === "quote" && !b.timeLabel))) return;
   return draft;

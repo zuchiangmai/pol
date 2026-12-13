@@ -403,6 +403,13 @@ export class HostAttachmentStore {
     return [...jobMap.keys()].sort((a, b) => a.localeCompare(b));
   }
 
+  removeFile(jobId: string, path: string): void {
+    const job = safeJobSegment(jobId);
+    const rel = normalizeStagedRelPath(path);
+    if (this.baseDir) rmSync(join(this.baseDir, job, rel), { force: true });
+    else this.memory.get(job)?.delete(rel);
+  }
+
   deleteJob(jobId: string): void {
     const safeJob = safeJobSegment(jobId);
     if (this.baseDir) {

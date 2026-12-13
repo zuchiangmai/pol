@@ -42,7 +42,7 @@ import {
 import { eventRequest } from "./event-request.ts";
 import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
-import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "./recap-delivery.ts";
+import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials } from "./recap-sources.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -1119,7 +1119,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
         const raw = !source.audio && source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
-        parsedBody = bindRecapEdition(source, parsedBody, ctx.store?.getJob(ctx.jobId)?.deliverables ?? [], segs);
+        const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
+        parsedBody = bindRecapEdition(
+          source,
+          parsedBody,
+          ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
+          segs,
+          () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
+          archiveUrl,
+        );
       }
       const blobs: DeliverableBlobItem[] = [];
       if (rawFiles.length > 0) {

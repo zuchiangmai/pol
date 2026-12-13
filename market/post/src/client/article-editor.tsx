@@ -55,6 +55,7 @@ import {
 import {
   type ArticleBlock,
   type ArticleFigureWidth,
+  articleParts,
   isVideoMime,
   type MaterialItem,
   type MediaAttachment,
@@ -385,7 +386,7 @@ function blocksSignature(blocks: readonly ArticleBlock[] | undefined): string {
   return blocks
     .map(
       (b) =>
-        `${b.id}:${b.kind}:${b.level ?? ""}:${b.timeLabel ?? ""}:${b.slide ?? ""}:${b.width ?? ""}:${b.media?.cid ?? ""}:${(b.gallery ?? []).map((g) => g.cid).join(",")}:${b.caption ?? ""}:${b.cite ?? ""}:${b.html ?? b.text ?? ""}`,
+        `${b.id}:${b.kind}:${b.cover ?? ""}:${b.level ?? ""}:${b.timeLabel ?? ""}:${b.slide ?? ""}:${b.width ?? ""}:${b.media?.cid ?? ""}:${(b.gallery ?? []).map((g) => g.cid).join(",")}:${b.caption ?? ""}:${b.cite ?? ""}:${b.html ?? b.text ?? ""}`,
     )
     .join("||");
 }
@@ -415,7 +416,7 @@ interface SubstackArticleEditorProps {
   readonly t: PostTranslate;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly onRememberUrl: (cid: string, mime: string, url: string) => void;
-  readonly onSwitchToThread: () => void;
+  readonly onSwitchToThread?: () => void;
   readonly onToggleSidebar: () => void;
   readonly onToggleDistribute: () => void;
   readonly onOpenInZuPost?: () => void;
@@ -893,6 +894,7 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
   }, [inlineFiltered, inlineQuotesCache, inlineTab, inlineTrayOpen, onLoadQuotes, tapeQuotes]);
 
   const reading = useMemo(() => measureArticleReading(draft.title, draft.lead, draft.blocks), [draft.blocks, draft.lead, draft.title]);
+  const { cover } = articleParts(draft.blocks);
 
   const figureHost = useMemo<FigureHostContextValue>(
     () => ({
@@ -981,14 +983,16 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       />
       <div className="ps-substack-bar" role="toolbar" aria-label={t("Formatting")}>
         <div className="ps-substack-bar-left">
-          <div className="ps-mode-group" role="tablist">
-            <button type="button" role="tab" aria-selected={false} className="ps-mode-pill" onClick={onSwitchToThread}>
-              {t("Thread")}
-            </button>
-            <button type="button" role="tab" aria-selected={true} className="ps-mode-pill on">
-              {t("Article")}
-            </button>
-          </div>
+          {onSwitchToThread ? (
+            <div className="ps-mode-group" role="tablist">
+              <button type="button" role="tab" aria-selected={false} className="ps-mode-pill" onClick={onSwitchToThread}>
+                {t("Thread")}
+              </button>
+              <button type="button" role="tab" aria-selected={true} className="ps-mode-pill on">
+                {t("Article")}
+              </button>
+            </div>
+          ) : null}
 
           <button
             type="button"
@@ -1196,6 +1200,19 @@ export function SubstackArticleEditor(props: SubstackArticleEditorProps): ReactN
       ) : null}
 
       <article className="ps-substack-sheet">
+        {cover?.media ? (
+          <figure className="ps-sub-figure">
+            <div className="ps-sub-frame">
+              <FigureMediaSlot
+                media={cover.media}
+                alt={cover.caption || cover.media.alt || ""}
+                useFile={useFile}
+                onRememberUrl={onRememberUrl}
+              />
+            </div>
+            {cover.caption ? <figcaption className="ps-sub-caption">{cover.caption}</figcaption> : null}
+          </figure>
+        ) : null}
         <textarea
           ref={titleRef}
           rows={1}

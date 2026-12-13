@@ -157,6 +157,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const { runner, routines, gate, provider } = agentProvider({
         config,
         city: CITY,
+        getCitySite: () => "https://city.example.org/",
         store,
         storage,
         meter,
@@ -251,6 +252,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       if (withdrawn) {
         expect(job.state).toBe("stopped");
         expect(job.stopReason).toMatch(/source/i);
+        expect((await provider.call("get", { job: job.id }, { asker: RESIDENT, to: CITY })).deliverables).toBeUndefined();
         expect((await routines.tick())[0]?.triggered).toBe(false);
         return;
       }
@@ -278,6 +280,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const sourceReceipt = receipts.find((item) => item?.id === job.deliverables[1]?.id);
       expect(sourceReceipt).toMatchObject({ edition: "manuscript", verbatim: true, slideCount: 1, slidesShown: 1 });
       expect(sourceReceipt).not.toHaveProperty("body");
+      const article = JSON.parse(job.deliverables[0]?.body ?? "{}");
+      expect(article.blocks.at(-1)?.text).toMatch(/^https:\/\/city\.example\.org\/archive\/e\/library-[a-z0-9]+$/);
+      expect(article.blocks.filter((b: { text?: string }) => b.text?.includes("/archive/e/"))).toHaveLength(1);
+      expect(job.deliverables[1]?.body).not.toContain("/archive/e/");
       expect(JSON.parse(events.find((e) => e.kind === "routine")?.data ?? "{}").recap).toMatchObject({
         event,
         from: expect.arrayContaining([`${RESIDENT}~take`, `${RESIDENT}~slides`]),
@@ -303,6 +309,190 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(result.deliverables).toHaveLength(2);
       await put("arc/deck", "slides", { ...deck, private: true });
       expect((await fetchDrafts()).deliverables).toBeUndefined();
+    },
+    30_000,
+  );
+
+  test.each(["queued", "drafting", "scheduled", "resume", "unstable"])(
+    "Pi rechecks the same public event and replaces only its unverified drafts on changes (%s)",
+    async (when) => {
+      const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+      const vm = createPiVm(join(dir, "vm"));
+      const sandbox = vm.sandbox();
+      const store = openStore();
+      const config = Config({});
+      const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+      const tools = new ToolRegistry(
+        createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+      );
+      const start = now();
+      const end = start + 60_000;
+      const event = `${RESIDENT}~opening`;
+      const writeSpeech = async (text: string) => {
+        const file = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text }] }));
+        await put("tape/take", "speech", { event, start, end, title: "Reading", text: { file: file.cid, size: file.size } });
+        return file.cid;
+      };
+      const deck = writeRawBlob(dir, SAMPLE_PNG);
+      const scene = writeRawBlob(dir, new Uint8Array([255, 216, 255, 224, 0, 8, 74, 70, 73, 70, 0, 0, 255, 217]));
+      await put("ev/event", "opening", { title: "Opening", start, end, place: "Hall", about: "Reading" });
+      await writeSpeech("The library opens on Monday.");
+      await put("arc/deck", "slides", { event, title: "Library", pages: 1, files: [{ ...deck, type: "image/png" }] });
+      advance(70_000);
+      const changed = async () => {
+        await put("arc/file", "scene", { event, kind: "image", title: "Reading room", file: { ...scene, type: "image/jpeg" } });
+        return writeSpeech("The library opens on Tuesday.");
+      };
+      let calls = 0;
+      let latest = "";
+      const packets: string[] = [];
+      const prompts: string[] = [];
+      const { runner, routines, provider, gate } = agentProvider({
+        config,
+        city: CITY,
+        store,
+        storage,
+        meter,
+        tools,
+        keys: new KeyState("mock"),
+        completer: {
+          provider: "Mock",
+          model: "editor",
+          async chat(req) {
+            const answer = { text: "Prepared for review.", tokens: 100, model: "editor", cut: false };
+            if (++calls % 2 === 0) {
+              if (calls === 2 && when !== "resume" && when !== "queued") latest = await changed();
+              if (calls === 4 && when === "unstable") await writeSpeech("The library opens on Friday.");
+              return answer;
+            }
+            const workspace = vm.vmDirs.values().next().value?.workspace;
+            if (!workspace) throw new Error("No Pi workspace");
+            const packet = readFileSync(join(workspace, "inputs", "session.json"), "utf8");
+            packets.push(packet);
+            prompts.push(JSON.stringify(req.messages));
+            const day = packet.includes("Tuesday") ? "Tuesday" : "Monday";
+            const draft = (edition: string, blocks: object[]) => ({
+              type: "function",
+              id: `${edition}-${calls}`,
+              function: {
+                name: "deliver_draft",
+                arguments: JSON.stringify({ kind: "post_article", title: day, body: { edition, blocks } }),
+              },
+            });
+            return {
+              ...answer,
+              calls: [
+                draft("story", [
+                  { kind: "paragraph", text: `A new library opens on ${day}.` },
+                  { kind: "image", asset: 1, caption: "Library" },
+                ]),
+                ...(when === "resume" && calls === 1
+                  ? []
+                  : [draft("manuscript", [{ kind: "paragraph", text: `The reading room opens on ${day}.`, timeLabel: "0:01" }])]),
+              ],
+            };
+          },
+        },
+        getSandbox: () => sandbox,
+        getPublicGateUrl: vm.getPublicGateUrl,
+        is: (who) => who === RESIDENT,
+        now,
+      });
+      vm.attach(gate);
+      onTestFinished(async () => {
+        routines.dispose();
+        runner.dispose();
+        await sandbox.dispose?.();
+      });
+      const ctx = { asker: RESIDENT, to: CITY };
+      const ask = `Write both drafts /archive/e/opening-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+      const input = { bot: "editor", role: "editor", profile: "writing", ask };
+      const scheduled =
+        when === "scheduled"
+          ? routines.save(RESIDENT, {
+              name: "Editorial",
+              owner: CITY,
+              bot: "pol",
+              schedule: "after-event:0",
+              prompt: "Keep the original preference.",
+            })
+          : undefined;
+      const startQueued = async () => {
+        const before = await nextRecap({
+          storage,
+          city: CITY,
+          now: now(),
+          review: true,
+          manual: true,
+          delay: 0,
+          since: 0,
+          history: [],
+          is: (who) => who === RESIDENT,
+        });
+        if (!before) throw new Error("No event source");
+        latest = await changed();
+        return runner.start(
+          RESIDENT,
+          {
+            bot: "editor",
+            role: "editor",
+            profile: "writing",
+            ask,
+            attachments: [{ name: "session.json", mime: "application/json", text: before.material }, ...before.attachments],
+          },
+          { kind: "routine", eventPayload: { direct: true, manual: true, recap: before.source } },
+        );
+      };
+      const { job } = scheduled
+        ? await routines.runNow(RESIDENT, scheduled.id, CITY)
+        : when === "queued"
+          ? await startQueued()
+          : await provider.call("start", input, ctx);
+      if (typeof job !== "string") throw new Error("Missing event job");
+      await runner.drain();
+      if (when === "resume") {
+        expect(store.getJob(job)?.state).toBe("stopped");
+        expect(store.getJob(job)?.deliverables).toHaveLength(1);
+        latest = await changed();
+        await provider.call("say", { job, text: "Continue" }, ctx);
+        await runner.drain();
+      }
+      const result = await provider.call("get", { job }, ctx);
+      expect(packets).toHaveLength(when === "queued" ? 1 : 2);
+      expect(packets.at(-1)).toContain("Tuesday");
+      expect(packets.at(-1)).toContain("Reading room");
+      expect(prompts.at(-1)).not.toContain("Monday");
+      expect(prompts.at(-1)).toMatch(/changed/i);
+      expect(calls).toBe(when === "queued" ? 2 : 4);
+      if (when === "unstable") {
+        expect(result.state).toBe("stopped");
+        expect(result.stopReason).toMatch(/changed/);
+        expect(result.deliverables).toBeUndefined();
+        return;
+      }
+      expect(result.state, JSON.stringify([result.error, result.stopReason])).toBe("done");
+      expect(result.deliverables).toHaveLength(2);
+      const { job: done, events } = runner.get(RESIDENT, job);
+      expect(done.deliverables.map((d) => d.title)).toEqual(["Tuesday", "Tuesday"]);
+      expect(done.deliverables[0]?.blobs?.[0]?.cid).toBe(scene.cid);
+      const source = store.recap(job);
+      expect(source).toMatchObject({ event, transcript: latest });
+      const triggers = events.filter((e) => e.kind === "routine");
+      expect(triggers).toHaveLength(2);
+      expect(JSON.parse(triggers.at(-1)?.data ?? "{}").recap).toEqual(source);
+      expect(runner.get(RESIDENT, job, triggers[0]?.seq).events.filter((e) => e.kind === "routine")).toEqual(triggers.slice(1));
+      if (when !== "queued") await expect(runner.restore(RESIDENT, { job, seq: 1 })).rejects.toThrow(/earlier event materials/);
+      if (scheduled) {
+        expect(source?.reviewOnly).toBeUndefined();
+        expect(done.ask).toContain(`[Event recap ${source?.id}]`);
+        expect(prompts[1]).toContain("Keep the original preference.");
+        expect((await routines.runNow(RESIDENT, scheduled.id, CITY)).skipped).toBe(true);
+      } else {
+        expect(source?.reviewOnly).toBe(true);
+        expect(done.ask).toBe(ask);
+        expect(prompts.at(-1)).toContain(ask);
+        expect((await provider.call("start", input, ctx)).job).toBe(job);
+      }
     },
     30_000,
   );
@@ -347,6 +537,74 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     await put("tape/take", "first", first);
     await put("arc/mark", `${RESIDENT}~first`, { to: "hide" });
     expect(await input()).toBeUndefined();
+    await put("arc/deck", "other-slides", { ...deck, take: `${RESIDENT}~other` });
+    expect((await input())?.source.from[0]).toBe(`${RESIDENT}~other`);
+    expect(
+      await nextRecap(
+        { storage, city: CITY, now: now(), delay: 0, since: 0, manual: true, history: [], is: (who) => who === RESIDENT },
+        initial.source,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("new photos reach explicit and active drafts without restarting scheduled recaps or invalidating public history", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const event = `${RESIDENT}~gallery`;
+    const file = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text: "An exhibition." }] }));
+    const deck = writeRawBlob(dir, SAMPLE_PNG);
+    await put("ev/event", "gallery", { title: "Gallery", start, end, place: "Hall", about: "Art" });
+    await put("tape/take", "speech", { event, title: "Tour", start, end, text: { file: file.cid, size: file.size } });
+    await put("arc/deck", "slides", { event, title: "Works", pages: 1, files: [{ ...deck, type: "image/png" }] });
+    const add = async (n: number, hidden = false) => {
+      const picture = writeRawBlob(dir, new Uint8Array([...SAMPLE_PNG, n]));
+      await put("arc/file", `picture-${n}`, {
+        event,
+        title: `Work ${n}`,
+        kind: "image",
+        private: hidden,
+        file: { ...picture, type: "image/png" },
+      });
+    };
+    for (let n = 1; n <= 12; n++) await add(n);
+    advance(70_000);
+    const opts = () => ({
+      storage,
+      city: CITY,
+      now: now(),
+      is: (who: string | undefined) => who === RESIDENT,
+      manual: false,
+      delay: 0,
+      since: start,
+      history: [],
+    });
+    const old = await nextRecap(opts());
+    if (!old) throw new Error("No gallery session");
+    await add(13);
+    await add(99, true);
+    const history = [{ id: old.source.id, state: "done" }];
+    expect(await nextRecap({ ...opts(), history })).toBeUndefined();
+    const selection = (await eventMaterials(opts(), { missingOnly: true })).items[0]?.session;
+    const explicit = await nextRecap({ ...opts(), manual: true, review: true, selection });
+    const live = await nextRecap(opts(), old.source);
+    if (!explicit || !live) throw new Error("No refreshed session");
+    expect(explicit.source.id).not.toBe(old.source.id);
+    expect(explicit.source.id).toBe(live.source.id);
+    expect(live.source.from).toContain(`${RESIDENT}~picture-13`);
+    expect(live.source.from).not.toContain(`${RESIDENT}~picture-1`);
+    expect(live.source.from).not.toContain(`${RESIDENT}~picture-99`);
+    expect(live.source.pictures).toHaveLength(13);
+    expect(await recapStillPublic(opts(), old.source, "delivery")).toBe(false);
+    expect(await recapStillPublic(opts(), live.source, "delivery")).toBe(true);
+    await add(14);
+    expect(await recapStillPublic(opts(), old.source)).toBe(true);
+    expect(await recapStillPublic(opts(), live.source)).toBe(true);
+    expect(await recapStillPublic(opts(), explicit.source)).toBe(true);
+    expect(await recapStillPublic(opts(), live.source, "delivery")).toBe(false);
+    await put("arc/mark", `${RESIDENT}~picture-13`, { to: "hide" });
+    expect(await recapStillPublic(opts(), live.source)).toBe(false);
+    expect(await recapStillPublic(opts(), old.source)).toBe(true);
   });
 
   test("resuming event drafts skips work ready during the pause, even after changing the delay", async () => {
@@ -724,7 +982,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(next?.source.event).toBe(`${RESIDENT}~good`);
   });
 
-  test.each(["pptx", "pdf", "tape"])(
+  test.each(["pptx", "pdf", "tape", "replacement audio"])(
     "the city processes a raw recording with a real %s attachment, caches speech once and registers both drafts",
     async (format) => {
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
@@ -736,6 +994,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const audio = writeRawBlob(dir, SAMPLE_M4A);
       const pptx = format === "pptx";
       const split = format === "tape";
+      const replacing = format === "replacement audio";
       const tail = writeRawBlob(dir, new Uint8Array([...SAMPLE_M4A, 1]));
       const slides = writeRawBlob(dir, pptx ? buildSamplePptx() : buildSamplePdf());
       const photo = writeRawBlob(dir, SAMPLE_PNG);
@@ -761,7 +1020,13 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           model: "offline",
           segments: [
             { index: 0, startMs: 1000, endMs: 3900, timeLabel: "0:01", text: "The proposal starts with a new approach." },
-            { index: 1, startMs: 60000, endMs: 63000, timeLabel: "1:00", text: "How does it scale?" },
+            {
+              index: 1,
+              startMs: 60000,
+              endMs: 63000,
+              timeLabel: "1:00",
+              text: speechCalls === 1 ? "How does it scale?" : "What about latency?",
+            },
           ],
         };
       };
@@ -797,8 +1062,19 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
               id,
               function: { name, arguments: JSON.stringify(input) },
             });
-            if (calls <= 2) return { ...answer, calls: [run("transcribe_audio", `audio-${calls}`, { cid: audio.cid, mime: "audio/mp4" })] };
-            if (calls > 3) return answer;
+            if (replacing && calls === 4)
+              await put("arc/file", "talk", {
+                kind: "audio",
+                title: "Talk",
+                event,
+                file: { ...tail, type: "audio/mp4", name: "talk.m4a" },
+              });
+            if (calls <= 2 || calls === 5)
+              return {
+                ...answer,
+                calls: [run("transcribe_audio", `audio-${calls}`, { cid: calls === 5 ? tail.cid : audio.cid, mime: "audio/mp4" })],
+              };
+            if (calls !== 3 && calls !== 6) return answer;
             const draft = (edition: string, title: string, blocks: object[]) =>
               run("deliver_draft", edition, { kind: "post_article", title, body: { edition, title, blocks } });
             return {
@@ -811,7 +1087,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 ]),
                 draft("manuscript", "Full talk", [
                   { kind: "paragraph", text: "The proposal introduced a different starting point.", timeLabel: "0:01" },
-                  { kind: "quote", text: "How does it scale?", timeLabel: "1:00" },
+                  { kind: "quote", text: calls === 6 ? "What about latency?" : "How does it scale?", timeLabel: "1:00" },
                 ]),
               ],
             };
@@ -874,22 +1150,25 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(job.state, JSON.stringify([job.error, job.stopReason, events.filter((e) => e.kind === "tool_result")]).slice(0, 1100)).toBe(
         "done",
       );
-      expect(speechCalls).toBe(split ? 2 : 1);
+      expect(speechCalls).toBe(split || replacing ? 2 : 1);
       expect(job.deliverables).toHaveLength(2);
       expect(job.deliverables[0]?.blobs?.map((b) => b.mime)).toEqual(["image/png", "image/svg+xml"]);
       const source = job.deliverables[1];
       expect(source?.blobs?.map((b) => b.mime)).toEqual(Array(pptx ? 3 : 2).fill("image/svg+xml"));
       expect(source?.body).toContain("[0:01] The proposal starts with a new approach.");
-      expect(source?.body).toContain("[1:00] How does it scale?");
+      expect(source?.body).toContain(replacing ? "[1:00] What about latency?" : "[1:00] How does it scale?");
+      if (replacing) expect(source?.body).not.toContain("How does it scale?");
       expect(source?.body).not.toContain("The proposal introduced a different starting point.");
       const workspace = vm.vmDirs.values().next().value?.workspace;
       if (!workspace) throw new Error("No workspace");
       const packet = JSON.parse(readFileSync(join(workspace, "inputs", "session.json"), "utf8"));
       expect(packet.pictures).toHaveLength(pptx ? 4 : 3);
       expect(packet.pictures[1].title).toContain(pptx ? "BFT" : "Rollup");
-      expect(readFileSync(join(workspace, "inputs", "recording.txt"), "utf8")).toContain("How does it scale?");
+      expect(readFileSync(join(workspace, "inputs", "recording.txt"), "utf8")).toContain(
+        replacing ? "What about latency?" : "How does it scale?",
+      );
       expect((await routines.runNow(RESIDENT, routine.id, CITY)).skipped).toBe(true);
-      expect(calls).toBe(4);
+      expect(calls).toBe(replacing ? 7 : 4);
     },
     30_000,
   );

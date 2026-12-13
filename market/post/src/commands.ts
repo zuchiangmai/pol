@@ -18,6 +18,8 @@ import {
   shortCodeOfId,
   type TapeQuote,
 } from "@pol/app-kit";
+import { draftHasArticleContent } from "./article.ts";
+import { ARTICLE_TARGET_ERROR, supportsDraft } from "./bridge-pairs.ts";
 import type {
   AccountOwner,
   ConnectPlatformInput,
@@ -40,7 +42,7 @@ import type {
   UpsertExternalReceiptInput,
 } from "./model.ts";
 
-import { creditsOf, relationsOf } from "./model.ts";
+import { ARTICLE_BLOCK_LIMIT, creditsOf, relationsOf } from "./model.ts";
 
 const relationFields = {
   ...creatorFields,
@@ -147,7 +149,7 @@ const mediaAttachmentSchema = s.object({
   mime: s.string(80),
   alt: s.optional(s.string(1000)),
   origin: s.optional(mediaOriginSchema),
-  fromRef: s.optional(s.string(256)),
+  fromRef: s.optional(s.string(600)),
   posterCid: s.optional(s.string(200)),
   posterMime: s.optional(s.string(80)),
   durationMs: s.optional(s.number()),
@@ -174,6 +176,7 @@ const articleBlockSchema = s.object({
   html: s.optional(s.string(25_000)),
   level: s.optional(s.int()),
   media: s.optional(mediaAttachmentSchema),
+  cover: s.optional(s.boolean()),
   gallery: s.optional(s.array(mediaAttachmentSchema, 4)),
   width: s.optional(s.oneOf("column", "wide")),
   caption: s.optional(s.string(400)),
@@ -250,6 +253,20 @@ function notFoundDraft(): ErrOutcome {
 
 function delegatedDenied(messageKey: string, nextStep: string): ErrOutcome {
   return { ok: false, error: { code: "forbidden", field: "owner", retryable: false, messageKey, nextStep } };
+}
+
+function unsupportedTarget(draft: PostDraft): ErrOutcome | undefined {
+  if (draft.targets.every((target) => supportsDraft(draft, target.platform))) return;
+  return {
+    ok: false,
+    error: {
+      code: "invalid",
+      field: "targets",
+      messageKey: ARTICLE_TARGET_ERROR,
+      retryable: false,
+      nextStep: "Select an article destination in ZuPost or choose an X account for direct publication.",
+    },
+  };
 }
 
 function resolveDraft(target: string, drafts: readonly PostDraft[], codes: ReadonlyMap<string, string>): PostDraft | undefined {
@@ -645,7 +662,10 @@ export function postCommands(ops: PostCommandOps) {
         title: s.optional(s.doc(s.string(300), "Article title, up to 300 characters")),
         lead: s.optional(s.doc(s.string(1000), "Article introduction, up to 1,000 characters")),
         blocks: s.optional(
-          s.doc(s.array(articleBlockSchema, 120), "Up to 120 article blocks in order, each with an ID and a content type"),
+          s.doc(
+            s.array(articleBlockSchema, ARTICLE_BLOCK_LIMIT),
+            `Up to ${ARTICLE_BLOCK_LIMIT} article blocks in order, each with an ID and a content type`,
+          ),
         ),
         segments: s.optional(s.doc(s.array(segmentSchema, 25), "Up to 25 thread entries, each with an ID, text and a media list")),
         targets: s.optional(
@@ -801,7 +821,9 @@ export function postCommands(ops: PostCommandOps) {
           id,
           "Check draft content, target accounts, and network connection, then retry post.publish.",
           async (draft) => {
-            if (!draft.segments.some((seg) => seg.text.trim().length > 0 || seg.media.length > 0)) {
+            const invalid = unsupportedTarget(draft);
+            if (invalid) return invalid;
+            if (!draftHasArticleContent(draft)) {
               return {
                 ok: false,
                 error: {
@@ -849,6 +871,8 @@ export function postCommands(ops: PostCommandOps) {
           id,
           "Verify draft content, target accounts, and future timestamp, then retry post.schedule.",
           async (draft, code, snap) => {
+            const invalid = unsupportedTarget(draft);
+            if (invalid) return invalid;
             if (runAt <= snap.now) {
               return {
                 ok: false,
