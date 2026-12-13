@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,10 +11,11 @@ let dir: string;
 let tree: TerminalTree;
 let session: Session;
 let stop: (() => void) | undefined;
+const redraw = vi.fn();
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-tui-tree-"));
   tree = new TerminalTree();
-  session = new Session(client({ dir, local: true }, tree), () => {});
+  session = new Session(client({ dir, local: true }, tree), redraw);
   await session.start();
   stop = session.observe();
 }, 30000);
@@ -62,6 +63,32 @@ test("one live Cordis tree serves the terminal, plugins, commands and reloads", 
   await session.key("r");
   expect(tree.runtime).toBe(runtime);
   expect(session.menuLabels[session.menu]).toBe("Commands");
+}, 30000);
+
+test("a roster reload keeps the menu choice made while it was in flight", async () => {
+  const runtime = tree.runtime;
+  if (!runtime) throw new Error("Missing terminal tree");
+  const original = runtime.schemas.bind(runtime);
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const schemas = vi.spyOn(runtime, "schemas").mockImplementationOnce(async () => {
+    await delayed;
+    return original();
+  });
+  try {
+    session.menu = session.menuLabels.indexOf("Sign In");
+    writeFileSync(join(dir, "cli-apps.json"), "{}");
+    await vi.waitFor(() => expect(schemas).toHaveBeenCalled(), { timeout: 5000 });
+    await session.key("up");
+    expect(session.menuLabels[session.menu]).toBe("Accounts");
+    redraw.mockClear();
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(redraw).toHaveBeenCalled(), { timeout: 5000 });
+  expect(session.menuLabels[session.menu]).toBe("Accounts");
 }, 30000);
 
 test("a page owns its shortcut, help text and open search prompt", async () => {

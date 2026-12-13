@@ -177,19 +177,19 @@ export class Session {
         const cli = this.cli;
         if (changes.has("accounts")) {
           const { data } = await cli.call(["identity", "whoami", "--local", "--no-daemon"], signal);
-          if (signal.aborted || cli !== this.cli) return;
+          if (signal.aborted || cli !== this.cli) return false;
           if ((text(record(data.active).did) || null) !== this.did) {
             await this.start();
             this.message = "Account changed.";
             this.redraw();
-            return;
+            return true;
           }
         }
         if (changes.has("defaults") && cli.device) {
           const next = client(cli.device.options, cli.tree);
           if (JSON.stringify(next.device?.config) !== JSON.stringify(cli.device.config)) {
             await this.start();
-            return;
+            return true;
           }
           if (
             next.device &&
@@ -203,7 +203,7 @@ export class Session {
         if (changes.has("apps")) {
           const previous = this.plugins;
           await this.refreshSchemas(signal);
-          if (signal.aborted || cli !== this.cli) return;
+          if (signal.aborted || cli !== this.cli) return false;
           const id =
             this.definition?.appId ||
             [...this.history, this.current].map(({ page }) => (page.kind === "list" ? page.appId : page.command?.appId)).find(Boolean);
@@ -216,9 +216,9 @@ export class Session {
             this.message = "Apps changed. Choose an app.";
           }
           const definition = this.definition;
-          if (!this.pending && definition?.catalog) {
+          if (definition?.catalog) {
+            if (this.pending) return false;
             const root = this.history[0] ?? this.current;
-            const selected = root.page.kind === "list" ? root.page.items[root.selection] : undefined;
             const scoped = this.scoped;
             const next = await loadPage({ ...cli, call: (args, signal) => scoped.call([...args, "--local"], signal) }, definition, signal, {
               schemas: this.schemas,
@@ -227,7 +227,8 @@ export class Session {
               did: this.did,
               cursor: this.cursors.at(-1) ?? "",
             });
-            if (signal.aborted || root !== (this.history[0] ?? this.current)) return;
+            if (signal.aborted || cli !== this.cli || this.pending || root !== (this.history[0] ?? this.current)) return false;
+            const selected = root.page.kind === "list" ? root.page.items[root.selection] : undefined;
             root.page = next;
             if (next.kind === "list" && !root.filter)
               root.selection = Math.max(
@@ -237,6 +238,7 @@ export class Session {
           }
           this.redraw();
         }
+        return true;
       },
     );
     return () => {
@@ -248,9 +250,9 @@ export class Session {
 
   private async refreshSchemas(signal?: AbortSignal) {
     const cli = this.cli;
-    const selected = this.pages[this.menu]?.id;
     const schemas = await catalogOf(cli, signal);
     if (signal?.aborted || cli !== this.cli) return;
+    const selected = this.pages[this.menu]?.id;
     this.schemas = schemas;
     this.select(selected);
   }
