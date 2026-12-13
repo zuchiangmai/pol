@@ -54,23 +54,60 @@ const PERMANENT_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set([
 const PERMANENT_OPFS_ERROR_TEXT =
   /\(unsupported\)|OpfsUnsupported|SecurityError|NotAllowedError|NotSupportedError|QuotaExceededError|Missing required OPFS APIs|too old for opfs-sahpool|not allowed|permission|security|insecure/i;
 
+const BUSY_OPFS_ERROR_NAMES: ReadonlySet<string> = new Set(["NoModificationAllowedError", "InvalidStateError"]);
+
+function opfsErrorName(err: unknown): string {
+  return err !== null && typeof err === "object" && "name" in err && typeof err.name === "string" ? err.name : "";
+}
+
 export function isPermanentOpfsError(err: unknown): boolean {
-  if (err instanceof OpfsUnsupported) return true;
-  if (err !== null && typeof err === "object" && "name" in err && typeof err.name === "string") {
-    if (PERMANENT_OPFS_ERROR_NAMES.has(err.name)) return true;
-  }
+  const name = opfsErrorName(err);
+  if (err instanceof OpfsUnsupported || PERMANENT_OPFS_ERROR_NAMES.has(name)) return true;
+  if (BUSY_OPFS_ERROR_NAMES.has(name)) return false;
   const text = err instanceof Error ? err.message : String(err);
   return PERMANENT_OPFS_ERROR_TEXT.test(text);
+}
+
+interface PoolFile extends FileSystemFileHandle {
+  createSyncAccessHandle?(): Promise<{ close(): void | Promise<void> }>;
+}
+
+async function checkPoolReleased(directory: string, onBusyFile: () => void): Promise<void> {
+  const storage = globalThis.navigator?.storage;
+  if (typeof storage?.getDirectory !== "function") return;
+  let dir = await storage.getDirectory();
+  try {
+    for (const part of [...directory.split("/").filter(Boolean), ".opaque"]) dir = await dir.getDirectoryHandle(part);
+  } catch (err) {
+    if (opfsErrorName(err) === "NotFoundError") return;
+    throw err;
+  }
+  for await (const entry of dir.values()) {
+    if (entry.kind !== "file") continue;
+    const file: PoolFile = entry;
+    if (!file.createSyncAccessHandle) throw new OpfsUnsupported("this worker cannot open an OPFS sync access handle");
+    let handle: { close(): void | Promise<void> };
+    try {
+      handle = await file.createSyncAccessHandle();
+    } catch (err) {
+      if (opfsErrorName(err) === "NotFoundError") continue;
+      onBusyFile();
+      throw err;
+    }
+    await handle.close();
+  }
 }
 
 export async function installOpfsSahPool(sqlite3: WasmSqlite3Module, options: OpfsSahPoolInstallOptions): Promise<WasmOpfsPool> {
   const install = sqlite3.installOpfsSAHPoolVfs;
   if (typeof install !== "function") throw new OpfsUnsupported("this SQLite build has no OPFS SAHPool VFS");
-  const tries = Math.max(1, options.tries ?? 4);
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  let last: unknown;
-  for (let attempt = 0; attempt < tries; attempt++) {
+  for (let attempt = 1; ; attempt++) {
+    let busyPoolFile = false;
     try {
+      await checkPoolReleased(options.directory, () => {
+        busyPoolFile = true;
+      });
       return await install.call(sqlite3, {
         name: options.name,
         directory: options.directory,
@@ -80,11 +117,12 @@ export async function installOpfsSahPool(sqlite3: WasmSqlite3Module, options: Op
       });
     } catch (err) {
       if (isPermanentOpfsError(err)) throw err;
-      last = err;
-      if (attempt + 1 < tries) await sleep(100 * (attempt + 1));
+      const busy = busyPoolFile || BUSY_OPFS_ERROR_NAMES.has(opfsErrorName(err));
+      const tries = options.tries ?? (busy ? 10 : 4);
+      if (attempt >= tries || !Number.isFinite(tries)) throw err instanceof Error ? err : new Error(String(err));
+      await sleep(100 * attempt);
     }
   }
-  throw last instanceof Error ? last : new Error(String(last));
 }
 
 interface WasmSqlDriverOptions {

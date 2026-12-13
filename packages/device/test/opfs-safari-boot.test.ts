@@ -216,15 +216,102 @@ test("follower fails over quickly when a frozen tab holds the Web Lock without a
   }
 });
 
-test("installOpfsSahPool fails immediately on permanent Safari OPFS errors and retries transient lock errors with forceReinitIfPreviouslyFailed", async () => {
-  const DummyDb: WasmSqlite3Module["oo1"]["DB"] = class {
-    exec(): void {}
-    prepare(): ReturnType<InstanceType<WasmSqlite3Module["oo1"]["DB"]>["prepare"]> {
-      throw new Error("unused");
-    }
-    close(): void {}
+const DummyDb: WasmSqlite3Module["oo1"]["DB"] = class {
+  exec(): void {}
+  prepare(): ReturnType<InstanceType<WasmSqlite3Module["oo1"]["DB"]>["prepare"]> {
+    throw new Error("unused");
+  }
+  close(): void {}
+};
+const dummyPool: WasmOpfsPool = { pauseVfs: () => undefined, unlink: () => true };
+
+test.each([
+  ["pol-records", "NoModificationAllowedError", "Previous tab is still closing"],
+  ["pol-records", "NoModificationAllowedError", "Modifications are not allowed for this document"],
+  ["pol-records", "InvalidStateError", "The object is in an invalid state."],
+  ["pol-sqlite", "NoModificationAllowedError", "Previous tab is still closing"],
+  ["pol-sqlite", "InvalidStateError", "The object is in an invalid state."],
+])("%s waits for the last file held by the outgoing tab (%s: %s) before installing SQLite", async (name, errorName, message) => {
+  let elapsed = 0;
+  let held = 0;
+  const busy = new DOMException(message, errorName);
+  const file = (until: number) => ({
+    kind: "file",
+    async createSyncAccessHandle() {
+      if (elapsed < until) throw busy;
+      held++;
+      return {
+        close: () => {
+          held--;
+        },
+      };
+    },
+  });
+  const getDirectory = async () => {
+    const path = [name, "test", ".opaque"];
+    return {
+      async getDirectoryHandle(part: string) {
+        if (part !== path.shift()) throw new DOMException("Missing directory", "NotFoundError");
+        return this;
+      },
+      async *values() {
+        if (path.length) return;
+        yield { kind: "directory" };
+        yield file(0);
+        yield file(1600);
+      },
+    };
   };
-  const dummyPool: WasmOpfsPool = { pauseVfs: () => undefined, unlink: () => true };
+  vi.stubGlobal("navigator", { storage: { getDirectory } });
+  const install = vi.fn(async () => {
+    if (elapsed < 1600 || held) throw busy;
+    return dummyPool;
+  });
+  const sqlite = { oo1: { DB: DummyDb }, installOpfsSAHPoolVfs: install };
+  const options = {
+    name,
+    directory: `/${name}/test`,
+    initialCapacity: 6,
+    sleep: async (ms: number) => {
+      expect(held).toBe(0);
+      elapsed += ms;
+    },
+  };
+  try {
+    await expect(installOpfsSahPool(sqlite, options)).resolves.toBe(dummyPool);
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(held).toBe(0);
+    elapsed = 0;
+    await expect(installOpfsSahPool(sqlite, { ...options, tries: 2 })).rejects.toBe(busy);
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(held).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a missing pool can be created, but denied access never initializes a replacement", async () => {
+  const denied = new DOMException("Permission denied", "NotAllowedError");
+  const getDirectoryHandle = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException("No such directory", "NotFoundError"))
+    .mockRejectedValue(denied);
+  vi.stubGlobal("navigator", { storage: { getDirectory: async () => ({ getDirectoryHandle }) } });
+  const install = vi.fn(async () => dummyPool);
+  const sqlite = { oo1: { DB: DummyDb }, installOpfsSAHPoolVfs: install };
+  const options = { name: "pol-records", directory: "/pol-records/test", initialCapacity: 10, sleep: vi.fn(async () => {}) };
+  try {
+    await expect(installOpfsSahPool(sqlite, options)).resolves.toBe(dummyPool);
+    await expect(installOpfsSahPool(sqlite, options)).rejects.toBe(denied);
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledWith(expect.objectContaining({ clearOnInit: false }));
+    expect(options.sleep).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("installOpfsSahPool fails immediately on permanent Safari OPFS errors and retries transient lock errors with forceReinitIfPreviouslyFailed", async () => {
   for (const permanent of [
     Object.assign(new Error("The operation is insecure."), { name: "SecurityError" }),
     Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }),
