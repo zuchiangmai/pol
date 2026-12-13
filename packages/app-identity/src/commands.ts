@@ -110,7 +110,7 @@ interface Ret {
   readonly whoami: { readonly active?: WhoamiOutput };
   readonly accounts: { readonly accounts: readonly AccountOutput[]; readonly nextCursor?: string };
   readonly create: { readonly did: string; readonly name?: string; readonly nickname?: string; readonly recoveryKey: string };
-  readonly unlock: { readonly active?: WhoamiOutput };
+  readonly unlock: { readonly active: WhoamiOutput };
   readonly signOut: { readonly signedOut: boolean };
   readonly removeAccount: { readonly removed: boolean; readonly did?: string };
   readonly receiveLogin: { readonly active: WhoamiOutput };
@@ -237,31 +237,32 @@ export function identityCommands(ops: IdentityCommandOps) {
       },
     },
     unlock: {
-      doc: "Unlock an account from this device's keyring and make it active.",
+      doc: "Unlock a saved account. After signing out, choose a DID from identity.accounts.",
       effect: "write",
       args: s.object({
-        did: s.optional(s.doc(s.string(128), "DID of the account to unlock; defaults to the active account")),
+        did: s.optional(s.doc(s.string(128), "DID to unlock. Defaults to the active account.")),
       }),
-      ret: s.object({ active: s.optional(whoamiSchema) }),
+      ret: s.object({ active: whoamiSchema }),
       errs: {
-        not_found: "The specified DID is not in this device's keyring.",
+        not_found: "No active account or the selected DID is missing from this device.",
+        conflict: "The selected account did not unlock.",
       },
       async run({ did }) {
-        try {
-          const active = await ops.unlock(did);
-          return { ok: true, data: active ? { active: serializeWhoami(active) } : {} };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const isMissing = msg.includes("not in this device keyring");
-          return fail(
-            err,
-            isMissing
-              ? "Run identity.accounts to list DIDs stored on this device."
-              : "Check device keyring availability and retry identity.unlock.",
-            isMissing ? { code: "not_found", field: "did" } : undefined,
+        const active = await ops.unlock(did);
+        if (!active) {
+          return refused(
+            "not_found",
+            did ? "Account not found." : "No active account.",
+            "did",
+            "Run pol identity accounts, then pol identity unlock --did <DID>.",
           );
         }
+        if (!active.unlocked || (did !== undefined && active.did !== did)) {
+          return refused("conflict", "The selected account did not unlock.", "did", "Check identity.accounts and retry identity.unlock.");
+        }
+        return { ok: true, data: { active: serializeWhoami(active) } };
       },
+      nextStep: "Check device keyring availability and retry identity.unlock.",
     },
     signOut: {
       doc: "Deactivate the active identity on this device without deleting its key.",

@@ -32,6 +32,8 @@ beforeEach(async () => {
   app = await boot(profiles.device, [offline], {
     modules: { ...deviceModules, "test-offline": async () => OFFLINE, "@pol/app-services": () => import("../src/index.ts") },
   });
+  app.ctx.on("registration/ask", async () => "there" as const);
+  app.ctx.get("keys")?.load(identityOf("did:zu:owner", randomSecretKey()));
 });
 
 afterEach(async () => {

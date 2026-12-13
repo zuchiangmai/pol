@@ -314,6 +314,11 @@ describe("@pol/app-identity commands", () => {
 
     expect(await cmdsA.signOut.run({})).toEqual({ ok: true, data: { signedOut: true } });
     expect(await cmdsA.whoami.run({})).toEqual({ ok: true, data: {} });
+    expect(await cmdsA.unlock.run({})).toMatchObject({
+      ok: false,
+      error: { code: "not_found", field: "did", nextStep: expect.stringContaining("pol identity accounts") },
+    });
+    expect(await cmdsA.whoami.run({})).toEqual({ ok: true, data: {} });
 
     const missingUnlock = await cmdsA.unlock.run({ did: "did:zu:missingaccount1234567890" });
     expect(missingUnlock.ok).toBe(false);
@@ -325,6 +330,7 @@ describe("@pol/app-identity commands", () => {
     const unlocked = await cmdsA.unlock.run({ did: created.data.did });
     expect(unlocked.ok).toBe(true);
     if (unlocked.ok) expect(unlocked.data.active?.did).toBe(created.data.did);
+    expect(await cmdsA.unlock.run({})).toMatchObject({ ok: true, data: { active: { did: created.data.did, unlocked: true } } });
 
     const refusedRemove = await cmdsA.removeAccount.run({ did: created.data.did });
     expect(refusedRemove.ok).toBe(false);

@@ -44,6 +44,7 @@ interface Ret {
 }
 
 const MAX = Number.MAX_SAFE_INTEGER;
+const writeErrors = { forbidden: "Sign in to save service settings on this device." };
 const { object: obj, optional: opt, string: str, text: txt } = s;
 
 const sourceSchema = obj({
@@ -223,6 +224,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
       choose: {
         doc: "Select the active provider source for a named service capability, or omit source to reset.",
         effect: "write",
+        errs: writeErrors,
         args: obj({
           service: s.doc(txt(64), "Service capability name (for example llm)"),
           source: opt(s.doc(str(128), "Provider source ID to activate; omit or pass empty string to reset")),
@@ -240,6 +242,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
       setKey: {
         doc: "Save or update a local service API key on this device.",
         effect: "write",
+        errs: writeErrors,
         args: obj({
           name: s.doc(txt(128), "Environment key name (for example OPENAI_API_KEY)"),
           value: s.doc(str(10_000), "Secret key or configuration value"),
@@ -254,6 +257,8 @@ export function servicesCommands(ops: ServicesCommandOps) {
       deleteKey: {
         doc: "Delete a saved local service API key from this device.",
         effect: "write",
+        confirm: true,
+        errs: writeErrors,
         args: obj({
           name: s.doc(txt(128), "Environment key name to delete"),
         }),
@@ -267,6 +272,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
       importEnv: {
         doc: "Import one or more KEY=VALUE service credentials from .env text into local device storage.",
         effect: "write",
+        errs: writeErrors,
         args: obj({
           text: s.doc(str(100_000), "Multiline .env text containing KEY=VALUE pairs"),
         }),
@@ -279,6 +285,7 @@ export function servicesCommands(ops: ServicesCommandOps) {
       configurePersonalAi: {
         doc: "Configure a personal OpenAI-compatible AI endpoint and model for this device.",
         effect: "write",
+        errs: writeErrors,
         args: obj({
           label: s.doc(str(120), "Display label for the personal AI provider"),
           baseUrl: s.doc(txt(512), "OpenAI-compatible base URL starting with http:// or https://"),
@@ -317,6 +324,8 @@ export function servicesCommands(ops: ServicesCommandOps) {
       clearPersonalAi: {
         doc: "Remove the configured personal AI endpoint and credentials from this device.",
         effect: "write",
+        confirm: true,
+        errs: writeErrors,
         ret: obj({ cleared: s.boolean() }),
         async run() {
           const fn = ops.clearPersonalAi;
