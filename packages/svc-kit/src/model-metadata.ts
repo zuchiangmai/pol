@@ -12,6 +12,7 @@ export interface ModelMetadata {
   readonly contextWindow?: number;
   readonly maxTokens?: number;
   readonly reasoning?: boolean;
+  readonly thinkingLevelMap?: Readonly<{ off: "none" | "low"; high: "medium" | "high" }>;
   readonly input?: ("text" | "image")[];
   readonly cost?: ModelCost;
 }
@@ -72,7 +73,7 @@ export function modelMetadata(target: Pick<ModelTarget, "provider" | "model">, a
     case "openrouter/anthropic/claude-sonnet-4.6":
       return model(1_000_000, 128_000, prices(3, 15, 0.3, 3.75));
     case "openrouter/google/gemini-4-neon":
-      return model(1_048_576, 943_718, prices(3, 15, 0.15, 0.083333));
+      return { ...model(1_048_576, 943_718, prices(3, 15, 0.15, 0.083333)), thinkingLevelMap: { off: "low", high: "medium" } };
     case "gemini/gemini-2.5-pro":
     case "openrouter/google/gemini-2.5-pro": {
       const write = target.provider === "openrouter" ? 0.375 : 0;

@@ -94,6 +94,7 @@ export interface GateRunSession {
   tokensUsed: number;
   model?: string;
   interruption?: AgentInterruption;
+  outputRecovery?: "reduced" | "stopped";
   toolInterruption?: AgentInterruption;
   offeredInput?: LiveInput;
   previousReply?: string;
@@ -106,6 +107,17 @@ export interface GateRunSession {
   readonly onDeliverableAdded?: (deliverable: DeliverableItem) => Promise<void> | void;
   readonly onMemoryChanged?: () => Promise<void> | void;
   readonly onHandoff?: ToolRunContext["onHandoff"];
+}
+
+export function agentChatPurpose(req: AgentChatRequest): string {
+  const system = req.messages.find((m) => m.role === "system")?.content;
+  if (!req.tools?.length && system?.startsWith("You are a context summarization assistant.")) return "compression";
+  if (req.messages.some((m) => m.images?.length)) return "vision";
+  return req.slot === "writing" ? "writing" : "chat";
+}
+
+function stepOutputLimit(session: GateRunSession, modelLimit = Infinity): number {
+  return Math.max(1, Math.min(session.defaultStepTokens, modelLimit, session.tokenCap - session.tokensUsed));
 }
 
 export function agentBilling(
@@ -553,7 +565,7 @@ export class AgentGate {
       if (subpath === "v1/chat/completions") {
         const failure = modelInterruption(err);
         session.interruption = failure;
-        if (failure.kind === "no_progress" || failure.kind === "turn_steps" || failure.kind === "turn_tokens")
+        if (failure.kind === "output" || failure.kind === "no_progress" || failure.kind === "turn_steps" || failure.kind === "turn_tokens")
           return openAiError(403, failure.message, "agent_limit_error");
         if (failure.kind === "context") return openAiError(400, "Context length exceeded.", "context_length_exceeded");
         if (failure.state === "stopped") return openAiError(403, failure.message, "insufficient_quota");
@@ -600,6 +612,7 @@ export class AgentGate {
       });
     }
 
+    if (session.outputRecovery === "stopped") throw new AgentInterruption("output");
     if (session.stepsUsed >= session.stepCap) throw new AgentInterruption("turn_steps");
     if (session.tokensUsed >= session.tokenCap) throw new AgentInterruption("turn_tokens");
     this.checkBudget(session.asker);
@@ -618,9 +631,12 @@ export class AgentGate {
         : typeof body.max_tokens === "number" && Number.isFinite(body.max_tokens)
           ? Math.trunc(body.max_tokens)
           : session.defaultStepTokens;
-    const remainingBudget = Math.max(1, session.tokenCap - session.tokensUsed);
-    const maxTokens = Math.max(1, Math.min(requestedMax, remainingBudget, session.defaultStepTokens));
-    const think = session.think && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
+    const target = this.modelForSlot(session.slot);
+    const metadata = modelMetadata(target);
+    const limit = stepOutputLimit(session, metadata.maxTokens);
+    const maxTokens = Math.max(1, Math.min(requestedMax, limit));
+    const think =
+      session.think && !session.outputRecovery && body.reasoning_effort !== "none" && asObject(body.thinking)?.type !== "disabled";
 
     const offered = session.offeredInput;
     const latest = messages.at(-1);
@@ -637,24 +653,35 @@ export class AgentGate {
         "The same tool calls returned the same results twice. Reuse those results and change the next step. If you cannot proceed, state the specific missing input.",
       );
     }
-    if (hints.length) {
+    const withHint = (hint: string): RoutedChatMessage[] => {
       const first = messages[0];
-      const hint = hints.join("\n");
-      if (first?.role === "system") messages[0] = { ...first, content: `${first.content}\n${hint}` };
-      else messages.unshift({ role: "system", content: hint });
-    }
+      if (first?.role === "system") return [{ ...first, content: `${first.content}\n${hint}` }, ...messages.slice(1)];
+      return [{ role: "system", content: hint }, ...messages];
+    };
     const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
+    const request: AgentChatRequest = {
+      messages: hints.length ? withHint(hints.join("\n")) : messages,
+      slot: session.slot,
+      maxTokens,
+      think,
+      ...(rawTools?.length ? { tools: rawTools } : {}),
+      user: userHash,
+      attempt: { group: completionId, reason: "initial" },
+    };
+    const compression = agentChatPurpose(request) === "compression";
     const commitAnswer = (answer: AgentChatAnswer) => {
       if (answer.cut) session.interruption = new AgentInterruption("output");
-      else delete session.interruption;
+      else if (!compression) delete session.interruption;
       session.stepsUsed += 1;
       session.model = answer.model;
       const { used, usage } = this.recordUsage(session.asker, messages, answer);
       session.tokensUsed += used;
 
       const toolCalls = answer.cut ? [] : normalizeAnswerToolCalls(answer.calls);
-      if (!answer.cut && toolCalls.length === 0) session.previousReply = answer.text;
-      else delete session.previousReply;
+      if (!compression) {
+        if (!answer.cut && toolCalls.length === 0) session.previousReply = answer.text;
+        else delete session.previousReply;
+      }
       const now = this.now();
       this.opts.store.appendEvent(
         session.jobId,
@@ -681,17 +708,49 @@ export class AgentGate {
       return { usage: openAiUsage(usage), toolCalls, finishReason };
     };
 
+    let sentRoleFrame = false;
+    const complete = async (onDelta?: (delta: string) => void) => {
+      const initial = onDelta ? { ...request, onDelta } : request;
+      const answer = await this.opts.callModel(session.jobId, initial);
+      const usage = answer.usage;
+      if (!answer.cut || !usage || usage.estimated || usage.outputTokens < limit) return answer;
+      const effortOnly =
+        target.model === answer.model && metadata.thinkingLevelMap && !answer.calls?.length && usage.reasoningTokens === usage.outputTokens;
+      const hint =
+        "The previous response reached the output limit. Its tools did not run. Give one short answer or one small tool call. Split long writes into sections.";
+      const extraInput = effortOnly ? 0 : Buffer.byteLength(JSON.stringify({ role: "system", content: hint }));
+      const retry =
+        !session.outputRecovery &&
+        !sentRoleFrame &&
+        !answer.text.trim() &&
+        !compression &&
+        ((think && !!usage.reasoningTokens) || !!answer.calls?.length) &&
+        session.stepsUsed + 1 < session.stepCap &&
+        session.tokensUsed + 2 * (usage.inputTokens + usage.outputTokens) + extraInput <= session.tokenCap &&
+        !session.signal.aborted &&
+        !req.signal.aborted;
+      if (!retry) {
+        session.outputRecovery = "stopped";
+        return answer;
+      }
+      commitAnswer(answer);
+      this.opts.store.inbox.assertCurrent(session.lease);
+      this.checkBudget(session.asker);
+      session.outputRecovery = "reduced";
+      const recovered = await this.opts.callModel(session.jobId, {
+        ...initial,
+        messages: effortOnly ? request.messages : withHint([...hints, hint].join("\n")),
+        think: false,
+        attempt: { group: completionId, reason: "retry" },
+      });
+      if (recovered.cut) session.outputRecovery = "stopped";
+      return recovered;
+    };
+
     if (!stream) {
       let answer: AgentChatAnswer;
       try {
-        answer = await this.opts.callModel(session.jobId, {
-          messages,
-          slot: session.slot,
-          maxTokens,
-          think,
-          ...(rawTools && rawTools.length > 0 ? { tools: rawTools } : {}),
-          user: userHash,
-        });
+        answer = await complete();
       } catch (err) {
         this.opts.clearLiveDraft?.(session.jobId);
         throw err;
@@ -725,7 +784,6 @@ export class AgentGate {
       },
     });
     let chunkModel = session.model ?? (typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : "pol-routed");
-    let sentRoleFrame = false;
     let accumulatedDraft = "";
     let lastDraftFlushAt = 0;
     let draftTimer: ReturnType<typeof setTimeout> | undefined;
@@ -802,16 +860,7 @@ export class AgentGate {
       }
     };
 
-    void this.opts
-      .callModel(session.jobId, {
-        messages,
-        slot: session.slot,
-        maxTokens,
-        think,
-        ...(rawTools && rawTools.length > 0 ? { tools: rawTools } : {}),
-        user: userHash,
-        onDelta,
-      })
+    void complete(onDelta)
       .then((answer) => {
         cleanupGateDraft();
         if (!settledFirst) {
@@ -1211,7 +1260,8 @@ function isToolOfferedToSession(tool: unknown, session: GateRunSession): boolean
   return session.allowedTools.has(name.slice(4));
 }
 
-function buildPiModelsJson(gateUrl: string, target: ModelTarget): string {
+function buildPiModelsJson(gateUrl: string, target: ModelTarget, session: GateRunSession): string {
+  const metadata = modelMetadata(target);
   return JSON.stringify(
     {
       providers: {
@@ -1224,7 +1274,8 @@ function buildPiModelsJson(gateUrl: string, target: ModelTarget): string {
               id: target.model,
               name: target.model,
               input: ["text"],
-              ...modelMetadata(target),
+              ...metadata,
+              maxTokens: stepOutputLimit(session, metadata.maxTokens),
               compat: {
                 supportsStore: false,
                 maxTokensField: "max_tokens",
@@ -1372,7 +1423,7 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
     },
     {
       path: ".pol/agent-dir/models.json",
-      bytes: new Uint8Array(Buffer.from(buildPiModelsJson(opts.gateUrl, target), "utf8")),
+      bytes: new Uint8Array(Buffer.from(buildPiModelsJson(opts.gateUrl, target, opts.session), "utf8")),
     },
     {
       path: ".pol/agent-dir/settings.json",
