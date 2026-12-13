@@ -360,12 +360,12 @@ export function apply(ctx: Context): void {
         }
         return res.id;
       }
-      const s = String(it.body || it.title || "").trim();
-      if (!s) throw new Error("Write something first.");
+      const s = String(it.body || it.title || "");
+      if (!s.trim()) throw new Error("Write something first.");
       const res = await cmds.addItem({
         channel: chanId,
-        kind: "text",
-        title: ((it.title || "").trim() || (s.split("\n")[0] ?? "")).slice(0, 60),
+        kind: it.kind,
+        title: ((it.title || "").trim() || (s.trimStart().split("\n", 1)[0] ?? "")).slice(0, 60),
         body: s,
         ...(priv ? { private: true } : {}),
         ...credits,

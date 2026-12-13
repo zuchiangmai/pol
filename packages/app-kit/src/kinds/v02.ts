@@ -136,7 +136,7 @@ export function v02IdOf(body: unknown): string | undefined {
   return isMap(v02) && typeof v02.id === "string" && v02.id !== "" ? v02.id : undefined;
 }
 
-function cutFieldsOf(body: unknown): ReadonlySet<string> | undefined {
+export function cutFieldsOf(body: unknown): ReadonlySet<string> | undefined {
   const v02 = isMap(body) ? body.v02 : undefined;
   const cut = isMap(v02) ? v02.cut : undefined;
   if (!Array.isArray(cut) || cut.length === 0) return undefined;

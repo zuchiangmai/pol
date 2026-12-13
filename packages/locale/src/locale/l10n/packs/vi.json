@@ -258,7 +258,13 @@
   "29eaw86e41u": "AI chưa được bật ở thành phố này.",
   "0e7rsuvqx07": "Tóm tắt bằng AI",
   "23hq7o4h57e": "Ngôn ngữ tóm tắt",
-  "0dl4thmswmb": "Sau khi thêm tệp và liên kết công khai, một số đoạn văn bản sẽ được gửi đến AI của thành phố này."
+  "0dl4thmswmb": "Sau khi thêm tệp và liên kết công khai, một số đoạn văn bản sẽ được gửi đến AI của thành phố này.",
+  "0zna1e6vthd": "Bản chép lời",
+  "0195qm9n4hb": "Câu hỏi khi đăng ký",
+  "0wp27exbnpf": "Hiện chỉ có một phần văn bản này.",
+  "0yd352r67n4": "Dán dưới dạng",
+  "0yasjxqgy4l": "Liên kết và văn bản",
+  "1d8k1wwcrye": "Văn bản quá dài. Hãy rút ngắn và thử lại."
  },
  "beam": {
   "0g6lw8imbol": "Trao tận tay",
@@ -3460,7 +3466,9 @@
   "1na4ch2avlf": "Sắp tới",
   "0978072cm89": "Quảng trường",
   "1j6l5yzzuvg": "Liên kết",
-  "1tiareauifx": "Tệp"
+  "1tiareauifx": "Tệp",
+  "0azchfhqzf2": "Bản chép lời",
+  "0195qm9n4hb": "Câu hỏi khi đăng ký"
  },
  "podcast": {
   "0ucrnaq8ot7": "Xuất bản chương trình podcast với nguồn cấp mà ai cũng có thể đăng ký theo dõi.",

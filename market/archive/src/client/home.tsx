@@ -1,4 +1,4 @@
-import { defaultVenueReelTitle } from "@pol/app-kit";
+import { defaultVenueReelTitle, isArchiveText } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -16,7 +16,7 @@ import type { ArchiveProps, T } from "./store.ts";
 type UseFile = ArchiveProps["useFile"];
 type Tapes = Archive["tapes"];
 
-const kindName = (k: string, t: T): string =>
+export const kindName = (k: string, t: T): string =>
   ({
     deck: t("Slide transcripts"),
     audio: t("Recording"),
@@ -26,6 +26,8 @@ const kindName = (k: string, t: T): string =>
     file: t("Files"),
     post: t("Post"),
     link: t("Link"),
+    transcript: t("Transcript"),
+    questions: t("Sign-Up Questions"),
     text: t("Text"),
   })[k] || t("Text");
 export const kindsName = (k: string, t: T): string =>
@@ -37,6 +39,8 @@ export const kindsName = (k: string, t: T): string =>
     file: t("Files", { $ctx: "View: filter by kind, all items of this kind" }),
     post: t("Posts", { $ctx: "View: filter by kind, all items of this kind" }),
     link: t("Links", { $ctx: "View: filter by kind, all items of this kind" }),
+    transcript: t("Transcripts"),
+    questions: t("Sign-Up Questions"),
     text: t("Text", { $ctx: "View: filter by kind, all items of this kind" }),
     minutes: t("Summaries", { $ctx: "View: filter by kind, all items of this kind" }),
   })[k] || t("Text", { $ctx: "View: filter by kind, all items of this kind" });
@@ -50,6 +54,8 @@ const PATHS: Readonly<Record<string, string>> = {
   post: "M21 3L3 10.5l7.2 2.8L13 20.5 21 3zM10.2 13.3L21 3",
   link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
   text: "M4 6h16M4 12h16M4 18h10",
+  transcript: "M3 5h3M10 5h11M3 12h3M10 12h11M3 19h3M10 19h7",
+  questions: "M8 8a4 4 0 1 1 6 3.46C12 12.6 12 13 12 15M12 19h.01",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3",
   plus: "M12 5v14M5 12h14",
 };
@@ -78,7 +84,7 @@ export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
   if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;
   if (b.kind === "link") return linkParts(b).main;
-  if (b.kind === "text") return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("No name");
+  if (isArchiveText(b.kind)) return (b.body || "").replace(/\s+/g, " ").trim().slice(0, 64) || t("No name");
   return b.kind === "image" ? t("Image") : kindName(b.kind, t);
 }
 const pagesOf = (n: number | undefined, t: T): string => t("{n, plural, one {# page} other {# pages}}", { n: n || 0 });

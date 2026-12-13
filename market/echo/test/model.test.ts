@@ -145,7 +145,7 @@ test("resident adds link offline (pending triage), and non-coordinator event hos
   expect(hostModel.sources.echo.getSnapshot().reports.get(TALK)?.note).toBe("本机复盘草稿");
 
   await unwrapOutcome(hostModel.commands.publishNote.run({ target: TALK, title: "夜谈复盘", text: "公开归档复盘正文" }));
-  expect(hostDevice.records("arc/item").some((r) => r.header.by === HOST && (r.body as { kind?: string }).kind === "note")).toBe(true);
+  expect(hostDevice.records("arc/item").some((r) => r.header.by === HOST && (r.body as { kind?: string }).kind === "text")).toBe(true);
 
   await expect(unwrapOutcome(hostModel.commands.setProviderKey.run({ provider: "bocha", key: "sk-secret" }))).rejects.toThrow(
     REFUSED.coordinator,

@@ -1,4 +1,15 @@
-import { type ActionOutcome, type AppServices, hashCommandInput, local, Materials, newKey, type RecordType, record, s } from "@pol/app-kit";
+import {
+  type ActionOutcome,
+  type AppServices,
+  ARCHIVE_TEXT_LIMIT,
+  hashCommandInput,
+  local,
+  Materials,
+  newKey,
+  type RecordType,
+  record,
+  s,
+} from "@pol/app-kit";
 import type { CityView } from "@pol/contract/city";
 import type { ValueMap } from "@pol/zu";
 import {
@@ -322,6 +333,7 @@ function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
   }
   if (target === "archive_item" && preview.kind === "archive_batch") {
     if (!Array.isArray(original.items) || original.items.length !== preview.items.length) return [];
+    if (preview.items.some((item) => (item.text?.length ?? 0) > ARCHIVE_TEXT_LIMIT)) return [];
     return preview.items.map((item) =>
       prepareTarget(Materials, {
         kind: item.itemKind,
@@ -349,7 +361,7 @@ function publicTargets(deliverable: DemosDeliverable, target: AdoptTarget) {
     const tags = preview.kind === "report" ? preview.tags : [];
     return [
       prepareTarget(Materials, {
-        kind: "note",
+        kind: "text",
         title: deliverable.title,
         text: preview.kind === "report" ? preview.text : text,
         ...(deliverable.summary ? { about: deliverable.summary } : {}),

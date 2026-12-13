@@ -1,4 +1,4 @@
-import { blobSchema, CollectionChange, type Infer, local, record, s } from "@pol/app-kit";
+import { ARCHIVE_TEXT_LIMIT, blobSchema, CollectionChange, type Infer, local, record, s } from "@pol/app-kit";
 import { CatalogBody, TidyInput } from "./catalog.ts";
 import { AUTO_EVENTS, AUTO_TAG_LENGTH, AUTO_TAGS, ORDER_MAX } from "./model.ts";
 
@@ -31,7 +31,7 @@ const EditBody = s.object({
   collection: s.optional(CollectionChange),
   catalog: s.optional(CatalogBody),
   title: s.optional(s.string(120)),
-  body: s.optional(s.string(20_000)),
+  body: s.optional(s.string(ARCHIVE_TEXT_LIMIT)),
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
   pic: s.optional(Pic),

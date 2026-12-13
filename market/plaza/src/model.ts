@@ -1,4 +1,4 @@
-import type { Source } from "@pol/app-kit";
+import type { ArchiveTextKind, Source } from "@pol/app-kit";
 import type { PlazaCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -64,7 +64,7 @@ export interface ShowcasePhoto {
   readonly who?: string;
 }
 
-export type ShowcaseMaterialKind = "audio" | "deck" | "note" | "link";
+export type ShowcaseMaterialKind = "audio" | "deck" | ArchiveTextKind | "link";
 
 export interface ShowcaseMaterial {
   readonly id: string;

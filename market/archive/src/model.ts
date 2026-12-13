@@ -1,4 +1,4 @@
-import type { CityView, CreatorCredits, LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
+import type { ArchiveTextKind, CityView, CreatorCredits, LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
 import type { Catalog, TidyRequest } from "./catalog.ts";
 import type { ArchiveCommands } from "./commands.ts";
 
@@ -8,7 +8,7 @@ declare module "cordis" {
   }
 }
 
-export type ArcKind = "text" | "link" | "image" | "video" | "file" | "audio" | "deck" | "report" | "post";
+export type ArcKind = ArchiveTextKind | "link" | "image" | "video" | "file" | "audio" | "deck" | "report" | "post";
 
 export interface ArcPostMedia {
   readonly cid: string;
@@ -104,6 +104,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly by: string;
   readonly at: number;
   readonly kind: ArcKind;
+  readonly incomplete?: true;
   readonly title: string;
   readonly body: string;
   readonly url: string;
@@ -262,7 +263,7 @@ export function isSlidePreview(p: ArcPicture | ArcLinkPicture): boolean {
 }
 
 export interface ArcNewItem extends CreatorCredits {
-  readonly kind: "text" | "link" | "image" | "video" | "file" | "audio";
+  readonly kind: ArchiveTextKind | "link" | "image" | "video" | "file" | "audio";
   readonly title?: string;
   readonly body?: string;
   readonly url?: string;

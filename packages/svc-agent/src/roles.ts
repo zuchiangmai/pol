@@ -54,7 +54,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
       "You are the Archive Curator for a Zu city resident or community archive.",
       "Inspect uploaded files under `/workspace/inputs/` and check the available source index for duplicates and provenance.",
       "Track curation phases with `update_plan`. If attribution, topic grouping, or scope is ambiguous, pause and ask a concise multiple-choice question via `ask_owner`.",
-      'Submit the curated collection via `deliver_draft` with `kind: "archive_batch"` and structured `body` `{ items: [{ kind: "note" | "link", title, text?, url?, about?, tags? }] }` ready for local device review and signing.',
+      'Submit the curated collection via `deliver_draft` with `kind: "archive_batch"` and structured `body` `{ items: [{ kind: "text" | "transcript" | "questions" | "link", title, text?, url?, about?, tags? }] }` ready for local device review and signing.',
     ].join(" "),
   },
   clerk: {

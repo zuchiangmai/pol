@@ -150,7 +150,10 @@ export function Mine({ t }: { readonly t: T }): ReactNode {
   );
 }
 
-const wordsOf = (n: HTMLElement | null): string => (n?.textContent ?? "").replace(/\u00a0/g, " ").trim();
+const wordsOf = (n: HTMLElement | null, preserveWhitespace: boolean): string => {
+  const text = n?.textContent ?? "";
+  return preserveWhitespace ? text : text.replace(/\u00a0/g, " ").trim();
+};
 
 type Saved = Promise<boolean | string | undefined>;
 
@@ -161,6 +164,7 @@ export function Editable({
   ph = "",
   max = 0,
   multi = false,
+  preserveWhitespace = false,
   className,
   t,
   ...rest
@@ -171,6 +175,7 @@ export function Editable({
   readonly ph?: string;
   readonly max?: number;
   readonly multi?: boolean;
+  readonly preserveWhitespace?: boolean;
   readonly className?: string;
   readonly t: T;
   readonly "data-edit"?: string;
@@ -204,10 +209,10 @@ export function Editable({
       if (!state.timer) return;
       clearTimeout(state.timer);
       state.timer = 0;
-      const v = wordsOf(n);
+      const v = wordsOf(n, preserveWhitespace);
       if (v !== "" && v !== state.saved && !state.saving) void save.current(v).catch(() => undefined);
     };
-  }, []);
+  }, [preserveWhitespace]);
   useLayoutEffect(() => {
     const n = ref.current;
     if (n && document.activeElement !== n && m.current.saved !== value) {
@@ -215,7 +220,7 @@ export function Editable({
       m.current.saved = value;
     }
   }, [value]);
-  const text = (): string => wordsOf(ref.current);
+  const text = (): string => wordsOf(ref.current, preserveWhitespace);
   const flag = (said: string, bad: boolean): void => {
     const n = ref.current;
     if (!n) return;

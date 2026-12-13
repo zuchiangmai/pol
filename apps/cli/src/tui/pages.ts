@@ -103,6 +103,7 @@ function material(cli: Client, block: Data): Item {
       const full = { ...block, ...record(data.block) };
       const lines = [
         stamp(cli, full.at),
+        full.incomplete ? "Only part of this text is available." : "",
         text(full.desc),
         text(full.body),
         text(full.url),

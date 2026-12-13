@@ -1,3 +1,4 @@
+import { isArchiveText } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
 import { DeskCard, DeskCardLead, type DeskCardRow, DeskCardRows, DeskHead, type DeskMark } from "@pol/ui-kit/desk-card";
 import type {} from "@pol/ui-widgets/model";
@@ -121,7 +122,7 @@ export function flashItems(events: readonly ShowcaseEvent[], now: number): reado
       .slice(0, FLASH_PHOTOS)
       .map((photo) => ({ key: photo.id, event, who: photo.who ?? "", kind: "photo", photo }));
     const notes: FlashItem[] = (event.materials ?? [])
-      .filter((m) => m.kind === "note" && m.title.trim() !== "")
+      .filter((m) => isArchiveText(m.kind) && m.title.trim() !== "")
       .slice(0, FLASH_NOTES)
       .map((m) => ({ key: m.id, event, who: m.who ?? "", kind: "note", text: m.title.trim() }));
     const [first, ...rest] = photos;

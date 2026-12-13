@@ -103,7 +103,7 @@ const photo = (id: string, over: Partial<ShowcasePhoto> = {}): ShowcasePhoto => 
 
 const note = (id: string, title: string, who?: string): ShowcaseMaterial => ({
   id,
-  kind: "note",
+  kind: "text",
   title,
   meta: "",
   href: "",

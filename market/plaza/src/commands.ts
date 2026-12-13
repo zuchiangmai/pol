@@ -1,5 +1,6 @@
 import {
   type ActionOutcome,
+  ARCHIVE_TEXT_KINDS,
   type CommandData,
   type CommandDefinition,
   defineCommands,
@@ -111,7 +112,7 @@ const photoSchema = s.object({
 
 const materialSchema = s.object({
   id: s.string(),
-  kind: s.oneOf("audio", "deck", "note", "link"),
+  kind: s.oneOf("audio", "deck", ...ARCHIVE_TEXT_KINDS, "link"),
   title: s.string(),
   meta: s.string(),
   href: s.string(),

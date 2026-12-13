@@ -1,3 +1,4 @@
+import { importedTextKind } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { carryMore, MORE_CONVERTED } from "./convert-more.ts";
 import { avatarOf, cardBlocksOf, carrySites, SITE_CONVERTED } from "./convert-site.ts";
@@ -589,10 +590,10 @@ export function convert(corpus: Corpus, ctx: ConvertContext, only?: string): Pla
       const given = text(f.title, 120, "title", cut);
       const [first = "", ...rest] = raw.split("\n");
       const title = given || text(first, 120, "title", cut);
-      const note = text(first.trim() === title ? rest.join("\n").trim() : raw, 20_000, "body", cut);
-      if (title === "" || (note === "" && raw === "")) continue;
-      body = { kind: "note", title };
-      if (note !== "") body.text = note;
+      const content = first.trim() === title ? rest.join("\n").trim() : raw;
+      if (title === "" || (content === "" && raw === "")) continue;
+      body = { kind: importedTextKind(title), title };
+      if (content !== "") body.text = content;
     }
     const sharer = f.sharer !== null && typeof f.sharer === "object" ? (f.sharer as Record<string, unknown>) : undefined;
     if (sharer && typeof sharer.by === "string" && HEX.test(sharer.by)) {

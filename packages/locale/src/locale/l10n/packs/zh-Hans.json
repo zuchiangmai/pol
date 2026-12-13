@@ -423,7 +423,13 @@
   "0e7rsuvqx07": "AI 简介",
   "23hq7o4h57e": "简介语言",
   "0dl4thmswmb": "添加后，将公开文件和链接的部分文字发给本城 AI。",
-  "07fokn3j3d9": "分享者"
+  "07fokn3j3d9": "分享者",
+  "0zna1e6vthd": "转写稿",
+  "0195qm9n4hb": "报名提问",
+  "0wp27exbnpf": "目前只能查看部分正文。",
+  "0yd352r67n4": "粘贴为",
+  "0yasjxqgy4l": "链接和文本",
+  "1d8k1wwcrye": "正文太长，请缩短后重试。"
  },
  "curate": {
   "0vh88ypv7zp": "已复制",
@@ -5619,7 +5625,9 @@
   "1x0z35xvgt8": "{n, plural, other {距上次更新 # 天}}",
   "1t371eavzrv": "第 {n} 帧",
   "1wppofz9oix": "置顶橱窗活动与距上次更新天数",
-  "194i3ilfrks": "广场橱窗"
+  "194i3ilfrks": "广场橱窗",
+  "0azchfhqzf2": "转写稿",
+  "0195qm9n4hb": "报名提问"
  },
  "poap": {
   "0g0117jrqgz": "纪念章口令",

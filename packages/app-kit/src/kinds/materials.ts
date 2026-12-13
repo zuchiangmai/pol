@@ -5,13 +5,16 @@ import type { HeldRecord } from "@pol/contract/records";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import {
+  ARCHIVE_TEXT_LIMIT,
   ArchiveChannels,
   ArchiveCredits,
+  type ArchiveTextKind,
   archiveCreditsOf,
   archiveCreditUpdates,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
+  archiveItems,
   CollectionChange,
   DeckArticles,
   DeckFlips,
@@ -19,6 +22,7 @@ import {
   DeckMaterials,
   FileMaterials,
   Hidden,
+  isArchiveText,
   Marks,
   Materials,
   resolveArchiveChannels,
@@ -157,6 +161,7 @@ export interface ArchiveMaterialItem extends CreatorCredits {
   readonly ref: string;
   readonly source: MaterialSource;
   readonly kind: MaterialKind;
+  readonly textKind?: ArchiveTextKind;
   readonly title: string;
   readonly excerpt: string;
   readonly fullText?: string;
@@ -227,7 +232,7 @@ const ArcConnects = record("arc/connect", ArcConnectBody);
 const ArcEditBody = s.object({
   collection: s.optional(CollectionChange),
   title: s.optional(s.string(120)),
-  body: s.optional(s.string(20_000)),
+  body: s.optional(s.string(ARCHIVE_TEXT_LIMIT)),
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
 });
@@ -923,7 +928,8 @@ export function archiveMaterialsUnit(
         .sort((a, b) => (a.at !== b.at ? a.at - b.at : a.rawCid.compare(b.rawCid)))
         .map((e) => e.value);
       const v02 = v02FromHeld(all, city);
-      const rawItems = v02.with(Materials, parseHeld(all, Materials, city));
+      const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
+      const rawItems = archiveItems(v02, parseHeld(all, Materials, city), realTakes);
       const rawFiles = v02.with(FileMaterials, parseHeld(all, FileMaterials, city));
       const rawDecks = v02.with(DeckMaterials, parseHeld(all, DeckMaterials, city));
       const arcFlips = parseHeld(all, DeckFlips, city);
@@ -936,7 +942,6 @@ export function archiveMaterialsUnit(
       const allUpdates = archiveCreditUpdates(updates);
       const rawChannels = parseHeld(all, ArchiveChannels, city);
       const arcConnects = parseHeld(all, ArcConnects, city);
-      const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
       const realReels = parseHeld(all, Reels, city);
       const rawSpaces = parseHeld(all, SpaceItems, city);
       const rawReports = parseHeld(all, LiveReports, city);
@@ -1610,7 +1615,8 @@ export function archiveMaterialsUnit(
                 id: `arc:${itemRef}`,
                 ref: itemRef,
                 source: "archive",
-                kind: "text",
+                kind: item.body.kind === "audio" ? "audio" : "text",
+                ...(isArchiveText(item.body.kind) ? { textKind: item.body.kind } : {}),
                 title: title || (fullText.split("\n")[0]?.slice(0, 48) ?? "现场手记"),
                 excerpt: fullText.slice(0, 220),
                 fullText,
@@ -1695,7 +1701,8 @@ export function archiveMaterialsUnit(
                 ref: itemRef,
                 source: "private",
                 ...identity(item, Materials.type, "private", item.body),
-                kind: item.body.kind === "link" ? "link" : "text",
+                kind: item.body.kind === "audio" || item.body.kind === "link" ? item.body.kind : "text",
+                ...(isArchiveText(item.body.kind) ? { textKind: item.body.kind } : {}),
                 title: title || (item.body.kind === "link" ? (item.body.url ?? "不公开链接") : "不公开手记"),
                 excerpt: fullText.slice(0, 220) || (item.body.url ?? "仅自己可见的档案素材"),
                 ...(fullText ? { fullText } : {}),

@@ -1,5 +1,6 @@
 import {
   type AppContext,
+  ARCHIVE_TEXT_LIMIT,
   ArchiveCredits,
   archiveCreatorKey,
   archiveCreditsOf,
@@ -12,6 +13,7 @@ import {
   extractCameraPhotoJpeg,
   FileMaterials,
   fillTranscriptGaps,
+  isArchiveText,
   isCameraPhotoFileLike,
   type LivePackFile,
   type LiveReport,
@@ -1434,7 +1436,7 @@ export function archiveOf(
         await Materials.put(ctx.store, {
           key,
           to: to(),
-          body: clean({ kind: "note" as const, title, text: "", ...common }),
+          body: clean({ kind: "audio" as const, title, text: "", ...common }),
         });
       } else if (it.kind === "image" || it.kind === "video" || it.kind === "file") {
         if ((it.kind === "file" || it.kind === "video") && !fileOk(chanId)) throw new Error("Only images can be added here.");
@@ -1526,17 +1528,18 @@ export function archiveOf(
           }),
         });
       } else {
-        const text = String(it.body || it.title || "").trim();
-        if (text === "") throw new Error(NO.empty);
-        const title = ((it.title ?? "").trim() || (text.split("\n")[0] ?? "")).slice(0, 60).trim() || text.slice(0, 60);
+        const text = String(it.body || it.title || "");
+        if (!text.trim()) throw new Error(NO.empty);
+        if (text.length > ARCHIVE_TEXT_LIMIT) throw new Error("This text is too long. Shorten it and try again.");
+        const title = ((it.title ?? "").trim() || (text.trimStart().split("\n", 1)[0] ?? "")).slice(0, 60).trim() || text.slice(0, 60);
         key = newKey(now, text);
         await Materials.put(ctx.store, {
           key,
           to: to(),
           body: clean({
-            kind: "note" as const,
+            kind: isArchiveText(it.kind) ? it.kind : "text",
             title,
-            text: text.slice(0, 20_000),
+            text,
             ...common,
           }),
         });
@@ -1942,9 +1945,10 @@ export function archiveOf(
       }
       if (b.by !== me() && !(key === "title" && mayRename(world, b, me()))) throw new Error(NO.edit);
       if (typeof value !== "string" || (key !== "title" && key !== "body")) return;
+      if (key === "body" && value.length > ARCHIVE_TEXT_LIMIT) throw new Error("This text is too long. Shorten it and try again.");
       await writeEdit(b.ref, (was) => ({
         ...was,
-        [key]: key === "title" ? value.trim().slice(0, 120) : value.slice(0, 20_000),
+        [key]: key === "title" ? value.trim().slice(0, 120) : value,
       }));
     },
 

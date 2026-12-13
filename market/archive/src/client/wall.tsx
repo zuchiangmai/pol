@@ -5,7 +5,7 @@ import { Layers } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { catalogEntry } from "../catalog.ts";
 import type { Archive, Block, Chan } from "../model.ts";
-import { KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
+import { KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { type Near, nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
@@ -278,6 +278,7 @@ function Cell({
       <Face cell={cell} c={c} tapes={tapes} reports={reports} useFile={useFile} near={near} t={t} />
       <span className="ar-wc-cap">
         {cell.kind === "text" ? null : <b className="ar-wc-t">{name}</b>}
+        {cell.kind === "transcript" || cell.kind === "questions" ? <span className="ar-wc-summary">{kindName(cell.kind, t)}</span> : null}
         {entry ? (
           <span className="ar-wc-summary" lang={entry.lang} dir="auto">
             {entry.summary}

@@ -258,7 +258,13 @@
   "29eaw86e41u": "AI belum diaktifkan di kota ini.",
   "0e7rsuvqx07": "Ringkasan AI",
   "23hq7o4h57e": "Bahasa ringkasan",
-  "0dl4thmswmb": "Setelah file dan tautan publik ditambahkan, cuplikan isinya akan dikirim ke AI kota ini."
+  "0dl4thmswmb": "Setelah file dan tautan publik ditambahkan, cuplikan isinya akan dikirim ke AI kota ini.",
+  "0zna1e6vthd": "Transkrip",
+  "0195qm9n4hb": "Pertanyaan saat mendaftar",
+  "0wp27exbnpf": "Hanya sebagian teks ini yang tersedia.",
+  "0yd352r67n4": "Tempel sebagai",
+  "0yasjxqgy4l": "Tautan dan teks",
+  "1d8k1wwcrye": "Teks ini terlalu panjang. Persingkat dan coba lagi."
  },
  "beam": {
   "0g6lw8imbol": "Serah terima",
@@ -3460,7 +3466,9 @@
   "1na4ch2avlf": "Mendatang",
   "0978072cm89": "Alun-alun",
   "1j6l5yzzuvg": "Tautan",
-  "1tiareauifx": "Berkas"
+  "1tiareauifx": "Berkas",
+  "0azchfhqzf2": "Transkrip",
+  "0195qm9n4hb": "Pertanyaan saat mendaftar"
  },
  "podcast": {
   "0ucrnaq8ot7": "Terbitkan podcast dengan feed yang dapat dilanggan siapa saja.",

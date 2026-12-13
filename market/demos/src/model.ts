@@ -1,4 +1,4 @@
-import type { AppCommandSummary, Model, Source } from "@pol/app-kit";
+import { type AppCommandSummary, type ArchiveTextKind, isArchiveText, type Model, type Source } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
 import type { DemosCommands } from "./commands.ts";
 
@@ -702,7 +702,7 @@ interface DemosArticlePreview {
 
 interface DemosArchivePreviewItem {
   readonly id: string;
-  readonly itemKind: "link" | "note";
+  readonly itemKind: "link" | ArchiveTextKind;
   readonly title: string;
   readonly url?: string;
   readonly text?: string;
@@ -1076,9 +1076,14 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
     for (const entry of rawItems) {
       if (!isPlainRecord(entry)) continue;
       const url = typeof entry.url === "string" && /^https?:\/\//i.test(entry.url.trim()) ? entry.url.trim() : undefined;
-      const itemKind: "link" | "note" = entry.kind === "link" || url !== undefined ? "link" : "note";
+      const itemKind =
+        typeof entry.kind === "string" && isArchiveText(entry.kind)
+          ? entry.kind
+          : entry.kind === "link" || url !== undefined
+            ? "link"
+            : "text";
       const title = (typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : d.title).slice(0, 120);
-      const text = typeof entry.text === "string" && entry.text.trim() ? entry.text.trim() : undefined;
+      const text = typeof entry.text === "string" && entry.text.trim() ? entry.text : undefined;
       const about = typeof entry.about === "string" && entry.about.trim() ? entry.about.trim() : undefined;
       const desc = typeof entry.desc === "string" && entry.desc.trim() ? entry.desc.trim() : undefined;
       const tags = Array.isArray(entry.tags)
@@ -1101,9 +1106,9 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
     if (items.length === 0) {
       items.push({
         id: `${d.id}-item-0`,
-        itemKind: "note",
-        title: d.title.slice(0, 120) || "Untitled Note",
-        text: (d.body.trim() || d.summary).slice(0, 20_000),
+        itemKind: "text",
+        title: d.title.slice(0, 120) || "Untitled Text",
+        text: d.body.trim() ? d.body : d.summary,
         tags: [],
       });
     }

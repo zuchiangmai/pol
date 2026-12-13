@@ -1,6 +1,7 @@
 import {
   type ArchiveChannel,
   type ArchiveCreditUpdate,
+  type ArchiveItem,
   archiveCreditsOf,
   archiveCreditUpdates,
   type CityView,
@@ -72,7 +73,7 @@ export interface CityNow extends Pick<CityView, "seatDids"> {
 
 export interface Records {
   readonly channels: readonly Item<ArchiveChannel>[];
-  readonly items: readonly Item<Material>[];
+  readonly items: readonly ArchiveItem[];
   readonly files: readonly Item<FileMaterial>[];
   readonly decks?: readonly Item<DeckRecord>[];
   readonly flips?: readonly Item<FlipRecord>[];
@@ -587,7 +588,9 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
   const boundReports = new Set<string>();
   const validBySynth = new Map(validReports.map((v) => [`${v.item.by}~${liveReportArchiveKey(v.item.key)}`, v]));
   for (const item of r.items) {
-    const b = common(item, item.body.kind === "link" ? "link" : "text");
+    const b = common(item, item.body.kind === "note" ? "text" : item.body.kind);
+    if (item.textSource) b.revision = sha256(`${item.cid}:${item.textSource}`);
+    if (item.incomplete) b.incomplete = true;
     if (item.body.kind === "link") {
       b.url = safe(item.body.url);
       b.body = item.body.about ?? "";
@@ -914,7 +917,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     b.revision = sha256(`${b.revision}:${e.cid}`);
     if (e.body.title !== undefined && e.body.title.trim() !== "") b.title = e.body.title;
     if (!own) continue;
-    if (e.body.body !== undefined) b.body = e.body.body;
+    if (e.body.body !== undefined) {
+      b.body = e.body.body;
+      delete b.incomplete;
+    }
     if (e.body.catalog && (b.kind === "file" || b.kind === "link")) b.catalog = e.body.catalog;
     if (b.kind === "file" && b.files?.[0] && presentationFile(b.files[0]) === "pptx" && e.body.pics?.length) {
       const pages = e.body.pics.slice(0, Math.min(PREVIEW_PAGES, b.pages ?? 0));
