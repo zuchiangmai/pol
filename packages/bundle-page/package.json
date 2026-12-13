@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./modules": "./src/modules.ts",
+    "./developer-widgets": "./src/developer-widgets.ts",
     "./preview-modules": "./src/preview-modules.ts",
     "./health-modules": "./src/health-modules.ts"
   },
@@ -55,6 +56,7 @@
     "@pol/ui-tree": "*",
     "@pol/ui-widgets": "*",
     "@pol/upgrade": "*",
-    "@pol/views": "*"
+    "@pol/views": "*",
+    "cordis": "*"
   }
 }

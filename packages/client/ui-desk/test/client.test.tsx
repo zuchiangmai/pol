@@ -100,6 +100,28 @@ test("by default, the desk offers only the classic home; with now enabled it off
   expect(frame.box.querySelector("#desk-classic")).toBeNull();
 });
 
+test("the Now plugin can be removed and remounted without restarting the desk or Classic", async () => {
+  const now = await import("../src/client/now-home.ts");
+  const service = root.theme;
+  const deskModel = root["model.desk"];
+  root.layout.go("/");
+  service.setDeveloperMode(true);
+  expect(service.choose(THEMES.now)).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-now")).not.toBeNull(), { timeout: 5000 });
+  const [own] = root.registry.get(now)?.fibers ?? [];
+  if (!own) throw new Error("The Now home is missing its plugin.");
+  await own.dispose();
+  expect(service.chosen()).toBe(THEMES.classic);
+  expect(root["model.desk"]).toBe(deskModel);
+  expect(service.choose(THEMES.now)).toBe(false);
+  await vi.waitFor(() => expect(frame.box.querySelector("#desk-classic")).not.toBeNull());
+  await root.use(now);
+  expect(service.themes().map((entry) => entry.id)).toEqual([THEMES.classic, THEMES.now]);
+  expect(service.choose(THEMES.now)).toBe(true);
+  await vi.waitFor(() => expect(frame.box.querySelectorAll("#desk-now")).toHaveLength(1));
+  expect(root.slots.entriesOfSlot("main").filter((entry) => entry.options.key === "shell.home")).toHaveLength(1);
+});
+
 test("the desk hands other themes its model: the apps' looks, and a press that opens an app as the desk's own tiles do", async () => {
   const model = root.get("model.desk");
   expect(Object.keys(model?.hooks.looks.getSnapshot() ?? {})).toEqual(["id-events", "id-archive"]);
