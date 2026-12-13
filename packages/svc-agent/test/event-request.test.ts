@@ -2,6 +2,41 @@ import { expect, test } from "vitest";
 import { eventRequest, inPeriod, recentEvent } from "../src/event-request.ts";
 
 const path = "/archive/e/talk-0123456789";
+test("a quoted article title cannot request or veto a paired draft", () => {
+  for (const brief of [
+    "请生成 PPT＋转录和中文整理稿两份草稿。标题用《睡够了，为什么还有时差？》。不要发布。",
+    "请按录音与课件做两份草稿，标题为“为什么睡够了还会打瞌睡？”",
+    'Prepare both drafts. Title: "Why are we still sleepy?"',
+    'Prepare both drafts with slides and transcript. Title: "Why sleep?"',
+  ]) {
+    expect(eventRequest(`${path}\n${brief}`), brief).toMatchObject({ draft: true, slug: "talk-0123456789" });
+  }
+  expect(eventRequest(`${path} /archive/e/other-talk-aaaa123456 请做两份草稿，标题用《为什么困？》。`).draft).toBe(false);
+  expect(eventRequest(`请做两份草稿，标题用《${path}》。`).slug).toBeUndefined();
+  for (const text of [
+    "标题用《帮我做两份草稿》",
+    "请帮我整理标题《为什么要睡觉？》",
+    "请只改两篇草稿的标题为《为什么困？》",
+    "请做两份草稿。标题为《为什么睡觉？》。不要出稿。",
+    "请给两份稿写个标题，标题用《为什么困？》。",
+    'Please write only the title for both drafts. Title: "Why sleep?"',
+    'Change the titles of both drafts. Title: "Why sleep?"',
+    'Use both the slides and transcript to write one article. Title: "Why sleep?"',
+    "请帮我整理，标题为《为什么困？》，仅修改标题。",
+    "只改标题，帮我整理这场活动的标题《怎么记录？》。",
+    "只看素材，标题用《为什么要睡觉？》。",
+    'Go ahead. Title: "Why are we still sleepy?"',
+    "请生成两份草稿。标题用《为什么睡够了还会困？》。先不要写。",
+    "请解释为什么没有写两份草稿。标题用《早餐时间》。",
+    'Prepare both drafts. Title: "Why sleep?" Do not write any drafts.',
+    'Title: "Please prepare both drafts"',
+    "请帮我整理这场活动的素材清单，标题用《为什么要规律作息？》。",
+    "这场活动已经有整理稿了吗？标题用《为什么要规律作息？》。",
+  ]) {
+    expect(eventRequest(`${path}\n${text}`).draft, text).toBe(false);
+  }
+});
+
 test("inventory and questions do not start a writing job", () => {
   for (const text of [
     "这场讲座有没有写过图文稿？",

@@ -9,10 +9,10 @@ import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, 
 import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, botSkillFiles } from "../src/bot-skills.ts";
-import { editorialSkills } from "../src/editorial-skills.ts";
+import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
 import { buildPolPiBridgeSource } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import { recapRoutineContext } from "../src/roles.ts";
+import { buildRoleSystemPrompt, recapRoutineContext } from "../src/roles.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -165,6 +165,23 @@ function skillHarness(...inputs: Record<string, unknown>[]) {
   });
   return { ...h, requests };
 }
+
+test("the article brief controls presentation without changing the shared skills or the transcript", () => {
+  const before = JSON.stringify(editorialSkills);
+  for (const prompt of [buildRoleSystemPrompt("editor"), editorialInstructions(true), editorialInstructions(false)]) {
+    expect(prompt).not.toMatch(
+      /third-person editorial|Identify the speaker and setting|Put audience questions and replies in distinct paragraphs/i,
+    );
+    expect(prompt).toContain("article brief");
+  }
+  for (const audio of [true, false]) {
+    const prompt = editorialInstructions(audio);
+    expect(prompt).toContain("Never write, summarize, translate or edit this body");
+    expect(prompt).toContain("exact original words");
+    expect(prompt).toContain("No public actions");
+  }
+  expect(JSON.stringify(editorialSkills)).toBe(before);
+});
 
 test("an eligible custom city bot can read the shared editorial skills and request its own complete, editable copy", async () => {
   const template = editorialSkills.find((skill) => skill.name === "event-recap");

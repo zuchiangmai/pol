@@ -839,6 +839,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       });
       advance(86_400_000);
       let calls = 0;
+      let writingRequest = "";
       const { provider, gate, runner, routines } = agentProvider({
         config,
         city: CITY,
@@ -850,9 +851,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         completer: {
           provider: "Mock",
           model: "editor",
-          async chat() {
+          async chat(req) {
             const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
             if (++calls !== 2) return answer;
+            writingRequest = req.messages.map((message) => message.content).join("\n");
             const draft = (edition: string, blocks?: object[]) => ({
               type: "function",
               id: edition,
@@ -894,7 +896,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       await runner.drain();
       await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
       const named = "整理昨晚的社区花园工作坊。把 PPT 配上转录，再写一篇图文稿。先别发。";
-      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+      const linked = `请帮我整理这场讲座，做PPT＋转录和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}。标题用《为什么要留一片空地？》。`;
       if (typeof first.job !== "string") throw new Error("Missing initial turn");
       const job = (await provider.call("say", { job: first.job, text: selection === "title" ? named : linked }, ctx)).job;
       if (typeof job !== "string") throw new Error("Missing event draft");
@@ -904,6 +906,8 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(result.state).toBe("done");
       expect(result.deliverables).toHaveLength(2);
       expect(store.recap(job)?.event).toBe(event);
+      expect(writingRequest).toContain(selection === "title" ? named : linked);
+      expect(writingRequest).toContain("article brief");
       expect(store.getJob(job)?.deliverables[1]?.body).toContain("[0:01] A public talk.");
       expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
       expect((await provider.call("start", { ...bot, ask: selection === "title" ? linked : named }, ctx)).job).toBe(job);
@@ -1399,6 +1403,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const firstCount = await writer.runOnce();
     expect(firstCount).toBe(1);
     expect(calls).toHaveLength(4);
+    for (const messages of calls) {
+      const prompt = messages[0]?.content;
+      expect(prompt).not.toMatch(/first-person voice|core question and speaker|audience Q&A at the end/i);
+    }
+    expect(calls[0]?.[0]?.content).toContain("reasoning");
+    expect(calls[0]?.[0]?.content).toContain("Never name audience members");
 
     const cityStore = storage.existing(CITY);
     const cityArticles = cityStore?.select({ type: "arc/article", to: CITY }) ?? [];
