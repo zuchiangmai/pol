@@ -1,3 +1,4 @@
+import { hashCommandInput } from "@pol/app-kit";
 import type { ValueMap } from "@pol/zu";
 import { cleanPluginsList, inferBotIdForTask } from "./bots.ts";
 import {
@@ -359,15 +360,37 @@ export function parseMemoryItem(raw: unknown, fallbackKey?: string): DemosMemory
   };
 }
 
-export function serializeMemoryItem(mem: DemosMemoryItem): ValueMap {
-  return {
-    id: mem.id,
-    bot: mem.bot,
-    topic: mem.topic,
-    text: mem.text,
-    tainted: mem.tainted,
-    updatedAt: mem.updatedAt,
-  };
+export interface CachedMemory {
+  readonly key: string;
+  readonly item: DemosMemoryItem;
+  readonly localOnly: boolean;
+}
+
+export type MemoryCache = ReadonlyMap<string, ReadonlyMap<string, CachedMemory>>;
+
+export function memoryScope(owner: string, bot: string): string {
+  return JSON.stringify([owner, bot]);
+}
+
+export function cacheMemory(scope: string, item: DemosMemoryItem, localOnly = false): CachedMemory {
+  return { key: `memory.${hashCommandInput({ scope, id: item.id })}`, item, localOnly };
+}
+
+export function readMemories(owner: string, rows: readonly { key: string; value: ValueMap }[]): MemoryCache {
+  const memories = new Map<string, Map<string, CachedMemory>>();
+  for (const { key, value } of rows) {
+    const item = parseMemoryItem(value, key);
+    if (!item) continue;
+    const scope = memoryScope(owner, item.bot);
+    const legacyOffline = key === item.id && /^mem_[0-9a-f]{10}$/.test(item.id);
+    const current = cacheMemory(scope, item, value.localOnly === true || legacyOffline);
+    const entries = memories.get(scope) ?? new Map<string, CachedMemory>();
+    if (key === current.key) entries.set(item.id, current);
+    else if (key === item.id && !entries.has(item.id)) entries.set(item.id, { ...current, key });
+    else continue;
+    memories.set(scope, entries);
+  }
+  return memories;
 }
 
 export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRoutineItem | undefined {

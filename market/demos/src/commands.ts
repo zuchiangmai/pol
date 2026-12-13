@@ -217,6 +217,7 @@ export interface DemosCommandOps {
     readonly job?: string;
     readonly bot?: string;
   }): Promise<ActionOutcome<DispatchResult>>;
+  syncMemories(bot: string): Promise<void>;
   saveMemory(input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>>;
   deleteMemory(input: {
     readonly id: string;
@@ -592,9 +593,9 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       }),
       async run(args) {
         await ops.ensureReady();
-        const snap = ops.snapshot();
-        const targetBot = args.bot?.trim() || snap.activeBot.id;
-        const list = snap.memories.filter((m) => m.bot === targetBot);
+        const targetBot = args.bot?.trim() || ops.snapshot().activeBot.id;
+        await ops.syncMemories(targetBot);
+        const list = ops.snapshot().memories.filter((m) => m.bot === targetBot);
         const page = paginateByKey(list, (m) => m.id, args.limit, args.cursor);
         return {
           ok: true,
