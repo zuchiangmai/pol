@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
@@ -269,6 +269,13 @@ test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning s
     if (!fastDir) throw new Error("Expected fast workspace");
     expect(readFileSync(join(fastDir, "notes/summary.md"), "utf8")).toBe("kept intact");
     expect(fastVm.shellCommands).toEqual([]);
+
+    symlinkSync(root, join(fastDir, "escape"));
+    const escapingArchive = await fastSandbox.exportWorkspace?.("job-fast", 10_000);
+    rmSync(join(fastDir, "escape"), { force: true });
+    if (!escapingArchive) throw new Error("Expected escaping archive");
+    await expect(fastSandbox.importWorkspace?.("job-fast", escapingArchive, 10_000)).rejects.toThrow();
+    expect(readFileSync(join(fastDir, "notes/summary.md"), "utf8")).toBe("kept intact");
 
     await shellSandbox.importWorkspace?.("job-shell", archive, 15_000);
     const shellDir = shellVm.vmDirs.values().next().value?.workspace;

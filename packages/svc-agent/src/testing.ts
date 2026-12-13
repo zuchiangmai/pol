@@ -5,6 +5,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -124,7 +125,7 @@ const EXPORT_WORKSPACE_SH =
 const STAGE_SETUP_PREFIX = `${ENSURE_WORKSPACE_SH} && mkdir -p `;
 const STAGE_SETUP_MID = " && umask 077 && set -C && ";
 const VERIFY_PREFIX = "digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ";
-const VERIFY_MID = ') && test "${digest%% *}" = "';
+const VERIFY_MID = [') && test "$', '{digest%% *}" = "'].join("");
 
 function invokesPi(code: string, env: Readonly<Record<string, string>>): boolean {
   return code.includes(PI_COMMAND) || (Boolean(env.POL_BRIEF) && code.includes("exec pi --provider pol-gate"));
@@ -411,7 +412,8 @@ function parseTarArchive(tarBytes: Uint8Array): ParsedTarEntry[] {
     }
 
     const name = readTarString(header.subarray(0, 100));
-    const prefix = readTarString(header.subarray(345, 500));
+    const magic = readTarString(header.subarray(257, 263));
+    const prefix = magic === "ustar" || magic === "ustar " ? readTarString(header.subarray(345, 500)) : "";
     const rawPath = paxPath ?? nextLongName ?? (prefix ? `${prefix}/${name}` : name);
     const linkname = paxLink ?? nextLongLink ?? readTarString(header.subarray(157, 257));
     paxPath = undefined;
@@ -425,6 +427,15 @@ function parseTarArchive(tarBytes: Uint8Array): ParsedTarEntry[] {
       if (normalized.startsWith("/") || normalized === ".." || normalized.startsWith("../")) {
         throw new Error(`tar entry "${rawPath}" escapes workspace`);
       }
+      if (typeflag === "2") {
+        if (!linkname || linkname.startsWith("/")) {
+          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
+        }
+        const resolvedLink = posix.normalize(posix.join(posix.dirname(normalized), linkname));
+        if (resolvedLink === ".." || resolvedLink.startsWith("../") || resolvedLink.startsWith("/")) {
+          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
+        }
+      }
       entries.push({ relPath: normalized, typeflag, mode, data: payload, linkname });
     }
     offset = nextOffset;
@@ -432,18 +443,33 @@ function parseTarArchive(tarBytes: Uint8Array): ParsedTarEntry[] {
   return entries;
 }
 
+function assertNoSymlinkAncestors(destDir: string, relPath: string): void {
+  const parts = relPath.split("/");
+  let current = destDir;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    current = join(current, part);
+    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`tar entry "${relPath}" traverses symlinked directory`);
+    }
+  }
+}
+
 function extractTarEntries(destDir: string, entries: readonly ParsedTarEntry[]): void {
   for (const entry of entries) {
     const full = join(destDir, entry.relPath);
-    if (!full.startsWith(`${destDir}/`)) throw new Error(`tar target escapes workspace`);
+    if (!full.startsWith(`${destDir}/`)) throw new Error("tar target escapes workspace");
+    assertNoSymlinkAncestors(destDir, entry.relPath);
     if (entry.typeflag === "5") {
-      mkdirSync(full, { recursive: true, mode: entry.mode || 0o755 });
+      mkdirSync(full, { recursive: true, mode: (entry.mode || 0o755) | 0o700 });
     } else if (entry.typeflag === "2") {
       mkdirSync(dirname(full), { recursive: true });
       rmSync(full, { recursive: true, force: true });
       symlinkSync(entry.linkname, full);
     } else if (entry.typeflag === "0") {
       mkdirSync(dirname(full), { recursive: true });
+      rmSync(full, { recursive: true, force: true });
       writeFileSync(full, entry.data, { mode: entry.mode || 0o644 });
     }
   }
@@ -589,17 +615,17 @@ function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
         const archiveBytes = readFileSync(archiveLocal);
         const actualHex = createHash("sha256").update(archiveBytes).digest("hex");
         if (actualHex !== verify.expectedHex) return { stdout: "", stderr: "archive digest mismatch", exitCode: 1 };
-        let parsedEntries: ParsedTarEntry[];
+        mkdirSync(dirs.tmp, { recursive: true });
+        const stageDir = mkdtempSync(join(dirs.tmp, "restore-"));
         try {
-          parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
+          const parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
+          extractTarEntries(stageDir, parsedEntries);
+          rmSync(dirs.workspace, { recursive: true, force: true });
+          renameSync(stageDir, dirs.workspace);
         } catch (err) {
+          rmSync(stageDir, { recursive: true, force: true });
           return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
         }
-        mkdirSync(dirs.workspace, { recursive: true });
-        for (const child of readdirSync(dirs.workspace)) {
-          rmSync(join(dirs.workspace, child), { recursive: true, force: true });
-        }
-        extractTarEntries(dirs.workspace, parsedEntries);
         rmSync(archiveLocal, { force: true });
         return { stdout: "", stderr: "", exitCode: 0 };
       }
