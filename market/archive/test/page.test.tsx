@@ -90,13 +90,13 @@ test("the home opens on the city's space with 我的 after it, and choosing a sp
   expect(asked.filter((a) => a[0] === "setPref")).toEqual([["setPref", "space", "me"]]);
 });
 
-test("remembered, 我的 is the person's own space: their topics, the materials they shared, 新建专题", async () => {
+test("remembered, 我的 is the person's own space: their topics, works naming them as creator, 新建专题", async () => {
   const box = await page("", { pref: { space: "me" } });
   expect(tabsOf(box)).toEqual([
     ["测试城", "false"],
     ["我的", "true"],
   ]);
-  expect(headOf(box)).toEqual(["小明", "专题 1 个·素材 5 件"]);
+  expect(headOf(box)).toEqual(["小明", "专题 1 个·素材 4 件"]);
   expect(box.querySelector(".ar-sp-head .btn")).toBeNull();
   expect(rowsOf(box)).toEqual([`/archive/c/${short(data.TOPIC)}`]);
   expect(box.querySelector(".ar-row-by")).toBeNull();
@@ -105,7 +105,7 @@ test("remembered, 我的 is the person's own space: their topics, the materials 
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).not.toBeNull();
   expect(box.querySelector(".ar-rest")).toBeNull();
   await act(async () => blocksView(box));
-  expect(wallOf(box)).toEqual([data.LOOSE, data.MINUTES, data.TEXT, data.DOC, data.NOTE]);
+  expect(wallOf(box)).toEqual([data.LOOSE, data.MINUTES, data.TEXT, data.DOC]);
 });
 
 test("on a wide screen the choice of space and 添加素材 are at the top bar's right, the city first; the search box is at the head's right", async () => {
@@ -185,13 +185,13 @@ test("the person's own page is 我的 with its choice of space; choosing the cit
 test("someone else's page is their space, with no garden button and no choice of space", async () => {
   const box = await page(`u/${data.ADA}`);
   expect(tabsOf(box)).toEqual([]);
-  expect(headOf(box)).toEqual(["阿达", "专题 0 个·素材 4 件"]);
+  expect(headOf(box)).toEqual(["阿达", "专题 0 个·素材 3 件"]);
   expect(box.querySelector(".ar-sp-head .btn")).toBeNull();
   expect(box.querySelector(".ar-none")?.textContent).toBe("暂无专题");
   expect(box.querySelector(".ar-sp-tools .ar-new-t")).toBeNull();
   expect(box.querySelector(".ar-add-b")).toBeNull();
   await act(async () => blocksView(box));
-  expect(wallOf(box)).toEqual([data.LINK, data.PHOTO, data.AUDIO, data.HIDDEN]);
+  expect(wallOf(box)).toEqual([data.PHOTO, data.AUDIO, data.HIDDEN]);
 });
 
 test("an event's page is one wall: recordings and minutes first and wide, each cell a link to the block in this page", async () => {
@@ -1272,7 +1272,7 @@ test("channels, blocks, and contributor pages use readable slugs and @handles wh
 test("wall cards hide uploaders when creator is unspecified and show explicit creators, while detail separates 创作者 from 上传者", async () => {
   const base = archiveOf({});
   const unattributed = withBlock(base, data.LINK, { sharer: null });
-  const attributed = withBlock(unattributed, data.TEXT, { sharer: { who: "Vitalik" } });
+  const attributed = withBlock(unattributed, data.TEXT, { sharer: { who: "Desk" }, creator: [{ name: "Studio" }] });
 
   const wall = await page(`c/${data.EVENT}`, {}, undefined, [], { useArchive: hookOf(cell(attributed)) });
   expect(wall.querySelector(".ar-wall-wrap > .ar-wall")).not.toBeNull();
@@ -1280,7 +1280,8 @@ test("wall cards hide uploaders when creator is unspecified and show explicit cr
   expect(linkMeta).not.toContain("阿达");
   expect(linkMeta).toBe("昨天");
   const textMeta = wall.querySelector(`[data-block="${data.TEXT}"] .ar-wc-by`)?.textContent ?? "";
-  expect(textMeta).toContain("Vitalik");
+  expect(textMeta).toContain("Studio");
+  expect(textMeta).not.toContain("Desk");
   await unmount();
 
   const detailNoEdit = await drawWith(`c/${data.EVENT}/b/${data.LINK}`, data.LINK, { sharer: null });
@@ -1288,9 +1289,30 @@ test("wall cards hide uploaders when creator is unspecified and show explicit cr
   expect(rowOf(detailNoEdit, "上传者")?.querySelector("dd")?.textContent).toBe("阿达");
   await unmount();
 
-  const detailCanEdit = await drawWith(`c/${data.EVENT}/b/${data.TEXT}`, data.TEXT, { sharer: null });
+  const detailCanEdit = await drawWith(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, { sharer: null });
   expect(rowOf(detailCanEdit, "创作者")?.querySelector(".ar-sharer-none")?.textContent).toBe("未指定");
   expect(rowOf(detailCanEdit, "上传者")?.querySelector("dd")?.textContent).toBe("小明");
+});
+
+test("an explicit creator links to Garden and a correction can remove it without changing the uploader", async () => {
+  const asked: unknown[][] = [];
+  const w = withBlock(archiveOf({}), data.TEXT, {
+    creator: [{ did: "did:web:author.example", name: "Author" }],
+    sharer: { who: "Desk" },
+  });
+  const box = await page(`c/${data.EVENT}/b/${data.TEXT}`, {}, undefined, asked, {
+    useArchive: hookOf(cell(w)),
+    useNames: hookOf(cell({ of: data.nameOf, handle: (did: string) => (did === "did:web:author.example" ? "writer" : undefined) })),
+  });
+  const row = rowOf(box, "创作者");
+  expect(row?.querySelector("a")?.textContent).toBe("Author");
+  expect(row?.querySelector("a")?.getAttribute("href")).toBe("/@writer");
+  expect(rowOf(box, "上传者")?.querySelector("dd")?.textContent).toBe("小明");
+  await act(async () => click(box, ".ar-sharer-e"));
+  await act(async () => click(document.body, ".ui-credit-name button"));
+  await act(async () => click(document.body, '.ar-sheet-acts button[data-variant="primary"]'));
+  expect(asked.find((call) => call[0] === "setCredits")).toEqual(["setCredits", data.TEXT, {}, undefined]);
+  expect(asked.some((call) => call[0] === "edit")).toBe(false);
 });
 
 test("a document has one localized summary, selectable keywords and a cross-language search match on the personal shelf", async () => {

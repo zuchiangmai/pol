@@ -19,6 +19,8 @@ import {
   Poster,
   type Run,
   rejected,
+  SpeakerLine,
+  speakersOf,
   Unheld,
   WhenWhere,
 } from "./parts.tsx";
@@ -128,6 +130,7 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
   const p = phase(e, now);
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
+  const speakers = speakersOf(e);
   const hosts = e.hosts.length ? e.hosts : [e.host];
   const go = `/events/${evSlug(k, e)}`;
   const faces = e.src ? facesOf(e) : [];
@@ -140,7 +143,11 @@ function Body({ k, e, run }: { readonly k: Kit; readonly e: Ev; readonly run: Ru
       <Poster k={k} e={e} kind="big" cover={coverOf(e)} />
       {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
       <h2 className="ev-drawer-t">{e.title || t("No name")}</h2>
-      {e.src ? (
+      {speakers.length ? (
+        <p className="ev-card-m ev-drawer-hosts">
+          <SpeakerLine k={k} people={speakers} />
+        </p>
+      ) : e.src ? (
         <p className="ev-card-m ev-drawer-hosts">
           {faces.map((f) => (
             <FaceIcon key={faceKey(f)} f={f} size={18} />

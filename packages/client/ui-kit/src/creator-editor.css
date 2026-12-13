@@ -1,0 +1,14 @@
+.ui-credit-editor { display: grid; min-width: 0; gap: var(--ui-space-2); }
+.ui-credit-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-1); }
+.ui-credit-row .ui-button { padding-inline: var(--ui-space-2); font-size: var(--ui-text-sm); }
+.ui-credit-name {
+  display: inline-flex; align-items: center; gap: var(--ui-space-1); max-width: 100%; padding-inline: var(--ui-space-2); box-sizing: border-box;
+  min-height: 32px; border-radius: var(--ui-radius-md); background: var(--ui-soft); color: var(--ui-ink); font-size: var(--ui-text-sm);
+}
+.ui-credit-name > span { overflow-wrap: anywhere; }
+.ui-credit-name button {
+  flex: none; display: grid; place-items: center; width: 28px; height: 32px; background: transparent; color: var(--ui-muted);
+  border: 0; padding: 0; cursor: pointer; border-radius: var(--ui-radius-sm);
+}
+.ui-credit-name button:hover { color: var(--ui-ink); background: var(--ui-hover); }
+.ui-credit-name button:focus-visible { outline: 2px solid var(--ui-focus); }

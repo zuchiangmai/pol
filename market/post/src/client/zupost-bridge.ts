@@ -1,4 +1,4 @@
-import { type DeckArticleContent, readDeckArticle } from "@pol/app-kit";
+import { CreatorCredits, type DeckArticleContent, readDeckArticle, ref } from "@pol/app-kit";
 import { useEffect, useState } from "react";
 import { archivePairs, availableDrafts, type RecapEdition, recapEdition } from "../bridge-pairs.ts";
 import { receiptContext } from "../bridge-receipts.ts";
@@ -17,6 +17,7 @@ import type {
   SocialPlatform,
   UpsertExternalReceiptInput,
 } from "../model.ts";
+import { creditsOf, materialEvent } from "../model.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
 
@@ -54,7 +55,7 @@ type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" |
   readonly assetCids?: readonly string[];
 };
 
-interface CityDraftSummary extends RecapEdition {
+interface CityDraftSummary extends RecapEdition, CreatorCredits {
   readonly id: string;
   readonly origin?: "archive-deck";
   readonly format: "article" | "short";
@@ -68,6 +69,7 @@ interface CityDraftSummary extends RecapEdition {
   readonly deckSections?: readonly CityDeckSectionSummary[];
   readonly deckArticles?: Readonly<Record<string, readonly CityDeckSectionSummary[]>>;
   readonly articleLangs?: readonly string[];
+  readonly articleRefs?: Readonly<Record<string, string>>;
   readonly articleBlocks?: readonly CityArticleBlock[];
   readonly assetCids?: readonly string[];
   readonly assets?: readonly CityAssetSummary[];
@@ -103,7 +105,7 @@ interface ZuPostScheduleSegmentInput {
   readonly media?: readonly ZuPostScheduleMediaInput[];
 }
 
-interface ZuPostScheduleInput {
+interface ZuPostScheduleInput extends CreatorCredits {
   readonly cityHost?: string;
   readonly cityDid?: string;
   readonly viewerDid?: string;
@@ -236,6 +238,10 @@ function matchesBridgeScope(obj: Readonly<Record<string, unknown>>, snap: PostSn
   return true;
 }
 
+function parseCredits(raw: unknown): CreatorCredits | undefined {
+  return CreatorCredits.is(raw) ? creditsOf(raw) : undefined;
+}
+
 function parseSchedulePayload(
   raw: unknown,
   snap: PostSnapshot,
@@ -243,6 +249,8 @@ function parseSchedulePayload(
   if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid schedule payload." };
   const obj: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
   if (!matchesBridgeScope(obj, snap)) return { ok: false, error: "City session mismatch." };
+  const credits = parseCredits(obj);
+  if (!credits) return { ok: false, error: "Invalid creator credits." };
   if (typeof obj.runAt !== "number" || !Number.isFinite(obj.runAt) || obj.runAt <= Date.now()) {
     return { ok: false, error: "Choose a time in the future." };
   }
@@ -355,6 +363,7 @@ function parseSchedulePayload(
       ...(snap.me ? { viewerDid: snap.me } : {}),
       ...(snap.cityDid ? { cityDid: snap.cityDid } : {}),
       ...(typeof obj.cityHost === "string" ? { cityHost: obj.cityHost } : {}),
+      ...credits,
       runAt: Math.round(obj.runAt),
       ...(title ? { title } : {}),
       ...(eventId ? { eventId } : {}),
@@ -412,7 +421,7 @@ async function buildEditorialSuggestions(
     let figIdx = 0;
     for (const item of snap.archiveMaterials ?? []) {
       if (figIdx >= 2 || suggestions.length >= 4) break;
-      if (item.kind !== "image" || item.eventRef !== input.eventId) continue;
+      if (item.kind !== "image" || materialEvent(item) !== input.eventId) continue;
       const cid = (item.cid ?? item.fileCid ?? "").trim();
       if (!cid || usedSet.has(cid)) continue;
       usedSet.add(cid);
@@ -461,7 +470,8 @@ async function buildEditorialSuggestions(
 function parseUpsertPayload(raw: unknown, snap: PostSnapshot): UpsertExternalReceiptInput | null {
   if (!raw || typeof raw !== "object") return null;
   const obj: Record<string, unknown> = Object.fromEntries(Object.entries(raw));
-  if (typeof obj.platform !== "string" || typeof obj.url !== "string") return null;
+  const credits = parseCredits(obj);
+  if (typeof obj.platform !== "string" || typeof obj.url !== "string" || !credits) return null;
   if (obj.cityHost !== undefined && obj.cityHost !== window.location.host) return null;
   if (!snap.me || (obj.viewerDid !== undefined && obj.viewerDid !== snap.me)) return null;
   if (obj.cityDid !== undefined && (!snap.cityDid || obj.cityDid !== snap.cityDid)) return null;
@@ -504,9 +514,11 @@ function parseUpsertPayload(raw: unknown, snap: PostSnapshot): UpsertExternalRec
         .slice(0, 20)
     : undefined;
   const event = typeof obj.event === "string" ? obj.event : typeof obj.eventId === "string" ? obj.eventId : undefined;
-  const from = Array.isArray(obj.from) ? obj.from.filter((v): v is string => typeof v === "string") : undefined;
+  const refs = obj.from ?? obj.fromRefs;
+  const from = Array.isArray(refs) ? refs.filter((v): v is string => typeof v === "string") : undefined;
   const archiveDraft = typeof obj.archiveDraft === "boolean" ? obj.archiveDraft : undefined;
   const input: UpsertExternalReceiptInput = {
+    ...credits,
     viewerDid: snap.me,
     ...(snap.cityDid ? { cityDid: snap.cityDid } : {}),
     platform: obj.platform,
@@ -552,6 +564,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
   const deckDocFile = item.deck?.files.find((f) => f.cid && isDeckDocument(f.type));
   const docCid = deckDocFile?.cid ?? (item.deck && isDeckDocument(item.fileMime) ? item.fileCid : undefined);
   const docMime = deckDocFile?.type ?? item.fileMime;
+  const authorName = item.creator?.flatMap((p) => (p.name ? [p.name] : [])).join(", ");
   const docExt = mimeExtension(docMime);
   const docName = deckDocFile?.name || `${item.title || "slides"}.${docExt}`;
   return {
@@ -561,8 +574,9 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
     kind: item.deck ? "deck" : item.kind,
     title: item.title,
     at: item.at,
-    ...(item.authorNameOverride ? { authorName: item.authorNameOverride } : {}),
-    ...(item.eventRef ? { eventId: item.eventRef } : {}),
+    ...creditsOf(item),
+    ...(authorName ? { authorName } : {}),
+    ...(materialEvent(item) ? { eventId: materialEvent(item) } : {}),
     ...(item.eventTitle ? { eventTitle: item.eventTitle } : {}),
     ...(item.channelRef ? { collectionId: item.channelRef } : {}),
     ...(item.channelTitle ? { collectionTitle: item.channelTitle } : {}),
@@ -657,6 +671,7 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
   const assetCids = assets.map((a) => a.cid);
   return {
     id: draft.id,
+    ...creditsOf(draft),
     ...recapEdition(draft, drafts),
     format: draft.format === "article" ? "article" : "short",
     title,
@@ -720,6 +735,7 @@ function mapPostedForZuPost(note: PublishedNote): Readonly<Record<string, unknow
   const title = combined.split("\n")[0]?.slice(0, 90) || "Published Post";
   return {
     key: note.key,
+    ...creditsOf(note),
     at: note.at,
     title,
     excerpt: combined.slice(0, 240),
@@ -752,20 +768,22 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
   const imageAssetsByEvent = new Map<string, CityAssetSummary[]>();
   const notesPerEvent = new Map<string, number>();
   for (const m of materials) {
-    if (m.kind === "text" && m.eventRef) notesPerEvent.set(m.eventRef, (notesPerEvent.get(m.eventRef) ?? 0) + 1);
-    if (m.kind !== "image" || !m.eventRef) continue;
+    const event = materialEvent(m);
+    if (m.kind === "text" && event) notesPerEvent.set(event, (notesPerEvent.get(event) ?? 0) + 1);
+    if (m.kind !== "image" || !event) continue;
     const cid = m.cid ?? m.fileCid;
     if (!cid) continue;
-    const list = imageAssetsByEvent.get(m.eventRef) ?? [];
+    const list = imageAssetsByEvent.get(event) ?? [];
     if (!list.some((a) => a.cid === cid)) {
       list.push(buildArchiveAssetSummary(cid, m.mime ?? m.fileMime ?? "image/jpeg", m.title || "photo", m.size ?? 0, m.ref));
     }
-    imageAssetsByEvent.set(m.eventRef, list);
+    imageAssetsByEvent.set(event, list);
   }
 
   const raw: CityDraftSummary[] = [];
 
   for (const item of materials) {
+    const eventId = materialEvent(item);
     if (item.deck) {
       const deckFiles = item.deck.files;
       const assets = deckFiles.flatMap((f, idx) =>
@@ -789,12 +807,14 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
 
       const deckArticlesByLang: Record<string, readonly CityDeckSectionSummary[]> = {};
       const articleLangs: string[] = [];
+      const articleRefs: Record<string, string> = {};
       for (const artRef of item.deck.articles) {
         const langKey = artRef.lang.trim() || "original";
         if (!articleLangs.includes(langKey)) articleLangs.push(langKey);
         const hydratedArt = deckArticles?.get(artRef.cid);
         if (hydratedArt) {
           deckArticlesByLang[langKey] = mapArticleSections(hydratedArt);
+          if (artRef.by && artRef.key) articleRefs[langKey] = ref(artRef.by, artRef.key);
         }
       }
 
@@ -822,10 +842,11 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         title: primaryHydratedArt?.title || item.title,
         lead,
         plainText,
-        ...(item.eventRef ? { eventId: item.eventRef } : {}),
-        fromRefs: [item.ref],
+        ...(eventId ? { eventId } : {}),
+        fromRefs: [item.ref, ...(articleRefs[primaryLangKey] ? [articleRefs[primaryLangKey]] : [])],
         mediaCount: assetCids.length,
         updatedAt: item.at,
+        ...(Object.keys(articleRefs).length ? { articleRefs } : {}),
         ...(deckSections ? { deckSections } : {}),
         ...(Object.keys(deckArticlesByLang).length > 0 ? { deckArticles: deckArticlesByLang } : {}),
         ...(articleLangs.length > 0 ? { articleLangs } : {}),
@@ -844,7 +865,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         .filter((p) => p !== "");
       const format: "article" | "short" =
         plainText.length >= 240 || paragraphs.length >= 2 || item.ref.includes("~venue-note-") ? "article" : "short";
-      const eventAssets = item.eventRef && notesPerEvent.get(item.eventRef) === 1 ? (imageAssetsByEvent.get(item.eventRef) ?? []) : [];
+      const eventAssets = eventId && notesPerEvent.get(eventId) === 1 ? (imageAssetsByEvent.get(eventId) ?? []) : [];
       const ownCid = item.cid ?? (item.fileMime?.startsWith("image/") ? item.fileCid : undefined);
       const ownAsset = ownCid
         ? [buildArchiveAssetSummary(ownCid, item.mime ?? item.fileMime ?? "image/jpeg", item.title || "cover", item.size ?? 0, item.ref)]
@@ -858,7 +879,7 @@ function collectArchiveDraftSummaries(snap: PostSnapshot, deckArticles?: Readonl
         title: item.title,
         lead,
         plainText,
-        ...(item.eventRef ? { eventId: item.eventRef } : {}),
+        ...(eventId ? { eventId } : {}),
         fromRefs: [item.ref],
         mediaCount: assetCids.length,
         updatedAt: item.at,

@@ -1,8 +1,9 @@
-import { type Infer, local, newKey, s } from "@pol/app-kit";
+import { creatorFields, type Infer, local, newKey, s } from "@pol/app-kit";
 import {
   type ArticleBlock,
   type ArticleBlockKind,
   type ArticleFigureWidth,
+  creditsOf,
   DEFAULT_MATERIAL_PREFS,
   type DraftFormat,
   type DraftTarget,
@@ -90,6 +91,7 @@ const ArticleBlockLocal = s.object({
 });
 
 export const DraftSchema = s.object({
+  ...creatorFields,
   id: s.string(64),
   format: s.optional(s.oneOf("short", "article")),
   title: s.optional(s.string(300)),
@@ -418,6 +420,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     pinned: raw.pinned,
     updatedAt: raw.updatedAt,
     ...(raw.scheduledAt !== undefined ? { scheduledAt: raw.scheduledAt } : {}),
+    ...creditsOf(raw),
     ...(raw.event?.trim() ? { event: raw.event.trim().slice(0, 600) } : {}),
     ...(raw.from && raw.from.length > 0 ? { from: raw.from } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),
@@ -460,6 +463,7 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
     pinned: draft.pinned,
     updatedAt: now,
     ...(draft.scheduledAt !== undefined ? { scheduledAt: Math.round(draft.scheduledAt) } : {}),
+    ...creditsOf(draft),
     ...(draft.event?.trim() ? { event: draft.event.trim().slice(0, 600) } : {}),
     ...(from.length > 0 ? { from } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),

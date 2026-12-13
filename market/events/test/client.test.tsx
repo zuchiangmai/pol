@@ -242,6 +242,7 @@ test("events injects organizer event count into card.sections and cleans up on d
   await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections").map((e) => e.options.id)).toEqual(["events"]));
   frame.open("CardHost");
   await vi.waitFor(() => expect(frame.box.querySelector(".cd-footprint")?.textContent).toMatch(/Hosted \d+ events? in this city/));
+  expect(frame.box.querySelector(".cd-footprint")?.firstElementChild?.textContent).toBe("Spoke at 1 event in this city");
 
   await app.dispose();
   await vi.waitFor(() => expect(slots.entriesOfSlot("card.sections")).toEqual([]));

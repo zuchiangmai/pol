@@ -1,6 +1,7 @@
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import { blobSchema } from "./archive.ts";
+import { creatorFields } from "./creator.ts";
 
 export const postNoteArchiveKey = (noteKey: string): string => `post-${noteKey}`;
 
@@ -29,6 +30,7 @@ const PostNoteReceiptEntry = s.object({
 });
 
 const PostNoteRecordBody = s.object({
+  ...creatorFields,
   text: s.optional(s.string(20_000)),
   segments: s.array(s.string(5000), 25),
   media: s.optional(s.array(PostNoteMediaEntry, 20)),

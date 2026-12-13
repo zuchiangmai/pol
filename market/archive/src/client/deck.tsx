@@ -41,7 +41,8 @@ import {
 } from "./lib/flip.ts";
 import { clock, locate, speaker, transcriptFileName, usePlayableAudioUrl } from "./lib/tape.ts";
 import { ManuscriptSheet, type SlideView } from "./manuscript.tsx";
-import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
+import { MaterialCredits } from "./sharer.tsx";
+import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
 
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
@@ -61,6 +62,7 @@ export function useTranscriptLang(
   tp: ArcTape | undefined,
   face: TrPref,
   extraLangs?: ReadonlyMap<string, unknown>,
+  requested?: string,
 ): readonly [string, (code: string) => void] {
   const chosen = face.usePref((p) => p.tr);
   const [picked, setPicked] = useState<{ readonly take: string; readonly code: string } | null>(null);
@@ -72,7 +74,7 @@ export function useTranscriptLang(
     }
     return out;
   }, [tp?.langs, extraLangs]);
-  const shown = picked && picked.take === take ? picked.code : kept.size > 0 ? firstLang(kept, chosen, uiLang()) : "";
+  const shown = picked && picked.take === take ? picked.code : (requested ?? (kept.size > 0 ? firstLang(kept, chosen, uiLang()) : ""));
   const choose = (code: string): void => {
     setPicked({ take, code });
     void face.setPref("tr", code).catch(() => undefined);
@@ -250,6 +252,8 @@ export function TranslateBar({
 export function DeckRead({
   b,
   w,
+  names = { of: (did) => did },
+  closed = false,
   title,
   face,
   toast,
@@ -260,7 +264,9 @@ export function DeckRead({
   readonly b: Block;
   readonly w: Archive;
   readonly title?: string;
-  readonly face: Pick<ArchiveFace, "openDeck" | "saveFlips" | "translateTake" | "at"> &
+  readonly names?: Names;
+  readonly closed?: boolean;
+  readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck" | "saveFlips" | "translateTake" | "at"> &
     Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript">> &
     TrPref;
   readonly toast: ArchiveProps["toast"];
@@ -339,14 +345,17 @@ export function DeckRead({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
-  const [trLang, setTrLang] = useTranscriptLang(tp, face, b.articles);
+  const requested = face.articleLanguage?.();
+  const target = requested != null && b.articles?.has(requested) ? requested : undefined;
+  const [trLang, setTrLang] = useTranscriptLang(tp, face, b.articles, target);
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
   const [draft, setDraft] = useState<readonly ArcFlip[]>([]);
   const [draftEnd, setDraftEnd] = useState(0);
   const [saving, setSaving] = useState(false);
   const [aligning, setAligning] = useState(false);
-  const [mode, setMode] = useState<"sync" | "article">("sync");
+  const [pickedMode, setMode] = useState<"sync" | "article">();
+  const mode = pickedMode ?? (target !== undefined ? "article" : "sync");
   const [dlOpen, setDlOpen] = useState(false);
   const [savingAudio, setSavingAudio] = useState(false);
 
@@ -541,7 +550,9 @@ export function DeckRead({
   const original = b.articles?.get("");
   const article = inLang && isManuscript(inLang) ? inLang : original && isManuscript(original) ? original : inLang;
   const articleLang = article === inLang ? trLang : "";
-  const canArticle = !!tp && tp.segs.length > 0 && (article !== undefined || (w.ai !== "" && !b.private));
+  const canArticle = article !== undefined || (!!tp && tp.segs.length > 0 && w.ai !== "" && !b.private);
+  const credits = b.articleCredits?.get(articleLang);
+  const saveCredits = !closed && b.may.creditArticle?.includes(articleLang) ? face.setCredits : undefined;
   const hasSlideDl = !!(f && href);
   const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText);
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
@@ -1005,6 +1016,20 @@ export function DeckRead({
         article ? (
           <ManuscriptSheet
             article={article}
+            credits={
+              credits && (credits.creator || credits.creditText || saveCredits) ? (
+                <MaterialCredits
+                  key={`${credits.by}~${credits.key}`}
+                  w={w}
+                  b={b}
+                  value={credits}
+                  names={names}
+                  t={t}
+                  save={saveCredits}
+                  articleLanguage={articleLang}
+                />
+              ) : null
+            }
             title={deckTitle}
             lang={articleLang}
             note={trLang && articleLang !== trLang ? t("Not available in {lang}. This is the original.", { lang: endonym(trLang) }) : ""}

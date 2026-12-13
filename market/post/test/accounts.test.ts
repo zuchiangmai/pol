@@ -1,4 +1,4 @@
-import { checkUnit } from "@pol/app-kit";
+import { checkUnit, unwrapOutcome } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
@@ -651,6 +651,54 @@ test("a copy of a draft starts clean: nothing it was sent or submitted carries o
   await model.publishDraft({ draftId: copy });
   const last = x.calls.filter((c) => c.call === "publish").at(-1);
   expect(((last?.input.posts ?? []) as ValueMap[]).map((p) => p.text)).toEqual(["一", "二", "三"]);
+});
+
+test("a scheduled post retains local sources through delivery, a second device and a correction without republishing", async () => {
+  const x = fakeHost("x", [{ id: "x-ada", handle: "ada_x", owner: "me" }]);
+  const services = { x: x.service };
+  const device = start(postApp, { me: ADA, now: NOW, services });
+  const other = start(postApp, { me: ADA, now: NOW + 3 * HOUR, services });
+  try {
+    const post = device.model<PostModel>("post");
+    const driver = drivePost(post);
+    await device.settle();
+    await driver.refreshConnections();
+    const creator = [{ did: "did:web:performer.example" }];
+    const event = `${ADA}~talk`;
+    const from = [`${ADA}~transcript`];
+    const creditText = "Published by the event team.";
+    const { id } = await unwrapOutcome(post.commands.create.run({ text: "Highlights", event, from, creator, creditText }));
+    await driver.scheduleDraft({ draftId: id, runAt: NOW + HOUR });
+    await device.settle();
+    device.tick(2 * HOUR);
+    run(x.jobs[0]);
+    await driver.refreshConnections();
+    await device.settle();
+    const key = receiptKey(id);
+    const note = device.records("post/note")[0];
+    expect(note?.header.key).toBe(key);
+    expect(note?.body).toMatchObject({ event, from, creator, creditText });
+    expect(note?.body?.receipts).toHaveLength(1);
+    await other.settle();
+    await drivePost(other.model<PostModel>("post")).refreshConnections();
+    await other.settle();
+    const replay = other.records("post/note")[0];
+    if (!replay || !note) throw new Error("Missing scheduled receipt");
+    expect(replay.body).not.toHaveProperty("creator");
+    expect(checkUnit(postNotesUnit(CITY), [note, replay])).toMatchObject([{ key, creator, creditText, event, from }]);
+    await unwrapOutcome(post.commands.setCredits.run({ id: key, creator: [{ name: "Reporter" }] }));
+    await driver.refreshConnections();
+    await device.settle();
+    const corrected = device.records("post/note")[0];
+    expect(corrected?.body).toMatchObject({ event, from, creator: [{ name: "Reporter" }] });
+    expect(corrected?.body).not.toHaveProperty("creditText");
+    expect(corrected?.body?.receipts).toEqual(note.body?.receipts);
+    expect(x.calls.filter((c) => c.call === "schedule")).toHaveLength(1);
+    expect(x.calls.filter((c) => c.call === "publish")).toHaveLength(0);
+  } finally {
+    device.dispose();
+    other.dispose();
+  }
 });
 
 test("read-back before the host's records arrive is safe: the same receipt twice is one note, a removal from elsewhere wins in any order", async () => {

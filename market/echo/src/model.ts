@@ -1,3 +1,4 @@
+import type { CreatorCredits } from "@pol/app-kit";
 import type { Source } from "@pol/app-kit/source";
 import type { EchoChannelId, EchoProviderId } from "@pol/contract/svc/echo";
 import type { EchoCommands } from "./commands.ts";
@@ -214,7 +215,12 @@ export interface EchoSeed {
   readonly viewpoints?: readonly EchoViewpoint[];
 }
 
+export interface EchoRecapCredits extends CreatorCredits {
+  readonly from?: readonly string[];
+}
+
 export interface EchoMentionView {
+  readonly post?: { readonly ref: string; readonly credited?: boolean };
   readonly key: string;
   readonly url: string;
   readonly pf: string;
@@ -322,6 +328,7 @@ export interface EchoEventReport {
   readonly band: EchoCategoryBand;
   readonly headline: string;
   readonly note: string;
+  readonly noteCredits?: EchoRecapCredits;
   readonly ageDays: number;
   readonly sentiment?: EchoSentimentSummary;
   readonly liveSummary?: EchoLiveSummary;
@@ -377,6 +384,7 @@ export interface EchoEventWatchView {
   readonly band?: EchoCategoryBand;
   readonly headline: string;
   readonly note: string;
+  readonly noteCredits?: EchoRecapCredits;
   readonly ageDays: number;
   readonly sentiment?: EchoSentimentSummary;
   readonly liveSummary?: EchoLiveSummary;
@@ -413,6 +421,7 @@ export interface EchoCreatorWatchView {
   readonly excludedCount: number;
   readonly outward: EchoOutwardSummary;
   readonly note: string;
+  readonly noteCredits?: EchoRecapCredits;
   readonly sentiment?: EchoSentimentSummary;
   readonly liveSummary?: EchoLiveSummary;
 }
@@ -608,6 +617,7 @@ export interface EchoUntrackedEvent {
 
 export interface EchoResidentOption {
   readonly did: string;
+  readonly name?: string;
   readonly handle?: string;
 }
 

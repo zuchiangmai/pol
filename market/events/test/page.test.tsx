@@ -142,6 +142,36 @@ function ev(id: string, host: string, title: string, over: Partial<Ev> = {}): Ev
   };
 }
 
+test("the agenda leads on the calendar and public page and a speaker who hosts keeps their profile link", async () => {
+  const events = [
+    ev(READING, ME, "Open studio", {
+      hosts: [ME, OTHER],
+      agenda: [
+        { at: 1, title: "First", who: "Speaker", by: OTHER },
+        { at: 2, title: "Second", who: "Guest artist" },
+        { at: 3, title: "Questions", who: "Speaker", by: OTHER },
+      ],
+    }),
+  ];
+  const details = { names: { [ME]: "Desk", [OTHER]: "Speaker" }, handles: { [ME]: "desk", [OTHER]: "speaker" } };
+  const calendar = await open("", events, details);
+  const line = calendar.box.querySelector(".ev-card-hosts")?.textContent;
+  expect(line).toContain("Speaker");
+  expect(line).toContain("Guest artist");
+  expect(line).not.toContain("Desk");
+  const compact = await open("", events, { ...details, pref: { view: "compact" } });
+  expect(compact.box.querySelector(".ev-card.compact .ev-performers")?.textContent).toContain("Guest artist");
+  const form = await open(`${READING}/feedback`, events, details);
+  expect(form.box.querySelector(".ev-form-meta")?.textContent).toContain("Guest artist");
+  const page = await open(READING, events, details);
+  const speakers = page.box.querySelector(".ev-pub > .ev-performers");
+  expect(links(speakers)).toEqual(["/@speaker"]);
+  expect(speakers?.textContent).toContain("Guest artist");
+  expect(links(page.box.querySelector(".ev-people"))).toEqual(["/@desk"]);
+  const roles = [...page.box.querySelectorAll(".ev-pub > .ev-performers, .ev-pub > .ev-people")];
+  expect(roles[0]).toBe(speakers);
+});
+
 const joined = (e: Ev, who = ME): Ev => ({
   ...e,
   going: new Map([...e.going, [who, rec("ev/join", who, Date.now())]]),
@@ -271,6 +301,42 @@ test("making an event through the form reaches the model with what was written",
     agenda: [expect.objectContaining({ title: "开场分享" })],
   });
   expect(typeof made?.start).toBe("number");
+});
+
+test("the agenda can pick a reserved person and changing to plain text removes the identity", async () => {
+  const seat = "did:seat:bafyreiaukcick4csgzcof2dkniykspgpkjct43bn2grkhwlxas7z5rguvq";
+  const { box, asked } = await open("new", [], {
+    city: { ...city, members: new Set([ME, seat]) },
+    names: { [seat]: "Guest artist" },
+    handles: { [seat]: "artist" },
+  });
+  type(box.querySelector(".ev-title-in") as HTMLTextAreaElement, "Art session");
+  type(box.querySelector('input[placeholder="输入地点或线上链接"]') as HTMLInputElement, "Hall");
+  await settle();
+  for (const clear of [false, true]) {
+    box.querySelector<HTMLButtonElement>(".ev-create-ag-add")?.click();
+    await settle();
+    const row = box.querySelector(".ev-create-ag-row:last-child");
+    row?.querySelector<HTMLButtonElement>(".ev-ag-field > button")?.click();
+    await settle();
+    const choice = [...document.querySelectorAll<HTMLElement>(".ui-combo-item")].find((el) => el.textContent?.includes("@artist"));
+    expect(choice).toBeDefined();
+    choice?.click();
+    await settle();
+    expect(row?.querySelector(".ev-ag-picked")?.textContent).toContain("Guest artist");
+    if (clear) {
+      row?.querySelector<HTMLButtonElement>(".ev-ag-picked button")?.click();
+      await settle();
+      type(row?.querySelector(".ev-create-ag-who") as HTMLInputElement, "Guest artist");
+      await settle();
+    }
+  }
+  box.querySelector<HTMLButtonElement>(".ev-go")?.click();
+  await settle();
+  const created = asked.find(([action]) => action === "create")?.[1] as EvFields | undefined;
+  expect(created?.agenda?.[0]).toMatchObject({ by: seat, who: "Guest artist" });
+  expect(created?.agenda?.[1]).toMatchObject({ who: "Guest artist" });
+  expect(created?.agenda?.[1]).not.toHaveProperty("by");
 });
 
 test("the name box takes no more than is kept: a name that fills it on the new or the edit page is saved whole", async () => {

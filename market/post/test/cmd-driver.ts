@@ -17,6 +17,7 @@ import type {
   SocialPlatform,
   TapeQuote,
 } from "../src/model.ts";
+import { creditsOf } from "../src/model.ts";
 
 interface UploadMediaOptions {
   readonly origin?: MediaOrigin;
@@ -107,6 +108,8 @@ export function drivePost(model: PostModel): PostDriver {
       await unwrapOutcome(
         c.update.run({
           id: draft.id,
+          clearCredits: true,
+          ...creditsOf(draft),
           ...(draft.format !== undefined ? { format: draft.format } : {}),
           ...(draft.title !== undefined ? { title: draft.title } : {}),
           ...(draft.lead !== undefined ? { lead: draft.lead } : {}),

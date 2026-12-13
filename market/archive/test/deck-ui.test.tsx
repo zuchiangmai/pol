@@ -315,7 +315,10 @@ const EDITED = {
   ],
 };
 
-const deckWith = (b: Block, extra: { readonly tr?: string; readonly ai?: string; readonly saveText?: () => void } = {}): HTMLElement =>
+const deckWith = (
+  b: Block,
+  extra: { readonly tr?: string; readonly article?: string; readonly ai?: string; readonly saveText?: () => void } = {},
+): HTMLElement =>
   mount(
     <DeckRead
       b={b}
@@ -325,6 +328,7 @@ const deckWith = (b: Block, extra: { readonly tr?: string; readonly ai?: string;
         saveFlips: vi.fn(),
         ...(extra.saveText ? { saveText: extra.saveText } : {}),
         at: () => 0,
+        articleLanguage: () => extra.article ?? null,
         ...prefOf({ tr: extra.tr ?? "" }),
       }}
       toast={vi.fn()}
@@ -340,6 +344,32 @@ const openEdited = async (box: HTMLElement): Promise<void> => {
     modeButton(box, "整理稿")?.click();
   });
 };
+
+test.each([
+  ["", "Original writer"],
+  ["zh-Hans", "Translator"],
+  ["missing", null],
+])("a Garden manuscript link selects only a published language (%s) and its own credit", async (lang, author) => {
+  const block: Block = {
+    ...DECK_BLOCK,
+    creator: [{ name: "Slide designer" }],
+    articles: new Map([
+      ["", EDITED],
+      ["zh-Hans", { ...EDITED, title: "译稿" }],
+    ]),
+    articleCredits: new Map([
+      ["", { by: WORLD.me, key: "script", lang: "", creator: [{ name: "Original writer" }] }],
+      ["zh-Hans", { by: WORLD.me, key: "translated", lang: "zh-Hans", creator: [{ name: "Translator" }] }],
+    ]),
+  };
+  const box = deckWith(block, { article: lang ?? "", tr: lang === "" ? "zh-Hans" : "" });
+  await act(async () => {});
+  expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent ?? null).toBe(author);
+  if (author) {
+    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(lang ? "译稿" : EDITED.title);
+    expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Slide designer");
+  }
+});
 
 test("DeckRead lays the edited transcript out as an article and downloads it as one HTML page", async () => {
   const saveText = vi.fn();
@@ -966,8 +996,7 @@ test("AddSheet offers standalone Slide Transcript synthesis tab, auto-selects cu
       { id: "other-take", title: "Other Session", dur: 90_000, event: "Other Event" },
     ],
     me: WORLD.me,
-    people: () => [{ id: WORLD.me, name: "Alice" }],
-    sharerName: () => "Alice",
+    people: () => [{ did: WORLD.me, name: "Alice" }],
     preview: () => "",
     unpreview: () => undefined,
   };

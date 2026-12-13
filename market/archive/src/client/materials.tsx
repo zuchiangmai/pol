@@ -5,12 +5,12 @@ import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
-import { named, sharerName } from "./block.tsx";
 import { KindIcon, kindsName } from "./home.tsx";
 import { chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
+import { named } from "./sharer.tsx";
 import type { ArchiveFace, Names, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
 import { tidyOptions } from "./tidy.tsx";
@@ -122,7 +122,6 @@ function Adding({
         const x = w.chans.get(chanId);
         return named([...new Set([w.me, ...(x && x.city !== "" ? w.residents : [])].filter((who) => who !== ""))], w.me, names);
       },
-      sharerName: (s) => sharerName(s, names),
       preview,
       unpreview,
     }),

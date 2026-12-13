@@ -8,7 +8,7 @@ import { hourOf, listed, mdLabel, wall } from "./lib/ev.ts";
 import { endonym, trLines } from "./lib/flip.ts";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHrefById } from "./lib/routes.ts";
-import { cityBlocks, cityRows, itemsOf, niceTitle, onShelf, subsOf } from "./lib/shelf.ts";
+import { cityBlocks, cityRows, itemsOf, niceTitle, onShelf, subsOf, whoOf } from "./lib/shelf.ts";
 import { bars, clock } from "./lib/tape.ts";
 import type { Names } from "./store.ts";
 import "./card.css";
@@ -178,10 +178,7 @@ export function shortTitle(b: Block, c: Chan | undefined, t: T): string {
   return "";
 }
 
-export function whoOf(b: Block, names: Names): string {
-  if (b.sharer) return "by" in b.sharer ? names.of(b.sharer.by) : b.sharer.who;
-  return names.of(b.by);
-}
+export { whoOf } from "./lib/shelf.ts";
 
 const SCRIPT_KANA = /[\u3040-\u30ff]/;
 const SCRIPT_THAI = /[\u0e00-\u0e7f]/;
@@ -421,22 +418,22 @@ export function RetentionRing({ pct, size = 48 }: { readonly pct: number; readon
 function Item({
   item,
   href,
-  names,
+  w,
   useFile,
   t,
 }: {
   readonly item: SharedItem;
   readonly href: string;
-  readonly names: Names;
+  readonly w: Archive;
   readonly useFile: Props["useFile"];
   readonly t: T;
 }): ReactNode {
   const { b, chan } = item;
   const photo = b.kind === "image" && b.pic !== "";
   const src = useFile(photo ? b.pic : "", b.picType || "image/jpeg");
-  const who = whoOf(b, names);
+  const who = whoOf(b, w);
   const title = shortTitle(b, chan, t);
-  const meta = chan?.title ? `${who} · ${chan.title}` : who;
+  const meta = [who, chan?.title].filter(Boolean).join(" · ");
 
   if (photo) {
     return (
@@ -477,9 +474,8 @@ function Item({
   );
 }
 
-export function ArchiveCard({ mark, name, choice, useArchive, useNames, useNow, useFile, t }: Props): ReactNode {
+export function ArchiveCard({ mark, name, choice, useArchive, useNow, useFile, t }: Props): ReactNode {
   const w = useArchive((a) => a);
-  const names = useNames((n) => n);
   const now = useNow((n) => n);
   const topic = useMemo(() => topicOf(w, choice), [w, choice]);
   const items = useMemo(() => latestShared(w, CARD_ITEMS, topic), [w, topic]);
@@ -508,7 +504,7 @@ export function ArchiveCard({ mark, name, choice, useArchive, useNames, useNow, 
               key={item.b.id}
               item={item}
               href={blockHrefOf(w, item.b.id, item.chan?.id, chanCodes, blockCodes)}
-              names={names}
+              w={w}
               useFile={useFile}
               t={t}
             />
@@ -523,9 +519,8 @@ export function ArchiveCard({ mark, name, choice, useArchive, useNames, useNow, 
   );
 }
 
-export function ArchiveRecordingsCard({ size, mark, name, useArchive, useNames, useFile, loadTapes, t }: Props): ReactNode {
+export function ArchiveRecordingsCard({ size, mark, name, useArchive, useFile, loadTapes, t }: Props): ReactNode {
   const w = useArchive((a) => a);
-  const names = useNames((n) => n);
   const list = useMemo(() => recentRecordings(w, 4), [w]);
   const lead = list[0];
   const [langCode, setLangCode] = useState("");
@@ -615,7 +610,7 @@ export function ArchiveRecordingsCard({ size, mark, name, useArchive, useNames, 
 
   const lines = activeTrack?.lines ?? [];
   const activeLine = lines.reduce<TapeLine | undefined>((acc, line) => (line.t <= curMs ? line : acc), lines[0]) ?? undefined;
-  const quoteText = activeLine?.text || lead.quote || whoOf(lead.b, names);
+  const quoteText = activeLine?.text || lead.quote;
   const playedBars = Math.round((Math.min(curMs, totalMs) / totalMs) * baseBars.length);
   const leadHref = blockHrefOf(w, lead.b.id, lead.chan?.id, chanCodes, blockCodes);
 
@@ -705,10 +700,10 @@ export function ArchiveRecordingsCard({ size, mark, name, useArchive, useNames, 
 
       <div className="arc-w-rec-foot">
         <span className="arc-w-rec-quote" dir="auto">
-          {quoteText ? t("“{text}”", { text: quoteText }) : whoOf(lead.b, names)}
+          {quoteText ? t("“{text}”", { text: quoteText }) : null}
         </span>
         <span className="arc-w-rec-who" dir="auto">
-          {whoOf(lead.b, names)}
+          {whoOf(lead.b, w)}
         </span>
       </div>
 

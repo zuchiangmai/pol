@@ -7,6 +7,7 @@ import { Check, Ellipsis } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
+import { visibleSources } from "../sources.ts";
 import { DeckRead, TranslateBar, useTranscriptLang } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, nameOf } from "./home.tsx";
@@ -32,7 +33,7 @@ import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
 import { ago, Editable, Kv, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
-import { SharerName, SharerPick } from "./sharer.tsx";
+import { MaterialCredits } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
@@ -40,17 +41,6 @@ import { TakeText } from "./take-text.tsx";
 const TEXT_MAX = 200000;
 export const visOf = (c: Chan): string => (c.kind === "channel" ? c.status : c.kind);
 export type MinutesOk = (chanId: string) => boolean;
-
-export const sharerName = (s: Block["sharer"], names: Names): string => (!s ? "" : "by" in s ? names.of(s.by) : s.who || "");
-function peopleOf(w: Archive, b: Block, names: Names): { id: string; name: string }[] {
-  const ids = [...new Set([w.me, b.by, ...(b.inCity ? w.residents : [])].filter((id) => id !== ""))];
-  return named(ids, w.me, names);
-}
-export function named(ids: readonly string[], me: string, names: Names): { id: string; name: string }[] {
-  return ids
-    .map((id) => ({ id, name: names.of(id) }))
-    .sort((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name));
-}
 
 export const seqOf = (w: Archive, c: Chan | undefined): readonly string[] => (c ? wallOf(w, c).map((x) => x.b.id) : []);
 
@@ -164,6 +154,8 @@ interface BlockProps {
     | "at"
     | "replace"
     | "setPref"
+    | "setCredits"
+    | "articleLanguage"
   > &
     Pick<ArchiveProps, "useStore" | "actions" | "usePref">;
   readonly toast: ArchiveProps["toast"];
@@ -230,6 +222,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const mine = author && !closed;
   const named = b.may.name === true && !closed;
   const talk = w.comments.get(b.id) || [];
+  const sources = visibleSources(w, b);
   const save =
     (key: string) =>
     async (v: string): Promise<boolean | string> => {
@@ -249,31 +242,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       return said(x);
     }
   };
-  const creator = (
-    <span className="ar-sharer-v">
-      {b.sharer ? (
-        <SharerName s={b.sharer} name={sharerName(b.sharer, names)} personHref={(did) => personHrefOf(w, names, did)} />
-      ) : (
-        <span className="ar-sharer-none">{t("Unspecified")}</span>
-      )}
-      {b.may.share ? (
-        <SharerPick
-          edit
-          value={b.sharer}
-          name={sharerName(b.sharer, names)}
-          people={peopleOf(w, b, names)}
-          onPick={async (s) => {
-            try {
-              await face.edit("b", b.id, "sharer", s);
-            } catch (x) {
-              toast(said(x), true);
-            }
-          }}
-          t={t}
-        />
-      ) : null}
-    </span>
-  );
+  const editable = !closed && b.kind !== "post" && b.may.share;
+  const creator = <MaterialCredits key={b.id} w={w} b={b} value={b} names={names} t={t} save={editable ? face.setCredits : undefined} />;
   const lp = b.kind === "link" ? linkParts(b) : null;
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
   const blockTitle = lp ? lp.main : nameOf(b, home, t);
@@ -283,11 +253,22 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "link" && lp ? (
       <RichLinkView key={b.id} b={b} online={face.online()} useFile={useFile} t={t} />
     ) : b.kind === "post" ? (
-      <PostNoteView key={b.id} b={b} online={face.online()} names={names} useFile={useFile} t={t} />
+      <PostNoteView key={b.id} b={b} online={face.online()} w={w} useFile={useFile} t={t} />
     ) : b.kind === "audio" ? (
       <Player b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} t={t} />
     ) : b.kind === "deck" ? (
-      <DeckRead b={b} w={w} title={blockTitle} face={face} toast={toast} useFile={useFile} Slide={Slide} t={t} />
+      <DeckRead
+        b={b}
+        w={w}
+        names={names}
+        closed={closed}
+        title={blockTitle}
+        face={face}
+        toast={toast}
+        useFile={useFile}
+        Slide={Slide}
+        t={t}
+      />
     ) : b.kind === "report" ? (
       <LiveReportView b={b} w={w} inChan={inChan ?? ""} names={names} t={t} />
     ) : b.kind === "video" ? (
@@ -440,7 +421,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
           rows={[
             b.reel?.spaceName ? [t("Space", { $ctx: "Detail label: venue space name" }), b.reel.spaceName] : null,
             b.reel?.state === "recording" ? [t("Status", { $ctx: "Detail label: recording state" }), t("Recording live")] : null,
-            b.sharer || b.may.share ? [t("Creator"), creator] : null,
+            b.creator || b.creditText || editable ? [t("Creator"), creator] : null,
             events.length
               ? [
                   t("Events", { $ctx: "Channel type tag" }),
@@ -465,7 +446,25 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             b.by
               ? [
                   t("Uploaded by"),
-                  <SharerName key="up" s={{ by: b.by }} name={names.of(b.by)} personHref={(did) => personHrefOf(w, names, did)} />,
+                  <a key="up" href={personHrefOf(w, names, b.by)}>
+                    {names.of(b.by)}
+                  </a>,
+                ]
+              : null,
+            b.sharer && (!("by" in b.sharer) || b.sharer.by !== b.by)
+              ? [
+                  t("Shared by"),
+                  "by" in b.sharer ? (
+                    <a key="shared" href={personHrefOf(w, names, b.sharer.by)}>
+                      {names.of(b.sharer.by)}
+                    </a>
+                  ) : b.sharer.url ? (
+                    <a key="shared" href={b.sharer.url} rel="noopener noreferrer">
+                      {b.sharer.who}
+                    </a>
+                  ) : (
+                    b.sharer.who
+                  ),
                 ]
               : null,
             b.kind === "post" && b.post && b.post.receipts.length > 0
@@ -492,19 +491,20 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 : null,
           ]}
         />
-        {b.from.length ? (
+        {sources.length ? (
           <>
-            <h3 className="ar-side-h">{t("{n, plural, one {Made from # item} other {Made from # items}}", { n: b.from.length })}</h3>
+            <h3 className="ar-side-h">{t("{n, plural, one {Made from # item} other {Made from # items}}", { n: sources.length })}</h3>
             <div className="ar-from">
-              {b.from.map((f) => {
-                const x = w.blocks.get(f);
-                return x?.may.see ? (
-                  <a key={f} href={blockHrefOf(w, x.id, undefined, chanCodes, blockCodes)}>
+              {sources.map(({ block: x, ref, lang }) => {
+                const target = blockHrefOf(w, x.id, undefined, chanCodes, blockCodes);
+                return (
+                  <a key={ref} href={lang === undefined ? target : `${target}?article=${encodeURIComponent(lang)}`}>
                     {x.reel
                       ? nameOf(x, undefined, t)
                       : x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
+                    {lang !== undefined ? ` · ${t("Edited transcript")} · ${lang ? endonym(lang) : t("Original")}` : null}
                   </a>
-                ) : null;
+                );
               })}
             </div>
           </>

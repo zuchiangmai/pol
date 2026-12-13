@@ -1,4 +1,4 @@
-import type { ArchiveMaterialItem, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
+import type { ArchiveMaterialItem, CreatorCredits, DeckChapter, MaterialChannel, Source, TapeQuote } from "@pol/app-kit";
 import type { ResolvedSocialEntity, SocialGrantRole, SocialPlatform } from "@pol/contract/svc/social";
 import type { PostCommands } from "./commands.ts";
 
@@ -6,6 +6,10 @@ export type { SocialGrantRole, SocialPlatform, TapeQuote };
 
 export type PostEntity = ResolvedSocialEntity;
 export type MaterialItem = ArchiveMaterialItem;
+
+export function materialEvent(item?: MaterialItem): string | undefined {
+  return item?.sourceEvent ?? (item?.origin ? undefined : item?.eventRef);
+}
 
 export const TARGETS = ["x", "ins", "fb", "threads", "bsky", "farcaster"] as const;
 export type PostTarget = (typeof TARGETS)[number];
@@ -115,6 +119,10 @@ export interface DeckSlideAttachment {
   readonly media: MediaAttachment;
 }
 
+export interface PostDeckChapter extends DeckChapter {
+  readonly articleRef?: string;
+}
+
 export interface CreateDeckDraftInput {
   readonly itemId: string;
   readonly format: DraftFormat;
@@ -135,7 +143,38 @@ export interface RecordManualPublishInput {
   readonly owner?: AccountOwner;
 }
 
-export interface UpsertExternalReceiptInput {
+export interface PostRelations extends CreatorCredits {
+  readonly event?: string;
+  readonly from?: readonly string[];
+}
+
+export function creditsOf({ creator, creditText }: CreatorCredits): CreatorCredits {
+  return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
+}
+
+export function relationsOf(value: PostRelations): PostRelations {
+  return {
+    ...creditsOf(value),
+    ...(value.event ? { event: value.event } : {}),
+    ...(value.from?.length ? { from: value.from } : {}),
+  };
+}
+
+export function publicationRelations(draft: PostDraft): PostRelations {
+  const sources = new Set(draft.from);
+  for (const segment of draft.segments) for (const item of segment.media) if (item.fromRef) sources.add(item.fromRef);
+  for (const block of draft.blocks ?? []) {
+    if (block.media?.fromRef) sources.add(block.media.fromRef);
+    for (const item of block.gallery ?? []) if (item.fromRef) sources.add(item.fromRef);
+  }
+  return {
+    ...creditsOf(draft),
+    ...(draft.event ? { event: draft.event } : {}),
+    ...(sources.size ? { from: [...sources].slice(0, 40) } : {}),
+  };
+}
+
+export interface UpsertExternalReceiptInput extends PostRelations {
   readonly cityDid?: string;
   readonly viewerDid?: string;
   readonly draftId?: string;
@@ -148,12 +187,10 @@ export interface UpsertExternalReceiptInput {
   readonly text?: string;
   readonly segments?: readonly string[];
   readonly media?: readonly MediaAttachment[];
-  readonly event?: string;
-  readonly from?: readonly string[];
   readonly archiveDraft?: boolean;
 }
 
-export interface PostDraft {
+export interface PostDraft extends PostRelations {
   readonly id: string;
   readonly format?: DraftFormat;
   readonly title?: string;
@@ -172,8 +209,6 @@ export interface PostDraft {
   readonly pinned: boolean;
   readonly updatedAt: number;
   readonly scheduledAt?: number;
-  readonly event?: string;
-  readonly from?: readonly string[];
   readonly outcomes?: readonly TargetOutcome[];
   readonly submitted?: boolean;
   readonly withdrawn?: boolean;
@@ -188,7 +223,8 @@ export interface ExternalReceipt {
   readonly holder?: string;
 }
 
-export interface PublishedNote {
+export interface PublishedNote extends PostRelations {
+  readonly text?: string;
   readonly key: string;
   readonly cid: string;
   readonly by: string;
@@ -197,8 +233,6 @@ export interface PublishedNote {
   readonly segments: readonly string[];
   readonly media: readonly MediaAttachment[];
   readonly receipts: readonly ExternalReceipt[];
-  readonly event?: string;
-  readonly from?: readonly string[];
 }
 
 export interface PlatformStatus {
@@ -303,6 +337,8 @@ export interface PostSnapshot {
   readonly materialPrefs?: MaterialPrefs;
   readonly tapeQuotes?: Readonly<Record<string, readonly TapeQuote[]>>;
   readonly residents?: readonly string[];
+  readonly openSeats?: Readonly<Record<string, string>>;
+  readonly seatDids?: Readonly<Record<string, string>>;
   readonly holders?: Readonly<{
     readonly coordinator: readonly string[];
     readonly curator: readonly string[];

@@ -46,7 +46,9 @@ import {
   type Run,
   rejected,
   reviewOf,
+  SpeakerLine,
   STATUS,
+  speakersOf,
   tone,
   Unheld,
 } from "./parts.tsx";
@@ -581,6 +583,7 @@ function Card({
           ? [[`${go}/ticket`, t("Ticket", { $ctx: "Link: view your own ticket (QR code) for this event" })]]
           : null;
   const time = (date ? `${dayLabel(w)} ${clock(w)}` : clock(w)) + suffix;
+  const speakers = speakersOf(e);
   const hosts = e.hosts.length ? e.hosts : [e.host];
   const faces = e.src ? facesOf(e) : [];
   const by = t("Hosted by {name}", { name: fmt.list(e.src ? faces.map((f) => faceName(k, f)) : hosts.map((h) => k.nameOf(h))) });
@@ -592,7 +595,7 @@ function Card({
         <a className={cls} href={go} onClick={open(slug)}>
           <span className="ev-card-t">{time}</span>
           <strong>{e.title || t("No name")}</strong>
-          <span className="ev-card-m">{by}</span>
+          <span className="ev-card-m">{speakers.length ? <SpeakerLine k={k} people={speakers} links={false} /> : by}</span>
           {e.place ? (
             <span className="ev-card-m">
               <Raw>{PIN}</Raw>
@@ -611,8 +614,16 @@ function Card({
           <span className="ev-card-t">{time}</span>
           <strong>{e.title || t("No name")}</strong>
           <span className="ev-card-m ev-card-hosts">
-            {e.src ? faces.map((f) => <FaceIcon key={faceKey(f)} f={f} size={18} />) : hosts.map((h) => <Mark key={h} who={h} size={18} />)}
-            {by}
+            {speakers.length ? (
+              <SpeakerLine k={k} people={speakers} links={false} />
+            ) : (
+              <>
+                {e.src
+                  ? faces.map((f) => <FaceIcon key={faceKey(f)} f={f} size={18} />)
+                  : hosts.map((h) => <Mark key={h} who={h} size={18} />)}
+                {by}
+              </>
+            )}
           </span>
           {e.place ? (
             <span className="ev-card-m">

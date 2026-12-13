@@ -515,7 +515,6 @@ export function deriveEchoFollowup(
 
     for (const own of ownPosts) {
       if (seenContentUrls.has(own.url)) continue;
-      seenContentUrls.add(own.url);
       const urlHandle = inferHandleFromUrl(own.url);
       const authorHandle = own.author.trim().replace(/^@/, "");
       const matchedBound =
@@ -527,6 +526,8 @@ export function deriveEchoFollowup(
                   normalizeHandle(h.handle) === normalizeHandle(authorHandle)),
             )?.handle
           : undefined;
+      if (w.kind === "creator" && own.post?.credited && !matchedBound) continue;
+      seenContentUrls.add(own.url);
       const handleLabel =
         matchedBound ||
         (urlHandle && urlHandle.toLowerCase() !== "i" ? urlHandle : "") ||

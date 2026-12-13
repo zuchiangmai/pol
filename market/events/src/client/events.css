@@ -75,6 +75,12 @@ fieldset.ev-bar.ev-chips { justify-content: flex-start; flex-wrap: wrap; gap: 6p
 .ev-card-m .sigil { width: 18px; height: 18px; border-radius: 50%; }
 
 .ev-card-hosts { flex-wrap: wrap; }
+.ev-performers { display: inline-flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; min-width: 0; }
+.ev-pub > .ev-performers { display: flex; margin: -6px 0 20px; font-size: 16px; }
+.ev-credit-label { color: var(--ui-muted); font-weight: 400; font-size: 13px; }
+.ev-performer { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; color: var(--ui-ink); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.ev-performer .sigil { flex: none; border-radius: 50%; }
+a.ev-performer:hover, a.ev-ag-who:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ev-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .ev-tag { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--soft); color: var(--soft-ink); font-size: 12.5px; font-weight: 600; }
 .ev-tag.live { background: var(--accent); color: var(--on-accent); }
@@ -749,7 +755,13 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 .ev-create-ag-add.ui-button { height: 32px; padding: 0 10px; font-size: 13.5px; }
 .ev-create-ag-list { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--ev-line); display: flex; flex-direction: column; gap: 8px; }
 .ev-create-ag-row { display: grid; grid-template-columns: 92px minmax(0, 1.3fr) minmax(0, .9fr) 32px; gap: 6px; align-items: center; }
-.ev-create-ag-row .ui-field { gap: 0; }
+.ev-create-ag-row .ui-field { gap: 0; min-width: 0; }
+.ev-ag-field, .ev-ag-picked { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ev-ag-field .ui-field, .ev-ag-picked, .ev-ag-picked span { flex: 1; min-width: 0; }
+.ev-ag-field .ui-button { padding: 0; width: 32px; height: 36px; flex: none; }
+.ev-ag-field .ui-button svg { width: 17px; height: 17px; }
+.ev-ag-picked { padding-inline-start: 10px; border-radius: 10px; background: var(--ui-raised); }
+.ev-ag-picked span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .ev-create-ag-t.ui-timebox { height: 36px; width: 100%; background: var(--bg); }
 .ev-create-ag-in.ui-field-box, .ev-create-ag-who.ui-field-box { min-height: 36px; height: 36px; padding: 4px 10px; border-radius: 10px; font-size: 14px; }
 .ev-create-ag-del.ui-button { width: 32px; height: 32px; padding: 0; color: var(--muted); }
@@ -796,7 +808,7 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
   .ev-create-when-row .ev-dur { display: none; }
   .ev-dur-in { display: inline; margin-inline-start: 6px; color: var(--muted); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
   .ev-create-ag-row { grid-template-columns: 88px minmax(0, 1fr) 32px; }
-  .ev-create-ag-row > .ui-field:has(> .ev-create-ag-who) { grid-row: 2; grid-column: 1 / -1; }
+  .ev-create-ag-row > .ev-ag-field { grid-row: 2; grid-column: 1 / -1; }
   .ev-create-ag-row > .ev-create-ag-del { grid-row: 1; grid-column: 3; }
 }
 

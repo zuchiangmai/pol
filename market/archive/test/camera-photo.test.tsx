@@ -358,6 +358,7 @@ test("dropping IMG_0042.CR3 and IMG_0043.HIF with empty MIME onto an archive eve
     comment: async () => {},
     mark: async () => {},
     saveFlips: async () => {},
+    setCredits: async () => {},
     saveArticle: async () => {},
     translateTake: async () => ({ done: 0, total: 0 }),
     transcribeTake: async () => {},

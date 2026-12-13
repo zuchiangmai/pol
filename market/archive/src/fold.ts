@@ -1,4 +1,8 @@
 import {
+  type ArchiveCreditUpdate,
+  archiveCreditsOf,
+  archiveCreditUpdates,
+  type CityView,
   compareCid,
   defaultVenueReelTitle,
   type FileMaterial,
@@ -48,11 +52,12 @@ import type {
 } from "./model.ts";
 import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, OrderRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
+import { manuscriptSources } from "./sources.ts";
 
 export const idOf = (ref: string): string => sha256(ref);
 const refOf = (item: { readonly by: string; readonly key: string }): string => `${item.by}~${item.key}`;
 
-export interface CityNow {
+export interface CityNow extends Pick<CityView, "seatDids"> {
   readonly did: string;
   readonly label: string;
   readonly residents: readonly string[];
@@ -78,6 +83,7 @@ export interface Records {
   readonly autos?: readonly Item<AutoRecord>[];
   readonly orders?: readonly Item<OrderRecord>[];
   readonly edits: readonly Item<Edit>[];
+  readonly credits?: readonly ArchiveCreditUpdate[];
   readonly sharers: readonly Item<{ sharer: { by?: string | undefined; who?: string | undefined; url?: string | undefined } }>[];
   readonly marks: readonly Item<{ to: ArcMarkTo }>[];
   readonly hides: readonly Item<object>[];
@@ -559,6 +565,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       state: "open",
       private: item.body.private === true,
       sharer: cleanSharer(item.body.sharer),
+      ...archiveCreditsOf(item.body),
       pending: item.pending,
       ...(item.archived === true ? { archived: true } : {}),
     };
@@ -648,7 +655,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const reelRef = refOf(reel);
     const synthRef = `${reel.by}~reel-${reel.key}`;
     const tape = tapes.get(synthRef);
-    if (!tape || !tape.reel || byRef.has(synthRef)) continue;
+    if (!tape?.reel || byRef.has(synthRef)) continue;
     const id = idOf(synthRef);
     byRef.set(synthRef, id);
     if (!byRef.has(reelRef)) byRef.set(reelRef, id);
@@ -761,6 +768,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     const title = postNoteTitle(note.body) || site || "Post";
     const mediaWaiting = media.some((m) => how.waiting(m.cid) || (m.posterCid !== undefined && how.waiting(m.posterCid)));
     const postBlock: Block = {
+      ...archiveCreditsOf(note.body),
       id,
       ref: synthRef,
       revision: note.cid,
@@ -885,8 +893,6 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     blocks.set(b.id, b);
     fromOf.push([b, item.body.from ?? []]);
   }
-  for (const [b, from] of fromOf)
-    b.from = from.map((ref) => byRef.get(how.here?.(ref) ?? ref)).filter((id): id is string => id !== undefined && blocks.has(id));
 
   for (const e of [...r.edits].sort(byTime)) {
     const id = byRef.get(here(e.key)) ?? byRef.get(e.key);
@@ -1111,6 +1117,19 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b && !b.archived && (s.by === b.by || steers(w, b, s.by))) b.sharer = cleanSharer(s.body.sharer);
   }
 
+  const corrections = archiveCreditUpdates(r.credits ?? []);
+  if (r.credits?.length) {
+    for (const b of blocks.values()) {
+      if (b.kind === "post" || b.archived) continue;
+      const update = corrections(b.ref, (by) => canShare(w, b, by));
+      if (!update) continue;
+      delete b.creator;
+      delete b.creditText;
+      Object.assign(b, update.credits);
+      b.revision = sha256(`${b.revision}:${update.cid}`);
+    }
+  }
+
   for (const f of [...(r.flips ?? [])].sort(byTime)) {
     const id = byRef.get(here(f.key));
     const b = id === undefined ? undefined : blocks.get(id);
@@ -1125,12 +1144,39 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (b?.kind !== "deck" || (b.archived && a.by !== city.did)) continue;
     if (a.by !== city.did && !canFlip(w, b, a.by) && !residents.has(a.by)) continue;
     b.revision = sha256(`${b.revision}:${a.cid}`);
-    const file = r.articles?.get(a.body.file);
-    if (!file) continue;
     const lang = a.body.lang === "" ? "" : translationLang(a.body.lang);
+    const file = r.articles?.get(a.body.file);
     const had = b.articles?.get(lang);
-    const may = a.by === city.did || canFlip(w, b, a.by) || (!had && residents.has(a.by));
-    if (may) b.articles = new Map([...(b.articles ?? []), [lang, newerArticle(had, file)]]);
+    const may = a.by === city.did || canFlip(w, b, a.by) || (!b.articleCredits?.has(lang) && residents.has(a.by));
+    if (!may || (file && newerArticle(had, file) !== file)) continue;
+    const update = corrections(refOf(a), (by) => canCreditArticle(w, b, by, a.by), a);
+    if (update) b.revision = sha256(`${b.revision}:${update.cid}`);
+    const credits = update?.credits ?? archiveCreditsOf(a.body);
+    b.articleCredits = new Map([...(b.articleCredits ?? []), [lang, { by: a.by, key: a.key, lang, ...credits }]]);
+    if (file) b.articles = new Map([...(b.articles ?? []), [lang, file]]);
+    else if (had) {
+      const loaded = new Map(b.articles);
+      loaded.delete(lang);
+      b.articles = loaded;
+    }
+  }
+
+  const articlesByRef = manuscriptSources(blocks.values());
+  for (const [b, from] of fromOf) {
+    const sources: string[] = [];
+    const sourceArticles = new Map<number, { ref: string; lang: string }>();
+    for (const ref of new Set(from.map(here))) {
+      const article = articlesByRef.get(ref);
+      const id = byRef.get(ref) ?? article?.block.id;
+      if (!id || !blocks.has(id) || id === b.id) continue;
+      if (article) {
+        if (byRef.has(ref)) continue;
+        sourceArticles.set(sources.length, { ref, lang: article.lang });
+      }
+      sources.push(id);
+    }
+    b.from = sources;
+    if (sourceArticles.size) b.sourceArticles = sourceArticles;
   }
 
   type Marking = { readonly key: string; readonly by: string; readonly at: number; readonly cid: string; readonly to: ArcMarkTo };
@@ -1272,6 +1318,9 @@ export const mayRename = (w: World, b: ArcBlock, who: string): boolean =>
 
 export const canShare = (w: World, b: ArcBlock, who: string): boolean =>
   who !== "" && b.archived !== true && (b.by === who || steers(w, b, who));
+
+export const canCreditArticle = (w: World, b: ArcBlock, who: string, writer: string): boolean =>
+  who !== "" && b.archived !== true && (writer === who || steers(w, b, who));
 
 export const newerArticle = (had: Manuscript | undefined, next: Manuscript): Manuscript =>
   had && isManuscript(had) && !isManuscript(next) ? had : next;

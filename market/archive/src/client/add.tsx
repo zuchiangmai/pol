@@ -1,6 +1,7 @@
-import { CAMERA_IMAGE_ACCEPT, isCameraPhotoFileLike } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, type CreatorCredits, isCameraPhotoFileLike } from "@pol/app-kit";
 import { fmt, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
+import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Switch } from "@pol/ui-kit/switch";
 import { FileText, Film, ImageIcon, Link as LinkIcon, Mic, Paperclip, Type, X } from "lucide-react";
@@ -36,7 +37,6 @@ import {
   verdict,
   withCard,
 } from "./lib/intake.ts";
-import { type Person, type Sharer, SharerPick } from "./sharer.tsx";
 import type { DeckBuildInput, Shown, T } from "./store.ts";
 import { type DeckTakeOption, TakePick } from "./take-pick.tsx";
 import { TidyFooter, type TidyOptions } from "./tidy.tsx";
@@ -55,8 +55,8 @@ export type AddApi = {
   readonly dests: (keep: string) => readonly Dest[];
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
-  readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, sharer: Sharer | null) => Promise<unknown>;
-  readonly addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: Sharer | null) => Promise<string>;
+  readonly addItem: (chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null) => Promise<unknown>;
+  readonly addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, credits: CreatorCredits | null) => Promise<string>;
   readonly takes?: (chanId: string) => readonly DeckTakeOption[];
   readonly slides?: (chanId: string) => readonly ExistingSlideOption[];
   readonly readSlide?: (slide: ExistingSlideOption) => Promise<File | null>;
@@ -65,8 +65,7 @@ export type AddApi = {
   readonly transcribeTake?: (takeId: string) => Promise<void>;
   readonly fileUrl?: (cid: string, type: string) => Promise<Shown | undefined>;
   readonly me: string;
-  readonly people: (chanId: string) => readonly Person[];
-  readonly sharerName: (s: Sharer | null) => string;
+  readonly people: (chanId: string) => CreatorEditorProps["people"];
   readonly preview: (f: File) => string;
   readonly unpreview: (url: string) => void;
 };
@@ -137,7 +136,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [override, setOverride] = useState<boolean>();
   const tidyOn = override ?? tidy?.on ?? false;
   const canTidy = (item: IntakeItem) => item.kind === "link" || item.kind === "file";
-  const [sharer, setSharer] = useState<Sharer | null>(null);
+  const [credits, setCredits] = useState<CreatorCredits | null>(null);
   const [over, setOver] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [quit, setQuit] = useState(false);
@@ -356,7 +355,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       const item = todo[k] as IntakeItem;
       try {
         const organize = tidyOn && !priv && tidy?.able(dest) && canTidy(item);
-        await api.addItem(dest, organize ? { ...item, tidy: true } : item, priv, sharer);
+        await api.addItem(dest, organize ? { ...item, tidy: true } : item, priv, credits);
         added++;
       } catch (e) {
         failed.push({ item, err: errText(e) });
@@ -418,7 +417,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
           ...(!deckTake && deckAudio ? { audio: deckAudio } : {}),
         },
         priv,
-        sharer,
+        credits,
       );
       if (!alive.current) return;
       setDeckDone(true);
@@ -646,17 +645,8 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ) : null}
           </div>
         )}
-        <div className="aa-dest aa-who" hidden={done}>
-          <span className="aa-dest-l">{t("Creator")}</span>
-          <SharerPick
-            value={sharer}
-            name={api.sharerName(sharer)}
-            people={people}
-            onPick={setSharer}
-            disabled={!!run}
-            className="ui-select aa-sel"
-            t={t}
-          />
+        <div className="aa-who" hidden={done}>
+          <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run || deckBusy} />
         </div>
 
         {done && deckDone ? (

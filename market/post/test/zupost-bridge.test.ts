@@ -97,6 +97,10 @@ test("buildZuPostCityPayload exports entities, events, real drafts, and posted r
   const created = await model.commands.create.run({
     text: "ZuChiangMai Field Report",
     targets: [],
+    creator: [{ name: "Author" }],
+    creditText: "Notes by Reporter",
+    event: "ev-1",
+    from: ["did:zu:ada~article"],
   });
   expect(created.ok).toBe(true);
   if (!created.ok) throw new Error("create failed");
@@ -139,6 +143,9 @@ test("buildZuPostCityPayload exports entities, events, real drafts, and posted r
   expect((payload.drafts as readonly unknown[]).length).toBe(1);
   expect(Array.isArray(payload.posted)).toBe(true);
   expect((payload.posted as readonly unknown[]).length).toBe(1);
+  const credits = { creator: [{ name: "Author" }], creditText: "Notes by Reporter", eventId: "ev-1", fromRefs: ["did:zu:ada~article"] };
+  expect(payload.drafts).toMatchObject([credits]);
+  expect(payload.posted).toMatchObject([credits]);
 
   dev.dispose();
 });
@@ -305,8 +312,8 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
           pages: 20,
           files: [{ cid: "cid-sleep-pdf", type: "application/pdf", size: 8_000_000, name: "sleep.pdf" }],
           articles: [
-            { lang: "", cid: "cid-art-orig", size: 1200 },
-            { lang: "zh", cid: "cid-art-zh", size: 1100 },
+            { lang: "", cid: "cid-art-orig", size: 1200, by: "did:zu:ada", key: "manuscript" },
+            { lang: "zh", cid: "cid-art-zh", size: 1100, by: "did:zu:ada", key: "manuscript-zh" },
             { lang: "en", cid: "cid-art-en", size: 1300 },
           ],
         },
@@ -335,6 +342,8 @@ test("buildZuPostCityPayload preserves deck docAsset alongside cover image and e
 
   const sleepDraft = drafts.find((d) => d.id === "did:zu:ada~deck-sleep");
   expect(sleepDraft?.articleLangs).toEqual(["original", "zh", "en"]);
+  expect(sleepDraft).toMatchObject({ articleRefs: { zh: "did:zu:ada~manuscript-zh" } });
+  expect(sleepDraft).not.toHaveProperty("creator");
   expect(sleepDraft?.deckArticles?.zh?.[0]?.paragraphs[0]).toBe("中文整理稿第一段。");
   expect(sleepDraft?.deckArticles?.en?.[0]?.paragraphs[0]).toBe("English polished section one.");
   dev.dispose();

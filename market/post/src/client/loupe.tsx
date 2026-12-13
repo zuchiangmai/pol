@@ -1,8 +1,18 @@
 import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMaterial } from "@pol/app-kit";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { DeckSlideAttachment, DraftFormat, InsTheme, MaterialItem, MediaAttachment, MediaOrigin, TapeQuote } from "../model.ts";
+import type {
+  DeckSlideAttachment,
+  DraftFormat,
+  InsTheme,
+  MaterialItem,
+  MediaAttachment,
+  MediaOrigin,
+  PostDeckChapter,
+  TapeQuote,
+} from "../model.ts";
 import { formatVideoDuration } from "../video.ts";
 import { extractDeckAssetsForDraft, type OpenedDeckSlides, openDeckSlides } from "./deck-slides.ts";
+import { useManuscript } from "./manuscript.tsx";
 
 export type PostTranslate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
 
@@ -25,7 +35,7 @@ interface SourceLoupeProps {
   readonly onClose: () => void;
   readonly onSelectItem: (next: MaterialItem) => void;
   readonly onLoadQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
-  readonly onLoadDeckChapters?: (itemId: string) => Promise<readonly DeckChapter[]>;
+  readonly onLoadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly onReadMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   readonly onSaveMedia: (
     bytes: Uint8Array,
@@ -40,6 +50,7 @@ interface SourceLoupeProps {
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
     readonly format: DraftFormat;
+    readonly preferredLang?: string;
     readonly chapters: readonly DeckChapter[];
     readonly slides: readonly DeckSlideAttachment[];
     readonly slideTexts: Readonly<Record<number, string>>;
@@ -84,7 +95,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const isDeck = isDeckMaterial(item);
 
   const [slidePage, setSlidePage] = useState(1);
-  const [chapters, setChapters] = useState<readonly DeckChapter[]>([]);
+  const { preferredLang, selector } = useManuscript(item, t);
+  const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
+  const textRef = isDeck ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);
   const [converting, setConverting] = useState(false);
   const [openedDeck, setOpenedDeck] = useState<OpenedDeckSlides | undefined>(undefined);
@@ -166,10 +179,10 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       });
 
     const loadAll = async (): Promise<void> => {
-      let remoteChapters: readonly DeckChapter[] = [];
+      let remoteChapters: readonly PostDeckChapter[] = [];
       try {
         if (loadDeckChaptersRef.current) {
-          remoteChapters = await loadDeckChaptersRef.current(activeItemId).catch(() => []);
+          remoteChapters = await loadDeckChaptersRef.current(activeItemId, preferredLang).catch(() => []);
         }
         if (!cancelled) {
           setChapters(remoteChapters.length > 0 ? remoteChapters : buildFallback());
@@ -191,7 +204,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       }
       if (activeSlides) {
         setOpenedDeck(activeSlides);
-        if (remoteChapters.length <= 1 && activeSlides.slideTexts.size > 1) {
+        if (!remoteChapters[0]?.articleRef && remoteChapters.length <= 1 && activeSlides.slideTexts.size > 1) {
           setChapters(buildFallback(activeSlides));
         }
       }
@@ -202,7 +215,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isDeck, item.id]);
+  }, [isDeck, item.id, preferredLang]);
 
   const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? Math.max(1, deckImageFiles.length));
 
@@ -243,7 +256,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
   const clipText = (txt: string): void => {
     const clean = txt.trim();
     if (!clean) return;
-    onInsertText(clean, item.ref);
+    onInsertText(clean, textRef);
     setClippedCount((c) => c + 1);
     setSelPop(null);
   };
@@ -252,9 +265,9 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
     const clean = txt.trim();
     if (!clean) return;
     if (onInsertQuote) {
-      onInsertQuote(clean, cite ?? item.title, item.ref);
+      onInsertQuote(clean, cite ?? item.title, textRef);
     } else {
-      onInsertText(cite ? `「${clean}」 — ${cite}` : `「${clean}」`, item.ref);
+      onInsertText(cite ? `「${clean}」 — ${cite}` : `「${clean}」`, textRef);
     }
     setClippedCount((c) => c + 1);
     setSelPop(null);
@@ -310,6 +323,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       await onConvertDeck({
         item,
         format,
+        ...(preferredLang ? { preferredLang } : {}),
         chapters: extracted.chapters,
         slides: extracted.slides,
         slideTexts: extracted.slideTexts,
@@ -504,6 +518,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
               </div>
 
               <div className="ps-loupe-reader">
+                {selector}
                 {loadingDeck ? (
                   <p style={{ fontSize: 13 }}>{t("Loading chapters…")}</p>
                 ) : (

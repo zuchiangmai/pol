@@ -388,16 +388,7 @@
       "ctx": "Button: the round check on an item; starts selecting with this item"
     },
     {
-      "s": "Clear creator"
-    },
-    {
-      "s": "Search residents or enter creator name"
-    },
-    {
       "s": "Edit creator"
-    },
-    {
-      "s": "Creator: {name}"
     },
     {
       "s": "Clear event filter"
@@ -707,6 +698,9 @@
     },
     {
       "s": "Send excerpts from public files and links to this city’s AI after adding them."
+    },
+    {
+      "s": "Shared by"
     }
   ],
   "card": [
@@ -1921,9 +1915,6 @@
       "s": "Not held: the city closed"
     },
     {
-      "s": "Hosts and Speakers"
-    },
-    {
       "s": "You signed up for this event."
     },
     {
@@ -1987,6 +1978,21 @@
     },
     {
       "s": "Only this city’s curators and coordinators, and whoever runs the event or the Season, can do this."
+    },
+    {
+      "s": "Speakers"
+    },
+    {
+      "s": "Choose Speaker"
+    },
+    {
+      "s": "Remove Speaker"
+    },
+    {
+      "s": "{n, plural, one {Spoke at # event in this city} other {Spoke at # events in this city}}"
+    },
+    {
+      "s": "Name or handle"
     }
   ],
   "embassy": [
@@ -8675,9 +8681,6 @@
       "s": "Creator"
     },
     {
-      "s": "Linked to city ID"
-    },
-    {
       "s": "Untitled"
     },
     {
@@ -9453,6 +9456,21 @@
     },
     {
       "s": "Published Posts"
+    },
+    {
+      "s": "Creator’s city identity"
+    },
+    {
+      "s": "No linked identity"
+    },
+    {
+      "s": "Source posts"
+    },
+    {
+      "s": "Choose a single link to credit."
+    },
+    {
+      "s": "Account post"
     }
   ],
   "health-desk": [
@@ -10969,6 +10987,27 @@
     },
     {
       "s": "{n, plural, one {# file} other {# files}} · {size}"
+    },
+    {
+      "s": "Works"
+    },
+    {
+      "s": "Talks"
+    },
+    {
+      "s": "Related posts"
+    },
+    {
+      "s": "Show more"
+    },
+    {
+      "s": "View post"
+    },
+    {
+      "s": "Write-up"
+    },
+    {
+      "s": "No public credit record found."
     }
   ],
   "clock": [
@@ -13737,6 +13776,27 @@
     {
       "s": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key.",
       "en": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key."
+    },
+    {
+      "s": "Edit Credits"
+    },
+    {
+      "s": "Manuscript"
+    },
+    {
+      "s": "Original"
+    },
+    {
+      "s": "Sign in to update the credits."
+    },
+    {
+      "s": "Published note not found."
+    },
+    {
+      "s": "Link Event"
+    },
+    {
+      "s": "Search events"
     }
   ],
   "spaces": [
@@ -14782,6 +14842,24 @@
     },
     {
       "s": "Data Vault"
+    },
+    {
+      "s": "Add Creator"
+    },
+    {
+      "s": "Name or handle"
+    },
+    {
+      "s": "Name only"
+    },
+    {
+      "s": "Remove {name}"
+    },
+    {
+      "s": "Add Note"
+    },
+    {
+      "s": "Credit note"
     }
   ],
   "pol-passport": [

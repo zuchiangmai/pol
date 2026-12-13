@@ -1,0 +1,271 @@
+import { type CityView, resolveCityDid } from "@pol/contract/city";
+import { latest, type Paths, type Unit } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
+import { recordCodeMap, recordSlug } from "@pol/contract/routes";
+import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
+import { type Infer, s } from "../schema.ts";
+import { type Creator, type CreatorCredits, creatorFields, isCreatorDid, isCreditUrl } from "./creator.ts";
+import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
+import { type ArchiveMaterialItem, archiveMaterialsUnit, archivePublicAccess } from "./materials.ts";
+import { type PostNoteItem, PostNotes, postNoteArchiveKey, postNoteTitle } from "./post.ts";
+import { parseHeld, v02FromHeld } from "./v02.ts";
+
+const eventPeople = s.array(s.object({ did: s.optional(s.text()), name: s.optional(s.text()) }));
+
+export const creatorReadingFields = {
+  id: s.text(),
+  type: s.oneOf("Event", "CreativeWork"),
+  name: s.text(),
+  ...creatorFields,
+  performer: s.optional(eventPeople),
+  organizer: s.optional(eventPeople),
+  event: s.optional(s.text()),
+  isBasedOn: s.optional(s.array(s.text())),
+};
+export const CreatorReading = s.object(creatorReadingFields);
+export type CreatorReading = Infer<typeof CreatorReading>;
+
+export interface CreatorEntry extends CreatorReading {
+  readonly kind: "event" | "work" | "post" | "article";
+  readonly role: "performer" | "creator" | "related";
+  readonly at: number;
+  readonly href: string;
+  readonly url?: string;
+  readonly lang?: string;
+}
+
+export interface CreatorCatalogue {
+  readonly people: readonly string[];
+  readonly read: (id: string) => CreatorReading | undefined;
+  readonly profile: (did: string) => readonly CreatorEntry[];
+}
+
+interface Folded {
+  readonly resolve: (city: CityView) => CreatorCatalogue;
+}
+
+interface Work extends CreatorCredits {
+  readonly id: string;
+  readonly kind: "work" | "article" | "post";
+  readonly name: string;
+  readonly at: number;
+  readonly block: string;
+  readonly event?: string;
+  readonly from?: readonly string[];
+  readonly url?: string;
+  readonly lang?: string;
+}
+
+export function workPath(by: string, type: string, key: string): string | undefined {
+  if (!isAcceptedDid(by) || !isType(type) || !isKey(key)) return undefined;
+  return formatZuUri({ authority: by, type, key });
+}
+
+export function eventCredits(
+  agenda: readonly { readonly who: string; readonly by?: string; readonly at: number }[],
+  hosts: readonly string[],
+) {
+  const seen = new Set<string>();
+  const performer: Creator[] = [];
+  for (const part of [...agenda].sort((a, b) => a.at - b.at)) {
+    const name = part.who.trim();
+    const did = part.by?.startsWith("did:") ? part.by : undefined;
+    if ((!did && !name) || (did && seen.has(did))) continue;
+    if (did) seen.add(did);
+    performer.push({ ...(did ? { did } : {}), ...(name ? { name } : {}) });
+  }
+  const organizer = [...new Set(hosts)].filter((h) => h.trim()).map((h) => (h.startsWith("did:") ? { did: h } : { name: h }));
+  return { ...(performer.length ? { performer } : {}), ...(organizer.length ? { organizer } : {}) };
+}
+
+function eventActors(people: readonly Creator[] | undefined) {
+  const distinct = new Map<string, Creator>();
+  for (const { did, name } of people ?? []) {
+    const actor = did && isCreatorDid(did) ? { did, ...(name ? { name } : {}) } : name ? { name } : undefined;
+    if (actor) distinct.set(JSON.stringify(actor), actor);
+  }
+  return [...distinct.values()];
+}
+
+function credits(value: CreatorCredits): CreatorCredits {
+  return { ...(value.creator ? { creator: value.creator } : {}), ...(value.creditText ? { creditText: value.creditText } : {}) };
+}
+
+function catalogue(
+  city: CityView,
+  held: readonly HeldRecord[],
+  events: readonly Happening[],
+  materials: readonly ArchiveMaterialItem[],
+  posts: readonly PostNoteItem[],
+  here: (ref: string) => string,
+): CreatorCatalogue {
+  const visible = new Map(
+    events
+      .filter((e) => e.standing === "on" && !e.binned && e.body.scope !== "link" && (e.body.scope !== "polis" || city.resident))
+      .map((e) => [e.ref, e]),
+  );
+  const accepts = archivePublicAccess(held, city, events, here);
+  const publishers = new Set([city.did, ...city.residents, ...city.holders.coordinator]);
+  const eventIds = new Map<string, string>();
+  const direct = new Map<string, Set<string>>();
+  const people = new Set<string>();
+  const entries = new Map<string, CreatorEntry>();
+  const credit = (id: string, creators: readonly Creator[] | undefined) => {
+    const dids = new Set<string>();
+    for (const { did } of creators ?? []) {
+      if (!did) continue;
+      const subject = resolveCityDid(city, did);
+      people.add(did);
+      people.add(subject);
+      dids.add(subject);
+    }
+    if (dids.size) direct.set(id, dids);
+  };
+  const eventCodes = recordCodeMap(visible.keys());
+  for (const ev of visible.values()) {
+    const id = workPath(ev.host, "ev/event", ev.key);
+    if (!id) continue;
+    const { title: name, start: at } = ev.body;
+    const facts = eventCredits(ev.body.agenda ?? [], ev.hosts ?? [ev.host]);
+    eventIds.set(ev.ref, id);
+    entries.set(id, {
+      id,
+      type: "Event",
+      kind: "event",
+      role: "performer",
+      name,
+      at,
+      ...facts,
+      href: `/events/${recordSlug(ev.ref, name, eventCodes)}`,
+    });
+    credit(id, facts.performer);
+  }
+
+  const workIds = new Map<string, string>();
+  const works: Work[] = [];
+  const blockIds = new Map<string, string>();
+  const add = (work: Work, aliases: readonly string[]) => {
+    for (const alias of aliases) {
+      const prior = workIds.get(alias);
+      workIds.set(alias, prior === undefined || prior === work.id ? work.id : "");
+    }
+    if (!blockIds.has(work.block)) blockIds.set(work.block, toHex(sha256(utf8(work.block))));
+    workIds.set(work.id, work.id);
+    credit(work.id, work.creator);
+    works.push(work);
+  };
+  for (const m of materials) {
+    if (m.source !== "archive" || !m.origin) continue;
+    const { by, type, key, blockRef: block } = m.origin;
+    const id = workPath(by, type, key);
+    const aliases = [block, m.ref, ref(by, key)];
+    if (!id) continue;
+    const event = eventIds.get(m.sourceEvent ?? "");
+    add(
+      { id, block, kind: "work", name: m.title, at: m.at, ...credits(m), ...(event ? { event } : {}), ...(m.from ? { from: m.from } : {}) },
+      aliases,
+    );
+    for (const a of m.deck?.articles ?? []) {
+      if (!a.by || !a.key) continue;
+      const article = workPath(a.by, "arc/article", a.key);
+      if (!article) continue;
+      add({ id: article, block, kind: "article", name: m.title, at: a.at ?? m.at, lang: a.lang, from: [id], ...credits(a) }, [
+        ref(a.by, a.key),
+      ]);
+    }
+  }
+  for (const note of posts) {
+    const id = workPath(note.by, PostNotes.type, note.key);
+    const url = note.body.receipts?.find((r) => isCreditUrl(r.url))?.url;
+    if (!id || !url || note.pending || !publishers.has(note.by)) continue;
+    const block = ref(note.by, postNoteArchiveKey(note.key));
+    const aliases = [block, ref(note.by, note.key)];
+    const origin = note.body.event && here(note.body.event);
+    if (blockIds.has(block) || !accepts(note.by, aliases, origin, PostNotes.type)) continue;
+    const event = eventIds.get(origin ?? "");
+    add(
+      {
+        id,
+        block,
+        kind: "post",
+        name: postNoteTitle(note.body) || url,
+        at: note.at,
+        url,
+        ...credits(note.body),
+        ...(event ? { event } : {}),
+        ...(note.body.from ? { from: note.body.from } : {}),
+      },
+      aliases,
+    );
+  }
+
+  const blockCodes = recordCodeMap(blockIds.values());
+  for (const { block, from, ...work } of works) {
+    const blockId = blockIds.get(block);
+    if (!blockId) continue;
+    const article = work.kind === "article" ? `?article=${encodeURIComponent(work.lang || "orig")}` : "";
+    const href = `/archive/b/${recordSlug(blockId, work.name, blockCodes)}${article}`;
+    const sources = new Set<string>();
+    for (const raw of from ?? []) {
+      const id = workIds.get(here(raw));
+      if (id && id !== work.id) sources.add(id);
+    }
+    entries.set(work.id, { ...work, type: "CreativeWork", role: "creator", href, ...(sources.size ? { isBasedOn: [...sources] } : {}) });
+  }
+  const ordered = [...entries.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  return {
+    people: [...people].sort(),
+    read(id) {
+      const row = entries.get(id);
+      if (!row?.name.trim()) return undefined;
+      const { type, name, event, isBasedOn } = row;
+      if (type === "Event") {
+        const performer = eventActors(row.performer);
+        const organizer = eventActors(row.organizer);
+        return { id, type, name, ...(performer.length ? { performer } : {}), ...(organizer.length ? { organizer } : {}) };
+      }
+      return { id, type, name, ...credits(row), ...(event ? { event } : {}), ...(isBasedOn ? { isBasedOn } : {}) };
+    },
+    profile(did) {
+      const subject = resolveCityDid(city, did);
+      const matches = (id: string) => direct.get(id)?.has(subject) === true;
+      const results: CreatorEntry[] = [];
+      for (const item of ordered) {
+        if (matches(item.id)) results.push(item);
+        else if (item.kind === "post" && ((item.event && matches(item.event)) || item.isBasedOn?.some(matches))) {
+          results.push({ ...item, role: "related" });
+        }
+      }
+      return results;
+    },
+  };
+}
+
+export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<HeldRecord>, Folded> {
+  const materials = archiveMaterialsUnit(city, key);
+  return {
+    ...materials,
+    version: 1,
+    reads: [...materials.reads, { to: city, type: PostNotes.type }, { to: city, type: SourceAccounts.type }],
+    apply(state, record, draft) {
+      if (record.header.to === city && (record.header.type === PostNotes.type || record.header.type === SourceAccounts.type)) {
+        return latest(state, record, (r) => r, draft);
+      }
+      return materials.apply(state, record, draft);
+    },
+    view(state) {
+      const held = heldInCidOrder(state);
+      const v02 = v02FromHeld(held, city);
+      const posts = parseHeld(held, PostNotes, city);
+      const sources = materials.view(state);
+      return {
+        resolve(view) {
+          if (view.did !== city) return { people: [], read: () => undefined, profile: () => [] };
+          const happenings = calendarFromHeld(held, view, v02);
+          const { archiveMaterials } = sources.resolve(view, { ready: true, happenings }, { publicOnly: true });
+          return catalogue(view, held, happenings, archiveMaterials, posts, v02.here);
+        },
+      };
+    },
+  };
+}

@@ -1,14 +1,14 @@
 import {
-  blobSchema,
   EMPTY_PATHS,
   entriesOf,
   eventHeldUnit,
   type HeldRecord,
-  type Infer,
   type Item,
   isReading,
   latest,
   type Paths,
+  type PostNoteRecord,
+  PostNotes,
   record,
   resolveCityDid,
   retractPath,
@@ -27,35 +27,11 @@ import {
 import {
   type ExternalReceipt,
   type MediaAttachment,
-  type MediaOrigin,
   type PublishedNote,
   RECEIPT_CHANNEL_PATTERN,
+  relationsOf,
   type SocialGrantEntry,
 } from "./model.ts";
-
-const MediaItemBody = s.object({
-  cid: s.string(200),
-  mime: s.string(80),
-  alt: s.optional(s.string(1000)),
-  origin: s.optional(s.oneOf("archive", "pod", "local")),
-  fromRef: s.optional(s.string(600)),
-  posterCid: s.optional(s.string(200)),
-  posterMime: s.optional(s.string(80)),
-  durationMs: s.optional(s.int()),
-  width: s.optional(s.int()),
-  height: s.optional(s.int()),
-  size: s.optional(s.int()),
-  blob: s.optional(blobSchema),
-});
-
-const ReceiptBody = s.object({
-  platform: s.string(32),
-  id: s.string(300),
-  url: s.string(2000),
-  handle: s.optional(s.string(200)),
-  owner: s.optional(s.oneOf("me", "city", "delegated")),
-  holder: s.optional(s.string(256)),
-});
 
 const GrantBody = s.object({
   platform: s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads"),
@@ -70,24 +46,14 @@ const GrantBody = s.object({
 
 export const Grants = record(SOCIAL_GRANT_TYPE, GrantBody);
 
-const NoteBody = s.object({
-  text: s.optional(s.string(20_000)),
-  segments: s.array(s.string(5000), 25),
-  media: s.optional(s.array(MediaItemBody, 20)),
-  receipts: s.optional(s.array(ReceiptBody, 30)),
-  event: s.optional(s.string(600)),
-  from: s.optional(s.array(s.string(600), 40)),
-});
+export const Notes = PostNotes;
 
-type NoteRecord = Infer<typeof NoteBody>;
-export const Notes = record("post/note", NoteBody);
-
-function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
+function toPublishedNote(item: Item<PostNoteRecord>): PublishedNote {
   const media: MediaAttachment[] = (item.body.media ?? []).map((m) => ({
     cid: m.cid,
     mime: m.mime,
     ...(m.alt !== undefined ? { alt: m.alt } : {}),
-    ...(m.origin !== undefined ? { origin: m.origin as MediaOrigin } : {}),
+    ...(m.origin !== undefined ? { origin: m.origin } : {}),
     ...(m.fromRef !== undefined ? { fromRef: m.fromRef } : {}),
     ...(m.posterCid !== undefined ? { posterCid: m.posterCid } : {}),
     ...(m.posterMime !== undefined ? { posterMime: m.posterMime } : {}),
@@ -112,11 +78,11 @@ function toPublishedNote(item: Item<NoteRecord>): PublishedNote {
     by: item.by,
     at: item.at,
     pending: item.pending,
+    ...(item.body.text !== undefined ? { text: item.body.text } : {}),
     segments: item.body.segments,
     media,
     receipts,
-    ...(item.body.event !== undefined ? { event: item.body.event } : {}),
-    ...(item.body.from !== undefined && item.body.from.length > 0 ? { from: item.body.from } : {}),
+    ...relationsOf(item.body),
   };
 }
 
