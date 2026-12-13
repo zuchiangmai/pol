@@ -57,7 +57,7 @@ test("exeDevSandbox omits -- in ssh, maps egress none to --egress=integrations w
     const headers = new Headers(init?.headers);
     const body = typeof init?.body === "string" ? init.body : "";
     calls.push({ url, auth: headers.get("authorization"), body });
-    if (body.startsWith("new --sandbox")) {
+    if (body.startsWith("new --pool=default")) {
       return new Response("created\n", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("tag ")) {
@@ -93,7 +93,7 @@ test("exeDevSandbox omits -- in ssh, maps egress none to --egress=integrations w
   expect(res.stdout).toBe("hello-from-kvm\n");
   expect(calls.length).toBe(4);
   expect(calls[0]?.auth).toBe("Bearer exe1_test_token");
-  expect(calls[0]?.body).toContain("--sandbox");
+  expect(calls[0]?.body).toContain("--pool=default");
   expect(calls[0]?.body).toContain("--egress=integrations");
   expect(calls[0]?.body).toContain("--integration=github-proxy");
   expect(calls[1]?.body).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
@@ -157,11 +157,10 @@ test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back t
   });
 
   await sandbox.exec({ language: "sh", code: "echo cloned", timeoutMs: 5_000, sessionId: "job-clone" });
-  expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --sandbox$/);
+  expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --pool=default --egress=all$/);
   expect(commands[1]).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
-  expect(commands[2]).toMatch(/^egress pol-sbx-[a-z0-9]+ all$/);
-  expect(commands[3]).toMatch(/^ssh pol-sbx-[a-z0-9]+ '/);
-  expect(commands[3]).toContain("mkdir -p /workspace");
+  expect(commands[2]).toMatch(/^ssh pol-sbx-[a-z0-9]+ '/);
+  expect(commands[2]).toContain("mkdir -p /workspace");
 
   commands.length = 0;
   await sandbox.pauseSession?.("job-clone");
@@ -176,8 +175,8 @@ test("exeDevSandbox clones golden baseVm via cp + tag + egress all, falls back t
   baseExists = false;
   commands.length = 0;
   await sandbox.exec({ language: "sh", code: "echo fallback", timeoutMs: 5_000 });
-  expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --sandbox$/);
-  expect(commands[1]).toMatch(/^new --sandbox --no-email --name pol-sbx-[a-z0-9]+ --image 'exeuntu' --egress=all$/);
+  expect(commands[0]).toMatch(/^cp pol-agent-base pol-sbx-[a-z0-9]+ --pool=default --egress=all$/);
+  expect(commands[1]).toMatch(/^new --pool=default --no-email --name pol-sbx-[a-z0-9]+ --image 'exeuntu' --egress=all$/);
   expect(commands[2]).toMatch(/^tag pol-sbx-[a-z0-9]+ pol-sbx$/);
 });
 
@@ -323,7 +322,6 @@ test("exeDevSandbox decodes application/x-ndjson stdout, stderr, exit_code, and 
     token: "exe1_ndjson_token",
     image: "exeuntu",
     egress: "integrations",
-    standalone: false,
     integrations: ["weather-api", "github-proxy"],
     fetcher,
   });
@@ -346,7 +344,7 @@ test("exeDevSandbox cleans up VM on timeout and reports cleanup errors via onCle
 
   const fetcher: typeof fetch = async (_input, init) => {
     const body = typeof init?.body === "string" ? init.body : "";
-    if (body.startsWith("new --sandbox") || body.startsWith("tag ")) {
+    if (body.startsWith("new --pool=default") || body.startsWith("tag ")) {
       return new Response("ok", { status: 200, headers: { "x-exe-exit": "0" } });
     }
     if (body.startsWith("rm ")) {

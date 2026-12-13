@@ -19,6 +19,7 @@ import { AgentInbox, inputDigest, type RunLease } from "./inbox.ts";
 import { ManuscriptStore } from "./manuscript-store.ts";
 import { AgentReceipts } from "./receipts.ts";
 import { AGENT_ROLE_IDS } from "./roles.ts";
+import { SandboxLeases } from "./sandbox-leases.ts";
 import { deserializeReaderScope, intersectReaderScopes, PUBLIC_SCOPE, type ReaderScope, serializeReaderScope } from "./taint.ts";
 
 export interface StoredMessage {
@@ -1784,6 +1785,10 @@ export class AgentStore {
     if (!cleanBot) return false;
     const res = this.db.prepare("delete from agent_city_passes where city = ? and bot_id = ?").run(city, cleanBot);
     return Number(res.changes ?? 0) > 0;
+  }
+
+  sandboxLeases(city: string): SandboxLeases {
+    return new SandboxLeases(this.db, city);
   }
 
   close(): void {

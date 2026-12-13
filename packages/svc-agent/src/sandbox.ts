@@ -3,6 +3,9 @@ import { posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
 
+import { SandboxCapacityError } from "./sandbox-capacity.ts";
+import type { SandboxLeases } from "./sandbox-leases.ts";
+
 export type SandboxLanguage = "sh" | "js" | "py";
 
 export type ExeEgressPolicy = "integrations" | "none" | "all";
@@ -35,6 +38,11 @@ export interface SandboxStagedFile {
 export interface SandboxBackend {
   readonly name: string;
   exec(req: SandboxExecRequest): Promise<SandboxExecResult>;
+  hasSession?(sessionId: string, allowNet?: boolean): boolean;
+  checkSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<boolean>;
+  ensureSession?(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<void>;
+  releaseSession?(sessionId: string): void;
+  reap?(): Promise<void>;
   pauseSession?(sessionId: string): Promise<void>;
   resumeSession?(sessionId: string): Promise<void>;
   stageFiles?(
@@ -64,7 +72,8 @@ export interface ExeDevSandboxOptions {
   readonly image: string;
   readonly baseVm?: Live<string> | (() => string);
   readonly egress: Live<ExeEgressPolicy>;
-  readonly standalone?: Live<boolean> | (() => boolean);
+  readonly leases?: SandboxLeases;
+  readonly onProviderFailure?: (phase: string, category: string, status: number, exit: number) => void;
   readonly integrations?: Live<readonly string[]> | (() => readonly string[]);
   readonly ironProxy?: Live<IronProxyConfig | undefined> | (() => IronProxyConfig | undefined);
   readonly fetcher?: typeof fetch;
@@ -82,6 +91,39 @@ const CLEANUP_TIMEOUT_MS = 10_000;
 const LIFECYCLE_TIMEOUT_MS = 30_000;
 const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
 const DEFAULT_MAX_SESSIONS = 16;
+const POOL_FLAG = "--pool=default";
+const HEARTBEAT_MS = 30_000;
+
+interface ExeReply {
+  readonly status: number;
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+function missingVm(reply: ExeReply, name: string): boolean {
+  const detail = (reply.stderr || reply.stdout).toLowerCase();
+  return (
+    (reply.status === 404 || reply.status === 422 || reply.status === 200) &&
+    detail.includes(name.toLowerCase()) &&
+    /no such vm|unknown vm|vm.*(not found|does not exist|doesn't exist)|no vm (named|with)|cannot find vm|could not find.*vm/.test(detail)
+  );
+}
+
+function failureCategory(reply: ExeReply): string {
+  const detail = reply.stderr || reply.stdout;
+  if (reply.status === 401 || reply.status === 403 || /forbidden|permission denied|not allowed/i.test(detail)) return "permission";
+  if (reply.status === 402 || /billing|subscription|payment|spending limit/i.test(detail)) return "billing";
+  if (
+    reply.status === 429 ||
+    reply.status === 503 ||
+    /vm[_ -](count )?(limit|quota)|too many (vms|requests)|limit of .* vms|maximum (number of )?vms|insufficient (cpu|memory|capacity|resources)|pool (is )?full|capacity (exceeded|unavailable)|out of resources|rate[_ -]limit|exceed.*(vm|machine)|can't create more than/i.test(
+      detail,
+    )
+  )
+    return "capacity";
+  return "provider";
+}
 export const STAGE_BASE64_CHUNK_BYTES = 36_000;
 
 export function isSafeSandboxVmName(vmName: string, prefix: string, baseVm?: string): boolean {
@@ -320,9 +362,11 @@ interface SessionEntry {
   readonly sessionId: string;
   readonly vmName: string;
   readonly egress: ExeEgressPolicy;
+  readonly createdAt: number;
   lastToken: string;
   lastUsedAt: number;
   activeCount: number;
+  pinned: boolean;
   paused: boolean;
   closed: boolean;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -339,6 +383,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const closingByVm = new Map<string, Promise<void>>();
   const closingBySession = new Map<string, Promise<void>>();
   let disposed = false;
+  let reserved = 0;
+  const leases = opts.leases;
+  const startFailure = (phase: string, res: ExeReply): Error => {
+    const category = failureCategory(res);
+    opts.onProviderFailure?.(phase, category, res.status, res.exitCode);
+    if (category === "capacity") return new SandboxCapacityError();
+    return new Error("Couldn’t start the cloud computer. Try again.");
+  };
 
   const readToken = (): string | undefined => (typeof opts.token === "function" ? opts.token() : readLive(opts.token));
 
@@ -368,13 +420,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return Number.isFinite(raw) && raw >= 1 ? Math.trunc(raw) : DEFAULT_MAX_SESSIONS;
   };
 
-  const postExec = async (
-    command: string,
-    token: string,
-    signal: AbortSignal,
-  ): Promise<{ readonly status: number; readonly exitCode: number; readonly stdout: string; readonly stderr: string }> => {
+  const postExec = async (command: string, token: string, signal: AbortSignal): Promise<ExeReply> => {
     const res = await fetcher(`${base}/exec`, {
       method: "POST",
+      redirect: "error",
       headers: {
         authorization: `Bearer ${token}`,
         accept: "application/x-ndjson",
@@ -413,18 +462,23 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const task = (async () => {
       const tok = readToken() ?? fallbackToken;
       if (!tok) {
+        leases?.retire(vmName);
         opts.onCleanupError?.(vmName, new Error("exe.dev sandbox token is not configured"));
         return;
       }
       const rmSignal = combineSignals(CLEANUP_TIMEOUT_MS);
       try {
         const res = await postExec(`rm ${vmName}`, tok, rmSignal.signal);
-        if (res.status >= 400 || res.exitCode !== 0) {
-          const detail = (res.stderr || res.stdout).trim();
-          throw new Error(`exe.dev rm failed (${res.status}/${res.exitCode}): ${detail}`);
+        if ((res.status >= 400 || res.exitCode !== 0) && !missingVm(res, vmName)) {
+          throw new Error(`exe.dev rm failed (${res.status}/${res.exitCode})`);
         }
+        leases?.forget(vmName);
       } catch (err) {
-        opts.onCleanupError?.(vmName, err);
+        leases?.retire(vmName);
+        opts.onCleanupError?.(
+          vmName,
+          err instanceof Error && err.message.startsWith("exe.dev rm failed (") ? err : new Error("exe.dev rm failed"),
+        );
       } finally {
         rmSignal.cleanup();
       }
@@ -434,6 +488,84 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     closingByVm.set(vmName, task);
     return task;
   };
+
+  const inventory = async (token: string, signal: AbortSignal) => {
+    const res = await postExec("ls --json", token, signal);
+    if (res.status >= 400 || res.exitCode !== 0) throw startFailure("list", res);
+    let json: unknown;
+    try {
+      json = JSON.parse(res.stdout);
+    } catch {
+      throw new Error("Invalid cloud computer inventory.");
+    }
+    const rows = asObject(json)?.vms;
+    if (!Array.isArray(rows)) throw new Error("Invalid cloud computer inventory.");
+    const vms = new Map<string, Record<string, unknown>>();
+    for (const raw of rows) {
+      const vm = asObject(raw);
+      if (!vm || typeof vm.vm_name !== "string") throw new Error("Invalid cloud computer inventory.");
+      vms.set(vm.vm_name, vm);
+    }
+    return vms;
+  };
+
+  const ownedVm = (vm: Record<string, unknown>, created: number) => {
+    const at = typeof vm.created_at === "string" ? Date.parse(vm.created_at) : Number.NaN;
+    return (
+      vm.type === "pool" &&
+      vm.pool_name === "default" &&
+      Array.isArray(vm.tags) &&
+      vm.tags.includes("pol-sbx") &&
+      Math.abs(at - created) < 120000
+    );
+  };
+
+  const sweep = async () => {
+    if (!leases || disposed) return;
+    const due = leases.expired();
+    if (due.length === 0) return;
+    const token = readToken();
+    if (!token) return;
+    const vms = await inventory(token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS));
+    for (const row of due) {
+      if (disposed) break;
+      if ([...sessions.values()].some((entry) => entry.vmName === row.name) || closingByVm.has(row.name) || !leases.claim(row)) continue;
+      const vm = vms.get(row.name);
+      if (
+        !vm ||
+        !isSafeSandboxVmName(row.name, prefix, readBaseVm()) ||
+        !/^[a-f0-9]{12}$/.test(row.name.slice(prefix.length + 1)) ||
+        !ownedVm(vm, row.createdAt)
+      ) {
+        leases.forget(row.name);
+        if (vm) opts.onCleanupError?.(row.name, new Error("Cloud computer ownership could not be verified."));
+        continue;
+      }
+      await removeVm(row.name, token);
+    }
+  };
+  let reaping: Promise<void> | undefined;
+  const reap = (): Promise<void> => {
+    if (!reaping)
+      reaping = sweep()
+        .catch(() => opts.onCleanupError?.("default", new Error("Cloud computer cleanup check failed.")))
+        .finally(() => {
+          reaping = undefined;
+        });
+    return reaping;
+  };
+  const tick = () => {
+    if (disposed) return;
+    try {
+      leases?.renew();
+      void reap();
+    } catch {
+      opts.onCleanupError?.("default", new Error("Cloud computer lease renewal failed."));
+    }
+  };
+  const heartbeat = leases ? setInterval(tick, HEARTBEAT_MS) : undefined;
+  heartbeat?.unref?.();
+  if (leases) tick();
 
   const destroyEntry = (entry: SessionEntry): Promise<void> => {
     if (entry.idleTimer !== undefined) {
@@ -459,7 +591,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       clearTimeout(entry.idleTimer);
       entry.idleTimer = undefined;
     }
-    if (entry.closed || entry.paused || disposed || entry.activeCount > 0) return;
+    if (entry.closed || disposed || entry.activeCount > 0 || entry.pinned) return;
     const ttlMs = readIdleTtlMs();
     const timer = setTimeout(() => {
       entry.idleTimer = undefined;
@@ -478,49 +610,22 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     }
     const egress: ExeEgressPolicy = allowNet === false ? "none" : configuredEgress;
     const wireEgress: "integrations" | "all" = egress === "all" ? "all" : "integrations";
-    const standalone =
-      opts.standalone === undefined ? true : typeof opts.standalone === "function" ? opts.standalone() : readLive(opts.standalone);
     const rawIntegrations =
       opts.integrations === undefined ? [] : typeof opts.integrations === "function" ? opts.integrations() : readLive(opts.integrations);
     const integrations = egress === "none" ? [] : rawIntegrations.map((s) => s.trim()).filter((s) => INTEGRATION_NAME.test(s));
     const proxyCfg =
       opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
     const proxyEnv = egress === "none" ? {} : buildIronProxyEnv(proxyCfg);
-    return { token, egress, wireEgress, standalone, integrations, proxyEnv };
+    return { token, egress, wireEgress, integrations, proxyEnv };
   };
 
-  const createVm = async (
-    cfg: {
-      readonly token: string;
-      readonly egress: ExeEgressPolicy;
-      readonly wireEgress: "integrations" | "all";
-      readonly standalone: boolean;
-      readonly integrations: readonly string[];
-    },
-    signal: AbortSignal,
-  ): Promise<string> => {
+  const createVm = async (cfg: ReturnType<typeof readVmConfig>, signal: AbortSignal): Promise<string> => {
     const vmName = `${prefix}-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const baseVm = readBaseVm();
-    if (baseVm !== "" && SAFE_VM_NAME.test(baseVm)) {
-      const cpCmd = `cp ${baseVm} ${vmName}${cfg.standalone ? " --sandbox" : ""}`;
-      const cpRes = await postExec(cpCmd, cfg.token, signal);
-      if (cpRes.status < 400 && cpRes.exitCode === 0) {
-        await tagVmBestEffort(vmName, cfg.token, signal);
-        if (cfg.wireEgress === "all") {
-          const egressRes = await postExec(`egress ${vmName} all`, cfg.token, signal);
-          if (egressRes.status >= 400 || egressRes.exitCode !== 0) {
-            await removeVm(vmName, cfg.token);
-            const detail = (egressRes.stderr || egressRes.stdout).trim();
-            throw new Error(`exe.dev egress failed (${egressRes.status}/${egressRes.exitCode}): ${detail}`);
-          }
-        }
-        return vmName;
-      }
-    }
-
+    assertSafeSandboxVmName(vmName, prefix, baseVm);
     const flags = [
       "new",
-      ...(cfg.standalone ? ["--sandbox"] : []),
+      POOL_FLAG,
       "--no-email",
       "--name",
       vmName,
@@ -529,10 +634,29 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       `--egress=${cfg.wireEgress}`,
       ...cfg.integrations.map((item) => `--integration=${item}`),
     ];
-    const createRes = await postExec(flags.join(" "), cfg.token, signal);
-    if (createRes.status >= 400 || createRes.exitCode !== 0) {
-      const detail = (createRes.stderr || createRes.stdout).trim();
-      throw new Error(`exe.dev create failed (${createRes.status}/${createRes.exitCode}): ${detail}`);
+    leases?.begin(vmName);
+    let phase = "copy";
+    let reply: ExeReply;
+    try {
+      if (baseVm && SAFE_VM_NAME.test(baseVm)) {
+        reply = await postExec(`cp ${baseVm} ${vmName} ${POOL_FLAG} --egress=${cfg.wireEgress}`, cfg.token, signal);
+        if ((reply.status >= 400 || reply.exitCode !== 0) && missingVm(reply, baseVm)) {
+          phase = "create";
+          reply = await postExec(flags.join(" "), cfg.token, signal);
+        }
+      } else {
+        phase = "create";
+        reply = await postExec(flags.join(" "), cfg.token, signal);
+      }
+    } catch (err) {
+      leases?.retire(vmName);
+      opts.onProviderFailure?.(phase, signal.aborted ? "aborted" : "transport", 0, 1);
+      throw err;
+    }
+    if (reply.status >= 400 || reply.exitCode !== 0) {
+      if (reply.status >= 500 || reply.status === 408) leases?.retire(vmName);
+      else leases?.forget(vmName);
+      throw startFailure(phase, reply);
     }
     await tagVmBestEffort(vmName, cfg.token, signal);
     return vmName;
@@ -542,39 +666,28 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (!entry.paused) return;
     const res = await postExec(`resume ${entry.vmName}`, token, signal);
     if (res.status >= 400 || res.exitCode !== 0) {
-      const detail = (res.stderr || res.stdout).trim();
-      throw new Error(`exe.dev resume failed (${res.status}/${res.exitCode}): ${detail}`);
+      throw startFailure("resume", res);
     }
     entry.paused = false;
   };
 
-  const evictOldestIfFull = async (): Promise<void> => {
-    const maxSessions = readMaxSessions();
-    while (sessions.size >= maxSessions) {
+  const reserve = async (): Promise<void> => {
+    while (sessions.size + reserved >= readMaxSessions()) {
       let victim: SessionEntry | undefined;
-      for (const candidate of sessions.values()) {
-        if (candidate.activeCount === 0) {
-          if (!victim || victim.activeCount > 0 || candidate.lastUsedAt < victim.lastUsedAt) {
-            victim = candidate;
-          }
-        } else if (!victim || (victim.activeCount > 0 && candidate.lastUsedAt < victim.lastUsedAt)) {
-          victim = candidate;
-        }
+      for (const entry of sessions.values()) {
+        if (entry.activeCount || entry.pinned || entry.closed) continue;
+        if (!victim || entry.lastUsedAt < victim.lastUsedAt) victim = entry;
       }
-      if (!victim) break;
+      if (!victim) throw new SandboxCapacityError();
       await destroyEntry(victim);
     }
+    if (disposed) throw new Error("exe.dev sandbox backend has been disposed");
+    reserved++;
   };
 
   const acquireSession = async (
     sessionId: string,
-    cfg: {
-      readonly token: string;
-      readonly egress: ExeEgressPolicy;
-      readonly wireEgress: "integrations" | "all";
-      readonly standalone: boolean;
-      readonly integrations: readonly string[];
-    },
+    cfg: ReturnType<typeof readVmConfig>,
     timeoutMs: number,
     outerSignal?: AbortSignal,
   ): Promise<SessionEntry> => {
@@ -584,7 +697,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
     const existing = sessions.get(sessionId);
     if (existing && !existing.closed) {
-      if (cfg.egress === "none" && existing.egress !== "none") {
+      if (existing.egress !== cfg.egress && existing.egress !== "none") {
         await destroyEntry(existing);
       } else {
         if (existing.idleTimer !== undefined) {
@@ -610,7 +723,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (pending) {
       const booted = await pending;
       if (booted.closed || disposed) throw new Error("exe.dev sandbox session closed during startup");
-      if (cfg.egress === "none" && booted.egress !== "none") {
+      if (booted.egress !== cfg.egress && booted.egress !== "none") {
         await destroyEntry(booted);
         return acquireSession(sessionId, cfg, timeoutMs, outerSignal);
       }
@@ -634,23 +747,25 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
     closedDuringBoot.delete(sessionId);
     const bootTask = (async (): Promise<SessionEntry> => {
-      await evictOldestIfFull();
+      await reserve();
       const bootSignal = combineSignals(timeoutMs, outerSignal);
       let vmName: string | undefined;
       try {
+        const createdAt = Date.now();
         vmName = await createVm(cfg, bootSignal.signal);
         const initRes = await postExec(buildExeSshCommand(vmName, ENSURE_WORKSPACE_SH), cfg.token, bootSignal.signal);
         if (initRes.status >= 400 || initRes.exitCode !== 0) {
-          const detail = (initRes.stderr || initRes.stdout).trim();
-          throw new Error(`exe.dev workspace init failed (${initRes.status}/${initRes.exitCode}): ${detail}`);
+          throw startFailure("workspace", initRes);
         }
         const entry: SessionEntry = {
           sessionId,
           vmName,
           egress: cfg.egress,
           lastToken: cfg.token,
+          createdAt,
           lastUsedAt: Date.now(),
-          activeCount: 0,
+          activeCount: 1,
+          pinned: false,
           paused: false,
           closed: false,
           idleTimer: undefined,
@@ -658,7 +773,6 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (disposed || closedDuringBoot.has(sessionId)) {
           closedDuringBoot.delete(sessionId);
           entry.closed = true;
-          await removeVm(vmName, cfg.token);
           throw new Error("exe.dev sandbox session closed during startup");
         }
         sessions.set(sessionId, entry);
@@ -667,9 +781,10 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         if (vmName && !sessions.has(sessionId) && !closingByVm.has(vmName)) {
           await removeVm(vmName, cfg.token);
         }
-        if (outerSignal?.aborted || disposed) throw err;
+        if (outerSignal?.aborted || disposed || err instanceof SandboxCapacityError) throw err;
         throw new Error("Couldn’t start the cloud computer. Try again.", { cause: err });
       } finally {
+        reserved--;
         bootSignal.cleanup();
       }
     })().finally(() => {
@@ -677,10 +792,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     });
 
     booting.set(sessionId, bootTask);
-    const entry = await bootTask;
-    entry.activeCount += 1;
-    entry.lastUsedAt = Date.now();
-    return entry;
+    return bootTask;
   };
 
   const runSshChecked = async (entry: SessionEntry, token: string, inner: string, signal: AbortSignal, label: string): Promise<string> => {
@@ -692,8 +804,50 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return res.stdout;
   };
 
+  const hasSession = (sessionId: string, allowNet?: boolean): boolean => {
+    const entry = sessions.get(sessionId.trim());
+    const egress = allowNet === false ? "none" : readLive(opts.egress);
+    return !!entry && !entry.closed && !disposed && (entry.egress === egress || entry.egress === "none");
+  };
   return {
     name: "exe.dev",
+    hasSession,
+    reap,
+    async checkSession(sessionId, timeoutMs, signal, allowNet) {
+      const key = sessionId.trim();
+      const entry = sessions.get(key);
+      if (!entry || !hasSession(key, allowNet)) return false;
+      const cfg = readVmConfig(allowNet);
+      const guard = combineSignals(timeoutMs, signal);
+      try {
+        const vm = (await inventory(cfg.token, guard.signal)).get(entry.vmName);
+        if (entry.closed || sessions.get(key) !== entry) return false;
+        if (!vm || !ownedVm(vm, entry.createdAt)) {
+          if (entry.idleTimer) clearTimeout(entry.idleTimer);
+          entry.closed = true;
+          sessions.delete(key);
+          leases?.forget(entry.vmName);
+          return false;
+        }
+        if (vm.status === "paused" || vm.status === "stopped") entry.paused = true;
+        return true;
+      } finally {
+        guard.cleanup();
+      }
+    },
+    async ensureSession(sessionId, timeoutMs, signal, allowNet) {
+      const key = sessionId.trim();
+      if (!key) throw new Error("A cloud computer session is required.");
+      const entry = await acquireSession(key, readVmConfig(allowNet), timeoutMs, signal);
+      entry.pinned = true;
+      entry.activeCount--;
+    },
+    releaseSession(sessionId) {
+      const entry = sessions.get(sessionId.trim());
+      if (!entry) return;
+      entry.pinned = false;
+      armIdleTimer(entry);
+    },
     async exec(req) {
       const cfg = readVmConfig(req.allowNet);
       const mergedEnv: Record<string, string> = { ...cfg.proxyEnv };
@@ -755,6 +909,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         }
       }
 
+      await reserve();
       const runSignal = combineSignals(req.timeoutMs, req.signal);
       let vmName: string | undefined;
       try {
@@ -781,6 +936,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         throw err;
       } finally {
         runSignal.cleanup();
+        reserved--;
         if (vmName) {
           await removeVm(vmName, cfg.token);
         }
@@ -807,6 +963,8 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         }
         entry.paused = true;
       } finally {
+        entry.pinned = false;
+        armIdleTimer(entry);
         guard.cleanup();
       }
     },
@@ -888,6 +1046,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     async exportWorkspace(sessionId: string, timeoutMs: number, signal?: AbortSignal, allowNet?: boolean): Promise<Uint8Array> {
       const key = sessionId.trim();
       if (!key) throw new Error("exportWorkspace requires a non-empty sessionId");
+      if (!hasSession(key, allowNet)) throw new Error("The cloud workspace is no longer available.");
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
@@ -984,11 +1143,13 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
     async dispose(): Promise<void> {
       disposed = true;
+      clearInterval(heartbeat);
       for (const key of booting.keys()) {
         closedDuringBoot.add(key);
       }
       const entries = [...sessions.values()];
       await Promise.allSettled([
+        reaping,
         ...entries.map((entry) => destroyEntry(entry)),
         ...[...booting.values()].map((p) => p.catch(() => undefined)),
         ...closingByVm.values(),
