@@ -154,13 +154,17 @@ export function BotLibrary({
     { id: "all", label: t("All") },
     { id: "pages", label: t("Pages") },
     { id: "files", label: t("Files") },
+    { id: "skills", label: t("Skills") },
+    { id: "memories", label: t("Memories") },
   ] satisfies readonly { id: LibraryFilter; label: string }[];
   const activeFilter = ui.libraryFilter !== "all" || sort.stars;
   const matches = entries.filter((item) => {
     if (sort.stars && !stars.has(item.id)) return false;
     const file = item.kind === "file" || item.kind === "attachment";
     if (ui.libraryFilter === "files" && (!file || (sort.source !== "all" && item.kind !== sort.source))) return false;
-    if (ui.libraryFilter === "pages" && file) return false;
+    if (ui.libraryFilter === "pages" && item.kind !== "page") return false;
+    if (ui.libraryFilter === "skills" && (item.kind !== "memory" || !item.skill)) return false;
+    if (ui.libraryFilter === "memories" && (item.kind !== "memory" || item.skill)) return false;
     if (!query || item.title.toLocaleLowerCase().includes(query)) return true;
     if (item.kind === "memory") return [item.memory.topic, item.memory.text].some((v) => v.toLocaleLowerCase().includes(query));
     if (item.kind === "page") return deliverableKindLabel(item.page.kind, t).toLocaleLowerCase().includes(query);
@@ -195,7 +199,7 @@ export function BotLibrary({
           <input
             type="search"
             className="dm-lib-search-input"
-            aria-label={t("Search files")}
+            aria-label={t("Search Library")}
             placeholder={t("Search")}
             value={ui.libraryQuery}
             onChange={(e) => {
@@ -285,7 +289,7 @@ export function BotLibrary({
       </div>
       {matches.length === 0 ? (
         <div className="dm-empty">
-          <p>{entries.length > 0 ? t("No matching files.") : t("No items in Library yet.")}</p>
+          <p>{entries.length > 0 ? t("No results.") : t("No items in Library yet.")}</p>
           {query || activeFilter ? (
             <button
               type="button"
@@ -296,7 +300,7 @@ export function BotLibrary({
                 setSort(INITIAL);
               }}
             >
-              {t("Show All Files")}
+              {t("Show All")}
             </button>
           ) : null}
         </div>

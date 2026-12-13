@@ -88,7 +88,6 @@ export function useBotLifecycle({
       name: copyName(bot, snap, t),
       icon: encodeBotIconSpec(shape, tone),
       scope: "city",
-      role: bot.role,
       prompt: bot.prompt,
       plugins: bot.plugins,
     });

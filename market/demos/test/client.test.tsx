@@ -60,6 +60,16 @@ function seedCoordinatorRole(device: ReturnType<typeof start>, who = "did:zu:ada
   });
 }
 
+function seedContentBot(device: ReturnType<typeof start>): void {
+  device.seed("did:zu:ada", {
+    type: "demos/bot",
+    key: "content",
+    to: "did:zu:city",
+    at: NOW - 9_000,
+    body: { id: "content", name: "Content", icon: "stylus:terracotta", role: "editor", prompt: "", plugins: [] },
+  });
+}
+
 test("the composer recognizes presentation shortcuts and rejects unrelated key files instead of sending their contents", async () => {
   const file = new File([JSON.stringify({ doc_id: "deck-id", email: "discard" })], "talk.gslides", { type: "application/json" });
   expect(await readBrowserFileAttachment(file)).toEqual({
@@ -232,6 +242,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
     },
   });
   seedCoordinatorRole(device);
+  seedContentBot(device);
 
   let phase: "question" | "done" = "question";
   let chosenAngle = "";
@@ -437,7 +448,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(contentTile.querySelector('[data-shape="stylus"]')).not.toBeNull();
   expect(box.querySelector(".dm-welcome")).toBeNull();
   expect(box.textContent).not.toContain("Personal Agents");
-  expect(box.textContent).toContain("What city task should I handle first?");
+  expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
   expectNoModelControls(box);
   expect(box.textContent).not.toContain("Sample Tasks");
   expect(box.querySelector(".dm-starter-chip")).toBeNull();
@@ -461,12 +472,12 @@ test("coordinator opens one illustrated article without a fabricated second edit
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')?.getAttribute("aria-current")).toBe("true"));
   expect(box.textContent).not.toContain("Sample Tasks");
   expect(box.textContent).not.toContain("Attach Recording & PPT");
+  expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
   expectNoModelControls(box);
 
   await model.commands.saveBot.run({
     id: "content",
     name: "Content",
-    role: "editor",
     prompt: model.sources.state.getSnapshot().activeBot.prompt,
     plugins: ["post", "archive", "events", "bulletin", "who", "spaces"],
   });
@@ -1761,6 +1772,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
     },
   });
   seedCoordinatorRole(device);
+  seedContentBot(device);
   await device.settle();
   const model = device.model<DemosModel>("demos");
 
@@ -1880,11 +1892,25 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   await vi.waitFor(() => expect(routineRunCount).toBe(2));
 
   const libraryTabBtn = [...box.querySelectorAll(".dm-drawer .dm-seg-btn")].find((b) => b.textContent === "Library") as HTMLButtonElement;
+  memories.push({ id: "review", bot: "pol", text: "Verify sources.", topic: "Skill: Review", tainted: false, updatedAt: NOW - 1 });
   memories.push({ id: "later", bot: "pol", text: "Prefer short headings.", topic: "Style", tainted: false, updatedAt: NOW });
   libraryTabBtn.click();
   await vi.waitFor(() => expect(box.querySelector('.dm-drawer input[placeholder="Search"]')).not.toBeNull());
   await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')?.textContent).toContain("Prefer short headings."));
-  expect([...box.querySelectorAll(".dm-drawer .dm-lib-pill")].map((b) => b.textContent)).toEqual(["All", "Pages", "Files"]);
+  const filterMenu = box.querySelector<HTMLButtonElement>('.dm-drawer button[aria-label="Sort and Filter"]');
+  filterMenu?.click();
+  const filters = [...box.querySelectorAll<HTMLButtonElement>(".dm-drawer .dm-lib-pill")];
+  expect(filters.map((b) => b.textContent)).toEqual(["All", "Pages", "Files", "Skills", "Memories"]);
+  filters.find((b) => b.textContent === "Skills")?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')).toBeNull());
+  expect(box.querySelector('[data-memory-id="review"]')?.textContent).toContain("Use Skill");
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Microgrid Synthesis");
+  filters.find((b) => b.textContent === "Memories")?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="later"]')).not.toBeNull());
+  expect(box.querySelector('[data-memory-id="review"]')).toBeNull();
+  filters.find((b) => b.textContent === "All")?.click();
+  filterMenu?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-memory-id="review"]')).not.toBeNull());
   expect(box.querySelector(".dm-drawer")?.textContent).toContain("Microgrid Synthesis");
 
   await model.commands.saveMemory.run({
@@ -2259,6 +2285,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
       now: NOW,
     });
     seedCoordinatorRole(device);
+    seedContentBot(device);
     device.serve("agent", async (call) => {
       if (call === "state") return { key: "ok", provider: "DeepSeek" };
       if (call === "list") {

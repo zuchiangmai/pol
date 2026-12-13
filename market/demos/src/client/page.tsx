@@ -183,7 +183,12 @@ export function DemosPage({
     if (removeBot && ed.id) return lifecycle.requestDelete(ed.id);
     const name = ed.name.trim();
     if (!name) return;
-    const saved = await lifecycle.save({ ...(ed.id ? { id: ed.id } : {}), name, icon: ed.icon });
+    const saved = await lifecycle.save({
+      ...(ed.id ? { id: ed.id } : {}),
+      name,
+      icon: ed.icon,
+      ...(ed.soul !== undefined ? { prompt: ed.soul.trim() } : {}),
+    });
     if (!saved) return;
     if (ed.mode === "create" && ed.replaceSourceBotId) {
       const patch = computeReplaceBotSidebarPatch({
@@ -360,6 +365,7 @@ export function DemosPage({
                 return (
                   <BotEditorSheet
                     editor={ui.botEditor}
+                    soul={snap.bots.find((b) => b.id === ui.botEditor?.id)?.prompt ?? ""}
                     availablePlugins={snap.plugins}
                     disabledPlugins={snap.disabledPlugins}
                     {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}

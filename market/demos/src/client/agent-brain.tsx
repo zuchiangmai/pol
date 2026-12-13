@@ -46,6 +46,7 @@ const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.sli
 
 export function BotEditorSheet({
   editor,
+  soul,
   availablePlugins,
   disabledPlugins,
   cityPass,
@@ -59,6 +60,7 @@ export function BotEditorSheet({
   t,
 }: {
   readonly editor: BotEditorDraft;
+  readonly soul: string;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly cityPass?: DemosCityPass;
@@ -72,6 +74,7 @@ export function BotEditorSheet({
   readonly t: DemosTranslator;
 }): ReactNode {
   const nameRef = useRef<HTMLInputElement>(null);
+  const [showSoul, setShowSoul] = useState(false);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const [selectedScopes, setSelectedScopes] = useState<readonly string[]>(() =>
     cityPass && cityPass.can.length > 0 ? cityPass.can : CITY_PASS_SCOPE_OPTIONS.map((item) => item.scope),
@@ -99,7 +102,6 @@ export function BotEditorSheet({
 
   const parsedIcon = parseBotIconSpec({
     id: editor.id ?? "new-bot",
-    role: editor.role,
     icon: editor.icon,
   });
   const selectedShape = parsedIcon.shape;
@@ -221,6 +223,30 @@ export function BotEditorSheet({
                 const editorBotId = editor.id;
                 return (
                   <div className="dm-bot-connectors-box">
+                    <button
+                      type="button"
+                      className="dm-bot-setting"
+                      aria-label={t("SOUL")}
+                      aria-expanded={showSoul}
+                      onClick={() => setShowSoul(!showSoul)}
+                    >
+                      <DrawerIcon icon="edit" />
+                      <span>{t("SOUL")}</span>
+                      <DrawerIcon icon="chevron" />
+                    </button>
+                    {showSoul ? (
+                      <div className="dm-pass-options">
+                        <textarea
+                          className="dm-input dm-bot-soul"
+                          aria-label={t("SOUL")}
+                          maxLength={4000}
+                          dir="auto"
+                          rows={5}
+                          value={editor.soul ?? soul}
+                          onChange={(e) => onPatch({ soul: e.target.value })}
+                        />
+                      </div>
+                    ) : null}
                     <button type="button" className="dm-bot-setting" onClick={onOpenConnectors}>
                       <DrawerIcon icon="apps" />
                       <span>{t("Connect Apps")}</span>

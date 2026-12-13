@@ -19466,7 +19466,13 @@
       "s": "Couldn’t save the star."
     },
     {
-      "s": "Search files"
+      "s": "Search Library"
+    },
+    {
+      "s": "Skills"
+    },
+    {
+      "s": "Memories"
     },
     {
       "s": "Sort and Filter"
@@ -19505,10 +19511,10 @@
       "s": "Starred"
     },
     {
-      "s": "No matching files."
+      "s": "No results."
     },
     {
-      "s": "Show All Files"
+      "s": "Show All"
     },
     {
       "s": "Couldn’t download file."
@@ -20013,7 +20019,10 @@
       "s": "Not Now"
     },
     {
-      "s": "Pair slides with the original transcript and prepare an edited, illustrated article."
+      "s": "How can I help?"
+    },
+    {
+      "s": "SOUL"
     },
     {
       "s": "Slides + Transcript"

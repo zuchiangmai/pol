@@ -37,7 +37,6 @@ import { EventReview } from "./recap-control.tsx";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
-  botDirectQuestionOf,
   type DemosFace,
   type DemosProps,
   type DemosTranslator,
@@ -691,7 +690,6 @@ export function HomeChatStage({
       ask: activeForCurrentBot.ask,
       keepSelection: true,
       bot: activeForCurrentBot.bot,
-      role: activeForCurrentBot.role,
       scope: activeForCurrentBot.scope,
       ...(latestCheckpoint ? { fromJob: activeForCurrentBot.job, fromCheckpoint: latestCheckpoint.seq, continueBot: false } : {}),
     });
@@ -800,7 +798,7 @@ export function HomeChatStage({
             <div className="dm-stream-intro">
               <div className="dm-time-divider">{t("Today")}</div>
               <p className="dm-greeting" dir="auto">
-                {botDirectQuestionOf(snap.activeBot, t)}
+                {t("How can I help?")}
               </p>
             </div>
           ) : (
@@ -991,23 +989,7 @@ export function HomeChatStage({
                     );
                   }
                   const currentEnabled = liveRt ? liveRt.enabled : turn.enabled;
-                  const subtitle = formatRoutineSubtitle(
-                    liveRt ?? {
-                      id: turn.routineId,
-                      bot: turn.bot,
-                      owner: snap.city ?? "",
-                      role: snap.activeBot.role,
-                      name: turn.name,
-                      prompt: turn.prompt,
-                      enabled: currentEnabled,
-                      triggerKind: turn.triggerKind,
-                      ...(turn.schedule ? { schedule: turn.schedule } : {}),
-                      ...(turn.eventType ? { eventType: turn.eventType } : {}),
-                      createdAt: turn.at,
-                      updatedAt: turn.at,
-                    },
-                    t,
-                  );
+                  const subtitle = formatRoutineSubtitle(liveRt ?? turn, t);
                   return (
                     <section key={messageKey} className="dm-control-card" data-control="routine" data-routine-card-id={turn.routineId}>
                       <div className="dm-control-row">

@@ -53,27 +53,6 @@ export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
   return bot.name;
 }
 
-export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
-  if (bot.custom) return "";
-  if (bot.id === "pol") {
-    return t("Coordinate daily events, room conflicts, notices, and automated city routines.");
-  }
-  if (bot.id === "content") {
-    return t("Pair slides with the original transcript and prepare an edited, illustrated article.");
-  }
-  return "";
-}
-
-export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
-  if (!bot.custom && bot.id === "pol") {
-    return t("What city task should I handle first?");
-  }
-  if ((!bot.custom && bot.id === "content") || bot.role === "editor") {
-    return t("How should we turn your recording and slides into an article?");
-  }
-  return t("What would you like me to handle first?");
-}
-
 export function attachmentMediaBadge(att: Pick<DemosAttachment, "name" | "mime">, t: DemosTranslator): string | undefined {
   const mime = att.mime.trim().toLowerCase();
   const name = att.name.trim().toLowerCase();
@@ -207,7 +186,10 @@ export function formatTurnClock(epochMs: number): string {
   return `${hh}:${mm}`;
 }
 
-export function formatRoutineSubtitle(routine: DemosRoutineItem, t: DemosTranslator): string {
+export function formatRoutineSubtitle(
+  routine: Pick<DemosRoutineItem, "triggerKind" | "eventType" | "schedule">,
+  t: DemosTranslator,
+): string {
   if (routine.triggerKind === "event") {
     if (routine.eventType === "arc/item") return t("On new Archive item");
     if (routine.eventType === "ev/event") return t("On new Event");

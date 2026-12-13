@@ -1,9 +1,9 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { AgentRoleId, DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
+import type { DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
-export type LibraryFilter = "all" | "pages" | "files";
+export type LibraryFilter = "all" | "pages" | "files" | "skills" | "memories";
 type RoutineTriggerPreset = "daily_08" | "weekly_fri_09" | "event_archive" | "event_events";
 
 export interface BotEditorDraft {
@@ -11,7 +11,7 @@ export interface BotEditorDraft {
   readonly id?: string;
   readonly name: string;
   readonly icon: string;
-  readonly role: AgentRoleId;
+  readonly soul?: string;
   readonly replaceSourceBotId?: string;
   readonly choosingAvatar?: boolean;
   readonly plugins: readonly string[];
@@ -110,7 +110,6 @@ function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
     mode: "create",
     name: "",
     icon: "seal:aegean",
-    role: "general",
     plugins: [],
     ...(replaceSourceBotId ? { replaceSourceBotId } : {}),
   };
@@ -122,7 +121,6 @@ function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft
     id: bot.id,
     name: localizedName,
     icon: bot.icon,
-    role: bot.role,
     plugins: bot.plugins,
   };
 }

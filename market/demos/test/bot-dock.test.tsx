@@ -42,8 +42,63 @@ async function setupDock() {
   return { device, model, box, button };
 }
 
+test("a name starts a general conversation and SOUL is optional in settings", async () => {
+  const { model, box, button, device } = await setupDock();
+  const active = () => model.sources.state.getSnapshot().activeBot;
+  await button('[data-bot-id="pol"]');
+  expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
+  (await button('.dm-dock [aria-label="New Bot"]')).click();
+  const create = await button(".dm-creator-submit");
+  expect(box.querySelectorAll(".dm-creator-sheet input")).toHaveLength(1);
+  expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet textarea, .dm-bot-connectors-box")).toBeNull();
+  expect(create.disabled).toBe(true);
+  const field = box.querySelector(".dm-creator-input");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "Reader");
+  field?.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(create.disabled).toBe(false));
+  create.click();
+  await vi.waitFor(() => expect(active()).toMatchObject({ name: "Reader", role: "general", prompt: "" }));
+  await device.settle();
+  const id = active().id;
+  expect(box.querySelector(".dm-greeting")?.textContent).toBe("How can I help?");
+  (await button(".dm-agent-capsule")).click();
+  const edit = async () => {
+    (await button('.dm-drawer [aria-label="Settings"]')).click();
+    const soul = await button('[aria-label="SOUL"][aria-expanded="false"]');
+    expect(box.querySelector(".dm-creator-sheet select, .dm-creator-sheet textarea")).toBeNull();
+    soul.click();
+    return vi.waitFor(() => {
+      const input = box.querySelector<HTMLTextAreaElement>('textarea[aria-label="SOUL"]');
+      if (!input) throw new Error("SOUL");
+      return input;
+    });
+  };
+  const save = async (value: string) => {
+    const input = await edit();
+    expect(input.value).toBe(active().prompt);
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(input.value).toBe(value));
+    (await button(".dm-creator-submit")).click();
+    await vi.waitFor(() => expect(active()).toMatchObject({ id, name: "Reader", prompt: value }));
+    await device.settle();
+    expect(box.querySelector(".dm-creator-sheet")).toBeNull();
+  };
+  await save("Check sources before drafting.");
+  await save("");
+});
+
 test("dock menus keep the current conversation, require confirmation and recover the last Bot", async () => {
   const { device, model, box, button } = await setupDock();
+  device.office("coordinator", ["did:zu:writer", "did:zu:other"]);
+  device.seed("did:zu:other", {
+    type: "demos/bot",
+    key: "content",
+    to: "did:zu:city",
+    body: { id: "content", name: "Content", icon: "stylus:terracotta", role: "general", prompt: "", plugins: [] },
+  });
+  await device.settle();
+  const records = device.records("demos/bot");
   const current = () => model.sources.state.getSnapshot().activeBot.id;
   const content = await button('[data-bot-id="content"]');
   (await button('[data-bot-id="pol"]')).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
@@ -85,7 +140,7 @@ test("dock menus keep the current conversation, require confirmation and recover
   await vi.waitFor(() => expect(current()).toBe("content"));
   await button('[data-bot-id="content"]');
   expect(model.sources.state.getSnapshot().deletedBots.map((bot) => bot.id)).toEqual(["pol"]);
-  expect(device.records("demos/bot")).toHaveLength(0);
+  expect(device.records("demos/bot")).toEqual(records);
 });
 
 test("duplicate opens a clean conversation immediately and leaves the original Bot and draft intact", async () => {
@@ -93,7 +148,6 @@ test("duplicate opens a clean conversation immediately and leaves the original B
   const source = {
     id: "city-reading",
     name: "Reading",
-    role: "curator",
     icon: "scrolls:teal",
     plugins: ["archive"],
     prompt: "Collect articles.",
@@ -143,7 +197,7 @@ test("duplicate opens a clean conversation immediately and leaves the original B
   await vi.waitFor(() => expect(active().name).toBe("Copy of Reading"));
   const first = active().id;
   expect(first).not.toBe(source.id);
-  expect(active()).toMatchObject({ role: source.role, icon: source.icon, plugins: source.plugins, prompt: source.prompt });
+  expect(active()).toMatchObject({ role: "general", icon: source.icon, plugins: source.plugins, prompt: source.prompt });
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"], .dm-drawer, [data-dock-menu]')).toBeNull());
   expect(input()?.value).toBe("");
   expect(box.textContent).not.toContain(source.prompt);

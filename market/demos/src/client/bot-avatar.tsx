@@ -158,7 +158,7 @@ export function BotAvatar({
   tone,
   className = "dm-bot-svg",
 }: {
-  readonly bot?: Pick<DemosBot, "id" | "role" | "icon">;
+  readonly bot?: Pick<DemosBot, "id" | "icon">;
   readonly shape?: DemosBotShape;
   readonly tone?: DemosAgentTone;
   readonly className?: string;

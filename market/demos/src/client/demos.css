@@ -2972,7 +2972,8 @@
   border: 1px solid var(--ui-line);
 }
 
-.dm-bot-connectors-box details {
+.dm-bot-connectors-box > details,
+.dm-bot-connectors-box > .dm-bot-setting:not(:first-child) {
   border-top: 1px solid var(--ui-line);
 }
 
@@ -3013,6 +3014,17 @@
   width: 15px;
 }
 
+.dm-bot-setting[aria-expanded] svg:last-child {
+  margin-inline-start: auto;
+}
+
+.dm-bot-soul {
+  padding-block: 8px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dm-bot-setting[aria-expanded="true"] svg:last-child,
 details[open] > .dm-bot-setting svg:last-child {
   transform: rotate(90deg);
 }
