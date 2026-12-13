@@ -5,8 +5,8 @@ import { encodeHeld } from "@pol/contract/identity";
 import { podScope } from "@pol/contract/pod";
 import { nodeRecordDbPath, openNodeFileDb, openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { blobRef, bodyCid, encode, recordCid, secretKeySigner, signRecord } from "@pol/zu";
-import { expect, onTestFinished, test } from "vitest";
-import { startCommandRuntime } from "../src/runtime.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { buildDeviceRuntimeBoot, startCommandRuntime } from "../src/runtime.ts";
 
 const first = "did:zu:account00000000000000001";
 const second = "did:zu:account00000000000000002";
@@ -164,3 +164,29 @@ test("an unavailable account database fails closed and a warm process recovers a
     await runtime.dispose({ flush: false });
   }
 }, 30_000);
+
+test("an offline visitor reuses only the matching origin's public city cache without changing the default", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-public-pod-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const originA = "https://a.example.org";
+  const originB = "https://b.example.org";
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.origin !== originA && url.origin !== originB) throw new Error("Unexpected city lookup");
+    return Response.json({ did: url.origin === originA ? cityA : cityB, name: "Zuzalu" });
+  });
+  vi.stubEnv("POL_CITY", undefined);
+  const boot = (city: string, local: boolean) => buildDeviceRuntimeBoot({ profile: "cli", dir, city, local });
+  try {
+    expect((await boot(originA, false)).cityDid).toBe(cityA);
+    expect((await boot(originB, false)).cityDid).toBe(cityB);
+    expect((await boot(originA, true)).cityDid).toBe(cityA);
+    expect((await boot(originB, true)).cityDid).toBe(cityB);
+    expect((await boot("https://c.example.org", true)).cityDid).toBe("");
+    expect((await boot("", true)).cityDid).toBe("");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    fetch.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});

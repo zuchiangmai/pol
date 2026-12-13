@@ -4,6 +4,7 @@ import type { CommandRunContext } from "@pol/app-kit";
 import { type App, boot, compose, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
 import { buildCliModules, readShippedEntries } from "@pol/bundle-cli/modules";
 import type { AppSchemaEntry } from "@pol/command";
+import { cacheCityResolution } from "@pol/command/config-store";
 import {
   type DispatchEnvOptions,
   defaultDataDir,
@@ -82,7 +83,8 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
   const target = options.target?.trim() ?? "";
   const marketDistDir = findMarketDistDir();
   const shipped = readShippedEntries(marketDistDir);
-  const cityInfo = await resolveCityOption(options.city, dataDir, local);
+  const resolved = await resolveCityOption(options.city, dataDir, local);
+  const cityInfo = local && resolved.did ? resolved : cacheCityResolution(dataDir, resolved);
   const hasKeyring = existsSync(join(dataDir, "keys-pol-keys.sqlite"));
   const profile = profiles[options.profile];
 
