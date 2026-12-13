@@ -679,6 +679,7 @@ function richBlocksToPlainText(nodes: readonly DemosRichBlockNode[]): string {
 }
 
 interface DemosArticlePreviewBlock {
+  readonly cover?: boolean;
   readonly timeLabel?: string;
   readonly slide?: number;
   readonly id: string;
@@ -1009,7 +1010,8 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             kind: "image",
             width,
             ...(typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? { slide: item.slide } : {}),
-            ...(transcriptSlides && timeLabel ? { timeLabel } : {}),
+            ...(typeof item.cover === "boolean" ? { cover: item.cover } : {}),
+            ...(timeLabel ? { timeLabel } : {}),
             ...(caption ? { caption } : {}),
             ...(blob ? { blob } : {}),
           });
@@ -1030,6 +1032,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             ...(richBlocks && richBlocks.length > 0 ? { richBlocks } : {}),
             ...(kind === "heading" ? { level } : {}),
             ...(kind === "quote" && cite ? { cite } : {}),
+            ...(typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? { slide: item.slide } : {}),
             ...(kind !== "heading" && timeLabel ? { timeLabel } : {}),
           });
         }

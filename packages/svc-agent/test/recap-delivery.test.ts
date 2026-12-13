@@ -202,6 +202,19 @@ describe("scheduled event draft evidence", () => {
       [138000, "close"],
     ]);
   });
+  test("the time shown for a new sentence is accepted as its verbatim quotation time", async () => {
+    const files = new HostAttachmentStore();
+    const captions = [
+      { startMs: 0, endMs: 1750, speaker: "a", text: "Welcome.", timeLabel: "0:00" },
+      { startMs: 2300, endMs: 5100, speaker: "a", text: "Today is our last day.", timeLabel: "0:02" },
+    ];
+    await prepareRecapRecording({ ...source, audio: "recording" }, files, "talk", async () => ({ segments: captions }));
+    const lines = recordingFile(files, "talk")?.receipt.lines;
+    expect(lines).toContain("[0:02] a · Today is our last day.");
+    const quote = { kind: "quote", timeLabel: "0:02", text: "Today is our last day." };
+    expect(() => bindRecapEdition(source, article([intro, quote]), [], recapCaptions(files, "talk"))).not.toThrow();
+  });
+
   test("anchors a continuous verbatim quote to its first cue and keeps the public slide", () => {
     const a = submit(story);
     expect(a.blocks[1]).toMatchObject({ cid: "one", slide: 3, caption: "The library" });

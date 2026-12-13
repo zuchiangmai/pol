@@ -90,7 +90,11 @@ const PostTargetSchema = s.object({
   account: s.string(200),
 });
 
+const postBlockLimit = 360;
 const PostArticleBlockSchema = s.object({
+  cover: s.optional(s.boolean()),
+  timeLabel: s.optional(s.string(32)),
+  slide: s.optional(s.int()),
   id: s.string(64),
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(5000)),
@@ -106,7 +110,8 @@ const PostDraftSchema = s.object({
   format: s.optional(s.oneOf("short", "article")),
   title: s.optional(s.string(300)),
   lead: s.optional(s.string(1000)),
-  blocks: s.optional(s.array(PostArticleBlockSchema, 120)),
+  transcriptSlides: s.optional(s.int()),
+  blocks: s.optional(s.array(PostArticleBlockSchema, postBlockLimit)),
   segments: s.array(PostSegmentSchema, 25),
   targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads", "garden"), 7),
   to: s.optional(s.array(PostTargetSchema, 20)),
@@ -210,7 +215,7 @@ function buildArticleDraft(
   const preview = previewDeliverable(deliverable);
 
   if (preview.kind === "post_article") {
-    const blocks = preview.blocks.slice(0, 120).map((b, idx) => ({
+    const blocks = preview.blocks.map((b, idx) => ({
       id: newKey(now + idx + 1, `blk${idx}`).slice(0, 64),
       kind: b.kind,
       ...(b.text !== undefined ? { text: b.text.slice(0, 5000) } : {}),
@@ -218,6 +223,9 @@ function buildArticleDraft(
       ...(b.cite !== undefined ? { cite: b.cite.slice(0, 200) } : {}),
       ...(b.caption !== undefined ? { caption: b.caption.slice(0, 400) } : {}),
       ...(b.width !== undefined ? { width: b.width } : {}),
+      ...(b.cover !== undefined ? { cover: b.cover } : {}),
+      ...(b.slide !== undefined ? { slide: b.slide } : {}),
+      ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
       ...(b.blob !== undefined
         ? { media: toMediaItem({ ...b.blob, mime: isSlideImageMime(b.blob.mime) ? b.blob.mime : "image/png" }) }
         : {}),
@@ -232,6 +240,7 @@ function buildArticleDraft(
         title: preview.title.slice(0, 300),
         lead: preview.lead.slice(0, 1000),
         ...(blocks.length > 0 ? { blocks } : {}),
+        ...(preview.transcriptSlides ? { transcriptSlides: preview.transcriptSlides } : {}),
         segments: [
           {
             id: newKey(now, "seg0").slice(0, 64),
@@ -432,6 +441,18 @@ export async function adoptDeliverable(input: {
 
   if (task.tainted && target !== "post_draft") {
     return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Keep this private draft on your device." } };
+  }
+  if (target === "post_draft" && deliverable.kind === "post_article") {
+    const article = previewDeliverable(deliverable);
+    if (
+      article.kind === "post_article" &&
+      (article.blocks.length > postBlockLimit || article.blocks.some((b) => (b.text?.length ?? 0) > 5000))
+    ) {
+      return {
+        ok: false,
+        error: { code: "invalid", retryable: false, messageKey: "Split the article into shorter sections before saving it to Post." },
+      };
+    }
   }
   const targets = publicTargets(deliverable, target);
   if (

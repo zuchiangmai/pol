@@ -73,7 +73,7 @@ function readingLines(segs: readonly TranscriptSeg[]) {
       seg.t - last.end <= 1500 &&
       seg.t - last.t < 15_000 &&
       last.text.length + text.length < 320 &&
-      !/[?？]$/u.test(last.text)
+      !/[.?!。！？][”’"」』)]?$/u.test(last.text)
     ) {
       const separator =
         /[\p{Script=Han}\p{Script=Katakana}]$/u.test(last.text) && /^[\p{Script=Han}\p{Script=Katakana}]/u.test(text) ? "" : " ";
