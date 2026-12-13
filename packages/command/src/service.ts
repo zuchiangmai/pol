@@ -1,4 +1,16 @@
-import { chmodSync, closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  fchmodSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unwatchFile,
+  watchFile,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -669,6 +681,30 @@ export class CommandService extends Service {
   private get rosterPath(): string | undefined {
     const appsKey = this.ctx.get("activePod", false)?.appsKey;
     return appsKey ? join(this.dataDir, cliAppsFile(appsKey)) : undefined;
+  }
+
+  watchCatalog(notify: () => void): () => void {
+    let watched: string | undefined;
+    const changeFile = (path: string | undefined) => {
+      if (path === watched) return;
+      if (watched) unwatchFile(watched, notify);
+      watched = path;
+      if (path) watchFile(path, { persistent: false, interval: 750 }, notify);
+    };
+    changeFile(this.rosterPath);
+    const stopPod = this.ctx.on("internal/service", (key) => {
+      if (key !== "activePod") return;
+      changeFile(this.rosterPath);
+      notify();
+    });
+    const stopChanges = this.ctx.on("apps/changed", notify);
+    const stopChoices = this.ctx.on("apps/chosen", notify);
+    return () => {
+      changeFile(undefined);
+      stopPod();
+      stopChanges();
+      stopChoices();
+    };
   }
 
   private get retryStore(): IdempotencyStore {

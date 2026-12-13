@@ -232,8 +232,8 @@ test("MCP tools expose meta-arguments and execute _dryRun without mutating state
     const init = await client.request<{ capabilities: { tools: unknown; resources: unknown } }>("initialize", {
       protocolVersion: "2025-03-26",
     });
-    expect(init.result?.capabilities.tools).toEqual({});
-    expect(init.result?.capabilities.resources).toEqual({});
+    expect(init.result?.capabilities.tools).toEqual({ listChanged: true });
+    expect(init.result?.capabilities.resources).toEqual({ listChanged: true });
 
     const list = await client.request<{
       tools: { name: string; inputSchema: { properties?: Record<string, { type?: string }> } }[];

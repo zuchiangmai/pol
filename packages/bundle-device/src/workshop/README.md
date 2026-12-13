@@ -17,6 +17,10 @@ npx vitest run --no-cache apps/web/test/workshop.test.ts apps/cli/test/cli-works
 npm run verify:static
 ```
 
+## Refresh an open MCP session
+
+After initialization, request `tools/list` and `resources/list`. If an install, removal or account switch changes a list you read, Pol sends `notifications/tools/list_changed` or `notifications/resources/list_changed`. Request that list again to get the new entries. Pol compares only the schemas visible to your app filter and pass. Compact mode keeps a fixed set of tools.
+
 ## Runtime boundaries
 
 Review each entry and its imports as executable application code. Device modules share the host's JavaScript environment. Their facades restrict Pol operations, and static checks catch direct use of ambient APIs. These checks cannot isolate arbitrary JavaScript in a shared realm.

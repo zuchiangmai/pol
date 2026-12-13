@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { CommandProgressEvent } from "@pol/app-kit";
@@ -505,15 +506,9 @@ function describeToolSchema(tool: CommandToolJsonSchema): DescribedToolSchema {
   };
 }
 
-async function listMcpTools(
-  commands: CommandService,
-  pass: ScopedPass | undefined,
-  allowedApps: ReadonlySet<string> | undefined,
-  compact: boolean,
-): Promise<readonly McpTool[]> {
-  if (compact) return COMPACT_META_TOOLS;
+function listMcpTools(entries: readonly AppSchemaEntry[]): readonly McpTool[] {
   const tools: McpTool[] = [];
-  for (const entry of await scopedSchemas(commands, pass, allowedApps)) {
+  for (const entry of entries) {
     for (const tool of entry.tools) {
       const { name, description, inputSchema, outputSchema } = describeToolSchema(tool);
       tools.push({
@@ -531,12 +526,7 @@ async function listMcpTools(
   return tools;
 }
 
-async function listMcpResources(
-  commands: CommandService,
-  pass: ScopedPass | undefined,
-  allowedApps: ReadonlySet<string> | undefined,
-): Promise<readonly McpResource[]> {
-  const entries = await scopedSchemas(commands, pass, allowedApps);
+function listMcpResources(entries: readonly AppSchemaEntry[]): readonly McpResource[] {
   return [
     {
       uri: "pol://apps",
@@ -551,6 +541,10 @@ async function listMcpResources(
       mimeType: "application/json",
     })),
   ];
+}
+
+function listDigest(items: readonly McpTool[] | readonly McpResource[]): string {
+  return createHash("sha256").update(stringifyJson(items)).digest("hex");
 }
 
 async function readMcpResource(
@@ -1366,6 +1360,10 @@ export class McpServerService extends Service {
     }
 
     const sessionTaint = new McpSessionTaint();
+    const exposed = new Map<"tools" | "resources", string>();
+    const visible = () => scopedSchemas(commands, pass, allowedApps);
+    let initialized = false;
+    let ready = false;
 
     const handleRequest = async (req: JsonRpcRequest, execCtx?: ToolCallExecutionContext): Promise<void> => {
       const signal = execCtx?.signal;
@@ -1376,10 +1374,14 @@ export class McpServerService extends Service {
         if (hasId) writeJsonRpc(stdout, rpcErr(id, -32600, "Invalid Request"));
         return;
       }
-      if (req.method === "notifications/initialized" || req.method.startsWith("notifications/")) {
+      if (req.method.startsWith("notifications/")) {
+        if (req.method === "notifications/initialized" && initialized) ready = true;
         return;
       }
       if (req.method === "initialize") {
+        initialized = true;
+        ready = false;
+        exposed.clear();
         const params = isObject(req.params) ? req.params : {};
         const protocolVersion =
           typeof params.protocolVersion === "string" && params.protocolVersion !== "" ? params.protocolVersion : DEFAULT_PROTOCOL_VERSION;
@@ -1387,7 +1389,7 @@ export class McpServerService extends Service {
           stdout,
           rpcOk(id, {
             protocolVersion,
-            capabilities: { tools: {}, resources: {} },
+            capabilities: { tools: { listChanged: true }, resources: { listChanged: true } },
             serverInfo: { name: "pol", version: this.config.version },
           }),
         );
@@ -1402,8 +1404,11 @@ export class McpServerService extends Service {
         if (signal?.aborted) return;
       }
       if (req.method === "tools/list") {
-        const tools = await listMcpTools(commands, pass, allowedApps, compact);
-        if (!signal?.aborted) writeJsonRpc(stdout, rpcOk(id, { tools }));
+        const tools = compact ? COMPACT_META_TOOLS : listMcpTools(await visible());
+        if (!signal?.aborted) {
+          if (!compact) exposed.set("tools", listDigest(tools));
+          writeJsonRpc(stdout, rpcOk(id, { tools }));
+        }
         return;
       }
       if (req.method === "tools/call") {
@@ -1414,8 +1419,11 @@ export class McpServerService extends Service {
         return;
       }
       if (req.method === "resources/list") {
-        const resources = await listMcpResources(commands, pass, allowedApps);
-        if (hasId && !signal?.aborted) writeJsonRpc(stdout, rpcOk(id, { resources }));
+        const resources = listMcpResources(await visible());
+        if (hasId && !signal?.aborted) {
+          exposed.set("resources", listDigest(resources));
+          writeJsonRpc(stdout, rpcOk(id, { resources }));
+        }
         return;
       }
       if (req.method === "resources/read") {
@@ -1444,6 +1452,32 @@ export class McpServerService extends Service {
           activeTasks.delete(task);
         });
       };
+
+      let queued = false;
+      const stopWatching = commands.watchCatalog(() => {
+        if (!ready || disposed || this.finished || queued || !exposed.size) return;
+        queued = true;
+        trackTask(
+          rwlock
+            .runWrite(async () => {
+              queued = false;
+              if (!ready || disposed || !exposed.size) return;
+              await this.ctx.get("podSession", false)?.settle();
+              if (!ready || disposed || !exposed.size) return;
+              const entries = await visible();
+              if (!ready || disposed) return;
+              for (const [kind, previous] of exposed) {
+                const items = kind === "tools" ? listMcpTools(entries) : listMcpResources(entries);
+                if (previous === listDigest(items)) continue;
+                exposed.delete(kind);
+                writeJsonRpc(stdout, { jsonrpc: "2.0", method: `notifications/${kind}/list_changed` });
+              }
+            })
+            .catch(() => {
+              if (!disposed) stderr.write("pol mcp: Could not refresh the app catalog.\n");
+            }),
+        );
+      });
 
       rl.on("line", (line) => {
         const trimmed = line.trim();
@@ -1543,6 +1577,8 @@ export class McpServerService extends Service {
       });
 
       rl.once("close", () => {
+        ready = false;
+        stopWatching();
         void (async () => {
           await dispatchGate.catch(() => undefined);
           await Promise.allSettled([...activeTasks]);
