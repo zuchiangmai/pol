@@ -105,7 +105,7 @@ test("today's count takes the items shared since this device's midnight", () => 
   expect(sharedToday(world(), NOW + 24 * HOUR)).toBe(0);
 });
 
-test("an item says its kind in a word, a short title, and who shared it", () => {
+test("an item says its kind in a word, a short title and only explicitly credited creators", () => {
   const w = archiveOf({});
   const at = (id: string): Block => w.blocks.get(id) as Block;
   const event = w.chans.get(data.EVENT);
@@ -119,9 +119,9 @@ test("an item says its kind in a word, a short title, and who shared it", () => 
   expect(shortTitle(at(data.AUDIO), event, t)).toBe("Full recording");
   expect(shortTitle(at(data.LINK), event, t)).toBe("开幕回顾");
   expect(shortTitle({ ...at(data.TEXT), title: "" }, event, t)).toBe("会议笔记 第一段讲身份。 第二段讲迁移。");
-  expect(whoOf(at(data.LINK), NAMES)).toBe("阿达");
-  expect(whoOf({ ...at(data.LINK), sharer: { who: "外来的人" } }, NAMES)).toBe("外来的人");
-  expect(whoOf({ ...at(data.LINK), sharer: null }, NAMES)).toBe("阿达");
+  expect(whoOf(at(data.LINK), w)).toBe("");
+  expect(whoOf({ ...at(data.LINK), sharer: { who: "外来的人" } }, w)).toBe("");
+  expect(whoOf({ ...at(data.LINK), creator: [{ name: "Studio" }, { name: "Writer" }] }, w)).toBe("Studio, Writer");
 });
 
 test("the widget draws its head with today's count and the way to the archive, photos as pictures and the rest as tinted boxes", () => {

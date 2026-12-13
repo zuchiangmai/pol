@@ -1,0 +1,237 @@
+import { archiveCreatorKey, archiveMaterialsUnit, checkUnit, seatDid, seatInviteKey, seatLock } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
+import { claimCode, INVITE_TYPE, sha256 } from "@pol/zu";
+import { expect, test } from "vitest";
+import { personBlocks } from "../src/client/lib/shelf.ts";
+import { idOf } from "../src/fold.ts";
+import * as archive from "../src/index.ts";
+import type { ArchiveModel } from "../src/model.ts";
+
+const CITY = "did:web:community.example";
+const DESK = "did:web:desk.example";
+const COORD = "did:web:coordinator.example";
+const WRITER = "did:web:writer.example";
+const NOW = 1_000_000;
+
+function setup() {
+  const device = start(archive, { me: DESK, city: CITY, residents: [DESK, COORD, WRITER], now: NOW, offline: true });
+  device.office("coordinator", [COORD]);
+  device.seed(DESK, { type: "arc/channel", key: "notes", to: CITY, at: NOW - 200, body: { title: "Notes", about: "", status: "open" } });
+  const model = device.model<ArchiveModel>("archive");
+  const world = () => model.sources.archive.getSnapshot();
+  const materials = async () =>
+    checkUnit(archiveMaterialsUnit(CITY), await device.ctx.store.query({ to: CITY })).resolve(device.ctx.city.now()).archiveMaterials;
+  return { device, model, world, materials };
+}
+
+test.each(["claim", "assign"])("a creator remains discoverable through either DID after seat/%s", async (method) => {
+  const { device, model, world, materials } = setup();
+  const secret = new Uint8Array(32).fill(17);
+  device.seed(COORD, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("writer"),
+    to: CITY,
+    at: NOW - 100,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: NOW + 100_000 },
+  });
+  const cid = String(device.records(INVITE_TYPE)[0]?.cid);
+  const seat = seatDid(cid);
+  const original = [{ did: seat, name: "Writer" }];
+  device.seed(DESK, { type: "arc/item", key: "story", to: CITY, at: NOW - 90, body: { kind: "note", title: "Story", creator: original } });
+  device.seed(DESK, {
+    type: "arc/item",
+    key: "old",
+    to: CITY,
+    at: NOW - 80,
+    body: { kind: "note", title: "Upload", sharer: { by: seat } },
+  });
+  device.seed(DESK, { type: "arc/item", key: "plain", to: CITY, at: NOW - 75, body: { kind: "note", title: "Plain" } });
+  device.seed(DESK, {
+    type: "arc/item",
+    key: "name",
+    to: CITY,
+    at: NOW - 70,
+    body: { kind: "note", title: "Anonymous", creator: [{ name: "Writer" }] },
+  });
+  await device.settle();
+  const titles = (did: string) => personBlocks(world(), did).map((b) => b.title);
+  expect(titles(seat)).toEqual(["Story"]);
+  expect(titles(WRITER)).toEqual([]);
+  expect(titles(DESK)).toEqual([]);
+  device.seed(method === "claim" ? WRITER : COORD, {
+    type: `seat/${method}`,
+    key: cid,
+    to: CITY,
+    at: NOW - 5,
+    body: method === "claim" ? { code: claimCode(secret) } : { did: WRITER },
+  });
+  await device.settle();
+  expect(device.ctx.city.now().seatDids?.[seat]).toBe(WRITER);
+  for (const creator of [seat, WRITER]) {
+    expect(titles(creator)).toEqual(["Story"]);
+    const listed = await model.commands.list.run({ creator });
+    expect(listed.ok && listed.data.blocks.map((b) => b.title)).toEqual(["Story"]);
+    const index = await model.commands.index.run({ creator });
+    expect(index.ok && index.data.items.map((b) => b.title)).toEqual(["Story"]);
+  }
+  const published = await materials();
+  expect(published.find((b) => b.title === "Story")?.creator).toEqual(original);
+  expect(published.find((b) => b.title === "Upload")?.creator).toBeUndefined();
+  expect(world().blocks.get(idOf(`${DESK}~story`))?.creator).toEqual(original);
+  device.dispose();
+});
+
+test("credits can be corrected or cleared without changing the uploader, legacy sharer or edit permissions", async () => {
+  const { device, model, world, materials } = setup();
+  const creator = [{ did: WRITER }, { name: "Camera team", type: "Organization" as const }];
+  const added = await model.commands.addItem.run({
+    channel: "Notes",
+    kind: "text",
+    title: "Essay",
+    body: "Text",
+    creator,
+    creditText: "Uploaded by Desk.",
+    sharer: { by: COORD },
+  });
+  expect(added.ok).toBe(true);
+  if (!added.ok) return;
+  const id = added.data.id;
+  const block = () => world().blocks.get(id);
+  expect(block()).toMatchObject({ creator, creditText: "Uploaded by Desk.", by: DESK, sharer: { by: COORD } });
+  device.as(WRITER);
+  await device.settle();
+  expect(block()?.may.share).toBe(false);
+  expect((await model.commands.setCredits.run({ id, creator: [{ did: WRITER }] })).ok).toBe(false);
+  device.as(COORD, ["coordinator"]);
+  const replacement = [{ name: "New studio" }];
+  expect((await model.commands.setCredits.run({ id, creator: replacement })).ok).toBe(true);
+  expect(block()?.creator).toEqual(replacement);
+  expect(block()?.creditText).toBeUndefined();
+  expect((await materials())[0]?.creator).toEqual(replacement);
+  device.as(DESK);
+  device.tick(10);
+  expect((await model.commands.setCredits.run({ id, clear: true })).ok).toBe(true);
+  expect(block()?.creator).toBeUndefined();
+  expect(block()?.sharer).toEqual({ by: COORD });
+  expect((await materials())[0]?.creator).toBeUndefined();
+  device.dispose();
+});
+
+test("manuscripts have distinct source paths, credits and permissions per language", async () => {
+  const { device, model, world, materials } = setup();
+  const ref = `${DESK}~deck`;
+  const id = idOf(ref);
+  const slides = [{ name: "Slide designer" }];
+  const writer = [{ did: WRITER, name: "Writer" }];
+  const translator = [{ name: "Translator" }];
+  const markdown = "# Talk\n\nA complete draft.\n\n## Opening #1\n\nThe body of the talk.";
+  device.seed(DESK, {
+    type: "arc/deck",
+    key: "deck",
+    to: CITY,
+    at: NOW - 90,
+    body: {
+      title: "Talk",
+      pages: 2,
+      files: [{ cid: "bafy-deck", type: "application/pdf", size: 20 }],
+      creator: slides,
+    },
+  });
+  device.seed(DESK, { type: "arc/connect", key: "place", to: CITY, at: NOW - 80, body: { chan: `${DESK}~notes`, to: ref } });
+  await device.settle();
+  const block = () => world().blocks.get(id);
+  const publicDeck = async () => (await materials()).find((m) => m.ref === ref);
+  expect(block()?.creator).toEqual(slides);
+  expect((await model.commands.saveArticle.run({ id, lang: "", markdown, creator: writer })).ok).toBe(true);
+  expect((await model.commands.saveArticle.run({ id, lang: "en", markdown, creator: translator, creditText: "Edited." })).ok).toBe(true);
+  expect(block()?.articleCredits?.get("")?.creator).toEqual(writer);
+  expect(block()?.articleCredits?.get("en")?.creator).toEqual(translator);
+  const deck = await publicDeck();
+  expect(deck?.origin).toEqual({ by: DESK, key: "deck", type: "arc/deck", blockRef: ref });
+  expect(deck?.sourceEvent).toBeUndefined();
+  expect(deck?.creator).toEqual(slides);
+  const original = deck?.deck?.articles.find((a) => a.lang === "");
+  const translated = deck?.deck?.articles.find((a) => a.lang === "en");
+  expect(original).toMatchObject({ by: DESK, key: expect.any(String), creator: writer });
+  expect(translated).toMatchObject({ by: DESK, key: expect.any(String), creator: translator, creditText: "Edited." });
+  expect(original?.key).not.toBe(translated?.key);
+  const sourceRef = `${translated?.by}~${translated?.key}`;
+  const recap = await model.commands.addItem.run({ channel: "Notes", kind: "text", title: "Recap", body: "Review", from: [id, sourceRef] });
+  expect(recap.ok).toBe(true);
+  if (!recap.ok) return;
+  const shown = await model.commands.show.run({ id: recap.data.id });
+  expect(shown.ok && shown.data.block?.from).toEqual([ref, sourceRef]);
+  expect((await materials()).find((m) => m.title === "Recap")?.from).toEqual([ref, sourceRef]);
+  const matched = await model.commands.list.run({ articleCreator: WRITER });
+  expect(matched.ok && matched.data.blocks.map((b) => b.ref)).toEqual([ref]);
+  const uncredited = await model.commands.list.run({ creator: WRITER });
+  expect(uncredited.ok && uncredited.data.blocks).toEqual([]);
+  device.as(WRITER);
+  await device.settle();
+  expect(block()?.may.flip).toBe(false);
+  expect(block()?.may.creditArticle).toEqual([]);
+  expect((await model.commands.setCredits.run({ id, articleLanguage: "", clear: true })).ok).toBe(false);
+  device.seed(WRITER, {
+    type: "arc/sharer",
+    key: archiveCreatorKey(`${DESK}~${original?.key}`, true),
+    to: CITY,
+    at: NOW + 1,
+    body: { credits: {} },
+  });
+  await device.settle();
+  expect(block()?.articleCredits?.get("")?.creator).toEqual(writer);
+  expect((await publicDeck())?.deck?.articles.find((a) => a.lang === "")?.creator).toEqual(writer);
+  device.as(COORD, ["coordinator"]);
+  device.tick(5);
+  expect((await model.commands.setCredits.run({ id, articleLanguage: "fr", clear: true })).ok).toBe(false);
+  expect((await model.commands.setCredits.run({ id, articleLanguage: "en", clear: true })).ok).toBe(true);
+  expect(block()?.articleCredits?.get("en")?.creator).toBeUndefined();
+  expect(block()?.articleCredits?.get("")?.creator).toEqual(writer);
+  expect((await publicDeck())?.deck?.articles.find((a) => a.lang === "en")?.creditText).toBeUndefined();
+  expect(block()?.creator).toEqual(slides);
+  device.as(DESK);
+  device.tick(5);
+  expect((await model.commands.saveArticle.run({ id, lang: "en", markdown, creator: writer })).ok).toBe(true);
+  expect(block()?.articleCredits?.get("en")?.creator).toEqual(writer);
+  expect((await publicDeck())?.deck?.articles.find((a) => a.lang === "en")?.creator).toEqual(writer);
+  device.dispose();
+});
+
+test("file credits, upstream works, and private uploads are independent", async () => {
+  const { device, world, materials, model } = setup();
+  const creator = [{ did: WRITER, name: "Writer" }];
+  const fileRef = `${DESK}~slides`;
+  const id = idOf(fileRef);
+  device.seed(DESK, {
+    type: "arc/file",
+    key: "slides",
+    to: CITY,
+    at: NOW - 200,
+    body: {
+      title: "Slides",
+      kind: "file",
+      file: { cid: "bafy-slides", type: "application/pdf", size: 20 },
+      creator,
+    },
+  });
+  await device.settle();
+  expect(world().blocks.get(id)?.creator).toEqual(creator);
+  expect((await model.commands.addItem.run({ kind: "text", title: "Minutes", body: "Summary", channel: "Notes", from: [id] })).ok).toBe(
+    true,
+  );
+  expect(
+    (await model.commands.addItem.run({ kind: "text", title: "Draft", body: "Notes", channel: "Notes", private: true, creator })).ok,
+  ).toBe(true);
+  const pub = await materials();
+  expect(pub.find((m) => m.title === "Slides")).toMatchObject({
+    creator,
+    origin: { by: DESK, key: "slides", type: "arc/file", blockRef: fileRef },
+  });
+  const minutes = pub.find((m) => m.title === "Minutes");
+  expect(minutes?.from).toEqual([fileRef]);
+  expect(minutes?.creator).toBeUndefined();
+  expect(pub.find((m) => m.title === "Draft")).toBeUndefined();
+  expect((await model.commands.setCredits.run({ id })).ok).toBe(false);
+  expect((await model.commands.setCredits.run({ id, clear: true, creator })).ok).toBe(false);
+  device.dispose();
+});

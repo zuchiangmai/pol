@@ -605,7 +605,6 @@ export function SpacePage({
                 pick={sel ? select.pick : undefined}
                 begin={!sel && can ? select.begin : undefined}
                 sel={sel}
-                names={names}
                 useFile={useFile}
                 t={t}
               />

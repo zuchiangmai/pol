@@ -22,9 +22,8 @@ type QuickProps = EntryProps<"desk.quick", ArchiveCardFace, never, "archive">;
 
 const SPEEDS = [1, 1.25, 1.5] as const;
 
-export function ArchiveRecordingsQuick({ item, go, useArchive, useNames, useFile, loadTapes, t }: QuickProps): ReactNode {
+export function ArchiveRecordingsQuick({ item, go, useArchive, useFile, loadTapes, t }: QuickProps): ReactNode {
   const w = useArchive((a) => a);
-  const names = useNames((n) => n);
   const recordings = useMemo(() => recentRecordings(w, 6), [w]);
   const [recIdx, setRecIdx] = useState(() =>
     item
@@ -270,7 +269,7 @@ export function ArchiveRecordingsQuick({ item, go, useArchive, useNames, useFile
         </div>
       ) : (
         <p className="arc-q-quote" dir="auto">
-          {cur.quote || whoOf(cur.b, names)}
+          {cur.quote || whoOf(cur.b, w)}
         </p>
       )}
 
@@ -361,9 +360,8 @@ function SharedReaderBody({
   );
 }
 
-export function ArchiveLatestQuick({ choice, item, go, useArchive, useNames, useFile, t }: QuickProps): ReactNode {
+export function ArchiveLatestQuick({ choice, item, go, useArchive, useFile, t }: QuickProps): ReactNode {
   const w = useArchive((a) => a);
-  const names = useNames((n) => n);
   const topic = useMemo(() => topicOf(w, choice), [w, choice]);
   const items = useMemo(() => latestShared(w, 6, topic), [w, topic]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
@@ -407,7 +405,7 @@ export function ArchiveLatestQuick({ choice, item, go, useArchive, useNames, use
         </div>
       ) : null}
 
-      <SharedReaderBody item={cur} who={whoOf(cur.b, names)} useFile={useFile} t={t} />
+      <SharedReaderBody item={cur} who={whoOf(cur.b, w)} useFile={useFile} t={t} />
 
       <div className="arc-q-actions">
         <button type="button" className="arc-q-btn" data-variant="primary" onClick={() => go(itemHref)}>

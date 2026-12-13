@@ -44,6 +44,7 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
     newChannel: note("newChannel", data.TOPIC),
     connect: note("connect", undefined),
     edit: note("edit", undefined),
+    setCredits: note("setCredits", undefined),
     setStatus: note("setStatus", undefined),
     dropChannel: note("dropChannel", undefined),
     autoCollect: note("autoCollect", undefined),

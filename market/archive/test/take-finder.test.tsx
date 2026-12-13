@@ -536,8 +536,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
       firstPage: async () => "HRV 心率变异性 二区有氧",
       loadTapes,
       me: ALICE,
-      people: () => [{ id: ALICE, name: "Alice" }],
-      sharerName: () => "Alice",
+      people: () => [{ did: ALICE, name: "Alice" }],
       preview: () => "",
       unpreview: () => undefined,
     };
@@ -679,8 +678,7 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
       firstPage: async () => "",
       loadTapes: async () => undefined,
       me: ALICE,
-      people: () => [{ id: ALICE, name: "Alice" }],
-      sharerName: () => "Alice",
+      people: () => [{ did: ALICE, name: "Alice" }],
       preview: () => "",
       unpreview: () => undefined,
     };

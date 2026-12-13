@@ -1,4 +1,4 @@
-import type { LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
+import type { CityView, CreatorCredits, LivePackFile, LiveReportViewSummary, Manuscript, Source } from "@pol/app-kit";
 import type { Catalog, TidyRequest } from "./catalog.ts";
 import type { ArchiveCommands } from "./commands.ts";
 
@@ -90,7 +90,13 @@ export interface ArcReelMeta {
   readonly state: "recording" | "sealed";
 }
 
-export interface ArcBlock {
+export interface ArticleCredits extends CreatorCredits {
+  readonly by: string;
+  readonly key: string;
+  readonly lang: string;
+}
+
+export interface ArcBlock extends CreatorCredits {
   readonly id: string;
   readonly revision?: string;
   readonly catalog?: Catalog;
@@ -120,7 +126,9 @@ export interface ArcBlock {
   readonly pages?: number;
   readonly flip?: ArcFlipSet;
   readonly articles?: ReadonlyMap<string, Manuscript>;
+  readonly articleCredits?: ReadonlyMap<string, ArticleCredits>;
   readonly from: readonly string[];
+  readonly sourceArticles?: ReadonlyMap<number, { readonly ref: string; readonly lang: string }>;
   readonly event?: string;
   readonly in: readonly ArcConn[];
   readonly state: ArcState;
@@ -243,7 +251,7 @@ interface ArcPicture {
   readonly h: number;
 }
 
-export interface ArcNewItem {
+export interface ArcNewItem extends CreatorCredits {
   readonly kind: "text" | "link" | "image" | "video" | "file" | "audio";
   readonly title?: string;
   readonly body?: string;
@@ -320,6 +328,7 @@ export interface BlockMay {
   readonly see: boolean;
   readonly talk: boolean;
   readonly share: boolean;
+  readonly creditArticle?: readonly string[];
   readonly name?: boolean;
   readonly flip?: boolean;
   readonly open: boolean;
@@ -343,7 +352,7 @@ export interface Chan extends ArcChan {
   };
 }
 
-export interface Archive {
+export interface Archive extends Pick<CityView, "seatDids"> {
   readonly read: boolean;
   readonly syncing?: boolean;
   readonly me: string;

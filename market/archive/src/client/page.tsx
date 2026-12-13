@@ -9,7 +9,7 @@ import { Fragment, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, 
 import type { Archive, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { designOf } from "./ai.ts";
-import { BlockPage, type MinutesOk, named, sharerName } from "./block.tsx";
+import { BlockPage, type MinutesOk } from "./block.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { autoFact, autoLine } from "./lib/auto.ts";
 import { withCityName } from "./lib/city-name.ts";
@@ -33,9 +33,10 @@ import { countsOf, shownOf, viewOf, wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { Editable, Kv, Meta, PlusIcon } from "./parts.tsx";
 import { SelectBar, SelectButton, useSelecting } from "./select.tsx";
+import { named } from "./sharer.tsx";
 import { type Ask, type SheetAsk, Sheets } from "./sheets.tsx";
 import { SetPart, SpacePage, SpaceSwitch, type SpaceTabs } from "./space.tsx";
-import type { ArchiveFace, ArchiveProps, Dropped, Names, T } from "./store.ts";
+import type { ArchiveFace, ArchiveProps, Dropped, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
 import { tidyOptions } from "./tidy.tsx";
 import { Looks, Wall } from "./wall.tsx";
@@ -210,7 +211,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           key={`c/${underId}`}
           w={w}
           id={underId}
-          names={names}
           ask={ask}
           setPicking={setPicking}
           minutesOk={minutesOk}
@@ -382,7 +382,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         const x = w.chans.get(chanId);
         return named([...new Set([w.me, ...(x && x.city !== "" ? w.residents : [])].filter((p) => p !== ""))], w.me, names);
       },
-      sharerName: (s) => sharerName(s, names),
       preview: props.preview,
       unpreview: props.unpreview,
     }),
@@ -487,7 +486,6 @@ const setsOf = (w: Archive): Chan[] => [...w.chans.values()].filter((x) => x.kin
 function Channel({
   w,
   id,
-  names,
   ask,
   setPicking,
   minutesOk,
@@ -501,7 +499,6 @@ function Channel({
 }: {
   readonly w: Archive;
   readonly id: string;
-  readonly names: Names;
   readonly ask: Ask;
   readonly setPicking: (on: boolean) => void;
   readonly minutesOk: MinutesOk;
@@ -735,7 +732,6 @@ function Channel({
         pick={sel ? select.pick : undefined}
         begin={!sel && can ? select.begin : undefined}
         sel={sel}
-        names={names}
         useFile={useFile}
         sort={c.may.order && !closed && !sel && view === "all" && cells.length > 1 ? sortIn : undefined}
         t={t}

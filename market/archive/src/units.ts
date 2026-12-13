@@ -1,4 +1,6 @@
 import {
+  ArchiveCredits,
+  type ArchiveCreditUpdate,
   type CityView,
   calendarOf,
   type DecisionBody,
@@ -91,6 +93,7 @@ export interface ArchiveSlice {
   readonly autos: readonly Item<AutoRecord>[];
   readonly orders: readonly Item<OrderRecord>[];
   readonly edits: readonly Item<Edit>[];
+  readonly credits: readonly ArchiveCreditUpdate[];
   readonly sharers: readonly Item<{
     readonly sharer: { readonly by?: string | undefined; readonly who?: string | undefined; readonly url?: string | undefined };
   }>[];
@@ -116,6 +119,7 @@ type ArchiveEntry =
   | { readonly tag: "auto"; readonly item: Item<AutoRecord> }
   | { readonly tag: "order"; readonly item: Item<OrderRecord> }
   | { readonly tag: "edit"; readonly item: Item<Edit> }
+  | { readonly tag: "credit"; readonly item: ArchiveCreditUpdate }
   | { readonly tag: "sharer"; readonly item: ArchiveSlice["sharers"][number] }
   | { readonly tag: "mark"; readonly item: Item<{ readonly to: ArcMarkTo }> }
   | { readonly tag: "hide"; readonly item: Item<object> }
@@ -206,6 +210,10 @@ function decodeArchiveRecord(record: HeldRecord, city: string): ArchiveEntry | u
       return item ? { tag: "edit", item } : undefined;
     }
     case Sharers.type: {
+      if (record.header.key.startsWith("creator:")) {
+        const item = ArchiveCredits.parse(record);
+        return item ? { tag: "credit", item } : undefined;
+      }
       const item = Sharers.parse(record);
       return item ? { tag: "sharer", item } : undefined;
     }
@@ -353,6 +361,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
       const orders: Item<OrderRecord>[] = [];
       const edits: Item<Edit>[] = [];
       const sharers: ArchiveSlice["sharers"][number][] = [];
+      const credits: ArchiveCreditUpdate[] = [];
       const marks: Item<{ readonly to: ArcMarkTo }>[] = [];
       const hides: Item<object>[] = [];
       const rawComments: ArchiveSlice["comments"][number][] = [];
@@ -414,6 +423,9 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
             break;
           case "sharer":
             sharers.push(value.item);
+            break;
+          case "credit":
+            credits.push(value.item);
             break;
           case "mark":
             marks.push(value.item);
@@ -512,6 +524,7 @@ export function archiveUnit(city: string): Unit<Paths<ArchiveEntry>, ArchiveSlic
         orders,
         edits,
         sharers,
+        credits,
         marks,
         hides,
         comments: v02.with(Comments, rawComments),

@@ -1,8 +1,9 @@
+import { type CityView, creatorMatches, resolveCityDid, resolvedCreators } from "@pol/app-kit";
 import { catalogFields } from "../../catalog.ts";
 import type { ArchivePref, Block, Chan } from "../../model.ts";
 import { listed } from "./ev.ts";
 
-export interface Shelf {
+export interface Shelf extends Pick<CityView, "seatDids"> {
   readonly chans: ReadonlyMap<string, Chan>;
   readonly blocks: ReadonlyMap<string, Block>;
 }
@@ -73,7 +74,9 @@ export function cityRows(w: Shelf, { here, me }: { readonly here: Here; readonly
 
 export function personRows(w: Shelf, who: string): Row[] {
   const out: Row[] = [];
-  for (const c of w.chans.values()) if ((c.kind === "channel" || c.kind === "set") && c.by === who) out.push(rowOf(w, c));
+  const did = resolveCityDid(w, who);
+  for (const c of w.chans.values())
+    if ((c.kind === "channel" || c.kind === "set") && resolveCityDid(w, c.by) === did) out.push(rowOf(w, c));
   return out.sort(newest);
 }
 
@@ -88,8 +91,14 @@ export function cityBlocks(w: Shelf, here: Here): Block[] {
   return out.sort(latestFirst);
 }
 
+export function whoOf(b: Block, city: Pick<CityView, "seatDids">): string {
+  return resolvedCreators(b.creator, city)
+    .map((p) => p.name ?? p.did)
+    .join(", ");
+}
+
 export function personBlocks(w: Shelf, who: string): Block[] {
-  const out = [...w.blocks.values()].filter((b) => seen(b) && (b.sharer ? "by" in b.sharer && b.sharer.by === who : b.by === who));
+  const out = [...w.blocks.values()].filter((b) => seen(b) && creatorMatches(b.creator, who, w));
   return out.sort(latestFirst);
 }
 

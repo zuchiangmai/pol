@@ -172,6 +172,7 @@ for (const [name, open] of Object.entries(SHEETS)) {
   test(`档案馆's sheet ${name} says what was kept, with its buttons`, async () => {
     await open();
     const html = sheetHtml();
+    if (process.env.KEEP_SCREENS) writeFileSync(join(import.meta.dirname, "screens", `${name}.html`), lines(html));
     const was = kept(name);
     expect(textOf(html)).toBe(textOf(was));
     expect(buttonsOf(html)).toEqual(buttonsOf(was));

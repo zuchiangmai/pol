@@ -3,10 +3,14 @@ import {
   type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
+  archiveCreditsOf,
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  CreatorCredits,
   compileManuscript,
+  creatorFields,
+  creatorMatches,
   defineCommands,
   hashCommandInput,
   type Infer,
@@ -26,6 +30,7 @@ import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 import { sha256 } from "./sha.ts";
+import { visibleSources } from "./sources.ts";
 
 interface ArchiveDeckAudioPartInput {
   readonly bytes: Uint8Array;
@@ -34,7 +39,8 @@ interface ArchiveDeckAudioPartInput {
   readonly lv?: string;
 }
 
-interface ArchiveDeckInput {
+interface ArchiveDeckInput extends CreatorCredits {
+  readonly from?: readonly string[];
   readonly title: string;
   readonly bytes: Uint8Array;
   readonly type: string;
@@ -78,7 +84,8 @@ interface ArchiveCommandOps {
   comment(id: string, text: string): Promise<void>;
   mark(id: string, to: ArcMarkTo): Promise<void>;
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
-  saveArticle(blockId: string, lang: string, article: Manuscript): Promise<void>;
+  setCredits(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
+  saveArticle(blockId: string, lang: string, article: Manuscript, credits?: CreatorCredits): Promise<void>;
   translateTake(takeId: string, lang: string, stop?: AbortSignal): Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake(takeId: string): Promise<void>;
   importTranscript(takeId: string, captions: string): Promise<number>;
@@ -163,6 +170,10 @@ const channelSummarySchema = s.object({
 });
 
 const blockSummarySchema = s.object({
+  ...creatorFields,
+  articles: s.optional(s.array(s.object({ by: s.string(), key: s.string(), lang: s.string(), ...creatorFields }))),
+  event: s.optional(s.string()),
+  from: s.optional(s.array(s.string())),
   id: s.string(),
   code: s.string(),
   ref: s.string(),
@@ -338,8 +349,14 @@ function serializeChannel(c: Chan, snap: Archive, codes: ReadonlyMap<string, str
   };
 }
 
-function serializeBlock(b: Block, codes: ReadonlyMap<string, string>) {
+function serializeBlock(b: Block, codes: ReadonlyMap<string, string>, snap: Archive) {
+  const event = b.event ? snap.chans.get(b.event)?.ev : undefined;
+  const from = visibleSources(snap, b).map((s) => s.ref);
   return {
+    ...archiveCreditsOf(b),
+    ...(b.articleCredits?.size ? { articles: [...b.articleCredits.values()] } : {}),
+    ...(event?.review === "ok" ? { event: event.ref } : {}),
+    ...(from.length ? { from } : {}),
     id: b.id,
     code: codes.get(b.id) ?? shortCodeOfId(b.id, codes),
     ref: b.ref,
@@ -373,7 +390,9 @@ const materialFilters = {
   kind: s.optional(
     s.doc(s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"), "Filter by material kind"),
   ),
-  by: s.optional(s.doc(s.string(), "Filter by author or sharer DID")),
+  by: s.optional(s.doc(s.string(), "Filter by the DID that published the record")),
+  creator: s.optional(s.doc(s.text(512), "Filter by an explicitly credited creator DID, including reserved identities")),
+  articleCreator: s.optional(s.doc(s.text(512), "Find decks with a manuscript credited to this DID")),
   query: s.optional(s.doc(s.string(256), "Filter by title, body, URL, or site")),
 };
 
@@ -424,10 +443,15 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
     ? orderedChannelBlocks(snap, chan)
     : [...snap.blocks.values()].filter((b) => b.may.see).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
   const who = args.by?.trim();
+  const creator = args.creator?.trim();
+  const articleCreator = args.articleCreator?.trim();
   const needle = args.query?.trim().toLowerCase();
   const items = blocks.filter((b) => {
     if (args.kind && (args.kind === "minutes" ? wallKindOf(b) !== "minutes" : b.kind !== args.kind)) return false;
-    if (who && (b.sharer && "by" in b.sharer ? b.sharer.by : b.by) !== who) return false;
+    if (who && b.by !== who) return false;
+    if (creator && !creatorMatches(b.creator, creator, snap)) return false;
+    if (articleCreator && ![...(b.articleCredits?.values() ?? [])].some((article) => creatorMatches(article.creator, articleCreator, snap)))
+      return false;
     return (
       !needle || [b.title, b.body, b.url, b.desc, b.site, ...catalogFields(b.catalog)].some((text) => text.toLowerCase().includes(needle))
     );
@@ -815,7 +839,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
             data: {
               count: page.items.length,
               ...(channelId !== undefined ? { channelId } : {}),
-              blocks: page.items.map((b) => serializeBlock(b, codes)),
+              blocks: page.items.map((b) => serializeBlock(b, codes, snap)),
               ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
@@ -1014,7 +1038,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               ok: true,
               data: {
                 entity: "block" as const,
-                block: serializeBlock(b, codes),
+                block: serializeBlock(b, codes, snap),
                 comments: page.items,
                 ...(b.files ? { files: b.files } : {}),
                 ...(tape ? { tapeSegments: tape.segs.length } : {}),
@@ -1033,7 +1057,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               data: {
                 entity: "channel" as const,
                 channel: serializeChannel(c, snap, cCodes),
-                items: page.items.map((item) => serializeBlock(item, bCodes)),
+                items: page.items.map((item) => serializeBlock(item, bCodes, snap)),
                 ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
               },
             };
@@ -1151,9 +1175,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
         pages: s.optional(s.doc(s.int(), "Page count for PDF/PPTX files")),
         picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
-        from: s.optional(s.doc(s.array(s.string(256), 60), "Source block IDs or short codes")),
+        from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
         private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
-        sharer: s.optional(s.doc(sharerSchema, "Resident DID or external name and URL to credit for sharing")),
+        sharer: s.optional(s.doc(sharerSchema, "Legacy sharing attribution, independent of creator credits")),
+        ...creatorFields,
       }),
       ret: s.object({
         id: s.string(),
@@ -1174,6 +1199,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           async (chan, snap) => {
             const resolvedFrom = args.from?.map((raw) => resolveBlock(raw, snap)?.id ?? raw);
             const item: ArcNewItem = {
+              ...archiveCreditsOf(args),
               ...(args.tidy ? { tidy: args.tidy } : {}),
               kind: args.kind,
               ...(args.title !== undefined ? { title: args.title } : {}),
@@ -1249,7 +1275,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         ),
         end: s.optional(s.doc(s.int(), "End of the slide timeline in milliseconds")),
         private: s.optional(s.doc(s.boolean(), "Make the deck visible only to its author")),
-        sharer: s.optional(s.doc(sharerSchema, "Resident DID or external name and URL to credit for sharing")),
+        from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
+        sharer: s.optional(s.doc(sharerSchema, "Legacy sharing attribution, independent of creator credits")),
+        ...creatorFields,
       }),
       ret: s.object({
         id: s.string(),
@@ -1266,10 +1294,12 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           args.channel,
           "Run archive.channels to pick a destination channel that accepts files.",
           "Verify channel file permissions and deck bytes, then retry archive.addDeck.",
-          async (chan) => {
+          async (chan, snap) => {
             const id = await ops.addDeck(
               chan.id,
               {
+                ...archiveCreditsOf(args),
+                ...(args.from ? { from: args.from.map((raw) => resolveBlock(raw, snap)?.id ?? raw) } : {}),
                 title: args.title,
                 bytes: args.bytes,
                 type: args.type,
@@ -1637,12 +1667,43 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           },
         ),
     }),
+    setCredits: cmd({
+      doc: "Replace explicit creator credits on a material or a single manuscript without changing publishing or editing rights.",
+      effect: "write",
+      args: s.object({
+        id: s.doc(s.text(800), "Material ID, full reference, or short code"),
+        articleLanguage: s.optional(s.doc(s.string(35), "Target a manuscript by language. An empty string selects the original.")),
+        ...creatorFields,
+        clear: s.optional(s.doc(s.boolean(), "Clear all credits and the credit note on this work")),
+      }),
+      ret: s.object({ id: s.string() }),
+      errs: {
+        forbidden: "You don’t have permission.",
+        not_found: "Item not found",
+        invalid: "Choose creators or clear the credits.",
+      },
+      run: (args) =>
+        withBlock(args.id, "Run archive.list to select a material.", "Check permissions and retry archive.setCredits.", async (b) => {
+          if (!b.may.see) return cannotRead("id");
+          const hasCredits = !!(args.creator || args.creditText);
+          if (!CreatorCredits.is(args) || hasCredits === (args.clear === true)) {
+            return invalid("creator", "Choose creators or clear the credits.", "Pass creator, creditText, or clear by itself.");
+          }
+          const lang = args.articleLanguage;
+          if (lang !== undefined && !b.articleCredits?.has(lang)) {
+            return notFound("articleLanguage", "Run archive.show to find the exact manuscript language.");
+          }
+          await ops.setCredits(b.id, archiveCreditsOf(args), lang);
+          return { ok: true, data: { id: b.id } };
+        }),
+    }),
     saveArticle: cmd({
       doc: "Save the edited transcript of a slide deck, written in Markdown.",
       effect: "write",
       args: s.object({
         id: s.doc(s.text(256), "Deck block ID or short code"),
         lang: s.doc(s.string(35), "Language code (empty string for original language)"),
+        ...creatorFields,
         markdown: s.doc(
           s.text(400_000),
           "`# Title`, an introduction, then chapters such as `## Chapter title @12:30 #4` (time and slide). Start a paragraph with `[12:40]` to set its time; use `- `, `1. `, `### `, `> ` and `![caption](slide:4)` for points, steps, subheadings, quotes and slides.",
@@ -1658,7 +1719,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         not_found: "Item not found",
         invalid: "The article is not ready to be stored.",
       },
-      run: ({ id, lang, markdown }) =>
+      run: ({ id, lang, markdown, ...credits }) =>
         withBlock(
           id,
           "Run archive.list --kind deck to inspect deck block IDs.",
@@ -1674,7 +1735,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                 field: "markdown",
               });
             }
-            await ops.saveArticle(b.id, lang, article);
+            await ops.saveArticle(b.id, lang, article, credits.creator || credits.creditText ? credits : undefined);
             return { ok: true, data: { id: b.id, lang, sections: article.sections.length } };
           },
         ),

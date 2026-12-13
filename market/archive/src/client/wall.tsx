@@ -5,18 +5,18 @@ import { Layers } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { catalogEntry } from "../catalog.ts";
 import type { Archive, Block, Chan } from "../model.ts";
-import { sharerName } from "./block.tsx";
 import { KindIcon, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { type Near, nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
+import { whoOf } from "./lib/shelf.ts";
 import { clock as lengthOf } from "./lib/tape.ts";
 import type { WallCell, WallCount, WallView } from "./lib/wall.ts";
 import { ReportWallFace } from "./live-report.tsx";
 import { ago, Pic } from "./parts.tsx";
 import { docLabel } from "./sections.tsx";
 import { type SortSay, useSort } from "./sort.ts";
-import type { ArchiveProps, Names, T } from "./store.ts";
+import type { ArchiveProps, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 type Pick = ((id: string, range: boolean) => void) | undefined;
@@ -222,7 +222,6 @@ function Cell({
   pick,
   begin,
   sel,
-  names,
   useFile,
   lifted,
   track,
@@ -238,7 +237,6 @@ function Cell({
   readonly pick: Pick;
   readonly begin: Begin;
   readonly sel: ReadonlySet<string> | null;
-  readonly names: Names;
   readonly useFile: UseFile;
   readonly lifted: boolean;
   readonly track: Near["track"];
@@ -268,7 +266,7 @@ function Cell({
   };
   const marks = b.private || b.state === "hide" || b.waiting;
   const cls = `ar-wc${lifted ? " lifted" : ""} k-${cell.kind}${cell.wide ? " wide" : ""}${picking ? " picking" : ""}${picking || begin ? " can" : ""}${on ? " on" : ""}${b.state === "hide" || b.waiting ? " hid" : ""}${marks ? " marked" : ""}`;
-  const by = [sharerName(b.sharer, names), ago(b.at)].filter(Boolean).join(" · ");
+  const by = [whoOf(b, w), ago(b.at)].filter(Boolean).join(" · ");
   const tags = b.in.flatMap((x) => {
     const e = x.chan === c?.id ? undefined : w.chans.get(x.chan);
     return e?.kind === "event" ? [e] : [];
@@ -378,7 +376,6 @@ export function Wall({
   pick,
   begin,
   sel,
-  names,
   useFile,
   sort,
   t,
@@ -391,7 +388,6 @@ export function Wall({
   readonly pick: Pick;
   readonly begin?: Begin;
   readonly sel: ReadonlySet<string> | null;
-  readonly names: Names;
   readonly useFile: UseFile;
   readonly sort?: ((id: string, before: string | null) => Promise<void>) | undefined;
   readonly t: T;
@@ -428,7 +424,6 @@ export function Wall({
             pick={pick}
             begin={begin}
             sel={sel}
-            names={names}
             useFile={useFile}
             lifted={s.lifted === cell.b.id}
             track={near.track}

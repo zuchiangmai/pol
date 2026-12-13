@@ -1,4 +1,4 @@
-import { cell, derive, isImageFileLike, type Source } from "@pol/app-kit";
+import { type CreatorCredits, cell, derive, isImageFileLike, type Source } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
@@ -118,17 +118,6 @@ const throwLocalized = (err: unknown): never => {
   throw sayError("archive", err);
 };
 
-function sharerArg(
-  sharer: ArcSharer | null | undefined,
-): { readonly by?: string; readonly who?: string; readonly url?: string } | undefined {
-  if (!sharer) return undefined;
-  if ("by" in sharer) return { by: sharer.by };
-  return {
-    who: sharer.who,
-    ...(sharer.url !== undefined ? { url: sharer.url } : {}),
-  };
-}
-
 export function apply(ctx: Context): void {
   const model = ctx["model.archive"];
   const cmds = bindUnwrappedCommands(model.commands, "archive");
@@ -161,7 +150,7 @@ export function apply(ctx: Context): void {
     file: File,
     priv: boolean,
     title: string,
-    sharer: ArcSharer | null,
+    credits: CreatorCredits | null,
     tidy?: ArcNewItem["tidy"],
   ): Promise<string> => {
     const { bytes, type } = await readDeckFile(file);
@@ -181,7 +170,6 @@ export function apply(ctx: Context): void {
     } finally {
       d.close();
     }
-    const sh = sharerArg(sharer);
     const res = await cmds.addItem({
       channel: chanId,
       kind: "file",
@@ -193,13 +181,12 @@ export function apply(ctx: Context): void {
       pages,
       ...(cover ? { picture: cover } : {}),
       ...(priv ? { private: true } : {}),
-      ...(sh ? { sharer: sh } : {}),
+      ...credits,
     });
     return res.id;
   };
-  const addVideo = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
+  const addVideo = async (chanId: string, file: File, priv: boolean, title: string, credits: CreatorCredits | null): Promise<string> => {
     const v = await readVideo(file);
-    const sh = sharerArg(sharer);
     const res = await cmds.addItem({
       channel: chanId,
       kind: "video",
@@ -212,7 +199,7 @@ export function apply(ctx: Context): void {
       ...(v.dur !== undefined ? { dur: v.dur } : {}),
       ...(v.cover ? { picture: v.cover } : {}),
       ...(priv ? { private: true } : {}),
-      ...(sh ? { sharer: sh } : {}),
+      ...credits,
     });
     return res.id;
   };
@@ -231,14 +218,13 @@ export function apply(ctx: Context): void {
       URL.revokeObjectURL(u);
     }
   };
-  const addAudio = async (chanId: string, file: File, priv: boolean, title: string, sharer: ArcSharer | null): Promise<string> => {
+  const addAudio = async (chanId: string, file: File, priv: boolean, title: string, credits: CreatorCredits | null): Promise<string> => {
     const mime = audioType(file);
     if (!mime) throw new Error("Only images, videos, audio, PDF and PPTX are supported.");
     if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength === 0) throw new Error("Can’t read this file.");
     const dur = await probeAudioDuration(file);
-    const sh = sharerArg(sharer);
     const res = await cmds.addItem({
       channel: chanId,
       kind: "audio",
@@ -248,7 +234,7 @@ export function apply(ctx: Context): void {
       name: file.name.slice(0, 120),
       dur,
       ...(priv ? { private: true } : {}),
-      ...(sh ? { sharer: sh } : {}),
+      ...credits,
     });
     return res.id;
   };
@@ -257,13 +243,13 @@ export function apply(ctx: Context): void {
     file: File,
     priv: boolean,
     title: string,
-    sharer: ArcSharer | null,
+    credits: CreatorCredits | null,
     tidy?: ArcNewItem["tidy"],
   ): Promise<string> => {
     if (!isImageFileLike(file)) {
-      if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, sharer);
-      if (canFile(chanId) && audioType(file)) return addAudio(chanId, file, priv, title, sharer);
-      if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, sharer, tidy);
+      if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, credits);
+      if (canFile(chanId) && audioType(file)) return addAudio(chanId, file, priv, title, credits);
+      if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, credits, tidy);
       throw new Error(
         !canFile(chanId)
           ? "Only images can be added here."
@@ -273,7 +259,6 @@ export function apply(ctx: Context): void {
       );
     }
     const pic = await picture(file);
-    const sh = sharerArg(sharer);
     const res = await cmds.addItem({
       channel: chanId,
       kind: "image",
@@ -281,7 +266,7 @@ export function apply(ctx: Context): void {
       name: file.name,
       picture: pic,
       ...(priv ? { private: true } : {}),
-      ...(sh ? { sharer: sh } : {}),
+      ...credits,
     });
     return res.id;
   };
@@ -314,19 +299,18 @@ export function apply(ctx: Context): void {
     cards.set(url, asked);
     return asked;
   };
-  const add = async (chanId: string, it: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string> => {
+  const add = async (chanId: string, it: IntakeItem, priv: boolean, credits: CreatorCredits | null): Promise<string> => {
     try {
       const tidy = it.tidy && !priv ? { lang: lang() === "en-XA" ? "en" : lang(), ...(it.edited ? { keepTitle: true } : {}) } : undefined;
       if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
         if (!it.file) throw new Error("Can’t read this file.");
-        return await upload(chanId, it.file, priv, it.title || "", sharer, tidy);
+        return await upload(chanId, it.file, priv, it.title || "", credits, tidy);
       }
       if (it.kind === "link") {
         const url = it.url ?? "";
         const got = cardsGot.get(url);
         const desc = it.desc || got?.desc || "";
         const site = it.site || got?.site || "";
-        const sh = sharerArg(sharer);
         const res = await cmds.addItem({
           channel: chanId,
           kind: "link",
@@ -336,7 +320,7 @@ export function apply(ctx: Context): void {
           ...(site ? { site } : {}),
           ...(tidy ? { tidy } : {}),
           ...(priv ? { private: true } : {}),
-          ...(sh ? { sharer: sh } : {}),
+          ...credits,
         });
         if (tidy) return res.id;
         const asked = cards.get(url);
@@ -356,14 +340,13 @@ export function apply(ctx: Context): void {
       }
       const s = String(it.body || it.title || "").trim();
       if (!s) throw new Error("Write something first.");
-      const sh = sharerArg(sharer);
       const res = await cmds.addItem({
         channel: chanId,
         kind: "text",
         title: ((it.title || "").trim() || (s.split("\n")[0] ?? "")).slice(0, 60),
         body: s,
         ...(priv ? { private: true } : {}),
-        ...(sh ? { sharer: sh } : {}),
+        ...credits,
       });
       return res.id;
     } catch (err) {
@@ -371,7 +354,7 @@ export function apply(ctx: Context): void {
     }
   };
 
-  const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, sharer) => {
+  const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, credits) => {
     try {
       const { bytes, type } = await readDeckFile(input.doc);
       const d = await openDeck(bytes, type).catch(() => {
@@ -401,7 +384,6 @@ export function apply(ctx: Context): void {
       const existingTake = input.take ? archive.getSnapshot().tapes.get(input.take) : undefined;
       const auto = existingTake && existingTake.segs.length > 0 && texts.length > 0 ? draftFlips(texts, existingTake.segs) : null;
       const title = (input.title || input.doc.name.replace(/\.[^.]+$/, "")).trim().slice(0, 120) || "Slide transcripts";
-      const sh = sharerArg(sharer);
       const res = await cmds.addDeck({
         channel: chanId,
         title,
@@ -414,7 +396,7 @@ export function apply(ctx: Context): void {
         ...(audioParts ? { audioParts } : {}),
         ...(auto ? { flips: auto.flips, end: auto.end } : {}),
         ...(priv ? { private: true } : {}),
-        ...(sh ? { sharer: sh } : {}),
+        ...credits,
       });
       return res.id;
     } catch (err) {
@@ -701,6 +683,14 @@ export function apply(ctx: Context): void {
     },
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
+    articleLanguage: () => new URLSearchParams(location.search).get("article"),
+    async setCredits(id, credits, articleLanguage) {
+      await cmds.setCredits({
+        id,
+        ...(articleLanguage !== undefined ? { articleLanguage } : {}),
+        ...(credits.creator || credits.creditText ? credits : { clear: true }),
+      });
+    },
     at: () => Number(new URLSearchParams(location.search).get("t")) || 0,
   };
   const store = archiveStore();

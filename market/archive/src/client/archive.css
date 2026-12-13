@@ -112,18 +112,17 @@
 .ar-kv .ar-mi + .ar-mi { margin-inline-start: 6px; }
 .ar-kv .ar-dot-sep { margin-inline-end: 6px; }
 
-.ar-sharer { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; cursor: pointer; }
-.ar-sharer svg { width: 16px; height: 16px; flex: none; color: var(--ui-muted); }
+.ar-credits { display: inline-flex; max-width: 100%; flex-direction: column; gap: 4px; }
+.ar-credit-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ar-ms-text .ar-credits { margin-block: 0 1em; }
 .ar-sharer-n { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 .ar-sharer-none { color: var(--muted); }
-.ar-sharer-v { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; white-space: normal; }
-.ar-kv .ar-sharer-n { text-align: end; }
+.ar-sharer-v { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; white-space: normal; }
+.ar-kv .ar-sharer-v { justify-content: flex-end; }
 .ar-sharer-e { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 24px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .ar-sharer-e:hover { background: var(--ui-hover); color: var(--ink); }
 .ar-sharer-e:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
 .ar-sharer-e svg { width: 13px; height: 13px; }
-.ar-sharer-form { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
-.ar-sharer-acts { display: flex; justify-content: flex-end; gap: 8px; }
 .ar-side-h { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 10px; }
 .ar-ins { display: grid; gap: 8px; }
 .ar-in { display: block; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-decoration: none; transition: border-color .15s; }
