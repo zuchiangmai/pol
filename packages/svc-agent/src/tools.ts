@@ -13,6 +13,7 @@ import {
   drawCityImage,
   fetchPublic,
   type GeneratedImage,
+  IMAGE_ASPECTS,
   type ImageRequest,
   type PublicWebPage,
   type PublicWebSearchResponse,
@@ -369,7 +370,6 @@ const resolveForWrite = (rel) => {
 };
 `;
 
-const VALID_ASPECTS = new Set(["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]);
 const VALID_STEP_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "skipped"]);
 const MAX_PROMOTED_BLOB_BYTES = 16 * 1024 * 1024;
 const MAX_PROMOTED_OUTPUT_BYTES = 24 * 1024 * 1024;
@@ -981,7 +981,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         prompt: { type: "string", description: "Visual description of the illustration to draw." },
         aspect: {
           type: "string",
-          enum: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"],
+          enum: IMAGE_ASPECTS,
           description: "Optional aspect ratio (defaults to 16:9).",
         },
         outputPath: {
@@ -995,8 +995,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
       if (!prompt) throw new Error("draw_illustration requires a non-empty prompt");
       const rawAspect = typeof input.aspect === "string" && input.aspect.trim() !== "" ? input.aspect.trim() : "16:9";
-      if (!VALID_ASPECTS.has(rawAspect)) {
-        throw new Error(`aspect must be one of ${[...VALID_ASPECTS].join(", ")}`);
+      if (!IMAGE_ASPECTS.some((ratio) => ratio === rawAspect)) {
+        throw new Error(`aspect must be one of ${IMAGE_ASPECTS.join(", ")}`);
       }
       const resolvedOut =
         typeof input.outputPath === "string" && input.outputPath.trim() !== "" ? resolveWorkspacePath(input.outputPath, false) : undefined;

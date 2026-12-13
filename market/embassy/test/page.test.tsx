@@ -638,7 +638,7 @@ test("a task shows its effective model and only saves the selected override", as
   const { box, asked } = await draw({ sub: "models", config: data.modelConfig() });
   expect(texts(box, ".em-setup-tabs a")).toEqual(["模型", "API 服务", "服务开关"]);
   expect(box.querySelector('[data-model-slot="writing"]')?.textContent).toContain("自动");
-  expect(box.querySelector('[data-model-slot="writing"]')?.textContent).toContain("deepseek-flash");
+  expect(box.querySelector('[data-model-slot="writing"]')?.textContent).toContain("DeepSeek · Flash");
   expect(box.querySelector('[data-model-slot="assistant"]')?.textContent).toContain("已指定");
   await click(box.querySelector('[data-model-slot="writing"]'));
   const open = await sheet();
@@ -695,6 +695,68 @@ test("returning to automatic changes only the requested task", async () => {
   await click(open.querySelector('[data-route="assistant-auto"]'));
   await click(open.querySelector("[data-yes]"));
   expect(asked).toEqual(['setRoutes {"clearAiAssistant":true}']);
+});
+
+test("model rows name each fallback and show a pinned assistant model without changing its ID", async () => {
+  const base = data.modelConfig();
+  const assistant = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+  const fallbacks = [assistant, { provider: "openrouter", model: "custom/archived-model" }];
+  const config = {
+    ...base,
+    routes: { ...base.routes, ai: { ...base.routes.ai, assistant, fallbacks } },
+    resolved: { ...base.resolved, aiAssistant: [assistant] },
+  };
+  const { box, asked } = await draw({ sub: "models", config });
+  expect(box.querySelector('[data-model-slot="fallbacks"] .em-model-detail')?.textContent).toBe(
+    "OpenRouter · Gemini 4 Neon → OpenRouter · custom/archived-model",
+  );
+  const row = box.querySelector('[data-model-slot="assistant"]');
+  expect(row?.querySelector(".em-model-detail")?.textContent).toBe("OpenRouter · Gemini 4 Neon");
+  await click(row);
+  const open = await sheet();
+  expect(open.querySelector<HTMLSelectElement>('[data-route="assistant-model"]')?.value).toBe(assistant.model);
+  expect(open.querySelector("[data-yes]:disabled")).not.toBeNull();
+  expect(asked).toEqual([]);
+});
+
+test("a previous illustration choice is distinct from current suggestions and only art changes on save", async () => {
+  const base = data.modelConfig();
+  const art = { provider: "openrouter", model: "google/gemini-2.5-flash-image" };
+  const config = {
+    ...base,
+    providers: base.providers.map((p) => (p.id === "openrouter" ? { ...p, powers: [...p.powers, "art" as const] } : p)),
+    routes: { ...base.routes, art },
+    resolved: { ...base.resolved, art: [art] },
+  };
+  const { box, asked } = await draw({ sub: "models", config });
+  await click(box.querySelector('[data-model-slot="art"]'));
+  const open = await sheet();
+  const select = open.querySelector<HTMLSelectElement>('[data-route="art-model"]');
+  expect(select?.value).toBe(art.model);
+  expect(select?.selectedOptions[0]?.textContent).toContain("已指定");
+  const sunburst = "openai/gpt-image-2.5-sunburst";
+  const next = open.querySelector<HTMLOptionElement>(`option[value="${sunburst}"]`);
+  expect(next?.textContent).toBe("GPT-Image-2.5 Sunburst");
+  expect(next?.title).toBe(sunburst);
+  expect(asked).toEqual([]);
+  await changeField(open, '[data-route="art-model"]', sunburst);
+  await click(open.querySelector("[data-yes]"));
+  expect(asked).toEqual(['setRoutes {"art":{"provider":"openrouter","model":"openai/gpt-image-2.5-sunburst"}}']);
+});
+
+test("the image recognition editor only suggests providers with visual input", async () => {
+  const base = data.modelConfig();
+  const ready = base.providers.find((v) => v.id === "openrouter");
+  if (!ready) throw new Error("Missing fixture");
+  const config = { ...base, providers: [...base.providers, { ...ready, id: "groq", label: "Groq" }] };
+  const { box } = await draw({ sub: "models", config });
+  await click(box.querySelector('[data-model-slot="vision"]'));
+  const open = await sheet();
+  await click(open.querySelector('[data-route="vision-pin"]'));
+  expect(open.querySelector('[data-route="vision-provider"] option[value="groq"]')).toBeNull();
+  await changeField(open, '[data-route="vision-provider"]', "deepseek");
+  expect(open.querySelector<HTMLSelectElement>('[data-route="vision-model"]')?.value).toBe("deepseek-flash");
+  expect(open.querySelector('option[value="deepseek-v4-pro"]')).toBeNull();
 });
 
 test("fallbacks reorder with their original flags, including explicit false", async () => {
@@ -883,7 +945,14 @@ test("an unavailable preferred service exposes the active alternative, with no a
   await click(open.querySelector("[data-setup-key]"));
   expect((await sheet()).textContent).toContain("OpenRouter");
   await click((await sheet()).querySelector("[data-close]"));
-  expect((await sheet()).querySelector<HTMLSelectElement>('[data-route="writing-model"]')?.value).toBe("custom/not-in-catalog");
+  const restored = await sheet();
+  expect(restored.querySelector<HTMLSelectElement>('[data-route="writing-model"]')?.value).toBe("custom/not-in-catalog");
+  await changeField(restored, '[data-route="writing-provider"]', "deepseek");
+  expect(restored.querySelector<HTMLSelectElement>('[data-route="writing-model"]')?.value).not.toBe("custom/not-in-catalog");
+  expect(restored.querySelector<HTMLButtonElement>("[data-yes]")?.disabled).toBe(false);
+  await changeField(restored, '[data-route="writing-provider"]', "openrouter");
+  expect(restored.querySelector<HTMLSelectElement>('[data-route="writing-model"]')?.value).toBe("custom/not-in-catalog");
+  expect(restored.querySelector("[data-yes]:disabled")).not.toBeNull();
   expect(asked).toEqual([]);
 });
 
@@ -891,6 +960,7 @@ test("AI settings stay private to coordinators", async () => {
   const { box } = await draw({ me: data.CAL, sub: "models", config: data.modelConfig() });
   expect(box.querySelector("[data-model-slot], .em-setup-tabs, [data-config-provider]")).toBeNull();
   expect(box.textContent).not.toContain("deepseek-flash");
+  expect(box.textContent).not.toContain("DeepSeek · Flash");
 });
 
 test("入城 and 逐个审核 render an applicant's self-introduction note and hide broken garden links when no handle exists", async () => {

@@ -16,6 +16,7 @@ import {
   type CapabilityId,
   type CityRoutes,
   type CustomProviderDef,
+  dedicatedAiTarget,
   defaultCityRoutes,
   type ModelTarget,
   PROVIDER_BY_ID,
@@ -24,10 +25,11 @@ import {
   type ResolvedAiCapabilityProfile,
   resolveAiCapabilityProfile,
   resolveAiChain,
+  supportsVision,
 } from "./catalog.ts";
 import { chatAttempt, type StreamUsage } from "./chat-billing.ts";
-import { modelMetadata } from "./model-metadata.ts";
-import { type ModelUsage, meterChat } from "./model-usage.ts";
+import { chatParameters, modelMetadata } from "./model-metadata.ts";
+import { type ModelUsage, meterChat, projectedInput, useHighDetail } from "./model-usage.ts";
 import { SvcFailure } from "./provider.ts";
 import { StateFile } from "./state-file.ts";
 import {
@@ -81,16 +83,41 @@ export interface RoutedChatRequest {
   readonly onDelta?: (delta: string) => void;
 }
 
-function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequest) {
-  const preferred = req.turnRoutes?.get(slot);
-  const size = req.turnRoutes ? Math.ceil(Buffer.byteLength(JSON.stringify([req.messages, req.tools])) / 3) : 0;
+function complexStep(req: RoutedChatRequest): boolean {
+  if (req.think) return true;
+  let results = 0;
+  let bytes = 0;
+  for (let i = req.messages.length - 1; i >= 0; i--) {
+    const message = req.messages[i];
+    if (!message) continue;
+    if (message.images?.length) return true;
+    if (message.role === "tool" && ++results >= 2) return true;
+    if (message.role !== "system") bytes += Buffer.byteLength(message.content);
+    if (bytes >= 32_768) return true;
+    if (message.role === "user") break;
+  }
+  return false;
+}
+
+function automaticUpgrade(chain: readonly ModelTarget[], req: RoutedChatRequest) {
+  const first = chain[0];
+  if (!first || !PROVIDER_BY_ID.get(first.provider)?.models?.fast?.includes(first.model) || !complexStep(req)) return;
+  return chain.find(({ provider, model }) => {
+    const models = PROVIDER_BY_ID.get(provider)?.models;
+    return models?.writing?.includes(model) && !models.fast?.includes(model);
+  });
+}
+
+function routeCandidates(chain: ModelTarget[], slot: AiSlot, req: RoutedChatRequest, automatic: boolean) {
+  const bytes = req.turnRoutes ? Buffer.byteLength(JSON.stringify([req.messages, req.tools])) : 0;
   const vision = req.messages.some((m) => m.images?.length);
-  const targets = vision ? chain.filter((t) => modelMetadata(t).input?.includes("image")) : chain;
+  const targets = vision ? chain.filter(supportsVision) : chain;
+  const preferred = req.turnRoutes?.get(slot) ?? (automatic ? automaticUpgrade(targets, req) : undefined);
   if (!targets.length) throw new SvcFailure("busy", "No configured route accepts images.", { kind: "images" });
   const candidates = targets.map((target) => {
     const capabilities = modelMetadata(target);
     const window = capabilities.contextWindow;
-    const remaining = window === undefined ? Infinity : window - size;
+    const remaining = window === undefined ? Infinity : window - projectedInput(target, req, bytes, 3, true);
     const limit = Math.min(req.maxTokens ?? Infinity, capabilities.maxTokens ?? Infinity);
     const request = req.turnRoutes
       ? {
@@ -810,7 +837,9 @@ export class CityServiceHub {
 
     let lastErr: unknown;
     if (req.billing) req = { ...req, billing: billingAttempt(req.billing) };
-    const candidates = routeCandidates(chain, slot, req);
+    const automatic =
+      !!req.turnRoutes && slot !== "main" && slot !== "vision" && slot !== "fast" && !dedicatedAiTarget(this.routes(), slot);
+    const candidates = routeCandidates(chain, slot, req, automatic);
     for (const { target, request } of candidates) {
       const key = this.keyOf(target.provider);
       if (!key) continue;
@@ -825,7 +854,7 @@ export class CityServiceHub {
         }
         state?.worked();
         if (answer.cut) req.turnRoutes?.delete(slot);
-        else req.turnRoutes?.set(slot, target);
+        else if (!automatic || lastErr) req.turnRoutes?.set(slot, target);
         if (isolateStream && answer.text) isolateStream(answer.text);
         return answer;
       } catch (err) {
@@ -1282,10 +1311,7 @@ export async function callOpenAiCompatible(opts: {
   };
 
   const isDeepSeek = opts.providerLabel === "DeepSeek" || opts.baseUrl.includes("deepseek.com");
-  const effort =
-    provider === "openrouter" && opts.req.think !== undefined
-      ? modelMetadata({ provider, model: opts.model }).thinkingLevelMap?.[opts.req.think ? "high" : "off"]
-      : undefined;
+  const detail = useHighDetail({ provider, model: opts.model }) ? "high" : undefined;
   const baseBody: Record<string, unknown> = {
     model: opts.model,
     messages: opts.req.messages.map(({ images, ...message }) =>
@@ -1294,20 +1320,18 @@ export async function callOpenAiCompatible(opts: {
             ...message,
             content: [
               ...(message.content ? [{ type: "text", text: message.content }] : []),
-              ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+              ...images.map((url) => ({ type: "image_url", image_url: { url, detail } })),
             ],
           }
         : message,
     ),
     ...(wantStream ? { stream: true } : {}),
     ...(wantStream && provider === "openai" ? { stream_options: { include_usage: true } } : {}),
-    ...(opts.req.maxTokens !== undefined ? { max_tokens: opts.req.maxTokens } : {}),
-    ...(opts.req.temperature !== undefined ? { temperature: opts.req.temperature } : {}),
+    ...chatParameters({ provider, model: opts.model }, opts.req),
     ...(opts.req.user ? (isDeepSeek ? { user_id: opts.req.user } : { user: opts.req.user }) : {}),
     ...(opts.req.json ? { response_format: { type: "json_object" } } : {}),
     ...(opts.req.tools && opts.req.tools.length > 0 ? { tools: opts.req.tools, tool_choice: "auto" } : {}),
     ...(opts.openRouterZdr ? { provider: { zdr: true, data_collection: "deny" } } : {}),
-    ...(effort ? { reasoning: { effort } } : {}),
   };
 
   const parse = async (res: Response, answer: Record<string, unknown> | undefined, report: StreamUsage): Promise<RoutedChatAnswer> => {
@@ -1400,11 +1424,20 @@ async function callAnthropic(opts: {
       }
       continue;
     }
+    const content = m.images?.length
+      ? [
+          ...(m.content ? [{ type: "text", text: m.content }] : []),
+          ...m.images.map((url) => ({
+            type: "image",
+            source: { type: "base64", media_type: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) },
+          })),
+        ]
+      : m.content;
     if (m.role === "tool" && typeof m.tool_call_id === "string" && m.tool_call_id.trim() !== "") {
       const resultBlock = {
         type: "tool_result",
         tool_use_id: m.tool_call_id,
-        content: m.content,
+        content,
       };
       const prev = messages.at(-1);
       if (prev && prev.role === "user" && Array.isArray(prev.content)) {
@@ -1414,18 +1447,7 @@ async function callAnthropic(opts: {
       }
       continue;
     }
-    if (m.images?.length) {
-      messages.push({
-        role: "user",
-        content: [
-          ...(m.content ? [{ type: "text", text: m.content }] : []),
-          ...m.images.map((url) => ({
-            type: "image",
-            source: { type: "base64", media_type: url.slice(5, url.indexOf(";")), data: url.slice(url.indexOf(",") + 1) },
-          })),
-        ],
-      });
-    } else messages.push({ role: "user", content: m.content });
+    messages.push({ role: "user", content });
   }
   if (opts.req.json) systemParts.push("Respond strictly with a single valid JSON object and no surrounding prose.");
   const anthropicTools = (opts.req.tools ?? []).flatMap((rawTool) => {
@@ -1443,7 +1465,8 @@ async function callAnthropic(opts: {
     ];
   });
   const maxTokens = opts.req.maxTokens ?? 4_096;
-  const thinkingBudget = opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
+  const adaptive = /^claude-(sonnet|haiku|opus)-5-5$/.test(opts.model);
+  const thinkingBudget = !adaptive && opts.req.think && maxTokens >= 4_096 ? Math.min(8_192, Math.floor(maxTokens / 2)) : 0;
   const requestBody: Record<string, unknown> = {
     model: opts.model,
     max_tokens: opts.req.turnRoutes ? maxTokens : maxTokens + thinkingBudget,
@@ -1451,6 +1474,9 @@ async function callAnthropic(opts: {
     ...(systemParts.length > 0 ? { system: systemParts.join("\n\n") } : {}),
     ...(anthropicTools.length > 0 ? { tools: anthropicTools } : {}),
     ...(thinkingBudget >= 1_024 ? { thinking: { type: "enabled", budget_tokens: thinkingBudget } } : {}),
+    ...(adaptive && !opts.req.think ? { output_config: { effort: "low" } } : {}),
+    ...(opts.model === "claude-sonnet-5-5" && !opts.req.think ? { thinking: { type: "between_tools" } } : {}),
+    ...(opts.model === "claude-haiku-5-5" && !opts.req.think ? { thinking: { type: "disabled" } } : {}),
     messages: messages.length > 0 ? messages : [{ role: "user", content: "" }],
   };
   const send = (body: Record<string, unknown>) =>

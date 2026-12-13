@@ -34,6 +34,7 @@ import {
   resolveSttChain,
   retryMedia,
   runTranscription,
+  SONIOX_ASYNC_MODEL,
   SvcFailure,
   startMedia,
   timedFetch,
@@ -68,7 +69,7 @@ export interface Config {
 
 export const Config = fields<Config>({
   base: field.string("https://api.soniox.com"),
-  model: field.volatile(field.string("stt-async-v5")),
+  model: field.volatile(field.string(SONIOX_ASYNC_MODEL)),
   keyEnv: field.string("SONIOX_API_KEY"),
   who: field.volatile(whoField("resident")),
   langs: field.volatile(field.strings(["zh", "en"])),

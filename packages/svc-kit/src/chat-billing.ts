@@ -1,8 +1,8 @@
 import type { AiReceipt } from "./ai-budget.ts";
 import { type AiBilling, type AiQuote, billingAttempt, ChargedFailure, runBillable } from "./ai-execution.ts";
 import type { ModelTarget } from "./catalog.ts";
-import { modelMetadata } from "./model-metadata.ts";
-import { catalogCost, type ModelUsage, meterChat } from "./model-usage.ts";
+import { chatTokenField, modelMetadata } from "./model-metadata.ts";
+import { catalogCost, type ModelUsage, meterChat, projectedInput } from "./model-usage.ts";
 import type { RoutedChatAnswer, RoutedChatRequest } from "./router.ts";
 import { asObject, ProviderError, providerJson } from "./svc-kit.ts";
 
@@ -24,9 +24,12 @@ function budgetForChat(target: ModelTarget, req: RoutedChatRequest, body: Record
   const first = modelMetadata(target, at);
   const overhead = 256 + 16 * req.messages.length;
   const max = first.maxTokens ?? Infinity;
-  const output = Math.min(max, typeof body.max_tokens === "number" ? body.max_tokens : 8192);
-  const requestBytes = Buffer.byteLength(JSON.stringify({ ...body, max_tokens: output }));
-  const input = Math.min(first.contextWindow ?? Infinity, requestBytes + overhead);
+  const cap = chatTokenField(target.provider);
+  const requested = body[cap] ?? req.maxTokens;
+  const output = Math.min(max, typeof requested === "number" ? requested : 8192);
+  const request = { ...body, [cap]: output };
+  const requestBytes = Buffer.byteLength(JSON.stringify(request));
+  const input = Math.min(first.contextWindow ?? Infinity, projectedInput(target, req, requestBytes, 1, true) + overhead);
   const tariff = modelMetadata(target, at, input).cost;
   const configured = req.billing?.microsPerMillionTokens;
   const rate =
@@ -45,7 +48,7 @@ function budgetForChat(target: ModelTarget, req: RoutedChatRequest, body: Record
         }
       : {}),
   };
-  return { quote, output };
+  return { quote, request };
 }
 
 export function chatReceipt(billing: AiBilling, usage: ModelUsage | undefined, receipt?: string, failed = false): AiReceipt | undefined {
@@ -90,13 +93,13 @@ export function chatAttempt(options: {
   const target = { provider, model };
   const at = new Date();
   const freeze = (usage: ModelUsage) => (usage.costSource === "provider" ? usage : { ...usage, ...catalogCost(target, usage, at) });
-  const { quote, output } = billing ? budgetForChat(target, req, body, at) : { quote: target, output: 0 };
+  const { quote, request } = billing ? budgetForChat(target, req, body, at) : { quote: target, request: body };
   let receipt: string | undefined;
   return runBillable(
     billing,
     quote,
     async () => {
-      const res = await send(billing ? { ...body, max_tokens: output } : body);
+      const res = await send(request);
       if (billing) receipt = res.headers.get("x-request-id") ?? res.headers.get("request-id") ?? undefined;
       const raw = billing && !res.ok ? res.clone() : undefined;
       const report: StreamUsage = { usage: {} };
@@ -143,7 +146,7 @@ export function runChatAdapter<T extends { tokens: number; cut: boolean; usage?:
   const { billing } = req;
   if (!billing || adapter.metersAttempts) return execute(billing);
   const target = { provider: adapter.provider.toLowerCase(), model: adapter.model };
-  const { quote } = budgetForChat(target, req, { messages: req.messages, tools: req.tools, max_tokens: req.maxTokens }, new Date());
+  const { quote } = budgetForChat(target, req, { messages: req.messages, tools: req.tools }, new Date());
   return runBillable(
     billing,
     quote,

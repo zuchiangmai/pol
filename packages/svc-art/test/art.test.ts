@@ -64,7 +64,7 @@ function provider(over: Partial<ArtOptions> = {}, conf: Record<string, unknown> 
     meter,
     city: CITY,
     keys: new KeyState("or-test"),
-    illustrator: fake(),
+    ...(over.hub ? {} : { illustrator: fake() }),
     keep: async (picture) => {
       kept.push(picture.bytes);
       return Cid.of(RAW, picture.bytes);
@@ -265,7 +265,7 @@ test("the config's defaults; a resolution OpenRouter does not name fails at load
     c.keepMs.get(),
   ]).toEqual([
     "https://openrouter.ai/api/v1",
-    "google/gemini-2.5-flash-image",
+    "openai/gpt-image-2.5-sunburst",
     "OPENROUTER_API_KEY",
     "resident",
     12,
@@ -300,6 +300,16 @@ test("pictures are blobs the host holds, marked under art/; one no record refers
   } finally {
     storage.close();
   }
+});
+
+test("the OpenRouter key report never describes a separate OpenAI route", async () => {
+  const hub = new CityServiceHub({ root: dir, city: CITY, env: { OPENAI_API_KEY: "fixture" } });
+  const p = provider({ hub, keys: new KeyState(undefined) });
+  expect(await p.call("state", {}, { asker: COORD, to: CITY })).toMatchObject({
+    key: "missing",
+    provider: "OpenRouter",
+    model: "openai/gpt-image-2.5-sunburst",
+  });
 });
 
 test("artProvider accepts hub-routed OpenAI keys when no OpenRouter key is configured", async () => {

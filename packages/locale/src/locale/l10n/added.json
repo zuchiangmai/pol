@@ -3641,9 +3641,6 @@
       "s": "This model is already in the list."
     },
     {
-      "s": "Tried in order after {model}."
-    },
-    {
       "s": "Move {model} up"
     },
     {

@@ -82,8 +82,27 @@ export function providerLabel(providers: readonly EmbassyProvider[], id: string)
   return providers.find((p) => p.id === id)?.label ?? PROVIDER_BY_ID.get(id)?.label ?? id;
 }
 
+export function modelLabel({ provider, model }: ModelTarget): string {
+  const models = PROVIDER_BY_ID.get(provider)?.models;
+  if (!models || !Object.values(models).some((choices) => choices.includes(model))) return model;
+  const name = model.slice(model.lastIndexOf("/") + 1);
+  const short = provider === "deepseek" && name.startsWith("deepseek-") ? name.slice("deepseek-".length) : name;
+  return short
+    .replace(/^(claude-\w+-)(\d+)-(\d+)/, "$1$2.$3")
+    .split("-")
+    .map((part) => {
+      if (part === "deepseek") return "DeepSeek";
+      if (["gpt", "glm", "stt", "oss"].includes(part) || /^\d+b$/.test(part)) return part.toUpperCase();
+      return part.replace(/^[a-z](?=[a-z])/, (letter) => letter.toUpperCase());
+    })
+    .join(" ")
+    .replace(/^GPT Image /, "GPT-Image-")
+    .replace(/^GPT OSS /, "GPT-OSS ")
+    .replace(/^(GPT|GLM) (?=\d)/, "$1-");
+}
+
 export function formatTarget(providers: readonly EmbassyProvider[], target: ModelTarget): string {
-  return `${providerLabel(providers, target.provider)} · ${target.model}`;
+  return `${providerLabel(providers, target.provider)} · ${modelLabel(target)}`;
 }
 
 export function providerReady(p: EmbassyProvider): boolean {
@@ -106,7 +125,9 @@ export function modelSuggestionsFor(providerId: string, slot: ModelSlot, routes:
 }
 
 export function supportsSlot(provider: EmbassyProvider, slot: ModelSlot): boolean {
-  return slot === "art" || slot === "stt" ? provider.powers.includes(slot) : provider.powers.includes("ai") || provider.custom;
+  if (slot === "art" || slot === "stt") return provider.powers.includes(slot);
+  if (slot === "vision" && !provider.custom && !PROVIDER_BY_ID.get(provider.id)?.models?.vision?.length) return false;
+  return provider.powers.includes("ai") || provider.custom;
 }
 
 export function sameModel(a: ModelTarget | undefined, b: ModelTarget | undefined): boolean {

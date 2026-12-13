@@ -521,9 +521,10 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 @container emmain (max-width: 680px) {
   .em-setup-tabs { width: 100%; box-sizing: border-box; }
   .em-setup-tabs a { flex: 1 1 auto; padding-inline: 8px; }
-  .em-model-row { grid-template-columns: minmax(0, 1fr) minmax(0, auto) 16px; gap: 4px 9px; padding: 13px 14px; }
+  .em-model-row { grid-template-columns: minmax(0, 1fr) fit-content(38%) 16px; gap: 4px 9px; padding: 13px 14px; }
+  .em-model-row :is(.em-model-mode,.em-setup-alert) { grid-area: 1 / 2 / 3 / 3; }
   .em-model-row svg { grid-area: 1 / 3 / 3 / 4; }
-  .em-model-detail { grid-area: 2 / 1 / 3 / 3; color: var(--ui-muted); font-size: 14px; }
+  .em-model-detail { grid-area: 2 / 1; color: var(--ui-muted); font-size: 14px; }
   .em-api-tools { grid-template-columns: minmax(0,1fr) minmax(0,auto); }
   .em-api-tools .em-search { grid-column: 1 / -1; }
   .em-api-row { padding: 14px; flex-wrap: wrap; }
