@@ -44,15 +44,15 @@ const DEFAULT_IO: ConfigCliIo = {
 const CONFIG_FILE = "config.json";
 
 const CONFIG_USAGE = `Usage:
-  pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--json]
+  pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--dry-run] [--json]
   pol config get <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
   pol config list [--dir <path>] [--json]
-  pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
+  pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--dry-run] [--json]
 
 Read or update persistent user defaults in config.json (0600).`;
 
 const CONFIG_SUB_USAGE: Readonly<Record<string, string>> = {
-  set: `Usage: pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--json]
+  set: `Usage: pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--dry-run] [--json]
 
 Persist a default CLI setting in config.json with 0600 permissions.
 daemon true prefers a running process. Start it with pol daemon start.
@@ -63,7 +63,7 @@ Read a single CLI setting from config.json without modifying disk.`,
   list: `Usage: pol config list [--dir <path>] [--json]
 
 List all persisted CLI settings from config.json without modifying disk.`,
-  unset: `Usage: pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
+  unset: `Usage: pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--dry-run] [--json]
 
 Remove a persisted CLI setting from config.json.`,
 };
@@ -317,18 +317,28 @@ function serializeConfig(config: CliConfig): string {
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
-/** Validates and writes a single CLI configuration key into `config.json` (`0600`). */
-export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: string): string | boolean | number {
-  let parsedValue: string | boolean | number;
-  if (key === "city") {
-    parsedValue = validateCityValue(rawValue);
-  } else if (key === "host") {
-    parsedValue = validateHostValue(rawValue);
-  } else if (key === "readTimeoutMs") {
-    parsedValue = validateReadTimeout(rawValue);
-  } else {
-    parsedValue = validateBooleanValue(key, rawValue);
+function parseCliConfigValue(key: CliConfigKey, rawValue: string): string | boolean | number {
+  if (key === "city") return validateCityValue(rawValue);
+  if (key === "host") return validateHostValue(rawValue);
+  if (key === "readTimeoutMs") return validateReadTimeout(rawValue);
+  return validateBooleanValue(key, rawValue);
+}
+
+export function configValueProblem(args: Record<string, unknown>): string | undefined {
+  if (typeof args.key !== "string" || !isCliConfigKey(args.key)) return "Unknown config key.";
+  const value = args.value;
+  if (typeof value !== "string" && typeof value !== "boolean" && typeof value !== "number") return "Expected a string, boolean or integer.";
+  try {
+    parseCliConfigValue(args.key, String(value));
+    return undefined;
+  } catch (error) {
+    if (error instanceof ConfigValidationError) return error.message;
+    throw error;
   }
+}
+
+export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: string): string | boolean | number {
+  const parsedValue = parseCliConfigValue(key, rawValue);
   const current = readCliConfig(dataDir);
   const next: CliConfig = {
     ...current,

@@ -358,7 +358,11 @@ async function main(): Promise<number> {
     return runAgentCli(argv.slice(1));
   }
 
-  if (first === "config") {
+  if (
+    first === "config" &&
+    !process.env.POL_DAEMON_BROKER?.trim() &&
+    argv.every((token) => !token.startsWith("--") || token === "--json" || token === "--help" || /^--dir(?:=|$)/.test(token))
+  ) {
     const { runConfigCli } = await import("@pol/command/config-store");
     return runConfigCli(argv.slice(1));
   }

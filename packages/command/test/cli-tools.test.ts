@@ -69,7 +69,7 @@ describe("CliToolsService Cordis plugin", () => {
     }
   });
 
-  test("profiles.cli, profiles.mcp, and profiles.daemon include cli-tools row and mount CliToolsService with all 6 built-in tools", async () => {
+  test("profiles.cli, profiles.mcp, and profiles.daemon include cli-tools row and mount CliToolsService with all built-in tools", async () => {
     for (const profileName of ["cli", "mcp", "daemon"] as const) {
       const profileDump = dump(compose(profiles[profileName].layers));
       expect(profileDump).toContain("cli-tools  @pol/command/cli-tools");
@@ -80,7 +80,7 @@ describe("CliToolsService Cordis plugin", () => {
     expect(app.ctx.cliTools).toBeInstanceOf(CliToolsService);
 
     const names = app.ctx.cliTools.list().map((entry) => entry.name);
-    expect(names).toEqual(["host-agent", "svc", "host", "pass", "plugin", "completion"]);
+    expect(names).toEqual(["host-agent", "svc", "host", "pass", "plugin", "completion", "config"]);
     for (const name of names) {
       const entry = app.ctx.cliTools.get(name);
       expect(entry?.name).toBe(name);
@@ -91,6 +91,12 @@ describe("CliToolsService Cordis plugin", () => {
     }
 
     const hostCmds = await app.ctx.commands.commandsOf("host");
+    const configIo = captureIo();
+    expect(await app.ctx.cliTools.run("config", ["set", "local", "true", "--dry-run"], configIo.io)).toBe(0);
+    expect(await (await app.ctx.commands.commandsOf("config"))?.list?.run({})).toEqual({ ok: true, data: {} });
+    expect(await app.ctx.cliTools.run("config", ["set", "local", "true"], configIo.io)).toBe(0);
+    expect(await (await app.ctx.commands.commandsOf("config"))?.list?.run({})).toEqual({ ok: true, data: { local: true } });
+    expect(await app.ctx.cliTools.run("config", ["set", "local", "false", "--dir", join(dir, "other")], configIo.io)).toBe(1);
     expect(Boolean(hostCmds?.restore?.confirm)).toBe(true);
     expect(Boolean(hostCmds?.push?.confirm)).toBe(true);
 
@@ -126,7 +132,15 @@ describe("CliToolsService Cordis plugin", () => {
 
     await fiber.dispose();
     expect(app.ctx.cliTools.get("echo-tool")).toBeUndefined();
-    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual(["host-agent", "svc", "host", "pass", "plugin", "completion"]);
+    expect(app.ctx.cliTools.list().map((entry) => entry.name)).toEqual([
+      "host-agent",
+      "svc",
+      "host",
+      "pass",
+      "plugin",
+      "completion",
+      "config",
+    ]);
   }, 15_000);
 
   test("executes host status and completion zsh through ctx.cliTools.run with commandCatalog and new global flags", async () => {

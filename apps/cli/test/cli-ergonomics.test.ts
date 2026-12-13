@@ -412,6 +412,30 @@ test("pol config set/get/list/unset enforces 0700/0600 permissions, symlink reje
   }
 });
 
+test("pol config accepts typed input, preserves positional arguments and previews writes without changing saved defaults", () => {
+  const state = join(dir, "settings");
+  const config = (...args: string[]) => {
+    const result = runPol(dir, ["config", ...args, "--dir", state, "--json"]);
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  expect(config("set", "local", "true", "--dry-run")).toMatchObject({ ok: true, dryRun: true });
+  const invalid = runPol(dir, ["config", "set", "readTimeoutMs", "2e3", "--dry-run", "--dir", state, "--json"]);
+  expect(invalid.status).not.toBe(0);
+  expect(existsSync(join(state, "config.json"))).toBe(false);
+  expect(config("set", "--input", '{"key":"local","value":true}')).toEqual({ ok: true, data: { key: "local", value: true } });
+  expect(config("unset", "local", "--dry-run")).toMatchObject({ ok: true, dryRun: true });
+  expect(config("get", "local")).toEqual({ ok: true, data: { key: "local", value: true } });
+  expect(config("get", "local", "--fields", "value")).toEqual({ ok: true, data: { value: true }, meta: { fields: ["value"] } });
+  const pass = JSON.stringify({ type: "cap/grant", allow: ["config.*"], effects: ["read"] });
+  const denied = runPol(dir, ["config", "set", "local", "false", "--pass", pass, "--dir", state, "--json"]);
+  expect(denied.status).not.toBe(0);
+  expect(JSON.parse(denied.stdout)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(config("list", "--input", "{}")).toEqual({ ok: true, data: { local: true } });
+  expect(config("unset", "local")).toEqual({ ok: true, data: { key: "local", unset: true } });
+  expect(config("list")).toEqual({ ok: true, data: {} });
+}, 15_000);
+
 test("precedence flag > env > config.json drives command.ts, pol svc, and pol host-agent without touching disk when absent", async () => {
   const absentXdg = join(dir, "absent-xdg");
   const dryNoDisk = runPol(dir, ["notes", "write", "Dry test", "--dry-run", "--json"], {

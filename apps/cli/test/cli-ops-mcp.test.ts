@@ -137,6 +137,97 @@ function dataOf<T>(res: { readonly result?: ToolCallRpcResult }): T {
   return data as T;
 }
 
+test("MCP reads, previews and updates saved settings in its own directory, including compact calls", async () => {
+  const state = join(dir, "settings");
+  const client = startMcpHarness(["--local", "--dir", state]);
+  try {
+    const invoke = async (name: string, args: Record<string, unknown> = {}) =>
+      (await client.request<ToolCallRpcResult>("tools/call", { name, arguments: args })).result?.structuredContent;
+    expect(await invoke("config.get", { key: "city" })).toEqual({ ok: true, data: { key: "city", value: null } });
+    expect(await invoke("config.set", { key: "readTimeoutMs", value: 12000, _dryRun: true })).toMatchObject({ ok: true, dryRun: true });
+    expect(await invoke("config.set", { key: "readTimeoutMs", value: -1, _dryRun: true })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(await invoke("config.set", { key: "local", value: true, dir })).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(await invoke("config.list")).toEqual({ ok: true, data: {} });
+    expect(await invoke("config.set", { key: "local", value: false })).toEqual({ ok: true, data: { key: "local", value: false } });
+    expect(await invoke("config.set", { key: "host", value: "file:///example" })).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(await invoke("config.set", { key: "readTimeoutMs", value: "20000" })).toEqual({
+      ok: true,
+      data: { key: "readTimeoutMs", value: 20000 },
+    });
+    expect(await invoke("vault.status")).toMatchObject({ ok: true });
+    const pending = await invoke("config.set", { key: "daemon", value: true });
+    expect(pending).toMatchObject({ ok: false, error: { code: "needs_approval" }, approval: { app: "config", command: "set" } });
+    expect(JSON.parse(readFileSync(join(state, "config.json"), "utf8"))).toEqual({ local: false, readTimeoutMs: 20000 });
+    const resumeIo = captureIo();
+    const code = await runResumeCli([pending?.approval?.token ?? "", "--dir", state, "--local", "--json"], resumeIo.io);
+    expect(code, resumeIo.err.join("\n")).toBe(0);
+    expect(await invoke("config.get", { key: "daemon" })).toEqual({ ok: true, data: { key: "daemon", value: true } });
+  } finally {
+    await client.close();
+  }
+  const compact = startMcpHarness(["--local", "--compact", "--apps", "config", "--dir", state]);
+  try {
+    const invoke = async (tool: string, args: Record<string, unknown> = {}) =>
+      (await compact.request<ToolCallRpcResult>("tools/call", { name: "pol.call", arguments: { tool, arguments: args } })).result
+        ?.structuredContent;
+    expect(await invoke("config.get", { key: "local" })).toEqual({ ok: true, data: { key: "local", value: false } });
+    expect(await invoke("config.unset", { key: "daemon" })).toEqual({ ok: true, data: { key: "daemon", unset: true } });
+    expect(await invoke("config.unset", { key: "local", _dryRun: true })).toMatchObject({ ok: true, dryRun: true });
+    expect(await invoke("config.list")).toEqual({ ok: true, data: { local: false, readTimeoutMs: 20000 } });
+    expect(await invoke("config.unset", { key: "local" })).toEqual({ ok: true, data: { key: "local", unset: true } });
+    expect(await invoke("config.list")).toEqual({ ok: true, data: { readTimeoutMs: 20000 } });
+    expect(await invoke("hall.current")).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  } finally {
+    await compact.close();
+  }
+  const readOnly = JSON.stringify({ type: "cap/grant", allow: ["config.*"], effects: ["read"] });
+  const scoped = startMcpHarness(["--local", "--dir", state, "--pass", readOnly]);
+  try {
+    const tools = await scoped.request<{ tools: { name: string }[] }>("tools/list");
+    expect(tools.result?.tools.map((t) => t.name).sort()).toEqual(["config.get", "config.list"]);
+    const denied = await scoped.request<ToolCallRpcResult>("tools/call", { name: "config.set", arguments: { key: "local", value: true } });
+    expect(denied.result?.structuredContent.error?.code).toBe("forbidden");
+    expect(JSON.parse(readFileSync(join(state, "config.json"), "utf8"))).toEqual({ readTimeoutMs: 20000 });
+  } finally {
+    await scoped.close();
+  }
+}, 15_000);
+
+test("MCP tools/list describes structured replies, including projected fields, dry runs and errors", async () => {
+  const client = startMcpHarness(["--local", "--dir", dir, "--apps", "config,hall"]);
+  try {
+    type Tool = { name: string; outputSchema?: Record<string, unknown> };
+    const listed = await client.request<{ tools: Tool[] }>("tools/list");
+    const tools = listed.result?.tools ?? [];
+    expect(tools.length).toBeGreaterThan(4);
+    for (const tool of tools) {
+      expect(tool.outputSchema).toMatchObject({ type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } });
+    }
+    const invoke = async (name: string, args: Record<string, unknown>) =>
+      (await client.request<ToolCallRpcResult>("tools/call", { name, arguments: args })).result?.structuredContent;
+    const described = await invoke("pol.describe", { app: "hall.current" });
+    const current = tools.find((tool) => tool.name === "hall.current");
+    expect(described?.data?.tools).toMatchObject([{ name: "hall.current", outputSchema: current?.outputSchema }]);
+    expect(JSON.stringify(current?.outputSchema)).toContain('"syncCity"');
+    expect(await invoke("hall.current", { _fields: "city" })).toMatchObject({
+      ok: true,
+      data: { city: expect.any(String) },
+      meta: { fields: ["city"] },
+    });
+    expect(await invoke("config.set", { key: "daemon", value: true, _dryRun: true })).toMatchObject({
+      ok: true,
+      dryRun: true,
+      data: { command: "set" },
+    });
+    expect(await invoke("config.get", { key: "invalid" })).toMatchObject({ ok: false, error: { code: "invalid" } });
+  } finally {
+    await client.close();
+  }
+});
+
 test("MCP exposes and executes completion.generate, plugin.{init,build,check}, and host.{status,backup,verify,restore,push} with needs_approval -> pol resume", async () => {
   const stateDir = join(dir, "mcp-state");
   mkdirSync(stateDir, { recursive: true });
