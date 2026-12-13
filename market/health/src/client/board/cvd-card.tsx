@@ -46,7 +46,7 @@ export interface TileModel {
 
 function Dots({ have, total }: { have: number; total: number }) {
   return (
-    <span className="h-tile-dots" role="img" aria-label={t("{n, number} of {total, number} collected", { n: have, total })}>
+    <span className="h-tile-dots" aria-hidden="true">
       {Array.from({ length: total }, (_, i) => ({ id: `d${i}`, on: i < have })).map((d) => (
         <i key={d.id} data-on={d.on ? "" : undefined} />
       ))}
@@ -71,7 +71,7 @@ export function cvdTile(view: CvdView): TileModel {
       <ClipboardList />
     </span>
   );
-  if (!record.panel) return { ...base, to: "health/cvd/survey", main: icon, sub: note ?? t("Answer a few questions"), cta: t("Start") };
+  if (!record.panel) return { ...base, main: icon, sub: note ?? t("Answer a few questions"), cta: t("Start") };
   if (result.kind === "risk") {
     const stale = result.used.some((u) => u.stale);
     return {
@@ -90,13 +90,13 @@ export function cvdTile(view: CvdView): TileModel {
           ) : null}
         </span>
       ),
-      sub: note ?? (stale ? t("A result is over a year old") : t("10-year risk")),
-      cta: stale && !note ? t("Update") : null,
+      sub: stale ? t("A result is over a year old") : (note ?? t("10-year risk")),
+      cta: stale ? t("Update") : null,
     };
   }
   if (result.kind === "group") {
     if (result.why === "pregnant")
-      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: note ?? groupShort(result.why), cta: null };
+      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: groupShort(result.why), cta: null };
     return {
       ...base,
       main: (
@@ -105,15 +105,14 @@ export function cvdTile(view: CvdView): TileModel {
           <Word tone="bad">{t("Higher risk")}</Word>
         </span>
       ),
-      sub: note ?? groupShort(result.why),
-      cta: note ? null : t("See a doctor"),
+      sub: groupShort(result.why),
+      cta: t("See a doctor"),
     };
   }
   switch (result.why) {
     case "unanswered":
       return {
         ...base,
-        to: "health/cvd/survey",
         main: icon,
         sub: note ?? t("{n, plural, one {# more question} other {# more questions}}", { n: result.questions.length }),
         cta: t("Continue"),
@@ -131,23 +130,22 @@ export function cvdTile(view: CvdView): TileModel {
     case "unsure":
       return {
         ...base,
-        to: "health/cvd/survey",
         main: <Word tone="mute">{t("No estimate")}</Word>,
-        sub: note ?? t("Some answers are “Not sure”"),
+        sub: t("Some answers are “Not sure”"),
         cta: t("Edit answers"),
       };
     case "profile":
-      return { ...base, main: <Word tone="mute">{t("No estimate")}</Word>, sub: note ?? t("Needs sex and birth month"), cta: null };
+      return { ...base, main: <Word tone="mute">{t("No estimate")}</Word>, sub: t("Needs sex and birth month"), cta: null };
     case "age":
       return {
         ...base,
         main: <Word tone="mute">{t("Doesn't apply")}</Word>,
-        sub: note ?? t("For ages {min}–{max}", { min: result.min, max: result.max }),
+        sub: t("For ages {min}–{max}", { min: result.min, max: result.max }),
         cta: null,
       };
     case "scoreDiabetes":
-      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: note ?? t("Not for people with diabetes"), cta: null };
+      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: t("Not for people with diabetes"), cta: null };
     default:
-      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: note ?? t("A result is out of range"), cta: null };
+      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: t("A result is out of range"), cta: null };
   }
 }

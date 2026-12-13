@@ -113,7 +113,11 @@ describe("health tracking row", () => {
 
   it("puts tracked tiles first in the saved order and the coming ones after, without a button", async () => {
     const go = vi.fn();
-    const tiles = boardTiles(orderOf("cvd,sleep"), SLEEP, viewOf(record({ dismissed: quiet, labs: noLpa }), PROFILE, NOW));
+    const tiles = boardTiles(
+      orderOf("cvd,sleep"),
+      { board: SLEEP, failed: false },
+      { view: viewOf(record({ dismissed: quiet, labs: noLpa }), PROFILE, NOW), failed: false },
+    );
     const host = await draw(<Tracks tiles={tiles} go={go} move={vi.fn()} />);
     const names = [...host.querySelectorAll(".h-tile-n")].map((n) => n.textContent);
     expect(names).toEqual(["Cardiovascular", "Sleep", "Metabolic", "Cognition", "Cancer screening"]);
@@ -127,15 +131,21 @@ describe("health tracking row", () => {
   it("moves tiles in edit mode and stops opening them", async () => {
     const go = vi.fn();
     const move = vi.fn();
-    const tiles = boardTiles(orderOf(null), SLEEP, viewOf(record(), PROFILE, NOW));
+    const tiles = boardTiles(orderOf(null), { board: SLEEP, failed: false }, { view: viewOf(record(), PROFILE, NOW), failed: false });
     const host = await draw(<Tracks tiles={tiles} go={go} move={move} />);
     const edit = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit");
     await act(async () => edit?.click());
-    expect(edit?.getAttribute("aria-pressed")).toBe("true");
+    expect(edit?.textContent).toBe("Done");
     expect(host.querySelector<HTMLButtonElement>("button.h-tile")?.disabled).toBe(true);
-    expect(host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep earlier"]')?.disabled).toBe(true);
-    host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep later"]')?.click();
+    const earlier = host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep earlier"]');
+    expect(earlier?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => earlier?.click());
+    expect(move).not.toHaveBeenCalled();
+    const later = host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep later"]');
+    await act(async () => later?.click());
     expect(move).toHaveBeenCalledWith("sleep", 1);
+    expect(document.activeElement).toBe(later);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Sleep moved to position 2 of 2");
     expect(go).not.toHaveBeenCalled();
   });
 
@@ -145,14 +155,25 @@ describe("health tracking row", () => {
     const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
     expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");
     expect(tileText(sleepTile(null))).toBe("SleepNo recent nightsConnect a device");
+    const stale = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 6 } };
+    expect(tileText(sleepTile(stale))).toBe("SleepNo recent nightsConnect a device");
+    expect(tileText(sleepTile(undefined, true))).toBe("SleepCan’t read the data.");
+    const lost = boardTiles(orderOf(null), { board: undefined, failed: false }, { view: null, failed: true });
+    expect(lost.map((x) => x.sub)).toEqual([null, "Can’t read the data."]);
   });
 
   it("walks the cardiovascular tile through its states", () => {
     const at = (r: CvdRecord, p: Profile = PROFILE) => cvdTile(viewOf(r, p, NOW));
-    expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd/survey", cta: "Start", dot: false });
+    expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd", cta: "Start", dot: false });
     expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year risk");
     const nudged = at(record());
     expect(nudged).toMatchObject({ dot: true, sub: "Lp(a) at the guideline line" });
+    expect(at(record({ answers: { ...record().answers, known: "yes" } }))).toMatchObject({
+      dot: true,
+      sub: "Has heart or blood vessel disease",
+      cta: "See a doctor",
+    });
+    expect(at(record({ panel: false }))).toMatchObject({ to: "health/cvd", dot: true, sub: "Lp(a) at the guideline line" });
     expect(tileText(at(record({ bp: null, labs: noLpa })))).toBe("Cardiovascular3 of 4 collectedAdd data");
     expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, known: "yes" } })))).toBe(
       "CardiovascularHigher riskHas heart or blood vessel diseaseSee a doctor",
@@ -336,6 +357,7 @@ describe("detail page", () => {
     expect(text).toContain("Resting heart rate62 bpm30-day average");
     expect(text).toContain("SmokingYes, now");
     expect(text).not.toContain("Remove card");
+    expect(text).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
   });
 
   it("offers a start when the questions are not answered", async () => {

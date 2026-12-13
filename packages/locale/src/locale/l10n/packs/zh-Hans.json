@@ -3594,7 +3594,6 @@
   "1dii6itcps9": "指南界值：{v}",
   "0j0sxlku4jp": "达到或超过界值",
   "1vo8gp2phnj": "接近界值",
-  "09eaccpc4by": "回答几个问题即可添加这张卡片。各国指南不同，回答用于选择适合所在地区的模型。",
   "1k9urgr2bx8": "开始",
   "17457zbt9ru": "风险估算",
   "1p5ssdhxi4l": "居住在{place}，因此使用 {model}。",
@@ -3674,7 +3673,9 @@
   "12jw3nnjdnr": "把{name}往前移",
   "03mxi9mhes5": "把{name}往后移",
   "0l7ctvsopzx": "即将推出",
-  "217iudotfjo": "心率与循环"
+  "217iudotfjo": "心脏与循环",
+  "23ghad7cu13": "{name}已移到第 {n, number} 位（共 {total, number} 个）",
+  "1x053fjm2y4": "回答几个问题即可开始追踪。各国指南不同，回答会选出适合你居住地的模型。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

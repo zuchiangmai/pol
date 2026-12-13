@@ -141,9 +141,10 @@ export function CvdPageView({ view, go }: { view: CvdView; go: (path: string) =>
       <Section title={t("Cardiovascular risk")}>
         <p className="h-help">
           {t(
-            "Answer a few questions to add this card. Guidelines differ by country, so the answers choose the model that fits where you live.",
+            "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live.",
           )}
         </p>
+        <Reminders view={view} />
         <Button variant="primary" onClick={() => go("health/cvd/survey")}>
           {t("Start")}
         </Button>
@@ -169,6 +170,7 @@ export function CvdPageView({ view, go }: { view: CvdView; go: (path: string) =>
     <>
       <Section title={t("Your estimate")}>
         <RiskLine result={result} />
+        <Reminders view={view} />
         {risk ? <p className="h-help">{outcomeLabel(risk.model)}</p> : null}
         {risk?.band ? <p className="h-note">{bandNote(risk.model)}</p> : null}
         {(risk?.flags ?? []).map((f) => (
@@ -335,6 +337,18 @@ export function CvdPage({
   );
 }
 
+function Reminders({ view }: { view: CvdView }) {
+  return view.nudges.map((n) => (
+    <p key={n} className="h-cvd-msg" data-tone="warn">
+      {nudgeText(n)}
+    </p>
+  ));
+}
+
+export function hasBoardCard(view: CvdView): boolean {
+  return view.result.kind === "risk" || (view.result.kind === "group" && view.result.why !== "pregnant");
+}
+
 function Scale({ model, age, pct }: { model: Extract<Assessment, { kind: "risk" }>["model"]; age: number; pct: number }) {
   const scale = bandLines(model, age);
   if (!scale) return null;
@@ -351,7 +365,7 @@ function Scale({ model, age, pct }: { model: Extract<Assessment, { kind: "risk" 
       </div>
       <div className="h-cvd-ticks">
         {scale.bands.map((b, i) => (
-          <span key={b} style={{ flexGrow: i === 0 ? lo : i === 1 ? hi - lo : hi }}>
+          <span key={b}>
             {bandLabel(b)} {marks[i]}
           </span>
         ))}
@@ -361,10 +375,10 @@ function Scale({ model, age, pct }: { model: Extract<Assessment, { kind: "risk" 
 }
 
 export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) => void }) {
-  const { result, labs, facts, nudges } = view;
+  const { result, labs, facts } = view;
   const risk = result.kind === "risk" ? result : null;
   const group = result.kind === "group" && result.why !== "pregnant" ? result : null;
-  if (!risk && !group) return null;
+  if (!hasBoardCard(view)) return null;
   return (
     <section className="h-cat h-sl-tap h-cvd" data-cat="cardio" aria-label={t("Cardiovascular risk")}>
       <header className="h-cat-h">
@@ -416,11 +430,7 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
           <p className="h-cvd-msg">{groupText(group.why)}</p>
         </div>
       ) : null}
-      {nudges.map((n) => (
-        <p key={n} className="h-cvd-msg" data-tone="warn">
-          {nudgeText(n)}
-        </p>
-      ))}
+      <Reminders view={view} />
       <p className="h-cvd-sub">
         {t("{n, number} of {total, number} heart-related lab tests on file", {
           n: labs.rows.length,

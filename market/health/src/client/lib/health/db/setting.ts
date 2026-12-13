@@ -29,6 +29,7 @@ const KEYS: Record<string, (v: SettingValue) => boolean> = {
   "sleep.goal.min": minutes,
   "sleep.goal.max": minutes,
   "board.panel.cvd": oneOf("on", "off"),
+  "board.order": (v) => typeof v === "string" && v.length <= 200 && /^[a-z]+(,[a-z]+)*$/.test(v),
   "cvd.region": (v) => typeof v === "string" && /^[A-Z]{2}$/.test(v),
   "cvd.cn.north": oneOf("north", "south", "unsure"),
   "cvd.cn.urban": oneOf("urban", "rural", "unsure"),

@@ -160,20 +160,29 @@ export function useSleepBoard(
   deps: Pick<Deps, "db" | "profile">,
   stamp: number,
   on: boolean,
-): { board: SleepBoard | null | undefined; now: number } {
+): { board: SleepBoard | null | undefined; failed: boolean; now: number } {
   const [board, setBoard] = useState<SleepBoard | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
   const now = useToday();
   useEffect(() => {
     if (!on) return;
     let live = true;
     void stamp;
     void loadSleepBoard(deps, now).then(
-      (b) => live && setBoard(b),
-      () => live && setBoard(null),
+      (b) => {
+        if (!live) return;
+        setBoard(b);
+        setFailed(false);
+      },
+      () => {
+        if (!live) return;
+        setBoard((b) => b ?? null);
+        setFailed(true);
+      },
     );
     return () => {
       live = false;
     };
   }, [deps, now, stamp, on]);
-  return { board, now };
+  return { board, failed, now };
 }

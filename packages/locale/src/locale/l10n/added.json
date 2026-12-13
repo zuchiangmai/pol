@@ -6621,9 +6621,6 @@
       "s": "Close to the line"
     },
     {
-      "s": "Answer a few questions to add this card. Guidelines differ by country, so the answers choose the model that fits where you live."
-    },
-    {
       "s": "Start"
     },
     {
@@ -6866,6 +6863,12 @@
     },
     {
       "s": "Heart and Circulation"
+    },
+    {
+      "s": "{name} moved to position {n, number} of {total, number}"
+    },
+    {
+      "s": "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live."
     }
   ],
   "hall": [

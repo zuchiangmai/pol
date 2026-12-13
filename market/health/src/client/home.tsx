@@ -405,7 +405,7 @@ export function Home(p: HomeProps) {
       {view === "ready" && p.rows ? p.tracks : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
-      {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive) ? (
+      {view === "ready" && p.rows && (groups.length || p.roomPast || p.roomLive || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
         <div className="h-cards" ref={cards}>
           {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
           {p.roomLive}
