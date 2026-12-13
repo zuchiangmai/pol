@@ -6,8 +6,12 @@ export const RECAP_TASK_PREFIX = "[Event recap ";
 export const RECAP_DEFAULT_DELAY = 30;
 export const RECAP_BOT = "pol";
 
+export function recapBlockId(ref: string): string {
+  return toHex(sha256(utf8(ref)));
+}
+
 export function recapSlidesHref(ref: string): string {
-  return `/archive/b/${recordSlug(toHex(sha256(utf8(ref))), "")}`;
+  return `/archive/b/${recordSlug(recapBlockId(ref), "")}`;
 }
 
 export function recapDelay(schedule: string | undefined): number | undefined {
@@ -29,6 +33,7 @@ const RecapSource = s.object({
   event: s.text(600),
   from: s.array(s.text(600), 40),
   pictures: s.array(RecapPicture, 200),
+  presentation: s.optional(s.text(200)),
   slideCount: s.optional(s.int()),
   flips: s.optional(s.array(s.object({ t: s.int(), page: s.int() }), 5000)),
   flipEnd: s.optional(s.int()),
