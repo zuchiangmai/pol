@@ -141,8 +141,9 @@ const sources = (rows: LatestRow[]): LatestRow[] => {
   return [...newest.values()];
 };
 
-function srcName(r: LatestRow): string {
+export function srcName(r: Pick<LatestRow, "connector" | "sourceName">): string {
   const kind = sourceKind(r);
+  if (r.connector === "survey") return t("Self-reported");
   if (kind === "lab") return t("Testing room");
   if (kind === "staff") return t("Manual entry");
   if (kind === "manual") return t("Manual");
@@ -225,6 +226,7 @@ interface HomeProps {
   room?: ReactNode;
   roomPast?: ReactNode;
   sleep?: ReactNode;
+  cvd?: ReactNode;
   roomLive?: ReactNode;
 }
 
@@ -292,7 +294,7 @@ export function Home(p: HomeProps) {
   const grouped = p.rows
     ? groupLatest(
         withBestJump(withoutScans(p.rows, scans), latestFd).filter(
-          (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/"),
+          (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/") && !r.code.startsWith("x:cvd_"),
         ),
         latestDyn ? ["force"] : [],
       )
@@ -425,6 +427,7 @@ export function Home(p: HomeProps) {
               />
             ),
           )}
+          {p.cvd}
           {p.roomPast}
         </div>
       ) : null}

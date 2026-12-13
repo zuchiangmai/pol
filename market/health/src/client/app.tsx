@@ -2,6 +2,9 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
+import { CvdCard } from "./board/cvd-card.tsx";
+import { CvdPage } from "./board/cvd-page.tsx";
+import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepCard } from "./board/sleep-card.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
 import { Chat } from "./chat/chat.tsx";
@@ -299,6 +302,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     sub.startsWith("sources/") ||
     sub.startsWith("sleep-room/history") ||
     sub === "sleep" ||
+    sub === "cvd" ||
+    sub === "cvd/survey" ||
     device !== null ||
     secaDevice !== null;
   if (needsDb && view !== "opening" && view !== "ready") {
@@ -362,7 +367,19 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
-  } else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
+  } else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} />;
+  else if (sub === "cvd/survey")
+    page = (
+      <CvdSurvey
+        deps={deps}
+        back={() => go("health/cvd")}
+        done={() => {
+          refresh();
+          go("health/cvd");
+        }}
+      />
+    );
+  else if (sub === "sleep-room") page = <RoomIntro back={up} scan={() => scanDevice(deps)} />;
   else if (sub === "sleep-room/history")
     page = (
       <RoomHistory deps={deps} stays={pastStays} current={navRoom} back={navRoom ? () => go(`health/s/${navRoom.room}`) : up} go={go} />
@@ -465,6 +482,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
           roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
           sleep={ready ? <SleepCard deps={deps} go={go} stamp={version} /> : undefined}
+          cvd={ready ? <CvdCard deps={deps} go={go} stamp={version} /> : undefined}
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>

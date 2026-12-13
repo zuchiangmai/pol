@@ -7,6 +7,7 @@ import {
   ChartColumn,
   DatabaseBackup,
   FileSpreadsheet,
+  HeartPulse,
   History,
   Info,
   QrCode,
@@ -451,6 +452,15 @@ export function More({
       <ul className="h-rows" aria-labelledby="h-more-ai">
         <li>
           <AiRow deps={deps} dbReady={dbReady} />
+        </li>
+      </ul>
+
+      <h2 className="h-sect" id="h-more-cards">
+        {t("Dashboard Cards")}
+      </h2>
+      <ul className="h-rows" aria-labelledby="h-more-cards">
+        <li>
+          <RowButton icon={<HeartPulse />} label={t("Cardiovascular risk")} onClick={() => deps.shell.go("health/cvd")} />
         </li>
       </ul>
 

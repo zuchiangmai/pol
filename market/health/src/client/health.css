@@ -799,6 +799,41 @@
   .h-sec-vrow { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
   
   .h-sec-d { display: inline-flex; align-items: center; gap: 2px; padding: 3px 9px 3px 8px; border-radius: 999px; background: var(--h-inset); color: var(--h-ink); font-size: 12px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .h-cvd-page .h-sec { margin-block-start: 12px; }
+  .h-cvd-risk { display: flex; flex-direction: column; gap: 4px; }
+  .h-cvd-num { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
+  .h-cvd-num b { font-size: 34px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .h-cvd-num b small { font-size: 16px; font-weight: 500; color: var(--h-muted); }
+  .h-cvd-band { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--h-inset); color: var(--h-ink); font-size: 13px; font-weight: 600; }
+  .h-cvd-band:is([data-band="high"], [data-band="veryHigh"]) { background: var(--h-warn-soft); color: var(--h-warn); }
+  .h-cvd-sub { margin: 0; font-size: 13px; color: var(--h-muted); }
+  .h-cvd-msg { margin: 0; font-size: 14px; line-height: 1.5; color: var(--h-ink); }
+  .h-cvd-pre { margin: 0; align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--h-warn-soft); color: var(--h-warn); font-size: 12px; font-weight: 600; }
+  .h-cvd-acts { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+  .h-cvd-acts .ui-button { min-block-size: 44px; }
+  .h-cvd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .h-cvd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding-block: 10px; border-block-end: 1px solid var(--h-line); }
+  .h-cvd-row:last-child { border-block-end: 0; }
+  .h-cvd-l { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+  .h-cvd-v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
+  .h-cvd-m, .h-cvd-g { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--h-muted); overflow-wrap: anywhere; }
+  .h-cvd-g b { font-weight: 600; color: var(--h-ink); }
+  .h-cvd-row[data-level="over"] .h-cvd-g b { color: var(--h-warn); }
+  .h-cvq { display: flex; flex-direction: column; gap: 12px; padding-block-end: 16px; }
+  .h-cvq > .ui-button { align-self: stretch; min-block-size: 48px; }
+  .h-cq-h { margin: 0; font-size: 15px; font-weight: 600; }
+  .h-cq { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; min-inline-size: 0; }
+  .h-cq + .h-cq, .h-field + .h-cq { padding-block-start: 12px; border-block-start: 1px solid var(--h-line); }
+  .h-cq legend { padding: 0; margin-block-end: 4px; font-size: 15px; font-weight: 500; line-height: 1.4; }
+  .h-cq-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .h-cq-opt { position: relative; display: inline-flex; align-items: center; min-block-size: 44px; padding: 0 16px; border-radius: 999px; background: var(--h-inset); font-size: 15px; cursor: pointer; }
+  .h-cq-opt input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .h-cq-opt:has(input:checked) { background: var(--h-accent); color: var(--h-on); font-weight: 500; }
+  .h-cq-opt:has(input:focus-visible) { outline: 2px solid var(--h-accent); outline-offset: 2px; }
+  .h-cq[aria-invalid="true"] .h-cq-opt:not(:has(input:checked)) { box-shadow: inset 0 0 0 1px var(--h-bad); }
+  .h-field input { font: inherit; font-size: 16px; font-weight: 400; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--h-card); color: inherit; }
+  .h-field :is(select, input)[aria-invalid="true"] { border-color: var(--h-bad); }
+  @media (hover: hover) { .h-cq-opt:not(:has(input:checked)):hover { background: color-mix(in srgb, var(--h-inset), var(--h-ink) 6%); } }
   .h-sec-d svg { inline-size: 12px; block-size: 12px; stroke-width: 2; color: var(--h-muted); }
   .h-sec-dl { color: var(--h-muted); font-weight: 400; margin-inline-end: 4px; }
   .h-limb .h-sec-d { align-self: flex-start; padding: 0; background: none; color: var(--h-muted); font-weight: 400; }
