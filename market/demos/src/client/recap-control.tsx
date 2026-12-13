@@ -125,14 +125,13 @@ function eventSummary(minutes: number, t: DemosTranslator) {
 interface ReviewProps {
   readonly review: NonNullable<ReturnType<typeof eventReview>>;
   readonly changing: boolean;
-  readonly completed: boolean;
   readonly busy: boolean;
   readonly answer: DemosFace["answer"];
   readonly t: DemosTranslator;
   readonly toast: DemosProps["toast"];
 }
 
-export function EventReview({ review, changing, completed, busy, answer, t, toast }: ReviewProps): ReactNode {
+export function EventReview({ review, changing, busy, answer, t, toast }: ReviewProps): ReactNode {
   const [waiting, setWaiting] = useState(false);
   const decide = async (allow: boolean) => {
     if (busy || waiting) return;
@@ -152,7 +151,7 @@ export function EventReview({ review, changing, completed, busy, answer, t, toas
           {changing ? t("Update") : t("Enable")}
         </button>
         <button type="button" className="dm-pill-btn" disabled={waiting || busy} onClick={() => void decide(false)}>
-          {changing ? t("Cancel") : completed ? t("Just Once") : t("Not Now")}
+          {changing ? t("Cancel") : t("Not Now")}
         </button>
       </div>
     </section>

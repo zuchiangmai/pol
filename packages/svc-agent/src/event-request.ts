@@ -66,11 +66,14 @@ export function eventRequest(ask: string) {
     .trim();
   const article = editedArticle.test(intent);
   const source = slidesAndTranscript.exec(intent);
+  const before = source ? intent.slice(0, source.index) : "";
+  const after = source ? intent.slice(source.index + source[0].length).trim() : "";
   const listedTogether =
-    source &&
-    (/(?:[、，,＋+&]|和|及|与|以及|\band)\s*$/iu.test(intent.slice(0, source.index)) ||
-      /^\s*(?:[、，,＋+&]|和|及|与|以及|再|and\b)/iu.test(intent.slice(source.index + source[0].length)));
-  const both = pair.test(intent) || (article && !!listedTogether);
+    (editedArticle.test(before) && /(?:[、，,＋+&]|和|及|与|以及|\band)\s*$/iu.test(before)) ||
+    (editedArticle.test(after) &&
+      (/^(?:[，,]\s*)?(?:[＋+&]|和|及|与|以及|再|另|and\b)/iu.test(after) ||
+        /^[、，,]\s*(?:整理稿|图文|文章|成稿|(?:an? )?(?:edited |illustrated )?article\b)/iu.test(after)));
+  const both = (pair.test(intent) && !(source && article && /\bboth\b/iu.test(before))) || listedTogether;
   const followup = reference.test(intent) || shortRequest.test(intent) || both;
   const missingOnly = noStory.test(intent) && (!!slug || eventNoun.test(intent) || materialNoun.test(intent));
   const inventory = missingOnly || ((!!slug || eventNoun.test(intent)) && materialNoun.test(intent));

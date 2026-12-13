@@ -1306,7 +1306,6 @@ export function HomeChatStage({
                   changing={snap.routines.some(
                     (r) => r.bot === activeForCurrentBot.bot && r.enabled && recapDelay(r.schedule) !== undefined,
                   )}
-                  completed={rows.some(({ task }) => task.bot === activeForCurrentBot.bot && !!recapPath(task))}
                   busy={snap.busy || snap.mode !== "agent" || snap.cityClosed}
                   answer={answer}
                   toast={toast}

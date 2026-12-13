@@ -170,6 +170,8 @@ test("revising a pending event routine rejects the first schedule and requires a
     await h.provider.call("approve", { ...request, allow: false, input: JSON.stringify({ revision }) }, user);
     await h.runner.drain();
     expect(requests[1]).toContain(revision);
+    const revised = h.store.eventsAfter(job, 0).find((event) => event.kind === "approval_res");
+    expect(JSON.parse(revised?.data ?? "{}")).toMatchObject({ callId: request.callId, allow: false, revised: true });
     expect(
       h.store
         .eventsAfter(job, 0)

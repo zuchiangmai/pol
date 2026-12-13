@@ -236,6 +236,19 @@ export function recapPath(task: DemosTaskDetail | undefined) {
   return;
 }
 
+export function draftActions(task: DemosTaskDetail | undefined, selected?: string) {
+  if (!task) return;
+  const pair = recapPath(task);
+  const deliverable = selected
+    ? task.deliverables.find((item) => item.id === selected)
+    : pair
+      ? task.deliverables.find((item) => parseEventJson(item.body)?.edition === "story")
+      : task.deliverables.at(-1);
+  if (!deliverable) return;
+  const edition = pair && parseEventJson(deliverable.body)?.edition;
+  return { job: task.job, deliverable, post: pair && (edition === "story" || edition === "manuscript") ? `${pair}/${edition}` : undefined };
+}
+
 export function adoptNavButtonOf(target: AdoptTarget, t: DemosTranslator): { readonly label: string; readonly route: string } {
   if (target === "archive_item") return { label: t("Open Archive"), route: "/archive" };
   if (target === "bulletin_notice") return { label: t("Open Notices"), route: "/bulletin" };

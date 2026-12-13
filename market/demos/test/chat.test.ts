@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { projectChat } from "../src/chat.ts";
+import { draftActions } from "../src/client/shared.ts";
 import { hasPendingHandoff } from "../src/handoffs.ts";
 import type { DemosEventItem, DemosTaskDetail } from "../src/model.ts";
 import { parseStoredTask, serializeTask } from "../src/storage.ts";
@@ -101,4 +102,57 @@ test("only confirmed non-private skill results for this Bot offer a file", () =>
   expect(visible("pol")).toBe(false);
   expect(visible("pol", false, true)).toBe(false);
   expect(visible("content", false)).toBe(false);
+});
+
+test("the menu follows the selected edition and job, defaulting to the edited article regardless of arrival order", () => {
+  const job = "garden";
+  const ref = "ref";
+  const picture = { cid: "image", size: 2, slide: 1, mime: "image/png", ref };
+  const recap = { id: "a".repeat(32), event: "talk", from: [ref], pictures: [picture], slideCount: 1 };
+  const image = { kind: "image", cid: picture.cid, slide: 1 };
+  const story = {
+    id: "article",
+    createdAt: 3,
+    kind: "post_article" as const,
+    title: "Article",
+    summary: "",
+    blobs: [],
+    body: JSON.stringify({ edition: "story", blocks: [image, { kind: "paragraph", text: "edited" }] }),
+  };
+  const original = {
+    ...story,
+    id: "original",
+    title: "Talk",
+    body: JSON.stringify({
+      edition: "manuscript",
+      verbatim: true,
+      slideCount: 1,
+      blocks: [image, { kind: "paragraph", timeLabel: "0:01", text: "speech" }],
+    }),
+  };
+  for (const deliverables of [
+    [story, original],
+    [original, story],
+  ]) {
+    const task = { ...chat(job, 1, true), events: [message(1, 1, "routine", { recap })], deliverables };
+    expect(draftActions(task)).toMatchObject({ job, deliverable: story, post: "/post/recap/garden/story" });
+    expect(draftActions(task, "original")).toMatchObject({ job, deliverable: original, post: "/post/recap/garden/manuscript" });
+    expect(draftActions(task, "article")).toMatchObject({ job, deliverable: story, post: "/post/recap/garden/story" });
+    expect(draftActions(task, "missing")).toBeUndefined();
+  }
+});
+
+test("a replaced schedule never displays as a rejection, but an actual refusal is retained", () => {
+  const task = chat("routine", 1, true);
+  const approval = (callId: string, revised: boolean) => [
+    message(2, 2, "approval_res", { tool: "routine_save", callId, allow: false, revised }),
+    message(3, 2, "user", { text: "An hour later", inChat: true }),
+    message(4, 3, "tool_result", { tool: "routine_save", callId, result: { denied: true } }),
+  ];
+  for (const revised of [true, false]) {
+    const item = { ...task, events: [...task.events.slice(0, 1), ...approval("save", revised)] };
+    const kinds = projectChat(item, []).turns.map((t) => t.kind);
+    expect(kinds.filter((kind) => kind === "user")).toHaveLength(2);
+    expect(kinds.includes("permission_card")).toBe(!revised);
+  }
 });

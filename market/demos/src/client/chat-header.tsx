@@ -10,8 +10,8 @@ import {
   type DemosFace,
   type DemosProps,
   type DemosTranslator,
+  draftActions,
   outcomeErrorMessage,
-  recapPath,
 } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
@@ -44,8 +44,15 @@ export function ChatHeader({
 }: HeaderProps): ReactNode {
   const share = useRef<HTMLFieldSetElement>(null);
   const activeBotTitle = botTitleOf(snap.activeBot, t);
-  const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
-  const latestPair = recapPath(activeForCurrentBot);
+  const reference =
+    ui.drawerOpen && ui.drawerTab === "canvas" && ui.canvasJobId && ui.canvasDeliverableId
+      ? { job: ui.canvasJobId, deliverableId: ui.canvasDeliverableId }
+      : ui.draftRef;
+  const target =
+    reference && reference.job !== activeForCurrentBot?.job
+      ? snap.libraryTasks.find((task) => task.job === reference.job && task.bot === snap.activeBot.id)
+      : activeForCurrentBot;
+  const draft = ui.shareMenuOpen ? draftActions(target, reference?.deliverableId) : undefined;
   const close = () => uiActions.setShareMenuOpen(false);
   const option = (label: string, run: () => void, disabled = false) => (
     <button
@@ -62,8 +69,8 @@ export function ChatHeader({
   );
   const onShareCopyMarkdown = async (): Promise<void> => {
     const { turns } = projectChat(activeForCurrentBot, snap.libraryTasks);
-    const md = latestDeliverable
-      ? deliverableToMarkdown(latestDeliverable)
+    const md = draft
+      ? deliverableToMarkdown(draft.deliverable)
       : turns
           .filter((item) => item.kind === "user" || item.kind === "assistant")
           .map((item) =>
@@ -74,10 +81,10 @@ export function ChatHeader({
   };
 
   const onShareSaveDraft = async (): Promise<void> => {
-    if (!activeForCurrentBot || !latestDeliverable) return;
+    if (!draft) return;
     const res = await adopt({
-      job: activeForCurrentBot.job,
-      deliverableId: latestDeliverable.id,
+      job: draft.job,
+      deliverableId: draft.deliverable.id,
       target: "post_draft",
     });
     if (!res.ok) {
@@ -143,15 +150,13 @@ export function ChatHeader({
         </button>
         {ui.shareMenuOpen ? (
           <div className="dm-share-menu">
-            {activeForCurrentBot ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
-            {activeForCurrentBot && latestDeliverable ? (
+            {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
+            {draft ? (
               <>
-                {latestPair
-                  ? option(t("Open in Post"), () => go(latestPair))
+                {draft.post
+                  ? option(t("Open in Post"), () => draft.post && go(draft.post))
                   : option(t("Save Draft"), onShareSaveDraft, snap.busy || snap.cityClosed)}
-                {option(t("Open Canvas"), () =>
-                  uiActions.openCanvas({ job: activeForCurrentBot.job, deliverableId: latestDeliverable.id }),
-                )}
+                {option(t("Open Canvas"), () => uiActions.openCanvas({ job: draft.job, deliverableId: draft.deliverable.id }))}
               </>
             ) : null}
             {option(t("Duplicate Bot"), () => duplicate(snap.activeBot), saving || snap.busy || snap.cityClosed)}

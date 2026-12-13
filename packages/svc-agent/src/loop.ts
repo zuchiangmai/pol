@@ -1618,6 +1618,7 @@ export class AgentRunner {
         tool: decision.tool,
         allow: input.allow,
         ...(extractedAnswer !== undefined ? { answer: extractedAnswer } : {}),
+        ...(revision ? { revised: true } : {}),
       },
       now,
     );
