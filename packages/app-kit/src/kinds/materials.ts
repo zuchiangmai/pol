@@ -5,6 +5,9 @@ import type { HeldRecord } from "@pol/contract/records";
 import { type Item, record } from "../record.ts";
 import { type Infer, s } from "../schema.ts";
 import {
+  ArchiveCredits,
+  archiveCreditsOf,
+  archiveCreditUpdates,
   archiveDecksFromHeld,
   archiveFilesFromHeld,
   archiveFromHeld,
@@ -17,6 +20,7 @@ import {
   Marks,
   Materials,
 } from "./archive.ts";
+import type { CreatorCredits } from "./creator.ts";
 import { calendarFromHeld, type DomainCalendarSnap, type Happening, ref } from "./events.ts";
 import { formatLiveReportSummary, LIVE_PACK_TYPE, type LiveReport, LiveReports, liveReportArchiveKey } from "./live.ts";
 import { SpaceItems } from "./spaces.ts";
@@ -64,7 +68,10 @@ export interface DeckFlipPoint {
 }
 
 /** Language-keyed reference to a folded `arc/article` JSON file on an Illustrated Deck. */
-export interface DeckArticleRef {
+export interface DeckArticleRef extends CreatorCredits {
+  readonly by?: string;
+  readonly key?: string;
+  readonly at?: number;
   readonly lang: string;
   readonly cid: string;
   readonly size: number;
@@ -138,7 +145,10 @@ export interface MaterialChannel {
 }
 
 /** Unified Archive material item folded from public or author-private `arc/*` and `tape/take` records. */
-export interface ArchiveMaterialItem {
+export interface ArchiveMaterialItem extends CreatorCredits {
+  readonly origin?: { readonly by: string; readonly key: string; readonly type: string; readonly blockRef: string };
+  readonly sourceEvent?: string;
+  readonly from?: readonly string[];
   readonly id: string;
   readonly ref: string;
   readonly source: MaterialSource;
@@ -848,6 +858,7 @@ export function archiveMaterialsUnit(
       const arcHidden = parseHeld(all, Hidden, city);
       const arcEdits = parseHeld(all, ArcEdits, city);
       const arcSharers = parseHeld(all, ArcSharers, city);
+      const corrections = archiveCreditUpdates(parseHeld(all, ArchiveCredits, city));
       const arcChannels = parseHeld(all, ArcChannels, city);
       const arcConnects = parseHeld(all, ArcConnects, city);
       const realTakes = v02.with(Takes, parseHeld(all, Takes, city));
@@ -872,13 +883,13 @@ export function archiveMaterialsUnit(
         if (!sharerByRef.has(sh.key)) sharerByRef.set(sh.key, sh.body.sharer);
       }
 
-      const connectMap = new Map<string, { chan: string; to: string; off: boolean; at: number }>();
+      const connectMap = new Map<string, { chan: string; to: string; off: boolean; at: number; by: string }>();
       for (const conn of [...arcConnects].sort((a, b) => b.at - a.at || (a.cid < b.cid ? 1 : -1))) {
         const chanRef = v02.here(conn.body.chan);
         const toRef = v02.here(conn.body.to);
         const k = `${chanRef}|${toRef}`;
         if (!connectMap.has(k)) {
-          connectMap.set(k, { chan: chanRef, to: toRef, off: conn.body.off === true, at: conn.at });
+          connectMap.set(k, { chan: chanRef, to: toRef, off: conn.body.off === true, at: conn.at, by: conn.by });
         }
       }
 
@@ -1025,6 +1036,73 @@ export function archiveMaterialsUnit(
           const residents = new Set(cityView.residents);
           const inOffice = new Set([...cityView.holders.curator, ...cityView.holders.coordinator]);
           const coordinators = new Set(cityView.holders.coordinator);
+          const cityChannels = new Map(
+            arcChannels
+              .filter((ch) => (ch.body.set ? coordinators.has(ch.by) : residents.has(ch.by)))
+              .map((ch) => [ref(ch.by, ch.key), ch]),
+          );
+          const eventAllows = (event: Happening, by: string) =>
+            by === cityView.did ||
+            residents.has(by) ||
+            coordinators.has(by) ||
+            (event.hosts ?? [event.host]).includes(by) ||
+            (event.approved ?? event.joined).includes(by) ||
+            event.seen.includes(by);
+          const managed = (by: string, blockRef: string, event?: string): boolean => {
+            if (by === cityView.did) return true;
+            const origin = event && calByRef.get(mergedV02.here(event));
+            const channels = placedChansByTo.get(blockRef) ?? [];
+            if (origin && eventAllows(origin, by) && !connectMap.get(`${origin.ref}|${blockRef}`)?.off) return true;
+            return channels.some((chan) => {
+              const placedBy = connectMap.get(`${chan}|${blockRef}`)?.by;
+              if (!placedBy || (placedBy !== by && !residents.has(by))) return false;
+              const ev = calByRef.get(chan);
+              if (ev) return eventAllows(ev, placedBy);
+              const topic = cityChannels.get(chan);
+              if (!topic) return false;
+              if (placedBy === cityView.did) return true;
+              return topic.body.set
+                ? coordinators.has(placedBy)
+                : topic.by === placedBy || (topic.body.status !== "closed" && residents.has(placedBy));
+            });
+          };
+          const identity = (
+            item: Item<unknown>,
+            type: string,
+            source: MaterialSource,
+            options: {
+              readonly event?: string | undefined;
+              readonly from?: readonly string[] | undefined;
+              readonly blockRef?: string;
+              readonly companion?: Item<unknown> | undefined;
+            },
+          ): Pick<ArchiveMaterialItem, "origin" | "sourceEvent" | "from" | "creator" | "creditText"> => {
+            const blockRef = options.blockRef ?? ref(item.by, item.key);
+            const original = options.companion ?? item;
+            const update = original.archived
+              ? undefined
+              : corrections(
+                  blockRef,
+                  (by) => by === item.by || (coordinators.has(by) && (type === Reels.type || managed(item.by, blockRef, options.event))),
+                );
+            const credits = update?.credits ?? archiveCreditsOf(original.body);
+            if (source === "private") return credits;
+            const sourceEvent = options.event && mergedV02.here(options.event);
+            const event = sourceEvent && calByRef.get(sourceEvent);
+            const from = options.from?.map(mergedV02.here);
+            return {
+              ...credits,
+              origin: { by: item.by, key: item.key, type, blockRef },
+              ...(sourceEvent &&
+              event &&
+              eventAllows(event, item.by) &&
+              event.body.scope !== "link" &&
+              (event.body.scope !== "polis" || cityView.resident)
+                ? { sourceEvent }
+                : {}),
+              ...(from?.length ? { from } : {}),
+            };
+          };
           const spaceNameByRef = new Map<string, string>();
           for (const sp of rawSpaces) {
             if (sp.by !== cityView.did && !inOffice.has(sp.by)) continue;
@@ -1036,6 +1114,7 @@ export function archiveMaterialsUnit(
 
           const hiddenRefs = new Set(arcHidden.filter((h) => inOffice.has(h.by)).map((h) => h.key));
           const itemAuthorByRef = new Map<string, string>();
+          for (const take of realTakes) itemAuthorByRef.set(ref(take.by, `tape-${take.key}`), take.by);
           for (const it of rawItems) itemAuthorByRef.set(ref(it.by, it.key), it.by);
           for (const f of rawFiles) itemAuthorByRef.set(ref(f.by, f.key), f.by);
           for (const d of rawDecks) itemAuthorByRef.set(ref(d.by, d.key), d.by);
@@ -1154,7 +1233,16 @@ export function archiveMaterialsUnit(
               const lang = art.body.lang === "" ? "" : translationLang(art.body.lang.trim());
               const allowed = canEditDeck(art.by) || (!articleByLang.has(lang) && residents.has(art.by));
               if (allowed) {
+                const update = corrections(
+                  ref(art.by, art.key),
+                  (by) => by === art.by || (coordinators.has(by) && managed(deck.by, deckRef, deck.body.event ?? matchedTake?.body.event)),
+                  true,
+                );
                 articleByLang.set(lang, {
+                  by: art.by,
+                  key: art.key,
+                  at: art.at,
+                  ...(update?.credits ?? archiveCreditsOf(art.body)),
                   lang,
                   cid: art.body.file,
                   size: art.body.size,
@@ -1189,6 +1277,7 @@ export function archiveMaterialsUnit(
               id: itemId,
               ref: deckRef,
               source,
+              ...identity(deck, DeckMaterials.type, source, deck.body),
               kind: "file",
               title: resolvedTitle,
               excerpt,
@@ -1244,6 +1333,7 @@ export function archiveMaterialsUnit(
               id: `arc:${itemRef}`,
               ref: itemRef,
               source: "archive",
+              ...identity(f, FileMaterials.type, "archive", f.body),
               kind: isImg ? "image" : isVid ? "video" : "file",
               title: title || (isImg ? "活动配图" : isVid ? (f.body.file.name ?? "视频") : (f.body.file.name ?? "文档")),
               excerpt: about || title,
@@ -1262,15 +1352,16 @@ export function archiveMaterialsUnit(
             });
           }
 
-          const publicTakeKeys = new Set<string>();
+          const companions = new Map(rawItems.map((it) => [ref(it.by, it.key), it]));
+          const publicCompanions = new Set<string>();
           for (const take of realTakes) {
             if (!take.archived && take.by !== cityView.did && !residents.has(take.by)) continue;
             const companionKey = `tape-${take.key}`;
             const companionRef = ref(take.by, companionKey);
-            const companionItem = rawItems.find((it) => it.by === take.by && it.key === companionKey);
+            const companionItem = companions.get(companionRef);
             if (companionItem?.body.private === true || hiddenRefs.has(companionRef)) continue;
             const takeRef = ref(take.by, take.key);
-            publicTakeKeys.add(companionKey);
+            publicCompanions.add(companionRef);
             const itemId = `arc:${takeRef}`;
             takesByItemId.set(itemId, take);
 
@@ -1286,6 +1377,12 @@ export function archiveMaterialsUnit(
               id: itemId,
               ref: takeRef,
               source: "archive",
+              ...identity(take, Takes.type, "archive", {
+                event: companionItem?.body.event ?? take.body.event,
+                from: companionItem?.body.from,
+                blockRef: companionRef,
+                companion: companionItem,
+              }),
               kind: "audio",
               title: take.body.title.trim(),
               excerpt: inlineQuotes[0]?.text ?? "",
@@ -1337,6 +1434,7 @@ export function archiveMaterialsUnit(
               id: itemId,
               ref: reelRef,
               source: "archive",
+              ...identity(reel, Reels.type, "archive", { blockRef: synthRef }),
               kind: "audio",
               title,
               excerpt,
@@ -1370,13 +1468,12 @@ export function archiveMaterialsUnit(
             latestReportByEvent.set(evRef, rep);
           }
 
-          const publicReportKeys = new Set<string>();
           for (const [evRef, rep] of latestReportByEvent) {
             const companionKey = liveReportArchiveKey(rep.key);
             const companionRef = ref(rep.by, companionKey);
-            const companionItem = rawItems.find((it) => it.by === rep.by && it.key === companionKey);
+            const companionItem = companions.get(companionRef);
             if (companionItem?.body.private === true || hiddenRefs.has(companionRef)) continue;
-            publicReportKeys.add(companionKey);
+            publicCompanions.add(companionRef);
             const ed = editByRef.get(companionRef);
             const title = (ed && ed.by === rep.by && ed.body.title !== undefined ? ed.body.title : rep.body.title).trim();
             const about = ed && ed.by === rep.by && ed.body.body !== undefined ? ed.body.body : rep.body.about;
@@ -1388,6 +1485,12 @@ export function archiveMaterialsUnit(
               id: `arc:${companionRef}`,
               ref: companionRef,
               source: "archive",
+              ...identity(rep, LiveReports.type, "archive", {
+                event: companionItem?.body.event ?? evRef,
+                from: companionItem?.body.from,
+                blockRef: companionRef,
+                companion: companionItem,
+              }),
               kind: "text",
               title: title || "现场讨论",
               excerpt: (about?.trim() || rep.body.agree?.trim() || fullText).slice(0, 220),
@@ -1403,13 +1506,15 @@ export function archiveMaterialsUnit(
 
           const visibleItems = archiveFromHeld(all, cityView, mergedV02);
           for (const item of visibleItems) {
-            if (item.key.startsWith("tape-") && publicTakeKeys.has(item.key)) continue;
-            if (item.key.startsWith("live-") && publicReportKeys.has(item.key)) continue;
             const itemRef = ref(item.by, item.key);
+            if (publicCompanions.has(itemRef)) continue;
             const ed = editByRef.get(itemRef);
             const title = (ed && ed.by === item.by && ed.body.title !== undefined ? ed.body.title : item.body.title).trim();
             const ctxInfo = resolveContext(itemRef, item.body.event, item.body.tags);
-            const auth = resolveAuthor(item.by, itemRef, item.body.sharer);
+            const auth = {
+              ...resolveAuthor(item.by, itemRef, item.body.sharer),
+              ...identity(item, Materials.type, "archive", item.body),
+            };
 
             if (item.body.kind === "link") {
               const desc = (
@@ -1482,6 +1587,7 @@ export function archiveMaterialsUnit(
                 id: `priv:${itemRef}`,
                 ref: itemRef,
                 source: "private",
+                ...identity(f, FileMaterials.type, "private", f.body),
                 kind: isImg ? "image" : isVid ? "video" : "file",
                 title:
                   title || (isImg ? "不公开图片素材" : isVid ? (f.body.file.name ?? "不公开视频") : (f.body.file.name ?? "不公开文档")),
@@ -1517,6 +1623,7 @@ export function archiveMaterialsUnit(
                 id: `priv:${itemRef}`,
                 ref: itemRef,
                 source: "private",
+                ...identity(item, Materials.type, "private", item.body),
                 kind: item.body.kind === "link" ? "link" : "text",
                 title: title || (item.body.kind === "link" ? (item.body.url ?? "不公开链接") : "不公开手记"),
                 excerpt: fullText.slice(0, 220) || (item.body.url ?? "仅自己可见的档案素材"),

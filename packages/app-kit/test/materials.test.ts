@@ -758,8 +758,8 @@ test("archiveMaterialsUnit folds arc/deck + arc/flip + arc/article + multi-chann
     ],
     flipEnd: 180_000,
     articles: [
-      { lang: "", cid: "bafy-art-orig-v2", size: 360 },
-      { lang: "zh-Hans", cid: "bafy-art-zh-v1", size: 410 },
+      { lang: "", cid: "bafy-art-orig-v2", size: 360, by: COORD, key: "art-coord-orig-v2", at: NOW - 50_000 },
+      { lang: "zh-Hans", cid: "bafy-art-zh-v1", size: 410, by: BOB, key: "art-bob-zh", at: NOW - 54_000 },
     ],
   });
   expect(resolved.takesByItemId.get(`arc:${pubDeckRef}`)?.key).toBe("take-keynote");

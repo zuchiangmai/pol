@@ -1,9 +1,11 @@
 import { type CityView, resolveCityDid } from "@pol/contract/city";
+import { compareCid } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import type { BlobRef } from "@pol/zu";
+import { type BlobRef, sha256, toHex, utf8 } from "@pol/zu";
 import type { AppServices } from "../context.ts";
 import { type Item, record } from "../record.ts";
 import { type Infer, type Schema, s } from "../schema.ts";
+import { CreatorCredits, creatorFields } from "./creator.ts";
 import { ref } from "./events.ts";
 import { parseHeld, readV02, type V02Archive, v02FromHeld } from "./v02.ts";
 
@@ -19,7 +21,35 @@ export const blobSchema: Schema<BlobRef> = {
   },
 };
 
+export function archiveCreditsOf(body: unknown): CreatorCredits {
+  if (!CreatorCredits.is(body)) return {};
+  const { creator, creditText } = body;
+  return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
+}
+
+export function archiveCreatorKey(source: string, article = false): string {
+  return `creator:${article ? "article:" : ""}${toHex(sha256(utf8(source)))}`;
+}
+
+export const ArchiveCredits = record("arc/sharer", s.object({ credits: CreatorCredits }));
+export type ArchiveCreditUpdate = Item<{ readonly credits: CreatorCredits }>;
+
+export function archiveCreditUpdates(records: readonly ArchiveCreditUpdate[]) {
+  const byKey = new Map<string, ArchiveCreditUpdate[]>();
+  for (const record of [...records].sort((a, b) => b.at - a.at || compareCid(b.cid, a.cid))) {
+    const rows = byKey.get(record.key);
+    if (rows) rows.push(record);
+    else byKey.set(record.key, [record]);
+  }
+  return (source: string, allowed: (by: string) => boolean, article = false) => {
+    if (!byKey.size) return;
+    const applied = byKey.get(archiveCreatorKey(source, article))?.find((row) => allowed(row.by));
+    return applied ? { cid: applied.cid, credits: archiveCreditsOf(applied.body.credits) } : undefined;
+  };
+}
+
 const ItemBody = s.object({
+  ...creatorFields,
   kind: s.oneOf("link", "note"),
   title: s.text(120),
   url: s.optional(s.string(2000)),
@@ -51,6 +81,7 @@ const FileRef = s.object({
 const PicRef = s.object({ cid: s.string(200), type: s.string(80), size: s.int(), w: s.int(), h: s.int(), blob: s.optional(blobSchema) });
 
 const FileBody = s.object({
+  ...creatorFields,
   kind: s.oneOf("image", "file", "video", "audio"),
   title: s.text(120),
   about: s.optional(s.string(1000)),
@@ -75,6 +106,7 @@ const SharerSchema = s.object({
 });
 
 const DeckBody = s.object({
+  ...creatorFields,
   title: s.text(120),
   pages: s.int(),
   files: s.array(FileRef, 200),
@@ -102,6 +134,7 @@ export type DeckFlip = Infer<typeof FlipBody>;
 export const DeckFlips = record("arc/flip", FlipBody);
 
 const ArticleBody = s.object({
+  ...creatorFields,
   deck: s.string(600),
   lang: s.string(40),
   file: s.string(200),
