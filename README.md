@@ -129,23 +129,16 @@ pol hall switch --arg-city example --local --dry-run --json
 
 ### Enable shell completion
 
-From the repository root with dependencies installed, build the CLI and put
-its launcher on the path for this terminal. The launcher uses source files
-when the bundle's inputs have changed.
+From the repository root with dependencies installed, run `npm run build:cli`.
+The launcher uses source files when the bundle's inputs have changed.
+Run both commands in the row for your shell to activate the CLI and
+completion in this session. Check the result with `pol --json --list`.
 
-```sh
-npm run build:cli
-export PATH="$PWD/apps/cli/bin:$PATH"
-pol --json --list
-```
-
-Load the line for your shell in the current session.
-
-| Shell | Command |
-| --- | --- |
-| Zsh with completion enabled | `source <(pol completion zsh)` |
-| Bash | `source <(pol completion bash)` |
-| Fish | `pol completion fish \| source` |
+| Shell | Put the launcher on the path | Load completion |
+| --- | --- | --- |
+| Zsh with completion enabled | `export PATH="$PWD/node_modules/.bin:$PATH"` | `source <(pol completion zsh)` |
+| Bash | `export PATH="$PWD/node_modules/.bin:$PATH"` | `eval "$(pol completion bash)"` |
+| Fish | `set -gx PATH "$PWD/node_modules/.bin" $PATH` | `pol completion fish \| source` |
 
 Try Tab after `pol events ` or `pol events update --`. Completion reads the
 active plugin catalog on each request. Put `--dir` or `--city` before the
