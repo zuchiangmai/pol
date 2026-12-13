@@ -15,6 +15,7 @@ import {
   s,
   shortCodeOfId,
 } from "@pol/app-kit";
+import { CARD_LIMITS } from "@pol/contract/city";
 import type { MapFieldDescription } from "@pol/contract/outcome";
 import { aiResult } from "@pol/contract/svc/quota";
 import {
@@ -509,7 +510,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
             name: s.string(),
             tagline: s.string(),
             about: s.string(),
-            logo: s.string(),
+            logo: s.string(CARD_LIMITS.logo),
             open: s.boolean(),
             admit: s.oneOf("open", "manual", ""),
             closed: s.int(),
@@ -1384,7 +1385,7 @@ export function embassyCommands(ops: EmbassyCommandOps) {
         name: s.optional(s.doc(s.string(120), "City display name")),
         tagline: s.optional(s.doc(s.string(120), "Short city tagline")),
         about: s.optional(s.doc(s.string(2000), "City description")),
-        logo: s.optional(s.doc(s.string(200_000), "Square city logo data URL or empty string to clear")),
+        logo: s.optional(s.doc(s.string(CARD_LIMITS.logo), "Square city logo data URL or empty string to clear")),
         admit: s.optional(s.doc(s.oneOf("open", "manual"), "Resident admission mode")),
         open: s.optional(s.doc(s.boolean(), "Whether the city is listed publicly")),
         closed: s.optional(s.doc(s.boolean(), "Whether the city is closed to changes")),

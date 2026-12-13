@@ -1,5 +1,6 @@
 import { seatDid, seatInviteKey, seatLock } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
+import { CARD_LIMITS } from "@pol/contract/city";
 import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as embassy from "../src/index.ts";
@@ -12,6 +13,19 @@ const [ADA, BOB, CY, GUEST] = [
   "did:zu:cy33333333333333333333333",
   "did:zu:gst4444444444444444444444",
 ] as const;
+
+test("offline status reads a city logo up to the card limit without truncating it", async () => {
+  const device = start(embassy, { me: ADA, offline: true });
+  chained(device).resident(ADA, "coordinator");
+  const prefix = "data:image/png;base64,";
+  const logo = prefix + "A".repeat(CARD_LIMITS.logo - prefix.length);
+  device.seed(CITY, { type: "pol/city", key: "card", to: CITY, body: { name: "Polis", logo } });
+  const model = device.model<EmbassyModel>("embassy");
+  const status = await model.commands.status.run({});
+  if (!status.ok) throw new Error(status.error.messageKey);
+  expect(status.data.city?.logo).toBe(logo);
+  device.dispose();
+});
 
 test("cold-start CLI commands succeed immediately on a freshly seeded offline device without any UI subscriber", async () => {
   const device = start(embassy, { me: ADA, offline: true, hangHost: true });
