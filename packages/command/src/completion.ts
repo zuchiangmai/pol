@@ -102,6 +102,7 @@ export async function completionCandidates(
     if (!name.test(key)) continue;
     const flag = commandFlag(key);
     options.push(flag);
+    if (key === "cursor") options.push("--arg-cursor");
     if (field.type === "boolean") options.push(`--no-${flag.slice(2)}`);
   }
   return options;

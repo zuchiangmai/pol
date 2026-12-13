@@ -127,6 +127,31 @@ pol hall switch --arg-city example --local --dry-run --json
   In JSON and MCP, send `{"$bytes":"AQID"}`. Those clients never open an
   input file from a byte value.
 
+### Enable shell completion
+
+From the repository root with dependencies installed, build the CLI and put
+its launcher on the path for this terminal. The launcher uses source files
+when the bundle's inputs have changed.
+
+```sh
+npm run build:cli
+export PATH="$PWD/apps/cli/bin:$PATH"
+pol --json --list
+```
+
+Load the line for your shell in the current session.
+
+| Shell | Command |
+| --- | --- |
+| Zsh with completion enabled | `source <(pol completion zsh)` |
+| Bash | `source <(pol completion bash)` |
+| Fish | `pol completion fish \| source` |
+
+Try Tab after `pol events ` or `pol events update --`. Completion reads the
+active plugin catalog on each request. Put `--dir` or `--city` before the
+app name to complete commands for a specific device or city. Installing or
+disabling a plugin updates the suggestions without reloading the script.
+
 ### Run a Workshop plugin
 
 1. Open **Workshop**, select an app and review **Install**. Press `i` to

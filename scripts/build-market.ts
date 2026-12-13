@@ -467,7 +467,9 @@ function marketBuildCurrent(out: string, dirs: readonly string[]): boolean {
       if (!statSync(join(out, `${basename(dir)}.js`)).isFile() || newer(join(dir, "package.json"))) return false;
     }
     const roots = [APP_KIT_SRC, dirname(CONTRACT_SOURCE), ZU_SRC, ...dirs.map((dir) => join(dir, "src"))];
-    return roots.every((root) => !newer(root) && !readdirSync(root, { recursive: true }).some((file) => newer(join(root, file))));
+    return roots.every(
+      (root) => !newer(root) && !readdirSync(root, { recursive: true, encoding: "utf8" }).some((file) => newer(join(root, file))),
+    );
   } catch {
     return false;
   }

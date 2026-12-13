@@ -138,7 +138,7 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
     if (token === "--list" || GLOBAL_SWITCHES.has(token)) continue;
     if (token === "--dir") {
       const val = argv[i + 1];
-      if (val === undefined) return emitFastUsageError("--dir requires a value", jsonMode);
+      if (val === undefined || val.startsWith("--")) return emitFastUsageError("--dir requires a value", jsonMode);
       if (hasControlChar(val)) return emitFastUsageError("--dir contains invalid control characters", jsonMode);
       dir = val;
       i += 1;
@@ -152,7 +152,7 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
     }
     if (token === "--city") {
       const val = argv[i + 1];
-      if (val === undefined) return emitFastUsageError("--city requires a value", jsonMode);
+      if (val === undefined || val.startsWith("--")) return emitFastUsageError("--city requires a value", jsonMode);
       if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", jsonMode);
       city = val;
       i += 1;
@@ -192,7 +192,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     }
     if (token === "--dir") {
       const val = argv[i + 1];
-      if (val === undefined) return emitFastUsageError("--dir requires a value", true);
+      if (val === undefined || val.startsWith("--")) return emitFastUsageError("--dir requires a value", true);
       if (hasControlChar(val)) return emitFastUsageError("--dir contains invalid control characters", true);
       dir = val;
       i += 1;
@@ -206,7 +206,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     }
     if (token === "--city") {
       const val = argv[i + 1];
-      if (val === undefined) return emitFastUsageError("--city requires a value", true);
+      if (val === undefined || val.startsWith("--")) return emitFastUsageError("--city requires a value", true);
       if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", true);
       city = val;
       i += 1;

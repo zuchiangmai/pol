@@ -81,6 +81,14 @@ describe("CLI discovery", () => {
     expect(JSON.parse(config.stdout)).toMatchObject({ ok: true });
   }, 15_000);
 
+  test.each(["--dir", "--city"])("catalog and schema reject a missing %s value before another option", (flag) => {
+    for (const mode of ["--list", "--schema", "--help"]) {
+      const result = run([mode, flag, "--json"]);
+      expect(result.status).toBe(2);
+      expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { messageKey: `${flag} requires a value` } });
+    }
+  });
+
   test("completes commands and options using the current command schema", () => {
     const candidates = (...words: string[]) => {
       const result = run(["completion", "--candidates"], words.join("\0"));
@@ -90,12 +98,15 @@ describe("CLI discovery", () => {
     expect(candidates("notes")).toContain("write");
     expect(candidates("--dir", dir, "--json", "notes", "write")).toContain("--text");
     expect(candidates("events", "update")).toEqual(expect.arrayContaining(["--live", "--no-live"]));
+    expect(candidates("events", "list")).toContain("--arg-cursor");
+    expect(candidates("hall", "switch")).toContain("--arg-city");
     expect(candidates("events", "update", "--")).not.toContain("--live");
   }, 15_000);
 
-  test.each(["bash", "zsh", "fish"] as const)(
+  test.for(["bash", "zsh", "fish"] as const)(
     "generated %s script completes options in the shell",
-    (shell) => {
+    { timeout: 15_000 },
+    (shell, { skip }) => {
       const completion = run(["completion", shell]);
       expect(completion.status, completion.stderr).toBe(0);
       const setup = {
@@ -116,10 +127,9 @@ compadd() { printf "%s\\n" "$@"; }`,
         encoding: "utf8",
         env: { ...process.env, NODE: process.execPath, POL: main, HOME: dir, XDG_DATA_HOME: dir },
       });
-      if (result.error && "code" in result.error && result.error.code === "ENOENT") return;
+      if (result.error && "code" in result.error && result.error.code === "ENOENT") return skip(`${shell} is unavailable`);
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain("--text");
     },
-    15_000,
   );
 });
