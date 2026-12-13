@@ -89,6 +89,18 @@ test("a guest's profile route, navigation and heading follow the mounted Setting
   expect(title()).toBe("身份");
   expect(links()).toHaveLength(1);
   expect(heading()).toBe("身份");
+  const before = app.ctx.layout.panelInfo.getSnapshot();
+  const restore = app.ctx.slots.register({ name: "hall.section", id: "me", priority: -1, order: 0, label: "Profile" }, ({ place }) =>
+    place === "nav" ? <a href="/me">Profile</a> : <p>Temporary profile</p>,
+  );
+  await vi.waitFor(() => expect(heading()).toBe("Profile"));
+  expect(box.querySelector(".hl-sec.on")?.textContent).toBe("Temporary profile");
+  expect(links()).toHaveLength(0);
+  await vi.waitFor(() => expect(document.title).toMatch(/^Profile/));
+  restore();
+  await vi.waitFor(() => expect(document.title).toMatch(/^身份/));
+  expect(app.ctx.layout.panelInfo.getSnapshot()).toBe(before);
+  expect(links()).toHaveLength(1);
   await disable("ui-identity");
   await vi.waitFor(() => expect(links()).toHaveLength(0));
   expect(title()).toBe("设置");

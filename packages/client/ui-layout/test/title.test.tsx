@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { cell } from "@pol/app-kit/source";
 import * as locale from "@pol/locale";
 import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
@@ -68,6 +69,54 @@ async function titles(
     await root.fiber.dispose();
   }
 }
+
+test("a page can update the tab title in place and the subscription follows only the active page", async () => {
+  const root = new Context();
+  const label = cell("Original");
+  let watching = 0;
+  try {
+    await root.use(ViewService);
+    await root.use(renderer);
+    await root.use(locale);
+    await framed(root, { label: "Zuzalu" });
+    const remove = root.layout.page({
+      key: "test.title",
+      exact: ["/test.title"],
+      draws: () => [{ key: "", sub: "" }],
+      title: label.getSnapshot,
+      titleSource: {
+        getSnapshot: label.getSnapshot,
+        subscribe(listener) {
+          watching++;
+          const stop = label.subscribe(listener);
+          return () => {
+            watching--;
+            stop();
+          };
+        },
+      },
+    });
+    expect(watching).toBe(0);
+    root.layout.go("/test.title");
+    await vi.waitFor(() => expect(document.title).toBe("Original · Zuzalu"));
+    const at = root.layout.panelInfo.getSnapshot();
+    expect(watching).toBe(1);
+    label.set("Updated");
+    await vi.waitFor(() => expect(document.title).toBe("Updated · Zuzalu"));
+    expect(root.layout.panelInfo.getSnapshot()).toBe(at);
+    root.layout.go("/");
+    expect(watching).toBe(0);
+    label.set("Next");
+    await vi.waitFor(() => expect(document.title).toBe("Zuzalu"));
+    root.layout.go("/test.title");
+    await vi.waitFor(() => expect(document.title).toBe("Next · Zuzalu"));
+    expect(watching).toBe(1);
+    remove();
+    expect(watching).toBe(0);
+  } finally {
+    await root.fiber.dispose();
+  }
+});
 
 test("the city's name not known here: the tab is the name the page's head came with, never 本城", async () => {
   filled("测试城邦");

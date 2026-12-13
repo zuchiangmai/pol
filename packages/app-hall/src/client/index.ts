@@ -286,6 +286,7 @@ export function apply(ctx: Context): void {
     exact: ["/settings", ME],
     navigation: { order: 30, switcher: true, terms: "settings preferences", picture: { app: { icon: "i-gear", color: "blue" } } },
     prefixes: ["/settings/"],
+    titleSource: shell.hooks.sections,
     title: (path) => (trimmed(path) === ME && shell.hooks.sections.getSnapshot().get(PROFILE)) || words.kiln("Settings"),
     wide: true,
     draws: (at) => [{ key: "app-hall", sub: hallSub(at) }],

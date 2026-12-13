@@ -18,9 +18,9 @@ export interface FrameFace {
   readonly hooks: {
     readonly pages: Source<ReadonlySet<string>>;
     readonly landing: Source<number>;
+    readonly pageTitle: Source<string | undefined>;
   };
   readonly entriesAt: (info: PanelInfo) => readonly Drawn[];
-  readonly titleOf: (info: PanelInfo) => string | undefined;
   readonly wideAt: (info: PanelInfo) => boolean;
   readonly landed: () => void;
   readonly site: { readonly name: string | undefined; readonly tagline: string | undefined };
@@ -68,7 +68,7 @@ export function Frame({
   useCity,
   renderSlot,
   entriesAt,
-  titleOf,
+  usePageTitle,
   wideAt,
   landed,
   site,
@@ -79,6 +79,7 @@ export function Frame({
 }: FrameProps): ReactNode {
   const info = usePanelInfo((value) => value);
   const pages = usePages((value) => value);
+  const pageTitle = usePageTitle((value) => value);
   const candidates = entriesAt(info);
   const shown = candidates.find((drawn) => pages.has(drawn.key)) ?? (candidates[candidates.length - 1] as Drawn);
   const page = useRef<HTMLDivElement>(null);
@@ -92,7 +93,7 @@ export function Frame({
     <>
       <div ref={page} className="pol-page" data-wide={wideAt(info) || undefined} tabIndex={-1}>
         {embedded ? (
-          <EmbeddedPageGate title={titleOf(info) || site.name || t("This city")} embedded={embedded} t={t} />
+          <EmbeddedPageGate title={pageTitle || site.name || t("This city")} embedded={embedded} t={t} />
         ) : (
           renderSlot("main", { sub: shown.sub }, { entryKey: shown.key })
         )}
@@ -101,7 +102,7 @@ export function Frame({
         usePanelInfo={usePanelInfo}
         useLanding={useLanding}
         useCity={useCity}
-        titleOf={titleOf}
+        pageTitle={pageTitle}
         site={site}
         named={named}
         arrived={arrived}
@@ -117,7 +118,7 @@ interface ArrivalProps {
   readonly usePanelInfo: SourceHook<PanelInfo>;
   readonly useLanding: SourceHook<number>;
   readonly useCity: FrameProps["useCity"];
-  readonly titleOf: FrameFace["titleOf"];
+  readonly pageTitle: string | undefined;
   readonly site: FrameFace["site"];
   readonly named: FrameFace["named"];
   readonly arrived: FrameFace["arrived"];
@@ -148,10 +149,9 @@ function CityArrival({
   return null;
 }
 
-function Arrival({ usePanelInfo, useLanding, useCity, titleOf, site, named, arrived, page, t }: ArrivalProps): ReactNode {
+function Arrival({ usePanelInfo, useLanding, useCity, pageTitle, site, named, arrived, page, t }: ArrivalProps): ReactNode {
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
-  const pageTitle = titleOf(info);
   const fallbackName = site.name || t("This city");
   const standaloneTitle = info.path === "/" ? homeTitle(fallbackName, site.tagline) : documentTitle(pageTitle, fallbackName);
   const titleNow = useRef(standaloneTitle);

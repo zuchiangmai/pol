@@ -61,6 +61,7 @@ export interface PageSpec {
   readonly exact?: readonly string[];
   readonly prefixes?: readonly string[];
   readonly title: (path: string) => string | undefined;
+  readonly titleSource?: Source<unknown>;
   readonly wide?: boolean;
   readonly draws?: (at: PanelInfo) => readonly Drawn[];
 }

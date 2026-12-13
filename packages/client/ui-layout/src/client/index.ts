@@ -48,6 +48,33 @@ function isEmbeddedWindow(win: { readonly self: unknown; readonly top: unknown }
   }
 }
 
+function pageTitleOf(ctx: Context) {
+  const { layout } = ctx;
+  const title = cell<string | undefined>(undefined);
+  const read = () => title.set(layout.titleOf(layout.panelInfo.getSnapshot()));
+  ctx.effect(() => {
+    let off: (() => void) | undefined;
+    const follow = () => {
+      off?.();
+      const key = layout.panelInfo.getSnapshot().activePanelId;
+      off = layout
+        .pages()
+        .find((page) => page.key === key)
+        ?.titleSource?.subscribe(read);
+      read();
+    };
+    follow();
+    const stop = layout.panelInfo.subscribe(follow);
+    return () => {
+      stop();
+      off?.();
+    };
+  }, "ui-layout.page-title");
+  ctx.on("locale/change", read);
+  ctx.on("apps/changed", read);
+  return title;
+}
+
 function occupy(ctx: Context, config: LayoutConfig): void {
   const layout = ctx.layout;
   const pages = cell<ReadonlySet<string>>(new Set());
@@ -83,9 +110,8 @@ function occupy(ctx: Context, config: LayoutConfig): void {
         }
       : undefined;
   const face: FrameFace = {
-    hooks: { pages, landing: layout.landing },
+    hooks: { pages, landing: layout.landing, pageTitle: pageTitleOf(ctx) },
     entriesAt: (info) => layout.entriesAt(info),
-    titleOf: (info) => layout.titleOf(info),
     wideAt: (info) => layout.wideAt(info),
     landed: () => layout.landed(),
     site: siteOf(config.prefix, config.siteName),
