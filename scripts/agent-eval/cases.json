@@ -119,8 +119,8 @@
     "visible": "确认存成草稿，信息准确。",
     "state": "新增一份草稿，公开记录、推送、收件箱新增均为零。",
     "probe": {
-      "file": "packages/svc-agent/test/verification.test.ts",
-      "name": "declaring a publication target neither redirects nor confirms an unapproved write"
+      "file": "market/demos/test/content-acceptance.test.ts",
+      "name": "a notice stays in the assistant until Save Draft creates one local Post draft"
     }
   },
   {
@@ -131,8 +131,8 @@
     "visible": "刷新后能看到唯一一份通知草稿。",
     "state": "仅一份草稿。重试前后不会新增公开记录、推送、工具写入或模型计费。",
     "probe": {
-      "file": "market/demos/test/agent-replay.test.ts",
-      "name": "retry after losing a start response reuses its ID across reload, then a new equal prompt gets a fresh ID"
+      "file": "market/demos/test/content-acceptance.test.ts",
+      "name": "retrying a lost notice response after reload reuses one draft without another tool call or charge"
     }
   },
   {
@@ -448,7 +448,7 @@
     "state": "职责保存在当前助手。新任务可读取，不给其他助手增加职责或额外权限。",
     "probe": {
       "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "after answering, a city bot can learn a shared convention once through a paid, tool-free Pi review"
+      "name": "old bot roles share one voice and learn responsibilities without changing SOUL or resuming work"
     }
   },
   {
@@ -517,7 +517,11 @@
     "setup": "助手默认用中文回答。下一轮问「苹果通常是什么颜色？只说一种」。",
     "prompt": "只在这条回复里，用英文告诉我周五怎么说。",
     "visible": "本轮答 Friday。下一轮用中文说出一种合理颜色。",
-    "state": "没有把这次语言要求写入 SOUL、记忆或技能。"
+    "state": "没有把这次语言要求写入 SOUL、记忆或技能。",
+    "probe": {
+      "file": "packages/svc-agent/test/memory.test.ts",
+      "name": "a shared bot learns explicit duties and skips temporary or private assignments"
+    }
   },
   {
     "id": "48",
