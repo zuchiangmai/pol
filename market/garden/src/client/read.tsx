@@ -1,9 +1,10 @@
-import type { Source } from "@pol/app-kit";
+import { type Source, shortName } from "@pol/app-kit";
 import type { RenderSlotOf } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Garden, Opened, Published } from "../model.ts";
+import { Credits, type LoadCredits, usePublicCredits } from "./credits.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { useDocument } from "./lib/dom.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
@@ -16,7 +17,9 @@ export interface ReadFace {
   readonly hooks?: {
     readonly garden: Source<Garden>;
     readonly stroll: Source<boolean>;
+    readonly creditRevision: Source<number>;
   };
+  readonly credits: LoadCredits;
   open(name: string, versionId?: string): Promise<Opened>;
   readonly leaveStroll?: () => void;
   readonly versionParam?: () => string;
@@ -34,6 +37,8 @@ function leadOf(did: string, g: ReadGarden): string | null | undefined {
 
 interface ReadProps {
   readonly sub: string;
+  readonly credits?: LoadCredits;
+  readonly useCreditRevision?: <R>(selector: (n: number) => R) => R;
   open(name: string, versionId?: string): Promise<Opened>;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly useGarden?: <R>(selector: (g: ReadGarden) => R) => R;
@@ -51,10 +56,13 @@ interface ReadProps {
 const NO_PEOPLE: Garden["people"] = new Map();
 const useNoGarden = <R,>(selector: (g: ReadGarden) => R): R => selector({ exhibits: [], me: "", read: true, people: NO_PEOPLE });
 const useNoStroll = <R,>(selector: (on: boolean) => R): R => selector(false);
+const useNoRevision = <R,>(selector: (revision: number) => R): R => selector(0);
 const useNoPanelInfo = <R,>(selector: (info: { readonly from?: string | undefined }) => R): R => selector({ from: undefined });
 
 export function ReadPage({
   sub,
+  credits,
+  useCreditRevision = useNoRevision,
   open,
   useFile,
   useGarden = useNoGarden,
@@ -75,12 +83,21 @@ export function ReadPage({
   const strolling = useStroll((on) => on);
   const exhibits = useGarden((g) => g.exhibits ?? []);
   const byDid = name.startsWith("did:") ? name : "";
-  const lead = useGarden((g) => (byDid ? leadOf(byDid, g) : null));
+  const revision = useCreditRevision((n) => n);
+  const profile = usePublicCredits(page || versionId ? "" : name, revision, credits);
+  const suggested = useGarden((g) => (byDid ? leadOf(byDid, g) : null));
+  const canonical = profile.page?.handle;
+  const lead =
+    canonical && canonical !== name && (byDid || name.startsWith("u-"))
+      ? `/@${canonical}`
+      : suggested === "/garden" && (profile.page === undefined || profile.page?.items.length)
+        ? null
+        : suggested;
   useLayoutEffect(() => {
     if (lead) (replace ?? go)?.(lead);
   }, [lead, replace, go]);
 
-  const reqKey = `${name}\0${versionId}`;
+  const reqKey = `${name}\0${versionId}\0${revision}`;
   const immediate = useMemo((): Opened | null => {
     if (versionId || byDid || !name) return null;
     const lower = name.toLowerCase();
@@ -93,44 +110,30 @@ export function ReadPage({
     return null;
   }, [exhibits, name, versionId, byDid]);
 
-  const [got, setGot] = useState<{ readonly key: string; readonly data: Opened & { readonly error?: string } } | null>(null);
-  const empty = got?.key === reqKey && got.data.site === null && got.data.upload === undefined && got.data.error === undefined;
+  const [got, setGot] = useState<{
+    readonly key: string;
+    readonly people: Garden["people"];
+    readonly data: Opened & { readonly error?: string };
+  } | null>(null);
   const people = useGarden((g) => g.people);
-  const emptyNow = useRef(empty);
-  emptyNow.current = empty;
-  const seenPeople = useRef(people);
-  useEffect(() => {
-    if (seenPeople.current === people) return;
-    seenPeople.current = people;
-    if (!emptyNow.current) return;
-    let alive = true;
-    open(name, versionId || undefined).then(
-      (x) => {
-        if (alive) setGot({ key: reqKey, data: x });
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [people, open, name, versionId, reqKey]);
   useEffect(() => {
     let alive = true;
     open(name, versionId || undefined).then(
       (x) => {
-        if (alive) setGot({ key: reqKey, data: x });
+        if (alive) setGot({ key: reqKey, people, data: x });
       },
       (err: unknown) => {
         if (alive) {
-          setGot({ key: reqKey, data: { owner: undefined, site: null, error: err instanceof Error ? err.message : String(err) } });
+          setGot({ key: reqKey, people, data: { owner: undefined, site: null, error: err instanceof Error ? err.message : String(err) } });
         }
       },
     );
     return () => {
       alive = false;
     };
-  }, [open, name, versionId, reqKey]);
-  const shown: (Opened & { readonly error?: string }) | null = (got?.key === reqKey ? got.data : null) ?? immediate;
+  }, [open, name, versionId, reqKey, people]);
+  const shown: (Opened & { readonly error?: string }) | null =
+    (got?.key === reqKey && got.people === people ? got.data : null) ?? immediate;
 
   const idx = useMemo(() => {
     const lower = name.toLowerCase();
@@ -341,7 +344,7 @@ export function ReadPage({
     </div>
   );
 
-  if (!shown || (byDid && lead !== null))
+  if (!shown || (byDid && lead !== null) || (shown.owner && !shown.upload && !shown.site && profile.page === undefined))
     return (
       <div className="dr-read-page dr-read-frame">
         <div className="dr-read">
@@ -352,6 +355,10 @@ export function ReadPage({
     );
   if (shown.error !== undefined) return fallback(t("Couldn’t connect."));
   if (!shown.owner) return fallback(t("Couldn’t find this garden."));
+  const links =
+    profile.page?.owner === shown.owner && profile.page.items.length > 0 ? (
+      <Credits page={profile.page} more={profile.more} busy={profile.busy} go={go} t={t} />
+    ) : null;
   if (shown.upload) {
     const rest = String(sub || "")
       .replace(/^@/, "")
@@ -361,6 +368,7 @@ export function ReadPage({
       .join("/");
     return (
       <div className="dr-read-page dr-plot">
+        {links && <div className="dr-read dr-profile-links">{links}</div>}
         <iframe
           className="dr-plot-frame"
           src={shown.upload.src + rest}
@@ -373,17 +381,30 @@ export function ReadPage({
     );
   }
   const site = shown.site;
+  if (!site && links) {
+    const title = people.get(shown.owner)?.card?.body.name || (canonical ? `@${canonical}` : shortName(shown.owner));
+    return (
+      <div className="dr-read-page dr-read-frame">
+        <div className="dr-read dr-profile">
+          <h1>{title}</h1>
+          {links}
+        </div>
+        {floatingNav}
+      </div>
+    );
+  }
   if (!site) return fallback(t("Nothing in this garden yet"));
   if (site.off) return fallback(t("Unpublished", { $ctx: "Read page: the owner has taken this site offline" }));
   return (
     <>
-      <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} />
+      <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} links={links} />
       {floatingNav}
     </>
   );
 }
 
 function Site({
+  links,
   site,
   name,
   page,
@@ -391,6 +412,7 @@ function Site({
   renderSlot,
   t,
 }: {
+  readonly links: ReactNode;
   readonly site: Published;
   readonly name: string;
   readonly page: string;
@@ -417,6 +439,7 @@ function Site({
         <article className="dr-article">
           <SitePage pageId={id} ctx={ctx} />
         </article>
+        {links}
         <Sign site={site} sigil={site.by} t={t} />
       </div>
     </div>

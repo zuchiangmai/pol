@@ -50,6 +50,7 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
   const openFn = async (name: string): Promise<Opened> =>
     name === "ada" ? { owner: data.ME, site: data.SITE as unknown as Published } : { owner: undefined, site: null };
   const commands = gardenCommands({
+    credits: async () => undefined,
     readState: async () => ({ garden: snapshot.getSnapshot(), draft: drafts.getSnapshot() }),
     newId: () => "id123456",
     setDraftPage: async ({ pageId, title, blocks }) => ({
@@ -91,6 +92,7 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
       draft: drafts,
       studio: studios,
       garden: snapshot,
+      creditRevision: { getSnapshot: () => 0, subscribe: () => () => {} },
       guide: { getSnapshot: () => "", subscribe: () => () => {} },
     },
     load: async () => {},
@@ -250,6 +252,42 @@ test("the person's own page by their DID, with no garden made yet, leads to the 
   expect(history.length).toBe(before + 1);
 });
 
+test("a speaker with no website has a live public profile without opening Studio", async () => {
+  const desk = "did:web:desk.example";
+  const speaker = "did:web:speaker.example";
+  const device = start(garden, { me: desk, city: data.CITY, residents: [desk, speaker], offline: true, hangHost: true });
+  const model = device.model<GardenModel>("garden");
+  device.seed(speaker, { type: "garden/name", key: "speaker", to: data.CITY, body: {} });
+  const now = device.ctx.clock.now();
+  const event = { title: "Reading room", start: now + 60_000, end: now + 120_000, place: "Hall", about: "" };
+  device.seed(desk, {
+    type: "ev/event",
+    key: "reading",
+    to: data.CITY,
+    body: { ...event, agenda: [{ at: event.start, title: "Opening", by: speaker, who: "Reader" }] },
+  });
+  const { frame } = await up(model);
+  act(() => root?.layout.go("/@speaker"));
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-credits a")?.textContent).toContain("Reading room"));
+  expect(frame.box.querySelector(".dr-credits a")?.getAttribute("href")).toMatch(/^\/events\//);
+  expect(frame.box.querySelector(".dr-none")).toBeNull();
+  const url = "https://posts.example/reading";
+  device.seed(desk, {
+    type: "post/note",
+    key: "recap",
+    to: data.CITY,
+    body: { segments: ["Recap"], text: "Recap", event: `${desk}~reading`, receipts: [{ platform: "web", id: "recap", url }] },
+  });
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-credit-post")?.getAttribute("href")).toBe(url));
+  expect(frame.box.querySelector('a[href^="/archive/b/"]')?.textContent).toContain("Recap");
+  device.seed(desk, { type: "ev/event", key: "reading", to: data.CITY, at: now + 1, body: event });
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-none")).not.toBeNull());
+  expect(frame.box.querySelector(".dr-credits")).toBeNull();
+  expect(frame.box.textContent).not.toContain("Recap");
+  expect(frame.box.textContent).not.toContain("Reading room");
+  device.dispose();
+});
+
 test("with no network, /garden shows published exhibits, /garden/edit saves drafts locally, and publishing marks pending with Unsent", async () => {
   const device = start(garden, { me: data.ME, residents: [data.ME] });
   const m = device.model<GardenModel>("garden");
@@ -395,6 +433,72 @@ test("ReadPage opens the garden again once the city's records arrive, instead of
   await act(async () => draw());
   expect(open).toHaveBeenCalledTimes(2);
   expect(host.textContent).not.toContain("Nothing in this garden yet");
+  act(() => reactRoot.unmount());
+});
+
+test("public work links remain outside hosted sites, separate related posts and disappear on withdrawal", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const go = vi.fn();
+  const owner = "did:web:speaker.example";
+  const first = "zu://did:web:desk.example/arc/item/first";
+  const credits = vi.fn(async ({ cursor }: { readonly cursor?: string }) => ({
+    owner,
+    handle: "speaker",
+    items: cursor
+      ? [
+          {
+            id: "zu://did:web:desk.example/post/post/note",
+            name: "Highlights",
+            kind: "post" as const,
+            role: "related" as const,
+            at: 50,
+            href: "/events/reading",
+            url: "https://news.example/notes",
+          },
+        ]
+      : [{ id: first, name: "Notebook", kind: "work" as const, role: "creator" as const, at: 100, href: "/archive/item/note" }],
+    nextCursor: cursor ? null : first,
+  }));
+  const open = vi.fn(async (): Promise<Opened> => ({ owner, site: null, upload: { src: "/site/", name: "Reader" } }));
+  const draw = (sub: string, revision: number) =>
+    act(async () =>
+      reactRoot.render(
+        <ReadPage
+          sub={sub}
+          open={open}
+          credits={credits}
+          useCreditRevision={(select) => select(revision)}
+          useFile={() => undefined}
+          t={(s) => s}
+          go={go}
+        />,
+      ),
+    );
+  await draw("speaker", 0);
+  expect(host.querySelector("iframe")).not.toBeNull();
+  expect(host.querySelector('[aria-label="Works"] a')?.textContent).toContain("Notebook");
+  act(() => host.querySelector<HTMLAnchorElement>('[aria-label="Works"] a')?.click());
+  expect(go).toHaveBeenCalledWith("/archive/item/note");
+  await act(async () => host.querySelector<HTMLButtonElement>(".dr-credits button")?.click());
+  expect(credits).toHaveBeenLastCalledWith(expect.objectContaining({ target: "speaker", cursor: first }));
+  expect(host.querySelector('[aria-label="Related posts"] a')?.textContent).toContain("Highlights");
+  expect(host.querySelector('[aria-label="Works"]')?.textContent).not.toContain("Highlights");
+  expect(host.querySelector('a[target="_blank"]')?.getAttribute("href")).toBe("https://news.example/notes");
+  expect(host.querySelector(".dr-credits button")).toBeNull();
+  await draw("speaker/about", 0);
+  expect(host.querySelector(".dr-credits")).toBeNull();
+  expect(credits).toHaveBeenCalledTimes(2);
+  open.mockImplementation(async () => ({ owner, site: { ...data.SITE, by: owner } }));
+  await draw("speaker", 1);
+  expect(host.querySelector(".dr-article")).not.toBeNull();
+  expect(host.querySelector(".dr-credits")?.textContent).toContain("Notebook");
+  open.mockImplementation(async () => ({ owner, site: { by: owner, id: "hidden", off: true, at: 200, pending: false } }));
+  await draw("speaker", 2);
+  expect(host.querySelector(".dr-credits")).toBeNull();
+  expect(host.querySelector(".dr-article")).toBeNull();
+  expect(host.textContent).not.toContain("Notebook");
   act(() => reactRoot.unmount());
 });
 

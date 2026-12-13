@@ -1,4 +1,6 @@
+import { claimCode, personSlug, SEAT_ASSIGN_TYPE, SEAT_CLAIM_TYPE, seatDid, seatInviteKey, seatLock, unwrapOutcome } from "@pol/app-kit";
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
+import { INVITE_TYPE, sha256 } from "@pol/zu";
 import { expect, test } from "vitest";
 import { gardenCommands } from "../src/commands.ts";
 import * as garden from "../src/index.ts";
@@ -8,6 +10,174 @@ import { writeZip } from "../src/zip-archive.ts";
 const CITY = "did:zu:city";
 const ME = "did:zu:ada";
 const OTHER = "did:zu:bob";
+
+test.each([SEAT_CLAIM_TYPE, SEAT_ASSIGN_TYPE])("credits follow a reserved speaker through %s without a site or a host", async (type) => {
+  const desk = "did:web:desk.example";
+  const speaker = "did:web:speaker.example";
+  const device = start(garden, { city: CITY, me: desk, residents: [desk], roles: ["coordinator"], offline: true, hangHost: true });
+  const model = device.model<GardenModel>("garden");
+  const secret = new Uint8Array(32).fill(5);
+  const now = device.ctx.clock.now();
+  device.seed(desk, {
+    type: INVITE_TYPE,
+    key: seatInviteKey("speaker"),
+    to: CITY,
+    body: { hash: sha256(secret), seat: seatLock(secret), until: now + 86_400_000 },
+  });
+  const id = device.records(INVITE_TYPE)[0]?.cid.toString() ?? "";
+  const standIn = seatDid(id);
+  for (const key of ["first", "second"]) {
+    device.seed(desk, {
+      type: "ev/event",
+      key,
+      to: CITY,
+      body: {
+        title: key,
+        start: now + 60_000,
+        end: now + 120_000,
+        place: "Hall",
+        about: "",
+        agenda: [{ at: now + 60_000, title: "Reading", by: standIn, who: "Speaker" }],
+      },
+    });
+  }
+  const first = await unwrapOutcome(model.commands.credits.run({ target: "@speaker", limit: 1 }));
+  expect(first.owner).toBe(standIn);
+  expect(first.items).toMatchObject([{ kind: "event", role: "performer" }]);
+  expect(first.nextCursor).toBe(first.items[0]?.id);
+  const second = await unwrapOutcome(model.commands.credits.run({ target: standIn, limit: 1, cursor: first.nextCursor ?? "" }));
+  expect(second.nextCursor).toBeNull();
+  expect(new Set([first.items[0]?.name, second.items[0]?.name])).toEqual(new Set(["first", "second"]));
+  expect(await unwrapOutcome(model.commands.open.run({ name: "@speaker" }))).toEqual({ owner: standIn, site: null });
+  expect(await unwrapOutcome(model.commands.resolve.run({ name: "@speaker" }))).toEqual({ kind: "person", id: standIn });
+  expect((await unwrapOutcome(model.commands.credits.run({ target: desk }))).items).toEqual([]);
+  device.seed(type === SEAT_CLAIM_TYPE ? speaker : desk, {
+    type,
+    key: id,
+    to: CITY,
+    body: type === SEAT_CLAIM_TYPE ? { code: claimCode(secret) } : { did: speaker },
+  });
+  for (const target of ["@speaker", standIn, speaker, personSlug(standIn), personSlug(speaker)]) {
+    const page = await unwrapOutcome(model.commands.credits.run({ target }));
+    expect(page.owner).toBe(speaker);
+    expect(page.items.map((row) => row.id)).toEqual([first.items[0]?.id, second.items[0]?.id]);
+    expect(await unwrapOutcome(model.commands.open.run({ name: target }))).toEqual({ owner: speaker, site: null });
+  }
+  expect(await unwrapOutcome(model.commands.resolve.run({ name: "@speaker" }))).toEqual({ kind: "person", id: speaker });
+  device.seed(desk, {
+    type: "ev/event",
+    key: "first",
+    to: CITY,
+    at: now + 1,
+    body: { title: "first", start: now + 60_000, end: now + 120_000, place: "Hall", about: "" },
+  });
+  expect((await unwrapOutcome(model.commands.credits.run({ target: "@speaker" }))).items.map((row) => row.name)).toEqual(["second"]);
+  device.seed(speaker, {
+    type: "site/page",
+    key: "home",
+    to: CITY,
+    body: { title: "Speaker", text: "Public page", home: true, order: 0 },
+  });
+  device.seed(speaker, { type: "site/index", key: "site", to: CITY, body: { kind: "garden", root: "home", pages: ["home"] } });
+  expect((await unwrapOutcome(model.commands.show.run({ target: standIn }))).owner).toBe(speaker);
+  expect((await unwrapOutcome(model.commands.export.run({ target: standIn, format: "markdown" }))).content).toContain("Public page");
+  device.dispose();
+});
+
+test("only public works and posts resolve a guest's code, and an actual handle has priority", async () => {
+  const desk = "did:web:desk.example";
+  const writer = "did:web:writer.example";
+  const code = personSlug(writer);
+  const device = start(garden, { me: desk, city: CITY, residents: [desk], offline: true, hangHost: true });
+  const c = device.model<GardenModel>("garden").commands;
+  const item = `${desk}~manuscript`;
+  const receipts = [{ platform: "web", id: "note", url: "https://posts.example/note" }];
+  device.seed(desk, {
+    type: "arc/item",
+    key: "manuscript",
+    to: CITY,
+    body: { kind: "note", text: "Talk", title: "Manuscript", creator: [{ did: writer }], creditText: "Uploaded by Desk" },
+  });
+  for (const key of ["live", "draft"]) {
+    device.seed(desk, {
+      type: "post/note",
+      key,
+      to: CITY,
+      body: { segments: [key], text: key, from: [item], receipts: key === "draft" ? [] : receipts },
+    });
+  }
+  const profile = await unwrapOutcome(c.credits.run({ target: code }));
+  expect(profile.items).toHaveLength(2);
+  expect(profile.items).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: "work", name: "Manuscript", role: "creator" }),
+      expect.objectContaining({
+        kind: "post",
+        name: "live",
+        role: "related",
+        url: receipts[0]?.url,
+        isBasedOn: [`zu://${desk}/arc/item/manuscript`],
+      }),
+    ]),
+  );
+  expect(await unwrapOutcome(c.open.run({ name: code }))).toEqual({ owner: writer, site: null });
+  device.seed(desk, { type: "garden/name", key: code, to: CITY, body: {} });
+  expect(await unwrapOutcome(c.credits.run({ target: code }))).toMatchObject({ owner: desk, items: [] });
+  expect((await unwrapOutcome(c.credits.run({ target: writer }))).items).toHaveLength(2);
+  device.seed(desk, { type: "arc/mark", key: item, to: CITY, body: { to: "hide" } });
+  expect(await c.credits.run({ target: writer })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  device.dispose();
+});
+
+test("an edited manuscript and its translation use distinct credit lines and open the correct Archive edition", async () => {
+  const desk = "did:web:desk.example";
+  const writer = "did:web:writer.example";
+  const translator = "did:web:language.example";
+  const device = start(garden, { me: desk, city: CITY, residents: [desk, writer, translator] });
+  const model = device.model<GardenModel>("garden");
+  const units = device.activeUnits();
+  device.seed(desk, {
+    type: "arc/deck",
+    key: "talk",
+    to: CITY,
+    body: {
+      title: "Notes",
+      pages: 2,
+      files: [{ cid: "bafy-slides-pdf", type: "application/pdf", size: 200 }],
+      sharer: { by: writer },
+    },
+  });
+  for (const [key, lang, did] of [
+    ["text", "", writer],
+    ["translation", "en", translator],
+  ] as const) {
+    device.seed(desk, {
+      type: "arc/article",
+      key,
+      to: CITY,
+      body: { deck: `${desk}~talk`, lang, file: "bafy-article", size: 100, creator: [{ did }] },
+    });
+  }
+  for (const [target, key, edition] of [
+    [writer, "text", "orig"],
+    [translator, "translation", "en"],
+  ] as const) {
+    const page = await unwrapOutcome(model.commands.credits.run({ target }));
+    expect(page.items).toMatchObject([
+      {
+        kind: "article",
+        role: "creator",
+        id: `zu://${desk}/arc/article/${key}`,
+        href: expect.stringContaining(`?article=${edition}`),
+        isBasedOn: [`zu://${desk}/arc/deck/talk`],
+      },
+    ]);
+  }
+  expect((await unwrapOutcome(model.commands.credits.run({ target: desk }))).items).toEqual([]);
+  expect(device.activeUnits()).toBe(units + 1);
+  device.dispose();
+  expect(device.activeUnits()).toBe(0);
+});
 
 test("garden command schemas and offline read checks pass with hung host", async () => {
   const device = start(garden, { me: ME, city: CITY, roles: ["coordinator"], offline: true, hangHost: true });
@@ -372,6 +542,7 @@ test("garden open, loadTapeQuotes, list, and show enforce ret schemas and cursor
   expect(sh2.data.nextCursor).toBeUndefined();
 
   const stubOps: Parameters<typeof gardenCommands>[0] = {
+    credits: async () => undefined,
     readState: async () => ({
       garden: model.sources.garden.getSnapshot(),
       draft: model.sources.draft.getSnapshot(),
