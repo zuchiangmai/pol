@@ -116,11 +116,17 @@ export function Tracks({ tiles, go, move }: { tiles: TileModel[]; go: (path: str
           {editing ? t("Done") : t("Edit")}
         </Button>
       </header>
+      {editing ? <p className="h-tracks-hint">{t("Use the arrows to change the order. Coming soon tiles stay at the end.")}</p> : null}
       <ul className="h-tiles" ref={list} data-editing={editing ? "" : undefined}>
         {tiles.map((x, i) => (
           <li key={x.key} className="h-tile-li">
             <button type="button" className="h-tile" data-dim={x.dim ? "" : undefined} disabled={editing} onClick={() => go(x.to)}>
-              {x.dot ? <span className="h-tile-dot" aria-hidden="true" /> : null}
+              {x.dot ? (
+                <>
+                  <span className="h-tile-dot" aria-hidden="true" />
+                  <span className="visually-hidden">{t("New reminder")}</span>
+                </>
+              ) : null}
               <span className="h-tile-n">{x.name}</span>
               <span className="h-tile-m">{x.main}</span>
               <span className="h-tile-f">

@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { ChevronRight, HeartPulse } from "lucide-react";
+import { ChevronRight, HeartPulse, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import type { Deps } from "../deps.ts";
 import { srcName } from "../home.tsx";
@@ -138,12 +138,13 @@ export function CvdPageView({ view, go }: { view: CvdView; go: (path: string) =>
   const { record, result, labs, facts, now } = view;
   if (!record.panel)
     return (
-      <Section title={t("Cardiovascular risk")}>
+      <Section title={t("Before you start")}>
         <p className="h-help">
           {t(
             "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live.",
           )}
         </p>
+        <p className="h-note">{t("The result is an estimate for people with similar results, not a diagnosis.")}</p>
         <Reminders view={view} />
         <Button variant="primary" onClick={() => go("health/cvd/survey")}>
           {t("Start")}
@@ -338,8 +339,9 @@ export function CvdPage({
 }
 
 function Reminders({ view }: { view: CvdView }) {
-  return view.nudges.map((n) => (
-    <p key={n} className="h-cvd-msg" data-tone="warn">
+  return view.reminders.map((n) => (
+    <p key={n} className="h-cvd-msg h-cvd-flag" data-tone="warn">
+      <TriangleAlert aria-hidden="true" />
       {nudgeText(n)}
     </p>
   ));

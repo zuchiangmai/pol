@@ -6742,12 +6742,6 @@
       "s": "Answer a few questions"
     },
     {
-      "s": "A result is over a year old"
-    },
-    {
-      "s": "10-year risk"
-    },
-    {
       "s": "Update"
     },
     {
@@ -6782,9 +6776,6 @@
     },
     {
       "s": "A result is out of range"
-    },
-    {
-      "s": "Has heart or blood vessel disease"
     },
     {
       "s": "During pregnancy"
@@ -6869,6 +6860,24 @@
     },
     {
       "s": "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live."
+    },
+    {
+      "s": "10-year estimate"
+    },
+    {
+      "s": "Known heart disease"
+    },
+    {
+      "s": "New reminder"
+    },
+    {
+      "s": "Use the arrows to change the order. Coming soon tiles stay at the end."
+    },
+    {
+      "s": "Before you start"
+    },
+    {
+      "s": "The result is an estimate for people with similar results, not a diagnosis."
     }
   ],
   "hall": [

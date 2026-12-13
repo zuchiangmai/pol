@@ -3634,8 +3634,6 @@
   "0tt8zaamv8e": "心血管",
   "0nmixr761jk": "已收集 {n, number} / {total, number}",
   "1ns5az5z7d0": "回答几个问题",
-  "22b2k9r5580": "有结果超过一年",
-  "2d0ykg33td6": "10 年风险",
   "0hfyvd7rli6": "更新",
   "1710sar9iq0": "不适用",
   "1hwevcmlbk1": "较高风险",
@@ -3648,7 +3646,6 @@
   "221jew779yd": "适用 {min}–{max} 岁",
   "01pym2frdu4": "不适用于糖尿病患者",
   "27gghr6yrrv": "有数值超出模型范围",
-  "2fupg9sucyo": "已有心血管疾病",
   "1clrgfiq7nw": "怀孕期间",
   "0gr4vkn4wkc": "LDL 胆固醇偏高",
   "0igpclhesyq": "总胆固醇偏高",
@@ -3675,7 +3672,13 @@
   "0l7ctvsopzx": "即将推出",
   "217iudotfjo": "心脏与循环",
   "23ghad7cu13": "{name}已移到第 {n, number} 位（共 {total, number} 个）",
-  "1x053fjm2y4": "回答几个问题即可开始追踪。各国指南不同，回答会选出适合你居住地的模型。"
+  "1x053fjm2y4": "回答几个问题即可开始追踪。各国指南不同，回答会选出适合你居住地的模型。",
+  "1y8dkq3bwgw": "10 年估算",
+  "14lbcyqt54h": "已有心血管病",
+  "1ogc43q38mu": "新提醒",
+  "00qhltuzf5s": "用箭头调整顺序。即将推出的卡片固定在最后。",
+  "19qrcgpneq7": "开始前",
+  "0lyyi9wt4d9": "结果是对相似人群的估算，不是诊断。"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

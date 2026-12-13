@@ -90,7 +90,7 @@ export function cvdTile(view: CvdView): TileModel {
           ) : null}
         </span>
       ),
-      sub: stale ? t("A result is over a year old") : (note ?? t("10-year risk")),
+      sub: stale ? t("Over a year old") : (note ?? t("10-year estimate")),
       cta: stale ? t("Update") : null,
     };
   }
@@ -102,7 +102,7 @@ export function cvdTile(view: CvdView): TileModel {
       main: (
         <span className="h-tile-alert">
           <TriangleAlert aria-hidden="true" />
-          <Word tone="bad">{t("Higher risk")}</Word>
+          {t("Higher risk")}
         </span>
       ),
       sub: groupShort(result.why),

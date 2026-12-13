@@ -17,6 +17,7 @@ export interface CvdView {
   result: Assessment;
   labs: { rows: LabRow[]; missing: Tile[] };
   nudges: Nudge[];
+  reminders: Nudge[];
   now: number;
 }
 
@@ -41,7 +42,8 @@ function factsOf(r: CvdRecord, p: Profile, now: number): Facts {
 
 export function viewOf(record: CvdRecord, profile: Profile, now: number): CvdView {
   const facts = factsOf(record, profile, now);
-  const live = nudges(facts, now).filter((n) => {
+  const all = nudges(facts, now);
+  const live = all.filter((n) => {
     const d = record.dismissed[n.why];
     return d === null || d + (n.why === "bp" ? BP_QUIET : 0) < n.at;
   });
@@ -52,6 +54,7 @@ export function viewOf(record: CvdRecord, profile: Profile, now: number): CvdVie
     result: assess(facts, now, RELEASE),
     labs: labRows(facts, now),
     nudges: live.map((n) => n.why),
+    reminders: all.map((n) => n.why),
     now,
   };
 }

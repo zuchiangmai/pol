@@ -165,24 +165,28 @@ describe("health tracking row", () => {
   it("walks the cardiovascular tile through its states", () => {
     const at = (r: CvdRecord, p: Profile = PROFILE) => cvdTile(viewOf(r, p, NOW));
     expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd", cta: "Start", dot: false });
-    expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year risk");
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year estimate");
     const nudged = at(record());
     expect(nudged).toMatchObject({ dot: true, sub: "Lp(a) at the guideline line" });
     expect(at(record({ answers: { ...record().answers, known: "yes" } }))).toMatchObject({
       dot: true,
-      sub: "Has heart or blood vessel disease",
+      sub: "Known heart disease",
       cta: "See a doctor",
     });
     expect(at(record({ panel: false }))).toMatchObject({ to: "health/cvd", dot: true, sub: "Lp(a) at the guideline line" });
+    const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
+    expect(seen.nudges).toEqual([]);
+    expect(seen.reminders).toEqual(["lpa", "bp"]);
+    expect(cvdTile(seen)).toMatchObject({ dot: false, sub: "10-year estimate" });
     expect(tileText(at(record({ bp: null, labs: noLpa })))).toBe("Cardiovascular3 of 4 collectedAdd data");
     expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, known: "yes" } })))).toBe(
-      "CardiovascularHigher riskHas heart or blood vessel diseaseSee a doctor",
+      "CardiovascularHigher riskKnown heart diseaseSee a doctor",
     );
     expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, smoking: null, ckd: null } })))).toBe(
       "Cardiovascular2 more questionsContinue",
     );
     const old = { tc: lab(6.3 * 38.67, "mg/dL", 400), hdl: lab(1.4 * 38.67, "mg/dL", 400) };
-    expect(at(record({ dismissed: quiet, labs: old }))).toMatchObject({ dim: true, sub: "A result is over a year old", cta: "Update" });
+    expect(at(record({ dismissed: quiet, labs: old }))).toMatchObject({ dim: true, sub: "Over a year old", cta: "Update" });
     expect(tileText(at(record({ dismissed: quiet, labs: noLpa }), { birth: "2000-01", gender: "Male" }))).toBe(
       "CardiovascularDoesn't applyFor ages 40–89",
     );
@@ -358,6 +362,9 @@ describe("detail page", () => {
     expect(text).toContain("SmokingYes, now");
     expect(text).not.toContain("Remove card");
     expect(text).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
+    const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
+    const again = await draw(<CvdPageView view={seen} go={vi.fn()} />);
+    expect(again.textContent).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
   });
 
   it("offers a start when the questions are not answered", async () => {

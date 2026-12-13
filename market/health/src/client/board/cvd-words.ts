@@ -207,7 +207,7 @@ export function countryName(code: string): string {
 export function groupShort(why: GroupWhy): string {
   switch (why) {
     case "known":
-      return t("Has heart or blood vessel disease");
+      return t("Known heart disease");
     case "fh":
       return t("Inherited high cholesterol");
     case "pregnant":
