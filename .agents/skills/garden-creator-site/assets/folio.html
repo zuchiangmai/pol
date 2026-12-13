@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{profile.name}}</title><meta name="description" content="{{profile.tagline}}"><meta property="og:type" content="profile"><meta property="og:site_name" content="{{profile.name}}"><meta property="og:title" content="{{profile.name}}"><meta property="og:description" content="{{profile.tagline}}">
+<style>
+*{box-sizing:border-box}body{margin:0;--lib-bg:#fff6da;--lib-ink:#182e54;--lib-accent:#af331e;--lib-rule:#182e545c;--lib-weight:400;--lib-font:"Avenir Next",Arial,sans-serif;--lib-head:"Iowan Old Style","Baskerville",Georgia,serif;--lib-kern:-.035em;--tile-shadow:1px 3px 0 #3a322922,1px 7px 18px #30230d4d;background:var(--lib-bg);color:var(--lib-ink);font-family:var(--lib-font)}
+#field{position:relative;min-height:650px;height:100dvh;isolation:isolate;overflow:hidden}
+#field::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:3;border:10px solid #fff5d9;box-shadow:inset 0 0 0 2px #182e54}
+#field header{position:absolute;left:3.6%;right:3.6%;top:4%;display:flex;justify-content:space-between;align-items:center;pointer-events:none;z-index:5}
+#field header a,#field nav{background:var(--lib-bg);color:inherit;box-shadow:var(--tile-shadow);display:inline-flex;align-items:center;gap:22px;min-height:56px;border:1px solid #202942;padding:3px 20px;pointer-events:auto;font-size:15px}
+#field header a{gap:10px;font:600 22px var(--lib-head);letter-spacing:-.04em;text-decoration:none;padding:5px 16px}
+#field header a svg{color:var(--lib-accent);width:30px;height:34px}
+#field button{cursor:pointer;font:inherit;color:inherit;min-height:44px;appearance:none;border:0;background:none;padding:0}
+#field button:focus-visible{outline:3px solid #183058;outline-offset:4px}
+#field nav button:hover{color:var(--lib-accent)}
+#street{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:pan-y;background:#7cabc4;z-index:-1}
+#street img{display:block;width:100%;height:100%;object-fit:cover;transform-origin:50% 50%;transition:transform .45s;user-select:none;pointer-events:none}
+#street.drag{cursor:grabbing}#street.drag img{transition:none}
+#field main{min-height:inherit;height:100%;pointer-events:none}
+#field main button{pointer-events:auto}
+.caption{position:absolute;bottom:6.2%;left:3.8%;width:clamp(245px,23vw,408px);background:#fff5d8;box-shadow:var(--tile-shadow);padding:clamp(16px,1.8vw,35px);transform:rotate(-2deg);border:1px solid #303b5a;outline:1px solid #303b5a;outline-offset:-7px}
+.caption h1{margin:0;line-height:1;font-size:clamp(43px,4.6vw,85px);font-family:var(--lib-head);font-style:italic;letter-spacing:-.053em;font-weight:500;text-wrap:balance}
+.caption h1:lang(zh),.caption h1:lang(th){font-style:normal;font-size:clamp(28px,3.4vw,57px);line-height:1.3;letter-spacing:0}
+.caption .nr{font:600 12px ui-monospace,monospace;color:var(--lib-accent);letter-spacing:.06em;display:flex;justify-content:space-between;margin-bottom:20px;text-transform:uppercase}
+.caption p{line-height:1.5;margin:18px 0 2px;font-size:clamp(15px,1.2vw,20px);padding-top:15px;border-top:1px solid}
+.traces{width:100%;position:absolute;inset:0;height:100%;pointer-events:none;mix-blend-mode:multiply}
+#field h2{margin:0;color:var(--lib-accent);font:500 14px var(--lib-font);letter-spacing:.09em;text-transform:uppercase}
+#field .stop{position:absolute;display:flex;flex-direction:column;text-align:left;width:clamp(191px,18vw,290px);color:var(--lib-ink);background:#fffbed;box-shadow:var(--tile-shadow);border:1px solid #1a2f4d;border-top:4px solid var(--lib-accent);padding:14px 17px 15px;transform:translate(-50%,-100%);transition:margin .25s}
+#field .stop:hover,#field .stop:focus-visible{margin-top:-6px;z-index:2}
+.stop:before,.stop:after{content:"";position:absolute;left:50%;transform:translateX(-50%)}
+.stop:before{top:100%;border:10px solid transparent;border-top:14px solid #fffbed}
+.stop:after{top:calc(100% + 12px);background:var(--lib-accent);width:13px;height:13px;border-radius:50%;box-shadow:0 0 0 4px #fffbee,0 0 0 5px #27334e}
+.stop:nth-child(1){left:29%;top:39%}
+.stop:nth-child(2){left:56%;top:68%}
+.stop:nth-child(3){left:81%;top:44%}
+.stop time{font:500 12px ui-monospace,Menlo,monospace}
+.stop [data-title]{font:600 clamp(21px,1.9vw,35px)/1.14 var(--lib-head);margin:8px 0;letter-spacing:-.034em;width:100%;overflow-wrap:anywhere}
+.stop [data-action]{color:var(--lib-accent);font-size:13px}
+.stop [data-action]:after{content:" →"}
+#field .pockets{position:absolute;right:4%;bottom:6%;display:flex;align-items:center;background:var(--lib-bg);border:1px solid;box-shadow:var(--tile-shadow);pointer-events:auto}
+#field .pockets button{font-size:24px;width:48px;height:48px}
+#field .pockets button:last-child{border-left:1px solid #11224477}
+#field .pockets button:disabled{opacity:.45;cursor:default}
+#field .pockets button:enabled:hover{background:var(--lib-ink);color:white}
+.long .traces,.long .stop:before,.long .stop:after{display:none}
+#field .long [data-output]{overflow:auto;pointer-events:auto;display:flex;position:absolute;right:5%;width:min(390px,46%);top:17%;bottom:18%;flex-direction:column;box-shadow:var(--tile-shadow)}
+#field .long .stop{position:static;transform:none;flex:none;width:100%;margin:0}
+#reading .lb-jacket,#reading .lb-front{border-block:3px double currentColor;padding:24px 0}
+#reading .lb-illustration,#reading .lb-seal{overflow:hidden}
+#reading .lb-illustration img,#reading .lb-seal img{object-fit:cover}
+#reading .lb-row .lb-h{font-style:italic}
+#reading .lb-title:lang(en){font-style:italic}
+#reading .lb-stats{font-family:monospace}
+@media(max-width:800px){
+ #field{height:auto;min-height:100dvh}
+ #field header{position:relative;top:0;left:0;right:0;padding:18px 5vw;gap:10px}
+ #field header a,#field nav{font-size:14px;min-height:46px;gap:9px;padding:1px 10px}
+ #field header a svg{width:22px;height:25px}
+ #field main{height:auto;display:flex;flex-direction:column;min-height:calc(100dvh - 85px);justify-content:space-between}
+ #field::before{border-width:5px}#field .pockets{bottom:auto;right:6%;top:103px}
+ #field .pockets button{width:38px;height:44px}
+ .caption{position:relative;left:6%;bottom:0;margin:14px 0 38vh;width:60%;padding:21px}
+ .caption h1{font-size:39px}.caption p{margin:12px 0 0;padding-top:10px;font-size:14px}.caption .nr{margin-bottom:10px}
+ #street{bottom:auto;height:84vh}#street img{object-position:60% 42%}
+ #field section{position:relative;background:var(--lib-bg);padding:19px 7% 40px;box-shadow:0 -6px 16px #55331137;border-top:1px solid}
+ #field h2{font-size:17px;margin-bottom:6px}
+ #field .stop{position:relative;left:auto;top:auto;transform:none;border:0;box-shadow:none;background:transparent;display:grid;grid-template-columns:1fr auto;gap:7px 10px;width:100%;padding:17px 0 17px 27px}
+ #field .stop:hover,#field .stop:focus-visible{margin:0}
+ #field .stop [data-title]{grid-column:1/-1;margin:0;line-height:1.3}
+ #field .stop [data-action]{grid-row:1;grid-column:2}
+ .traces{display:none}
+ #field .stop:before{top:0;bottom:0;width:2px;left:5px;background:var(--lib-accent);border:0}
+ #field .stop:first-child:before{top:22px}#field .stop:last-child:before{bottom:calc(100% - 22px)}
+ #field .stop:after{top:20px;left:5px;width:10px;height:10px;box-shadow:0 0 0 3px var(--lib-bg),0 0 0 4px var(--lib-accent)}
+ #field .long [data-output]{position:static;box-shadow:none;width:100%;overflow:visible}
+}
+@media(min-width:801px){#field h2{position:absolute;right:4%;bottom:calc(6% + 67px);font:600 13px var(--lib-font);color:var(--lib-ink);background:var(--lib-bg);padding:6px 16px;border:1px solid}}
+@media(max-width:370px){#field header a,#field nav{font-size:13px;padding:1px 7px;gap:7px}}
+@media(prefers-reduced-motion:reduce){#field *{transition:none}}
+#reading .lb-front .lb-illustration img,#reading .lb-jacket .lb-illustration img{object-fit:cover}
+#reading .lb-front .lb-illustration{transform:rotate(-1deg);border:5px solid #fffbed;outline:1px solid currentColor}
+#reading .lb-nav button{position:relative}
+#reading .lb-nav button[aria-current=location]:before{content:"";position:absolute;left:-16px;top:1em;width:7px;height:7px;background:var(--lib-accent);border-radius:100%}
+@media(min-width:801px){
+ #field h2{clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0}
+ #field section:not(.long) [data-output]{position:absolute;inset:0}
+ #field section:not(.long) :is([data-output],.traces){transform:var(--area);transition:transform .45s}
+ #field section:not(.long) .stop{transform:translate(-50%,calc(-100% - 20px)) scale(var(--pin,1));transform-origin:50% calc(100% + 20px)}
+ #field .stop:first-child{top:41.1%}#field .stop:nth-child(2){top:70.7%}#field .stop:nth-child(3){top:46.1%}
+ #field #street.drag + main section:not(.long) :is([data-output],.traces){transition:none}
+ #field section:not(.long) .stop:focus-visible{z-index:3}
+ #field .caption{transition:opacity .2s}
+ #field:has(.stop:hover) .caption{opacity:.84}
+}
+@media(prefers-reduced-motion:reduce){#field main section:not(.long) :is([data-output],.traces),#street img{transition:none}}
+</style></head>
+<body>
+<div id="field">
+<header><a href="#field" data-garden-home><svg viewBox="0 0 42 42" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8"><circle cx="21" cy="21" r="17"/><path fill="currentColor" d="m7 35 9-19L35 7l-9 19-5-5Z"/><circle cx="21" cy="21" r="3.8" fill="#fff6da"/></svg><span data-bind="profile.name">{{profile.name}}</span></a>
+<nav><button type="button" data-garden-portfolio="articles" hidden></button><button type="button" data-garden-portfolio="events" hidden></button><span data-locale></span></nav>
+</header>
+<div id="street"><img src="./street.jpg" alt="" draggable="false"></div>
+<main>
+<div class="caption"><div class="nr"><span data-i='["Field atlas","田野图册","สมุดภาคสนาม"]'>Field atlas</span><span>№ 01</span></div><h1 data-i='["On foot","沿河而行","เดินริมแม่น้ำ"]'>On foot</h1><p data-intro>{{profile.tagline}}</p></div>
+<section data-garden-portfolio="events" hidden>
+<h2 data-collection-title>Events</h2>
+<svg class="traces" viewBox="0 0 1000 1000" preserveAspectRatio="none" fill="none" aria-hidden="true"><path d="M290 411C395 473 273 574 366 634S529 769 560 707S647 704 661 600 767 534 810 461" stroke="#b12a12" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 8"/></svg>
+<template><button type="button" data-open class="stop"><time data-date></time><span data-title></span><span data-action></span></button></template>
+<div data-output></div></section>
+</main>
+<div class="pockets"><button type="button" aria-label="Zoom out" id="smaller" disabled>−</button><button type="button" aria-label="Zoom in" id="larger">+</button></div>
+<template data-garden-art><img alt="" src="./street.jpg"></template>
+</div>
+<script>
+const street=document.getElementById("street"),art=street.querySelector("img");
+const larger=document.getElementById("larger"),smaller=document.getElementById("smaller");
+let zoom=1,x=0,y=0,drag;
+function locate(){
+ const limitX=street.clientWidth*(zoom-1)/2,limitY=street.clientHeight*(zoom-1)/2;
+ x=Math.max(-limitX,Math.min(x,limitX));y=Math.max(-limitY,Math.min(y,limitY));
+ art.style.transform=`translate(${x}px,${y}px) scale(${zoom})`;
+ street.parentElement.style.setProperty("--area",art.style.transform);
+ street.parentElement.style.setProperty("--pin",String(1/zoom));
+ larger.disabled=zoom>=2.5;smaller.disabled=zoom<=1;
+ street.style.touchAction=zoom===1?'pan-y':'none';
+}
+larger.onclick=()=>{zoom+=.5;locate()};
+smaller.onclick=()=>{zoom-=.5;locate()};
+street.onpointerdown=e=>{if(zoom<=1)return;drag=[e.clientX-x,e.clientY-y];street.setPointerCapture(e.pointerId);street.classList.add('drag')};
+street.onpointermove=e=>{if(!drag)return;x=e.clientX-drag[0];y=e.clientY-drag[1];locate()};
+street.onlostpointercapture=()=>{drag=null;street.classList.remove('drag')};
+document.addEventListener('click',e=>{if(e.target.closest('[data-garden-home]')){zoom=1;locate()}});
+window.addEventListener('resize',locate);
+document.addEventListener("focusin",e=>{
+ if(zoom>1&&e.target.matches('.stop:focus-visible')){zoom=1;locate()}
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&zoom>1&&!document.querySelector('#reading[open]')){zoom=1;locate()}
+});
+window.addEventListener('garden:portfolio',({detail})=>{
+ document.querySelector('#field section').classList.toggle('long',detail.events.length>3||detail.events.some(e=>e.title.length>44));
+ document.querySelector('.traces').style.visibility=detail.events.length===3?'':'hidden';
+ const labels=detail.locale==='zh-Hans'?['放大地图','缩小地图']:detail.locale==='th'?['ขยายแผนที่','ย่อแผนที่']:['Zoom in','Zoom out'];
+ larger.setAttribute('aria-label',labels[0]);smaller.setAttribute('aria-label',labels[1]);
+});
+</script></body></html>
