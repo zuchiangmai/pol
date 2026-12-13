@@ -65,7 +65,7 @@ test("retry after losing a start response reuses its ID across reload, then a ne
     await resumed.settle();
     const dispatch = resumed.model<DemosModel>("demos").commands.dispatch;
     expect(starts).toHaveLength(1);
-    expect((await dispatch.run(request)).ok).toBe(true);
+    expect((await dispatch.run({ ...request, uiLang: "zh-Hans" })).ok).toBe(true);
     expect((await dispatch.run(request)).ok).toBe(true);
     expect(starts).toHaveLength(3);
     expect(starts[0]).toBe(starts[1]);
@@ -83,7 +83,7 @@ test("a local success receipt cannot mask a different request with the same expl
     const dispatch = client.model<DemosModel>("demos").commands.dispatch;
     const args = { ask: "A", bot: "content", idempotencyKey: "1" };
     expect((await dispatch.run(args)).ok).toBe(true);
-    expect((await dispatch.run(args)).ok).toBe(true);
+    expect((await dispatch.run({ ...args, uiLang: "th" })).ok).toBe(true);
     expect(await dispatch.run({ ...args, ask: "B" })).toMatchObject({ ok: false, error: { retryable: false } });
     expect(starts).toEqual(["1"]);
   } finally {

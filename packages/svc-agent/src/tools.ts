@@ -1624,7 +1624,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         toBot: { type: "string", description: "Destination persistent bot identifier." },
         toRole: { type: "string", description: "Optional specialist role: general, editor, curator, or clerk." },
-        summary: { type: "string", description: "Concise handoff summary of findings so far." },
+        summary: {
+          type: "string",
+          description: "Summarize findings in the user's conversation language. Specify it if the deliverable uses a different language.",
+        },
         ask: { type: "string", description: "Specific task instruction for the destination bot." },
         includeWorkspace: { type: "boolean", description: "Forward the current /workspace archive to the destination bot." },
       },

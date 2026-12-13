@@ -504,6 +504,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
           ...(input.uses !== undefined ? { uses: input.uses } : {}),
           ask: input.ask,
+          ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.plugins !== undefined ? { plugins: input.plugins } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
           ...(input.tainted !== undefined ? { tainted: input.tainted } : {}),
@@ -628,6 +629,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const asker = requireAsker(ctx.asker);
         const attachments = parseInputAttachments(input.attachments);
         return runner.say(asker, input.job, input.text, {
+          ...(input.uiLang && { uiLang: input.uiLang }),
           ...(attachments ? { attachments } : {}),
           ...(input.soul !== undefined ? { soul: input.soul } : {}),
           ...(input.pluginSchemas !== undefined ? { pluginSchemas: input.pluginSchemas } : {}),
@@ -842,6 +844,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           ...(input.toRole !== undefined ? { toRole: input.toRole } : {}),
           summary: input.summary,
           ask: input.ask,
+          ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
       },

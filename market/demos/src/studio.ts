@@ -1184,10 +1184,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         pendingStarts.delete(receiptKey);
         await ctx.data.remove(LOCAL_RECEIPTS_STORE_TYPE, receiptKey).catch(() => {});
       };
-      const started = await agent.call("start", { id, ...request }).catch(async (err: unknown) => {
-        if (!retryId && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
-        throw err;
-      });
+      const started = await agent
+        .call("start", { id, ...request, ...(options.uiLang && { uiLang: options.uiLang }) })
+        .catch(async (err: unknown) => {
+          if (!retryId && (agentLimitMessage(err) || agentQueueFullMessage(err))) await clearPending();
+          throw err;
+        });
       await clearPending();
       if (disposed) {
         return {
@@ -1493,6 +1495,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const steer = async (input: {
     readonly text: string;
+    readonly uiLang?: string;
     readonly job?: string;
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
@@ -1535,6 +1538,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const res = await agent.call("say", {
         job: target.job,
         text: input.text,
+        ...(input.uiLang && { uiLang: input.uiLang }),
         ...(trimmedSoul !== "" ? { soul: trimmedSoul } : {}),
         ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
         ...(allAttachments.length > 0
@@ -1687,6 +1691,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const branchCheckpoint = async (input: {
     readonly seq: number;
     readonly ask: string;
+    readonly uiLang?: string;
     readonly job?: string;
     readonly bot?: string;
   }): Promise<ActionOutcome<DispatchResult>> => {
@@ -1701,6 +1706,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     return dispatch({
       ask: input.ask,
+      ...(input.uiLang && { uiLang: input.uiLang }),
       bot: input.bot?.trim() || target.bot,
       role: target.role,
       scope: "city",

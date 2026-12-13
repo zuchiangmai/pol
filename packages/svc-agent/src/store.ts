@@ -127,6 +127,7 @@ export interface AgentEventRow {
 
 export interface CreateJobInput {
   readonly city: string;
+  readonly uiLang?: string;
   readonly goalPrompt?: string;
   readonly asker: string;
   readonly owner?: string;
@@ -1048,6 +1049,7 @@ export class AgentStore {
           jobId: id,
           asker: input.asker,
           prompt: input.ask,
+          ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.goalPrompt !== undefined ? { goalPrompt: input.goalPrompt } : {}),
           at: input.now,
           digest,

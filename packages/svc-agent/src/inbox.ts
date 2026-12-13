@@ -38,6 +38,7 @@ interface StartReceipt {
 }
 
 interface Incoming extends StartReceipt {
+  readonly uiLang?: string;
   readonly goalPrompt?: string;
   readonly jobId: string;
   readonly asker: string;
@@ -60,6 +61,17 @@ interface Dispatch {
 
 export const inputDigest = hashCommandInput;
 
+function uiLanguageTag(raw?: string): string | null {
+  if (!raw || raw.length > 32) return null;
+  try {
+    const { language, script } = new Intl.Locale(raw);
+    if (!language || language === "und") return null;
+    return script ? `${language}-${script}` : language;
+  } catch {
+    return null;
+  }
+}
+
 const SCHEMA = `
   create table if not exists agent_inputs (
     seq integer primary key,
@@ -72,6 +84,7 @@ const SCHEMA = `
     kind text not null,
     prompt text not null,
     goal_prompt text,
+    ui_lang text,
     delivery text,
     call_id text,
     tool text,
@@ -113,6 +126,10 @@ export class AgentInbox {
     if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'goal_prompt'").get()) {
       db.exec("alter table agent_inputs add column goal_prompt text");
     }
+    if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'ui_lang'").get()) {
+      db.exec("alter table agent_inputs add column ui_lang text");
+    }
+    db.exec("create index if not exists agent_input_language on agent_inputs(job_id, asker, seq) where ui_lang is not null");
     if (!db.prepare("select 1 from pragma_table_info('agent_inputs') where name = 'delivery'").get()) {
       db.exec("alter table agent_inputs add column delivery text");
     }
@@ -134,6 +151,15 @@ export class AgentInbox {
 
   resumePrompt(job: AgentJobRow, seq: number) {
     return resumeInstruction(this.db, job, seq);
+  }
+
+  uiLanguage(jobId: string, asker: string): string | undefined {
+    const row = this.db
+      .prepare(`select ui_lang from agent_inputs where job_id = ? and asker = ? and ui_lang is not null
+      and (dispatched_at is not null or (kind in ('start', 'say') and state in ('cancelled', 'interrupted')))
+      order by seq desc limit 1`)
+      .get(jobId, asker);
+    return typeof row?.ui_lang === "string" ? row.ui_lang : undefined;
   }
 
   enqueue(input: Incoming, kind: "start" | "say" | "steer" | "approval" | "resume", approval?: Dispatch["approval"]): void {
@@ -164,8 +190,8 @@ export class AgentInbox {
     const decision = approval?.decision;
     this.db
       .prepare(`insert into agent_inputs
-      (city, asker, client_id, digest, job_id, task_id, kind, prompt, goal_prompt, delivery, call_id, tool, tool_input, allowed, accepted_at)
-      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (city, asker, client_id, digest, job_id, task_id, kind, prompt, goal_prompt, ui_lang, delivery, call_id, tool, tool_input, allowed, accepted_at)
+      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         String(job.city),
         asker,
@@ -176,6 +202,7 @@ export class AgentInbox {
         kind,
         prompt,
         input.goalPrompt ?? null,
+        uiLanguageTag(input.uiLang),
         delivery,
         decision?.callId ?? null,
         decision?.tool ?? null,

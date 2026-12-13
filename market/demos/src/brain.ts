@@ -427,6 +427,7 @@ export function createBrainOperations(deps: {
           toRole: dstResolved.bot.role,
           summary: input.summary,
           ask: input.ask,
+          ...(input.uiLang && { uiLang: input.uiLang }),
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
         if (!isDisposed()) {
@@ -464,6 +465,7 @@ export function createBrainOperations(deps: {
       ask: `[Handoff from ${srcResolved.bot.name}]\nSummary: ${input.summary}\n\nTask: ${input.ask}`,
       bot: dstResolved.bot.id,
       role: dstResolved.bot.role,
+      ...(input.uiLang && { uiLang: input.uiLang }),
       scope: "city",
     });
     if (!dispatched.ok) return dispatched;

@@ -216,6 +216,8 @@ const BOT_STATUS_SHAPE = {
   },
 } as const satisfies FieldShape;
 
+const UI_LANG = { type: "string", doc: "Optional UI language tag for replies when no conversation language is available." } as const;
+
 export const description = service({
   $type: "svc",
   v: 1,
@@ -244,6 +246,7 @@ export const description = service({
             doc: "Optional caller-requested atomic sub-capabilities (records, blobs, vision, web, art) narrowed against the capability profile.",
           },
           ask: { type: "string", doc: "The user prompt to execute." },
+          uiLang: UI_LANG,
           plugins: {
             type: "list",
             items: { type: "string" },
@@ -345,6 +348,7 @@ export const description = service({
         fields: {
           job: { type: "string" },
           text: { type: "string" },
+          uiLang: UI_LANG,
           attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional follow-up files staged into /workspace/inputs/." },
           soul: { type: "string", doc: "Optional updated system-layer bot persona." },
           pluginSchemas: { type: "string", doc: "Optional refreshed device plugin command schemas." },
@@ -632,6 +636,7 @@ export const description = service({
           toRole: { type: "string", doc: "Optional specialist role for destination bot." },
           summary: { type: "string", doc: "Concise handoff summary from source bot." },
           ask: { type: "string", doc: "Task instruction for destination bot." },
+          uiLang: UI_LANG,
           includeWorkspace: { type: "boolean", doc: "Import source bot workspace archive into destination bot." },
         },
       },

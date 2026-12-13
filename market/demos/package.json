@@ -24,6 +24,7 @@
     "@pol/app-kit": "*",
     "@pol/contract": "*",
     "@pol/device": "*",
+    "@pol/locale": "*",
     "@pol/page-testing": "*",
     "@pol/ui": "*",
     "@pol/ui-kit": "*",

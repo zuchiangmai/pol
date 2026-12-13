@@ -61,6 +61,7 @@ export type RequestedScope = DemosScope | "self";
 
 export interface DispatchOptions {
   readonly ask: string;
+  readonly uiLang?: string;
   readonly bot?: string;
   readonly role?: AgentRoleId;
   readonly scope?: RequestedScope;
@@ -139,6 +140,7 @@ export interface SaveRoutineInput {
 }
 
 export interface HandoffBotOptions {
+  readonly uiLang?: string;
   readonly toBot: string;
   readonly summary: string;
   readonly ask: string;
@@ -195,6 +197,7 @@ export interface DemosCommandOps {
   resume(input: { readonly job: string; readonly seq: number }): Promise<ActionOutcome<{ job: string; state: string }>>;
   steer(input: {
     readonly text: string;
+    readonly uiLang?: string;
     readonly job?: string;
     readonly attachments?: readonly DemosAttachment[];
     readonly includeLocalPluginContext?: boolean;
@@ -208,6 +211,7 @@ export interface DemosCommandOps {
   branchCheckpoint(input: {
     readonly seq: number;
     readonly ask: string;
+    readonly uiLang?: string;
     readonly job?: string;
     readonly bot?: string;
   }): Promise<ActionOutcome<DispatchResult>>;
@@ -264,6 +268,8 @@ function memoryIdempotencyStore(): IdempotencyStore {
     },
   };
 }
+
+const uiLang = s.optional(s.doc(s.string(32), "Fallback language for replies when the conversation has no clear language"));
 
 const attachmentSchema = s.object({
   name: s.doc(s.string(200), "Attachment filename staged in the cloud workspace"),
@@ -847,6 +853,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         toBot: s.doc(s.string(80), "Destination Agent identifier"),
         ask: s.doc(s.string(10_000), "Task instruction for the destination Agent"),
+        uiLang,
         summary: s.optional(s.doc(s.string(4000), "Concise handoff summary from the current Agent")),
         fromBot: s.optional(s.doc(s.string(80), "Source Agent identifier (defaults to active Agent)")),
         fromJob: s.optional(s.doc(s.string(120), "Optional source job identifier")),
@@ -888,6 +895,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           toBot,
           summary,
           ask,
+          ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.fromBot !== undefined ? { fromBot: args.fromBot } : {}),
           ...(args.fromJob !== undefined ? { fromJob: args.fromJob } : {}),
           ...(args.includeWorkspace !== undefined ? { includeWorkspace: args.includeWorkspace } : {}),
@@ -901,6 +909,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       args: s.object({
         seq: s.doc(s.int(), "Checkpoint sequence number to branch from"),
         ask: s.doc(s.string(10_000), "Instruction to execute on the branched workspace"),
+        uiLang,
         job: s.optional(s.doc(s.string(120), "Source job identifier (defaults to active task)")),
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier")),
       }),
@@ -936,6 +945,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         return ops.branchCheckpoint({
           seq: args.seq,
           ask,
+          ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.bot !== undefined ? { bot: args.bot } : {}),
         });
@@ -1116,6 +1126,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "write",
       args: s.object({
         ask: s.doc(s.string(20_000), "Message or instruction for the Agent"),
+        uiLang,
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
         role: s.optional(s.doc(s.oneOf("editor", "curator", "clerk", "general"), "Optional specialist role override")),
         scope: s.optional(s.doc(s.oneOf("self", "city"), "Optional Personal or City scope override")),
@@ -1186,7 +1197,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         }
         const idemKey = args.idempotencyKey?.trim();
         const { me, city } = ops.snapshot();
-        const request = idemKey ? hashCommandInput({ ...args, ask, attachments: undefined, me, city }) : "";
+        const request = idemKey ? hashCommandInput({ ...args, ask, attachments: undefined, uiLang: undefined, me, city }) : "";
         const files = idemKey && args.attachments ? hashCommandInput({ files: args.attachments }) : "";
         if (idemKey) {
           const cached = dispatchCache.get(idemKey);
@@ -1205,6 +1216,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         }
         const outcome = await ops.dispatch({
           ask,
+          ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.bot !== undefined ? { bot: args.bot } : {}),
           ...(args.role !== undefined ? { role: args.role } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
@@ -1295,6 +1307,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
       effect: "write",
       args: s.object({
         text: s.doc(s.string(10_000), "Steering instruction or follow-up message"),
+        uiLang,
         job: s.optional(s.doc(s.string(120), "Task job identifier (defaults to active task)")),
         attachments: s.optional(
           s.doc(s.array(attachmentSchema, 20), "Up to 20 files to include with the message, each with a filename, MIME type and content"),
@@ -1330,6 +1343,7 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         }
         return ops.steer({
           text,
+          ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.job !== undefined ? { job: args.job } : {}),
           ...(args.attachments !== undefined ? { attachments: args.attachments } : {}),
           ...(args.includeLocalPluginContext !== undefined ? { includeLocalPluginContext: args.includeLocalPluginContext } : {}),

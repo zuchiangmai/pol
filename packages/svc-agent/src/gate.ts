@@ -610,13 +610,6 @@ export class AgentGate {
     const progress = toolProgress(messages);
     if (progress === "stop")
       throw session.toolInterruption?.state === "stopped" ? session.toolInterruption : new AgentInterruption("no_progress");
-    if (progress === "redirect") {
-      const hint =
-        "The same tool calls returned the same results twice. Reuse those results and change the next step. If you cannot proceed, state the specific missing input.";
-      const first = messages[0];
-      if (first?.role === "system") messages[0] = { ...first, content: `${first.content}\n${hint}` };
-      else messages.unshift({ role: "system", content: hint });
-    }
     const rawTools = asArray(body.tools)?.filter((tool) => isToolOfferedToSession(tool, session));
     const requestedMax =
       typeof body.max_completion_tokens === "number" && Number.isFinite(body.max_completion_tokens)
@@ -634,6 +627,20 @@ export class AgentGate {
       this.opts.store.inbox.dispatchLive(session.lease, session.asker, offered);
       delete session.offeredInput;
       session.onInput?.(offered.prompt, session.previousReply);
+    }
+    const uiLang = session.lease && !session.routine ? this.opts.store.inbox.uiLanguage(session.jobId, session.asker) : undefined;
+    const hints: string[] = [];
+    if (uiLang) hints.push(`UI language: ${uiLang} (fallback only).`);
+    if (progress === "redirect") {
+      hints.push(
+        "The same tool calls returned the same results twice. Reuse those results and change the next step. If you cannot proceed, state the specific missing input.",
+      );
+    }
+    if (hints.length) {
+      const first = messages[0];
+      const hint = hints.join("\n");
+      if (first?.role === "system") messages[0] = { ...first, content: `${first.content}\n${hint}` };
+      else messages.unshift({ role: "system", content: hint });
     }
     const userHash = createHash("sha256").update(`${session.city}${session.asker}`).digest("hex").slice(0, 16);
     const commitAnswer = (answer: AgentChatAnswer) => {
