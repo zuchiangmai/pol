@@ -805,6 +805,108 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
   });
 
+  test("a composed Archive deck preserves the original public file recap only for history", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now();
+    const end = start + 60_000;
+    const ref = (key: string) => `${RESIDENT}~${key}`;
+    const event = ref("talk");
+    const speech = (text: string) => {
+      const blob = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text }] }));
+      return { event, start, end, title: "Talk", text: { file: blob.cid, size: blob.size } };
+    };
+    const take = speech("A public talk.");
+    const file = {
+      ...writeRawBlob(dir, buildSamplePptx()),
+      type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    };
+    const upload = { event, title: "Slides", kind: "file", file };
+    const photo = { ...writeRawBlob(dir, SAMPLE_PNG), type: "image/png" };
+    await put("ev/event", "talk", { title: "Opening", start, end, place: "Hall", about: "Reading" });
+    await put("tape/take", "speech", take);
+    await put("arc/file", "slides", upload);
+    await put("arc/file", "photo", { event, title: "The room", kind: "image", file: photo, from: [ref("speech")] });
+    advance(70_000);
+    const options = () => ({
+      storage,
+      city: CITY,
+      now: now(),
+      delay: 0,
+      since: 0,
+      manual: true,
+      review: true,
+      history: [],
+      is: (who: string | undefined) => who === RESIDENT,
+      keepBlob: (bytes: Uint8Array) => writeRawBlob(dir, bytes),
+    });
+    const initial = await nextRecap(options());
+    if (!initial) throw new Error("Missing file recap");
+    const { source } = initial;
+    const history = () => recapStillPublic(options(), source);
+    expect(source.from).toEqual([ref("speech"), ref("slides"), ref("photo")]);
+    expect(await recapStillPublic(options(), source, "delivery")).toBe(true);
+
+    const from = [ref("slides"), ref("tape-speech"), ref("photo")];
+    const deck = { event, title: "Slides", files: [file], pages: 3, take: ref("speech"), from };
+    await put("arc/deck", "composed", deck);
+    expect(await history()).toBe(true);
+    expect(await recapStillPublic(options(), source, "delivery")).toBe(false);
+    expect(source).toMatchObject({ presentation: file.cid });
+    const article = writeRawBlob(
+      dir,
+      utf8(JSON.stringify({ lang: "en", sections: [{ t: 1000, slide: 1, title: "Opening", paragraphs: [{ t: 1000, text: "A talk." }] }] })),
+    );
+    await put("arc/article", "story", { deck: ref("composed"), lang: "en", file: article.cid, size: article.size });
+    await put("arc/file", "copy", upload);
+    expect((await eventMaterials(options())).items).toMatchObject([{ decks: 1, article: "published", status: "published", ready: false }]);
+    expect((await eventMaterials(options(), { missingOnly: true })).total).toBe(0);
+    expect(await nextRecap(options())).toBeUndefined();
+    expect(await nextRecap({ ...options(), manual: false, review: false })).toBeUndefined();
+    expect(await history()).toBe(true);
+    expect(await recapStillPublic(options(), source, "delivery")).toBe(false);
+    const stale = { ...source, presentation: photo.cid };
+    expect(await recapStillPublic(options(), stale)).toBe(false);
+    const older = { id: source.id, from: source.from, event, pictures: source.pictures, reviewOnly: true };
+    expect(await recapStillPublic(options(), older)).toBe(true);
+    for (const cid of [file.cid, photo.cid]) {
+      const path = join(dir, "blobs", toHex(Cid.parse(cid).digest.subarray(0, 1)), cid);
+      renameSync(path, `${path}.paused`);
+      try {
+        expect(await history(), cid).toBe(false);
+      } finally {
+        renameSync(`${path}.paused`, path);
+      }
+    }
+
+    await put("arc/deck", "composed", { ...deck, from: [ref("copy")] });
+    expect(await history()).toBe(false);
+    await put("arc/deck", "composed", { ...deck, take: "" });
+    expect(await history()).toBe(false);
+    await put("tape/take", "other", take);
+    await put("arc/deck", "composed", { ...deck, take: ref("other") });
+    expect(await history()).toBe(false);
+    await put("arc/deck", "composed", deck);
+    expect(await history()).toBe(true);
+    await put("arc/file", "slides", { ...upload, private: true });
+    expect(await history()).toBe(false);
+    await put("arc/file", "slides", { ...upload, file: { ...file, size: file.size + 1 } });
+    expect(await history()).toBe(false);
+    await put("arc/file", "slides", { ...upload, file: { ...writeRawBlob(dir, buildSamplePdf()), type: "application/pdf" } });
+    expect(await history()).toBe(false);
+    await put("arc/file", "slides", upload);
+    expect(await history()).toBe(true);
+    await put("tape/take", "speech", speech("A different talk."));
+    expect(await history()).toBe(false);
+    await put("tape/take", "speech", take);
+    expect(await history()).toBe(true);
+    await put("arc/mark", ref("photo"), { to: "hide" });
+    expect(await history()).toBe(false);
+    await put("arc/mark", ref("photo"), { to: "open" });
+    expect(await history()).toBe(true);
+    await put("arc/mark", ref("slides"), { to: "drop" });
+    expect(await history()).toBe(false);
+  });
+
   test.each(["title", "link", "archive", "selected"] as const)(
     "select a workshop by %s and reuse its drafts",
     async (selection) => {

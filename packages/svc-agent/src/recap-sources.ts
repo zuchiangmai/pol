@@ -39,7 +39,7 @@ import { SessionTaintTracker } from "./taint.ts";
 import { detectMediaMime } from "./tools.ts";
 
 type FileEntry = FileMaterial["file"];
-type Slides = Pick<DeckMaterial, "files" | "title" | "event" | "take" | "sharer">;
+type Slides = Pick<DeckMaterial, "files" | "title" | "event" | "take" | "sharer" | "from">;
 interface Recording {
   readonly ref: string;
   readonly at: number;
@@ -361,6 +361,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
   const eventRecordings = byLink(takes, (x) => x.body.event);
   const unbound = new Map(takes.filter((t) => !t.body.event).map((t) => [ref(t), t]));
   const candidates: Candidate[] = [];
+  const history = typeof photosFor === "object" ? photosFor : undefined;
   for (const ev of events) {
     if ((filter.slug && selectedEvent !== ev) || !inPeriod(ev.body.start, now, filter.period, ev.body.tz)) continue;
     const event = here(ev.ref);
@@ -369,6 +370,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
     const trusted = (item: { by: string }) => speakers.has(resolveCityDid(view, item.by));
     const readable = (item: { by: string; key: string }) => !blocked.has(ref(item)) && (trusted(item) || opts.review === true);
     const materials = (eventFiles.get(event) ?? []).filter(readable);
+    const original = history && materials.find((f) => ref(f) === history.from[1] && f.body.kind === "file" && isSlides(f.body.file));
     const linked = (eventLinks.get(event) ?? []).filter(readable);
     const eventDecks: Item<Slides>[] = (eventSlides.get(event) ?? []).filter(readable);
     const selected = new Map((eventRecordings.get(event) ?? []).filter(readable).map((t) => [ref(t), t]));
@@ -486,6 +488,19 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
       );
       let attached = photosFor === "schedule" ? eligible.slice(0, MAX_SESSION_PHOTOS) : eligible.slice(-MAX_SESSION_PHOTOS);
       if (!manual && Math.max(ev.body.end, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
+      const file = deck.body.files[0];
+      const sessionDeckRef =
+        original &&
+        recording.take &&
+        explicit === recording.ref &&
+        recording.ref === history?.from[0] &&
+        deck.body.from?.some((value) => here(value) === ref(original)) &&
+        deck.body.files.length === 1 &&
+        file?.cid === original.body.file.cid &&
+        file.size === original.body.file.size &&
+        presentationFile(file) === presentationFile(original.body.file)
+          ? ref(original)
+          : deckRef;
       const sessionId = (selectedPhotos: typeof eligible) =>
         sha256Hex(
           JSON.stringify([
@@ -494,14 +509,14 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
             recording.ref,
             transcript ?? recording.parts ?? recording.audio?.cid,
             ...(transcript && recording.parts ? [recording.parts, recording.durationMs] : []),
-            deckRef,
+            sessionDeckRef,
             ...(url ? [deck.cid] : []),
             deck.body.files.map((f) => f.cid),
             selectedPhotos.map((f) => f.body.file.cid),
           ]),
         ).slice(0, 32);
       const priorPhotos = (refs: readonly string[]) => eligible.filter((p) => refs.includes(`${p.by}~${p.key}`));
-      if (typeof photosFor === "object" && sessionId(attached) !== photosFor.id) attached = priorPhotos(photosFor.from);
+      if (history && sessionId(attached) !== history.id) attached = priorPhotos(history.from);
       if (
         photosFor === "schedule" &&
         !manual &&
@@ -637,9 +652,16 @@ export async function recapStillPublic(
       (item) =>
         item.event === source.event &&
         item.id === source.id &&
+        (!("presentation" in source) || source.presentation === item.deck.body.files[0]?.cid) &&
         (phase === "history" || item.article === "missing") &&
         source.pictures.every(
-          (p) => p.slide !== undefined || item.photos.some((f) => f.body.file.cid === p.cid && `${f.by}~${f.key}` === p.ref),
+          (p) =>
+            p.slide !== undefined ||
+            (item.photos.some(
+              (f) =>
+                f.body.file.cid === p.cid && f.body.file.type === p.mime && f.body.file.size === p.size && `${f.by}~${f.key}` === p.ref,
+            ) &&
+              hasStoredBlob(opts.storage, p.cid, p.size)),
         ),
     )
   );
@@ -681,9 +703,8 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
     const flip = parseHeld(held, DeckFlips, city)
       .filter((f) => here(f.key) === deckRef && (office.includes(f.by) || f.by === candidate.deck.by))
       .sort((a, b) => b.at - a.at)[0];
-    const recorded = take?.body.turns?.find((t) =>
-      t.deck ? here(t.deck) === deckRef : t.src && t.src === candidate.deck.body.files[0]?.cid,
-    );
+    const presentation = candidate.deck.body.files[0]?.cid;
+    const recorded = take?.body.turns?.find((t) => (t.deck ? here(t.deck) === deckRef : t.src && t.src === presentation));
     const sync = flip?.body.src === "auto" ? recorded : (flip?.body ?? recorded);
     const turns = sync?.flips
       .filter((f) => f.t >= 0 && (sync.end === undefined || f.t < sync.end))
@@ -697,6 +718,7 @@ export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Pro
       id,
       event,
       from: [...new Set([recording.ref, deckRef, ...media.pictures.map((p) => p.ref)])],
+      ...(presentation ? { presentation } : {}),
       pictures: media.pictures,
       slideCount: media.slideCount,
       ...(turns?.length ? { flips: turns, ...(sync?.end !== undefined ? { flipEnd: sync.end } : {}) } : {}),
