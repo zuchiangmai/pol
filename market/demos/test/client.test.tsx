@@ -482,6 +482,7 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   await vi.waitFor(() => expect(box.querySelector('[aria-label="Needs Your Input"]')).not.toBeNull());
   expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
   expect(capturedStartInput?.bot).toBe("content");
+  expect(capturedStartInput?.uiLang).toBe("en");
   expect(capturedStartInput?.owner).toBe("did:zu:city");
   expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
   expect(box.textContent).toContain("Which editorial angle should we take?");
@@ -1148,10 +1149,12 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   resumed.focus();
   await vi.waitFor(() => expect(document.activeElement).toBe(resumed));
   expect(startPayloads).toHaveLength(2);
+  await applyLanguages(["zh-Hant-HK"]);
   setTextarea(resumed, "Finish the second item");
   resumed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
-  expect(sayPayloads[0]).toMatchObject({ job: "dm_p0_2", text: "Finish the second item" });
+  expect(sayPayloads[0]).toMatchObject({ job: "dm_p0_2", text: "Finish the second item", uiLang: "zh-Hant" });
+  await applyLanguages(["en"]);
   expect(startPayloads).toHaveLength(2);
 
   await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
@@ -1831,6 +1834,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   expect(handoffPayload?.owner).toBe("did:zu:city");
   expect(handoffPayload?.fromJob).toBe("job_brain_1");
   expect(handoffPayload?.ask).toBe("Synthesize talk article");
+  expect(handoffPayload?.uiLang).toBe("en");
   expect(handoffPayload?.includeWorkspace).toBe(false);
   expect(JSON.stringify(handoffPayload)).not.toContain("unsent.md");
   await vi.waitFor(() => expect(box.textContent).toContain("The talk article is ready."));

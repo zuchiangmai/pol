@@ -131,6 +131,11 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
     if (/\barchive\b|档案/.test(text)) return { kind: "publish", target: "arc/item" };
     return { kind: "publish" };
   }
+  const topicQuestion =
+    /^(?:请问[，,]?)?(?:现在|目前|最近|近期|今天)?有?(?:哪些|什么)(?:活动|演讲|讲座|素材|材料)(?:[的，,、]?(?:素材|材料))?(?:可以|适合|能)(?:整理|写)[成为](?:图文稿|文章)[。?？]?$/.test(
+      text.replace(/\s+/g, ""),
+    );
+  if (topicQuestion) return previous.kind === "answer" ? { kind: "shortlist", count: 1 } : previous;
   const shortlistOnly =
     /\b(?:shortlist only|only (?:a |the )?(?:list|shortlist|candidates)|(?:don['’]t|do not|never) (?:write|draft))\b|(?:只要|只给|只列|只挑|只选).*(?:候选|列表|清单|演讲)|(?:不必|不要|别|不用)写/.test(
       text,

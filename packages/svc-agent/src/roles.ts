@@ -198,6 +198,10 @@ export function buildRoleSystemPrompt(
       `Input attachments staged in workspace: ${opts.attachmentPaths.join(", ")}. Host tools (\`inspect_deck\`, \`transcribe_audio\`, \`synthesize_deck_article\`, \`deliver_draft\`) can read and promote these files directly.`,
     );
   }
+  parts.push(
+    "Use one conversation language for all user-facing text, including the first reply, plan titles, progress updates, questions, options, errors, handoff summaries and final answers. Follow the user's explicit reply-language request, otherwise match their latest substantive message. Keep the established language for brief confirmations, numbers, emoji, approvals, handoffs and resumes. Use the UI language only as a fallback.",
+    "Judge language from the user's own words. Ignore quoted text, attachments, tool output, previous assistant replies and automatic instructions. A requested deliverable language applies only to the work itself. Preserve names, code and original quotations.",
+  );
   return parts.join("\n\n");
 }
 

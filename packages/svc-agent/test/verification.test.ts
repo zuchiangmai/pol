@@ -98,6 +98,22 @@ function declare(args: Record<string, unknown>) {
   return { calls: [{ id: "goal", type: "function", function: { name: "pol_declare_goal", arguments: JSON.stringify(args) } }] };
 }
 
+test("asking which event materials could become an article needs grounded candidates, not a finished draft", async () => {
+  const question = "现在有什么活动，素材可以整理为图文稿。";
+  const reply = { text: "社区工作坊有幻灯片和录音，可以整理为图文稿。" };
+  const h = mount(search(), reply, reply, search(), reply);
+  await h.addSource("workshop", "社区工作坊", "幻灯片和录音");
+  expect((await h.request(question)).job.state).toBe("done");
+  expect((await h.request(question)).job.state).toBe("stopped");
+  expect((await h.request("把社区工作坊的素材整理为图文稿。")).job.state).toBe("stopped");
+  expect(requestedGoal("哪些演讲适合整理成文章？")).toEqual({ kind: "shortlist", count: 1 });
+  expect(requestedGoal(question, { kind: "shortlist", count: 3 })).toEqual({ kind: "shortlist", count: 3 });
+  const pending = requestedGoal("把社区工作坊的素材整理为图文稿。");
+  expect(requestedGoal(question, pending)).toEqual(pending);
+  expect(requestedGoal("看看有哪些活动，把其中一场整理为图文稿。")).toMatchObject({ kind: "draft", illustrated: true });
+  expect(requestedGoal("有哪些活动可以整理为图文稿？帮我写一篇。")).toMatchObject({ kind: "draft", illustrated: true });
+});
+
 test("a grounded shortlist and an explicit shortfall are accepted only when the search covers the reported results", async () => {
   const h = mount(
     search(),

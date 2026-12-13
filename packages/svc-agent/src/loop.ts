@@ -151,6 +151,7 @@ export interface StartAttachmentInput {
 }
 
 export interface StartJobInput {
+  readonly uiLang?: string;
   readonly id?: string;
   readonly bot?: string;
   readonly soul?: string;
@@ -174,12 +175,14 @@ export interface StartJobInput {
 }
 
 export interface SayJobOptions {
+  readonly uiLang?: string;
   readonly attachments?: readonly StartAttachmentInput[];
   readonly soul?: string;
   readonly pluginSchemas?: string;
 }
 
 export interface HandoffBotInput {
+  readonly uiLang?: string;
   readonly fromJob?: string;
   readonly fromBot: string;
   readonly toBot: string;
@@ -706,9 +709,10 @@ export class AgentRunner {
     const plugins: readonly string[] | undefined = narrowed ? [...narrowed.plugins, ...nonCityDevicePlugins] : requestedPlugins;
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
-    const digest = inputDigest({ ...input, id: undefined, ask, owner });
+    const digest = inputDigest({ ...input, id: undefined, uiLang: undefined, ask, owner });
     const receipt = {
       digest,
+      ...(input.uiLang && { uiLang: input.uiLang }),
       ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
       ...(bgTrigger?.kind === "handoff" && typeof bgTrigger.eventPayload.ask === "string"
         ? { goalPrompt: bgTrigger.eventPayload.ask }
@@ -1211,6 +1215,7 @@ export class AgentRunner {
     }
 
     const handoffPrompt = `[Handoff from ${fromBot}]\nSummary: ${summary}\n\nTask: ${ask}`;
+    const uiLang = input.uiLang ?? (srcJob && this.store.inbox.uiLanguage(srcJob.id, asker));
     const eventPayload: Record<string, unknown> = {
       fromBot,
       toBot,
@@ -1232,6 +1237,7 @@ export class AgentRunner {
           owner,
           ...(input.toRole !== undefined ? { role: input.toRole } : {}),
           ask: handoffPrompt,
+          ...(uiLang && { uiLang }),
         },
         {
           kind: "handoff",
@@ -1517,7 +1523,7 @@ export class AgentRunner {
 
     const now = this.now();
     this.store.inbox.enqueue(
-      { jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts) },
+      { jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts), ...(opts?.uiLang && { uiLang: opts.uiLang }) },
       resumeSeq !== undefined ? "resume" : steering ? "steer" : "say",
     );
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
