@@ -95,7 +95,7 @@ function modelOf(mine = true) {
   return { model, shows, pins };
 }
 
-async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed; face: () => PlazaFace }> {
+async function up(m: PlazaModel): Promise<{ app: ReturnType<Context["use"]>; frame: Framed; face: () => PlazaFace }> {
   root = new Context();
   await root.use(ViewService);
   await root.use(renderer);

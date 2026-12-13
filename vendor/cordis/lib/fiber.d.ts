@@ -76,7 +76,7 @@ export declare namespace Fiber {
  * Runtime instantiation of a component created by `ctx.use()`, managing its
  * dependency state, configuration, effects and lifecycle transitions.
  */
-export declare class Fiber<T = unknown> implements PromiseLike<T | undefined> {
+export declare class Fiber<T = unknown> {
     parent: Context;
     config: any;
     inject: Dict<any>;
@@ -193,8 +193,14 @@ export declare class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     private _setEpoch;
     private _reload;
     private _unload;
-    /** @deprecated Use `await fiber` or `fiber.then()` instead. */
     await(): Promise<T | undefined>;
+    protected _result(): T | undefined;
+    restart(): Promise<void>;
+    update(config: any, noCommit?: boolean): Promise<void>;
+    private _commitUpdate;
+}
+export declare class ComponentFiber<T = unknown> extends Fiber<T> implements PromiseLike<T | undefined> {
+    update(config: any, noCommit?: boolean): Promise<void>;
     /**
      * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
      * - rejected with the failure, if the fiber is `FAILED`;
@@ -202,7 +208,8 @@ export declare class Fiber<T = unknown> implements PromiseLike<T | undefined> {
      * - resolved with `undefined` otherwise.
      */
     then<R1 = T | undefined, R2 = never>(onFulfilled?: ((value: T | undefined) => R1 | PromiseLike<R1>) | null, onRejected?: ((reason: any) => R2 | PromiseLike<R2>) | null): Promise<R1 | R2>;
-    restart(): Promise<void>;
-    update(config: any, noCommit?: boolean): Promise<void>;
-    private _update;
 }
+export declare class PluginFiber extends Fiber<PluginFiber> {
+    protected _result(): this;
+}
+export type PluginHandle = PluginFiber & PromiseLike<PluginFiber>;

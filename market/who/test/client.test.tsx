@@ -81,7 +81,7 @@ function modelOf(
   return { model, asked };
 }
 
-async function up(model: WhoModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed }> {
+async function up(model: WhoModel): Promise<{ app: ReturnType<Context["use"]>; frame: Framed }> {
   root = new Context();
   await root.use(ViewService);
   await root.use(renderer);

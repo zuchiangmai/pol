@@ -105,7 +105,7 @@ function modelOf(exhibits: readonly (typeof EXHIBIT)[] = [EXHIBIT]): { model: Ga
   return { model, asked };
 }
 
-async function up(m: GardenModel): Promise<{ app: ReturnType<Context["plugin"]>; frame: Framed }> {
+async function up(m: GardenModel): Promise<{ app: ReturnType<Context["use"]>; frame: Framed }> {
   root = new Context();
   await root.use(ViewService);
   await root.use(renderer);

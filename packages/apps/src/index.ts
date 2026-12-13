@@ -1781,7 +1781,7 @@ export class AppsService extends Service {
   private async collect(app: Installed, withClient: boolean, mount: AppMount): Promise<void> {
     if (!mount.current()) return;
     const entry = this.loader?.store[rowId(app.id)];
-    const failed: unknown = await entry?.innerFiber?.then(
+    const failed: unknown = await entry?.innerFiber?.await().then(
       () => undefined,
       (err: unknown) => err,
     );
@@ -1796,13 +1796,13 @@ export class AppsService extends Service {
     }
     if (!withClient || !this.modulesOf(app)?.client) return;
     const clientEntry = this.loader?.store[clientRowId(app.id)];
-    const outerFailed: unknown = await clientEntry?.outerFiber?.then(
+    const outerFailed: unknown = await clientEntry?.outerFiber?.await().then(
       () => undefined,
       (err: unknown) => err,
     );
     const innerFailed: unknown =
       outerFailed ??
-      (await clientEntry?.innerFiber?.then(
+      (await clientEntry?.innerFiber?.await().then(
         () => undefined,
         (err: unknown) => err,
       ));

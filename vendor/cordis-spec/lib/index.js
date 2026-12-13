@@ -150,7 +150,7 @@ export class Spec {
                 delete ctx[Spec.key];
             this._failure = undefined;
             this._stop();
-            const task = this._innerFiber?.then(noop, noop) ?? Promise.resolve();
+            const task = this._innerFiber?.await().then(noop, noop) ?? Promise.resolve();
             callHost(host, host.detach, this, task);
             return task;
         }, 'spec');
@@ -335,7 +335,7 @@ export class Spec {
     get inertia() {
         return this.ctx.fiber.inertia
             ?? this._outerFiber?.inertia
-            ?? (this._innerFiber?.uid === null ? this._innerFiber.then(noop, noop) : undefined)
+            ?? (this._innerFiber?.uid === null ? this._innerFiber.await().then(noop, noop) : undefined)
             ?? this._runtime?.['_pending']();
     }
     /** Wait until all pending work of this spec and its inner fiber have settled. */
@@ -343,7 +343,7 @@ export class Spec {
         await Promise.resolve();
         for (let task = this.inertia; task; task = this.inertia)
             await task;
-        await this.ctx.fiber;
+        await this.ctx.fiber.await();
         if (this._failure)
             throw this._failure.error;
         await this._outerFiber;

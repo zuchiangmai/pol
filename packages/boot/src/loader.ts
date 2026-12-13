@@ -319,7 +319,7 @@ export class PolLoader implements SpecHost {
     await this.pushGroupUpdate(group, next);
     const created = this.entryAt(id);
     if (created) {
-      await created.spec.ctx.fiber;
+      await created.spec.ctx.fiber.await();
       await drainSpec(created.spec);
     }
     return id;
@@ -366,9 +366,15 @@ export class PolLoader implements SpecHost {
     const next = this.rowsOfGroup(parentGroup).filter((item) => item.id !== id);
     this.groupRows.set(parentGroup, next);
     const unload = this.pushGroupUpdate(parentGroup, next)
-      .then(() => parentGroup.ctx.fiber.then(ignore, ignore))
+      .then(() => parentGroup.ctx.fiber.await().then(ignore, ignore))
       .then(() => drainSpec(entry.spec))
-      .then(() => Promise.all([entry.spec.ctx.fiber.then(ignore, ignore), outer?.then(ignore, ignore), inner?.then(ignore, ignore)]))
+      .then(() =>
+        Promise.all([
+          entry.spec.ctx.fiber.await().then(ignore, ignore),
+          outer?.await().then(ignore, ignore),
+          inner?.await().then(ignore, ignore),
+        ]),
+      )
       .then(ignore, ignore);
     this.detaching.add(unload);
     void unload.finally(() => this.detaching.delete(unload));

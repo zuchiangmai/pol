@@ -1,7 +1,7 @@
 import { defineProperty, Dict } from './cosmokit.ts'
 import { StandardSchemaV1 } from './standard-schema.ts'
 import { Context } from './context.ts'
-import { Fiber } from './fiber.ts'
+import { ComponentFiber, Fiber, PluginFiber, PluginHandle } from './fiber.ts'
 import { buildStack, DisposableList, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
@@ -157,14 +157,14 @@ declare module './context.ts' {
      * Run `callback` as a child component whenever all services in `deps` are
      * available, unloading and re-running it when a dependency changes.
      */
-    inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
+    inject(deps: Inject, callback: Component.Function<void>): PluginHandle
     /**
      * Instantiate `component` in the current context and return its `Fiber`.
-     * Awaiting the returned fiber waits until it settles; see `Fiber.then()`.
+     * Awaiting the returned fiber waits until it settles; see `ComponentFiber.then()`.
      */
-    use<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
-    /** @deprecated Use `ctx.use()` instead. */
-    plugin<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
+    use<P extends Component>(component: P, ...args: Component.Args<P>): ComponentFiber<Component.Instance<P>>
+    /** Await the registration to get the canonical Harness fiber. */
+    plugin<P extends Component>(component: P, ...args: Component.Args<P>): PluginHandle
   }
 }
 
@@ -303,22 +303,29 @@ export class RegistryService {
   }
 
   /** @see Context.inject */
-  inject(inject: Inject, callback: Component.Function<void>): Fiber<void> {
-    return this.use({ inject, apply: callback, name: callback.name })
+  inject(inject: Inject, callback: Component.Function<void>): PluginHandle {
+    return this.plugin({ inject, apply: callback, name: callback.name })
   }
 
-  /** @deprecated Use `registry.use()` instead. */
-  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
-    const getStack = options.getStack ?? buildStack()
-    return this.use(component, config, { ...options, getStack })
+  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options | (() => string[]) = {}): PluginHandle {
+    const opts = typeof options === 'function' ? { getStack: options } : options
+    const { inject, runtime } = this._prepare(component)
+    const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() })
+    const handle: PluginHandle = Object.create(fiber)
+    handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected)
+    return handle
   }
 
   /**
    * @param options - lifecycle hooks and stack-capture options for the fiber.
    * @see Context.use
    */
-  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
-    const getStack = options.getStack ?? buildStack()
+  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): ComponentFiber<Component.Instance<P>> {
+    const { inject, runtime } = this._prepare(component)
+    return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() })
+  }
+
+  private _prepare(component: Component) {
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
@@ -326,6 +333,6 @@ export class RegistryService {
 
     const [callback, target] = forwarded
     const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
+    return { inject: Inject.resolve(target.inject), runtime }
   }
 }

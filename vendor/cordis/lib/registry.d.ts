@@ -1,7 +1,7 @@
 import { Dict } from './cosmokit.ts';
 import { StandardSchemaV1 } from './standard-schema.ts';
 import { Context } from './context.ts';
-import { Fiber } from './fiber.ts';
+import { ComponentFiber, Fiber, PluginHandle } from './fiber.ts';
 import { DisposableList, symbols } from './utils.ts';
 export type Inject<M = Dict> = readonly (keyof M)[] | {
     readonly [K in keyof M]?: M[K];
@@ -85,14 +85,14 @@ declare module './context.ts' {
          * Run `callback` as a child component whenever all services in `deps` are
          * available, unloading and re-running it when a dependency changes.
          */
-        inject(deps: Inject, callback: Component.Function<void>): Fiber<void>;
+        inject(deps: Inject, callback: Component.Function<void>): PluginHandle;
         /**
          * Instantiate `component` in the current context and return its `Fiber`.
-         * Awaiting the returned fiber waits until it settles; see `Fiber.then()`.
+         * Awaiting the returned fiber waits until it settles; see `ComponentFiber.then()`.
          */
-        use<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>;
-        /** @deprecated Use `ctx.use()` instead. */
-        plugin<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>;
+        use<P extends Component>(component: P, ...args: Component.Args<P>): ComponentFiber<Component.Instance<P>>;
+        /** Await the registration to get the canonical Harness fiber. */
+        plugin<P extends Component>(component: P, ...args: Component.Args<P>): PluginHandle;
     }
 }
 /** Component registry installed as `ctx.registry`, managing component runtimes and fiber instantiations. */
@@ -150,12 +150,12 @@ export declare class RegistryService {
      */
     forEach(callback: (value: Component.Runtime, key: Function) => void): void;
     /** @see Context.inject */
-    inject(inject: Inject, callback: Component.Function<void>): Fiber<void>;
-    /** @deprecated Use `registry.use()` instead. */
-    plugin<P extends Component>(component: P, config?: any, options?: Fiber.Options): Fiber<Component.Instance<P>>;
+    inject(inject: Inject, callback: Component.Function<void>): PluginHandle;
+    plugin<P extends Component>(component: P, config?: any, options?: Fiber.Options | (() => string[])): PluginHandle;
     /**
      * @param options - lifecycle hooks and stack-capture options for the fiber.
      * @see Context.use
      */
-    use<P extends Component>(component: P, config?: any, options?: Fiber.Options): Fiber<Component.Instance<P>>;
+    use<P extends Component>(component: P, config?: any, options?: Fiber.Options): ComponentFiber<Component.Instance<P>>;
+    private _prepare;
 }

@@ -3,7 +3,7 @@ import { LoggerService } from './logger.js';
 import { ReflectService } from './reflect.js';
 import { RegistryService } from './registry.js';
 import { getTraceable, symbols } from './utils.js';
-import { Fiber } from './fiber.js';
+import { ComponentFiber } from './fiber.js';
 /** The context through which a component interacts with its environment. */
 export class Context {
     /** Symbol key for the root context (`ctx[Context.root]`). */
@@ -34,7 +34,7 @@ export class Context {
         const self = new Proxy(this, ReflectService['handler']);
         this[symbols.root] = self;
         this.baseUrl = undefined;
-        this.fiber = new Fiber(self, {}, Object.create(null), null);
+        this.fiber = new ComponentFiber(self, {}, Object.create(null), null);
         this.reflect = new ReflectService(self);
         this.registry = new RegistryService(self);
         this.events = new EventsService(self);

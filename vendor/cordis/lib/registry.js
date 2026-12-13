@@ -1,5 +1,5 @@
 import { defineProperty } from './cosmokit.js';
-import { Fiber } from './fiber.js';
+import { ComponentFiber, PluginFiber } from './fiber.js';
 import { buildStack, DisposableList, symbols, withProps } from './utils.js';
 function isApplicable(object) {
     return object && typeof object === 'object' && typeof object.apply === 'function';
@@ -199,19 +199,25 @@ export class RegistryService {
     }
     /** @see Context.inject */
     inject(inject, callback) {
-        return this.use({ inject, apply: callback, name: callback.name });
+        return this.plugin({ inject, apply: callback, name: callback.name });
     }
-    /** @deprecated Use `registry.use()` instead. */
     plugin(component, config, options = {}) {
-        const getStack = options.getStack ?? buildStack();
-        return this.use(component, config, { ...options, getStack });
+        const opts = typeof options === 'function' ? { getStack: options } : options;
+        const { inject, runtime } = this._prepare(component);
+        const fiber = new PluginFiber(this.ctx, config, inject, runtime, { ...opts, getStack: opts.getStack ?? buildStack() });
+        const handle = Object.create(fiber);
+        handle.then = (onFulfilled, onRejected) => fiber.await().then(() => fiber).then(onFulfilled, onRejected);
+        return handle;
     }
     /**
      * @param options - lifecycle hooks and stack-capture options for the fiber.
      * @see Context.use
      */
     use(component, config, options = {}) {
-        const getStack = options.getStack ?? buildStack();
+        const { inject, runtime } = this._prepare(component);
+        return new ComponentFiber(this.ctx, config, inject, runtime, { ...options, getStack: options.getStack ?? buildStack() });
+    }
+    _prepare(component) {
         // check if it's a valid component
         const forwarded = this._forward(component);
         if (!forwarded)
@@ -219,6 +225,6 @@ export class RegistryService {
         this.ctx.fiber.assertRunning();
         const [callback, target] = forwarded;
         const runtime = this._internal.get(callback) ?? this._create(callback, target);
-        return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack });
+        return { inject: Inject.resolve(target.inject), runtime };
     }
 }

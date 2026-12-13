@@ -4,7 +4,7 @@ import { LoggerService } from './logger.ts'
 import { ReflectService } from './reflect.ts'
 import { InjectKey, RegistryService } from './registry.ts'
 import { getTraceable, symbols } from './utils.ts'
-import { Fiber } from './fiber.ts'
+import { ComponentFiber } from './fiber.ts'
 
 /**
  * The properties `N:foo` of `C`, as the properties `foo` of an object.
@@ -67,7 +67,7 @@ export class Context {
     const self = new Proxy<this>(this, ReflectService['handler'])
     this[symbols.root] = self
     this.baseUrl = undefined
-    this.fiber = new Fiber(self, {}, Object.create(null), null)
+    this.fiber = new ComponentFiber(self, {}, Object.create(null), null)
     this.reflect = new ReflectService(self)
     this.registry = new RegistryService(self)
     this.events = new EventsService(self)

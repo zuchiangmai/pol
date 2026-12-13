@@ -159,7 +159,7 @@ function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
  * Runtime instantiation of a component created by `ctx.use()`, managing its
  * dependency state, configuration, effects and lifecycle transitions.
  */
-export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
+export class Fiber<T = unknown> {
   /**
    * Unique identifier within the registry; `0` for the root fiber and `null` once disposed.
    * @experimental
@@ -734,26 +734,16 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     })
   }
 
-  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
   async await(): Promise<T | undefined> {
     while (this._inertia) {
       await this._inertia
     }
     if (this._failure) throw this._failure.error
-    if (this._state === FiberState.ACTIVE) return this._instance
+    return this._result()
   }
 
-  /**
-   * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
-   * - rejected with the failure, if the fiber is `FAILED`;
-   * - resolved with the instance of the current execution, if the fiber is `ACTIVE` and its component is a class;
-   * - resolved with `undefined` otherwise.
-   */
-  then<R1 = T | undefined, R2 = never>(
-    onFulfilled?: ((value: T | undefined) => R1 | PromiseLike<R1>) | null,
-    onRejected?: ((reason: any) => R2 | PromiseLike<R2>) | null,
-  ): Promise<R1 | R2> {
-    return this.await().then(onFulfilled, onRejected)
+  protected _result(): T | undefined {
+    if (this._state === FiberState.ACTIVE) return this._instance
   }
 
   restart(): Promise<void> {
@@ -769,15 +759,16 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   update(config: any, noCommit = false): Promise<void> {
-    const task = this.ctx.fiber._update(config, noCommit)
+    const fiber = this.ctx.fiber
+    if (fiber.uid === null) throw new FiberError('DISPOSED')
+    const loaded = fiber._runner.epoch !== INACTIVE
+    const resolved = loaded ? fiber.resolveConfig(config) : undefined
+    const task = fiber._commitUpdate(config, noCommit, loaded, resolved)
     task.catch(() => {})
     return task
   }
 
-  private async _update(config: any, noCommit: boolean) {
-    if (this.uid === null) throw new FiberError('DISPOSED')
-    const loaded = this._runner.epoch !== INACTIVE
-    const resolved = loaded ? this.resolveConfig(config) : undefined
+  private async _commitUpdate(config: any, noCommit: boolean, loaded: boolean, resolved: unknown) {
     if (!noCommit) this.ctx.emit('internal/commit', this, config)
     this.config = config
     this._failure = undefined
@@ -799,3 +790,36 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }
   }
 }
+
+export class ComponentFiber<T = unknown> extends Fiber<T> implements PromiseLike<T | undefined> {
+  override update(config: any, noCommit = false): Promise<void> {
+    try {
+      return super.update(config, noCommit)
+    } catch (error) {
+      const task = Promise.reject(error)
+      task.catch(() => {})
+      return task
+    }
+  }
+
+  /**
+   * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
+   * - rejected with the failure, if the fiber is `FAILED`;
+   * - resolved with the instance of the current execution, if the fiber is `ACTIVE` and its component is a class;
+   * - resolved with `undefined` otherwise.
+   */
+  then<R1 = T | undefined, R2 = never>(
+    onFulfilled?: ((value: T | undefined) => R1 | PromiseLike<R1>) | null,
+    onRejected?: ((reason: any) => R2 | PromiseLike<R2>) | null,
+  ): Promise<R1 | R2> {
+    return this.await().then(onFulfilled, onRejected)
+  }
+}
+
+export class PluginFiber extends Fiber<PluginFiber> {
+  protected override _result() {
+    return this
+  }
+}
+
+export type PluginHandle = PluginFiber & PromiseLike<PluginFiber>

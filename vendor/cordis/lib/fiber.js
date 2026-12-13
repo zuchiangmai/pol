@@ -654,24 +654,17 @@ export class Fiber {
             this._inertia = undefined;
         });
     }
-    /** @deprecated Use `await fiber` or `fiber.then()` instead. */
     async await() {
         while (this._inertia) {
             await this._inertia;
         }
         if (this._failure)
             throw this._failure.error;
+        return this._result();
+    }
+    _result() {
         if (this._state === FiberState.ACTIVE)
             return this._instance;
-    }
-    /**
-     * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
-     * - rejected with the failure, if the fiber is `FAILED`;
-     * - resolved with the instance of the current execution, if the fiber is `ACTIVE` and its component is a class;
-     * - resolved with `undefined` otherwise.
-     */
-    then(onFulfilled, onRejected) {
-        return this.await().then(onFulfilled, onRejected);
     }
     restart() {
         const fiber = this.ctx.fiber;
@@ -687,15 +680,16 @@ export class Fiber {
         return task;
     }
     update(config, noCommit = false) {
-        const task = this.ctx.fiber._update(config, noCommit);
+        const fiber = this.ctx.fiber;
+        if (fiber.uid === null)
+            throw new FiberError('DISPOSED');
+        const loaded = fiber._runner.epoch !== INACTIVE;
+        const resolved = loaded ? fiber.resolveConfig(config) : undefined;
+        const task = fiber._commitUpdate(config, noCommit, loaded, resolved);
         task.catch(() => { });
         return task;
     }
-    async _update(config, noCommit) {
-        if (this.uid === null)
-            throw new FiberError('DISPOSED');
-        const loaded = this._runner.epoch !== INACTIVE;
-        const resolved = loaded ? this.resolveConfig(config) : undefined;
+    async _commitUpdate(config, noCommit, loaded, resolved) {
         if (!noCommit)
             this.ctx.emit('internal/commit', this, config);
         this.config = config;
@@ -719,5 +713,31 @@ export class Fiber {
             && this._runner.epoch === epoch && this.committed === committed) {
             this._effectiveConfig = resolved;
         }
+    }
+}
+export class ComponentFiber extends Fiber {
+    update(config, noCommit = false) {
+        try {
+            return super.update(config, noCommit);
+        }
+        catch (error) {
+            const task = Promise.reject(error);
+            task.catch(() => { });
+            return task;
+        }
+    }
+    /**
+     * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
+     * - rejected with the failure, if the fiber is `FAILED`;
+     * - resolved with the instance of the current execution, if the fiber is `ACTIVE` and its component is a class;
+     * - resolved with `undefined` otherwise.
+     */
+    then(onFulfilled, onRejected) {
+        return this.await().then(onFulfilled, onRejected);
+    }
+}
+export class PluginFiber extends Fiber {
+    _result() {
+        return this;
     }
 }

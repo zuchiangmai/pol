@@ -1,9 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import expected from "../vendor/cordis/upstream-differences.json" with { type: "json" };
-import { type AstNode, memberPropName, parseModule, walkAst } from "./ast.ts";
 
 const here = resolve(import.meta.dirname, "..");
 const suites = [
@@ -19,6 +18,7 @@ const suites = [
   "cordis-loader-rc9",
   "cordis-loader-resolve",
   "cordis-timer",
+  "loader-config-diff",
   "volatile-config",
 ];
 
@@ -28,50 +28,60 @@ function extract(repo: string, revision: string, paths: string[], target: string
   execFileSync("tar", ["-xf", "-", "-C", target], { input });
 }
 
-function adaptAwaitedHandles(file: string): number {
-  let code = readFileSync(file, "utf8");
-  const edits: { start: number; end: number; text: string }[] = [];
-  walkAst(parseModule(code, file), (node, parents) => {
-    if (node.type !== "VariableDeclarator") return;
-    const id = node.id as AstNode;
-    const init = node.init as AstNode | null;
-    if (id.type !== "Identifier" || init?.type !== "AwaitExpression") return;
-    const call = init.argument as AstNode;
-    if (call.type !== "CallExpression") return;
-    const method = memberPropName(call.callee as AstNode);
-    if (method !== "plugin" && method !== "inject") return;
-    const declarations = parents.at(-1)?.declarations;
-    if (!Array.isArray(declarations) || declarations.length !== 1) throw new Error("Unexpected grouped fiber declaration");
-    const handle = code.slice(call.start, call.end).replace(".plugin(", ".use(");
-    edits.push({ start: init.start, end: init.end, text: `${handle}; await ${id.name}` });
-  });
-  for (const { start, end, text } of edits.reverse()) code = code.slice(0, start) + text + code.slice(end);
-  writeFileSync(file, code);
-  return edits.length;
+const sharedPackages = ["cosmokit", "include", "loader", "schemastery", "timer"].map((name) => `vendor/${name}`);
+const loaderPackages = [
+  "vendor/group",
+  "vendor/hmr",
+  "packages/boot/app-boot",
+  "packages/boot/cmdline",
+  "packages/boot/hmr",
+  ...["atomic-write", "error", "home-paths", "launch-environment", "native-command", "official-bundles", "package-manifest"].map(
+    (name) => `packages/util/${name}`,
+  ),
+];
+
+function prepareHarness(root: string, harness: string, dependencies?: string): Record<string, string> {
+  const target = join(root, "dsh");
+  const packages = dependencies ? sharedPackages.concat(loaderPackages) : sharedPackages;
+  const tests = dependencies ? suites.concat("cordis-vendor-hmr-include", "loader-volatile-update") : suites;
+  extract(
+    harness,
+    expected.dsh,
+    [
+      ...tests.map((suite) => `scripts/${suite}.spec.ts`),
+      "scripts/volatile-config.fixture.ts",
+      "packages/settings/settings/src/redact.ts",
+      ...(dependencies ? ["vitest.shared.ts", "package.json"] : []),
+      ...packages.flatMap((dir) => [`${dir}/src`, `${dir}/package.json`]),
+    ],
+    target,
+  );
+  const diff = join(target, "vendor/loader/src/config/diff.ts");
+  rmSync(diff);
+  symlinkSync(join(root, "packages/spec/src/diff.ts"), diff, "file");
+  const alias: Record<string, string> = {};
+  for (const dir of packages) {
+    const { name } = JSON.parse(readFileSync(join(target, dir, "package.json"), "utf8"));
+    alias[name] = join(target, dir, "src/index.ts");
+  }
+  if (dependencies) {
+    if (!existsSync(resolve(dependencies, "node_modules/typescript"))) throw new Error("Expected an installed Harness workspace.");
+    for (const dir of ["", ...packages]) {
+      const source = resolve(dependencies, dir, "node_modules");
+      if (existsSync(source)) symlinkSync(source, join(target, dir, "node_modules"), "dir");
+    }
+  }
+  return alias;
 }
 
-function prepare(root: string, official: string, harness: string) {
+function prepare(root: string, official: string, harness: string, dependencies?: string) {
   const packages = ["core", "group", "spec"];
   extract(official, expected.cordis, ["packages/fs/core/src", "tsconfig*.json", ...packages.map((pkg) => `packages/${pkg}/tests`)], root);
   for (const pkg of packages) {
     const source = join(here, "vendor", pkg === "core" ? "cordis" : `cordis-${pkg}`, "src");
     cpSync(source, join(root, "packages", pkg, "src"), { recursive: true });
   }
-  const files = suites.map((suite) => `scripts/${suite}.spec.ts`);
-  const helpers = ["cosmokit", "include", "loader", "schemastery", "timer"];
-  extract(
-    harness,
-    expected.dsh,
-    [
-      ...files,
-      "scripts/volatile-config.fixture.ts",
-      "packages/settings/settings/src/redact.ts",
-      ...helpers.map((pkg) => `vendor/${pkg}/src`),
-    ],
-    join(root, "dsh"),
-  );
-  const handles = files.reduce((count, file) => count + adaptAwaitedHandles(join(root, "dsh", file)), 0);
-  if (handles !== 7) throw new Error(`Recheck the Fiber adapter. Expected 7 assignments, observed ${handles}.`);
+  const harnessAliases = prepareHarness(root, harness, dependencies);
   symlinkSync(join(here, "node_modules"), join(root, "node_modules"), "dir");
   const tests = join(root, "packages/core/tests");
   const decorators = ["std.spec", "decorator.spec"];
@@ -100,13 +110,11 @@ function prepare(root: string, official: string, harness: string) {
     "@cordisjs/spec": join(root, "packages/spec/src/index.ts"),
     "@cordisjs/fs": join(root, "packages/fs/core/src/index.ts"),
     "@deepseek-ai/cordis": core,
-    "@deepseek-ai/cordis-plugin-include": join(root, "dsh/vendor/include/src/index.ts"),
-    "@deepseek-ai/cordis-plugin-loader": join(root, "dsh/vendor/loader/src/index.ts"),
-    "@deepseek-ai/cordis-plugin-timer": join(root, "dsh/vendor/timer/src/index.ts"),
-    "@deepseek-ai/cosmokit": join(root, "dsh/vendor/cosmokit/src/index.ts"),
-    "@deepseek-ai/schemastery": join(root, "dsh/vendor/schemastery/src/index.ts"),
+    ...harnessAliases,
   };
-  writeFileSync(join(root, "vitest.config.mjs"), `export default ${JSON.stringify({ resolve: { alias } })}\n`);
+  const imports = dependencies ? 'import { standardDecoratorPlugin, vitestExecArgv } from "./dsh/vitest.shared.ts"' : "";
+  const extra = dependencies ? "plugins: [standardDecoratorPlugin()], test: { execArgv: vitestExecArgv }," : "";
+  writeFileSync(join(root, "vitest.config.mjs"), `${imports}\nexport default { ${extra} resolve: ${JSON.stringify({ alias })} }\n`);
 }
 
 interface Suite {
@@ -115,7 +123,7 @@ interface Suite {
   assertionResults: { fullName: string; status: string; failureMessages: string[] }[];
 }
 
-function compare(root: string) {
+function compare(root: string, harnessCases: number) {
   const report = join(root, "report.json");
   const child = spawnSync(
     join(root, "node_modules/.bin/vitest"),
@@ -165,17 +173,18 @@ function compare(root: string) {
   console.log(
     `Documented differences: ${expected.dshFiber.length} Fiber, ${expected.dshLogger.length} logger, ${expected.dataOnlyConfig.length} expression. Optional skips: ${expected.optionalImporter.length}.`,
   );
-  if (unexpected || differences.size || passed.dsh !== 102 || passed.core !== 272 || passed.group !== 17 || passed.spec !== 42) {
+  if (unexpected || differences.size || passed.dsh !== harnessCases || passed.core !== 271 || passed.group !== 17 || passed.spec !== 42) {
     throw new Error(`${unexpected} changed results, ${differences.size} missing cases. Review both source pins and differences.`);
   }
 }
 
-const [, , official, harness] = process.argv;
-if (!official || !harness) throw new Error("Usage: npm run test:cordis -- <cordis repository> <deepseek-harness repository>");
+const [, , official, harness, dependencies] = process.argv;
+if (!official || !harness)
+  throw new Error("Usage: npm run test:cordis -- <cordis repository> <deepseek-harness repository> [installed Harness workspace]");
 const root = mkdtempSync(join(tmpdir(), "pol-cordis-"));
 try {
-  prepare(root, official, harness);
-  compare(root);
+  prepare(root, official, harness, dependencies);
+  compare(root, dependencies ? 140 : 113);
 } finally {
   rmSync(root, { recursive: true });
 }

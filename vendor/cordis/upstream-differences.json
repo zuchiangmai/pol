@@ -2,6 +2,7 @@
   "cordis": "09f7b8f857b75aab7034398b69d943f46e61eba5",
   "dsh": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
   "dshFiber": [
+    "core/events.spec.ts  Events ctx.emit() logs asynchronous errors of listeners",
     "core/fiber.spec.ts  Fiber fails with the value thrown by an update listener (undefined)",
     "core/fiber.spec.ts  Fiber fails with the value thrown by an update listener (null)",
     "core/fiber.spec.ts  Fiber fails with the value thrown by an update listener (0)",
