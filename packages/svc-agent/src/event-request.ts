@@ -17,10 +17,13 @@ const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|�
 const editedArticle = /图文|整理稿|成稿|文章|\b(?:illustrated|manuscript|story|article|edited (?:talk|transcript))\b/iu;
 const slidesAndTranscript =
   /(?:pptx?|课件|幻灯片|slides?|deck)\s*(?:[+＋&]|和|与|配上?|加上?|and|with)\s*(?:原始|逐字)?(?:转录|转写|逐字稿|transcript)/iu;
-const pair = /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two drafts?)\b/iu;
+const pair = /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two) drafts?\b/iu;
 const linkPattern = /\/archive\/e\/([a-zA-Z0-9_-]+)(?=[/?#\s.,;，。！？、；：）】」》)\]]|$)/giu;
 const articleTitle =
-  /(?:(?:标题|题目)\s*(?:用|为|是|[:：])?|\b(?:title|headline)\s*:)\s*(?:《[^《》\r\n]{1,300}》|“[^“”\r\n]{1,300}”|"[^"\r\n]{1,300}")/giu;
+  /((?:标题|题目)\s*(?:用|为|是|[:：])?|\b(?:title|headline)\s*:)\s*(?:《[^《》\r\n]{1,300}》|“[^“”\r\n]{1,300}”|"[^"\r\n]{1,300}")/giu;
+const titleOnly =
+  /(?:只|仅|单独|修改|调整|更改|改写|润色|优化|更换|重拟)[^。？！？，,；;\n]{0,24}(?:标题|题目)|(?:改|起|取|拟|写|换)(?:个|一个|一下|好|两个)?(?:标题|题目)|\b(?:(?:only|just|edit|change|replace|rewrite|suggest|update)\b[^.?!,;\n]{0,30}\b(?:titles?|headlines?)|(?:titles?|headlines?) (?:only|for (?:the )?(?:two|both)))\b/iu;
+const holdDrafts = /(?:不|别|勿|无需|不用|不要|不必)(?:再|先|开始)?(?:出稿|动笔|成文|开写)/u;
 const reviewOnlyClause =
   /(^|[，。；！,;!\n])\s*(?:(?:先|暂时)?(?:不要|不用|不必|别|不)(?:对外|公开)?(?:发布|外发|发帖|发出去)|(?:仅|只)(?:保留|留|存为|存|保存)草稿)\s*(?=$|[，。；！,;!\n])/gu;
 
@@ -59,7 +62,7 @@ export function recentEvent(events: readonly { kind: string; data: string }[]) {
 
 export function eventRequest(ask: string) {
   const text = ask.replace(/^>.*$/gm, "").trim();
-  const withoutTitle = text.replace(articleTitle, " ");
+  const withoutTitle = text.replace(articleTitle, "$1 ");
   const links = new Set([...withoutTitle.matchAll(linkPattern)].map((m) => m[1]));
   const slug = links.size === 1 ? [...links][0] : undefined;
   const intent = withoutTitle
@@ -76,7 +79,7 @@ export function eventRequest(ask: string) {
     (editedArticle.test(after) &&
       (/^(?:[，,]\s*)?(?:[＋+&]|和|及|与|以及|再|另|and\b)/iu.test(after) ||
         /^[、，,]\s*(?:整理稿|图文|文章|成稿|(?:an? )?(?:edited |illustrated )?article\b)/iu.test(after)));
-  const both = (pair.test(intent) && !(source && article && /\bboth\b/iu.test(before))) || listedTogether;
+  const both = pair.test(intent) || listedTogether || (/\bboth\b/iu.test(intent) && !/\bboth\b/iu.test(before));
   const followup = reference.test(intent) || shortRequest.test(intent) || both;
   const missingOnly = noStory.test(intent) && (!!slug || eventNoun.test(intent) || materialNoun.test(intent));
   const inventory = missingOnly || ((!!slug || eventNoun.test(intent)) && materialNoun.test(intent));
@@ -86,6 +89,8 @@ export function eventRequest(ask: string) {
     /^(?:整理|做|写)(?:这|那|成|一下)|(?:就这场|就这个|这场|这个|该活动)[^。？！?\n]{0,8}(?:整理|处理)(?:一下)?[。！! ]*$/iu.test(intent);
   const draft =
     links.size <= 1 &&
+    !titleOnly.test(intent) &&
+    !holdDrafts.test(intent) &&
     !readOnly.test(intent) &&
     !statusQuestion.test(intent) &&
     (!article || both) &&

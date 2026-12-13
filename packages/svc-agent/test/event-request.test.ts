@@ -7,6 +7,7 @@ test("a quoted article title cannot request or veto a paired draft", () => {
     "请生成 PPT＋转录和中文整理稿两份草稿。标题用《睡够了，为什么还有时差？》。不要发布。",
     "请按录音与课件做两份草稿，标题为“为什么睡够了还会打瞌睡？”",
     'Prepare both drafts. Title: "Why are we still sleepy?"',
+    'Prepare both drafts with slides and transcript. Title: "Why sleep?"',
   ]) {
     expect(eventRequest(`${path}\n${brief}`), brief).toMatchObject({ draft: true, slug: "talk-0123456789" });
   }
@@ -15,6 +16,12 @@ test("a quoted article title cannot request or veto a paired draft", () => {
   for (const text of [
     "标题用《帮我做两份草稿》",
     "请帮我整理标题《为什么要睡觉？》",
+    "请只改两篇草稿的标题为《为什么困？》",
+    "请做两份草稿。标题为《为什么睡觉？》。不要出稿。",
+    "请给两份稿写个标题，标题用《为什么困？》。",
+    'Please write only the title for both drafts. Title: "Why sleep?"',
+    'Change the titles of both drafts. Title: "Why sleep?"',
+    'Use both the slides and transcript to write one article. Title: "Why sleep?"',
     "请帮我整理，标题为《为什么困？》，仅修改标题。",
     "只改标题，帮我整理这场活动的标题《怎么记录？》。",
     "只看素材，标题用《为什么要睡觉？》。",

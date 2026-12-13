@@ -1065,6 +1065,7 @@ export function normalizePolishedArticleDeliverable(input: {
   if (blocks.length === 0) return undefined;
 
   if (input.originalCover?.media) blocks.unshift(input.originalCover);
+  if (blocks.length > ARTICLE_BLOCK_LIMIT) return undefined;
 
   const baseSegments = articleToThreadSegments({ title, lead, blocks, segments: [] }, input.now + 200);
   const coverImage = blocks.find((b) => b.kind === "image" && b.media)?.media;
@@ -1084,7 +1085,7 @@ export function normalizePolishedArticleDeliverable(input: {
     title,
     lead,
     ...(hookTweet ? { hookTweet } : {}),
-    blocks: blocks.slice(0, ARTICLE_BLOCK_LIMIT),
+    blocks,
     segments,
   };
 }

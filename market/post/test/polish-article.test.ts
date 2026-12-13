@@ -1,14 +1,42 @@
 import { buildDeckChapters } from "@pol/app-kit";
 import { type FakeService, failure, start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
-import { articleToRichHtml, articleToXArticlePayload } from "../src/article.ts";
+import { articleToRichHtml, articleToXArticlePayload, normalizePolishedArticleDeliverable } from "../src/article.ts";
 import { blocksToTiptapDoc } from "../src/client/article-doc.ts";
 import * as postApp from "../src/index.ts";
-import type { PostDraft, PostModel } from "../src/model.ts";
+import { ARTICLE_BLOCK_LIMIT, type PostDraft, type PostModel } from "../src/model.ts";
 import { drivePost } from "./cmd-driver.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 10, 0, 0);
 const ADA = "did:zu:ada";
+
+test("article polishing keeps the cover once without truncating the final source link", () => {
+  const media = { cid: "bafkcover", mime: "image/png" };
+  const inline = { cid: "bafkfigure", mime: "image/png" };
+  const polish = (count: number) =>
+    normalizePolishedArticleDeliverable({
+      originalCover: { id: "cover", kind: "image", media, cover: true },
+      candidates: [
+        { role: "photo", media, label: "Cover" },
+        { role: "figure", media: inline, label: "Chart" },
+      ],
+      rawBody: {
+        blocks: [
+          { kind: "image", cid: media.cid },
+          { kind: "image", cid: inline.cid },
+          ...Array.from({ length: count }, (_, i) => ({ kind: "paragraph", text: `Detail ${i}` })),
+          { kind: "paragraph", text: "https://example.org/archive/e/session" },
+        ],
+      },
+      fallbackTitle: "Body",
+      now: NOW,
+    });
+  const result = polish(ARTICLE_BLOCK_LIMIT - 3);
+  expect(result?.blocks).toHaveLength(ARTICLE_BLOCK_LIMIT);
+  expect(result?.blocks.at(-1)?.text).toBe("https://example.org/archive/e/session");
+  expect(result?.blocks.filter((b) => b.media?.cid === media.cid)).toHaveLength(1);
+  expect(polish(ARTICLE_BLOCK_LIMIT - 2)).toBeUndefined();
+});
 
 test("buildDeckChapters strips repeated slide running headers and pre-talk mic-check openers", () => {
   const slideTexts = new Map<number, string>([
