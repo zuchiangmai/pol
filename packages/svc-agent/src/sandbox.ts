@@ -817,26 +817,36 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return `digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ${shellQuote(path)}) && test "\${digest%% *}" = "${expected}"`;
   }
 
-  async function writeParts(chunks: readonly string[], dest: string, width: number, send: (body: string) => Promise<string>) {
-    let next = 0;
+  const transferLimit = 8;
+  async function transferBatch<T>(items: readonly T[], limit: number, send: (item: T, index: number) => Promise<unknown>) {
+    const pending = items.entries();
+    let failed = false;
     const write = async () => {
       try {
-        while (next < chunks.length) {
-          const index = next++;
-          const part = chunks[index];
-          if (!part) throw new Error("A file part is missing.");
-          await send(
-            `printf %s ${shellQuote(part)} | base64 -d | dd of=${shellQuote(dest)} bs=${width} seek=${index} conv=notrunc 2>/dev/null`,
-          );
+        for (const [index, item] of pending) {
+          if (failed) return;
+          await send(item, index);
         }
       } catch (error) {
-        next = chunks.length;
+        failed = true;
         throw error;
       }
     };
-    const sent = await Promise.allSettled(Array.from({ length: Math.min(8, chunks.length) }, write));
+    const sent = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, write));
     const failure = sent.find((res) => res.status === "rejected");
     if (failure) throw failure.reason;
+  }
+
+  function writeParts(
+    chunks: readonly string[],
+    dest: string,
+    width: number,
+    send: (body: string) => Promise<string>,
+    limit = transferLimit,
+  ) {
+    return transferBatch(chunks, limit, (part, index) =>
+      send(`printf %s ${shellQuote(part)} | base64 -d | dd of=${shellQuote(dest)} bs=${width} seek=${index} conv=notrunc 2>/dev/null`),
+    );
   }
 
   const hasSession = (sessionId: string, allowNet?: boolean): boolean => {
@@ -1034,7 +1044,9 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const guard = combineSignals(timeoutMs, signal);
       const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "stageFiles");
       try {
-        for (const item of prepared) {
+        const unique = new Set(prepared.map((item) => item.absPath)).size === prepared.length;
+        const limit = unique ? Math.min(4, prepared.length) : 1;
+        await transferBatch(prepared, limit, async (item) => {
           const chunks = splitBase64Chunks(Buffer.from(item.bytes).toString("base64"));
           const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
           const temp = shellQuote(stage);
@@ -1046,14 +1058,14 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
               await send(`${setup} && printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp} && ${commit}`);
             } else {
               await send(`${setup} && : > ${temp}`);
-              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send);
+              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, Math.floor(transferLimit / limit));
               await send(commit);
             }
           } catch (error) {
             await send(`rm -f ${temp}`).catch(() => undefined);
             throw error;
           }
-        }
+        });
       } finally {
         guard.cleanup();
         endUse(entry);

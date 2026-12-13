@@ -211,7 +211,7 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
     }
     if (body.startsWith("ssh ")) {
       sshBodies.push(body);
-      if (body.includes("base64 -d") && body.includes("dd of=")) {
+      if (body.includes("base64 -d")) {
         if (skipPart) {
           skipPart = false;
           return new Response("ok\n", { status: 200, headers: { "x-exe-exit": "0" } });
@@ -309,6 +309,20 @@ test("exeDevSandbox stageFiles chunks large inputs <= 36KB and exportWorkspace/i
       }
       await sandbox.stageFiles?.("s-2", [{ path: "inputs/a b'c.txt", bytes: new Uint8Array() }], 5_000);
       expect(readFileSync(join(ws2, "inputs", "a b'c.txt"))).toHaveLength(0);
+      maxWriting = 0;
+      const graphics = Array.from({ length: 12 }, (_, n) => ({ path: `inputs/slide-${n}`, bytes: noteBytes }));
+      await sandbox.stageFiles?.("s-2", graphics, 10_000);
+      expect(maxWriting).toBeGreaterThan(1);
+      expect(maxWriting).toBeLessThanOrEqual(8);
+      await sandbox.stageFiles?.(
+        "s-2",
+        [
+          { path: "inputs/temp", bytes: largeBytes },
+          { path: "inputs/./temp", bytes: noteBytes },
+        ],
+        10_000,
+      );
+      expect(readFileSync(join(ws2, "inputs", "temp"))).toEqual(Buffer.from(noteBytes));
       await expect(sandbox.importWorkspace?.("s-2", new Uint8Array([1, 2, 3]), 10000)).rejects.toThrow();
       expect(readFileSync(join(ws2, "inputs", "outline.md"), "utf8")).toBe("# Manuscript\nChapter 1\n");
     }
