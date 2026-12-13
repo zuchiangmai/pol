@@ -36,6 +36,11 @@ export function bandNote(m: ModelId): string {
       );
 }
 
+export function readingsText(n: number, days: number): string {
+  if (n === 1) return t("One reading");
+  return t("{n, plural, one {# reading} other {average of # readings}} over {d, plural, one {# day} other {# days}}", { n, d: days });
+}
+
 export function inputLabel(k: InputKey): string {
   switch (k) {
     case "age":

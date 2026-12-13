@@ -27,7 +27,13 @@ export function scoreBand(total: number): string {
   return (total >= 80 ? good : total >= 60 ? fair : poor) ?? "";
 }
 
-function fitWord(word: SVGTextElement, probe: SVGTextElement): void {
+interface Fit {
+  base: number;
+  fit: number;
+  min: number;
+}
+
+function fitWord(word: SVGTextElement, probe: SVGTextElement, { base: BASE, fit: FIT, min: MIN }: Fit): void {
   probe.style.fontSize = `${BASE}px`;
   let widest = 0;
   for (const w of bands()) {
@@ -43,6 +49,32 @@ function fitWord(word: SVGTextElement, probe: SVGTextElement): void {
     word.setAttribute("textLength", String(FIT));
     word.setAttribute("lengthAdjust", "spacingAndGlyphs");
   }
+}
+
+const DIAL: Fit = { base: BASE, fit: FIT, min: MIN };
+
+export function useFittedWord(band: string, size: Fit) {
+  const word = useRef<SVGTextElement>(null);
+  const probe = useRef<SVGTextElement>(null);
+  const { base, fit: room, min } = size;
+  useLayoutEffect(() => {
+    void band;
+    const el = word.current;
+    const pr = probe.current;
+    if (!el || !pr || typeof el.getBBox !== "function") return;
+    const fit = () => fitWord(el, pr, { base, fit: room, min });
+    fit();
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const ring = el.ownerSVGElement;
+    if (sizes && ring) sizes.observe(ring);
+    let live = true;
+    void document.fonts?.ready.then(() => live && fit());
+    return () => {
+      live = false;
+      sizes?.disconnect();
+    };
+  }, [band, base, room, min]);
+  return { word, probe };
 }
 
 export function SleepScore({
@@ -66,25 +98,7 @@ export function SleepScore({
   let at = GAP / 2;
   const shift = score.bedtime ? Math.round(score.bedtime.shift) : null;
   const band = scoreBand(score.total);
-  const word = useRef<SVGTextElement>(null);
-  const probe = useRef<SVGTextElement>(null);
-  useLayoutEffect(() => {
-    void band;
-    const el = word.current;
-    const pr = probe.current;
-    if (!el || !pr || typeof el.getBBox !== "function") return;
-    const fit = () => fitWord(el, pr);
-    fit();
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
-    const ring = el.ownerSVGElement;
-    if (sizes && ring) sizes.observe(ring);
-    let live = true;
-    void document.fonts?.ready.then(() => live && fit());
-    return () => {
-      live = false;
-      sizes?.disconnect();
-    };
-  }, [band]);
+  const { word, probe } = useFittedWord(band, DIAL);
   return (
     <div className="h-ss">
       <div className="h-ss-main">

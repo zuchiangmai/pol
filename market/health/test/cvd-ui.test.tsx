@@ -121,7 +121,7 @@ describe("health tracking row", () => {
     );
     const host = await draw(<Tracks tiles={tiles} go={go} move={vi.fn()} />);
     const names = [...host.querySelectorAll(".h-tile-n")].map((n) => n.textContent);
-    expect(names).toEqual(["Cardiovascular", "Sleep", "Metabolic", "Cognition", "Cancer screening"]);
+    expect(names).toEqual(["Cardiovascular", "Sleep", "Metabolic", "Cognition", "Cancer"]);
     expect(host.querySelectorAll("button.h-tile")).toHaveLength(2);
     expect(host.querySelectorAll("[data-soon]")).toHaveLength(3);
     expect(host.querySelector("[data-soon]")?.textContent).toContain("Coming soon");

@@ -6837,10 +6837,6 @@
       "ctx": "health tracking"
     },
     {
-      "s": "Cancer screening",
-      "ctx": "health tracking"
-    },
-    {
       "s": "Health tracking"
     },
     {
@@ -6986,6 +6982,13 @@
     },
     {
       "s": "{range} ({source})"
+    },
+    {
+      "s": "One reading"
+    },
+    {
+      "s": "Cancer",
+      "ctx": "health tracking"
     }
   ],
   "hall": [

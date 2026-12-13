@@ -8,7 +8,7 @@ import { cvdTile, type TileModel } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { CvdBoardCard, hasBoardCard } from "./cvd-page.tsx";
 import { NEED, type SleepBoard, SleepCardView, useSleepBoard } from "./sleep-card.tsx";
-import { scoreBand } from "./sleep-score.tsx";
+import { scoreBand, useFittedWord } from "./sleep-score.tsx";
 import { localToday } from "./sleep-today.ts";
 
 const t = domain("health");
@@ -27,7 +27,10 @@ export function orderOf(saved: unknown): Key[] {
 const R = 26;
 const C = 2 * Math.PI * R;
 
+const TILE_WORD = { base: 18, fit: 36, min: 9 };
+
 function Ring({ value, tone, word }: { value: number; tone: string; word: string }) {
+  const fitted = useFittedWord(word, TILE_WORD);
   return (
     <svg className="h-tile-ring" viewBox="0 0 64 64" aria-hidden="true" data-tone={tone}>
       <circle className="h-tile-track" cx="32" cy="32" r={R} />
@@ -39,9 +42,10 @@ function Ring({ value, tone, word }: { value: number; tone: string; word: string
         strokeDasharray={`${(Math.max(0, Math.min(100, value)) / 100) * C} ${C}`}
         transform="rotate(-90 32 32)"
       />
-      <text x="32" y="32">
+      <text ref={fitted.word} x="32" y="32">
         {word}
       </text>
+      <text ref={fitted.probe} x="32" y="32" className="h-tile-probe" />
     </svg>
   );
 }
@@ -116,7 +120,7 @@ export function Tracks({ tiles, go, move }: { tiles: TileModel[]; go: (path: str
   const later = [
     soon("metabolic", t("Metabolic", { $ctx: "health tracking" }), <Droplet />),
     soon("cognition", t("Cognition", { $ctx: "health tracking" }), <Brain />),
-    soon("cancer", t("Cancer screening", { $ctx: "health tracking" }), <Microscope />),
+    soon("cancer", t("Cancer", { $ctx: "health tracking" }), <Microscope />),
   ];
   return (
     <section className="h-tracks" aria-labelledby="h-tracks-h">

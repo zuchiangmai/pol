@@ -33,6 +33,7 @@ import {
   nudgeText,
   outcomeLabel,
   questionLabel,
+  readingsText,
   tileLabel,
 } from "./cvd-words.ts";
 
@@ -75,10 +76,7 @@ function usedValue(u: Used, region: string | null): string {
 
 function usedMeta(u: Used): string {
   const parts: string[] = [];
-  if (u.key === "sbp" && u.n !== undefined && u.days !== undefined)
-    parts.push(
-      t("{n, plural, one {# reading} other {average of # readings}} over {d, plural, one {# day} other {# days}}", { n: u.n, d: u.days }),
-    );
+  if (u.key === "sbp" && u.n !== undefined && u.days !== undefined) parts.push(readingsText(u.n, u.days));
   if (u.derived) parts.push(t("calculated from creatinine (CKD-EPI 2021)"));
   if (u.at !== undefined) parts.push(day(u.at));
   if (u.connector !== undefined && u.source !== undefined)
