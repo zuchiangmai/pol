@@ -39,7 +39,7 @@ The comparison archives tests from the two pinned commits. Harness tests run unc
 npm run test:cordis -- /path/to/cordis /path/to/deepseek-harness /path/to/installed-harness
 ```
 
-[The runner](../../scripts/test-cordis.ts) requires all selected Harness tests to pass. The rc.15 baseline has 330 passes, 60 [named differences](upstream-differences.json) and one optional internal Node importer skip. Of the differences, 33 cover Fiber behavior, one covers empty aggregate errors and 26 require executable expressions in configuration. Five cases wait for transitions that cannot occur with Harness states. The runner checks timeout names, test counts, statuses and unhandled errors.
+[The runner](../../scripts/test-cordis.ts) requires all selected Harness tests to pass. The rc.15 baseline has 331 passes, 59 [named differences](upstream-differences.json) and one optional internal Node importer skip. Of the differences, 33 cover Fiber behavior, one covers empty aggregate errors and 25 require executable expressions in configuration. Five cases wait for transitions that cannot occur with Harness states. The runner checks timeout names, test counts, statuses and unhandled errors.
 
 One Fiber difference concerns listener errors. The deprecated rc.15 `plugin()` alias expects the logger to identify the registration object. Harness identifies the owning fiber returned by awaiting that registration. [Local tests](../../packages/boot/test/cordis-handles.test.ts) check ownership, lifecycle and validation through both APIs.
 

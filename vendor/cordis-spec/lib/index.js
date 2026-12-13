@@ -6,7 +6,7 @@ export { equalExceptVolatile } from './diff.js';
 export { evaluate, interpolate, isJsExpr, isRawValue } from './expression.js';
 export { getImporter, setImporter, unwrapExports } from './import.js';
 function isPlainObject(value) {
-    return isObject(value) && !isJsExpr(value) && !isRawValue(value);
+    return isObject(value) && !Object.hasOwn(value, '__jsExpr') && !isRawValue(value);
 }
 /**
  * Validate `value` against the `SpecConfig` structure and return any Standard Schema issues.

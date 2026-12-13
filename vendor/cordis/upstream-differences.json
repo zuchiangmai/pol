@@ -56,7 +56,6 @@
     "spec/index.spec.ts  Spec failures through settle() clears an inject failure when the spec fiber is disposed",
     "spec/index.spec.ts  Spec lifecycle ownership, self-changes, and reporting relocates import and expression errors with locate and falls back to spec getStack without it",
     "spec/index.spec.ts  Spec lifecycle ownership, self-changes, and reporting propagates child self-update and self-disposal through nested Specs while preserving unrelated expressions",
-    "spec/index.spec.ts  Spec inject validates id, inject and isolate",
     "spec/index.spec.ts  Spec inject evaluates expressions with the declared services and configures them with inject values",
     "spec/index.spec.ts  Spec inject waits again on a dependency loss without disabling the declaration",
     "spec/index.spec.ts  Spec inject keeps the services of a detached inner fiber until its teardown finishes",

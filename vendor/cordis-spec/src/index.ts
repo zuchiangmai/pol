@@ -62,7 +62,7 @@ export interface SpecHost {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return isObject(value) && !isJsExpr(value) && !isRawValue(value)
+  return isObject(value) && !Object.hasOwn(value, '__jsExpr') && !isRawValue(value)
 }
 
 /**

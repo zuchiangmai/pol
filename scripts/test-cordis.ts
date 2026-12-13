@@ -173,7 +173,7 @@ function compare(root: string, harnessCases: number) {
   console.log(
     `Documented differences: ${expected.dshFiber.length} Fiber, ${expected.dshLogger.length} logger, ${expected.dataOnlyConfig.length} expression. Optional skips: ${expected.optionalImporter.length}.`,
   );
-  if (unexpected || differences.size || passed.dsh !== harnessCases || passed.core !== 271 || passed.group !== 17 || passed.spec !== 42) {
+  if (unexpected || differences.size || passed.dsh !== harnessCases || passed.core !== 271 || passed.group !== 17 || passed.spec !== 43) {
     throw new Error(`${unexpected} changed results, ${differences.size} missing cases. Review both source pins and differences.`);
   }
 }

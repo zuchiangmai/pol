@@ -1,10 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Group } from "@cordisjs/group";
-import { evaluate, interpolate, isJsExpr, isRawValue, Spec } from "@cordisjs/spec";
+import { evaluate, interpolate, isJsExpr, isRawValue, Spec, validateSpecConfig } from "@cordisjs/spec";
 import { Context, Service } from "cordis";
 import { expect, test } from "vitest";
 import { boot, type ModuleTable, type Profile, REQUIRED } from "../src/index.ts";
+
+test("Spec rejects expression wrappers as isolation maps even when configuration is data", () => {
+  for (const isolate of [{ __jsExpr: "value" }, { __rawValue: { data: true } }]) {
+    expect(validateSpecConfig({ name: "sample", isolate }).map((issue) => issue.path)).toEqual([["isolate"]]);
+  }
+  expect(validateSpecConfig({ name: "sample", isolate: { data: true, store: "local" } })).toEqual([]);
+});
 
 test("spec expression helpers never execute code while preserving RawValue for nested groups", () => {
   expect(isJsExpr({ __jsExpr: "globalThis.__pwned = true" })).toBe(false);
