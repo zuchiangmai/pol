@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_CATALOG, type AppCatalogMeta, type AppSchemaEntry, loadAllAppSchemas, loadAppSchema } from "@pol/bundle-cli/catalog";
-import { formatAppList, formatMainHelp } from "@pol/command/catalog-format";
+import { formatAppList, formatMainHelp, publicAppSchema } from "@pol/command/catalog-format";
 import { suggestClosest } from "@pol/command/suggest";
 import pkg from "../package.json" with { type: "json" };
 
@@ -250,13 +250,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     }
     process.stdout.write(
       `${JSON.stringify({
-        apps: apps.map((entry) => ({
-          app: entry.app,
-          title: entry.title,
-          summary: entry.summary,
-          commands: entry.commands,
-          tools: entry.tools,
-        })),
+        apps: apps.map(publicAppSchema),
       })}\n`,
     );
     return 0;
@@ -297,15 +291,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
     );
     return 1;
   }
-  process.stdout.write(
-    `${JSON.stringify({
-      app: entry.app,
-      title: entry.title,
-      summary: entry.summary,
-      commands: entry.commands,
-      tools: entry.tools,
-    })}\n`,
-  );
+  process.stdout.write(`${JSON.stringify(publicAppSchema(entry))}\n`);
   return 0;
 }
 

@@ -427,6 +427,8 @@ function paginateByKey<T>(
   return { items: page, nextCursor: lastKey !== "" ? lastKey : String(start + page.length) };
 }
 
+export const settingsCommands = ["status", "configure"] as const satisfies readonly (keyof ReturnType<typeof demosCommands>)[];
+
 export function demosCommands(ops: DemosCommandOps, now?: () => number) {
   const idempotency = memoryIdempotencyStore();
   const dispatchCache = new Map<

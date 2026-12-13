@@ -478,6 +478,10 @@ type RetOf<D> = {
   readonly [K in keyof D]: D[K] extends { readonly run: (...a: never[]) => Promise<ActionOutcome<infer R>> } ? R : never;
 };
 
+export const settingsCommands = ["setPref", "quota", "setQuota", "setProviderKey"] as const satisfies readonly (keyof ReturnType<
+  typeof echoCommands
+>)[];
+
 export function echoCommands(ops: EchoCommandOps) {
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
     try {

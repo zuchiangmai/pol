@@ -207,8 +207,16 @@ async function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Promis
     return { title: names[key], meta: meta + suffix, action: { kind: "setting", key } };
   });
   items.push(await daemonStatusItem(cli, daemonOverride));
-  const services = schemas.find(({ app }) => app === "services");
-  if (services) items.push({ ...commandItem(services), title: "Services" });
+  for (const entry of schemas) {
+    if (!entry.settings?.length) continue;
+    const commands = Object.fromEntries(
+      entry.settings.flatMap((name) => {
+        const spec = entry.commands[name];
+        return spec ? [[name, spec] as const] : [];
+      }),
+    );
+    if (Object.keys(commands).length) items.push(commandItem({ ...entry, commands }));
+  }
   return { kind: "list", title: "Settings", info: "CLI Defaults", items };
 }
 

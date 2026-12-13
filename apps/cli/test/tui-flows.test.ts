@@ -175,6 +175,22 @@ test("command help leads to an editable form, explicit confirmation and a real r
   expect(draw(s, 92, 22).join(" ")).toContain("written");
 }, 30000);
 
+test("Settings uses plugin declarations and keeps unrelated actions in Commands", async () => {
+  const { session } = device();
+  await session.start();
+  await visit(session, "Settings");
+  await select(session, "hall");
+  expect(session.items.map(({ title }) => title)).toContain("pol hall addCity");
+  expect(session.items.map(({ title }) => title)).not.toContain("pol hall removeCity");
+  await visit(session, "Settings");
+  await select(session, "events");
+  expect(session.items.map(({ title }) => title)).toContain("pol events setPref");
+  expect(session.items.map(({ title }) => title)).not.toContain("pol events create");
+  await visit(session, "Commands");
+  await select(session, "events");
+  expect(session.items.map(({ title }) => title)).toContain("pol events create");
+});
+
 test("Services restores editable values for each account without replaying keys", async () => {
   const { cli, session: s, create } = device();
   await create("writer-b");

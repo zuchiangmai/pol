@@ -115,6 +115,11 @@ your identity. Press Esc to cancel a pending sign-in.
 **Add Account** when connected to a city URL. Switching clears the previous
 account’s views and drafts. **Sign Out** keeps the account on this device.
 
+**Settings** lists terminal defaults followed by the settings of enabled apps.
+Open an app to inspect its settings commands. Each uses the same form, review
+step and account as in **Commands**. Installing or disabling an app updates
+the list. Press `r` to reload it.
+
 **Settings** edits the defaults shared by the accounts in this `--dir`.
 Enter edits City, Host or Read Timeout and toggles Local Mode or Daemon. Backspace resets
 a default. City selects a city, while Host supplies the endpoint for service
@@ -163,6 +168,21 @@ that override beside the saved preference. A running daemon exits after
 
 Regular commands run directly when no daemon matches. Use `--no-daemon`
 for a single direct call or `pol config unset daemon` to reset the preference.
+
+### Plugin settings
+
+Workshop plugins can expose a read named `settings` and writes named
+`setSettings` or `resetSettings` through `defineCommands`. The terminal
+discovers these names from the enabled app's schema. It also recognizes
+`getSettings`, `updateSettings`, `preferences`, `getPreferences`,
+`setPreferences`, `resetPreferences`, `setPref` and `configure`.
+Bundled apps can instead export a typed `settingsCommands` array from
+their command module to select and order existing commands.
+
+Inspect `settings` in `pol <app> --schema`, MCP `pol.describe` or
+`pol://schema/<app>`. The names are relative to that app and respect the
+caller's scope. Listing settings runs no command. Each plugin validates
+and saves its own values.
 Interactive prompts and account-specific checks can also run directly.
 
 ### Use a command in a script

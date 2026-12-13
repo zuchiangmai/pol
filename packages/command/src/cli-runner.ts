@@ -19,6 +19,7 @@ import {
   parseCommandFlags,
   suggestClosest,
 } from "./args.ts";
+import { publicAppSchema } from "./catalog-format.ts";
 import {
   type CliConfig,
   ConfigSecurityError,
@@ -588,13 +589,7 @@ export async function runSchemaWithCatalog(
     const apps = await resolveAllSchemas(resolver, flags);
     io.stdout(
       stringifyJson({
-        apps: apps.map((entry) => ({
-          app: entry.app,
-          title: entry.title,
-          summary: entry.summary,
-          commands: entry.commands,
-          tools: entry.tools,
-        })),
+        apps: apps.map(publicAppSchema),
       }),
     );
     return 0;
@@ -621,15 +616,7 @@ export async function runSchemaWithCatalog(
       io,
     );
   }
-  io.stdout(
-    stringifyJson({
-      app: entry.app,
-      title: entry.title,
-      summary: entry.summary,
-      commands: entry.commands,
-      tools: entry.tools,
-    }),
-  );
+  io.stdout(stringifyJson(publicAppSchema(entry)));
   return 0;
 }
 

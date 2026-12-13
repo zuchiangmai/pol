@@ -216,6 +216,16 @@ const tryRun = async <TRes>(fn: () => Promise<TRes>, nextStep: string, field?: s
   }
 };
 
+export const settingsCommands = [
+  "current",
+  "cities",
+  "addCity",
+  "switch",
+  "quiet",
+  "forgetCity",
+  "setAppEnabled",
+] as const satisfies readonly (keyof ReturnType<typeof hallCommands>)[];
+
 export function hallCommands(ops: HallCommandOps) {
   const unavailable = () =>
     refused("unavailable", "This setting isn’t available on this device.", undefined, "Open Settings in the browser you want to change.");

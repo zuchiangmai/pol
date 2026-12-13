@@ -171,7 +171,11 @@ export class Session {
             this.pluginId = "";
             this.message = "Apps changed. Choose an app.";
           }
-          if (!this.pending && !this.pluginId && (this.section === "Workshop" || this.section === "Commands")) {
+          if (
+            !this.pending &&
+            !this.pluginId &&
+            (this.section === "Workshop" || this.section === "Commands" || this.section === "Settings")
+          ) {
             const root = this.history[0] ?? this.current;
             const selected = root.page.kind === "list" ? root.page.items[root.selection] : undefined;
             const scoped = this.scoped;

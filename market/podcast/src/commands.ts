@@ -359,6 +359,8 @@ function multiPageWindow(
   };
 }
 
+export const settingsCommands = ["saveSoundKit", "saveShow"] as const satisfies readonly (keyof ReturnType<typeof podcastCommands>)[];
+
 export function podcastCommands(ops: PodcastCommandOps) {
   const withDraft = async <T>(
     rawId: string,

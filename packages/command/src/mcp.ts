@@ -7,6 +7,7 @@ import type {} from "@pol/device";
 import { Cid, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { CliUsageError, coerceJsonInput } from "./args.ts";
+import { publicAppSchema } from "./catalog-format.ts";
 import { configValueProblem } from "./config-store.ts";
 import { DEFAULT_READ_TIMEOUT_MS, MAX_READ_TIMEOUT_MS } from "./flags.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
@@ -422,6 +423,7 @@ function filterEntryForScope(
   });
   return {
     ...entry,
+    ...(entry.settings ? { settings: entry.settings.filter((key) => Object.hasOwn(commands, key)) } : {}),
     commands,
     tools,
   };
@@ -623,13 +625,7 @@ async function readMcpResource(
     const appName = uri.slice("pol://schema/".length);
     const entry = appName !== "" ? entries.find((item) => item.app === appName) : undefined;
     if (entry) {
-      const payload = {
-        app: entry.app,
-        title: entry.title,
-        summary: entry.summary,
-        commands: entry.commands,
-        tools: entry.tools.map(describeToolSchema),
-      };
+      const payload = { ...publicAppSchema(entry), tools: entry.tools.map(describeToolSchema) };
       return {
         ok: true,
         result: {
@@ -906,6 +902,7 @@ export class McpServerService extends Service {
           group: entry.group,
           title: entry.title,
           summary: entry.summary,
+          ...(entry.settings?.length ? { settings: entry.settings } : {}),
           commands,
         });
       }
@@ -992,6 +989,7 @@ export class McpServerService extends Service {
             title: entry.title,
             summary: entry.summary,
             command: cmdName,
+            ...(entry.settings?.includes(cmdName) ? { settings: [cmdName] } : {}),
             tools: [describeToolSchema(tool)],
           },
         },
@@ -1017,6 +1015,9 @@ export class McpServerService extends Service {
           group: entry.group,
           title: entry.title,
           summary: entry.summary,
+          ...(entry.settings
+            ? { settings: entry.settings.filter((name) => permittedTools.some((tool) => tool.name === `${appName}.${name}`)) }
+            : {}),
           tools: permittedTools.map(describeToolSchema),
         },
       },
