@@ -522,7 +522,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       config.keep !== "memory" && config.name !== ""
         ? new CheckpointOpfs(config.name, checkpointRoot ? { getRoot: checkpointRoot } : undefined)
         : undefined;
-    this.pool = new VerifyPool({ size: this.config.verifyWorkers, dev: config.dev, createWorker: ctx.bail("store/verifier") });
+    this.pool = new VerifyPool({
+      size: this.config.verifyWorkers,
+      dev: config.dev,
+      createWorker: ctx.bail("store/verifier"),
+      now: () => this.now(),
+    });
     const given = ctx.bail("store/db", config.name, config.keep);
     const initialLeads = given
       ? isPagedRecordDb(given) && given.leadsSource
@@ -907,7 +912,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
           rules.map((r) => (r.blocked ? [] : this.local(r.query))),
         );
     const bodies = await this.bodiesOf(entryLists.flat());
-    const work = stretch();
+    const work = stretch(() => this.now());
     const out: HeldRecord[][] = [];
     for (let i = 0; i < entryLists.length; i++) {
       const entries = entryLists[i] ?? [];
@@ -954,7 +959,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     const bodies = await this.bodiesOf(entries);
     const out: HeldRecord[] = [];
-    const work = stretch();
+    const work = stretch(() => this.now());
     for (const e of entries) {
       const turn = work.rest();
       if (turn) await turn;
@@ -1614,7 +1619,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     }
     if (missing.size === 0) return out;
     const fetched = await this.db.getBodies([...missing]);
-    const work = stretch();
+    const work = stretch(() => this.now());
     for (const [id, bytes] of fetched) {
       const body = decode(bytes) as ValueMap;
       out.set(id, body);
@@ -2321,7 +2326,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const checked = new Map<string, Staged>();
     const bodies: Staged[] = [];
     let thrown: unknown;
-    const work = stretch();
+    const work = stretch(() => this.now());
     for (const g of given) {
       if (alreadyHeld.has(g.id) || checked.has(g.id)) {
         out.push("held");

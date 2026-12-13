@@ -956,7 +956,7 @@ export class ProjectionService extends Service implements AppFacing, AppProjecti
       return;
     }
 
-    const work = stretch();
+    const work = stretch(() => this.now());
     const draft = foldDraft();
     let state = entry.unit.init();
     for (const rec of records) {

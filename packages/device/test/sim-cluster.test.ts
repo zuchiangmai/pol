@@ -42,6 +42,15 @@ describe("multi-peer deterministic sync chaos simulation", () => {
     expect(run1.stateDigest).toBe(run2.stateDigest);
   });
 
+  it("replays concurrent pack verification and reconciliation with four devices on the same logical clock", async () => {
+    const schedule = { seed: 20678127, peerCount: 4, steps: 50 };
+    const first = await runClusterSimulation(schedule);
+    expect(first.telemetry.reorderedDeliveries).toBeGreaterThan(0);
+    expect(first.telemetry.offlineBlocks).toBeGreaterThan(0);
+    expect(first.telemetry.injected502s).toBeGreaterThan(0);
+    expect(await runClusterSimulation(schedule)).toEqual(first);
+  });
+
   it("converges cleanly across 12 distinct chaos seeds with partitions, 502 failpoints, jitter, conflicts, and tombstones", async () => {
     const startedAt = Date.now();
     let totalRequests = 0;

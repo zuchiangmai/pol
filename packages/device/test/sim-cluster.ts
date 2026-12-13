@@ -488,9 +488,11 @@ export async function createSimCluster(options: CreateSimClusterOptions): Promis
   }
 
   const setupRng = new SimRng(mixSeed(seed, 0x51a7));
+  const peers: SimPeer[] = [];
   let logicalAt = SIM_BASE_AT_MS;
   const nextTimestamp = (): number => {
     logicalAt += 100;
+    for (const peer of peers) peer.ctx.clock.advanceTo(logicalAt);
     return logicalAt;
   };
 
@@ -615,8 +617,6 @@ export async function createSimCluster(options: CreateSimClusterOptions): Promis
   };
   activeClusterDisposers.add(dispose);
 
-  const peers: SimPeer[] = [];
-
   for (let peerIdx = 0; peerIdx < peerCount; peerIdx++) {
     const spec = actorSpecs[peerIdx];
     if (!spec) {
@@ -721,6 +721,7 @@ export async function createSimCluster(options: CreateSimClusterOptions): Promis
     }
     const appCtx = capturedAppCtx;
     const ctx = booted.ctx;
+    ctx.clock.advanceTo(logicalAt);
     ctx.keys.load(identityOf(spec.did, spec.secret));
 
     const publicReads: readonly RecordQuery[] = [{ to: cityDid, type: SIM_PUBLIC_TYPE }];
