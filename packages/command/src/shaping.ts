@@ -182,6 +182,10 @@ function applyFields(data: unknown, fields: readonly string[]): unknown {
       rowsSelected = true;
     }
   }
+  if (rowsSelected && short.length === paths.length) {
+    const projected = project(data, selected);
+    return isPlainObject(projected) ? { ...data, ...projected } : projected;
+  }
   if (rowsSelected && selected.every(([key]) => key !== undefined && Array.isArray(data[key]))) {
     for (const [key, value] of Object.entries(data)) {
       if (pagingFields.has(key) && (value === null || typeof value !== "object")) selected.push([key]);

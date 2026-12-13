@@ -118,6 +118,8 @@ pol hall switch --arg-city example --local --dry-run --json
 - Use `--arg-city` for a command's own city while `--city` selects the runtime
   city. Help shows the `--arg-` prefix for other overlapping names. In
   `--input` JSON, use the original field names. Use `--input -` to read stdin.
+- `--fields title` projects matching rows and keeps the surrounding response.
+  Use `--fields events.title` to select only that list and its paging metadata.
 - A plugin's `nextCursor` goes to `--cursor`. With `--max-items`, a numeric
   `--cursor` is an offset within the result. Use `--arg-cursor` to send a
   numeric token to the plugin and `meta.nextCursor` to continue a capped result.

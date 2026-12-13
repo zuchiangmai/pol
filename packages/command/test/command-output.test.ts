@@ -41,6 +41,11 @@ test("terminal output respects narrow widths and pipes keep complete values", ()
   expect(raw).toContain(row.description);
 });
 
+test("shorthand list fields preserve the service response around the rows", () => {
+  const data = { items: [{ id: 1, title: "One" }], echo: "query", facets: { books: 1 } };
+  expect(shapeOutputData(data, { fields: ["title"] }).data).toEqual({ ...data, items: [{ title: "One" }] });
+});
+
 test("qualified list selectors include only row fields and paging information", () => {
   const data = { rows: [{ id: "t1", title: "A" }], total: 1, unrelated: "hidden", extra: { other: true } };
   expect(shapeOutputData(data, { fields: ["rows.title"] }).data).toEqual({ rows: [{ title: "A" }], total: 1 });
