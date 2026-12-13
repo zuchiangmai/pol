@@ -128,6 +128,18 @@ describe("lattice version vectors and semilattices", () => {
     );
   });
 
+  it("breaks ties between absent and explicit defaults only after comparing the value", () => {
+    const entries: ClEntry<string>[] = [{ n: 1 }, { n: 1, by: "" }, { n: 1, at: 0 }, { n: 1, at: 0, by: "" }];
+    for (const [i, a] of entries.entries()) {
+      for (const b of entries.slice(i)) {
+        expect(mergeClEntry(a, b)).toStrictEqual(b);
+        expect(mergeClEntry(b, a)).toStrictEqual(b);
+      }
+    }
+    const valued = { n: 1, v: "x" };
+    expect(mergeClEntry(valued, { n: 1, at: 0, by: "" })).toStrictEqual(valued);
+  });
+
   it("handles repeated put -> delete -> re-put cycles in ClMap without tombstones growing", () => {
     const first = putClEntry(undefined, "v1", 10, "z6MkA");
     expect(isClAlive(first)).toBe(true);

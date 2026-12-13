@@ -202,7 +202,10 @@ export function mergeClEntry<T extends Value>(a: Readonly<ClEntry<T>>, b: Readon
   const aBy = a.by ?? "";
   const bBy = b.by ?? "";
   if (aBy !== bBy) return aBy > bBy ? { ...a } : { ...b };
-  return compareCanonicalValue(a.v, b.v) >= 0 ? { ...a } : { ...b };
+  const order = compareCanonicalValue(a.v, b.v);
+  if (order !== 0) return order > 0 ? { ...a } : { ...b };
+  if (a.at !== b.at) return a.at !== undefined ? { ...a } : { ...b };
+  return a.by !== undefined ? { ...a } : { ...b };
 }
 
 /** Pointwise join-semilattice merge of two causal-length maps. */
