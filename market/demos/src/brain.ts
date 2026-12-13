@@ -429,14 +429,19 @@ export function createBrainOperations(deps: {
           ...(input.includeWorkspace !== undefined ? { includeWorkspace: input.includeWorkspace } : {}),
         });
         if (!isDisposed()) {
-          if (deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
+          if (!srcJobId && deps.selectionRevision() === revision && resolveBotAndOwner(dstResolved.bot.id).ok)
             updateLocal({
               activeBotId: dstResolved.bot.id,
               scope: "city",
               activeRole: dstResolved.bot.role,
               activeJobId: res.job,
             });
-          await openTask(res.job, false);
+          if (srcJobId) {
+            void openTask(res.job, false);
+            await openTask(srcJobId, false);
+          } else {
+            await openTask(res.job, false);
+          }
           void syncBotsStatus();
         }
         return {

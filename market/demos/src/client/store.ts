@@ -50,7 +50,7 @@ export interface DemosUiState {
   draftBotId: string;
   draftsByBot: Readonly<Record<string, BotDraft>>;
   plusOpen: boolean;
-  handoffOpen: boolean;
+  handoffJob: string;
   handoffTargetBot: string;
   handoffNote: string;
   handoffIncludeWorkspace: boolean;
@@ -87,7 +87,7 @@ function createInitialDemosUiState(): DemosUiState {
     draftBotId: "",
     draftsByBot: {},
     plusOpen: false,
-    handoffOpen: false,
+    handoffJob: "",
     handoffTargetBot: "",
     handoffNote: "",
     handoffIncludeWorkspace: true,
@@ -164,10 +164,6 @@ export const demosUiStore = () =>
       setReadingFiles(state, bot: string, readingFiles: boolean) {
         patchDraft(state, bot, { readingFiles });
       },
-      finishHandoff(state, bot: string, sent: BotDraft, note: string) {
-        if (!note.trim() && sent.draft && draftFor(state, bot).revision === sent.revision) patchDraft(state, bot, { draft: "" });
-        if (state.draftBotId === bot && state.handoffNote === note) state.handoffOpen = false;
-      },
       setReplyQuote(state, bot: string, replyQuote: string) {
         patchDraft(state, bot, { replyQuote });
       },
@@ -199,7 +195,7 @@ export const demosUiStore = () =>
         state.draftBotId = botId;
         state.plusOpen = false;
         state.shareMenuOpen = false;
-        state.handoffOpen = false;
+        state.handoffJob = "";
         state.handoffNote = "";
         state.handoffTargetBot = "";
         state.handoffIncludeWorkspace = true;
@@ -234,13 +230,21 @@ export const demosUiStore = () =>
         state.plusOpen = open;
         if (open) state.shareMenuOpen = false;
       },
-      openHandoff(state, targetBotId: string) {
-        state.handoffOpen = true;
+      openHandoff(state, job: string, targetBotId: string) {
+        state.handoffJob = job;
         state.handoffTargetBot = targetBotId;
+        state.handoffNote = "";
         state.plusOpen = false;
       },
-      closeHandoff(state) {
-        state.handoffOpen = false;
+      closeHandoff(state, sent?: Pick<DemosUiState, "handoffJob" | "handoffTargetBot" | "handoffNote">) {
+        if (
+          sent &&
+          (state.handoffJob !== sent.handoffJob ||
+            state.handoffNote !== sent.handoffNote ||
+            state.handoffTargetBot !== sent.handoffTargetBot)
+        )
+          return;
+        state.handoffJob = "";
         state.handoffNote = "";
       },
       patchHandoff(state, patch: { readonly targetBot?: string; readonly note?: string; readonly includeWorkspace?: boolean }) {

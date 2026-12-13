@@ -1,3 +1,4 @@
+import { type DemosHandoffTurn, handoffTurns, isHandoffPrompt } from "./handoffs.ts";
 import {
   type DemosCheckpoint,
   type DemosDeliverable,
@@ -64,19 +65,6 @@ interface DemosRoutineTurn {
   readonly eventType?: string;
   readonly matchedCount?: number;
   readonly manual: boolean;
-}
-
-interface DemosHandoffTurn {
-  readonly id: string;
-  readonly kind: "handoff";
-  readonly seq: number;
-  readonly at: number;
-  readonly fromBot: string;
-  readonly toBot: string;
-  readonly direction: "incoming" | "outgoing";
-  readonly summary: string;
-  readonly ask: string;
-  readonly includeWorkspace: boolean;
 }
 
 export interface DemosToolGroupTurn {
@@ -420,7 +408,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
   let sawAnyPromptOrTurn = false;
   let sawAssistantBubble = false;
   let fallbackText = detail.text?.trim();
-  let skipNextSyntheticPromptKind: "routine" | "handoff" | undefined;
+  const handoffs = handoffTurns(detail);
+  let skipRoutinePrompt = false;
 
   for (let i = 0; i < detail.events.length; i++) {
     const ev = detail.events[i];
@@ -484,49 +473,30 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         manual: payload?.manual === true,
       });
       sawAnyPromptOrTurn = true;
-      skipNextSyntheticPromptKind = "routine";
+      skipRoutinePrompt = true;
       continue;
     }
 
     if (ev.kind === "handoff") {
-      segmentCitationUrls = new Set<string>();
-      const payload = parseEventJson(ev.data);
-      const fromBot = typeof payload?.fromBot === "string" ? payload.fromBot : detail.bot;
-      const toBot = typeof payload?.toBot === "string" ? payload.toBot : detail.bot;
-      const summary = typeof payload?.summary === "string" ? payload.summary : "";
-      const ask = typeof payload?.ask === "string" ? payload.ask : "";
-      const direction = typeof payload?.toJob === "string" && fromBot === detail.bot ? "outgoing" : "incoming";
-      if (direction === "incoming") activity = undefined;
-      turns.push({
-        id: `handoff-${ev.seq}-${i}`,
-        kind: "handoff",
-        seq: ev.seq,
-        at: ev.at,
-        fromBot,
-        toBot,
-        direction,
-        summary,
-        ask,
-        includeWorkspace: payload?.includeWorkspace === true,
-      });
-      sawAnyPromptOrTurn = true;
-      if (direction === "incoming") {
-        skipNextSyntheticPromptKind = "handoff";
+      const handoff = handoffs.get(ev.seq);
+      if (!handoff) continue;
+      if (handoff.direction === "incoming") {
+        activity = undefined;
+        segmentCitationUrls = new Set<string>();
       }
+      turns.push(handoff);
+      sawAnyPromptOrTurn = true;
       continue;
     }
 
     if (ev.kind === "user" || ev.kind === "steer") {
       const meta = parseUserEventPayload(ev.data);
-      if (skipNextSyntheticPromptKind === "routine" && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
-        skipNextSyntheticPromptKind = undefined;
+      if (skipRoutinePrompt && ev.kind === "user" && meta.text.startsWith("[Routine:")) {
+        skipRoutinePrompt = false;
         continue;
       }
-      if (skipNextSyntheticPromptKind === "handoff" && ev.kind === "user" && meta.text.startsWith("[Handoff from ")) {
-        skipNextSyntheticPromptKind = undefined;
-        continue;
-      }
-      skipNextSyntheticPromptKind = undefined;
+      skipRoutinePrompt = false;
+      if (isHandoffPrompt(handoffs.get(ev.seq - 1), meta.text) || isHandoffPrompt(handoffs.get(ev.seq + 1), meta.text)) continue;
 
       if (!meta.text && meta.attachments.length === 0 && !meta.localContext) continue;
       activity = undefined;
@@ -546,7 +516,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       continue;
     }
 
-    skipNextSyntheticPromptKind = undefined;
+    skipRoutinePrompt = false;
 
     if (ev.kind === "tool_call") {
       const payload = parseEventJson(ev.data);

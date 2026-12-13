@@ -28,6 +28,7 @@ import { Activity } from "./activity.tsx";
 import { ArticleImage } from "./article-image.tsx";
 import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
+import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
 import { RecoveryCard } from "./recovery-card.tsx";
@@ -354,6 +355,7 @@ function InlinePluginActionsCard({
       data-control="actions"
       data-committed={isSignedOff ? "true" : "false"}
       data-deliverable-id={deliverable.id}
+      tabIndex={-1}
       aria-label={preview.title}
     >
       <div className="dm-action-head">
@@ -529,6 +531,7 @@ interface HomeChatStageProps {
   readonly saveRoutine: DemosFace["saveRoutine"];
   readonly runRoutine: DemosFace["runRoutine"];
   readonly handoffBot: DemosFace["handoffBot"];
+  readonly onOpenHandoff: (target: HandoffTarget) => void;
   readonly runAction: DemosFace["runAction"];
   readonly adopt: DemosFace["adopt"];
   readonly stop: DemosFace["stop"];
@@ -553,6 +556,7 @@ export function HomeChatStage({
   saveRoutine,
   runRoutine,
   handoffBot,
+  onOpenHandoff,
   runAction,
   adopt,
   stop,
@@ -635,11 +639,6 @@ export function HomeChatStage({
     .filter((cp) => cp.label !== "Turn complete" && cp.label !== "Paused: ask_owner");
   const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
   const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
-
-  const botNameById = (botId: string): string => {
-    const found = snap.bots.find((b) => b.id === botId);
-    return found ? botTitleOf(found, t) : botId;
-  };
 
   const followUp =
     (activeForCurrentBot && activeForCurrentBot.state !== "done" && recoveryFor(activeForCurrentBot).kind !== "retry") ||
@@ -990,35 +989,7 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "handoff") {
-                  const peerId = turn.direction === "outgoing" ? turn.toBot : turn.fromBot;
-                  const peerName = botNameById(peerId);
-                  const provLabel =
-                    turn.direction === "outgoing" ? `${t("Handed off to")} · ${peerName}` : `${t("Handoff from")} · ${peerName}`;
-                  return (
-                    <div key={turn.id} className="dm-provenance-block">
-                      <div className="dm-provenance-line">
-                        {otherBots.some((b) => b.id === peerId) ? (
-                          <button
-                            type="button"
-                            className="dm-mini-link"
-                            aria-label={t("Open {name}", { name: peerName })}
-                            onClick={() => void configure({ bot: peerId })}
-                          >
-                            {provLabel}
-                          </button>
-                        ) : (
-                          <span>{provLabel}</span>
-                        )}
-                        {clockLabel ? <span>· {clockLabel}</span> : null}
-                      </div>
-                      {turn.summary || turn.ask ? (
-                        <div className="dm-bot-bubble" dir="auto">
-                          {turn.summary ? <p className="dm-md-p">{turn.summary}</p> : null}
-                          {turn.ask && turn.ask !== turn.summary ? <p className="dm-md-p dm-muted-line">{turn.ask}</p> : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  );
+                  return <Handoff key={messageKey} turn={turn} bots={otherBots} clock={clockLabel} onOpen={onOpenHandoff} t={t} />;
                 }
 
                 if (turn.kind === "user") {
@@ -1319,7 +1290,11 @@ export function HomeChatStage({
                             {retryLabel}
                           </button>
                           {otherBots.length > 0 ? (
-                            <button type="button" className="dm-hover-act" onClick={() => uiActions.openHandoff(otherBots[0]?.id ?? "")}>
+                            <button
+                              type="button"
+                              className="dm-hover-act"
+                              onClick={() => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "")}
+                            >
                               {t("Handoff")}
                             </button>
                           ) : null}

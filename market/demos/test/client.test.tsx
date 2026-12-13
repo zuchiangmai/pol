@@ -1067,7 +1067,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   const plusBtn = box.querySelector(".dm-plus-btn") as HTMLButtonElement;
   plusBtn.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Attach Files"));
-  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(4);
+  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(3);
+  expect(box.querySelector(".dm-plus-popover")?.textContent).not.toContain("Handoff to Agent…");
   expect(box.textContent).toContain("Include Local Plugin Data");
   expectNoModelControls(box);
   const localDataToggle = [...box.querySelectorAll("button")].find((b) =>
@@ -1330,6 +1331,17 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   }> = [];
   let routineRunCount = 0;
   let handoffPayload: Readonly<Record<string, unknown>> | undefined;
+  let handoffCount = 0;
+  const route = { fromJob: "job_brain_1", fromBot: "pol", toJob: "job_handoff_ui", toBot: "content" };
+  const assignment = { ...route, phase: "sent", state: "running", ask: "Synthesize talk article" };
+  const reply = {
+    ...route,
+    phase: "result",
+    handoffSeq: 6,
+    state: "done",
+    summary: "The **talk article** is ready.",
+    deliverableIds: ["prepared", "booking"],
+  };
   let taintedSession = false;
 
   const device = start(demosApp, {
@@ -1411,6 +1423,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
           return { deleted: true };
         }
         if (call === "handoff") {
+          handoffCount++;
           handoffPayload = input;
           return { job: "job_handoff_ui", state: "done", toBot: String(input.toBot) };
         }
@@ -1435,6 +1448,23 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
               steps: 1,
               tokens: 120,
               text: "Prepared illustrated talk outline.",
+              deliverables: [
+                {
+                  id: "prepared",
+                  kind: "post_article",
+                  title: "Returned draft",
+                  body: JSON.stringify({ title: "Returned draft", blocks: [{ kind: "paragraph", text: "Verified notes" }] }),
+                  createdAt: NOW + 35,
+                  blobs: [],
+                },
+                {
+                  id: "booking",
+                  kind: "plugin_actions",
+                  title: "Room booking",
+                  body: JSON.stringify({ actions: [{ id: "room", app: "spaces", command: "book", label: "Book", args: { hours: 1 } }] }),
+                  createdAt: NOW + 36,
+                },
+              ],
               events: [
                 {
                   seq: 1,
@@ -1442,6 +1472,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
                   at: NOW + 30,
                   data: JSON.stringify({
                     fromBot: "pol",
+                    fromJob: "job_brain_1",
                     toBot: "content",
                     summary: "Latest Archive talk recording located",
                     ask: "Synthesize talk article",
@@ -1520,6 +1551,12 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
                 at: NOW + 20,
                 data: JSON.stringify({ id: "deliv_canvas_1" }),
               },
+              ...(handoffPayload
+                ? [
+                    { seq: 6, kind: "handoff", at: NOW + 30, data: JSON.stringify(assignment) },
+                    { seq: 7, kind: "handoff", at: NOW + 35, data: JSON.stringify(reply) },
+                  ]
+                : []),
             ],
           };
         }
@@ -1669,10 +1706,16 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   forgetBtn.click();
   await vi.waitFor(() => expect(box.querySelector("[data-memory-id]")).toBeNull());
 
+  const attachment = box.querySelector("input.dm-file-input") as HTMLInputElement;
+  Object.defineProperty(attachment, "files", { value: [new File(["My draft"], "unsent.md", { type: "text/markdown" })] });
+  attachment.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md"));
+
   if (!box.querySelector(".dm-plus-popover")) {
     (box.querySelector(".dm-plus-btn") as HTMLButtonElement).click();
   }
   await vi.waitFor(() => expect(box.querySelector(".dm-plus-popover")?.textContent).toContain("Handoff to Agent…"));
+  expect(box.querySelectorAll(".dm-plus-popover button")).toHaveLength(4);
   const handoffMenuBtn = [...box.querySelectorAll(".dm-plus-popover button")].find((b) =>
     b.textContent?.includes("Handoff to Agent…"),
   ) as HTMLButtonElement;
@@ -1687,11 +1730,33 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
     (b) => b.textContent === "Send Handoff",
   ) as HTMLButtonElement;
   sendHandoffBtn.click();
+  sendHandoffBtn.click();
 
   await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
+  expect(handoffCount).toBe(1);
   expect(handoffPayload?.owner).toBe("did:zu:city");
+  expect(handoffPayload?.fromJob).toBe("job_brain_1");
+  expect(handoffPayload?.ask).toBe("Synthesize talk article");
+  expect(JSON.stringify(handoffPayload)).not.toContain("unsent.md");
+  await vi.waitFor(() => expect(box.textContent).toContain("The talk article is ready."));
+  expect(box.querySelectorAll('[data-handoff-state="done"]')).toHaveLength(1);
+  expect(box.querySelectorAll("[data-handoff-output]")).toHaveLength(2);
+  expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
+  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine.");
+  box.querySelector<HTMLButtonElement>("[data-handoff-output]")?.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_handoff_ui"));
+  await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Returned draft"));
   await vi.waitFor(() => expect(box.textContent).toContain("Handoff from"));
   expect(box.textContent).toContain("Prepared illustrated talk outline.");
+  box.querySelector<HTMLButtonElement>("[data-handoff-open]")?.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1"));
+  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine."));
+  expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
+  box.querySelectorAll<HTMLButtonElement>("[data-handoff-output]")[1]?.click();
+  await vi.waitFor(() => expect(box.querySelector('[data-control="actions"][data-deliverable-id="booking"]')).not.toBeNull());
+  expect(box.querySelector(".dm-paper-doc")).toBeNull();
+  expect(box.querySelector('[data-control="actions"]')?.getAttribute("data-committed")).toBe("false");
 
   await app.dispose();
   device.dispose();

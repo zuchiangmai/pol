@@ -1,11 +1,12 @@
 import { Button } from "@pol/ui-kit/button";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain.tsx";
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
+import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
 import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
@@ -40,6 +41,7 @@ export function DemosPage({
   saveRoutine,
   runRoutine,
   handoffBot,
+  open,
   runAction,
   adopt,
   stop,
@@ -59,11 +61,48 @@ export function DemosPage({
   const activeDeliverables = activeForCurrentBot ? activeForCurrentBot.deliverables : [];
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
   const urlBotSyncedRef = useRef(false);
+  const shell = useRef<HTMLDivElement>(null);
+  const visit = useRef(0);
+  const [result, setResult] = useState<HandoffTarget>();
+
+  const openHandoff = async (target: HandoffTarget) => {
+    const revision = ++visit.current;
+    const res = await open(target.job);
+    if (revision !== visit.current) return;
+    if (!res.ok) {
+      toast(t("Couldn’t open this chat."), true);
+      return;
+    }
+    if (target.output) setResult(target);
+  };
 
   useEffect(() => {
     if (!snap.ready || !snap.canManageCity) return;
     uiActions.syncDraftBot(snap.activeBot.id);
   }, [snap.ready, snap.canManageCity, snap.activeBot.id, uiActions]);
+
+  useEffect(() => {
+    if (!result) return;
+    setResult(undefined);
+    if (!result.output || result.job !== activeForCurrentBot?.job || result.bot !== activeForCurrentBot.bot) return;
+    const item = activeForCurrentBot.deliverables.find((entry) => entry.id === result.output);
+    if (!item) {
+      toast(t("This result is no longer available."), true);
+      return;
+    }
+    if (item.kind === "plugin_actions") {
+      const cards = shell.current?.querySelectorAll<HTMLElement>('.dm-stage [data-control="actions"]') ?? [];
+      const card = Array.from(cards).find((entry) => entry.dataset.deliverableId === result.output);
+      if (card) {
+        card.focus({ preventScroll: true });
+        card.scrollIntoView?.({ block: "center" });
+      } else {
+        toast(t("This result is no longer available."), true);
+      }
+      return;
+    }
+    uiActions.openCanvas({ job: result.job, deliverableId: result.output });
+  }, [result, activeForCurrentBot, uiActions, t, toast]);
 
   useEffect(() => {
     if (!snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
@@ -160,7 +199,7 @@ export function DemosPage({
         </main>
       ) : (
         <>
-          <div className="dm-shell" data-drawer={drawerMode}>
+          <div className="dm-shell" data-drawer={drawerMode} ref={shell}>
             <AgentRosterDock
               me={snap.me}
               activeBot={snap.activeBot}
@@ -182,6 +221,7 @@ export function DemosPage({
               connectorsOpen={ui.connectorsOpen}
               configure={configure}
               onSelectBot={(botId) => {
+                visit.current += 1;
                 uiActions.setShareMenuOpen(false);
                 uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
@@ -211,6 +251,7 @@ export function DemosPage({
                 saveRoutine={saveRoutine}
                 runRoutine={runRoutine}
                 handoffBot={handoffBot}
+                onOpenHandoff={openHandoff}
                 runAction={runAction}
                 adopt={adopt}
                 stop={stop}

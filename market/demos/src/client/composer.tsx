@@ -152,7 +152,7 @@ export function HomeComposer({
 
   const dismiss = () => {
     if (ui.plusOpen) uiActions.setPlusOpen(false);
-    if (ui.handoffOpen) uiActions.closeHandoff();
+    if (ui.handoffJob) uiActions.closeHandoff();
   };
 
   const onFilesSelected = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -260,26 +260,29 @@ export function HomeComposer({
   };
 
   const onConfirmHandoff = async (): Promise<void> => {
-    const toBot = ui.handoffTargetBot || otherBots[0]?.id || "";
-    if (!toBot) return;
+    if (sending.current || snap.busy || snap.mode === "none") return;
+    const toBot = ui.handoffTargetBot;
+    if (!activeForCurrentBot || ui.handoffJob !== activeForCurrentBot.job || !otherBots.some((bot) => bot.id === toBot)) return;
     const summarySource =
-      activeForCurrentBot?.text?.trim().slice(0, 280) || activeForCurrentBot?.ask?.trim().slice(0, 280) || botTitleOf(snap.activeBot, t);
-    const ask =
-      ui.handoffNote.trim() ||
-      ui.draft.trim() ||
-      t("Continue from {name}’s latest context and prepare the next step.", { name: activeBotTitle });
-    const res = await handoffBot({
-      fromBot: snap.activeBot.id,
-      ...(activeForCurrentBot ? { fromJob: activeForCurrentBot.job } : {}),
-      toBot,
-      summary: summarySource,
-      ask,
-      includeWorkspace: ui.handoffIncludeWorkspace,
-    });
-    if (res.ok) {
-      uiActions.finishHandoff(botId, ui, ui.handoffNote);
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t hand off context. Try again.")), true);
+      activeForCurrentBot.text?.trim().slice(0, 280) || activeForCurrentBot.ask.trim().slice(0, 280) || botTitleOf(snap.activeBot, t);
+    const ask = ui.handoffNote.trim() || t("Continue from {name}’s latest context and prepare the next step.", { name: activeBotTitle });
+    sending.current = true;
+    try {
+      const res = await handoffBot({
+        fromBot: snap.activeBot.id,
+        fromJob: activeForCurrentBot.job,
+        toBot,
+        summary: summarySource,
+        ask,
+        includeWorkspace: ui.handoffIncludeWorkspace,
+      });
+      if (res.ok) {
+        uiActions.closeHandoff(ui);
+      } else {
+        toast(outcomeErrorMessage(res, t("Couldn’t hand off context. Try again.")), true);
+      }
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -292,7 +295,7 @@ export function HomeComposer({
         if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && (ui.plusOpen || ui.handoffOpen)) {
+        if (event.key === "Escape" && (ui.plusOpen || ui.handoffJob)) {
           dismiss();
           textareaRef.current?.focus();
         }
@@ -353,15 +356,19 @@ export function HomeComposer({
             ) : null}
           </button>
 
-          {otherBots.length > 0 ? (
-            <button type="button" className="dm-popover-item" onClick={() => uiActions.openHandoff(otherBots[0]?.id ?? "")}>
+          {activeForCurrentBot && otherBots.length > 0 ? (
+            <button
+              type="button"
+              className="dm-popover-item"
+              onClick={() => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "")}
+            >
               <span>↗ {t("Handoff to Agent…")}</span>
             </button>
           ) : null}
         </div>
       ) : null}
 
-      {ui.handoffOpen && otherBots.length > 0 ? (
+      {ui.handoffJob === activeForCurrentBot?.job && otherBots.some((bot) => bot.id === ui.handoffTargetBot) ? (
         <section className="dm-handoff-popover" aria-label={t("Handoff")}>
           <div className="dm-row">
             <strong>{t("Handoff to Agent")}</strong>
@@ -372,7 +379,7 @@ export function HomeComposer({
           <select
             className="dm-select"
             aria-label={t("Destination Agent")}
-            value={ui.handoffTargetBot || otherBots[0]?.id || ""}
+            value={ui.handoffTargetBot}
             onChange={(e) => uiActions.patchHandoff({ targetBot: e.target.value })}
           >
             {otherBots.map((b) => (

@@ -2179,6 +2179,8 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(startCalls.at(-1)?.fromCheckpoint).toBe(1);
     expect(startCalls.at(-1)?.continueBot).toBe(true);
 
+    const sourceTask = model.sources.state.getSnapshot().active;
+    expect(sourceTask?.bot).toBe("content");
     const handedOff = await model.commands.handoffBot.run({
       fromBot: "content",
       toBot: "pol",
@@ -2189,7 +2191,9 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(handoffCalls).toHaveLength(1);
     expect(handoffCalls[0]?.toBot).toBe("pol");
     expect(handoffCalls[0]?.owner).toBe("did:zu:city");
-    expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
+    expect(handoffCalls[0]?.fromJob).toBe(sourceTask?.job);
+    expect(model.sources.state.getSnapshot().activeBot.id).toBe("content");
+    expect(model.sources.state.getSnapshot().active?.job).toBe(sourceTask?.job);
 
     expect(ownerCheckedCalls.length).toBeGreaterThanOrEqual(10);
     expect(ownerCheckedCalls.every((c) => c.owner === "did:zu:city")).toBe(true);
