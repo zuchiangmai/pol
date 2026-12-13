@@ -1,6 +1,7 @@
 export * from "./archive.ts";
 export * from "./cohorts.ts";
 export * from "./creator.ts";
+export * from "./creator-catalogue.ts";
 export * from "./events.ts";
 export * from "./forms.ts";
 export * from "./live.ts";
