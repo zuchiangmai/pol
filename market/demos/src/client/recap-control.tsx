@@ -16,17 +16,12 @@ interface Props {
 
 export function RecapControl({ routine, busy, save, run, go, toast, t }: Props): ReactNode {
   const [saving, setSaving] = useState(false);
-  const [preferred, setPreferred] = useState(RECAP_DEFAULT_DELAY);
-  const delay = recapDelay(routine?.schedule) ?? preferred;
+  const delay = recapDelay(routine?.schedule) ?? RECAP_DEFAULT_DELAY;
   const enabled = routine?.enabled ?? false;
   const title = t("Event Recaps");
   const blocked = busy || saving;
   const change = async (active: boolean, minutes: number) => {
     if (blocked) return;
-    if (!routine && !active) {
-      setPreferred(minutes);
-      return;
-    }
     setSaving(true);
     try {
       const result = await save({
@@ -86,29 +81,32 @@ export function RecapControl({ routine, busy, save, run, go, toast, t }: Props):
           </span>
         </button>
       </div>
-      <div className="dm-recap-controls">
-        <select
-          value={delay}
-          aria-label={t("After Event")}
-          disabled={blocked}
-          onChange={(e) => void change(enabled, Number(e.currentTarget.value))}
-        >
-          {[...new Set([0, 15, 30, 60, 120, delay])]
-            .sort((a, b) => a - b)
-            .map((m) => (
-              <option key={m} value={m}>
-                {m === 0 ? t("At Event End") : t("{minutes} min after", { minutes: m })}
-              </option>
-            ))}
-        </select>
-        {enabled && (
+      {enabled ? (
+        <div className="dm-recap-controls">
+          <select
+            value={delay}
+            aria-label={t("After Event")}
+            disabled={blocked}
+            onChange={(e) => void change(enabled, Number(e.currentTarget.value))}
+          >
+            {[...new Set([0, 15, 30, 60, 120, delay])]
+              .sort((a, b) => a - b)
+              .map((m) => (
+                <option key={m} value={m}>
+                  {m === 0 ? t("At Event End") : t("{minutes} min after", { minutes: m })}
+                </option>
+              ))}
+          </select>
           <button type="button" data-run-recap="" onClick={() => void check()} disabled={blocked}>
             {t("Check Now")}
           </button>
-        )}
-      </div>
+        </div>
+      ) : null}
       <div className="dm-recap-controls">
-        <span>{t("Uses your assistant allowance.")}</span>
+        <span>
+          {!enabled ? `${delay === 0 ? t("At Event End") : t("{minutes} min after", { minutes: delay })} · ` : null}
+          {t("Uses your assistant allowance.")}
+        </span>
         {enabled && status === "done" ? (
           <button type="button" onClick={() => go(routine?.lastJob ? `/post/recap/${encodeURIComponent(routine.lastJob)}` : "/post")}>
             {t("Open Post")}

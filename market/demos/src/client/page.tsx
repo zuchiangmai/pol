@@ -142,47 +142,26 @@ export function DemosPage({
     ) ?? plain;
   const line = renderFactorySlot("city.line", {});
 
-  const copySource = ui.botEditor?.copySource;
-  const original =
-    copySource?.context === source
-      ? snap.bots.find((bot) => bot.id === copySource.id && bot.updatedAt === copySource.updatedAt)
-      : undefined;
   const onSaveBotEditor = async (removeBot = false): Promise<void> => {
     const ed = ui.botEditor;
     if (!ed) return;
-    if (ed.copySource && !original) {
-      uiActions.closeBotEditor();
-      toast(t("This Bot has changed. Reopen it and try again."), true);
-      return;
-    }
     if (removeBot && ed.id) return lifecycle.requestDelete(ed.id);
-    const nextPrompt = ed.custom ? ed.description.trim() : ed.prompt;
-    const res = await saveBot({
-      ...(ed.id ? { id: ed.id } : {}),
-      name: ed.name.trim() || "Agent",
-      icon: ed.icon,
-      scope: "city",
-      role: ed.role,
-      prompt: nextPrompt,
-      plugins: ed.plugins,
-    });
-    if (res.ok) {
-      if (ed.mode === "create" && ed.replaceSourceBotId) {
-        const patch = computeReplaceBotSidebarPatch({
-          bots: [...snap.bots, res.data.bot],
-          pinnedBots: snap.pinnedBots,
-          hiddenBots: snap.hiddenBots,
-          botOrder: snap.botOrder,
-          sourceBotId: ed.replaceSourceBotId,
-          targetBotId: res.data.bot.id,
-        });
-        uiActions.syncDraftBot(res.data.bot.id);
-        void configure({ bot: res.data.bot.id, ...patch });
-      }
-      uiActions.closeBotEditor();
-    } else {
-      toast(outcomeErrorMessage(res, t("Couldn’t save Agent settings. Try again.")), true);
+    const name = ed.name.trim();
+    if (!name) return;
+    const saved = await lifecycle.save({ ...(ed.id ? { id: ed.id } : {}), name, icon: ed.icon });
+    if (!saved) return;
+    if (ed.mode === "create" && ed.replaceSourceBotId) {
+      const patch = computeReplaceBotSidebarPatch({
+        bots: [...snap.bots, saved],
+        pinnedBots: snap.pinnedBots,
+        hiddenBots: snap.hiddenBots,
+        botOrder: snap.botOrder,
+        sourceBotId: ed.replaceSourceBotId,
+        targetBotId: saved.id,
+      });
+      void configure({ bot: saved.id, ...patch });
     }
+    uiActions.closeBotEditor();
   };
 
   const drawerMode = !ui.drawerOpen || !snap.bots.length ? "closed" : canvasDeliverable ? "canvas" : "open";
@@ -234,7 +213,7 @@ export function DemosPage({
                 uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
               }}
-              onDuplicateBot={(bot, name) => uiActions.openDuplicateBot(bot, name, source)}
+              onDuplicateBot={lifecycle.duplicate}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
               onSetConnectorsOpen={(openFlag) => uiActions.setConnectorsOpen(openFlag)}
@@ -245,6 +224,7 @@ export function DemosPage({
             {snap.bots.length ? (
               <HomeChatStage
                 key={snap.activeBot.id}
+                composerInputRef={lifecycle.composerInputRef}
                 useFile={useFile}
                 snap={snap}
                 {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
@@ -318,6 +298,8 @@ export function DemosPage({
                   libraryTasks={snap.libraryTasks}
                   starredItems={snap.starredItems}
                   activeBot={snap.activeBot}
+                  onRename={async (name) => Boolean(await lifecycle.save({ id: snap.activeBot.id, name }))}
+                  renameDisabled={snap.busy || snap.cityClosed || lifecycle.saving}
                   {...(activeForCurrentBot ? { activeTask: activeForCurrentBot } : {})}
                   deliverables={activeDeliverables}
                   memories={snap.memories}
@@ -343,7 +325,6 @@ export function DemosPage({
                 return (
                   <BotEditorSheet
                     editor={ui.botEditor}
-                    sourcePrompt={original?.prompt ?? ""}
                     availablePlugins={snap.plugins}
                     disabledPlugins={snap.disabledPlugins}
                     {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}

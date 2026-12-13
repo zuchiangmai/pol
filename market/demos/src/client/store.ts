@@ -1,6 +1,6 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import { type AgentRoleId, type DemosAttachment, type DemosBot, type DemosScope, encodeBotIconSpec, parseBotIconSpec } from "../model.ts";
+import type { AgentRoleId, DemosAttachment, DemosBot } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
@@ -11,15 +11,10 @@ export interface BotEditorDraft {
   readonly id?: string;
   readonly name: string;
   readonly icon: string;
-  readonly scope: DemosScope;
   readonly role: AgentRoleId;
-  readonly description: string;
-  readonly prompt: string;
-  readonly plugins: readonly string[];
-  readonly custom?: boolean;
   readonly replaceSourceBotId?: string;
-  readonly copySource?: { readonly id: string; readonly updatedAt: number; readonly context: string };
-  readonly includeInstructions?: boolean;
+  readonly choosingAvatar?: boolean;
+  readonly plugins: readonly string[];
 }
 
 interface RoutineEditorDraft {
@@ -113,27 +108,20 @@ function makeBotEditorCreate(replaceSourceBotId?: string): BotEditorDraft {
     mode: "create",
     name: "",
     icon: "seal:aegean",
-    scope: "city",
     role: "general",
-    description: "",
-    prompt: "",
     plugins: [],
     ...(replaceSourceBotId ? { replaceSourceBotId } : {}),
   };
 }
 
-function makeBotEditorEdit(bot: DemosBot, localizedName: string, localizedSummary = ""): BotEditorDraft {
+function makeBotEditorEdit(bot: DemosBot, localizedName: string): BotEditorDraft {
   return {
     mode: "edit",
     id: bot.id,
-    name: bot.custom ? bot.name : localizedName,
+    name: localizedName,
     icon: bot.icon,
-    scope: "city",
     role: bot.role,
-    description: bot.custom ? bot.prompt : localizedSummary,
-    prompt: bot.prompt,
-    plugins: [...bot.plugins],
-    ...(bot.custom ? { custom: true } : {}),
+    plugins: bot.plugins,
   };
 }
 
@@ -293,21 +281,8 @@ export const demosUiStore = () =>
         state.allAgentsOpen = false;
         state.connectorsOpen = false;
       },
-      openDuplicateBot(state, bot: DemosBot, name: string, context: string) {
-        const { shape, tone } = parseBotIconSpec(bot);
-        state.botEditor = {
-          ...makeBotEditorCreate(),
-          copySource: { id: bot.id, updatedAt: bot.updatedAt, context },
-          name: name.slice(0, 120),
-          icon: encodeBotIconSpec(shape, tone),
-          role: bot.role,
-          plugins: [...bot.plugins],
-        };
-        state.allAgentsOpen = false;
-        state.connectorsOpen = false;
-      },
-      openEditBot(state, bot: DemosBot, localizedName: string, localizedSummary?: string) {
-        state.botEditor = makeBotEditorEdit(bot, localizedName, localizedSummary);
+      openEditBot(state, bot: DemosBot, localizedName: string, target?: "avatar") {
+        state.botEditor = { ...makeBotEditorEdit(bot, localizedName), choosingAvatar: target === "avatar" };
         state.connectorsOpen = false;
       },
       patchBotEditor(state, patch: Partial<BotEditorDraft>) {

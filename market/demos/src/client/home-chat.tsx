@@ -2,7 +2,7 @@ import type { AppCommandSummary } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { projectChat } from "../chat.ts";
 import {
   type AdoptTarget,
@@ -546,6 +546,7 @@ export function InlinePluginActionsCard({
 }
 
 interface HomeChatStageProps {
+  readonly composerInputRef: RefObject<HTMLTextAreaElement | null>;
   readonly useFile: DemosProps["useFile"];
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
@@ -569,6 +570,7 @@ interface HomeChatStageProps {
 }
 
 export function HomeChatStage({
+  composerInputRef,
   useFile,
   snap,
   activeForCurrentBot,
@@ -600,10 +602,8 @@ export function HomeChatStage({
       event.kind === "user" || event.kind === "steer" || (event.kind === "handoff" && parseEventJson(event.data)?.phase === "sent"),
   )?.seq;
   const followKey = activeForCurrentBot ? `${activeForCurrentBot.job}:${lastSent ?? 0}` : undefined;
-  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string>();
   const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
-  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const el = feed.current;
     const list = content.current;
@@ -675,7 +675,7 @@ export function HomeChatStage({
   const followUp =
     (activeForCurrentBot && activeForCurrentBot.state !== "done" && recoveryFor(activeForCurrentBot).kind !== "retry") ||
     turns.filter((turn) => turn.kind === "user").length > 1;
-  const retryLabel = followUp ? t("Follow Up") : t("Retry");
+  const latestMessage = turns.findLast((turn) => turn.kind === "assistant" || turn.kind === "user");
 
   const onRetryActive = async (): Promise<void> => {
     if (!activeForCurrentBot || snap.busy || snap.mode === "none") return;
@@ -949,7 +949,7 @@ export function HomeChatStage({
                     <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
                       <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
-                        <div className="dm-user-pill" data-tone={activeTone} dir="auto">
+                        <div className="dm-user-pill" dir="auto">
                           {userText ? <UserText text={userText} /> : null}
                           {turn.attachments.length > 0 || turn.localContext ? (
                             <div className="dm-user-chips">
@@ -1212,11 +1212,21 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "assistant") {
-                  const isCopied = copiedTurnId === messageKey;
+                  const taskActions =
+                    current && turn === latestMessage && !turn.streaming && activeForCurrentBot.state === "done"
+                      ? {
+                          followUp,
+                          disabled: snap.busy || snap.mode === "none",
+                          onRetry: () => void onRetryActive(),
+                          ...(otherBots.length
+                            ? { onHandoff: () => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "") }
+                            : {}),
+                        }
+                      : undefined;
                   return (
                     <div key={messageKey} className="dm-turn-group">
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <Message kind="assistant" text={turn.text} {...actions}>
+                      <Message kind="assistant" text={turn.text} {...actions} {...(taskActions ? { taskActions } : {})}>
                         <div className="dm-bot-bubble">
                           <Markdown text={turn.text} citations={turn.citations} streaming={turn.streaming} t={t} />
                         </div>
@@ -1231,41 +1241,6 @@ export function HomeChatStage({
                               <span>· {cite.title}</span>
                             </a>
                           ))}
-                        </div>
-                      ) : null}
-
-                      {!turn.streaming && current ? (
-                        <div className="dm-turn-actions">
-                          <button
-                            type="button"
-                            className="dm-hover-act"
-                            onClick={async () => {
-                              if (await copyToClipboardSafe(turn.text)) setCopiedTurnId(messageKey);
-                              else {
-                                setCopiedTurnId(null);
-                                toast(t("Couldn’t copy."), true);
-                              }
-                            }}
-                          >
-                            {isCopied ? t("Copied") : t("Copy")}
-                          </button>
-                          <button
-                            type="button"
-                            className="dm-hover-act"
-                            disabled={snap.busy || snap.mode === "none"}
-                            onClick={() => void onRetryActive()}
-                          >
-                            {retryLabel}
-                          </button>
-                          {otherBots.length > 0 ? (
-                            <button
-                              type="button"
-                              className="dm-hover-act"
-                              onClick={() => uiActions.openHandoff(activeForCurrentBot.job, otherBots[0]?.id ?? "")}
-                            >
-                              {t("Handoff")}
-                            </button>
-                          ) : null}
                         </div>
                       ) : null}
                     </div>

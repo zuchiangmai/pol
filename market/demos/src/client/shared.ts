@@ -115,14 +115,14 @@ export function botTitleOf(bot: DemosBot, t: DemosTranslator): string {
 }
 
 export function botSummaryOf(bot: DemosBot, t: DemosTranslator): string {
-  if (bot.custom && bot.prompt.trim() !== "") return bot.prompt;
+  if (bot.custom) return "";
   if (bot.id === "pol") {
     return t("Coordinate daily events, room conflicts, notices, and automated city routines.");
   }
   if (bot.id === "content") {
     return t("Synthesize talk recordings and slide decks into illustrated articles and clean manuscripts.");
   }
-  return bot.prompt || roleLabel(bot.role, t);
+  return "";
 }
 
 export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
@@ -175,13 +175,6 @@ export function pluginTitleOf(app: string, summaryTitle: string | undefined, she
   if (shellTitle && shellTitle.trim() !== "" && shellTitle !== app && shellTitle !== "Bulletin") return shellTitle.trim();
   if (summaryTitle && summaryTitle.trim() !== "" && summaryTitle !== "Bulletin") return summaryTitle.trim();
   return app.charAt(0).toUpperCase() + app.slice(1);
-}
-
-export function roleLabel(role: AgentRoleId, t: DemosTranslator): string {
-  if (role === "editor") return t("Editorial Lead");
-  if (role === "curator") return t("Archive Curator");
-  if (role === "clerk") return t("Operations Clerk");
-  return t("General Studio");
 }
 
 export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslator): string {

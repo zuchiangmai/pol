@@ -7,6 +7,8 @@ import "./message.css";
 
 const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"];
 const paths = {
+  retry: "M3 11a9 9 0 1 1 3 8M3 4v7h7",
+  handoff: "M5 17 19 3m-9 0h9v9M4 5v14a2 2 0 0 0 2 2h13",
   reply: "M9 5 3 11l6 6M4 11h8c6 0 8 3 9 8",
   copy: "M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1",
   download: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
@@ -71,9 +73,15 @@ type MessageProps = {
   readonly t: DemosTranslator;
   readonly toast: DemosProps["toast"];
   readonly children: ReactNode;
+  readonly taskActions?: {
+    readonly followUp: boolean;
+    readonly disabled: boolean;
+    readonly onRetry: () => void;
+    readonly onHandoff?: () => void;
+  };
 } & ({ readonly kind: "user" | "assistant"; readonly fileName?: never } | { readonly kind: "file"; readonly fileName: string });
 
-export function Message({ kind, text, fileName, onReply, t, toast, children }: MessageProps): ReactNode {
+export function Message({ kind, text, fileName, onReply, taskActions, t, toast, children }: MessageProps): ReactNode {
   const [at, setAt] = useState<DOMRect>();
   const [reaction, setReaction] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
@@ -225,6 +233,37 @@ export function Message({ kind, text, fileName, onReply, t, toast, children }: M
                 {t("Copy")}
               </button>
             )}
+            {kind === "assistant" && taskActions ? (
+              <>
+                <button
+                  type="button"
+                  className="dm-dock-menu-item"
+                  role="menuitem"
+                  disabled={taskActions.disabled}
+                  onClick={() => {
+                    close();
+                    taskActions.onRetry();
+                  }}
+                >
+                  <ActionIcon name={taskActions.followUp ? "reply" : "retry"} />
+                  {taskActions.followUp ? t("Follow Up") : t("Retry")}
+                </button>
+                {taskActions.onHandoff ? (
+                  <button
+                    type="button"
+                    className="dm-dock-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      taskActions.onHandoff?.();
+                    }}
+                  >
+                    <ActionIcon name="handoff" />
+                    {t("Handoff")}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
           </PopoverContent>
         </Popover>
       ) : null}

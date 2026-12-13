@@ -8645,10 +8645,16 @@
   "09nm5njibsf": "連接助手超時，請重試。",
   "1sjkj62j3ka": "複製 Bot",
   "0u9dub5nw67": "{name} 副本",
-  "1c71z3i9bo7": "一併複製指令",
   "12js3crwoe4": "查看技能",
   "12wl9xa7kvt": "下載技能",
-  "2bofzpypey9": "回到最新消息（{count}）"
+  "2bofzpypey9": "回到最新消息（{count}）",
+  "190q0l40drf": "編輯 Bot 頭像",
+  "0lux3evo6j3": "暫無動態",
+  "1lszichcgln": "圖像生成",
+  "18szzjk9c20": "語音轉寫",
+  "222bd59jmxt": "鏈接",
+  "0dg4ifqly9w": "發佈公告",
+  "26yikcn0iim": "發佈到檔案館"
  },
  "pol-identity": {
   "0000cc15qdv": "你已登錄的其他設備照常可以用。",

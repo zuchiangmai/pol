@@ -19959,9 +19959,6 @@
       "s": "Copy of {name}"
     },
     {
-      "s": "Include instructions"
-    },
-    {
       "s": "View Skill"
     },
     {
@@ -19969,6 +19966,27 @@
     },
     {
       "s": "Jump to Latest ({count})"
+    },
+    {
+      "s": "Edit Bot avatar"
+    },
+    {
+      "s": "No activity yet"
+    },
+    {
+      "s": "Art"
+    },
+    {
+      "s": "Transcription"
+    },
+    {
+      "s": "Links"
+    },
+    {
+      "s": "Publish Notices"
+    },
+    {
+      "s": "Publish Archive"
     }
   ]
 }

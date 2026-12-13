@@ -1,7 +1,8 @@
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { botRemovalBlock } from "../bots.ts";
-import type { DemosBot, DemosSnapshot } from "../model.ts";
+import type { SaveBotInput } from "../commands.ts";
+import { type DemosBot, type DemosSnapshot, encodeBotIconSpec, parseBotIconSpec } from "../model.ts";
 import { botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { DemosUiActions } from "./store.ts";
 
@@ -10,6 +11,21 @@ interface Removal {
   readonly deviceOnly: boolean;
   readonly me: string;
   readonly city: string | null;
+}
+
+function copyName(bot: DemosBot, snap: DemosSnapshot, t: DemosTranslator): string {
+  const taken = new Set([...snap.bots, ...snap.deletedBots].map((entry) => botTitleOf(entry, t)));
+  const title = botTitleOf(bot, t);
+  const overhead = t("Copy of {name}", { name: "" }).length;
+  for (let index = 1; ; index++) {
+    const suffix = index === 1 ? "" : ` ${index}`;
+    const name = title
+      .slice(0, 120 - overhead - suffix.length)
+      .replace(/\p{Surrogate}$/u, "")
+      .trimEnd();
+    const candidate = t("Copy of {name}", { name }) + suffix;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 export function useBotLifecycle({
@@ -30,6 +46,54 @@ export function useBotLifecycle({
   const [pending, setPending] = useState<Removal | null>(null);
   const [saving, setSaving] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const inFlight = useRef(false);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  const [createdId, setCreatedId] = useState<string>();
+  useEffect(() => {
+    if (!createdId || snap.activeBot.id !== createdId) return;
+    composerInputRef.current?.focus();
+    setCreatedId(undefined);
+  }, [createdId, snap.activeBot.id]);
+
+  const save = async (input: SaveBotInput): Promise<DemosBot | undefined> => {
+    if (inFlight.current || !snap.canManageCity || snap.busy || snap.cityClosed) return;
+    inFlight.current = true;
+    setSaving(true);
+    try {
+      const res = await saveBot(input);
+      if (!res.ok) {
+        toast(outcomeErrorMessage(res, t("Couldn’t save Agent settings. Try again.")), true);
+        return;
+      }
+      if (!input.id) {
+        uiActions.setDrawerOpen(false);
+        uiActions.setAllAgentsOpen(false);
+        uiActions.syncDraftBot(res.data.bot.id);
+        setCreatedId(res.data.bot.id);
+      }
+      return res.data.bot;
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
+
+  const duplicate = (bot: DemosBot) => {
+    if (bot.scope !== "city" || !snap.bots.some((entry) => entry.id === bot.id && entry.updatedAt === bot.updatedAt)) {
+      toast(t("This Bot has changed. Reopen it and try again."), true);
+      return;
+    }
+    const { shape, tone } = parseBotIconSpec(bot);
+    void save({
+      name: copyName(bot, snap, t),
+      icon: encodeBotIconSpec(shape, tone),
+      scope: "city",
+      role: bot.role,
+      prompt: bot.prompt,
+      plugins: bot.plugins,
+    });
+  };
+
   const requestDelete = (id: string) => {
     const bot = snap.bots.find((item) => item.id === id);
     if (!bot || saving) return;
@@ -49,20 +113,12 @@ export function useBotLifecycle({
         ? (snap.bots.find((item) => item.id !== bot.id && !snap.hiddenBots.includes(item.id)) ??
           snap.bots.find((item) => item.id !== bot.id))
         : undefined;
-    setSaving(true);
-    try {
-      const res = await saveBot({ id: bot.id, name: bot.name, deviceOnly, ...(restore ? { restore: true } : { remove: true }) });
-      if (!res.ok) {
-        toast(outcomeErrorMessage(res, t("Couldn’t save Agent settings. Try again.")), true);
-        return;
-      }
-      uiActions.closeBotEditor();
-      uiActions.setAllAgentsOpen(false);
-      if (restore || snap.activeBot.id === bot.id) uiActions.setDrawerOpen(false);
-      if (next) void configure({ bot: next.id });
-    } finally {
-      setSaving(false);
-    }
+    const saved = await save({ id: bot.id, name: bot.name, deviceOnly, ...(restore ? { restore: true } : { remove: true }) });
+    if (!saved) return;
+    uiActions.closeBotEditor();
+    uiActions.setAllAgentsOpen(false);
+    if (restore || snap.activeBot.id === bot.id) uiActions.setDrawerOpen(false);
+    if (next) void configure({ bot: next.id });
   };
 
   const current =
@@ -74,6 +130,9 @@ export function useBotLifecycle({
       : null;
   return {
     saving,
+    save,
+    duplicate,
+    composerInputRef,
     requestDelete,
     restore: (bot: DemosBot) => void change(bot, !snap.managedBotIds.includes(bot.id), true),
     dialog: current ? (

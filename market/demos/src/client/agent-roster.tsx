@@ -3,15 +3,7 @@ import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo,
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
-import {
-  botSummaryOf,
-  botTitleOf,
-  copyToClipboardSafe,
-  type DemosFace,
-  type DemosProps,
-  type DemosTranslator,
-  roleLabel,
-} from "./shared.ts";
+import { botSummaryOf, botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./bot-lifecycle.css";
 
 interface AgentRosterProps {
@@ -34,7 +26,7 @@ interface AgentRosterProps {
   readonly connectorsOpen: boolean;
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
-  readonly onDuplicateBot: (bot: DemosBot, name: string) => void;
+  readonly onDuplicateBot: (bot: DemosBot) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
   readonly onSetConnectorsOpen: (open: boolean) => void;
@@ -343,6 +335,7 @@ export function AgentRosterDock({
         onPointerUp={cancelPress}
         onClick={(event) => {
           if (event.detail > 1 || (event.detail && held.current)) return;
+          setHovered(null);
           setContextMenu(null);
           onSelectBot(bot.id);
         }}
@@ -423,14 +416,14 @@ export function AgentRosterDock({
                   </span>
                 ) : meta.unread > 0 || unreadSet.has(bot.id) ? (
                   <span className="dm-unread-pill">{meta.unread > 0 ? meta.unread : "•"}</span>
-                ) : (
-                  <span className="dm-badge">{roleLabel(bot.role, t)}</span>
-                )}
+                ) : null}
               </span>
             </span>
-            <span className="dm-roster-sub" dir="auto">
-              {snippet}
-            </span>
+            {snippet ? (
+              <span className="dm-roster-sub" dir="auto">
+                {snippet}
+              </span>
+            ) : null}
           </span>
         </button>
         {isHidden ? (
@@ -613,15 +606,17 @@ export function AgentRosterDock({
             </span>
             <span className="dm-dock-preview-title">{botTitleOf(previewBot, t)}</span>
           </div>
-          <div className="dm-dock-preview-body" dir="auto">
-            {previewDraft !== "" ? (
-              <>
-                <span className="dm-dock-preview-draft">{t("Draft:")}</span> {previewDraft}
-              </>
-            ) : (
-              previewSnippet
-            )}
-          </div>
+          {previewDraft || previewSnippet ? (
+            <div className="dm-dock-preview-body" dir="auto">
+              {previewDraft !== "" ? (
+                <>
+                  <span className="dm-dock-preview-draft">{t("Draft:")}</span> {previewDraft}
+                </>
+              ) : (
+                previewSnippet
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -700,7 +695,7 @@ export function AgentRosterDock({
                   disabled={locked}
                   onClick={() => {
                     setContextMenu(null);
-                    onDuplicateBot(menuBot, t("Copy of {name}", { name: botTitleOf(menuBot, t) }));
+                    onDuplicateBot(menuBot);
                   }}
                 >
                   <svg className="dm-ctx-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">

@@ -446,7 +446,11 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   newBotBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[role="dialog"][aria-label="New Bot"]')).not.toBeNull());
   const createModal = box.querySelector('[role="dialog"][aria-label="New Bot"]') as HTMLElement;
-  expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12);
+  expect(createModal.querySelectorAll("input")).toHaveLength(1);
+  expect(createModal.querySelector('[aria-label="Bot name"]')).not.toBeNull();
+  expect(createModal.querySelector("[data-shape-choice], [data-tone-choice]")).toBeNull();
+  (createModal.querySelector('[aria-label="Edit Bot avatar"]') as HTMLButtonElement).click();
+  await vi.waitFor(() => expect(createModal.querySelectorAll("[data-shape-choice]")).toHaveLength(12));
   expect(createModal.querySelectorAll("[data-tone-choice]")).toHaveLength(12);
   expect(createModal.querySelector(".dm-plugin-grid")).toBeNull();
   expect(createModal.querySelector("textarea")).toBeNull();
@@ -1243,9 +1247,11 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(settingsDialog.textContent).not.toContain("Personal Agents");
   expect(settingsDialog.textContent).not.toContain("Standing Instructions");
   expect(settingsDialog.querySelector("textarea")).toBeNull();
-  expect(settingsDialog.textContent).toContain("Only visible to coordinators");
-  expect(settingsDialog.textContent).toContain("Bot Connectors");
-  expect(settingsDialog.textContent).toContain("Uses all connected city MCP plugins");
+  expect(settingsDialog.querySelectorAll("input")).toHaveLength(1);
+  expect(settingsDialog.querySelector('[aria-label="Description"], [data-shape-choice], [data-tone-choice]')).toBeNull();
+  expect(settingsDialog.textContent).not.toContain("MCP");
+  expect(settingsDialog.querySelector("details")?.open).toBe(false);
+  expect(settingsDialog.querySelector("details summary")?.textContent).toContain("City Pass");
 
   const openConnectorsFromSettings = [...settingsDialog.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Connect Apps"),
@@ -1854,11 +1860,13 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   expect(routineRunCount).toBe(1);
   const recaps = box.querySelector<HTMLButtonElement>('[data-event-recap] [role="switch"]');
   expect(recaps?.getAttribute("aria-checked")).toBe("false");
+  expect(box.querySelector("[data-event-recap] select")).toBeNull();
   recaps?.click();
   await vi.waitFor(() =>
     expect(routines.find((r) => r.schedule === "after-event:30")).toMatchObject({ owner: "did:zu:city", bot: "pol", enabled: true }),
   );
   await vi.waitFor(() => expect(box.querySelector('[data-event-recap] [role="switch"]')?.getAttribute("aria-checked")).toBe("true"));
+  expect(box.querySelector<HTMLSelectElement>("[data-event-recap] select")?.value).toBe("30");
   const runRecap = box.querySelector<HTMLButtonElement>("[data-run-recap]");
   runRecap?.click();
   await vi.waitFor(() => expect(routineRunCount).toBe(2));
