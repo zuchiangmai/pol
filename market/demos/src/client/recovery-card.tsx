@@ -53,7 +53,6 @@ export function RecoveryCard({
 
   const failed = turn.status === "failed";
   const label = failed ? t("Failed") : t("Stopped");
-  const completed = task.plan.filter((step) => step.status === "done").length;
   const canContinue =
     action.kind === "resume" &&
     /^(?:step limit reached|This turn reached its |The reply reached its output limit|The response was truncated)/i.test(turn.message);
@@ -74,16 +73,8 @@ export function RecoveryCard({
                 : t("Task stopped.");
 
   return (
-    <section className="dm-action-box dm-status-card" data-status={turn.status} role={failed ? "alert" : "status"} aria-label={label}>
-      <div className="dm-action-head">
-        <span className="dm-badge" data-tone={failed ? "danger" : "warn"}>
-          {label}
-        </span>
-        {completed > 0 ? (
-          <span>{t("{count} of {total} steps complete", { count: String(completed), total: String(task.plan.length) })}</span>
-        ) : null}
-      </div>
-      <p className="dm-article-p" dir="auto">
+    <section className="dm-status-card" data-status={turn.status} role={failed ? "alert" : "status"} aria-label={label}>
+      <span dir="auto">
         {reason}
         {locked ? (
           <>
@@ -98,25 +89,21 @@ export function RecoveryCard({
             </time>
           </>
         ) : null}
-      </p>
+      </span>
       {error ? (
         <p className="dm-alert" role="alert">
           {message(error)}
         </p>
       ) : null}
       {!snap.cityClosed && action.kind !== "blocked" ? (
-        <div className="dm-acts">
-          {action.kind !== "manual" ? (
-            <Button type="button" variant="primary" disabled={snap.busy || snap.mode === "none" || locked} onClick={() => void run()}>
-              {action.kind === "retry" ? t("Retry") : t("Resume")}
-            </Button>
-          ) : null}
-          {action.kind === "manual" ? (
-            <Button type="button" variant="ghost" disabled={snap.busy || snap.mode === "none"} onClick={onFollowUp}>
-              {t("Follow Up")}
-            </Button>
-          ) : null}
-        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={snap.busy || snap.mode === "none" || locked}
+          onClick={action.kind === "manual" ? onFollowUp : () => void run()}
+        >
+          {action.kind === "manual" ? t("Follow Up") : action.kind === "retry" ? t("Retry") : t("Resume")}
+        </Button>
       ) : null}
     </section>
   );

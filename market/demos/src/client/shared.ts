@@ -1,110 +1,46 @@
-import { type ActionOutcome, presentationFile, presentationLabel, RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
-import type { MainProps, Source } from "@pol/ui";
-import type { AdoptResult } from "../adopt.ts";
-import type {
-  ConfigureInput,
-  DispatchOptions,
-  DispatchResult,
-  GrantCityPassInput,
-  HandoffBotOptions,
-  RunPluginActionInput,
-  RunPluginActionResult,
-  SaveBotInput,
-  SaveMemoryInput,
-  SaveRoutineInput,
-} from "../commands.ts";
+import { presentationFile, presentationLabel, RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import type { BoundCommands, MainProps, Source } from "@pol/ui";
 import type {
   AdoptTarget,
   AgentDeliverableKind,
-  AgentRoleId,
   DemosAttachment,
   DemosBot,
-  DemosCityPass,
-  DemosDeliverable,
-  DemosDraftRef,
-  DemosMemoryItem,
+  DemosModel,
   DemosRoutineItem,
-  DemosScope,
   DemosSnapshot,
   DemosTaskDetail,
 } from "../model.ts";
 import { parseEventJson } from "../turns.ts";
 import type { DemosStoreProps } from "./store.ts";
 
-export interface DemosFace {
+type Commands = BoundCommands<DemosModel["commands"]>;
+
+export interface DemosFace
+  extends Pick<
+    Commands,
+    | "configure"
+    | "saveBot"
+    | "dispatch"
+    | "answer"
+    | "resume"
+    | "steer"
+    | "restore"
+    | "branchCheckpoint"
+    | "saveMemory"
+    | "deleteMemory"
+    | "saveRoutine"
+    | "deleteRoutine"
+    | "runRoutine"
+    | "handoffBot"
+    | "runAction"
+    | "adopt"
+  > {
   readonly hooks: { readonly demos: Source<DemosSnapshot> };
-  configure(input: ConfigureInput): Promise<
-    ActionOutcome<{
-      readonly activeBot: string;
-      readonly scope: DemosScope;
-      readonly activeRole: AgentRoleId;
-      readonly webEnabled: boolean;
-    }>
-  >;
-  saveBot(input: SaveBotInput): Promise<ActionOutcome<{ readonly bot: DemosBot; readonly removed?: boolean }>>;
-  grantCityPass(input: GrantCityPassInput): Promise<ActionOutcome<{ readonly pass: DemosCityPass }>>;
-  revokeCityPass(bot: string): Promise<ActionOutcome<{ readonly revoked: boolean; readonly bot: string }>>;
-  open(
-    job: string,
-    output?: string,
-  ): Promise<
-    ActionOutcome<{
-      readonly job: string;
-      readonly bot: string;
-      readonly owner: string;
-      readonly deliverables: readonly DemosDeliverable[];
-    }>
-  >;
-  dispatch(input: DispatchOptions): Promise<ActionOutcome<DispatchResult>>;
-  answer(input: {
-    readonly choice?: string;
-    readonly job?: string;
-    readonly callId?: string;
-    readonly allow?: boolean;
-    readonly skip?: boolean;
-  }): Promise<ActionOutcome<{ readonly job: string; readonly callId: string; readonly allow: boolean; readonly state: string }>>;
-  resume(input: { readonly job: string; readonly seq: number }): Promise<ActionOutcome<{ job: string; state: string }>>;
-  steer(input: {
-    readonly text: string;
-    readonly job?: string;
-    readonly draftRef?: DemosDraftRef;
-    readonly attachments?: readonly DemosAttachment[];
-    readonly includeLocalPluginContext?: boolean;
-  }): Promise<ActionOutcome<{ readonly sent: boolean; readonly job: string }>>;
-  restore(input: {
-    readonly seq: number;
-    readonly ask?: string;
-    readonly job?: string;
-  }): Promise<ActionOutcome<{ readonly job: string; readonly restoredSeq: number; readonly state: string }>>;
-  branchCheckpoint(input: {
-    readonly seq: number;
-    readonly ask: string;
-    readonly job?: string;
-    readonly bot?: string;
-  }): Promise<ActionOutcome<DispatchResult>>;
-  saveMemory(input: SaveMemoryInput): Promise<ActionOutcome<{ readonly memory: DemosMemoryItem }>>;
-  deleteMemory(input: {
-    readonly id: string;
-    readonly bot?: string;
-  }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string }>>;
-  saveRoutine(input: SaveRoutineInput): Promise<ActionOutcome<{ readonly routine: DemosRoutineItem }>>;
-  deleteRoutine(input: {
-    readonly id: string;
-    readonly bot?: string;
-  }): Promise<ActionOutcome<{ readonly deleted: boolean; readonly id: string }>>;
-  runRoutine(input: {
-    readonly id: string;
-    readonly bot?: string;
-  }): Promise<ActionOutcome<{ readonly state: string; readonly job?: string; readonly skipped?: boolean; readonly reason?: string }>>;
-  handoffBot(input: HandoffBotOptions): Promise<ActionOutcome<{ readonly job: string; readonly state: string; readonly toBot: string }>>;
-  runAction(input: RunPluginActionInput): Promise<ActionOutcome<RunPluginActionResult>>;
-  adopt(input: {
-    readonly deliverableId: string;
-    readonly target?: AdoptTarget;
-    readonly job?: string;
-  }): Promise<ActionOutcome<AdoptResult>>;
-  stop(job?: string): Promise<ActionOutcome<{ readonly stopped: boolean; readonly job: string }>>;
-  remove(job: string): Promise<ActionOutcome<{ readonly removed: boolean; readonly job: string }>>;
+  readonly grantCityPass: Commands["grantPass"];
+  revokeCityPass(bot: string): ReturnType<Commands["revokePass"]>;
+  open(job: string, output?: string): ReturnType<Commands["open"]>;
+  stop(job?: string): ReturnType<Commands["stop"]>;
+  remove(job: string): ReturnType<Commands["remove"]>;
 }
 
 export type DemosProps = MainProps<DemosFace, "demos"> & DemosStoreProps;
@@ -197,10 +133,7 @@ export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslat
   if (labelKey === "Organizing article draft") return t("Organizing article draft");
   if (labelKey === "Preparing draft") return t("Preparing draft");
   if (labelKey === "Creating illustration") return t("Creating illustration");
-  if (labelKey === "Saving skill") return t("Saving skill");
-  if (labelKey === "Setting up routine") return t("Setting up routine");
   if (labelKey === "Updating memory") return t("Updating memory");
-  if (labelKey === "Handing off task") return t("Handing off task");
   if (labelKey === "Working on it") return t("Working on it");
   return t("Thinking carefully");
 }

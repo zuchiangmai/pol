@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { recapDelay, recapEditions, recapSource } from "@pol/app-kit";
+import { RECAP_BOT, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentJobState, AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -632,27 +632,30 @@ export class AgentRunner {
 
   async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}) {
     const current = this.requireAccessible(asker, jobId);
-    if (typedContinuation(text.trim()) && (current.state === "stopped" || current.state === "failed")) {
+    if (current.asker !== asker || !current.bot || isActiveTask(current) || resumeSequence(text.trim()) !== undefined)
       return this.say(asker, jobId, text, options);
+    const editorial = this.store.recap(jobId);
+    if (!options.attachments?.length && typedContinuation(text.trim()) && (current.state === "stopped" || current.state === "failed")) {
+      return this.say(asker, jobId, text, editorial ? undefined : options);
     }
-    if (current.asker === asker && current.bot && !isActiveTask(current) && resumeSequence(text.trim()) === undefined) {
-      const editorial = this.store.recap(jobId);
-      const input: StartJobInput = {
-        bot: current.bot,
-        owner: current.owner,
-        role: current.role,
-        ask: text,
-        continueBot: true,
-        ...(current.profile ? { profile: current.profile } : {}),
-        ...(current.plugins ? { plugins: current.plugins } : {}),
-        ...(current.uses ? { uses: current.uses } : {}),
-        ...options,
-      };
-      const started = await this.startEventDraft(asker, input, current);
-      if (started) return { job: started.job, state: started.state };
-      if (editorial?.reviewOnly && current.state === "done") return this.start(asker, input);
-    }
-    return this.say(asker, jobId, text, options);
+    const homeId = editorial && this.store.getBotHead(this.city, current.owner, current.bot, asker)?.homeJobId;
+    const home = homeId ? this.store.getOwnedJob(this.city, current.owner, homeId) : undefined;
+    const context = home ?? current;
+    const input: StartJobInput = {
+      bot: current.bot,
+      owner: current.owner,
+      role: context.role,
+      ask: text,
+      continueBot: true,
+      ...(context.profile ? { profile: context.profile } : {}),
+      ...(context.plugins ? { plugins: context.plugins } : {}),
+      ...(context.uses ? { uses: context.uses } : {}),
+      ...(editorial && !home && current.bot === RECAP_BOT ? { role: "general", profile: "assistant" } : {}),
+      ...options,
+    };
+    const started = await this.startEventDraft(asker, input, current);
+    if (started) return { job: started.job, state: started.state };
+    return editorial ? this.start(asker, input) : this.say(asker, jobId, text, options);
   }
 
   private async startEventDraft(asker: string, input: StartJobInput, from?: AgentJobRow) {
@@ -1648,6 +1651,8 @@ export class AgentRunner {
     const commandSeq = resumeSequence(message);
     const resumeSeq =
       commandSeq ?? (typedContinuation(message) && samePiContext(job, opts) ? this.store.inbox.lastInterruption(job) : undefined);
+    const editorial = this.store.recap(jobId);
+    if (editorial && !steering && resumeSeq === undefined) throw new SvcFailure("bad", "This task can’t be resumed.");
     if (resumeSeq !== undefined && job.stopReason === AWAITING_DRAFT && job.taskId) {
       const { events } = this.store.receipts.evidence({ jobId, taskId: job.taskId });
       if (this.store.handoffs.drafts(job, events).working) throw new SvcFailure("bad", "This task can’t be resumed.");
@@ -1674,7 +1679,6 @@ export class AgentRunner {
       resumeSeq !== undefined ? "resume" : steering ? "steer" : "say",
     );
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);
-    const editorial = this.store.recap(job.id);
     const memories = job.bot && !editorial ? this.store.listMemories(this.city, job.owner, job.bot) : [];
     if (memories.some((m) => m.tainted)) {
       mergedTaint = intersectReaderScopes(mergedTaint, observeRecord(PUBLIC_SCOPE, { by: job.owner, type: "me/memory" }));
@@ -2675,6 +2679,7 @@ export class AgentRunner {
         if (approval) messages.push({ role: "user", content: prompt });
         for (const content of steers) messages.push({ role: "user", content });
         const nextPiPrompt = [prompt, ...steers].filter(Boolean).join("\n\n");
+        const greeting = input.greeting === true && !editorialRun && !run.routine;
         this.store.inbox.assertCurrent();
         const botHead =
           currentPiJob.bot && !editorialRun
@@ -2702,6 +2707,7 @@ export class AgentRunner {
 
         const gateSession: GateRunSession = {
           routine: run.routine && !approval && steers.length === 0,
+          greeting,
           jobId,
           lease: run.lease,
           runKey: run.runKey,
@@ -2716,7 +2722,7 @@ export class AgentRunner {
           ...(soulText !== undefined ? { soul: soulText } : {}),
           ...(currentPiJob.plugins !== undefined ? { plugins: currentPiJob.plugins } : {}),
           ...(currentPiJob.pluginSchemas !== undefined ? { pluginSchemas: currentPiJob.pluginSchemas } : {}),
-          allowedTools: this.offeredTools(currentPiJob, run.lease),
+          allowedTools: greeting ? new Set<string>() : this.offeredTools(currentPiJob, run.lease),
           ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(currentPiJob.slot),
           think: currentPiJob.think,
@@ -2779,7 +2785,7 @@ export class AgentRunner {
           sandbox,
           store: this.store,
           session: gateSession,
-          systemPrompt: systemMsg,
+          systemPrompt: greeting ? "Reply briefly to the greeting in the user's language. Do not start or resume work." : systemMsg,
           prompt: nextPiPrompt,
           timeoutMs: remainingMs,
           ...(piAllowNet === false ? { allowNet: false } : {}),

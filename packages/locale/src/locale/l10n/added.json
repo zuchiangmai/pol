@@ -19818,9 +19818,6 @@
       "s": "Work was interrupted."
     },
     {
-      "s": "{count} of {total} steps complete"
-    },
-    {
       "s": "Resume after {time}."
     },
     {

@@ -147,6 +147,8 @@ test("automatic handoffs show one card and keep model instructions out of the or
   }
   const manual = project([event(2, outgoing), event(3, result)]);
   expect(manual[0]).toMatchObject({ ask: assignment.ask, summary: "Edited" });
-  const failed = project([event(1, request, "tool_call"), event(2, { ...request, result: { ok: false } }, "tool_result")]);
-  expect(failed[0]).toMatchObject({ kind: "tools", traces: [{ ok: false }] });
+  const failed = taskFor([event(1, request, "tool_call"), event(2, { ...request, result: { ok: false } }, "tool_result")]);
+  expect(projectHomeTurns({ ...failed, state: "failed", error: "Could not reach the editor." })).toMatchObject([
+    { kind: "status", status: "failed", message: "Could not reach the editor." },
+  ]);
 });
