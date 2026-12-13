@@ -128,18 +128,10 @@ export function botSkillFiles(memories: readonly AgentMemoryRow[]): SandboxStage
   return files;
 }
 
-export async function stageBotMemory(
-  sandbox: SandboxBackend,
-  sessionId: string,
+export function buildBotMemoryFiles(
   memories: readonly AgentMemoryRow[],
-  timeoutMs: number,
-  signal: AbortSignal,
-  allowNet?: boolean,
   shared: readonly BotSkill[] = [],
-): Promise<boolean> {
-  const request = { language: "sh", sessionId, cwd: "/workspace", timeoutMs, signal, ...(allowNet === false ? { allowNet } : {}) } as const;
-  const reset = await sandbox.exec({ ...request, code: CLEAR_BOT_SKILLS });
-  if (reset.exitCode !== 0) throw new Error("Could not clear the bot's previous skills.");
+): { readonly files: readonly SandboxStagedFile[]; readonly hasBotSkills: boolean } {
   const skills = botSkillFiles(memories);
   for (const { name, summary, steps } of shared) {
     const body = [
@@ -153,7 +145,30 @@ export async function stageBotMemory(
     ].join("\n");
     skills.push({ path: `${BOT_SKILL_DIR}/${name}/SKILL.md`, bytes: Buffer.from(body, "utf8") });
   }
-  const files = [{ path: ".pol/MEMORY.md", bytes: Buffer.from(formatBotMemoryMarkdown(memories), "utf8") }, ...skills];
+  const files: SandboxStagedFile[] = [
+    { path: ".pol/MEMORY.md", bytes: Buffer.from(formatBotMemoryMarkdown(memories), "utf8"), clearDirs: [BOT_SKILL_DIR] },
+    ...skills,
+  ];
+  return { files, hasBotSkills: skills.length > 0 };
+}
+
+export async function stageBotMemory(
+  sandbox: SandboxBackend,
+  sessionId: string,
+  memories: readonly AgentMemoryRow[],
+  timeoutMs: number,
+  signal: AbortSignal,
+  allowNet?: boolean,
+  shared: readonly BotSkill[] = [],
+): Promise<boolean> {
+  const { files, hasBotSkills } = buildBotMemoryFiles(memories, shared);
+  if (sandbox.supportsClearDirs && sandbox.stageFiles) {
+    await sandbox.stageFiles(sessionId, files, timeoutMs, signal, allowNet);
+    return hasBotSkills;
+  }
+  const request = { language: "sh", sessionId, cwd: "/workspace", timeoutMs, signal, ...(allowNet === false ? { allowNet } : {}) } as const;
+  const reset = await sandbox.exec({ ...request, code: CLEAR_BOT_SKILLS });
+  if (reset.exitCode !== 0) throw new Error("Could not clear the bot's previous skills.");
   if (sandbox.stageFiles) {
     await sandbox.stageFiles(sessionId, files, timeoutMs, signal, allowNet);
   } else {
@@ -164,5 +179,5 @@ export async function stageBotMemory(
       if (result.exitCode !== 0) throw new Error("Could not stage bot memory.");
     }
   }
-  return skills.length > 0;
+  return hasBotSkills;
 }
