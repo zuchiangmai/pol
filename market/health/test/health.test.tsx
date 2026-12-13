@@ -163,7 +163,7 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(home.textContent).toContain("体重");
-  expect(home.textContent).toContain("111 kg体重手动");
+  expect(home.textContent).toContain("111 kg体重数据来源：手动");
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);

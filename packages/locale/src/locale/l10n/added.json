@@ -6196,21 +6196,6 @@
       "s": "Stages and regularity"
     },
     {
-      "s": "High score"
-    },
-    {
-      "s": "Medium score"
-    },
-    {
-      "s": "Low score"
-    },
-    {
-      "s": "{n, number}/{max, number}"
-    },
-    {
-      "s": "Sleep score {n, number} out of 100"
-    },
-    {
       "s": "How is the sleep score worked out?"
     },
     {
@@ -6230,9 +6215,6 @@
     },
     {
       "s": "Sleep score"
-    },
-    {
-      "s": "The score covers the latest night: time asleep against your sleep goal, or 7–9 hours if your age isn’t set (50 points); sleep efficiency as recorded by the source (25 points, full at 85% or more); and how close bedtime was to your usual time over the last 4 weeks (25 points, full within 30 minutes). Parts without data are left out. It isn’t a medical assessment."
     },
     {
       "s": "Same as average"
@@ -6293,6 +6275,27 @@
     },
     {
       "s": "Clear the goal"
+    },
+    {
+      "s": "Sleep score: {band}"
+    },
+    {
+      "s": "Sources: {names}"
+    },
+    {
+      "s": "Good",
+      "ctx": "sleep score"
+    },
+    {
+      "s": "Fair",
+      "ctx": "sleep score"
+    },
+    {
+      "s": "Poor",
+      "ctx": "sleep score"
+    },
+    {
+      "s": "The score covers the latest night: time asleep against your sleep goal, or 7–9 hours if your age isn’t set (50 points); sleep efficiency as recorded by the source (25 points, full at 85% or more); and how close bedtime was to your usual time over the last 4 weeks (25 points, full within 30 minutes). It’s Good at 80 points or more, Fair at 60 to 79, and Poor below 60. Parts without data are left out. It isn’t a medical assessment."
     }
   ],
   "hall": [

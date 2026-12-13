@@ -1,5 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { SleepSource } from "../lib/health/db/sleep-night.ts";
+import { SourceFold } from "../source-fold.tsx";
 import { sourceName } from "../sources/sources.tsx";
 
 const t = domain("health");
@@ -19,14 +20,14 @@ function sourceLines(sources: readonly SleepSource[]): Array<{ name: string; las
 export function SleepSources({ sources }: { sources: readonly SleepSource[] }) {
   const lines = sourceLines(sources);
   return lines.length ? (
-    <div className="h-srcs">
+    <SourceFold names={lines.map((l) => l.name)}>
       {lines.map((l) => (
         <div key={l.name} className="h-m">
           <span className="h-tag">{l.name}</span>
           {fmt.date(new Date(`${l.last}T12:00:00`), "short")}
         </div>
       ))}
-    </div>
+    </SourceFold>
   ) : null;
 }
 
