@@ -179,7 +179,8 @@ test("the invitation preview coexists with the public reader without declaring a
   if (!root) throw new Error("Missing host");
   root.slots.register(
     { name: "main", key: "passport", children: { "passport.garden": { kind: "list", scope: "root" } }, inject: () => ({}) },
-    () => null,
+    ({ renderSlot }: { readonly renderSlot: (name: "passport.garden", owner: { readonly sub: string }) => ReactNode }) =>
+      createElement("div", null, renderSlot("passport.garden", { sub: "ada" })),
   );
   await vi.waitFor(() => expect(keys("passport.garden")).toContain("garden"));
   expect(keys("garden.reader")).toContain("garden");

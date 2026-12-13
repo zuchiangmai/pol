@@ -300,3 +300,18 @@ test("a personal page uses the author's own image, icon and title while retainin
   expect(page).toContain('<link rel="apple-touch-icon" href="/portrait.png" type="image/png">');
   expect(page).toContain("<svg><title>not the page's</title></svg>");
 });
+
+test("the community manifest stays on the city page and out of personal pages", () => {
+  const manifest = '<LINK rel=manifest href="/manifest.webmanifest">';
+  const body = '<body><link rel=icon href="/example.png"></body>';
+  const built = `<head>${manifest}<link rel="shortcut icon" href="/city.png"><link rel=APPLE-TOUCH-ICON href="/touch.png"><meta name="apple-mobile-web-app-title" content="City"></head>${body}`;
+  const card = { name: "City" };
+  expect(fillPage(built, headOf(card, home))).toContain(manifest);
+  const page = fillPage(
+    built,
+    headOf(card, { ...home, path: "/@river" }, { author: "River", title: "Reeds & Water", description: "Marshes", article: false }),
+  );
+  expect(page).not.toMatch(/manifest|city|touch.png/i);
+  expect(page).toContain('name="apple-mobile-web-app-title" content="Reeds &amp; Water"');
+  expect(page).toContain(body);
+});

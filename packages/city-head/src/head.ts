@@ -172,22 +172,27 @@ export function hasHead(page: string): boolean {
   return HEAD_END.test(page);
 }
 
+function withPersonalHead(built: string, head: Head): string {
+  const end = HEAD_END.exec(built)?.index ?? 0;
+  const top = built
+    .slice(0, end)
+    .replace(LINK, (tag) => {
+      const rels = linkRels(tag);
+      if (rels.includes("manifest")) return "";
+      const rel = rels.find((name) => name === "icon" || name === "apple-touch-icon" || name === "apple-touch-icon-precomposed");
+      if (!rel) return tag;
+      if (!head.icon) return "";
+      return `<link rel="${rel}" href="${escapeHtml(head.icon.href)}" type="${head.icon.type}">`;
+    })
+    .replace(
+      /<meta\s+name=["']apple-mobile-web-app-title["'][^>]*>/i,
+      () => `<meta name="apple-mobile-web-app-title" content="${escapeHtml(head.title ?? "")}">`,
+    );
+  return top + built.slice(end);
+}
+
 export function fillPage(built: string, head: Head): string {
-  const page = head.personal
-    ? built
-        .replace(LINK, (tag) => {
-          if (!isIconLink(tag) && !/\srel\s*=\s*["']apple-touch-icon["']/i.test(tag)) return tag;
-          if (!head.icon) return "";
-          const rel = isIconLink(tag) ? "icon" : "apple-touch-icon";
-          return `<link rel="${rel}" href="${escapeHtml(head.icon.href)}" type="${head.icon.type}">`;
-        })
-        .replace(
-          /<meta\s+name=["']apple-mobile-web-app-title["'][^>]*>/i,
-          () => `<meta name="apple-mobile-web-app-title" content="${escapeHtml(head.title ?? "")}">`,
-        )
-    : head.icon === undefined
-      ? built
-      : withIcon(built, head.icon);
+  const page = head.personal ? withPersonalHead(built, head) : head.icon === undefined ? built : withIcon(built, head.icon);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
   const found = TITLE.exec(page);
