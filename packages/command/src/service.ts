@@ -1037,7 +1037,7 @@ export class CommandService extends Service {
     await identity?.syncFromDisk?.();
     await this.ctx.get("podSession", false)?.settle();
     const store = this.activeStore;
-    const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
+    const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal() : 0;
     await this.ctx
       .get("env", false)
       ?.syncFromDisk()

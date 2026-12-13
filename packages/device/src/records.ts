@@ -779,11 +779,6 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       }
       return Math.max(1, (reopened.seq ?? fromSeq) - fromSeq);
     }
-    this.m.dbEpoch = delta.dbEpoch;
-    this.m.lastSeq = delta.currentSeq;
-    this.m.pagedReleaseAt = delta.nextHeldBackAt;
-    this.syncHeldBackAlarm();
-    this.m.pathWinners.clear();
     const removedMap = delta.removed.length > 0 ? new Map(delta.removed) : undefined;
     const moved = await this.ingestPagedDeltaPayload(
       delta.cids,
@@ -794,6 +789,13 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       delta.truncated === true,
     );
     await this.refreshSets().catch(() => undefined);
+    if (this.m.disposed || (this.m.dbEpoch !== undefined && this.m.dbEpoch !== delta.dbEpoch)) return 0;
+    if ((this.m.lastSeq ?? 0) < delta.currentSeq) {
+      this.m.dbEpoch = delta.dbEpoch;
+      this.m.lastSeq = delta.currentSeq;
+      this.m.pagedReleaseAt = delta.nextHeldBackAt;
+      this.syncHeldBackAlarm();
+    }
     if (moved.length > 0) this.changed(moved, true);
     return moved.length;
   }
@@ -1634,12 +1636,12 @@ export class RecordClient extends Service implements AppFacing, AppStore {
   }
 
   private applyPagedReceipt(receipt: MutationReceipt, entriesByCid?: ReadonlyMap<string, Entry>): void {
-    if (this.m.dbEpoch !== undefined && receipt.dbEpoch !== this.m.dbEpoch) {
-      this.m.pathWinners.clear();
-    }
-    this.m.dbEpoch = receipt.dbEpoch;
-    if (this.m.lastSeq === undefined || receipt.seqTo > this.m.lastSeq) {
-      this.m.lastSeq = receipt.seqTo;
+    const replaced = this.m.dbEpoch !== undefined && receipt.dbEpoch !== this.m.dbEpoch;
+    const skipped = this.m.lastSeq !== undefined && receipt.seqFrom > this.m.lastSeq + 1;
+    if (replaced || skipped) this.m.pathWinners.clear();
+    if ((!replaced && !skipped) || typeof this.pagedDb?.deltaSince !== "function") {
+      this.m.dbEpoch = receipt.dbEpoch;
+      if (this.m.lastSeq === undefined || receipt.seqTo > this.m.lastSeq) this.m.lastSeq = receipt.seqTo;
     }
     this.m.pagedReleaseAt = receipt.nextHeldBackAt;
     this.syncHeldBackAlarm();

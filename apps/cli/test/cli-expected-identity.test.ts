@@ -173,3 +173,51 @@ test("independent accounts can reuse an idempotency key without replaying anothe
   expect(await run(write("A"), first)).toMatchObject({ code: 0 });
   expect(await run(["notes", "list"], first)).toMatchObject({ result: { data: { notes: [{ text: "A" }] } } });
 }, 30_000);
+
+test("a warm reader retries an external write when its SQLite delta or payload was unavailable", async () => {
+  const { dir, run, create } = device();
+  const did = await create();
+  const runtime = await startCommandRuntime({ profile: "mcp", dir, local: true });
+  try {
+    const root = runtime.app.ctx;
+    const db = root.nodeStorage.recordDb(root.store.inspect().dbName);
+    const list = async () => (await runtime.commandsOf("notes"))?.list?.run({}, runtime.dispatchEnv("notes"));
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [] } });
+    const before = root.store.currentWatermark();
+    expect(await run(["notes", "write", "--text", "new"], did)).toMatchObject({ code: 0 });
+    const delta = await db.deltaSince(before.seq);
+    expect(delta.cids.length).toBeGreaterThan(0);
+    const interrupted = new Error("Interrupted read");
+    vi.spyOn(db, "deltaSince")
+      .mockRejectedValueOnce(interrupted)
+      .mockResolvedValueOnce({ ...delta, records: [], truncated: true });
+    vi.spyOn(db, "records").mockRejectedValueOnce(interrupted);
+    for (let i = 0; i < 2; i++) {
+      await expect(runtime.catchUp()).rejects.toThrow("Interrupted read");
+      expect(root.store.currentWatermark()).toEqual(before);
+    }
+    expect(await runtime.catchUp()).toBeGreaterThan(0);
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [{ text: "new" }] } });
+  } finally {
+    vi.restoreAllMocks();
+    await runtime.dispose({ flush: false });
+  }
+}, 30_000);
+
+test("a local mutation between an external write and catch-up cannot hide the external change", async () => {
+  const { dir, run, create } = device();
+  const did = await create();
+  const runtime = await startCommandRuntime({ profile: "mcp", dir, local: true });
+  try {
+    const root = runtime.app.ctx;
+    const list = async () => (await runtime.commandsOf("notes"))?.list?.run({}, runtime.dispatchEnv("notes"));
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [] } });
+    expect(await run(["notes", "write", "--text", "external"], did)).toMatchObject({ code: 0 });
+    const local = root.intercept("keys", { types: ["sample/other"] });
+    await local.store.write({ type: "sample/other", key: "item", to: did, body: { text: "local" } });
+    await runtime.catchUp();
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [{ text: "external" }] } });
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+}, 30_000);
