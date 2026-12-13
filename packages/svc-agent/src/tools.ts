@@ -1408,7 +1408,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const memorySaveTool: AgentTool = {
     name: "memory_save",
     description:
-      "Remember a lasting preference or fact for this bot. For corrections, update the matching id from .pol/MEMORY.md. Keep one current version.",
+      "Save an explicit lasting responsibility, preference or fact. Update the matching id in .pol/MEMORY.md for corrections. Skip one-off tasks and sensitive data.",
     requiresBot: true,
     parameters: {
       type: "object",
@@ -1714,14 +1714,13 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const handoffToBotTool: AgentTool = {
     name: "handoff_to_bot",
     description:
-      "Hand off context, reader taint, and optional /workspace files to another specialist persistent bot owned by the same principal.",
+      "Hand off context and optional /workspace files to another bot with the same owner. Reader restrictions follow the handoff.",
     requiresBot: true,
     parameters: {
       type: "object",
       required: ["toBot", "summary", "ask"],
       properties: {
         toBot: { type: "string", description: "Destination persistent bot identifier." },
-        toRole: { type: "string", description: "Optional specialist role: general, editor, curator, or clerk." },
         summary: {
           type: "string",
           description: "Summarize findings in the user's conversation language. Specify it if the deliverable uses a different language.",

@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -48,6 +49,7 @@ async function setup(service?: FakeService, saved: readonly { key: string; value
     },
     { me, city: owner, roles: ["coordinator"], ...(service && { services: { agent: service } }) },
   );
+  seedContent(device, me, owner);
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.status.run({});

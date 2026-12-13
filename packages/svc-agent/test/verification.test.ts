@@ -114,6 +114,18 @@ function declare(args: Record<string, unknown>) {
   return { calls: [{ id: "goal", type: "function", function: { name: "pol_declare_goal", arguments: JSON.stringify(args) } }] };
 }
 
+test("a notice requested only in chat finishes without creating a draft", async () => {
+  const ask = "只在这里写一条不超过 40 个字的通知，不要发布。周六读书会照常 15:00 开始，地点从小厅改到东厅。";
+  const text = "周六读书会照常 15:00 开始，地点由小厅改为东厅。";
+  const h = mount({ text });
+  expect((await h.request(ask)).job).toMatchObject({ state: "done", text });
+  expect(requestedGoal("Write a notice only in this chat.")).toEqual({ kind: "answer" });
+  expect(requestedGoal("写一条通知，不要发布。")).toMatchObject({ kind: "draft", expected: "bulletin_notice" });
+  expect(requestedGoal("只在这里写通知，另存为草稿。")).toMatchObject({ kind: "draft" });
+  const pending = requestedGoal("写两条通知草稿。");
+  expect(requestedGoal(ask, pending)).toEqual(pending);
+});
+
 test("a title and opening requested in chat are a reply, not a full draft", async () => {
   const ask = "请根据讲座内容写一个中文标题及一段不超过120字的开场。只在此处回复草稿，不用工具、不发布。";
   const h = mount({ text: "同样长的两晚，睡在同一时段吗？把两晚的记录上下对齐，就能看到差别。" });

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { actionName, ReviewValue } from "../src/client/action-review.tsx";
 import { Markdown } from "../src/client/markdown.tsx";
 import { Message, UserText } from "../src/client/message-actions.tsx";
 import { tableCsv, tableHtml, tableText } from "../src/client/message-export.ts";
@@ -269,4 +270,23 @@ test("touch scrolling cancels a long press, holding opens the menu and suppresse
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
   expect(document.activeElement).toBe(get(".dm-message-trigger"));
+});
+
+test("asks permission to reuse an approach and shows what the Bot proposes to do", async () => {
+  const proposal = { name: "Event recap", summary: "Check the source material", steps: ["Find the date", "Confirm the speaker"] };
+  const t = (key: string) => key;
+  const host = render(
+    <section>
+      <h3>{actionName("skill_save", t)}</h3>
+      <ReviewValue value={proposal} t={t} />
+    </section>,
+  );
+  await vi.waitFor(() => expect(host.querySelector("h3")?.textContent).toBe("Use this approach next time?"));
+  expect(host.textContent).toContain(proposal.name);
+  expect(host.textContent).toContain(proposal.summary);
+  expect([...host.querySelectorAll("li")].map((item) => item.textContent)).toEqual(proposal.steps);
+  expect(host.textContent).not.toMatch(/skill|memory|soul/i);
+  expect(actionName("pol_skill_save", t)).toBe("Use this approach next time?");
+  expect(actionName("publish_city_notice", t)).toBe("Post to Notices");
+  expect(actionName("publish_city_archive", t)).toBe("Save to Archive");
 });

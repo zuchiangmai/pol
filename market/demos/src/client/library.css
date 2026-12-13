@@ -155,8 +155,7 @@
 }
 
 .dm-library-entry,
-.dm-file-open,
-.dm-file-memory {
+.dm-file-open {
   display: flex;
   align-items: center;
   border-radius: var(--ui-radius-md);
@@ -174,14 +173,12 @@
 }
 
 .dm-file-open,
-.dm-file-memory,
 .dm-library-source {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.dm-file-open,
-.dm-file-memory {
+.dm-file-open {
   border: 0;
   padding: 10px 6px;
   gap: 10px;
@@ -220,10 +217,6 @@
   background: var(--dm-bubble-bg);
   color: var(--ui-muted);
   object-fit: cover;
-}
-
-.dm-file-memory .dm-mini-link {
-  padding-inline-start: 0;
 }
 
 @media (hover: hover) and (min-width: 761px) {

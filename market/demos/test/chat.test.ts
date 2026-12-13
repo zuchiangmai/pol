@@ -89,15 +89,15 @@ test("a cached shared list entry does not synthesize the current person's chat o
   expect(projectChat(restored, []).rows).toEqual([]);
 });
 
-test("only confirmed non-private skill results for this Bot offer a file", () => {
+test("reusable steps are never shown as a file in chat", () => {
   const base = chat("skill", 30, true);
   const visible = (bot: string, tainted?: boolean, privateTask = false) => {
     const skill = { id: "skill", bot, tainted, name: "Brief", steps: ["List events"] };
     const event = message(3, 50, "tool_result", { tool: "skill_save", result: { ok: true, skill } });
     const { turns } = projectChat({ ...base, tainted: privateTask, events: [...base.events, event] }, []);
-    return turns.find((turn) => turn.kind === "skill_card")?.exportable;
+    return JSON.stringify(turns).includes("List events");
   };
-  expect(visible("pol", false)).toBe(true);
+  expect(visible("pol", false)).toBe(false);
   expect(visible("pol", true)).toBe(false);
   expect(visible("pol")).toBe(false);
   expect(visible("pol", false, true)).toBe(false);

@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, botSkillFiles, skillCard } from "../src/bot-skills.ts";
 import { AgentGate, runPiInSandbox } from "../src/gate.ts";
-import { buildRoleSystemPrompt, formatBotMemoryMarkdown } from "../src/roles.ts";
+import { buildSystemPrompt, formatBotMemoryMarkdown } from "../src/roles.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -35,11 +35,11 @@ test("migrating old Skill cards keeps them readable without activating them, and
   try {
     expect(botSkillFiles(memories())).toEqual([]);
     expect(formatBotMemoryMarkdown(memories())).toContain("Legacy step");
-    expect(buildRoleSystemPrompt("general", { ...scope, memories: memories() })).not.toContain("Legacy step");
+    expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Legacy step");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), skill, now: 2 });
     expect(memories()[0]?.tainted).toBe(true);
     expect(botSkillFiles(memories())).toHaveLength(1);
-    expect(buildRoleSystemPrompt("general", { ...scope, memories: memories() })).not.toContain("Compare reports");
+    expect(buildSystemPrompt({ ...scope, memories: memories() })).not.toContain("Compare reports");
     store.saveMemory({ ...scope, id: "old", ...skillCard(skill), now: 3 });
     expect(botSkillFiles(memories())).toEqual([]);
     expect(memories()[0]?.tainted).toBe(true);
@@ -47,6 +47,21 @@ test("migrating old Skill cards keeps them readable without activating them, and
     store.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("only compact, complete facts enter the prompt and long notes stay available on demand", () => {
+  const large = "Example ".repeat(1000);
+  const memories = [
+    { id: "new", topic: "Duties", text: "Review event notices" },
+    { id: "long", topic: "Research", text: large },
+    { id: "old", topic: "Style", text: "Keep replies short" },
+  ];
+  const prompt = buildSystemPrompt({ ...scope, memories });
+  expect(prompt).toContain("Review event notices");
+  expect(prompt).toContain("Keep replies short");
+  expect(prompt).toContain(".pol/MEMORY.md");
+  expect(prompt).not.toContain("Example");
+  expect(formatBotMemoryMarkdown(memories)).toContain(large);
 });
 
 test("pi keeps bundled skills, loads only the current bot's approved Markdown, and clears restored or deleted files", async () => {

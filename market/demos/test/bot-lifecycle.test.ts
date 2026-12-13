@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 const me = "did:zu:writer";
 const other = "did:zu:editor";
@@ -10,7 +11,7 @@ const city = "did:zu:city";
 const profile = {
   id: "city-reading",
   name: "Reading",
-  role: "curator",
+  role: "general",
   icon: "scrolls:teal",
   plugins: ["archive"],
   prompt: "Collect articles.",
@@ -72,6 +73,8 @@ test("removing a built-in or another coordinator’s Bot is private to this acco
 
 test("a local deletion survives device reload and restoration returns to the same conversation", async () => {
   const { dev, save } = await setup();
+  seedContent(dev, me, city);
+  await dev.settle();
   const bot = { id: "content", name: "Content", deviceOnly: true };
   expect(await save({ ...bot, remove: true, dryRun: true })).toMatchObject({ ok: true, data: { dryRun: true } });
   expect(await dev.ctx.data.read("demos/bots")).toEqual([]);
@@ -173,6 +176,8 @@ test("stale requests never start a job for a deleted Bot or silently fall back t
   try {
     await dev.settle();
     const model = dev.model<DemosModel>("demos");
+    seedContent(dev, me, city);
+    await dev.settle();
     const { saveBot, dispatch } = model.commands;
     expect((await saveBot.run({ id: "content", name: "Content", deviceOnly: true, remove: true })).ok).toBe(true);
     expect((await dispatch.run({ bot: "content", ask: "Draft a note." })).ok).toBe(false);
@@ -180,6 +185,32 @@ test("stale requests never start a job for a deleted Bot or silently fall back t
     expect(model.sources.state.getSnapshot().bots).toEqual([]);
     expect((await dispatch.run({ ask: "Draft a note." })).ok).toBe(false);
     expect(starts).toEqual([]);
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("a new city has one general assistant and a blank SOUL, with no specialist command", async () => {
+  const { dev, snapshot, save, model } = await setup();
+  try {
+    expect(snapshot().bots.map(({ id, role, prompt }) => ({ id, role, prompt }))).toEqual([{ id: "pol", role: "general", prompt: "" }]);
+    expect(Object.keys(model.commands)).not.toContain("roles");
+    expect(await save({ name: "Reader", prompt: "Only use verified sources." })).toMatchObject({
+      ok: true,
+      data: { bot: { role: "general", prompt: "Only use verified sources." } },
+    });
+  } finally {
+    dev.dispose();
+  }
+});
+
+test("existing specialty Bots keep their SOUL, links and identity when the role is retired", async () => {
+  const { dev, snapshot } = await setup();
+  try {
+    dev.seed(other, { type: "demos/bot", key: profile.id, to: city, body: { ...profile, role: "curator", plugins: [...profile.plugins] } });
+    await dev.settle();
+    expect(snapshot().bots).toContainEqual(expect.objectContaining({ ...profile, role: "general" }));
+    expect(dev.records("demos/bot")).toHaveLength(1);
   } finally {
     dev.dispose();
   }

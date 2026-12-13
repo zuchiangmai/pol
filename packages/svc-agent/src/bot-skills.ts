@@ -10,6 +10,16 @@ export interface BotSkill {
   readonly steps: readonly string[];
 }
 
+export const archiveReading: BotSkill = {
+  name: "archive-reading",
+  summary: "Find public Archive sources and read selected passages with verified versions and citations.",
+  steps: [
+    "For event materials, use event_materials when available. Keep the event URL and time range. To find talks without articles set missingOnly=true. Follow nextCursor and report missing or unreadable sources.",
+    "Use mcp__pol__archive_index or pol archive index --json --limit 8. Keep the full ref and version. Pass nextCursor as --cursor without changing filters. Check sync before reporting a shortfall.",
+    "Use pol archive readRange --json with --ref, --version, --offset and --limit for selected passages. Continue at nextOffset. Re-index on conflict. Cite only verified records.",
+  ],
+};
+
 const MAX_STEP_CHARS = 512;
 
 export function skillSaveParameters(templates: readonly BotSkill[] = []) {

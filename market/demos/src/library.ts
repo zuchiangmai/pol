@@ -1,4 +1,4 @@
-import { type DemosBlobItem, type DemosDeliverable, type DemosMemoryItem, type DemosTaskDetail, previewDeliverable } from "./model.ts";
+import { type DemosBlobItem, type DemosDeliverable, type DemosTaskDetail, previewDeliverable } from "./model.ts";
 import { parseUserEventPayload } from "./turns.ts";
 
 export const MAX_LIBRARY_STARS = 512;
@@ -23,10 +23,9 @@ export type LibraryItem = LibraryBase &
     | { readonly kind: "page"; readonly job: string; readonly page: DemosDeliverable }
     | { readonly kind: "file"; readonly job: string; readonly page: DemosDeliverable; readonly blob: DemosBlobItem }
     | { readonly kind: "attachment"; readonly job: string; readonly seq: number; readonly message: string }
-    | { readonly kind: "memory"; readonly memory: DemosMemoryItem; readonly skill: boolean }
   );
 
-export function libraryItems(tasks: readonly DemosTaskDetail[], memories: readonly DemosMemoryItem[], bot: string): readonly LibraryItem[] {
+export function libraryItems(tasks: readonly DemosTaskDetail[], bot: string): readonly LibraryItem[] {
   const items: LibraryItem[] = [];
   const seenBlobs = new Set<string>();
   for (const task of tasks) {
@@ -67,12 +66,6 @@ export function libraryItems(tasks: readonly DemosTaskDetail[], memories: readon
         });
       }
     }
-  }
-  for (const memory of memories) {
-    if (memory.bot !== bot) continue;
-    const skill = /^skill:\s*/i.test(memory.topic);
-    const title = (skill && memory.topic.replace(/^skill:\s*/i, "").trim()) || memory.text;
-    items.push({ kind: "memory", id: JSON.stringify(["memory", memory.id]), title, at: memory.updatedAt, memory, skill });
   }
   return items;
 }

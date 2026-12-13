@@ -3,7 +3,6 @@ import { cleanPluginsList, hexId } from "./bots.ts";
 import { type DemosCtx, errorMessage } from "./bus.ts";
 import type { DispatchOptions, DispatchResult, HandoffBotOptions, SaveMemoryInput, SaveRoutineInput } from "./commands.ts";
 import {
-  type AgentRoleId,
   type DemosBot,
   type DemosBotStatus,
   type DemosMemoryItem,
@@ -38,7 +37,6 @@ interface BrainPatch {
   readonly activeBotId?: string;
   readonly activeJobId?: string;
   readonly scope?: DemosScope;
-  readonly activeRole?: AgentRoleId;
   readonly botStatuses?: ReadonlyMap<string, DemosBotStatus>;
   readonly memories?: MemoryCache;
   readonly routines?: ReadonlyMap<string, DemosRoutineItem>;
@@ -396,7 +394,7 @@ export function createBrainOperations(deps: {
         const job = typeof res.job === "string" && res.job.trim() ? res.job.trim() : undefined;
         if (!isDisposed() && job) {
           if (revision === deps.selectionRevision() && resolveBotAndOwner(resolved.bot.id).ok) {
-            updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city", activeRole: resolved.bot.role });
+            updateLocal({ activeJobId: job, activeBotId: resolved.bot.id, scope: "city" });
           }
           await openTask(job, false);
         }
@@ -429,7 +427,6 @@ export function createBrainOperations(deps: {
     const dispatched = await dispatch({
       ask: existing.prompt,
       bot: existing.bot,
-      role: existing.role,
       scope: "city",
     });
     if (!dispatched.ok) return dispatched;
@@ -481,7 +478,6 @@ export function createBrainOperations(deps: {
             updateLocal({
               activeBotId: dstResolved.bot.id,
               scope: "city",
-              activeRole: dstResolved.bot.role,
               activeJobId: res.job,
             });
           if (srcJobId) {
@@ -510,7 +506,6 @@ export function createBrainOperations(deps: {
     const dispatched = await dispatch({
       ask: `[Handoff from ${srcResolved.bot.name}]\nSummary: ${input.summary}\n\nTask: ${input.ask}`,
       bot: dstResolved.bot.id,
-      role: dstResolved.bot.role,
       ...(input.uiLang && { uiLang: input.uiLang }),
       scope: "city",
     });

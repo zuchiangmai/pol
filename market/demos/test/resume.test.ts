@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
@@ -45,6 +46,7 @@ async function session(agent: FakeService, now = NOW) {
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
+  seedContent(device, ME, CITY);
   await device.settle();
   const model = device.model<DemosModel>("demos");
   const opened = await model.commands.open.run({ job: JOB });
@@ -166,7 +168,7 @@ test("resume addresses one interrupted turn and leaves later Bot selection alone
     const request = { job: JOB, seq: 3 };
     const sending = commands.resume.run(request);
     await vi.waitFor(() => expect(serviceWrites()).toHaveLength(1));
-    expect(serviceWrites()[0]?.input).toEqual({ job: JOB, text: "/resume 3" });
+    expect(serviceWrites()[0]?.input).toEqual({ job: JOB, text: "/resume 3", soul: "" });
     expect((await commands.resume.run(request)).ok).toBe(false);
     await commands.configure.run({ bot: "content" });
     finish();
@@ -241,7 +243,7 @@ test("a handoff receipt and a saved checkpoint do not replace the turn to resume
   try {
     expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
     expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(true);
-    expect(serviceWrites().map(({ input }) => input)).toEqual([{ job: JOB, text: "/resume 3" }]);
+    expect(serviceWrites().map(({ input }) => input)).toEqual([{ job: JOB, text: "/resume 3", soul: "" }]);
   } finally {
     device.dispose();
   }

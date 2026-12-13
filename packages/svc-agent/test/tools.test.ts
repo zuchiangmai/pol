@@ -12,7 +12,7 @@ import { BOT_SKILL_DIR, botSkill, botSkillFiles } from "../src/bot-skills.ts";
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
 import { buildPolPiBridgeSource } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
-import { buildRoleSystemPrompt, recapRoutineContext } from "../src/roles.ts";
+import { buildSystemPrompt, recapRoutineContext } from "../src/roles.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -168,7 +168,9 @@ function skillHarness(...inputs: Record<string, unknown>[]) {
 
 test("the article brief controls presentation without changing the shared skills or the transcript", () => {
   const before = JSON.stringify(editorialSkills);
-  for (const prompt of [buildRoleSystemPrompt("editor"), editorialInstructions(true), editorialInstructions(false)]) {
+  const review = editorialSkills.find((skill) => skill.name === "editorial-review");
+  expect(buildSystemPrompt()).not.toContain("article brief");
+  for (const prompt of [review?.steps.join(" "), editorialInstructions(true), editorialInstructions(false)]) {
     expect(prompt).not.toMatch(
       /third-person editorial|Identify the speaker and setting|Put audience questions and replies in distinct paragraphs/i,
     );
@@ -196,6 +198,13 @@ test("an eligible custom city bot can read the shared editorial skills and reque
     const workspace = h.vm.vmDirs.values().next().value?.workspace;
     if (!workspace) throw new Error("Expected a bot workspace");
     const source = (name: string) => readFileSync(join(workspace, BOT_SKILL_DIR, name, "SKILL.md"), "utf8");
+    const archive = source("archive-reading");
+    expect(archive).toContain("pol archive index --json");
+    expect(archive).toContain("--cursor");
+    expect(archive).toContain("pol archive readRange --json");
+    expect(archive).toContain("--version");
+    expect(archive).toContain("--offset");
+    expect(JSON.stringify(h.requests[0])).not.toContain("pol archive readRange --json");
     for (const skill of editorialSkills) {
       expect(source(skill.name)).toContain(skill.summary);
       expect(JSON.stringify(h.requests[0]?.tools)).toContain(skill.name);

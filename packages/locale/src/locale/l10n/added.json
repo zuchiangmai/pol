@@ -18800,7 +18800,7 @@
       "s": "Couldn’t save the star."
     },
     {
-      "s": "Search files"
+      "s": "Search Library"
     },
     {
       "s": "Sort and Filter"
@@ -18839,10 +18839,10 @@
       "s": "Starred"
     },
     {
-      "s": "No matching files."
+      "s": "No results."
     },
     {
-      "s": "Show All Files"
+      "s": "Show All"
     },
     {
       "s": "Couldn’t download file."
@@ -19197,7 +19197,7 @@
       "s": "Save a draft"
     },
     {
-      "s": "Save a skill"
+      "s": "Use this approach next time?"
     },
     {
       "s": "Save a routine"
@@ -19287,12 +19287,6 @@
       "s": "Copy of {name}"
     },
     {
-      "s": "View Skill"
-    },
-    {
-      "s": "Download Skill"
-    },
-    {
       "s": "Jump to Latest ({count})"
     },
     {
@@ -19347,7 +19341,7 @@
       "s": "Not Now"
     },
     {
-      "s": "Pair slides with the original transcript and prepare an edited, illustrated article."
+      "s": "How can I help?"
     },
     {
       "s": "Slides + Transcript"

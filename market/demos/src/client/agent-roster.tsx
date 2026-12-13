@@ -3,7 +3,7 @@ import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo,
 import { computeReplaceBotSidebarPatch, projectDockSidebarBots } from "../bots.ts";
 import { agentToneOf, type DemosBot, type DemosBotStatus, type DemosTaskSummary } from "../model.ts";
 import { BotAvatar } from "./bot-avatar.tsx";
-import { botSummaryOf, botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
+import { botTitleOf, copyToClipboardSafe, type DemosFace, type DemosProps, type DemosTranslator } from "./shared.ts";
 import "./bot-lifecycle.css";
 
 interface AgentRosterProps {
@@ -374,7 +374,7 @@ export function AgentRosterDock({
     const isHidden = hiddenSet.has(bot.id);
     const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks);
     const draftSnippet = draftTextForBot(bot.id);
-    const snippet = draftSnippet ? `${t("Draft:")} ${draftSnippet}` : meta.summary || botSummaryOf(bot, t);
+    const snippet = draftSnippet ? `${t("Draft:")} ${draftSnippet}` : meta.summary;
 
     return (
       <div key={bot.id} className="dm-roster-card-row" data-roster-bot-id={bot.id}>
@@ -433,7 +433,7 @@ export function AgentRosterDock({
   const previewBot = hovered && !contextMenu ? bots.find((b) => b.id === hovered.botId) : undefined;
   const previewDraft = previewBot ? draftTextForBot(previewBot.id) : "";
   const previewMeta = previewBot ? resolveBotPresence(previewBot.id, botStatuses[previewBot.id], tasks) : undefined;
-  const previewSnippet = previewBot ? previewMeta?.summary || botSummaryOf(previewBot, t) : "";
+  const previewSnippet = previewMeta?.summary;
 
   const menuBot = contextMenu ? bots.find((b) => b.id === contextMenu.botId) : undefined;
   const menuBotPinned = menuBot ? pinnedSet.has(menuBot.id) : false;

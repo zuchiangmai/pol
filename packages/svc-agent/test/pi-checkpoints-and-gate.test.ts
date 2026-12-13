@@ -204,9 +204,9 @@ test("0158 separates city ownership from the authenticated caller who pays for t
       provider: "Mock",
       model: "mock-0158",
       async chat(req) {
-        const sys = req.messages[0]?.content ?? "";
+        const bulletin = req.messages.some((m) => m.role === "user" && m.content === "Weekly community bulletin");
         return {
-          text: sys.includes("Operations Clerk") ? "City bulletin drafted." : "Personal note ready.",
+          text: bulletin ? "City bulletin drafted." : "Personal note ready.",
           model: "mock-0158",
           tokens: 300,
           cut: false,
