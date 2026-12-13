@@ -19,7 +19,15 @@ import {
   parseCommandFlags,
   suggestClosest,
 } from "./args.ts";
-import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig, resolveReadTimeoutMs } from "./config-store.ts";
+import {
+  type CliConfig,
+  ConfigSecurityError,
+  configValueProblem,
+  nonEmptyEnv,
+  parseEnvBoolean,
+  readCliConfig,
+  resolveReadTimeoutMs,
+} from "./config-store.ts";
 import { DEFAULT_READ_TIMEOUT_MS } from "./flags.ts";
 import {
   cliNextStep,
@@ -935,6 +943,19 @@ export async function prepareCliCommand(
   }
 
   const specFields = staticDescriptor.args.fields ?? {};
+  if (appName === "config" && overrides?.dataDir && flags.dir !== undefined && resolve(flags.dir.trim()) !== resolve(overrides.dataDir)) {
+    return {
+      kind: "done",
+      code: emitOutcome(
+        {
+          ok: false,
+          error: { code: "forbidden", messageKey: "Use the current device directory.", retryable: false, nextStep: "Omit --dir." },
+        },
+        flags.json,
+        io,
+      ),
+    };
+  }
   const routePassToCommand =
     appName === "pass" &&
     cmdName === "inspect" &&
@@ -1014,7 +1035,19 @@ export async function prepareCliCommand(
 
   let parsedArgs: Record<string, unknown>;
   try {
-    parsedArgs = parseCommandFlags(effectiveCmdTokens, staticDescriptor.args, baseInput);
+    const [key, value] = effectiveCmdTokens;
+    const positionalConfig =
+      appName === "config" &&
+      cmdName === "set" &&
+      !baseInput &&
+      effectiveCmdTokens.length === 2 &&
+      key !== undefined &&
+      value !== undefined &&
+      !key.startsWith("-") &&
+      !value.startsWith("--");
+    parsedArgs = positionalConfig
+      ? coerceJsonInput({ key, value }, staticDescriptor.args)
+      : parseCommandFlags(effectiveCmdTokens, staticDescriptor.args, baseInput);
     if (
       staticDescriptor.args.req?.includes("city") &&
       specFields.city?.type === "string" &&
@@ -1043,14 +1076,16 @@ export async function prepareCliCommand(
 
   const flagCity = flags.city !== undefined && flags.city.trim() !== "" ? flags.city.trim() : undefined;
   const effectiveCity = flagCity ?? nonEmptyEnv(process.env.POL_CITY) ?? savedConfig.city;
-  const effectiveLocal = flags.localSet
-    ? flags.local
-    : (parseEnvBoolean(process.env.POL_LOCAL) ?? savedConfig.local ?? overrides?.defaultLocal ?? false);
+  const effectiveLocal =
+    appName === "config" ||
+    (flags.localSet ? flags.local : (parseEnvBoolean(process.env.POL_LOCAL) ?? savedConfig.local ?? overrides?.defaultLocal ?? false));
   const effectiveDaemon = flags.daemonSet ? flags.daemon : (parseEnvBoolean(process.env.POL_DAEMON) ?? savedConfig.daemon ?? false);
 
   parsedArgs = applyLocalDefaults(appName, cmdName, parsedArgs, effectiveLocal);
 
-  const vp = valueProblem(staticDescriptor.args, toDrislCandidate(parsedArgs), "input");
+  const vp =
+    valueProblem(staticDescriptor.args, toDrislCandidate(parsedArgs), "input") ??
+    (appName === "config" && cmdName === "set" ? configValueProblem(parsedArgs) : undefined);
   if (vp !== undefined) {
     if (flags.dryRun) {
       return {
@@ -1235,6 +1270,7 @@ export class CliRunnerService extends Service {
     options?: { readonly signal?: AbortSignal; readonly warm?: boolean },
   ): Promise<number> {
     const { flags, pending, pass } = prepared;
+    const deviceOnly = this.ctx.get("cliTools", false)?.get(pending.app)?.deviceOnly;
     const warm = options?.warm === true;
     const commands = this.ctx.commands;
     let didWrite = false;
@@ -1252,14 +1288,14 @@ export class CliRunnerService extends Service {
         if (!checked.ok) return emitOutcome(checked, flags.json, io);
       }
       const sync =
-        spec.effect === "read" && !commands.local
+        !deviceOnly && spec.effect === "read" && !commands.local
           ? await commands.settleReads({ signal, timeoutMs: flags.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS })
           : undefined;
       const confirm = this.ctx.get("confirm", false);
       const restoreConfirm = confirm && warm ? confirm.setHandler(() => true) : undefined;
       try {
         const resumedArgs = coerceJsonInput(pending.args, spec.args);
-        didWrite = spec.effect === "write";
+        didWrite = !deviceOnly && spec.effect === "write";
         let outcome = await spec.run(
           resumedArgs,
           commands.dispatchEnv(pending.app, {
@@ -1367,8 +1403,9 @@ export class CliRunnerService extends Service {
         if (!checked.ok) return emitOutcome(checked, flags.json, io);
       }
 
+      const deviceOnly = this.ctx.get("cliTools", false)?.get(appName)?.deviceOnly;
       const sync =
-        spec.effect === "read" && !commands.local
+        !deviceOnly && spec.effect === "read" && !commands.local
           ? await commands.settleReads({ signal, timeoutMs: flags.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS })
           : undefined;
 
@@ -1463,7 +1500,7 @@ export class CliRunnerService extends Service {
             : undefined;
 
       try {
-        didWrite = spec.effect === "write";
+        didWrite = !deviceOnly && spec.effect === "write";
         let outcome = await spec.run(
           parsedArgs,
           commands.dispatchEnv(appName, {

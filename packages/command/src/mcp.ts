@@ -7,6 +7,7 @@ import type {} from "@pol/device";
 import { Cid, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { CliUsageError, coerceJsonInput } from "./args.ts";
+import { configValueProblem } from "./config-store.ts";
 import { DEFAULT_READ_TIMEOUT_MS, MAX_READ_TIMEOUT_MS } from "./flags.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
@@ -52,6 +53,7 @@ interface McpTool {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema: Record<string, unknown>;
   readonly annotations: {
     readonly readOnlyHint: boolean;
     readonly destructiveHint: boolean;
@@ -85,7 +87,7 @@ interface DescribedToolSchema {
   readonly effect: CommandToolJsonSchema["effect"];
   readonly confirm: boolean;
   readonly inputSchema: Record<string, unknown>;
-  readonly outputSchema?: Record<string, unknown>;
+  readonly outputSchema: Record<string, unknown>;
 }
 
 interface ToolCallExecutionContext {
@@ -119,10 +121,20 @@ const VALUE_GLOBAL_FLAGS: ReadonlySet<string> = new Set([
   "--read-timeout-ms",
 ]);
 
+const SUCCESS = { required: ["data"], properties: { ok: { const: true }, data: { type: "object" } } };
+const FAILURE = { required: ["error"], properties: { ok: { const: false }, error: { type: "object" } } };
+const META_OUTPUT = {
+  type: "object",
+  required: ["ok"],
+  properties: { ok: { type: "boolean" } },
+  oneOf: [SUCCESS, FAILURE],
+};
+
 const COMPACT_META_TOOLS: readonly McpTool[] = [
   {
     name: "pol.apps",
     description: "List permitted Pol apps and command summaries, optionally filtered by keyword.",
+    outputSchema: META_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -137,6 +149,7 @@ const COMPACT_META_TOOLS: readonly McpTool[] = [
   {
     name: "pol.describe",
     description: "Return full JSON Schema tool definitions for a permitted app or single command.",
+    outputSchema: META_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -153,6 +166,7 @@ const COMPACT_META_TOOLS: readonly McpTool[] = [
   {
     name: "pol.call",
     description: "Execute a permitted <app>.<command> tool with optional dry-run, idempotency, and output shaping.",
+    outputSchema: META_OUTPUT,
     inputSchema: {
       type: "object",
       properties: {
@@ -435,32 +449,32 @@ function augmentInputSchema(inputSchema: Record<string, unknown>, effect: Comman
   if (!Object.hasOwn(props, "_fields")) {
     extraProps._fields = {
       type: "string",
-      description: "Optional comma-separated field paths to project from output data.",
+      description: "Comma-separated output paths.",
     };
   }
   if (!Object.hasOwn(props, "_maxItems")) {
     extraProps._maxItems = {
       type: "integer",
-      description: "Optional positive integer cap on array lengths in output data.",
+      description: "Positive limit per array.",
     };
   }
   if (!Object.hasOwn(props, "_cursor")) {
     extraProps._cursor = {
       type: "integer",
-      description: "Optional non-negative integer offset for output array slicing.",
+      description: "Zero-based array offset.",
     };
   }
   if (effect !== "read") {
     if (!Object.hasOwn(props, "_idempotencyKey")) {
       extraProps._idempotencyKey = {
         type: "string",
-        description: "Optional idempotency key for safe write retries.",
+        description: "Reuse this key on retries.",
       };
     }
     if (!Object.hasOwn(props, "_dryRun")) {
       extraProps._dryRun = {
         type: "boolean",
-        description: "Check the input and supplied pass without running the write. Access is checked when it runs.",
+        description: "Validate input and pass only. Access is checked on execution.",
       };
     }
   }
@@ -474,6 +488,43 @@ function augmentInputSchema(inputSchema: Record<string, unknown>, effect: Comman
   };
 }
 
+function jsonResultField(schema: Record<string, unknown>): Record<string, unknown> {
+  if (schema.type === "integer") return { anyOf: [schema, { type: "string", pattern: "^-?[0-9]{16,}$" }] };
+  if (isObject(schema.items)) return { ...schema, items: jsonResultField(schema.items) };
+  if (!isObject(schema.properties)) return schema;
+  const fields = Object.entries(schema.properties);
+  if (fields.length === 1 && (fields[0]?.[0] === "$bytes" || fields[0]?.[0] === "$link")) return { type: "string" };
+  return {
+    ...schema,
+    properties: Object.fromEntries(fields.map(([key, field]) => [key, isObject(field) ? jsonResultField(field) : field])),
+  };
+}
+
+function resultSchema(data: Record<string, unknown> = { type: "object" }): Record<string, unknown> {
+  return {
+    ...META_OUTPUT,
+    oneOf: [
+      FAILURE,
+      {
+        ...SUCCESS,
+        not: { required: ["dryRun"] },
+        anyOf: [
+          { properties: { data: jsonResultField(data) } },
+          { required: ["meta"], properties: { meta: { type: "object", required: ["fields"] } } },
+        ],
+      },
+      {
+        required: ["data", "dryRun"],
+        properties: {
+          ok: { const: true },
+          dryRun: { const: true },
+          data: { type: "object", required: ["app", "command", "effect", "confirm", "args"] },
+        },
+      },
+    ],
+  };
+}
+
 function describeToolSchema(tool: CommandToolJsonSchema): DescribedToolSchema {
   return {
     name: tool.name,
@@ -481,7 +532,7 @@ function describeToolSchema(tool: CommandToolJsonSchema): DescribedToolSchema {
     effect: tool.effect,
     confirm: Boolean(tool.confirm),
     inputSchema: augmentInputSchema(tool.inputSchema, tool.effect),
-    ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
+    outputSchema: resultSchema(tool.outputSchema),
   };
 }
 
@@ -495,10 +546,12 @@ async function listMcpTools(
   const tools: McpTool[] = [];
   for (const entry of await scopedSchemas(commands, pass, allowedApps)) {
     for (const tool of entry.tools) {
+      const { name, description, inputSchema, outputSchema } = describeToolSchema(tool);
       tools.push({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: augmentInputSchema(tool.inputSchema, tool.effect),
+        name,
+        description,
+        inputSchema,
+        outputSchema,
         annotations: {
           readOnlyHint: tool.effect === "read",
           destructiveHint: tool.effect === "write" && Boolean(tool.confirm),
@@ -575,7 +628,7 @@ async function readMcpResource(
         title: entry.title,
         summary: entry.summary,
         commands: entry.commands,
-        tools: entry.tools,
+        tools: entry.tools.map(describeToolSchema),
       };
       return {
         ok: true,
@@ -1135,7 +1188,9 @@ export class McpServerService extends Service {
 
     const descriptor = commandDescriptorOf(spec);
     if (dryRun) {
-      const problem = valueProblem(spec.args, toDrislCandidate(args), "input");
+      const problem =
+        valueProblem(spec.args, toDrislCandidate(args), "input") ??
+        (appName === "config" && cmdName === "set" ? configValueProblem(args) : undefined);
       if (problem !== undefined) {
         return invalidToolError(
           extractFaultyField(problem),
@@ -1214,8 +1269,9 @@ export class McpServerService extends Service {
     }
 
     if (signal?.aborted) return undefined;
+    const deviceOnly = this.ctx.get("cliTools", false)?.get(appName)?.deviceOnly;
     const sync =
-      spec.effect === "read" && !commands.local
+      !deviceOnly && spec.effect === "read" && !commands.local
         ? await commands.settleReads({ timeoutMs: this.config.readTimeoutMs, ...(signal ? { signal } : {}) })
         : undefined;
     if (signal?.aborted) return undefined;
@@ -1267,7 +1323,7 @@ export class McpServerService extends Service {
         true,
       );
     }
-    if (spec.effect === "write" && outcome.ok && !commands.local) {
+    if (!deviceOnly && spec.effect === "write" && outcome.ok && !commands.local) {
       await commands.flushOutbox(signal ? { signal } : undefined);
       if (signal?.aborted) return undefined;
     }
