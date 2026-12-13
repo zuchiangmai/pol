@@ -1,5 +1,7 @@
-import { type Grants, PAGE_SERVICES } from "@pol/app-kit";
+import { derive, type Grants, PAGE_SERVICES } from "@pol/app-kit";
 import { archiveOf, type Ctx } from "./archive.ts";
+
+import { eventMaterialsOf } from "./event-materials.ts";
 
 export { types } from "./types.ts";
 
@@ -42,5 +44,6 @@ export const grants: Grants = {
 export function apply(ctx: Ctx): void {
   const model = archiveOf(ctx);
   ctx.provide("model.archive", model);
-  ctx.provide("domain.archive", { archive: model.sources.archive });
+  const { archive } = model.sources;
+  ctx.provide("domain.archive", { archive, eventMaterials: derive([archive], eventMaterialsOf) });
 }

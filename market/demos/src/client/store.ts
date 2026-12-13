@@ -1,6 +1,7 @@
-import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import type { AgentRoleId, DemosAttachment, DemosBot, DemosDraftRef } from "../model.ts";
+
+import { type EventInbox, respondToEvent } from "./event-rules.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
@@ -24,6 +25,8 @@ interface RoutineEditorDraft {
 }
 
 interface BotDraft {
+  readonly eventRef: string;
+  readonly eventQuestion: string;
   readonly draft: string;
   readonly replyQuote: string;
   readonly attachments: readonly DemosAttachment[];
@@ -34,6 +37,8 @@ interface BotDraft {
 }
 
 const EMPTY_DRAFT: BotDraft = {
+  eventRef: "",
+  eventQuestion: "",
   draft: "",
   replyQuote: "",
   attachments: [],
@@ -44,6 +49,7 @@ const EMPTY_DRAFT: BotDraft = {
 };
 
 export interface DemosUiState {
+  eventInbox: EventInbox | null;
   draftBotId: string;
   draftsByBot: Readonly<Record<string, BotDraft>>;
   plusOpen: boolean;
@@ -78,6 +84,7 @@ const DEFAULT_ROUTINE_DRAFT: RoutineEditorDraft = {
 
 function createInitialDemosUiState(): DemosUiState {
   return {
+    eventInbox: null,
     draftBotId: "",
     draftsByBot: {},
     plusOpen: false,
@@ -142,6 +149,15 @@ export const demosUiStore = () =>
   defineStore({
     init: createInitialDemosUiState,
     actions: {
+      setEventInbox(state, inbox: EventInbox) {
+        state.eventInbox = inbox;
+      },
+      respondToEvent(state, owner: string, key: string, action: Parameters<typeof respondToEvent>[2]) {
+        if (state.eventInbox?.owner === owner) state.eventInbox = respondToEvent(state.eventInbox, key, action);
+      },
+      selectEvent(state, bot: string, eventRef: string, eventQuestion = "") {
+        patchDraft(state, bot, { eventRef, eventQuestion, ...(eventQuestion ? { replyQuote: "" } : {}) });
+      },
       setDraft(state, bot: string, draft: string) {
         patchDraft(state, bot, { draft });
       },
@@ -149,7 +165,7 @@ export const demosUiStore = () =>
         patchDraft(state, bot, { readingFiles });
       },
       setReplyQuote(state, bot: string, replyQuote: string) {
-        patchDraft(state, bot, { replyQuote });
+        patchDraft(state, bot, { replyQuote, eventQuestion: "" });
       },
       removeDraftReference(state) {
         state.draftRef = null;
@@ -163,10 +179,13 @@ export const demosUiStore = () =>
         )
           state.draftRef = null;
         const current = draftFor(state, bot);
+        const sameEvent = current.eventRef === sent.eventRef && current.eventQuestion === sent.eventQuestion;
         const patch =
           current.revision === sent.revision
             ? EMPTY_DRAFT
             : {
+                eventRef: sameEvent ? "" : current.eventRef,
+                eventQuestion: sameEvent ? "" : current.eventQuestion,
                 draft: current.draft === sent.draft ? "" : current.draft,
                 replyQuote: current.replyQuote === sent.replyQuote ? "" : current.replyQuote,
                 attachments: current.attachments.filter(
@@ -339,8 +358,3 @@ export const demosUiStore = () =>
   });
 
 export type DemosUiActions = ReturnType<ReturnType<typeof demosUiStore>["create"]>["actions"];
-
-export interface DemosStoreProps {
-  readonly useStore: SourceHook<DemosUiState>;
-  readonly actions: DemosUiActions;
-}

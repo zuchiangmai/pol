@@ -14,6 +14,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import type { ArchiveFace } from "../src/client/store.ts";
 import { archiveCommands } from "../src/commands.ts";
+import { eventMaterialsOf } from "../src/event-materials.ts";
 import type { Archive, ArchiveModel, ArcNewItem } from "../src/model.ts";
 import { archiveOf } from "./screens/archive.ts";
 import * as data from "./screens/data.ts";
@@ -78,7 +79,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     },
   });
   const model: ArchiveModel = { sources: { archive: archiveCell, pref: cell({}) }, commands };
-  return { model, added, designed, cards, newChannel };
+  return { model, added, designed, cards, newChannel, archiveCell };
 }
 
 async function up(m: ArchiveModel) {
@@ -334,6 +335,119 @@ test("the archive's way in goes into the places an event's page leaves, and goes
   for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p).map((e) => e.options.id)).toEqual(["archive"]));
   await app.dispose();
   for (const p of places) await vi.waitFor(() => expect(slots.entriesOfSlot(p)).toEqual([]));
+});
+
+test("Demos groups visible, approved materials and recognizes a recording and a slide file without exposing hidden sources", async () => {
+  const base = archiveOf({});
+  const event = data.EVENTS[0];
+  const c = base.chans.get(data.EVENT);
+  const item = base.blocks.get(data.PHOTO);
+  if (!event || !c || !item) throw new Error("Missing event materials");
+  const archive = { ...base, chans: new Map(base.chans).set(c.id, { ...c, list: c.list.filter((x) => x.block === item.id) }) };
+  const { model, archiveCell } = modelOf(archive);
+  await up(model);
+  const slots = root?.slots;
+  if (!slots) throw new Error("Missing slots");
+  slots.register(
+    { name: "main", key: "demos", children: { "demos.materials": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ sub, renderSlot }) => (
+      <>
+        {renderSlot("demos.materials", { sub, view: "summary" }, { entryKey: "archive" })}
+        {renderSlot("demos.materials", { sub, view: "organized" }, { entryKey: "archive" })}
+      </>
+    ),
+  );
+  frame?.open("demos", event.ref);
+  const summary = () => frame?.box.querySelector(".arc-agent-summary");
+  const status = () => eventMaterialsOf(archiveCell.getSnapshot()).get(event.ref);
+  expect(status()).toEqual({ sources: "other", canUpload: true });
+  await vi.waitFor(() => expect(summary()?.querySelector(".arc-kind-image")).toBeTruthy());
+  for (const patch of [{ private: true }, { waiting: true }, { may: { ...item.may, see: false } }]) {
+    archiveCell.set({ ...archive, blocks: new Map(archive.blocks).set(item.id, { ...item, ...patch }) });
+    expect(status()).toEqual({ sources: "empty", canUpload: true });
+    await vi.waitFor(() => expect(summary()?.getAttribute("data-empty")).toBe("true"));
+    expect(summary()?.querySelector(".arc-kind-image")).toBeNull();
+    archiveCell.set(archive);
+    await vi.waitFor(() => expect(summary()?.querySelector(".arc-kind-image")).toBeTruthy());
+  }
+  const recording = { ...item, kind: "audio" as const, id: "sound", title: "Garden talk" };
+  const slides = {
+    ...item,
+    kind: "file" as const,
+    title: "Seed sharing",
+    files: [{ name: "garden.pptx", type: "", size: 10, file: "garden" }],
+  };
+  const list = [recording.id, item.id].map((block) => ({ block, chan: c.id, by: item.by, at: item.at, own: true }));
+  const pair = {
+    ...archive,
+    chans: new Map(archive.chans).set(c.id, { ...c, list }),
+    blocks: new Map(archive.blocks).set(recording.id, recording).set(item.id, slides),
+  };
+  archiveCell.set(pair);
+  expect(status()?.sources).toBe("pair");
+  const published = { ...slides, kind: "deck" as const, articles: new Map([["", { title: "How to save seeds", sections: [] }]]) };
+  archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, published) });
+  expect(status()?.sources).toBe("article");
+  const organized = () => frame?.box.querySelector(".arc-agent-organized")?.textContent;
+  await vi.waitFor(() => expect(organized()).toContain("Includes an article"));
+  archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, { ...published, private: true }) });
+  expect(status()?.sources).toBe("recording");
+  await vi.waitFor(() => expect(organized()).not.toContain("Includes an article"));
+  archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(item.id, { ...slides, waiting: true }) });
+  expect(status()?.sources).toBe("recording");
+  archiveCell.set({ ...pair, blocks: new Map(pair.blocks).set(recording.id, { ...recording, private: true }) });
+  expect(status()?.sources).toBe("slides");
+  archiveCell.set({ ...archive, chans: new Map(archive.chans).set(c.id, { ...c, ev: { ...event, state: "cancelled" } }) });
+  expect(status()).toBeUndefined();
+  await vi.waitFor(() => expect(summary()).toBeNull());
+  expect(eventMaterialsOf({ ...archive, closed: true }).size).toBe(0);
+});
+
+test("the agent uploads to the selected event only and loses the entry when access ends", async () => {
+  const archive = archiveOf({});
+  const { model, added, archiveCell } = modelOf(archive);
+  const { app } = await up(model);
+  const slots = root?.slots;
+  if (!slots) throw new Error("Missing slots");
+  slots.register(
+    { name: "main", key: "demos", children: { "demos.materials": { kind: "keyed", scope: "root" } }, inject: () => ({}) },
+    ({ sub, renderSlot }) => renderSlot("demos.materials", { sub }, { entryKey: "archive" }),
+  );
+  const upload = () => frame?.box.querySelector<HTMLButtonElement>("[data-upload]");
+  const event = data.EVENTS[0];
+  const chan = archive.chans.get(data.EVENT);
+  if (!event || !chan) throw new Error("Missing event");
+  frame?.open("demos", event.ref);
+  await vi.waitFor(() => expect(upload()?.textContent).toBe("Upload Materials"));
+  upload()?.click();
+  await vi.waitFor(() => expect(document.querySelector(".aa-locked .aa-dest-name")?.textContent).toBe(event.title));
+  expect(document.querySelector(".aa-sel")).toBeNull();
+  const file = new File([JSON.stringify({ doc_id: "deck-id" })], "talk.gslides", { type: "application/json" });
+  const body = document.querySelector(".aa-body");
+  if (!body) throw new Error("Missing drop area");
+  send(body, "drop", carrying([file]));
+  await vi.waitFor(() => expect(trayOf()).toEqual(["file"]));
+  document.querySelector<HTMLButtonElement>(".aa-go")?.click();
+  await vi.waitFor(() =>
+    expect(added).toMatchObject([{ chan: data.EVENT, item: { kind: "link", url: "https://docs.google.com/presentation/d/deck-id/edit" } }]),
+  );
+  await vi.waitFor(() => expect(sheet()).toBeNull());
+  upload()?.click();
+  await vi.waitFor(() => expect(sheet()).not.toBeNull());
+  archiveCell.set({ ...archive, chans: new Map(archive.chans).set(chan.id, { ...chan, may: { add: false, file: false } }) });
+  await vi.waitFor(() => expect(upload()).toBeNull());
+  expect(sheet()).toBeNull();
+  archiveCell.set(archive);
+  await vi.waitFor(() => expect(upload()).not.toBeNull());
+  expect(sheet()).toBeNull();
+  archiveCell.set({ ...archive, chans: new Map(archive.chans).set(chan.id, { ...chan, ev: { ...event, state: "cancelled" } }) });
+  await vi.waitFor(() => expect(upload()).toBeNull());
+  archiveCell.set(archive);
+  await vi.waitFor(() => expect(upload()).not.toBeNull());
+  frame?.open("demos", data.TOPIC);
+  await vi.waitFor(() => expect(upload()).toBeNull());
+  await app.dispose();
+  await vi.waitFor(() => expect(slots.entriesOfSlot("demos.materials")).toEqual([]));
 });
 
 interface DeskPlace {

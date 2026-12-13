@@ -1,10 +1,13 @@
 import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presentationFile, presentationMime } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
+import { Icon } from "@pol/ui-kit/figures";
 import { Textarea } from "@pol/ui-kit/textarea";
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { type projectChat, selectedArticle } from "../chat.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
+import { DrawerIcon } from "./drawer-icon.tsx";
+import { EventPicker, type HomeContext } from "./event-home.tsx";
 import {
   attachmentMediaBadge,
   botTitleOf,
@@ -88,11 +91,13 @@ export async function readBrowserFileAttachment(
 }
 
 interface HomeComposerProps {
+  readonly context?: HomeContext | undefined;
   readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
   readonly skipQuestion: boolean;
+  readonly isWebLocked: boolean;
   readonly uiActions: DemosUiActions;
   readonly configure: DemosFace["configure"];
   readonly dispatch: DemosFace["dispatch"];
@@ -107,11 +112,13 @@ interface HomeComposerProps {
 }
 
 export function HomeComposer({
+  context,
   rows,
   snap,
   activeForCurrentBot,
   ui,
   skipQuestion,
+  isWebLocked,
   uiActions,
   configure,
   dispatch,
@@ -140,8 +147,9 @@ export function HomeComposer({
       (activeForCurrentBot.pending ? activeForCurrentBot.pending.tool === "ask_owner" : activeForCurrentBot.question !== undefined),
   );
   const review = eventReview(activeForCurrentBot);
-  const draftRef =
-    snap.mode === "agent" && activeForCurrentBot?.bot === botId && !ui.replyQuote && !ui.includeLocalContext ? ui.draftRef : null;
+  const event = context?.calendar.events.find((e) => e.ref === ui.eventRef);
+  const quote = event && ui.eventQuestion ? ui.eventQuestion : ui.replyQuote;
+  const draftRef = snap.mode === "agent" && activeForCurrentBot?.bot === botId && !quote && !ui.includeLocalContext ? ui.draftRef : null;
   const selected = draftRef
     ? selectedArticle(
         activeForCurrentBot,
@@ -157,7 +165,9 @@ export function HomeComposer({
       activeForCurrentBot.pending !== undefined,
   );
 
-  const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
+  const [picker, showPicker] = useState<"upload" | "link">();
+  const toolsDisabled = snap.busy || ui.readingFiles || isPendingToolApproval || Boolean(review) || (isWaitingQuestion && !skipQuestion);
+  const invalidEvent = Boolean(ui.eventRef && !event);
   const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
   const otherBots: readonly DemosBot[] = snap.bots.filter((b) => b.id !== snap.activeBot.id);
@@ -221,13 +231,15 @@ export function HomeComposer({
   };
 
   const submitComposer = async (): Promise<void> => {
+    if (invalidEvent || (event && toolsDisabled)) return;
     const message = ui.draft.trim();
     if (!message || ui.readingFiles || sending.current || snap.busy || snap.mode === "none" || isPendingToolApproval) return;
-    if (review && (ui.attachments.length || ui.includeLocalContext || ui.replyQuote)) {
+    if (review && (ui.attachments.length || ui.includeLocalContext || quote)) {
       toast(t("Send the schedule change as a message without attachments or a quote."), true);
       return;
     }
-    const text = ui.replyQuote ? `> ${ui.replyQuote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
+    const content = quote ? `> ${quote.trim().replace(/\r?\n/g, "\n> ")}\n\n${message}` : message;
+    const text = event ? [content, event.ended && event.archive ? event.archive : event.href].join("\n") : content;
     const answerQuestion = isWaitingQuestion && activeForCurrentBot && !skipQuestion;
     const limit = answerQuestion || review ? 2000 : activeForCurrentBot ? 10_000 : 20_000;
     if (text.length > limit) {
@@ -241,8 +253,9 @@ export function HomeComposer({
       if (
         activeForCurrentBot &&
         !selected &&
+        !event &&
         !ui.attachments.length &&
-        !ui.replyQuote &&
+        !quote &&
         !ui.includeLocalContext &&
         /^(?:继续|繼續|resume|continue)[.!。！]?$/i.test(message)
       ) {
@@ -313,7 +326,7 @@ export function HomeComposer({
     if (e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.key === "Process" || e.keyCode === 229) return;
     if (e.key === "ArrowUp") {
       if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.currentTarget.value || ui.draft) return;
-      if (selected || ui.plusOpen || ui.handoffJob || ui.replyQuote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext)
+      if (event || selected || ui.plusOpen || ui.handoffJob || quote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext)
         return;
       if (!activeForCurrentBot || activeForCurrentBot.bot !== botId || activeForCurrentBot.state === "waiting_approval" || sending.current)
         return;
@@ -327,7 +340,7 @@ export function HomeComposer({
       uiActions.removeDraftReference();
       return;
     }
-    if (e.key === "Escape" && ui.replyQuote && !ui.plusOpen) {
+    if (e.key === "Escape" && quote && !ui.plusOpen) {
       uiActions.setReplyQuote(botId, "");
       return;
     }
@@ -379,8 +392,23 @@ export function HomeComposer({
           textareaRef.current?.focus();
         }
       }}
-      onSubmit={(e) => void onSendMessage(e)}
+      onSubmit={(e) => {
+        if (e.target === e.currentTarget) void onSendMessage(e);
+      }}
     >
+      {context && picker && (picker === "link" || context.archive) && (
+        <EventPicker
+          context={context}
+          t={t}
+          upload={picker === "upload"}
+          selected={event}
+          choose={(item) => {
+            uiActions.selectEvent(botId, item.ref);
+            if (picker === "link") showPicker(undefined);
+          }}
+          close={() => showPicker(undefined)}
+        />
+      )}
       {ui.readingFiles ? (
         <span role="status" className="dm-work-sub">
           {t("Preparing files…")}
@@ -417,8 +445,39 @@ export function HomeComposer({
               fileInputRef.current?.click();
             }}
           >
-            <span>{t("Attach Files")}</span>
+            {context && <DrawerIcon icon="attachment" />}
+            <span>{context ? t("Attach to Chat") : t("Attach Files")}</span>
           </button>
+          {context && (
+            <>
+              {context.archive && (
+                <button
+                  type="button"
+                  className="dm-popover-item dm-upload"
+                  disabled={toolsDisabled}
+                  onClick={() => {
+                    uiActions.setPlusOpen(false);
+                    showPicker("upload");
+                  }}
+                >
+                  <DrawerIcon icon="apps" />
+                  <span>{t("Upload Materials")}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="dm-popover-item dm-link"
+                disabled={toolsDisabled}
+                onClick={() => {
+                  uiActions.setPlusOpen(false);
+                  showPicker("link");
+                }}
+              >
+                <Icon name="a-cal" />
+                <span>{event ? t("Change Event") : t("Link Event")}</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -566,19 +625,32 @@ export function HomeComposer({
           </button>
         </div>
       ) : null}
-      {ui.replyQuote ? (
+      {quote ? (
         <div className="dm-composer-quote">
-          <blockquote dir="auto">{ui.replyQuote}</blockquote>
+          <blockquote dir="auto">{quote}</blockquote>
           <button type="button" className="dm-file-rm" aria-label={t("Cancel Reply")} onClick={() => uiActions.setReplyQuote(botId, "")}>
             ×
           </button>
         </div>
       ) : null}
+      {context && ui.attachments.length > 0 && <small className="dm-file-hint">{t("Chat attachments won’t be added to the event.")}</small>}
+      {ui.eventRef && (
+        <div className="dm-linked-event">
+          <button type="button" className="dm-linked-name" onClick={() => showPicker("link")} disabled={toolsDisabled || !context}>
+            <Icon name="a-cal" />
+            <span dir="auto">{event?.title ?? t("Event unavailable")}</span>
+          </button>
+          {event && context?.archive && context.renderSlot("demos.materials", { sub: event.ref }, { entryKey: "archive" })}
+          <button type="button" className="dm-unlink" aria-label={t("Unlink Event")} onClick={() => uiActions.selectEvent(botId, "")}>
+            <DrawerIcon icon="close" />
+          </button>
+        </div>
+      )}
       <div className="dm-capsule">
         <button
           type="button"
           className="dm-plus-btn"
-          aria-label={t("Attach Files")}
+          aria-label={context ? t("Composer Options") : t("Attach Files")}
           aria-expanded={ui.plusOpen}
           disabled={ui.readingFiles || isPendingToolApproval || !!review}
           onClick={(event) => {
@@ -618,7 +690,7 @@ export function HomeComposer({
               ? t("Approve or deny the pending action above…")
               : review
                 ? t("What would you like to change?")
-                : ui.replyQuote
+                : quote
                   ? t("Reply…")
                   : isWaitingQuestion && !skipQuestion
                     ? t("Answer or skip…")
@@ -643,11 +715,19 @@ export function HomeComposer({
         ) : (
           <button
             type="submit"
-            hidden={!ui.draft.trim()}
+            hidden={!context && !ui.draft.trim()}
             className="dm-send-btn"
             data-tone={activeTone}
             aria-label={t("Send")}
-            disabled={snap.busy || snap.mode === "none" || isPendingToolApproval || ui.readingFiles || ui.draft.trim() === ""}
+            disabled={
+              invalidEvent ||
+              (Boolean(event) && toolsDisabled) ||
+              snap.busy ||
+              snap.mode === "none" ||
+              isPendingToolApproval ||
+              ui.readingFiles ||
+              ui.draft.trim() === ""
+            }
           >
             <svg
               width="20"

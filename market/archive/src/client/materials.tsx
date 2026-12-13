@@ -1,15 +1,18 @@
-import type { MainProps, Source } from "@pol/ui";
+import type { EntryProps, MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
 import type { EventSlotOwner } from "@pol-market/events";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Upload } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
+import { eventBlocks, hasArticle, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import { KindIcon, kindsName } from "./home.tsx";
-import { chanHrefById, eventMatsHref } from "./lib/routes.ts";
+import { blockHrefOf, chanHrefById, eventMatsHref } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
+import { clock } from "./lib/tape.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
 import { Pic, PlusIcon } from "./parts.tsx";
+import { docLabel } from "./sections.tsx";
 import { named } from "./sharer.tsx";
 import type { ArchiveFace, Names, T } from "./store.ts";
 import { deckSlidesOf, deckTakesOf, readSlideFile } from "./take-pick.tsx";
@@ -35,7 +38,8 @@ export interface MaterialsFace {
   readonly transcribeTake?: ArchiveFace["transcribeTake"];
 }
 
-export type MaterialsProps = MainProps<MaterialsFace, "archive"> & EventSlotOwner;
+type UploadProps = MainProps<MaterialsFace, "archive">;
+export type MaterialsProps = UploadProps & EventSlotOwner;
 
 const chanOf = (w: Archive, sub: string): Chan | undefined =>
   w.chans.get(sub) ?? [...w.chans.values()].find((c) => c.kind === "event" && c.ref === sub);
@@ -48,20 +52,13 @@ interface Here {
   readonly uploads: boolean;
 }
 
-function useHere({ useArchive, useCity, sub }: MaterialsProps): Here {
+function useHere({ useArchive, useCity, sub }: UploadProps): Here {
   const read = useArchive((a) => a);
   const closed = useCity((c) => c.closed !== undefined);
   return useMemo(() => {
     const w = closed ? viewOnly(read) : read;
     const c = chanOf(w, sub);
-    const all =
-      c?.kind === "event"
-        ? c.list.map((x) => (x.block !== undefined ? w.blocks.get(x.block) : undefined)).filter((b): b is Block => !!b && b.may.see)
-        : [];
-    const items = all.filter((b) => b.state === "open" && !b.private && !b.waiting);
-    const waiting = all.filter((b) => b.waiting && b.by !== w.me && b.may.open).length;
-    const uploads = !!c && c.ev?.state !== "cancelled" && c.may.add;
-    return { w, c, items, waiting, uploads };
+    return { w, c, ...eventBlocks(w, c) };
   }, [read, closed, sub]);
 }
 
@@ -71,7 +68,7 @@ function Adding({
   c,
   close,
 }: {
-  readonly p: MaterialsProps;
+  readonly p: UploadProps;
   readonly w: Archive;
   readonly c: Chan;
   readonly close: () => void;
@@ -176,8 +173,120 @@ const kindsLine = (items: readonly Block[], t: T): string =>
     .map((x) => `${kindsName(x.kind, t)} ${fmt.number(x.n)}`)
     .join(" · ");
 
+function UploadButton({
+  p,
+  w,
+  c,
+  agent,
+}: {
+  readonly p: UploadProps;
+  readonly w: Archive;
+  readonly c: Chan;
+  readonly agent?: boolean;
+}): ReactNode {
+  const [adding, setAdding] = useState(false);
+  const { t } = p;
+  return (
+    <>
+      <button type="button" className={agent ? "arc-mat-up arc-agent-upload" : "arc-mat-up"} data-upload="" onClick={() => setAdding(true)}>
+        {agent ? <Upload aria-hidden="true" /> : <PlusIcon />}
+        <span>{agent ? t("Upload Materials") : t("Upload")}</span>
+      </button>
+      {adding ? <Adding p={p} w={w} c={c} close={() => setAdding(false)} /> : null}
+    </>
+  );
+}
+
+function materialLabel(k: string, t: T) {
+  return k === "deck" ? t("Slides") : kindsName(k, t);
+}
+
+function materialDetails(b: Block, w: Archive, t: T) {
+  if (b.kind === "audio") {
+    const tape = b.take ? w.tapes.get(b.take) : undefined;
+    const duration = tape?.dur || b.dur;
+    const last = tape?.segs.at(-1);
+    return [duration ? clock(duration) : "", last ? t("Last caption at {time}", { time: clock(last.t + last.d) }) : ""]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  const pages = b.pages ? t("{n, plural, one {# page} other {# pages}}", { n: b.pages }) : "";
+  return [docLabel(b), pages, hasArticle(b) ? t("Includes an article") : ""].filter(Boolean).join(" · ");
+}
+
+function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {
+  const { t, go } = p;
+  const groups = new Map<Block["kind"], Block[]>();
+  for (const b of items) {
+    const k = materialKind(b);
+    const group = groups.get(k);
+    if (group) group.push(b);
+    else groups.set(k, [b]);
+  }
+  const order: Block["kind"][] = ["audio", "deck", "image", "video", "file", "link", "report", "text", "post"];
+  return (
+    <div className="arc-agent-organized">
+      {order.map((kind) => {
+        const group = groups.get(kind);
+        if (!group) return null;
+        return (
+          <div className="arc-agent-category" key={kind}>
+            <strong>
+              <KindIcon k={kind} className={`arc-agent-kind arc-kind-${kind}`} />
+              {materialLabel(kind, t)} · {fmt.number(group.length)}
+            </strong>
+            {group.map((b) => {
+              const detail = materialDetails(b, w, t);
+              return (
+                <button key={b.id} type="button" onClick={() => go(blockHrefOf(w, b.id))}>
+                  <span>
+                    <bdi>{b.title || b.files?.[0]?.name || b.body.slice(0, 80) || b.site || materialLabel(kind, t)}</bdi>
+                    {detail && <small>{detail}</small>}
+                  </span>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ArchiveEventUpload(p: EntryProps<"demos.materials", MaterialsFace, never, "archive">): ReactNode {
+  const { w, c, items, uploads } = useHere(p);
+  if (c?.kind !== "event" || c.ref !== p.sub || !c.ev || c.ev.state === "cancelled") return null;
+  if (p.view === "organized") return <OrganizedMaterials p={p} w={w} items={items} />;
+  if (p.view === "summary") {
+    const { t, go } = p;
+    const kinds = [...new Set(items.map(materialKind))];
+    return (
+      <button
+        type="button"
+        className="arc-agent-summary"
+        data-empty={items.length === 0 || undefined}
+        onClick={() => go(eventMatsHref(w, c))}
+      >
+        {kinds.length > 0 && (
+          <span className="arc-agent-kinds" aria-hidden="true">
+            {kinds.slice(0, 3).map((k) => (
+              <KindIcon k={k} key={k} className={`arc-agent-kind arc-kind-${k}`} />
+            ))}
+          </span>
+        )}
+        <strong>
+          {items.length ? t("{n, plural, one {# material} other {# materials}}", { n: items.length }) : t("No materials yet")}
+        </strong>
+        {items.length > 0 && <span>{kinds.map((k) => materialLabel(k, t)).join(" · ")}</span>}
+        <ChevronRight aria-hidden="true" />
+      </button>
+    );
+  }
+  return uploads ? <UploadButton key={`${w.me}:${c.id}`} p={p} w={w} c={c} agent /> : null;
+}
+
 function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: Here; readonly wide: boolean }): ReactNode {
-  const [adding, setAdding] = useState(0);
   const { useFile, t } = p;
   const { w, c, items, waiting, uploads } = here;
   if (!c || (!items.length && !waiting && !uploads)) return null;
@@ -205,13 +314,7 @@ function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: H
       ) : wide ? (
         <span className="arc-mat-none">{t("Nothing shared yet")}</span>
       ) : null}
-      {uploads ? (
-        <button type="button" className="arc-mat-up" data-upload="" onClick={() => setAdding((n) => n + 1)}>
-          <PlusIcon />
-          <span>{t("Upload")}</span>
-        </button>
-      ) : null}
-      {adding && uploads ? <Adding key={adding} p={p} w={w} c={c} close={() => setAdding(0)} /> : null}
+      {uploads ? <UploadButton key={`${w.me}:${c.id}`} p={p} w={w} c={c} /> : null}
     </div>
   );
 }

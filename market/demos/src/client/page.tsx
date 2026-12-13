@@ -8,6 +8,7 @@ import { AgentBrainDrawer, BotEditorSheet, ConnectorsSheet } from "./agent-brain
 import { AgentRosterDock } from "./agent-roster.tsx";
 import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import { ChatHeader } from "./chat-header.tsx";
+import { useEventCalendar, useReminders } from "./event-home.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
@@ -15,40 +16,43 @@ import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath, recapS
 import { draftFor } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
+import "./home.css";
 
 export { readBrowserFileAttachment } from "./composer.tsx";
 export type { DemosFace };
 
-export function DemosPage({
-  useDemos,
-  useFile,
-  useApps,
-  useStore,
-  actions,
-  renderFactorySlot,
-  go,
-  toast,
-  t,
-  configure,
-  saveBot,
-  grantCityPass,
-  revokeCityPass,
-  dispatch,
-  answer,
-  resume,
-  steer,
-  restore,
-  branchCheckpoint,
-  memories: refreshMemories,
-  deleteMemory,
-  saveRoutine,
-  runRoutine,
-  handoffBot,
-  open,
-  runAction,
-  adopt,
-  stop,
-}: DemosProps): ReactNode {
+export function DemosPage(props: DemosProps): ReactNode {
+  const home = props.home;
+  const {
+    useDemos,
+    useFile,
+    useApps,
+    useStore,
+    actions,
+    renderFactorySlot,
+    go,
+    toast,
+    t,
+    configure,
+    saveBot,
+    grantCityPass,
+    revokeCityPass,
+    dispatch,
+    answer,
+    resume,
+    steer,
+    restore,
+    branchCheckpoint,
+    memories: refreshMemories,
+    deleteMemory,
+    saveRoutine,
+    runRoutine,
+    handoffBot,
+    open,
+    runAction,
+    adopt,
+    stop,
+  } = props;
   const allShellApps = useApps((apps) => apps);
   const title = allShellApps.find((a) => a.name === "demos")?.title ?? t("Assistant");
   const shellAppTitles = new Map(allShellApps.map((a) => [a.name, a.title]));
@@ -57,6 +61,12 @@ export function DemosPage({
   const state = useStore((s) => s);
   const ui = { ...state, ...draftFor(state, snap.activeBot.id) };
   const uiActions = actions;
+  const reminders = useReminders(snap.city, snap.me, state.eventInbox, uiActions.setEventInbox);
+  const installed = (name: string) => allShellApps.some((app) => app.enabled && app.name === name && app.publisher === "pol");
+  const archive = installed("archive");
+  const materials = props.useMaterials((s) => s);
+  const calendar = useEventCalendar(props, installed("events") && snap.canManageCity && !snap.cityClosed, archive);
+  const context = calendar ? { archive, calendar, materials, renderSlot: props.renderSlot, reminders } : undefined;
 
   const lifecycle = useBotLifecycle({ snap, saveBot, configure, uiActions, toast, t });
   const active = snap.active;
@@ -103,7 +113,7 @@ export function DemosPage({
   }, [returned, showingReturned]);
 
   useEffect(() => {
-    if (!snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
+    if (home || !snap.ready || !snap.canManageCity || urlBotSyncedRef.current) return;
     urlBotSyncedRef.current = true;
     const rawSearch = typeof globalThis.location?.search === "string" ? globalThis.location.search : "";
     if (!rawSearch) return;
@@ -112,7 +122,7 @@ export function DemosPage({
       uiActions.syncDraftBot(requestedBot);
       void configure({ bot: requestedBot });
     }
-  }, [snap.ready, snap.canManageCity, snap.activeBot.id, snap.bots, configure, uiActions]);
+  }, [home, snap.ready, snap.canManageCity, snap.activeBot.id, snap.bots, configure, uiActions]);
 
   const returnTab = useRef<"activity" | "library">("activity");
   useEffect(() => {
@@ -149,6 +159,8 @@ export function DemosPage({
   const header =
     snap.ready && snap.canManageCity && snap.bots.length ? (
       <ChatHeader
+        home={home}
+        reminders={context?.reminders.open}
         key={snap.activeBot.id}
         snap={snap}
         activeForCurrentBot={activeForCurrentBot}
@@ -202,9 +214,34 @@ export function DemosPage({
   const drawerMode = !ui.drawerOpen || !snap.bots.length ? "closed" : canvasDeliverable ? "canvas" : "open";
 
   return (
-    <div className="frame dm-root">
+    <div className="frame dm-root" data-home-chat={home || !!context || undefined}>
       <div ref={mast} className="dm-mast">
-        {bar}
+        {home ? (
+          <header className="dm-home-bar">
+            <button type="button" className="dm-home-apps" aria-label={t("Apps")} title={t("Apps")} onClick={() => go("/?apps=1")}>
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="currentColor">
+                {[4, 10, 16].map((y) => [4, 10, 16].map((x) => <circle key={x + y * 20} cx={x} cy={y} r="1.65" />))}
+              </svg>
+              <svg
+                className="dm-back"
+                viewBox="0 0 24 24"
+                width="23"
+                height="23"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M19 12H5m7-7-7 7 7 7" />
+              </svg>
+            </button>
+            {header}
+          </header>
+        ) : (
+          bar
+        )}
       </div>
       {line}
       {!snap.ready ? (
@@ -216,8 +253,8 @@ export function DemosPage({
           <EmptyState
             title={t("Only coordinators can open Assistant.")}
             action={
-              <Button type="button" variant="primary" onClick={() => go("/")}>
-                {t("Home")}
+              <Button type="button" variant="primary" onClick={() => go(home ? "/?apps=1" : "/")}>
+                {home ? t("Apps") : t("Home")}
               </Button>
             }
           />
@@ -257,7 +294,9 @@ export function DemosPage({
 
             {snap.bots.length ? (
               <HomeChatStage
-                key={snap.activeBot.id}
+                context={context}
+                isWebLocked={isWebLocked}
+                key={`chat-${source}`}
                 composerInputRef={lifecycle.composerInputRef}
                 useFile={useFile}
                 snap={snap}

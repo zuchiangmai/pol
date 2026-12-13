@@ -16,6 +16,8 @@ import {
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
 interface HeaderProps {
+  readonly home: boolean;
+  readonly reminders: (() => void) | undefined;
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot: DemosTaskDetail | undefined;
   readonly ui: ChatUiState;
@@ -30,6 +32,8 @@ interface HeaderProps {
 }
 
 export function ChatHeader({
+  home,
+  reminders,
   snap,
   activeForCurrentBot,
   ui,
@@ -113,15 +117,17 @@ export function ChatHeader({
         {snap.activeBot.pending ? <Unsent pending={true} /> : null}
         {isWebLocked ? <span className="dm-capsule-lock">{t("Private")}</span> : null}
       </button>
-      <button
-        className="dm-roster-toggle"
-        type="button"
-        aria-label={t("All Bots")}
-        aria-expanded={ui.allAgentsOpen}
-        onClick={() => uiActions.setAllAgentsOpen(true)}
-      >
-        <DrawerIcon icon="bots" />
-      </button>
+      {!home && (
+        <button
+          className="dm-roster-toggle"
+          type="button"
+          aria-label={t("All Bots")}
+          aria-expanded={ui.allAgentsOpen}
+          onClick={() => uiActions.setAllAgentsOpen(true)}
+        >
+          <DrawerIcon icon="bots" />
+        </button>
+      )}
       <fieldset
         aria-label={t("More")}
         className="dm-share-wrap"
@@ -150,6 +156,19 @@ export function ChatHeader({
         </button>
         {ui.shareMenuOpen ? (
           <div className="dm-share-menu">
+            {home && (
+              <button
+                className="dm-popover-item dm-switch-bot"
+                type="button"
+                onClick={() => {
+                  close();
+                  uiActions.setAllAgentsOpen(true);
+                }}
+              >
+                {t("All Bots")}
+              </button>
+            )}
+            {reminders && option(t("Event Reminders"), reminders)}
             {draft || (activeForCurrentBot && !reference) ? option(t("Copy Markdown"), onShareCopyMarkdown) : null}
             {draft ? (
               <>
