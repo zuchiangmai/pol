@@ -63,11 +63,11 @@ export class LinkService extends Service {
   private readonly config: UnwrappedLive<LinkConfig>;
   private readonly home: Context;
   private readonly s: {
+    lifetime: AbortController;
     state: LinkState;
     failedSince: number | undefined;
     probing: AbortController | undefined;
     woken: boolean;
-    stopped: boolean;
     naps: Set<Nap>;
     ahead: number | undefined;
     patience: ReturnType<typeof setTimeout> | undefined;
@@ -79,11 +79,11 @@ export class LinkService extends Service {
     this.config = liveConfig(config);
     this.origin = config.origin.replace(/\/$/, "");
     this.s = {
+      lifetime: new AbortController(),
       state: browserOffline() ? "down" : "up",
       failedSince: undefined,
       probing: undefined,
       woken: false,
-      stopped: false,
       naps: new Set(),
       ahead: undefined,
       patience: undefined,
@@ -91,7 +91,7 @@ export class LinkService extends Service {
     ctx.effect(() => {
       const offline = (): void => this.fail(true);
       const resume = (): void => {
-        if (this.s.stopped) return;
+        if (this.s.lifetime.signal.aborted) return;
         this.s.woken = true;
         this.wake();
         if (this.s.state !== "up") this.probe();
@@ -110,7 +110,7 @@ export class LinkService extends Service {
       doc?.addEventListener?.("visibilitychange", onVisible);
       if (this.s.state !== "up") this.probe();
       return () => {
-        this.s.stopped = true;
+        this.s.lifetime.abort();
         this.cancelProbe();
         clearTimeout(this.s.patience);
         this.wake();
@@ -144,9 +144,11 @@ export class LinkService extends Service {
     const method = (init.method ?? "GET").toUpperCase();
     const retry = options.retry ?? (method === "GET" || method === "HEAD");
     const until = Date.now() + (options.deadlineMs ?? this.config.deadlineMs);
-    const signal = options.signal;
+    const signal = options.signal ?? init.signal ?? undefined;
     let wait = this.config.retryBaseMs;
     for (;;) {
+      this.s.lifetime.signal.throwIfAborted();
+      signal?.throwIfAborted();
       if (this.s.state === "down") throw new LinkError("offline", 0, `${method} ${path}: the host cannot be reached now`);
       let failure: LinkError;
       try {
@@ -158,8 +160,10 @@ export class LinkService extends Service {
         failure = err;
       }
       const left = until - Date.now();
-      if (failure.step !== "wait" || !retry || left <= 0 || signal?.aborted) throw failure;
-      await this.sleep(Math.min(left, spread(wait)));
+      this.s.lifetime.signal.throwIfAborted();
+      signal?.throwIfAborted();
+      if (failure.step !== "wait" || !retry || left <= 0) throw failure;
+      await this.sleep(Math.min(left, spread(wait)), signal);
       wait = Math.min(wait * 2, this.config.retryMaxMs);
     }
   }
@@ -178,9 +182,11 @@ export class LinkService extends Service {
   }
 
   private async carry(input: RequestInfo | URL, init: RequestInit | undefined, limitMs: number): Promise<Response> {
-    const outer = init?.signal ?? undefined;
+    const outer = init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
     const inner = new AbortController();
-    const signal = outer ? AbortSignal.any([outer, inner.signal]) : inner.signal;
+    const signals = [this.s.lifetime.signal, inner.signal];
+    if (outer) signals.push(outer);
+    const signal = AbortSignal.any(signals);
     let late = false;
     const timer = setTimeout(
       () => {
@@ -196,8 +202,8 @@ export class LinkService extends Service {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
       stopped.catch(() => undefined);
-      const res = await Promise.race([this.home.bail("link/fetch", request) ?? fetch(request), stopped]);
-      outer?.throwIfAborted();
+      const res = await Promise.race([this.home.bail("link/fetch", request) ?? fetch(request, { signal }), stopped]);
+      signal.throwIfAborted();
       const pathname = new URL(request.url).pathname;
       const unexpectedHtml =
         res.status < 500 &&
@@ -214,7 +220,7 @@ export class LinkService extends Service {
       if (!Number.isNaN(date)) this.s.ahead = date - Date.now();
       return res;
     } catch (err) {
-      if (outer?.aborted) throw err;
+      if (outer?.aborted || this.s.lifetime.signal.aborted) throw err;
       this.fail(false);
       throw new LinkError(late ? "timeout" : "offline", 0, err instanceof Error ? err.message : String(err));
     } finally {
@@ -231,7 +237,7 @@ export class LinkService extends Service {
   }
 
   private fail(certain: boolean): void {
-    if (this.s.stopped) return;
+    if (this.s.lifetime.signal.aborted) return;
     const now = Date.now();
     this.s.failedSince ??= now;
     const long = certain || now - this.s.failedSince >= this.config.downAfterMs;
@@ -240,7 +246,7 @@ export class LinkService extends Service {
       this.s.patience = setTimeout(
         () => {
           this.s.patience = undefined;
-          if (!this.s.stopped && this.s.failedSince !== undefined) this.set("down");
+          if (!this.s.lifetime.signal.aborted && this.s.failedSince !== undefined) this.set("down");
         },
         Math.max(0, this.s.failedSince + this.config.downAfterMs - now),
       );
@@ -262,7 +268,7 @@ export class LinkService extends Service {
   }
 
   private probe(): void {
-    if (this.s.probing || this.s.stopped) return;
+    if (this.s.probing || this.s.lifetime.signal.aborted) return;
     this.s.probing = new AbortController();
     const { signal } = this.s.probing;
     void (async () => {
