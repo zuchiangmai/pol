@@ -30,7 +30,8 @@ export type NoteWrite = { readonly written: true; readonly key: string } | { rea
 async function saveNote(store: Pick<NotesStore, "write">, type: string, city: string, text: string): Promise<NoteWrite> {
   const content = text.trim();
   if (content === "") return { written: false };
-  const { key } = await store.write({ type, key: randomKey(), to: city, body: { text: content } });
+  const key = randomKey();
+  await store.write({ type, key, to: city, body: { text: content } });
   return { written: true, key };
 }
 
