@@ -485,7 +485,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
             !deck.body.files.some((f) => f.cid === p.body.file.cid),
         )
         .slice(0, 12);
-      if (!manual && Math.max(ev.body.end + delay * 60_000, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
+      if (!manual && Math.max(ev.body.end, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
       const id = sha256Hex(
         JSON.stringify([
           city,

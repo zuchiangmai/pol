@@ -391,16 +391,22 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     await put("ev/event", "break", { title, start, end, place: "Hall", about: title });
     await put("tape/take", "talk", { event, title, start, end, text: { file: tx.cid, size: tx.size } });
     await put("arc/deck", "slides", { event, title, pages: 1, files: [{ ...slide, type: "image/png" }] });
-    advance(90 * 60_000);
-    const input = await nextRecap({ storage, city: CITY, now: now(), delay: 60, since: initial.createdAt, manual: false, history: [], is });
+    advance(45 * 60_000);
+    const input = await nextRecap({ storage, city: CITY, now: now(), delay: 30, since: initial.createdAt, manual: false, history: [], is });
     expect(input?.source.event).toBe(event);
     const resumed = routines.save(RESIDENT, { ...settings, id, enabled: true });
     expect(resumed.createdAt).toBe(initial.createdAt);
     expect(await routines.tick()).toMatchObject([{ id, triggered: false, status: "no_new_materials" }]);
     advance(10_000);
     routines.save(RESIDENT, { ...settings, id, schedule: "after-event:60" });
+    advance(20 * 60_000);
     expect(await routines.tick()).toMatchObject([{ id, triggered: false, status: "no_new_materials" }]);
     expect(store.recapHistory(CITY)).toEqual([]);
+    const current = { storage, city: CITY, delay: 60, since: resumed.updatedAt, history: [], is };
+    expect((await nextRecap({ ...current, now: now(), manual: true }))?.source.event).toBe(event);
+    const update = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 1400, text: "The doors open at noon.", sp: "1" }] }));
+    await put("tape/take", "talk", { event, title, start, end, text: { file: update.cid, size: update.size } });
+    expect((await nextRecap({ ...current, now: now(), manual: false }))?.source.transcript).toBe(update.cid);
   });
 
   test("finds the remaining session across event files, checks existing prose and reads only uncovered audio", async () => {
