@@ -4,6 +4,7 @@ const NOT_OURS = ["/.well-known/", "/directory/", "/health/whoop/app", "/legal/"
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const ON_DEMAND = /^\/assets\/(?:l10n|ondemand)\/|^\/near\//;
 const DEFERRED_ROUTE = /^\/assets\/routes\//;
+const CITY_ASSET = /^\/(?:favicon\.ico|apple-touch-icon(?:-precomposed)?\.png|icon-(?:180|192|512)\.png|manifest\.webmanifest)$/;
 const PRECACHE_CONCURRENCY = 4;
 const IDLE_ROUTE_CONCURRENCY = 2;
 const NAVIGATION_KEEP_DELAY_MS = 1200;
@@ -111,7 +112,7 @@ async function runKeepRelease(pageFresh) {
     }
   }
   if (files.length === 0) return;
-  const wanted = new Set(["/", ...files].map(here));
+  const wanted = new Set(["/", "/favicon.ico", ...files].map(here));
   for (const request of await cache.keys()) {
     if (wanted.has(request.url)) continue;
     if (pageFresh && HASHED.test(new URL(request.url, self.location.origin).pathname)) continue;
@@ -274,6 +275,24 @@ async function page(event) {
   }
 }
 
+async function cityAsset(event, url) {
+  const cache = await caches.open(KEPT);
+  const path = url.pathname.startsWith("/apple-touch-icon") ? "/icon-180.png" : url.pathname;
+  const key = url.origin + path;
+  const usable = (res) => {
+    const type = res?.headers?.get?.("content-type")?.toLowerCase();
+    return res?.ok && (path === "/manifest.webmanifest" ? type?.startsWith("application/manifest+json") : type?.startsWith("image/"));
+  };
+  const fresh = await within(3000, fetch(event.request)).catch(() => undefined);
+  if (usable(fresh)) {
+    event.waitUntil(cache.put(key, fresh.clone()).catch(() => undefined));
+    return fresh;
+  }
+  const kept = await cache.match(key, ANY);
+  if (usable(kept)) return kept;
+  return Response.error();
+}
+
 async function file(event) {
   const cache = await caches.open(KEPT);
   const url = new URL(event.request.url);
@@ -319,6 +338,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (NOT_OURS.some((prefix) => url.pathname.startsWith(prefix))) return;
   if (url.pathname === "/sw.js" || url.pathname === "/precache.json" || url.pathname === "/version.json") return;
-  if (request.mode === "navigate") event.respondWith(page(event));
+  if (CITY_ASSET.test(url.pathname)) event.respondWith(cityAsset(event, url));
+  else if (request.mode === "navigate") event.respondWith(page(event));
   else event.respondWith(file(event));
 });

@@ -53,3 +53,22 @@ test("every machine answers /market/index.json with 200 {} when no legacy market
     expect(fallbackBlock, path).toContain('return 200 "{}\\n";');
   }
 });
+
+test("city icons go to the host with their version and fall back to static artwork, never the page", () => {
+  for (const path of CONFIGS) {
+    const text = readFileSync(join(ROOT, path), "utf8");
+    const entry = /location ~ (\S*favicon\S*) \{([\s\S]*?)\n\s*\}/.exec(text);
+    expect(entry, path).not.toBeNull();
+    const route = new RegExp(entry?.[1] ?? "never");
+    for (const target of ["/favicon.ico", "/icon-180.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest"])
+      expect(route.test(target), target).toBe(true);
+    for (const target of ["/health.webmanifest", "/health-icon-180.png", "/icon-4096.png", "/archive"])
+      expect(route.test(target), target).toBe(false);
+    const location = entry?.[2] ?? "";
+    expect(location).toContain("rewrite ^/(.*)$ /.well-known/pol-head/$1 break;");
+    expect(location).toContain(path.endsWith(".inc") ? "127.0.0.1:$pol_host_port;" : "127.0.0.1:4100;");
+    expect(location).toContain("= @city_icon_as_built;");
+    expect(text).toContain("try_files $city_icon_file /icon-192.png =404;");
+    expect(text).toContain("rewrite ^ /icon-180.png last;");
+  }
+});

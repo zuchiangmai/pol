@@ -145,11 +145,28 @@ location = /version.json {
     try_files $uri =404;
     add_header Cache-Control "no-cache" always;
 }
-# nginx's own type list has no .webmanifest; without this it is sent as
-# application/octet-stream.
-location = /manifest.webmanifest {
-    types { }
-    default_type application/manifest+json;
+location ~ ^/apple-touch-icon(?:-precomposed)?\.png$ {
+    rewrite ^ /icon-180.png last;
+}
+location ~ ^/(?:favicon\.ico|icon-(?:180|192|512)\.png|manifest\.webmanifest)$ {
+    set $city_icon_file $uri;
+    rewrite ^/(.*)$ /.well-known/pol-head/$1 break;
+    proxy_pass http://127.0.0.1:$pol_host_port;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 1s;
+    proxy_send_timeout 3s;
+    proxy_read_timeout 3s;
+    proxy_intercept_errors on;
+    error_page 400 403 404 405 429 500 502 503 504 = @city_icon_as_built;
+}
+location @city_icon_as_built {
+    types {
+        application/manifest+json webmanifest;
+        image/png png;
+    }
+    try_files $city_icon_file /icon-192.png =404;
     add_header Cache-Control "no-cache";
 }
 location = /health.webmanifest {
