@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./agent": "./src/agent.ts",
     "./args": "./src/args.ts",
+    "./catalog-format": "./src/catalog-format.ts",
     "./cli-runner": "./src/cli-runner.ts",
     "./cli-tools": "./src/cli-tools.ts",
     "./completion": "./src/completion.ts",
@@ -27,7 +28,8 @@
     "./shaping": "./src/shaping.ts",
     "./suggest": "./src/suggest.ts",
     "./svc": "./src/svc.ts",
-    "./taint": "./src/taint.ts"
+    "./taint": "./src/taint.ts",
+    "./terminal": "./src/terminal.ts"
   },
   "dependencies": {
     "@pol/app-kit": "*",

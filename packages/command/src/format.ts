@@ -1,7 +1,10 @@
 import type { ActionOutcome, CommandDescriptor, FieldDescription } from "@pol/contract/outcome";
+import { commandFlag } from "./flags.ts";
 import type { CreatedApproval } from "./resume.ts";
-import type { AppCatalogMeta, AppSchemaEntry } from "./types.ts";
+import { fit, pad, width, wrap } from "./terminal.ts";
+import type { AppSchemaEntry } from "./types.ts";
 
+export { formatAppList, formatMainHelp } from "./catalog-format.ts";
 export type { AppCatalogMeta, AppGroup, AppSchemaEntry, CommandCatalog } from "./types.ts";
 
 const MAX_CELL_WIDTH = 56;
@@ -12,6 +15,7 @@ const CID_BRAND = Symbol.for("pol.zu.cid");
 
 interface HumanFormatOptions {
   readonly truncate?: boolean;
+  readonly columns?: number;
 }
 
 function isCidLike(value: unknown): value is { readonly bytes: Uint8Array; readonly toString: () => string } {
@@ -41,22 +45,12 @@ function safeInlineJson(value: unknown): string {
   });
 }
 
-function toKebab(name: string): string {
-  return name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Uint8Array) && !isCidLike(value);
 }
 
 function isRecordArray(value: readonly unknown[]): value is readonly Record<string, unknown>[] {
   return value.length > 0 && value.every(isRecord);
-}
-
-function truncateCell(raw: string, truncate = true, max: number = MAX_CELL_WIDTH): string {
-  const single = raw.replace(/\s+/g, " ").trim();
-  if (!truncate || single.length <= max) return single;
-  return `${single.slice(0, max - 1)}…`;
 }
 
 function formatScalarValue(value: unknown): string {
@@ -83,39 +77,101 @@ function formatScalarValue(value: unknown): string {
   return String(value);
 }
 
-/** Renders an array of plain records as a fixed-width aligned plain-text table. */
-export function formatTable(rows: readonly Record<string, unknown>[], options?: HumanFormatOptions): string {
-  if (rows.length === 0) return "(none)";
-  const columns: string[] = [];
-  for (const row of rows) {
-    for (const key of Object.keys(row)) {
-      if (!columns.includes(key)) columns.push(key);
-    }
-  }
-  if (columns.length === 0) return "(none)";
-  const truncate = options?.truncate ?? Boolean(process.stdout.isTTY);
-  const header = columns.map((col) => col.toUpperCase());
-  const matrix = rows.map((row) => columns.map((col) => truncateCell(formatScalarValue(row[col]), truncate)));
-  const widths = columns.map((_, idx) => {
-    let w = header[idx]?.length ?? 0;
-    for (const line of matrix) {
-      const len = line[idx]?.length ?? 0;
-      if (len > w) w = len;
-    }
-    return w;
-  });
-  const renderRow = (cells: readonly string[]): string =>
-    cells
-      .map((cell, idx) => (idx === cells.length - 1 ? cell : cell.padEnd(widths[idx] ?? 0)))
-      .join("  ")
-      .trimEnd();
-  return [renderRow(header), ...matrix.map(renderRow)].join("\n");
+function terminalColumns(options?: HumanFormatOptions): number | undefined {
+  if (!(options?.truncate ?? process.stdout.isTTY)) return undefined;
+  return Math.max(1, options?.columns ?? (process.stdout.columns || 100));
 }
 
-function formatKeyValue(entries: readonly (readonly [string, unknown])[]): string {
+function terminalValue(key: string, value: unknown): string {
+  if (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 100_000_000_000 &&
+    value < 10_000_000_000_000 &&
+    /^(start|end|at|from|until|.*At)$/.test(key)
+  ) {
+    const date = new Date(value);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  }
+  return formatScalarValue(value).replace(/data:image\/[^,\s"]+,[^\s"]*/gi, "(image)");
+}
+
+const preferred = ["title", "name", "text", "label", "start", "place", "status", "id", "key"];
+
+function visibleColumns(keys: string[], widths: ReadonlyMap<string, number>, columns: number) {
+  const priority = [...new Set([...preferred.filter((key) => widths.has(key)), ...keys])];
+  const chosen = new Map<string, number>();
+  let remaining = columns;
+  for (const key of priority) {
+    const target = /^(title|name|text|label)$/.test(key) ? 26 : key === "start" || key === "place" ? 16 : 10;
+    const min = Math.min(widths.get(key) ?? 0, Math.max(target, width(key)));
+    if (chosen.size && remaining < min + 2) continue;
+    if (chosen.size) remaining -= 2;
+    chosen.set(key, Math.min(min, remaining));
+    remaining -= Math.min(min, remaining);
+  }
+  while (remaining > 0) {
+    const before = remaining;
+    for (const [key, size] of chosen) {
+      if (remaining > 0 && size < (widths.get(key) ?? 0)) {
+        chosen.set(key, size + 1);
+        remaining--;
+      }
+    }
+    if (before === remaining) break;
+  }
+  return chosen;
+}
+
+export function formatTable(rows: readonly Record<string, unknown>[], options?: HumanFormatOptions): string {
+  const keys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  if (keys.length === 0) return "(none)";
+  const columns = terminalColumns(options);
+  const values = rows.map((row) =>
+    keys.map((key) => {
+      const value = columns === undefined ? formatScalarValue(row[key]) : terminalValue(key, row[key]);
+      return value.replace(/\s+/g, " ").trim();
+    }),
+  );
+  const widths = new Map(
+    keys.map((key, index) => {
+      let size = width(key.toUpperCase());
+      for (const row of values) size = Math.max(size, width(row[index] ?? ""));
+      return [key, columns === undefined ? size : Math.min(size, MAX_CELL_WIDTH)];
+    }),
+  );
+  const total = [...widths.values()].reduce((n, size) => n + size + 2, -2);
+  const visible = columns !== undefined && total > columns ? visibleColumns(keys, widths, columns) : widths;
+  const layout = Array.from(visible, ([key, size]) => ({ index: keys.indexOf(key), size }));
+  const render = (cells: string[]) =>
+    layout
+      .map(({ index, size }) => {
+        const cell = cells[index] ?? "";
+        return pad(columns === undefined ? cell : fit(cell, size), size);
+      })
+      .join("  ")
+      .trimEnd();
+  const lines = [render(keys.map((key) => key.toUpperCase())), ...values.map(render)];
+  if (columns !== undefined && visible.size < keys.length) {
+    lines.push(fit(`+${keys.length - visible.size} columns · --fields or --json for more`, columns));
+  }
+  return lines.join("\n");
+}
+
+function formatKeyValue(entries: readonly (readonly [string, unknown])[], options?: HumanFormatOptions): string {
   if (entries.length === 0) return "(none)";
-  const width = entries.reduce((max, [key]) => Math.max(max, key.length), 0);
-  return entries.map(([key, value]) => `${key.padEnd(width)}  ${formatScalarValue(value)}`).join("\n");
+  const columns = terminalColumns(options);
+  const longest = entries.reduce((max, [key]) => Math.max(max, width(key)), 0);
+  const size = columns === undefined ? longest : Math.min(longest, Math.floor(columns / 3));
+  return entries
+    .map(([key, value]) => {
+      if (columns === undefined) return `${pad(key, size)}  ${formatScalarValue(value)}`;
+      const prefix = `${pad(fit(key, size), size)}  `;
+      const lines = wrap(terminalValue(key, value), Math.max(1, columns - size - 2));
+      return prefix + lines.join(`\n${" ".repeat(size + 2)}`);
+    })
+    .join("\n");
 }
 
 /** Formats command return payloads into human-readable key-value blocks and tables. */
@@ -163,7 +219,7 @@ export function formatHumanData(data: unknown, options?: HumanFormatOptions): st
 
   const blocks: string[] = [];
   if (scalarEntries.length > 0) {
-    blocks.push(formatKeyValue(scalarEntries));
+    blocks.push(formatKeyValue(scalarEntries, options));
   }
   for (const [key, rows] of tableSections) {
     blocks.push(`${key} (${rows.length}):\n${formatTable(rows, options)}`);
@@ -211,72 +267,6 @@ export function formatDryRunHuman(data: {
   ]);
 }
 
-function formatAppRows(apps: readonly AppCatalogMeta[]): string {
-  const width = apps.reduce((max, entry) => Math.max(max, entry.app.length), 0);
-  return apps.map((entry) => `  ${entry.app.padEnd(width)}  ${entry.summary}`).join("\n");
-}
-
-/** Renders the app catalog for `pol --list` in plain text or JSON. */
-export function formatAppList(apps: readonly AppCatalogMeta[], jsonMode: boolean): string {
-  if (jsonMode) {
-    return JSON.stringify({ apps });
-  }
-  const system = apps.filter((entry) => entry.group === "system");
-  const market = apps.filter((entry) => entry.group === "market");
-  return [`System Apps (${system.length}):`, formatAppRows(system), "", `Market Apps (${market.length}):`, formatAppRows(market)].join(
-    "\n",
-  );
-}
-
-/** Renders top-level `pol --help` text with global options and available apps. */
-export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
-  return [
-    "Pol — local-first city platform CLI",
-    "",
-    "Usage:",
-    "  pol <app> <command> [options]",
-    "  pol tui [--city <did-or-url>] [--dir <path>] [--local | --no-local]",
-    "  pol <app> --help",
-    "  pol <app> <command> --help",
-    "  pol --list [--json]",
-    "  pol --version [--json]",
-    "  pol [<app>] --schema",
-    "  pol config <set|get|list|unset> [key] [value] [--dir <path>] [--json]",
-    "  pol resume <token> [--dir <path>] [--json]",
-    "  pol mcp [--dir <path>] [--city <did-or-url>] [--local | --no-local] [--pass <token-or-file>] [--apps <a,b,c>] [--compact]",
-    "  pol svc <list|schema|call> --host <url> [options]",
-    "  pol host <status|backup|verify|restore|copy|push> [options]",
-    "  pol pass <grant|list|revoke|inspect> [options]",
-    "  pol daemon <start|status|stop> [--dir <path>] [--city <did-or-url>] [--local] [--json]",
-    "  pol plugin <init|build|check> [options]",
-    "  pol completion <bash|zsh|fish>",
-    "  pol host-agent <start|get|watch|approve|say|stop|list> --host <url> [options]",
-    "  pol --profile <host|dev|device|page|health|cli|mcp|daemon> [--patch <layer.json>]... [--dump]",
-    "",
-    "Global Options:",
-    "  --local                  Run offline using local device storage only",
-    "  --daemon                 Route execution through a warm local daemon if running",
-    "  --json                   Output strict machine-readable JSON",
-    "  --dry-run                Validate arguments and permissions without running",
-    "  --fields <a,b,c>         Project output to selected field paths",
-    "  --max-items <n>          Cap output arrays to at most n items",
-    "  --cursor <offset>        Start output array slicing at 0-based offset",
-    "  --dir <path>             Override local data directory",
-    "  --city <did-or-url>      Select target city DID or host URL",
-    "  --pass <token-or-file>   Scope execution with a cap/grant pass",
-    "  --input <json|->         Read command input object from JSON or stdin",
-    "  --out <path>             Write binary or formatted output payload to a file",
-    "  --idempotency-key <key>  Deduplicate write retries across invocations",
-    "  --yes                    Approve confirmation prompts non-interactively",
-    "  --list                   List all available apps",
-    "  --schema                 Emit machine-readable command schemas",
-    "  -V, --version            Show CLI version",
-    "  -h, --help               Show help",
-    "",
-    formatAppList(apps, false),
-  ].join("\n");
-}
-
 export function formatAppHelp(entry: AppSchemaEntry): string {
   const names = Object.keys(entry.commands);
   const width = names.reduce((max, name) => Math.max(max, name.length), 0);
@@ -312,10 +302,53 @@ function fieldValueHint(desc: FieldDescription): string {
     case "list":
       return "<items>";
     case "map":
+    case "any":
       return "<json>";
     default:
       return "<string>";
   }
+}
+
+function exampleValue(field: unknown, name: string): unknown {
+  if (!isRecord(field)) return "example";
+  if (Array.isArray(field.enum) && field.enum.length > 0) return field.enum[0];
+  switch (field.type) {
+    case "integer":
+      return name === "start" || name === "end" ? 1900000000000 : 1;
+    case "boolean":
+      return false;
+    case "bytes":
+      return { $bytes: "AQID" };
+    case "list":
+      return [];
+    case "map": {
+      const result: Record<string, unknown> = {};
+      if (Array.isArray(field.req) && isRecord(field.fields)) {
+        for (const key of field.req) {
+          if (typeof key !== "string") continue;
+          result[key] = exampleValue(field.fields[key], key);
+        }
+      }
+      return result;
+    }
+    case "any":
+      return 1;
+    default:
+      return name === "text" || name === "title" ? "Hello" : "example";
+  }
+}
+
+function commandExamples(app: string, cmd: string, descriptor: CommandDescriptor): string[] {
+  const input = Object.fromEntries(
+    (descriptor.args.req ?? []).map((key) => {
+      const field = descriptor.args.fields?.[key];
+      return [key, field ? exampleValue(field, key) : "example"];
+    }),
+  );
+  const json = JSON.stringify(input).replaceAll("'", "'\\''");
+  const base = `pol ${app} ${cmd}`;
+  const sample = Object.keys(input).length > 0 ? ` --input '${json}'` : "";
+  return ["Examples:", `  ${base}${sample} --local --dry-run --json`, `  pol ${app} --schema`];
 }
 
 export function formatCommandHelp(
@@ -327,7 +360,7 @@ export function formatCommandHelp(
   const fields = descriptor.args.fields ?? {};
   const required = new Set(descriptor.args.req ?? []);
   const optionEntries = Object.entries(fields).map(([name, desc]) => {
-    const flag = `--${toKebab(name)} ${fieldValueHint(desc)}`;
+    const flag = `${commandFlag(name)} ${fieldValueHint(desc)}`;
     const notes: string[] = [];
     if (required.has(name)) notes.push("required");
     if (entry.app === "identity" && cmdName === "create" && name === "submitPlc") {
@@ -351,14 +384,23 @@ export function formatCommandHelp(
     "Options:",
     ...optionRows,
   ];
-  if (!options?.compact)
+  if (!options?.compact) {
     lines.push(
       "",
+      ...commandExamples(entry.app, cmdName, descriptor),
+      "",
       "Global Options:",
-      descriptor.effect === "read"
-        ? "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --yes  --help"
-        : "  --local  --daemon  --json  --dry-run  --fields <a,b>  --max-items <n>  --cursor <offset>  --dir <path>  --city <url>  --pass <token>  --input <json|->  --out <path>  --idempotency-key <key>  --yes  --help",
+      "  --local  --daemon  --json  --yes  --help  --out <path>  --pass <token>",
+      "  --dir <path>  --city <did-or-url>  --input <json|->",
+      "  --fields <a,b>  --max-items <n>  --cursor <token|offset>",
+      "  --dry-run checks arguments and a supplied pass. Access is checked at execution.",
     );
+    if (descriptor.effect === "write") lines.push("  --idempotency-key <key>  Deduplicate write retries");
+    if (fields.cursor) lines.push("  With --max-items, use --arg-cursor for a numeric page token.");
+    if (Object.keys(fields).some((key) => commandFlag(key).startsWith("--arg-"))) {
+      lines.push("  --arg- options set plugin inputs separately from global options.");
+    }
+  }
   const errs = descriptor.errs ? Object.entries(descriptor.errs) : [];
   if (errs.length > 0) {
     const errWidth = errs.reduce((max, [code]) => Math.max(max, code.length), 0);

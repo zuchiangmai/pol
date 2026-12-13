@@ -13,7 +13,7 @@ type Prompt =
   | { kind: "note" | "filter"; input: string }
   | { kind: "setting"; input: string; key: CliConfigKey }
   | { kind: "field"; input: string; field: Field }
-  | { kind: "confirm"; form: Form; scroll: number; label?: string }
+  | { kind: "confirm"; form: Form; scroll: number; label?: string; args?: string }
   | { kind: "login"; link: string; check: string; scroll: number; copied?: boolean }
   | { kind: "logout" }
   | { kind: "signed"; check: string }
@@ -420,14 +420,15 @@ export class Session {
     const { app, name, spec } = form.command;
     let args: string;
     try {
-      args = JSON.stringify(inputFor(form.fields));
+      const reviewed = this.prompt?.kind === "confirm" && this.prompt.form === form ? this.prompt.args : undefined;
+      args = reviewed ?? JSON.stringify(inputFor(form.fields));
     } catch (error) {
       this.message = error instanceof Error ? error.message : "Check the fields.";
       return;
     }
     if (!approved && (spec.effect === "write" || spec.confirm)) {
       this.message = "";
-      this.prompt = { kind: "confirm", form, scroll: 0 };
+      this.prompt = { kind: "confirm", form, args, scroll: 0 };
       return;
     }
     const managing = this.prompt?.kind === "confirm" && this.prompt.label !== undefined;

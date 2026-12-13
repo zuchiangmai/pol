@@ -1,6 +1,6 @@
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|command|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
 const ENTRY_MAIN = /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warning)|packages[\\/]command[\\/]src[\\/]suggest)\.ts$/;
-const ENTRY_CATALOG = /[\\/](?:packages[\\/]command[\\/]src[\\/]format|packages[\\/]bundle-cli[\\/]src[\\/]catalog)\.ts$/;
+const ENTRY_CATALOG = /[\\/](?:packages[\\/]command[\\/]src[\\/]catalog-format|packages[\\/]bundle-cli[\\/]src[\\/]catalog)\.ts$/;
 const DAEMON_CLIENT = /[\\/]packages[\\/]command[\\/]src[\\/]daemon-client\.ts$/;
 const LAZY_PLUGIN = /[\\/](?:market[\\/][^\\/]+[\\/]src[\\/]|packages[\\/](?:app-[^\\/]+|upgrade)[\\/]src[\\/]commands\.ts$)/;
 const STRICTLY_COLD =

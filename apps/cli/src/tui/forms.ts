@@ -1,4 +1,6 @@
+import { readRegularFileBytes } from "@pol/command/args";
 import type { CommandDescriptor, FieldDescription } from "@pol/contract/outcome";
+import { base64urlEncode } from "@pol/zu";
 import { type Data, record, text } from "./client.ts";
 
 export type Command = { app: string; name: string; spec: CommandDescriptor; appId?: string };
@@ -27,7 +29,7 @@ function fieldFor(command: Command, name: string, field: FieldDescription): Fiel
   return {
     name,
     type: field.type,
-    hint: text(field.doc),
+    hint: field.type === "bytes" ? ["Base64url or @file", text(field.doc)].filter(Boolean).join(" · ") : text(field.doc),
     required: spec.args.req?.includes(name) ?? false,
     masked,
     choices,
@@ -60,6 +62,8 @@ export function restoreProvider(form: Form, status: Data) {
 
 function parse(field: Field, value: string): unknown {
   switch (field.type) {
+    case "bytes":
+      return value.startsWith("@") ? base64urlEncode(readRegularFileBytes(field.name, value.slice(1))) : value;
     case "boolean":
       return value === "true";
     case "integer": {

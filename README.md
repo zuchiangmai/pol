@@ -100,6 +100,31 @@ personal AI settings and keys for that account. They stay encrypted on this
 device. Changing the endpoint origin requires a new key or an empty key to
 remove the old one.
 
+### Use a command in a script
+
+Run `pol --list` to find apps, `pol events --schema` for the machine-readable
+contract and `pol events update --help` for flags and a sample. From a checkout,
+replace `pol` with `npm run -s pol --`.
+
+```sh
+pol events list --local --json --fields events.title,events.start --max-items 5
+pol events update --event example --live false --local --dry-run --json
+pol hall switch --arg-city example --local --dry-run --json
+```
+
+- A dry run checks arguments and any supplied pass. Access and current record
+  state are checked when the command runs. Review confirmation prompts before
+  using `--yes`. For a partial read, check `sync` in JSON or the warning on stderr.
+- Use `--arg-city` for a command's own city while `--city` selects the runtime
+  city. Help shows the `--arg-` prefix for other overlapping names. In
+  `--input` JSON, use the original field names. Use `--input -` to read stdin.
+- A plugin's `nextCursor` goes to `--cursor`. With `--max-items`, a numeric
+  `--cursor` is an offset within the result. Use `--arg-cursor` to send a
+  numeric token to the plugin and `meta.nextCursor` to continue a capped result.
+- For byte fields, pass base64url or `@file` in a CLI flag or terminal form.
+  In JSON and MCP, send `{"$bytes":"AQID"}`. Those clients never open an
+  input file from a byte value.
+
 ### Run a Workshop plugin
 
 1. Open **Workshop**, select an app and review **Install**. Press `i` to

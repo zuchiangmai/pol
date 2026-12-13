@@ -223,6 +223,11 @@ test("a fresh reader reports failed sync separately from an empty city", async (
     sync: { settled: false, offline: true },
   });
   expect(await read("events", "list", "--local")).not.toHaveProperty("sync");
+  const dir = mkdtempSync(join(tmpdir(), "pol-offline-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const warnings: string[] = [];
+  expect(await runCommandCli(["events", "list", "--dir", dir], { stdout: () => {}, stderr: (line) => warnings.push(line) })).toBe(0);
+  expect(warnings.join(" ")).toContain("Offline");
 }, 30000);
 
 const archivePage = s.object({

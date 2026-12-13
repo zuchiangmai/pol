@@ -7,7 +7,7 @@ import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
 import { encodeHeld } from "@pol/contract/identity";
 import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, encode, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runCommandCli } from "../src/command.ts";
 import { runMcpCli } from "../src/mcp.ts";
 
@@ -568,3 +568,20 @@ test("MCP resources/list and resources/read expose app catalog, schemas, pass fi
     expect(await scopedClient.close()).toBe(0);
   }
 });
+
+test("MCP accepts its declared byte input and reports offline reads", async () => {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+  const client = startMcpHarness(["--no-local", "--city", "https://city.example.com", "--dir", dir]);
+  try {
+    const preview = await client.request<ToolCallRpcResult>("tools/call", {
+      name: "vault.importCar",
+      arguments: { bytes: { $bytes: "AQID" }, _dryRun: true },
+    });
+    expect(preview.result?.structuredContent).toMatchObject({ ok: true, dryRun: true, data: { args: { bytes: "AQID" } } });
+    const read = await client.request<ToolCallRpcResult>("tools/call", { name: "events.list", arguments: { _maxItems: 1 } });
+    expect(read.result?.structuredContent).toMatchObject({ ok: true, sync: { settled: false, offline: true } });
+  } finally {
+    await client.close();
+    fetchMock.mockRestore();
+  }
+}, 30_000);

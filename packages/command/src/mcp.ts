@@ -456,7 +456,7 @@ function augmentInputSchema(inputSchema: Record<string, unknown>, effect: Comman
     if (!Object.hasOwn(props, "_dryRun")) {
       extraProps._dryRun = {
         type: "boolean",
-        description: "Validate arguments and permissions without executing the write.",
+        description: "Check the input and supplied pass without running the write. Access is checked when it runs.",
       };
     }
   }
@@ -1209,10 +1209,9 @@ export class McpServerService extends Service {
     }
 
     if (signal?.aborted) return undefined;
-    if (spec.effect === "read" && !commands.local) {
-      await commands.settleReads(signal ? { signal } : undefined);
-      if (signal?.aborted) return undefined;
-    }
+    const sync = spec.effect === "read" && !commands.local ? await commands.settleReads(signal ? { signal } : undefined) : undefined;
+    if (signal?.aborted) return undefined;
+    const syncInfo = sync && (!sync.settled || sync.offline) ? { sync } : {};
     let capturedApproval: CreatedApproval | undefined;
     const confirmSvc = this.ctx.get("confirm", false);
     const restoreConfirm = confirmSvc
@@ -1278,12 +1277,13 @@ export class McpServerService extends Service {
         {
           ok: true,
           data: shaped.data,
+          ...syncInfo,
           ...(shaped.meta ? { meta: shaped.meta } : {}),
         },
         false,
       );
     }
-    return toolResult({ ok: true, data: outcome.data }, false);
+    return toolResult({ ok: true, data: outcome.data, ...syncInfo }, false);
   }
 
   async start(ioOverride?: Partial<McpIo>, overrides?: { readonly pass?: ScopedPass }): Promise<void> {
