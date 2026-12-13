@@ -231,15 +231,9 @@
   "0tjxx7aldk4": "全选",
   "083fjvwi7a3": "选择",
   "1xmzn6b5vrt": "已选 {n}",
-  "1jrc352hl4b": "清除创作者",
-  "1yko1m4vv0o": "使用此名字",
   "07gqysfvinh": "名字",
-  "18j65rd0lzg": "链接",
-  "29st3y50afg": "选择居民",
-  "04wlk1oeip4": "搜索居民或输入创作者名字",
   "2bk6pehjgmh": "编辑创作者",
   "0a46vpxbw57": "编辑",
-  "16gongk3jtb": "创作者：{name}",
   "22x6q4r866o": "新建专题",
   "1g2nmq80yw0": "新建",
   "190tz8jn2w0": "名称",
@@ -786,7 +780,6 @@
   "0d50fx2x9lv": "已刷新 {n} 条提及的最新互动快照",
   "2f5xvonms7q": "打开活动页 ↗",
   "0l2opob68ed": "创作者",
-  "2gii7b8lf1p": "已绑定城邦身份",
   "05ab7qrp4nm": "未命名",
   "0ruqo6xdzuc": "事件",
   "03jbj4nnnln": "居民发起",
@@ -4268,13 +4261,7 @@
   "1ems0wopk24": "无法连接到本城，请联网后再试。",
   "29ljx7ureqq": "本城尚未启用转写",
   "1xa38h4gcku": "该时段已有安排",
-  "09qmylyowcz": "额度",
-  "2dt6zjg43zf": "添加创作者",
-  "1tx28a0v5us": "姓名或用户名",
-  "01eifql9y39": "仅填写姓名",
-  "0ygq5si8ner": "移除{name}",
-  "1wlktuxi0dm": "添加附注",
-  "0gf5w4vdxdt": "署名附注"
+  "09qmylyowcz": "额度"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -5282,7 +5269,12 @@
   "0mlyss9yqf8": "日程、录音与手札优先缓存在本地，弱网或离线也能即刻打开。",
   "1zahv0ksk5l": "公共档案馆",
   "20xrh0tto28": "在全城 {count} 个应用间查阅讲稿、双语录音转写与共享资料。",
-  "0qdyj2uvjhq": "档案馆 →"
+  "0qdyj2uvjhq": "档案馆 →",
+  "2dt6zjg43zf": "添加创作者",
+  "1tx28a0v5us": "姓名或用户名",
+  "01eifql9y39": "仅填写姓名",
+  "1wlktuxi0dm": "添加附注",
+  "0gf5w4vdxdt": "署名附注"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -8421,7 +8413,6 @@
   "1z8avah44y9": "现在",
   "1uoeuklcj6i": "城已关闭，未举行",
   "01luf7cvp8c": "正在查找活动…",
-  "1ybvfrk0t4e": "发起人与讲者",
   "1nnwb34a1vr": "已报名 {n} · 计划 {m} 人",
   "2dygyq50u9a": "已报名 {n} 人",
   "289wuvatf5u": "你报名了这场活动。",
@@ -8568,7 +8559,8 @@
   "2dqepz6rjkl": "讲者",
   "1s50ty1tol0": "选择讲者",
   "1qpjxez91ux": "移除讲者",
-  "1perpaxq275": "在本城主讲过 {n} 场活动"
+  "1perpaxq275": "在本城主讲过 {n} 场活动",
+  "1tx28a0v5us": "姓名或用户名"
  },
  "pol-embassy": {
   "09zebugu6w5": "工坊里还没有应用。",

@@ -53,7 +53,14 @@ export const CreatorList: Schema<readonly Creator[]> = {
   },
 };
 
-export const creatorFields = { creator: s.optional(CreatorList), creditText: s.optional(s.text(2000)) };
+export const creatorFields = {
+  creator: s.optional(
+    s.doc(CreatorList, "Creators in credit order. Give each a DID, a reserved DID or a name. Only DIDs link to profiles."),
+  ),
+  creditText: s.optional(
+    s.doc(s.text(2000), "Credit note for contributions, uploaders or thanks. This text does not create profile links."),
+  ),
+};
 export const CreatorCredits = s.object(creatorFields);
 export type CreatorCredits = Infer<typeof CreatorCredits>;
 

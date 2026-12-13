@@ -472,7 +472,7 @@ export function gardenCommands(ops: GardenCommandOps) {
       doc: "Read one visible work or event in the Zu Creator format. Use a complete zu:// object ID from garden.credits.",
       effect: "read",
       args: s.object({ id: s.doc(s.text(), "Normalized Zu path of the work or event") }),
-      ret: CreatorReading,
+      ret: s.object({ reading: CreatorReading }),
       run: ({ id }) =>
         guard("Check the ID and retry garden.reading.", async () => {
           const reading = await ops.reading(id);
@@ -487,7 +487,7 @@ export function gardenCommands(ops: GardenCommandOps) {
                 nextStep: "Run garden.credits to find a visible event or work ID.",
               },
             };
-          return { ok: true, data: reading };
+          return { ok: true, data: { reading } };
         }),
     }),
     credits: cmd({

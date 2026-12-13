@@ -101,7 +101,7 @@ test("a published note links the speaker, the source and its actual writer acros
     const related = await unwrapOutcome(read.credits.run({ target: seat, role: "related", limit: 1 }));
     expect(related.items).toMatchObject([{ name: "Read the notes", role: "related" }]);
     const idOfPost = `zu://${desk}/post/note/${noteKey}`;
-    const reading = await unwrapOutcome(read.reading.run({ id: idOfPost }));
+    const { reading } = await unwrapOutcome(read.reading.run({ id: idOfPost }));
     expect(reading).toEqual({
       id: idOfPost,
       name: "Read the notes",

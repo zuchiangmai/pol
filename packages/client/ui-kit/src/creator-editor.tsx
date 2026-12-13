@@ -7,7 +7,7 @@ import { Combobox, type ComboboxGroup } from "./combobox.tsx";
 import { Textarea } from "./textarea.tsx";
 import "./creator-editor.css";
 
-const t = domain("os");
+const t = domain("pol-shell");
 type Person = { readonly did: string; readonly name: string; readonly handle?: string };
 
 export interface CreatorEditorProps {

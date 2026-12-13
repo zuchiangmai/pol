@@ -164,7 +164,8 @@ test("an edited manuscript and its translation use distinct credit lines and ope
   ] as const) {
     const page = await unwrapOutcome(model.commands.credits.run({ target }));
     const id = `zu://${desk}/arc/article/${key}`;
-    expect(await unwrapOutcome(model.commands.reading.run({ id }))).toEqual({
+    const { reading } = await unwrapOutcome(model.commands.reading.run({ id }));
+    expect(reading).toEqual({
       id,
       type: "CreativeWork",
       name: "Notes",
