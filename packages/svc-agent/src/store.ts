@@ -825,21 +825,6 @@ function rowToRoutine(row: Record<string, unknown>): AgentRoutineRow {
   };
 }
 
-function memoriesMatchByTopicPrefix(existingTopic: string, existingText: string, topic: string, text: string): boolean {
-  if (existingTopic.toLowerCase() !== topic.toLowerCase()) return false;
-  if (existingText === text) return true;
-  const colonIdx = text.indexOf(":");
-  if (colonIdx > 0 && colonIdx <= 32 && existingText.indexOf(":") === colonIdx) {
-    if (existingText.slice(0, colonIdx + 1).toLowerCase() === text.slice(0, colonIdx + 1).toLowerCase()) {
-      return true;
-    }
-  }
-  if (existingText.length >= 20 && text.length >= 20) {
-    return existingText.slice(0, 20).toLowerCase() === text.slice(0, 20).toLowerCase();
-  }
-  return false;
-}
-
 export function agentDbPath(root: string): string {
   return join(root, "host.sqlite");
 }
@@ -1512,7 +1497,7 @@ export class AgentStore {
     return Math.trunc(Number(row?.c ?? 0));
   }
 
-  saveMemory(input: SaveMemoryInput): AgentMemoryRow {
+  saveMemory(input: SaveMemoryInput, intent?: "fact" | "distinct"): AgentMemoryRow {
     const cleanBot = input.bot.trim();
     if (!cleanBot) throw new SvcFailure("bad", "give a non-empty bot identifier");
     const cleanText = input.text.trim();
@@ -1531,11 +1516,24 @@ export class AgentStore {
         .all(input.city, input.owner, cleanBot) as Record<string, unknown>[];
       const existing = existingRows.map(rowToMemory);
 
-      let matched: AgentMemoryRow | undefined;
-      if (explicitId) {
-        matched = existing.find((m) => m.id === explicitId);
-      } else {
-        matched = existing.find((m) => memoriesMatchByTopicPrefix(m.topic, m.text, cleanTopic, cleanText));
+      const related = existing.filter((m) => m.topic.toLowerCase() === cleanTopic.toLowerCase());
+      let matched = explicitId ? existing.find((m) => m.id === explicitId) : related.find((m) => m.text === cleanText);
+      if (!intent && !matched && !explicitId && !input.skill) {
+        const field = /^[\p{L}][\p{L} _-]{0,31}:/u.exec(cleanText)?.[0].toLowerCase();
+        const prior = field && related.filter((m) => !m.skill && m.text.toLowerCase().startsWith(field));
+        if (prior && prior.length === 1) matched = prior[0];
+      }
+      if (intent) {
+        if (explicitId && !matched) throw new SvcFailure("bad", "This memory no longer exists.");
+        if (input.skill || matched?.skill || /^skill:/i.test(cleanTopic) || /^skill:/i.test(matched?.topic ?? "")) {
+          throw new SvcFailure("bad", "Use skill_save for a reusable procedure.");
+        }
+        if (!matched && related.length && intent === "fact") {
+          throw new SvcFailure(
+            "bad",
+            `Use the matching memory id (${related.map((m) => m.id).join(", ")}) to correct it, or distinct:true for an independent fact.`,
+          );
+        }
       }
 
       const targetId = explicitId ?? matched?.id ?? `mem_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -1575,12 +1573,15 @@ export class AgentStore {
       const deleteStmt = this.db.prepare("delete from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?");
       for (const candidate of allAfter) {
         if (totalCount <= MAX_BOT_MEMORIES && totalBytes <= MAX_BOT_MEMORY_BYTES) break;
-        if (candidate.id === targetId) continue;
+        if (intent || candidate.id === targetId || candidate.skill || /^skill:/i.test(candidate.topic)) continue;
         deleteStmt.run(input.city, input.owner, cleanBot, candidate.id);
         totalCount -= 1;
         totalBytes -= Buffer.byteLength(candidate.text, "utf8");
       }
 
+      if (totalCount > MAX_BOT_MEMORIES || totalBytes > MAX_BOT_MEMORY_BYTES) {
+        throw new SvcFailure("big", "Memory is full. Keep approved skills and revise an existing fact instead.");
+      }
       const savedRow = this.db
         .prepare("select * from agent_memories where city = ? and owner_did = ? and bot_id = ? and id = ?")
         .get(input.city, input.owner, cleanBot, targetId) as Record<string, unknown> | undefined;

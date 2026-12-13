@@ -50,6 +50,7 @@ import { eventRequest, recentEvent } from "./event-request.ts";
 import { type AgentGate, agentChatPurpose, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
+import { planMemoryReview } from "./memory-review.ts";
 import { stageRecapPreviews } from "./recap-previews.ts";
 import { eventMaterials, nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { resumeSequence, typedContinuation } from "./resume.ts";
@@ -411,6 +412,7 @@ export class AgentRunner {
   private readonly onJobClosed?: (jobId: string) => void;
   private readonly now: () => number;
   private readonly active = new Map<string, ActiveRun>();
+  private review: { jobId: string; controller: AbortController; done: Promise<void> } | undefined;
   private readonly queuedHooks = new Map<string, { readonly taskId: string; readonly hooks: ActiveRun["backgroundHooks"] }>();
   private pump: Promise<void> | undefined;
   private readonly pendingBootstraps = new Map<string, PendingWorkspaceBootstrap>();
@@ -1798,6 +1800,7 @@ export class AgentRunner {
 
   private cancel(asker: string, jobId: string): ReturnType<AgentRunner["stop"]> {
     const job = this.requireAccessible(asker, jobId);
+    if (this.review?.jobId === jobId) this.review.controller.abort();
     const active = this.active.get(job.id);
     const queued = this.queuedHooks.get(job.id);
     if (active) {
@@ -1828,9 +1831,10 @@ export class AgentRunner {
   }
 
   async drain(): Promise<void> {
-    while (this.pump || this.active.size) {
+    while (this.pump || this.active.size || this.review) {
       await this.pump;
       await Promise.allSettled([...this.active.values()].map((run) => run.promise));
+      await this.review?.done;
     }
   }
 
@@ -1840,6 +1844,7 @@ export class AgentRunner {
 
   dispose(): void {
     this.disposed = true;
+    this.review?.controller.abort();
     while (this.disposeCallbacks.length > 0) {
       const cb = this.disposeCallbacks.pop();
       try {
@@ -1922,6 +1927,7 @@ export class AgentRunner {
   }
 
   private schedule(jobId: string, trigger?: BackgroundBotTrigger, bot?: string): void {
+    this.review?.controller.abort();
     const taskId = this.store.inbox.schedule(jobId, trigger?.kind === "routine" && trigger.eventPayload.manual !== true);
     if (trigger) this.watchTask(jobId, taskId, trigger, bot);
     this.wakeQueue();
@@ -1939,6 +1945,7 @@ export class AgentRunner {
   }
 
   private runClaimed({ lease, asker, owner, routine }: ClaimedJob): void {
+    this.review?.controller.abort();
     const { jobId } = lease;
     const queued = this.queuedHooks.get(jobId);
     const run: ActiveRun = {
@@ -1960,7 +1967,7 @@ export class AgentRunner {
       .finally(() => {
         if (this.active.get(jobId) === run) {
           this.active.delete(jobId);
-          if (!this.disposed) this.getSandbox()?.releaseSession?.(jobId);
+          if (!this.disposed && this.review?.jobId !== jobId) this.getSandbox()?.releaseSession?.(jobId);
         }
         this.wakeQueue();
       });
@@ -2303,6 +2310,7 @@ export class AgentRunner {
     tokensUsed: number,
     model: string | undefined,
     signal: AbortSignal,
+    review?: { session: GateRunSession; source: string },
   ): Promise<boolean> {
     this.clearLiveDraft(jobId);
     const saving = this.store.inbox.beginSave(run.lease);
@@ -2366,13 +2374,53 @@ export class AgentRunner {
     if (outcome === "continue") return false;
     if (outcome === "stopped") return true;
     const needsRetry = finalCheckpoint && this.store.getCheckpointState(jobId, finalCheckpoint.seq)?.workspaceUnavailable;
-    if (this.closeSandboxOnDone && !needsRetry && this.liveSandboxSessions.has(jobId)) {
+    const reviewing =
+      review &&
+      outcome === "done" &&
+      !recap &&
+      !needsRetry &&
+      !run.routine &&
+      this.store.inbox.withRun(undefined, () => this.reviewMemory(review.session, review.source, messages));
+    if (this.closeSandboxOnDone && !reviewing && !needsRetry && this.liveSandboxSessions.has(jobId)) {
       this.liveSandboxSessions.delete(jobId);
       await this.getSandbox()
         ?.closeSession?.(jobId)
         .catch(() => undefined);
     }
     this.notifyBackgroundHooks(jobId, run, "done");
+    return true;
+  }
+
+  private reviewMemory(session: GateRunSession, source: string, messages: readonly StoredMessage[]) {
+    const { jobId, bot, owner, asker } = session;
+    if (!bot || !session.allowedTools?.has("memory_save") || this.review || this.active.size > 1 || this.disposed) return false;
+    const sandbox = this.getSandbox();
+    if (!sandbox || !this.liveSandboxSessions.has(jobId) || this.taint.current(jobId).kind === "readers") return false;
+    const job = this.store.getJob(jobId);
+    if (!job || job.payer !== asker || job.taint.kind === "readers" || job.state !== "done") return false;
+    if (this.store.getBotHead(this.city, owner, bot, asker)?.homeJobId !== jobId) return false;
+    const plan = planMemoryReview(this.store, { city: this.city, owner, bot }, source, messages.filter((m) => m.role === "user").length);
+    if (!plan) return false;
+    const controller = new AbortController();
+    const timeoutMs = 20_000;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+    const done = this.gate
+      .answerBrief({ session, sandbox, timeoutMs }, plan.brief, signal, 8192, "memory")
+      .then((answer) => {
+        if (signal.aborted || this.disposed || !readLive(this.limits.enabled)) return;
+        const current = this.store.getJob(jobId);
+        if (current?.taskId !== session.lease?.taskId || current?.state !== "done") return;
+        if (owner === this.city && !this.isCoordinator(asker)) return;
+        plan.apply(answer, this.now());
+      })
+      .catch(() => undefined)
+      .finally(async () => {
+        if (!this.disposed && this.closeSandboxOnDone && this.liveSandboxSessions.delete(jobId))
+          await sandbox.closeSession?.(jobId).catch(() => undefined);
+        if (!this.disposed) sandbox.releaseSession?.(jobId);
+        if (this.review?.controller === controller) this.review = undefined;
+      });
+    this.review = { jobId, controller, done };
     return true;
   }
 
@@ -2644,6 +2692,7 @@ export class AgentRunner {
       this.gate.checkBudget(job.payer);
       const { sandbox, gateUrl } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
+      if (this.review) await this.review.done;
       preparingWorkspace = true;
       await this.prepareWorkspaceSession(job, run.controller.signal);
       preparingWorkspace = false;
@@ -2680,6 +2729,7 @@ export class AgentRunner {
         for (const content of steers) messages.push({ role: "user", content });
         const nextPiPrompt = [prompt, ...steers].filter(Boolean).join("\n\n");
         const greeting = input.greeting === true && !editorialRun && !run.routine;
+        let source = input.userMessage;
         this.store.inbox.assertCurrent();
         const botHead =
           currentPiJob.bot && !editorialRun
@@ -2735,6 +2785,7 @@ export class AgentRunner {
           tokensUsed,
           ...(model !== undefined ? { model } : {}),
           onInput: (content, reply) => {
+            source = undefined;
             if (reply) messages.push({ role: "assistant", content: reply });
             messages.push({ role: "user", content });
           },
@@ -2752,6 +2803,7 @@ export class AgentRunner {
             await this.saveJobCheckpoint(jobId, `Deliverable: ${deliverable.title}`, messages, undefined, run.controller.signal);
           },
           onMemoryChanged: async () => {
+            source = undefined;
             await this.refreshBotMemoryContext(currentPiJob, messages, run.controller.signal);
           },
           onHandoff: async (req) => {
@@ -2820,7 +2872,20 @@ export class AgentRunner {
         if (piRes.interruption) throw piRes.interruption;
 
         messages.push({ role: "assistant", content: piRes.text });
-        if (await this.completeJobDone(jobId, run, piRes.text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
+        if (
+          await this.completeJobDone(
+            jobId,
+            run,
+            piRes.text,
+            messages,
+            stepsUsed,
+            tokensUsed,
+            model,
+            run.controller.signal,
+            source ? { session: gateSession, source } : undefined,
+          )
+        )
+          return;
         job = this.store.getJob(jobId) ?? currentPiJob;
       }
     } catch (err) {

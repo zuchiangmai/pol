@@ -238,7 +238,25 @@ function parseIncomingMessages(raw: unknown): RoutedChatMessage[] {
       ...(toolCallId !== undefined ? { tool_call_id: toolCallId } : {}),
     });
   }
-  return out;
+  const latest = out.findLastIndex((m) => m.role === "user");
+  if (latest < 1) return out;
+  const pastWrites = new Set<string>();
+  return out.flatMap((message, index): RoutedChatMessage[] => {
+    if (index >= latest) return [message];
+    if (message.role === "tool" && message.tool_call_id && pastWrites.has(message.tool_call_id)) return [];
+    if (!message.tool_calls?.length) return [message];
+    const { tool_calls, ...rest } = message;
+    const keep = tool_calls.filter((call) => {
+      const entry = asObject(call);
+      const name = asObject(entry?.function)?.name;
+      if (typeof entry?.id !== "string" || typeof name !== "string" || !/^(?:pol_)?(?:memory_save|memory_remove|skill_save)$/.test(name))
+        return true;
+      pastWrites.add(entry.id);
+      return false;
+    });
+    if (keep.length) return [{ ...rest, tool_calls: keep }];
+    return rest.content || rest.images?.length ? [rest] : [];
+  });
 }
 
 function normalizeAnswerToolCalls(rawCalls: readonly unknown[] | undefined): Array<{
@@ -946,70 +964,96 @@ export class AgentGate {
     }
     const path = store.workflowPath(session.jobId, session.lease?.taskId ?? session.runKey ?? session.jobId, batch, session.lease);
     const budget = Math.floor((session.tokenCap - session.tokensUsed) / (batch.tasks.length + 1));
-    return runSubagents(path, batch, signal, async (brief, active) => {
-      store.inbox.assertCurrent(session.lease);
-      if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
-      let text: string | undefined;
-      const token = this.issueToken(session, async (req) => {
-        this.revokeToken(token);
-        const body = await readJsonBody(req);
-        const messages = parseIncomingMessages(body.messages);
-        const available = Math.min(budget, session.tokenCap - session.tokensUsed) - Buffer.byteLength(JSON.stringify(messages));
-        if (available < 1) throw new AgentInterruption("turn_tokens");
-        if (!messages.length || asArray(body.tools)?.length || !body.stream) return openAiError(400, "Invalid subagent request.");
-        active.throwIfAborted();
-        store.inbox.assertCurrent(session.lease);
+    return runSubagents(path, batch, signal, (brief, active) => this.answerBrief(opts, brief, active, budget, "tool"));
+  }
+
+  async answerBrief(
+    opts: Pick<RunPiInSandboxOptions, "session" | "sandbox" | "timeoutMs" | "allowNet">,
+    brief: string,
+    active: AbortSignal,
+    budget: number,
+    purpose: "tool" | "memory",
+  ) {
+    const { session } = opts;
+    const store = this.opts.store;
+    const review = purpose === "memory";
+    const { lease, ...detached } = session;
+    const check = () => {
+      active.throwIfAborted();
+      if (review) {
+        const job = store.getJob(session.jobId);
+        if (!lease || !job || job.taskId !== lease.taskId || job.state !== "done" || !job.payer || job.payer !== session.asker)
+          throw new AgentInterruption("runtime");
+      } else {
+        store.inbox.assertCurrent(lease);
         if (session.parkedApproval || session.stepsUsed + 1 >= session.stepCap) throw new AgentInterruption("turn_steps");
-        this.checkBudget(session.asker);
+      }
+    };
+    check();
+    let text: string | undefined;
+    const token = this.issueToken(review ? detached : session, async (req) => {
+      this.revokeToken(token);
+      const body = await readJsonBody(req);
+      const messages = parseIncomingMessages(body.messages);
+      const available = Math.min(budget, session.tokenCap - session.tokensUsed) - Buffer.byteLength(JSON.stringify(messages));
+      if (available < 1) throw new AgentInterruption("turn_tokens");
+      if (!messages.length || asArray(body.tools)?.length || !body.stream) return openAiError(400, "Invalid subagent request.");
+      check();
+      this.checkBudget(session.asker);
+      if (!review) {
         session.stepsUsed++;
         store.updateJob(session.jobId, { stepsUsed: session.stepsUsed, updatedAt: this.now() });
-        const answer = await this.opts.callModel(session.jobId, {
-          messages,
-          slot: session.slot,
-          think: false,
-          purpose: "tool",
-          maxTokens: Math.min(2048, session.defaultStepTokens, available),
-          user: createHash("sha256")
-            .update(session.city + session.asker)
-            .digest("hex")
-            .slice(0, 16),
-          onTextDelta: () => undefined,
-        });
-        const { used, usage } = this.recordUsage(session.asker, messages, answer);
-        session.tokensUsed += used;
-        store.inbox.assertCurrent(session.lease);
-        store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
-        if (answer.cut || answer.calls?.length || !answer.text.trim() || Buffer.byteLength(answer.text) > 32768 || used > budget)
-          throw new AgentInterruption("output");
-        text = answer.text.trim();
-        return buildOpenAiSseResponse({
-          id: `chatcmpl_${randomUUID()}`,
-          created: Math.floor(this.now() / 1000),
-          model: answer.model,
-          text,
-          toolCalls: [],
-          finishReason: "stop",
-          usage: openAiUsage(usage),
-        });
-      });
-      try {
-        const result = await opts.sandbox.exec({
-          language: "sh",
-          sessionId: session.jobId,
-          cwd: "/workspace",
-          signal: active,
-          timeoutMs: opts.timeoutMs,
-          maxOutputBytes: 32768,
-          ...(opts.allowNet === false ? { allowNet: false } : {}),
-          code: 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --provider pol-gate --model "$POL_MODEL" --no-tools --no-mcp --no-extensions --no-skills --no-context-files --no-prompt-templates --no-session --thinking off --system-prompt "Analyze the supplied brief independently. You cannot use tools, publish, approve, or deliver anything." -p "Brief: $POL_BRIEF"',
-          env: { POL_MODEL: this.modelForSlot(session.slot).model, POL_GATE_TOKEN: token, POL_BRIEF: brief },
-        });
-        if (result.timedOut || result.exitCode !== 0 || !text) throw new AgentInterruption("runtime");
-        return text;
-      } finally {
-        this.revokeToken(token);
       }
+      const answer = await this.opts.callModel(session.jobId, {
+        messages,
+        slot: session.slot,
+        think: false,
+        purpose,
+        ...(review ? { timeoutMs: opts.timeoutMs } : {}),
+        maxTokens: Math.min(review ? 384 : 2048, session.defaultStepTokens, available),
+        user: createHash("sha256")
+          .update(session.city + session.asker)
+          .digest("hex")
+          .slice(0, 16),
+        onTextDelta: () => undefined,
+      });
+      const { used, usage } = this.recordUsage(session.asker, messages, answer);
+      if (!review) {
+        session.tokensUsed += used;
+        store.inbox.assertCurrent(lease);
+        store.updateJob(session.jobId, { tokensUsed: session.tokensUsed, updatedAt: this.now() });
+      } else check();
+      if (answer.cut || answer.calls?.length || !answer.text.trim() || Buffer.byteLength(answer.text) > 32768 || used > budget)
+        throw new AgentInterruption("output");
+      text = answer.text.trim();
+      return buildOpenAiSseResponse({
+        id: `chatcmpl_${randomUUID()}`,
+        created: Math.floor(this.now() / 1000),
+        model: answer.model,
+        text,
+        toolCalls: [],
+        finishReason: "stop",
+        usage: openAiUsage(usage),
+      });
     });
+    try {
+      const result = await opts.sandbox.exec({
+        language: "sh",
+        sessionId: session.jobId,
+        cwd: "/workspace",
+        signal: active,
+        timeoutMs: opts.timeoutMs,
+        maxOutputBytes: 32768,
+        ...(opts.allowNet === false ? { allowNet: false } : {}),
+        code: 'PI_CODING_AGENT_DIR="$PWD/.pol/agent-dir" exec pi --provider pol-gate --model "$POL_MODEL" --no-tools --no-mcp --no-extensions --no-skills --no-context-files --no-prompt-templates --no-session --thinking off --system-prompt "Analyze the supplied brief independently. You cannot use tools, publish, approve, or deliver anything." -p "Brief: $POL_BRIEF"',
+        env: { POL_MODEL: this.modelForSlot(session.slot).model, POL_GATE_TOKEN: token, POL_BRIEF: brief },
+      });
+      if (result.timedOut || result.exitCode !== 0 || !text) throw new AgentInterruption("runtime");
+      active.throwIfAborted();
+      return text;
+    } finally {
+      this.revokeToken(token);
+    }
   }
 
   private async handleRpc(req: Request, session: GateRunSession): Promise<Response> {

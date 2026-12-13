@@ -861,6 +861,87 @@ test("uncertain outbound work is held for review after lease expiry, never autom
   expect(store.inbox.claim(job.id, 1_000_001)).toBeUndefined();
 });
 
+function reviewFixture(reply: (prompt: string) => string | Promise<string>) {
+  const root = workspace();
+  const quota = new Quota({
+    ledger: new QuotaLedger(join(root, "memory.db")),
+    limits: memoryLimits(),
+    ai: { city, roles: () => ["coordinator"], aliases: () => new Map() },
+  });
+  cleanup.push(() => quota.ledger.close());
+  const ai = quota.ai;
+  if (!ai) throw new Error("Missing AI budget");
+  ai.configure({ key: "coordinator", amount: 1_000_000, revision: 0, by: city });
+  ai.configure({ key: city, amount: 0, revision: 1, by: asker });
+  const reviews: string[] = [];
+  const h = mount(
+    root,
+    async (prompt) => {
+      if (!prompt.startsWith("Brief: ")) return { text: "The visible reply." };
+      reviews.push(prompt);
+      return { text: await reply(prompt) };
+    },
+    undefined,
+    undefined,
+    quota,
+  );
+  return { ...h, reviews, ai };
+}
+
+test("after answering, a city bot can learn a shared convention once through a paid, tool-free Pi review", async () => {
+  const text = "以后社群双稿默认用简体中文";
+  const h = reviewFixture(() => JSON.stringify({ topic: "稿件语言", text }));
+  const request = { ...home, owner: city, id: "teach-once", ask: text + "。" };
+  const { job } = h.runner.start(asker, request);
+  await h.runner.drain();
+  h.runner.start(asker, request);
+  await h.runner.drain();
+  expect(h.reviews).toHaveLength(1);
+  expect(h.reviews[0]).toContain(text);
+  expect(h.reviews[0]).not.toContain("The visible reply.");
+  expect(h.toolCounts[1]).toBe(0);
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "The visible reply." });
+  expect(h.store.listMemories(city, city, home.bot)).toMatchObject([{ topic: "稿件语言", text }]);
+  expect(h.store.listMemories(city, asker, home.bot)).toHaveLength(0);
+  expect(h.ai.totals(city).used).toBe(0);
+  const rows = h.ai.history(asker).items;
+  expect(rows.map((row) => row.purpose).sort()).toEqual(["chat", "memory"]);
+  expect(rows[0]?.task).toBe(rows[1]?.task);
+  h.runner.say(asker, job, "在吗");
+  await h.runner.drain();
+  expect(h.systems.at(-1)).not.toContain(text);
+  h.runner.say(asker, job, "What do you know?");
+  await h.runner.drain();
+  expect(h.reviews).toHaveLength(1);
+  expect(h.systems.at(-1)).toContain(text);
+});
+
+test("a late review cannot interrupt or overwrite a new turn", async () => {
+  let release!: (value: string) => void;
+  let entered!: () => void;
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const h = reviewFixture(() => {
+    entered();
+    return pending;
+  });
+  const text = "以后把结论放在第一段";
+  const { job } = h.runner.start(asker, { ...home, ask: text });
+  await started;
+  await h.runner.waitForJob(job);
+  expect(h.store.getJob(job)?.state).toBe("done");
+  h.runner.say(asker, job, "Check the calendar");
+  release(JSON.stringify({ topic: "写作", text }));
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("done");
+  expect(h.store.listMemories(city, asker, home.bot)).toEqual([]);
+  expect(h.userTurns.at(-1)?.at(-1)).toBe("Check the calendar");
+});
+
 test("personal work on a city bot bills the authenticated account once per accepted input", async () => {
   const root = workspace();
   const quota = new Quota({

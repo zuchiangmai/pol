@@ -247,9 +247,9 @@ async function runFakePi(
   vm: string,
   code: string,
 ): Promise<{ readonly stdout: string; readonly exitCode: number }> {
-  const gateUrl = (env.POL_GATE_URL ?? "").replace(/\/+$/, "");
+  const gateUrl = (env.POL_GATE_URL ?? GATE_URL).replace(/\/+$/, "");
   const auth = { authorization: `Bearer ${env.POL_GATE_TOKEN ?? ""}`, "content-type": "application/json" };
-  const system = readFileSync(join(workspace, ".pol", "SYSTEM.md"), "utf8");
+  const system = env.POL_BRIEF ? "Analyze the supplied brief independently." : readFileSync(join(workspace, ".pol", "SYSTEM.md"), "utf8");
   const sessionFile = join(workspace, ".pi", "session.jsonl");
   const persist = !code.includes("--no-session");
   const history: ChatMessage[] =
@@ -259,11 +259,12 @@ async function runFakePi(
           .filter((l) => l.trim() !== "")
           .map((l) => JSON.parse(l) as ChatMessage)
       : [];
-  const fresh: ChatMessage[] = [{ role: "user", content: env.POL_PROMPT ?? "" }];
+  const prompt = env.POL_BRIEF ? "Brief: " + env.POL_BRIEF : (env.POL_PROMPT ?? "");
+  const fresh: ChatMessage[] = [{ role: "user", content: prompt }];
   const bridge = bridgeSession(workspace, env, gate);
   const bridgeNames = new Set(bridge.tools.map((t) => t.function.name));
   const tools = code.includes("--no-tools") ? [] : [...PI_BUILTIN_TOOLS, ...bridge.tools];
-  runs.push({ vm, prompt: env.POL_PROMPT ?? "", env, tools: tools.map((t) => t.function.name) });
+  runs.push({ vm, prompt, env, tools: tools.map((t) => t.function.name) });
   const lines: string[] = [];
   const emit = (ev: Record<string, unknown>): void => {
     lines.push(JSON.stringify(ev));
@@ -453,7 +454,10 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       if (!vm || !dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const raw = unquote(m[2]);
       const remote = parseRemoteCommand(raw);
-      if (remote.code.includes(PI_COMMAND) && opts.piBinDir === undefined) {
+      if (
+        (remote.code.includes(PI_COMMAND) || (remote.env.POL_BRIEF && remote.code.includes("exec pi --provider pol-gate"))) &&
+        opts.piBinDir === undefined
+      ) {
         if (opts.piInstalled === false) return ndjson("", "", 127);
         if (!gate) throw new Error("fake pi has no gate attached");
         const res = await runFakePi(gate, remote.env, dirs.workspace, pathEnv, piRuns, vm, remote.code);

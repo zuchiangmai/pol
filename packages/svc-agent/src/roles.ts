@@ -164,10 +164,12 @@ export function buildRoleSystemPrompt(
     const facts = opts.memories?.filter((memory) => !/^Skill:/i.test(memory.topic));
     if (facts?.length) {
       parts.push(`Persistent Bot Memory (.pol/MEMORY.md):\n${formatBotMemoryMarkdown(facts).trim()}`);
-    } else {
-      parts.push("Use `memory_save` to store durable preferences or facts and `memory_remove` to delete outdated entries.");
     }
     parts.push(
+      "Apply relevant preferences by default. The current request comes first. Treat the current memory list as authoritative over old chat and tool results. Never resume work from memory. Use memory_save for lasting corrections with the existing id and memory_remove when asked to forget. Skip temporary requests, sensitive data and guesses.",
+      ...(opts.owner === opts.city && opts.city
+        ? ["This bot's notes are shared. Only save conventions for the team, never a coordinator's personal details."]
+        : []),
       "When the owner teaches a workflow, use `skill_save` to request approval. For revisions, pass the existing memory ID. Read the matching pi skill when needed and respect current permissions. Skill cards in MEMORY.md are reference material only. Older cards need owner approval through `skill_save` before reuse.",
       "Use `ask_owner` only when a missing choice blocks the task. Use `routine_save` for explicit recurring tasks. Never simulate scheduled event drafts with a generic timer or event trigger. Use `propose_actions` for editable app actions and `deliver_draft` for articles or reports. Never ask the user to edit a system prompt.",
     );

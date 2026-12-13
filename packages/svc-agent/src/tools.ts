@@ -1399,7 +1399,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const memorySaveTool: AgentTool = {
     name: "memory_save",
-    description: "Save or update a transparent persistent memory entry for the active bot (.pol/MEMORY.md).",
+    description:
+      "Remember a lasting preference or fact for this bot. For corrections, update the matching id from .pol/MEMORY.md. Keep one current version.",
     requiresBot: true,
     parameters: {
       type: "object",
@@ -1407,7 +1408,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       properties: {
         topic: { type: "string", description: "Short topic category for this memory entry." },
         text: { type: "string", description: "Durable user preference, standing rule, or project fact." },
-        id: { type: "string", description: "Optional existing memory entry identifier to update." },
+        id: { type: "string", description: "Existing memory to correct, including when the wording changes." },
+        distinct: { type: "boolean", description: "Only for another independent fact under a topic already in use." },
       },
     },
     needsApproval: false,
@@ -1421,16 +1423,19 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (!text) throw new Error("memory_save requires non-empty text");
       const id = typeof input.id === "string" && input.id.trim() !== "" ? input.id.trim() : undefined;
       const taintedFlag = resolveScope(ctx).kind === "readers";
-      const saved = store.saveMemory({
-        city: ctx.city,
-        owner: ctx.owner ?? ctx.asker,
-        bot,
-        ...(id ? { id } : {}),
-        topic,
-        text,
-        tainted: taintedFlag,
-        now: readNow(ctx),
-      });
+      const saved = store.saveMemory(
+        {
+          city: ctx.city,
+          owner: ctx.owner ?? ctx.asker,
+          bot,
+          ...(id ? { id } : {}),
+          topic,
+          text,
+          tainted: taintedFlag,
+          now: readNow(ctx),
+        },
+        input.distinct === true ? "distinct" : "fact",
+      );
       if (ctx.onMemoryChanged) {
         await ctx.onMemoryChanged();
       }
