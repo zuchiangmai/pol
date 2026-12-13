@@ -35,6 +35,7 @@ import { type Category, type DbShut, type DbView, digits, groupLatest, type Show
 import { metricName, metricTerm, resultText } from "./names.ts";
 import { Banner, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { ROOM_CODES } from "./room/room-chart.tsx";
+import { SourceFold } from "./source-fold.tsx";
 
 const t = domain("health");
 
@@ -139,6 +140,15 @@ const sources = (rows: LatestRow[]): LatestRow[] => {
   }
   return [...newest.values()];
 };
+
+function srcName(r: LatestRow): string {
+  const kind = sourceKind(r);
+  if (kind === "lab") return t("Testing room");
+  if (kind === "staff") return t("Manual entry");
+  if (kind === "manual") return t("Manual");
+  if (kind === "room") return t("Sleep Room");
+  return r.connector === "ocr" ? t("Lab report photo") : r.sourceName;
+}
 
 function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
   const kind = sourceKind(r);
@@ -527,6 +537,7 @@ export function CategoryCard({
   const rest = rows.slice(3);
   const folds = rest.length > SHOWN + 1;
   const listed = folds && !all ? rest.slice(0, SHOWN) : rest;
+  const srcs = sources(rows);
   const lab = category === "lab";
   const opens = (r: LatestRow): (() => void) | undefined => (open && sourceKind(r) === "manual" ? () => open(r) : undefined);
   const tap = (r: LatestRow, body: ReactNode): ReactNode => {
@@ -620,11 +631,11 @@ export function CategoryCard({
         </button>
       ) : null}
       {rows.length ? (
-        <div className="h-srcs">
-          {sources(rows).map((r) => (
+        <SourceFold names={srcs.map(srcName)}>
+          {srcs.map((r) => (
             <Source key={srcKey(r)} r={r} nameOf={nameOf} />
           ))}
-        </div>
+        </SourceFold>
       ) : null}
     </section>
   );

@@ -66,6 +66,9 @@ test("shows the weekly average, the goal, a flagged change, the trend and bedtim
   expect(text).toContain("Last 7 nights averaged 48 min less than usual");
   expect(text).toContain("Bedtime varies by ±24 min · Very regular");
   expect(text).not.toContain("From ");
+  const srcs = host.querySelector<HTMLDetailsElement>("details.h-srcs");
+  expect(srcs?.open).toBe(false);
+  expect(srcs?.querySelector("summary")?.textContent).toBe("Sources: Ring");
   expect([...host.querySelectorAll(".h-srcs .h-tag")].map((e) => e.textContent)).toEqual(["Ring"]);
   expect(host.querySelectorAll(".h-sl-bar")).toHaveLength(30);
   expect(host.querySelector(".h-sl-goal")).not.toBeNull();
@@ -104,19 +107,93 @@ test("shows the latest night's score as a ring with its parts, and explains how 
     },
     sources: [source],
   });
-  expect(host.querySelector(".h-ss-ring")?.getAttribute("aria-label")).toBe("Sleep score 84 out of 100");
+  expect(host.querySelector(".h-ss-ring")?.getAttribute("aria-label")).toBe("Sleep score: Good");
+  expect(host.querySelector(".h-ss-n")?.textContent).toBe("Good");
+  expect(host.querySelector(".h-ss-dial")?.textContent).not.toMatch(/\d/);
+  expect(host.querySelector(".h-ss-rows")?.textContent).not.toMatch(/\/\d/);
   expect(host.querySelectorAll(".h-ss-fill")).toHaveLength(3);
   const rows = [...host.querySelectorAll(".h-ss-rows li")].map((e) => e.textContent);
-  expect(rows[0]).toBe("Asleep7 hr 20 min50/5010 min above average");
-  expect(rows[1]).toContain("92%24/25");
-  expect(rows[2]).toContain("84 min early10/25");
-  expect(host.querySelector(".h-ss-head b")?.textContent).toContain("High score");
+  expect(rows[0]).toBe("Asleep7 hr 20 min10 min above average");
+  expect(rows[1]).toBe("Efficiency92%1% above average");
+  expect(rows[2]).toBe("Bedtime84 min earlyAgainst your usual bedtime");
+  expect(host.querySelector(".h-ss-dial .h-ss-cap")?.textContent).toBe("Sleep score");
   const why = host.querySelector<HTMLButtonElement>(".h-ss .h-slp-why");
   const about = host.querySelector<HTMLElement>(".h-ss-about");
   expect(about?.hidden).toBe(true);
   await act(async () => why?.click());
   expect(about?.hidden).toBe(false);
-  expect(about?.textContent).toContain("It isn’t a medical assessment.");
+  expect(about?.textContent).toContain("It’s Good at 80 points or more");
+});
+
+const scored = (total: number, more: Partial<SleepBoard> = {}): SleepBoard => ({
+  summary: {
+    duration: null,
+    goal: null,
+    deviation: null,
+    regularity: null,
+    jetlag: null,
+    trend,
+    score: {
+      day: TODAY,
+      total,
+      asleep: 440,
+      duration: { points: 40, max: 50 },
+      efficiency: null,
+      bedtime: null,
+    },
+    recent: 7,
+  },
+  sources: [source],
+  ...more,
+});
+
+test("the score level is Good from 80, Fair from 60 and Poor below, and never shows the number", async () => {
+  for (const [total, word] of [
+    [80, "Good"],
+    [79, "Fair"],
+    [60, "Fair"],
+    [59, "Poor"],
+  ] as const) {
+    const { host } = await draw(scored(total));
+    expect(host.querySelector(".h-ss-n")?.textContent).toBe(word);
+    expect(host.querySelector(".h-ss-ring")?.getAttribute("aria-label")).toBe(`Sleep score: ${word}`);
+    expect(host.querySelector(".h-ss-main")?.textContent).not.toContain(String(total));
+    document.body.replaceChildren();
+  }
+});
+
+test("the level word is sized once for the widest level so it stays inside the ring", async () => {
+  const proto = SVGGraphicsElement.prototype;
+  const had = proto.getBBox;
+  proto.getBBox = function (this: SVGGraphicsElement) {
+    const size = Number.parseFloat(this.style.fontSize) || 30;
+    return { x: 0, y: 0, width: (this.textContent ?? "").length * size * 0.6, height: size } as DOMRect;
+  };
+  try {
+    const { host } = await draw(scored(90));
+    const word = host.querySelector<SVGTextElement>(".h-ss-n:not(.h-ss-probe)");
+    expect(Number.parseFloat(word?.style.fontSize ?? "")).toBeCloseTo((30 * 58) / 72);
+    expect(word?.getAttribute("textLength")).toBeNull();
+    expect(host.querySelector(".h-ss-probe")?.textContent).toBe("");
+  } finally {
+    proto.getBBox = had;
+  }
+});
+
+test("sources fold into one line that names each source once and opens to the list", async () => {
+  const other = { id: 2, connector: "whoop", externalId: "strap", name: "Strap", last: TODAY };
+  const twin = { ...source, id: 3, last: addDays(TODAY, -3) };
+  const board = scored(90, { sources: [source, other, twin] });
+  const { host } = await draw({
+    ...board,
+    summary: { ...board.summary, trend: trend.map((n, i) => ({ ...n, sourceId: (i % 3) + 1 })) },
+  });
+  const fold = host.querySelector<HTMLDetailsElement>("details.h-srcs");
+  expect(fold?.querySelector("summary")?.textContent).toBe("Sources: Ring and Strap");
+  expect(fold?.open).toBe(false);
+  await act(async () => fold?.querySelector("summary")?.click());
+  expect(fold?.open).toBe(true);
+  expect([...(fold?.querySelectorAll(".h-tag") ?? [])].map((e) => e.textContent)).toEqual(["Ring", "Strap"]);
 });
 
 test("compares the latest night in bed with earlier nights in bed only, and says when it matches the average", async () => {
