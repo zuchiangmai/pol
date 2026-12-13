@@ -1681,7 +1681,15 @@ export class AgentRunner {
 
     const now = this.now();
     this.store.inbox.enqueue(
-      { jobId: job.id, asker, prompt: text, at: now, live: samePiContext(job, opts), ...(opts?.uiLang && { uiLang: opts.uiLang }) },
+      {
+        jobId: job.id,
+        asker,
+        prompt: text,
+        ...(editorial && resumeSeq !== undefined && commandSeq === undefined ? { goalPrompt: message } : {}),
+        at: now,
+        live: samePiContext(job, opts),
+        ...(opts?.uiLang && { uiLang: opts.uiLang }),
+      },
       resumeSeq !== undefined ? "resume" : steering ? "steer" : "say",
     );
     let mergedTaint = intersectReaderScopes(job.taint, preparedAtts.attachmentTaint);

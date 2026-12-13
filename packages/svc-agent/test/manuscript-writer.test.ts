@@ -313,9 +313,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     30_000,
   );
 
-  test.each(["queued", "drafting", "scheduled", "resume", "unstable"])(
+  test.each(["queued", "drafting", "scheduled", "resume", "resume-edit", "unstable"])(
     "Pi rechecks the same public event and replaces only its unverified drafts on changes (%s)",
     async (when) => {
+      const resumed = when === "resume" || when === "resume-edit";
       const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
       const vm = createPiVm(join(dir, "vm"));
       const sandbox = vm.sandbox();
@@ -361,7 +362,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           async chat(req) {
             const answer = { text: "Prepared for review.", tokens: 100, model: "editor", cut: false };
             if (++calls % 2 === 0) {
-              if (calls === 2 && when !== "resume" && when !== "queued") latest = await changed();
+              if (calls === 2 && !resumed && when !== "queued") latest = await changed();
               if (calls === 4 && when === "unstable") await writeSpeech("The library opens on Friday.");
               return answer;
             }
@@ -386,7 +387,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                   { kind: "paragraph", text: `A new library opens on ${day}.` },
                   { kind: "image", asset: 1, caption: "Library" },
                 ]),
-                ...(when === "resume" && calls === 1
+                ...(resumed && calls === 1
                   ? []
                   : [draft("manuscript", [{ kind: "paragraph", text: `The reading room opens on ${day}.`, timeLabel: "0:01" }])]),
               ],
@@ -450,11 +451,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
           : await provider.call("start", input, ctx);
       if (typeof job !== "string") throw new Error("Missing event job");
       await runner.drain();
-      if (when === "resume") {
+      if (resumed) {
         expect(store.getJob(job)?.state).toBe("stopped");
         expect(store.getJob(job)?.deliverables).toHaveLength(1);
         latest = await changed();
-        await provider.call("say", { job, text: "Continue" }, ctx);
+        const text = when === "resume" ? "Continue" : "继续刚刚被中断的两篇稿件。保留时间码。";
+        await provider.call("say", { job, text }, ctx);
         await runner.drain();
       }
       const result = await provider.call("get", { job }, ctx);
@@ -462,6 +464,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       expect(packets.at(-1)).toContain("Tuesday");
       expect(packets.at(-1)).toContain("Reading room");
       expect(prompts.at(-1)).not.toContain("Monday");
+      if (when === "resume-edit") {
+        expect(prompts.at(-1)).toContain("保留时间码");
+        expect(prompts.at(-1)).not.toContain("last confirmed progress");
+      }
       expect(prompts.at(-1)).toMatch(/changed/i);
       expect(calls).toBe(when === "queued" ? 2 : 4);
       if (when === "unstable") {

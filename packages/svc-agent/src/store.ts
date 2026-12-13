@@ -1205,7 +1205,8 @@ export class AgentStore {
 
   recapPrompt(job: AgentJobRow) {
     const edits = this.db
-      .prepare(`select prompt from agent_inputs where job_id = ? and kind in ('say','steer')
+      .prepare(`select case when kind = 'resume' then goal_prompt else prompt end as prompt from agent_inputs
+        where job_id = ? and (kind in ('say','steer') or (kind = 'resume' and goal_prompt is not null))
         and state in ('consumed','delivering','interrupted') order by seq desc limit 16`)
       .all(job.id)
       .reverse()
