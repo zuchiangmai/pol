@@ -13,6 +13,7 @@ import type {
   RecordManualPublishInput,
   ReplyEntry,
   SocialPlatform,
+  ThreadSegment,
 } from "../model.ts";
 import { mediaForPlatform } from "../model.ts";
 import { draftHasVideo } from "../video.ts";
@@ -21,7 +22,7 @@ import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
 import { type PostFace, PostPage, postUiStore } from "./page.tsx";
 import { SIGN_IN_PARAMS, type SignInReturn, signInFrom } from "./sign-in.ts";
 import { isLocalVideoFile, readPostVideo } from "./video.ts";
-import { attachZuPostBridge } from "./zupost-bridge.ts";
+import { attachZuPostBridge, base64ToBytes } from "./zupost-bridge.ts";
 
 export const inject = ["slots", "model.post"];
 
@@ -409,6 +410,92 @@ export function apply(ctx: Context): void {
               ...(input.archiveDraft !== undefined ? { archiveDraft: input.archiveDraft } : {}),
             }),
           loadTapeQuotes: async (itemId) => (await cmds.loadTapeQuotes({ itemId })).quotes,
+          scheduleDraft: async (input) => {
+            const runAt = Math.round(input.runAt);
+            const segments: ThreadSegment[] = [];
+            for (let idx = 0; idx < input.segments.length; idx++) {
+              const seg = input.segments[idx];
+              if (!seg) continue;
+              const media: MediaAttachment[] = [];
+              for (const item of seg.media ?? []) {
+                const existingCid = item.cid?.trim() ?? "";
+                const rawBase64 = item.bytesBase64?.trim() ?? "";
+                if (rawBase64 && (!existingCid || item.origin === "local")) {
+                  const bytes = base64ToBytes(rawBase64);
+                  const mime = item.mime || "image/jpeg";
+                  const meta = mime.startsWith("image/") ? probeImageMeta(bytes) : undefined;
+                  const uploaded = await cmds.uploadMedia({
+                    bytes,
+                    mime,
+                    origin: item.origin ?? "local",
+                    ...(item.alt ? { alt: item.alt } : {}),
+                    ...(item.fromRef ? { fromRef: item.fromRef } : {}),
+                    ...(meta?.w ? { width: meta.w } : {}),
+                    ...(meta?.h ? { height: meta.h } : {}),
+                    size: bytes.byteLength,
+                  });
+                  media.push(uploaded);
+                } else if (existingCid) {
+                  media.push({
+                    cid: existingCid,
+                    mime: item.mime || "image/jpeg",
+                    origin: item.origin ?? "archive",
+                    ...(item.alt ? { alt: item.alt } : {}),
+                    ...(item.fromRef ? { fromRef: item.fromRef } : {}),
+                  });
+                }
+              }
+              segments.push({ id: `seg-${idx + 1}`, text: seg.text, media });
+            }
+            const created = await cmds.create({
+              segments: segments.map((s) => s.text),
+              scheduledAt: runAt,
+              targets: [...input.targets],
+            });
+            await cmds.update({
+              id: created.id,
+              segments,
+              targets: [...input.targets],
+              scheduledAt: runAt,
+              ...(input.title ? { title: input.title } : {}),
+              ...(input.eventId ? { event: input.eventId } : {}),
+              ...(input.fromRefs && input.fromRefs.length > 0 ? { from: [...input.fromRefs] } : {}),
+              ...(input.channel !== undefined ? { channel: input.channel } : {}),
+            });
+            const draftForSlides: PostDraft = model.sources.studio.getSnapshot().drafts.find((d) => d.id === created.id) ?? {
+              id: created.id,
+              ...(input.title ? { title: input.title } : {}),
+              segments,
+              targets: input.targets,
+              channel: input.channel ?? "",
+              insDark: false,
+              insTheme: "paper",
+              insCover: true,
+              insFrame: "matte",
+              xNumbered: false,
+              caption: "",
+              tag: "",
+              pinned: false,
+              updatedAt: Date.now(),
+              scheduledAt: runAt,
+              ...(input.eventId ? { event: input.eventId } : {}),
+              ...(input.fromRefs && input.fromRefs.length > 0 ? { from: input.fromRefs } : {}),
+            };
+            const cityHost = window.location.host || "zuchiangmai.com";
+            const insSlides = await uploadInsSlidesIfNeeded(draftForSlides, cityHost);
+            const res = await cmds.schedule({
+              id: created.id,
+              runAt,
+              ...(insSlides ? { insSlides } : {}),
+            });
+            return {
+              draftId: created.id,
+              runAt,
+              sentCount: res.sentCount,
+              errors: res.errors,
+            };
+          },
+          polishText: async (text, mode) => (await cmds.polish({ text, mode })).text,
         },
         {
           readEvents: () => model.sources.events.getSnapshot(),
