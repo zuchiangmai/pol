@@ -51,7 +51,7 @@ import {
   normalizePolishedArticleDeliverable,
   threadSegmentsToArticle,
 } from "./article.ts";
-import { recapEdition } from "./bridge-pairs.ts";
+import { ARTICLE_TARGET_ERROR, recapEdition, supportsDraft } from "./bridge-pairs.ts";
 import { receiptContext, serializeReceiptWrites } from "./bridge-receipts.ts";
 import { postCommands } from "./commands.ts";
 import { extractTapeQuotes, postMaterialsUnit } from "./materials.ts";
@@ -1058,6 +1058,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   const contentOf = (draft: PostDraft): ThreadSegment[] => {
     if (draft.format === "article") {
       if (!draftHasArticleContent(draft)) return [];
+      if (recapEdition(draft).edition) return [{ id: draft.id, ...articleToLongPostText(draft) }];
       const built = articleToThreadSegments(draft, draft.updatedAt || ctx.clock.now());
       return built.filter((s) => s.text.trim().length > 0 || s.media.length > 0);
     }
@@ -1065,6 +1066,7 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const postsFor = (draft: PostDraft, platform: SocialPlatform, insSlides: readonly MediaAttachment[] | undefined): SocialPost[] => {
+    if (!supportsDraft(draft, platform)) throw refusal(ARTICLE_TARGET_ERROR);
     if (draft.format === "article") {
       const long = articleToLongPostText(draft);
       const caption = (draft.caption.trim() || long.text).slice(0, 2200);
@@ -1648,6 +1650,7 @@ export function postStudio(ctx: PostCtx): PostModel {
             const combinedErrText = `${messageOf(firstErr)} ${errDetail}`.trim();
             const canFallbackThread =
               draft.format === "article" &&
+              !recapEdition(draft).edition &&
               target.platform === "x" &&
               skip === 0 &&
               activePosts.length === 1 &&

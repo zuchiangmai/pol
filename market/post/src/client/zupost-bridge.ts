@@ -17,7 +17,7 @@ import type {
   SocialPlatform,
   UpsertExternalReceiptInput,
 } from "../model.ts";
-import { creditsOf, materialEvent } from "../model.ts";
+import { articleParts, creditsOf, materialEvent } from "../model.ts";
 
 const BRIDGE_CHANNEL = "zupost-city-bridge";
 
@@ -51,7 +51,7 @@ interface CityAssetSummary {
   readonly source: { readonly kind: "url"; readonly url: string };
 }
 
-type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" | "caption" | "cite" | "slide" | "timeLabel"> & {
+type CityArticleBlock = Pick<ArticleBlock, "kind" | "text" | "level" | "width" | "cover" | "caption" | "cite" | "slide" | "timeLabel"> & {
   readonly assetCids?: readonly string[];
 };
 
@@ -71,6 +71,7 @@ interface CityDraftSummary extends RecapEdition, CreatorCredits {
   readonly articleLangs?: readonly string[];
   readonly articleRefs?: Readonly<Record<string, string>>;
   readonly articleBlocks?: readonly CityArticleBlock[];
+  readonly transcriptSlides?: number;
   readonly assetCids?: readonly string[];
   readonly assets?: readonly CityAssetSummary[];
 }
@@ -214,6 +215,11 @@ async function resizeImageBytes(
   } finally {
     bitmap.close();
   }
+}
+
+function bridgeMediaPath(cid: string, ext: string) {
+  const id = encodeURIComponent(cid);
+  return ext === "svg" ? `/.well-known/rasl/${id}` : `/.well-known/pol-social/media/${id}.${ext}`;
 }
 
 function mimeExtension(mime: string | undefined): string {
@@ -595,7 +601,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
             ...(item.height !== undefined ? { height: item.height } : {}),
             origin: pool === "private" ? "pod" : "archive",
             fromRef: item.ref,
-            source: { kind: "url", url: `/.well-known/pol-social/media/${cid}.${ext}` },
+            source: { kind: "url", url: bridgeMediaPath(cid, ext) },
           },
         }
       : {}),
@@ -608,7 +614,7 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
             size: deckDocFile?.size ?? item.size ?? 0,
             origin: pool === "private" ? "pod" : "archive",
             fromRef: item.ref,
-            source: { kind: "url", url: `/.well-known/pol-social/media/${docCid}.${docExt}` },
+            source: { kind: "url", url: bridgeMediaPath(docCid, docExt) },
           },
         }
       : {}),
@@ -616,11 +622,14 @@ function mapMaterialForZuPost(item: MaterialItem, pool: "archive" | "private"): 
 }
 
 export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string, PostDraft>): CityDraftSummary {
-  const segText = draft.segments
+  const recap = recapEdition(draft, drafts);
+  const segments = recap.edition ? [] : draft.segments;
+  const { body, ordered } = articleParts(draft.blocks);
+  const segText = segments
     .map((s) => s.text.trim())
     .filter(Boolean)
     .join("\n\n");
-  const blockText = (draft.blocks ?? [])
+  const blockText = body
     .map((b) => (b.text ?? "").trim())
     .filter(Boolean)
     .join("\n\n");
@@ -645,16 +654,17 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
       ...(width !== undefined ? { width } : {}),
       ...(height !== undefined ? { height } : {}),
       ...(fromRef ? { fromRef } : {}),
-      source: { kind: "url", url: `/.well-known/pol-social/media/${cid}.${ext}` },
+      source: { kind: "url", url: bridgeMediaPath(cid, ext) },
     });
   };
-  const articleBlocks = draft.blocks?.map((block): CityArticleBlock => {
+  const articleBlocks = ordered.map((block): CityArticleBlock => {
     const { kind, text, level, caption, cite, slide, timeLabel, width } = block;
     const media = [...(block.media ? [block.media] : []), ...(block.gallery ?? [])];
     for (const image of media) pushMedia(image, caption || title);
     const cids = [...new Set(media.map((m) => m.cid).filter(Boolean))];
     return {
       kind,
+      ...(kind === "image" && block.cover !== undefined ? { cover: block.cover } : {}),
       ...(text !== undefined ? { text } : {}),
       ...(level !== undefined ? { level } : {}),
       ...(caption ? { caption } : {}),
@@ -665,14 +675,15 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
       ...(cids.length > 0 ? { assetCids: cids } : {}),
     };
   });
-  for (const s of draft.segments) {
+  for (const s of segments) {
     for (const m of s.media) pushMedia(m, title);
   }
   const assetCids = assets.map((a) => a.cid);
   return {
     id: draft.id,
     ...creditsOf(draft),
-    ...recapEdition(draft, drafts),
+    ...recap,
+    ...(recap.edition === "manuscript" && draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     format: draft.format === "article" ? "article" : "short",
     title,
     lead: draft.lead ?? "",
@@ -759,7 +770,7 @@ function buildArchiveAssetSummary(cid: string, mime: string, name: string, size:
     size,
     origin: "archive",
     fromRef,
-    source: { kind: "url", url: `/.well-known/pol-social/media/${cid}.${ext}` },
+    source: { kind: "url", url: bridgeMediaPath(cid, ext) },
   };
 }
 
@@ -901,7 +912,7 @@ export function buildZuPostCityPayload(
   events?: PostEvents,
   viewerName?: string,
   deckArticles?: ReadonlyMap<string, DeckArticleContent>,
-): Readonly<Record<string, unknown>> {
+): Readonly<Record<string, unknown>> & { readonly drafts: readonly CityDraftSummary[] } {
   const allAccounts = snap.platforms.flatMap((p) => p.accounts);
   const cityHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "city" || a.owner === "delegated"));
   const delegatedHandles = handlesForAccounts(allAccounts.filter((a) => a.owner === "delegated"));

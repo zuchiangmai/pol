@@ -441,8 +441,19 @@ describe("dead-host offline cold read and local sign-off", () => {
                   { kind: "heading", level: 2, text: "Week One" },
                   { kind: "paragraph", text: "Residents assembled the community mesh and archive." },
                   { kind: "quote", text: "Own your keys on your own device.", cite: "Opening Circle" },
-                  { kind: "image", cid: "bafkreislidesvgcid0001", mime: "image/svg+xml", caption: "Slide 1 SVG", width: "wide" },
-                  { kind: "image", cid: "bafkreiheroimagecid0002", caption: "Workshop diagram", width: "wide" },
+                  {
+                    kind: "image",
+                    cid: "bafkreislidesvgcid0001",
+                    mime: "image/svg+xml",
+                    caption: "Slide 1 SVG",
+                    slide: 1,
+                    timeLabel: "0:09",
+                    cover: false,
+                    width: "wide",
+                  },
+                  { kind: "image", cid: "bafkreiheroimagecid0002", caption: "Workshop diagram", cover: true, width: "wide" },
+                  ...Array.from({ length: 150 }, (_, i) => ({ kind: "paragraph", text: `Section ${i}`, timeLabel: `${i}:10`, slide: 2 })),
+                  { kind: "paragraph", text: "https://city.example.org/archive/e/winter" },
                 ],
               }),
               createdAt: NOW - 2_000,
@@ -455,6 +466,14 @@ describe("dead-host offline cold read and local sign-off", () => {
                   alt: "Workshop diagram",
                 },
               ],
+            },
+            {
+              id: "over_limit",
+              kind: "post_article",
+              title: "Long transcript",
+              summary: "Needs splitting",
+              body: JSON.stringify({ blocks: Array.from({ length: 361 }, (_, i) => ({ kind: "paragraph", text: `Paragraph ${i}` })) }),
+              createdAt: NOW - 1_000,
             },
           ],
           events: [{ seq: 1, kind: "user", at: NOW - 8_000, data: '{"text":"Compile winter residency recap"}' }],
@@ -517,7 +536,7 @@ describe("dead-host offline cold read and local sign-off", () => {
     if (opened.ok) {
       expect(opened.data.plan).toHaveLength(2);
       expect(opened.data.checkpoints).toHaveLength(1);
-      expect(opened.data.deliverables).toHaveLength(1);
+      expect(opened.data.deliverables).toHaveLength(2);
     }
 
     const cps = await model.commands.checkpoints.run({});
@@ -538,7 +557,14 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(postDrafts[0]?.value.format).toBe("article");
     expect(postDrafts[0]?.value.title).toBe("Winter Residency Recap");
     const draftBlocks = postDrafts[0]?.value.blocks;
-    expect(Array.isArray(draftBlocks) && draftBlocks).toHaveLength(5);
+    expect(Array.isArray(draftBlocks) && draftBlocks).toHaveLength(156);
+    if (!Array.isArray(draftBlocks)) throw new Error("Missing Post blocks");
+    expect(draftBlocks[3]).toMatchObject({ cover: false, slide: 1, timeLabel: "0:09" });
+    expect(draftBlocks[4]).toMatchObject({ cover: true });
+    expect(draftBlocks.at(-2)).toMatchObject({ text: "Section 149", timeLabel: "149:10", slide: 2 });
+    expect(draftBlocks.at(-1)).toMatchObject({ text: "https://city.example.org/archive/e/winter" });
+    expect(await model.commands.adopt.run({ deliverableId: "over_limit" })).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(await deadHost.ctx.data.read("post/draft")).toHaveLength(1);
     const segments = postDrafts[0]?.value.segments;
     expect(Array.isArray(segments) && segments).toHaveLength(1);
     if (Array.isArray(segments) && segments[0] && typeof segments[0] === "object" && "media" in segments[0]) {

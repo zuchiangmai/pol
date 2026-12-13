@@ -98,6 +98,7 @@ export interface TargetOutcome {
 export type DraftFormat = "short" | "article";
 export type ArticleBlockKind = "heading" | "paragraph" | "quote" | "image" | "divider";
 export type ArticleFigureWidth = "column" | "wide";
+export const ARTICLE_BLOCK_LIMIT = 360;
 
 export interface ArticleBlock {
   readonly id: string;
@@ -106,12 +107,20 @@ export interface ArticleBlock {
   readonly html?: string;
   readonly level?: number;
   readonly media?: MediaAttachment;
+  readonly cover?: boolean;
   readonly gallery?: readonly MediaAttachment[];
   readonly width?: ArticleFigureWidth;
   readonly caption?: string;
   readonly cite?: string;
   readonly slide?: number;
   readonly timeLabel?: string;
+}
+
+export function articleParts(blocks: readonly ArticleBlock[] = []) {
+  const cover = blocks.find((b) => b.kind === "image" && b.cover === true && b.media);
+  if (!cover) return { cover, body: blocks, ordered: blocks };
+  const body = blocks.filter((b) => b !== cover);
+  return { cover, body, ordered: [cover, ...body] };
 }
 
 export interface DeckSlideAttachment {

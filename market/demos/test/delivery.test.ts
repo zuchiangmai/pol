@@ -1,6 +1,7 @@
 import { start } from "@pol/app-kit/testing";
 import { expect, test } from "vitest";
 import { adoptDeliverable } from "../src/adopt.ts";
+import { recapPath } from "../src/client/shared.ts";
 import * as demos from "../src/index.ts";
 import type { DemosDeliverable, DemosTaskDetail } from "../src/model.ts";
 import { projectHomeTurns } from "../src/turns.ts";
@@ -34,6 +35,48 @@ const task: DemosTaskDetail = {
   createdAt: now,
   updatedAt: now,
 };
+
+test("Open in Post follows refreshed sources without falling back to a withdrawn photograph", () => {
+  const trigger = (seq: number, cid: string) => ({
+    seq,
+    at: now + seq,
+    kind: "routine",
+    data: JSON.stringify({
+      recap: {
+        id: "ab".repeat(16),
+        from: [city + "~media"],
+        event: city + "~talk",
+        pictures: [{ cid, mime: "image/jpeg", size: 500, ref: city + "~media" }],
+      },
+    }),
+  });
+  const updated = {
+    ...task,
+    events: [trigger(1, "old"), trigger(2, "new")],
+    deliverables: [
+      {
+        ...notice,
+        kind: "post_article" as const,
+        body: JSON.stringify({
+          edition: "story",
+          blocks: [
+            { kind: "paragraph", text: "The workshop" },
+            { kind: "image", cid: "new" },
+          ],
+        }),
+      },
+      {
+        ...notice,
+        id: "talk",
+        kind: "post_article" as const,
+        body: JSON.stringify({ edition: "manuscript", blocks: [{ kind: "paragraph", timeLabel: "0:20", text: "The first question" }] }),
+      },
+    ],
+  };
+  expect(recapPath(updated)).toBe("/post/recap/job");
+  expect(recapPath({ ...updated, events: [...updated.events, trigger(3, "replacement")] })).toBeUndefined();
+  expect(recapPath({ ...updated, tainted: true })).toBeUndefined();
+});
 
 async function device() {
   const dev = start(demos, { city, me, now, roles: ["coordinator"], offline: true });

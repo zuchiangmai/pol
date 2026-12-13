@@ -180,3 +180,62 @@ test("with nothing shared the widget says so, and names no count for today", () 
   expect(box.querySelector(".dc-head-aside span")).toBeNull();
   expect(box.querySelector(".arc-w-all")).not.toBeNull();
 });
+
+test("the recording preview uses published languages and never guesses the transcript language from the first words", async () => {
+  const { tracksOf } = await import("../src/client/card.tsx");
+  const audio = world().blocks.get(data.AUDIO);
+  if (!audio) throw new Error("Missing recording");
+  const tape = {
+    ...data.TAPE,
+    tr: "",
+    trText: [],
+    segs: [{ t: 0, d: 1000, sp: "", text: "大家好 um well hello" }],
+    langs: new Map([
+      ["zh-Hans", new Map([[0, { text: "大家好。", of: "" }]])],
+      ["en", new Map([[0, { text: "Welcome.", of: "" }]])],
+    ]),
+  };
+  expect(tracksOf(audio, tape).map((track) => track.lines[0]?.text)).toEqual(["Welcome.", "大家好。"]);
+  expect(tracksOf(audio, { ...tape, langs: new Map() })).toEqual([]);
+});
+
+test.each(["card", "quick"])("the recording %s loads text once per revision even with a metadata-only tape", async (surface) => {
+  const { ArchiveRecordingsCard } = await import("../src/client/card.tsx");
+  const { ArchiveRecordingsQuick } = await import("../src/client/quick.tsx");
+  const w = world();
+  const withTape = (revision: string, loaded = false): Archive => ({
+    ...w,
+    tapes: new Map([[data.TAPE.id, { ...data.TAPE, revision, segs: loaded ? data.TAPE.segs : [] }]]),
+  });
+  const state = cell(withTape("first"));
+  const loadTapes = vi.fn(async () => undefined);
+  const props = {
+    ...standardKit({ useFile: () => undefined }),
+    mark: MARK,
+    name: "Recordings",
+    useArchive: hookOf(state),
+    useNames: hookOf(cell(NAMES)),
+    useNow: hookOf(cell(NOW)),
+    loadTapes,
+    t,
+  };
+  const box = document.createElement("div");
+  document.body.append(box);
+  root = createRoot(box);
+  await act(async () =>
+    root?.render(
+      surface === "card" ? (
+        <ArchiveRecordingsCard {...props} size="medium" />
+      ) : (
+        <ArchiveRecordingsQuick {...props} close={vi.fn()} go={vi.fn()} />
+      ),
+    ),
+  );
+  expect(loadTapes).toHaveBeenCalledWith([data.TAPE.id]);
+  await act(async () => state.set(withTape("first", true)));
+  expect(loadTapes).toHaveBeenCalledTimes(1);
+  await act(async () => state.set(withTape("translation", true)));
+  expect(loadTapes).toHaveBeenCalledTimes(2);
+  await act(async () => state.set(withTape("translation", true)));
+  expect(loadTapes).toHaveBeenCalledTimes(2);
+});

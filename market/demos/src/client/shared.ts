@@ -158,7 +158,7 @@ export function eventReview(task: DemosTaskDetail | undefined) {
 
 export function recapSourceFor(task: DemosTaskDetail | undefined) {
   if (task?.state !== "done" || task.tainted) return;
-  const trigger = task.events.find((event) => event.kind === "routine");
+  const trigger = task.events.findLast((event) => event.kind === "routine");
   return trigger && recapSource(trigger.data);
 }
 

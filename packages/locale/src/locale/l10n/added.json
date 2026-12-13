@@ -733,7 +733,13 @@
       "ctx": "Detail label: recording state"
     },
     {
-      "s": "Not available in {lang}. This is the original."
+      "s": "Translate the edited transcript into {lang}?"
+    },
+    {
+      "s": "The edited transcript will be sent to this city’s AI."
+    },
+    {
+      "s": "Translation stopped."
     },
     {
       "s": "The edited transcript isn’t ready yet"
@@ -12670,6 +12676,9 @@
     }
   ],
   "post": [
+    {
+      "s": "Choose a platform that supports articles."
+    },
     {
       "s": "Edited Transcript"
     },

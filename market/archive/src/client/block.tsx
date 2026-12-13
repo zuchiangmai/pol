@@ -8,12 +8,12 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { visibleSources } from "../sources.ts";
-import { DeckRead, TranslateBar, useTranscriptLang } from "./deck.tsx";
+import { DeckRead } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
 import { KindIcon, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
-import { endonym, trLines } from "./lib/flip.ts";
+import { endonym, formatDeckTranscriptText, manuscriptLang, trLines } from "./lib/flip.ts";
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import type { OpeningPage } from "./lib/opening-pages.ts";
@@ -28,11 +28,13 @@ import {
   speaker,
   transcriptFileName,
   usePlayableAudioUrl,
+  useRecordingFiles,
 } from "./lib/tape.ts";
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
 import { ago, Editable, Kv, Mine, PersonMark, Pic, Say } from "./parts.tsx";
+import { TranslateBar, useReading } from "./reading.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
 import { MaterialCredits } from "./sharer.tsx";
 import type { Ask } from "./sheets.tsx";
@@ -161,7 +163,7 @@ interface BlockProps {
     | "setCredits"
     | "articleLanguage"
   > &
-    Pick<ArchiveProps, "useStore" | "actions" | "usePref">;
+    Pick<ArchiveProps, "useStore" | "actions" | "usePref" | "useTranslateProgress">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -210,15 +212,14 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     [face],
   );
   const fillId = b && b.kind === "link" && b.by === w.me && b.state !== "drop" && b.may.see && !closed ? b.id : "";
-  const takeId = b && (b.kind === "audio" || b.kind === "deck") && b.take !== "" && b.state !== "drop" && b.may.see ? b.take : "";
+  useRecordingFiles(w, b, face.loadTapes);
   const reportId = b && b.kind === "report" && b.report && b.state !== "drop" && b.may.see ? b.report : "";
   const cacheCid = b && b.kind === "link" && b.linkCache?.file && b.state !== "drop" && b.may.see ? b.linkCache.file : "";
   useEffect(() => {
     if (fillId) void face.fillCard(fillId);
-    if (takeId) void face.loadTapes?.([takeId]);
     if (reportId) void face.loadReports?.([reportId]);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
-  }, [fillId, takeId, reportId, cacheCid, face]);
+  }, [fillId, reportId, cacheCid, face]);
   if (!b) return <p className="ar-none">{t("Item not found")}</p>;
   if (b.state === "drop") return <p className="ar-none">{t("This item was deleted.")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("Item not found")}</p>;
@@ -501,12 +502,13 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             <div className="ar-from">
               {sources.map(({ block: x, ref, lang }) => {
                 const target = blockHrefOf(w, x.id, undefined, chanCodes, blockCodes);
+                const language = lang !== undefined ? manuscriptLang(x, lang, w.here?.id) : undefined;
                 return (
                   <a key={ref} href={lang === undefined ? target : `${target}?article=${encodeURIComponent(lang)}`}>
                     {x.reel
                       ? nameOf(x, undefined, t)
                       : x.title || (x.kind === "image" ? t("Image") : x.kind === "video" ? t("Video") : (x.body || "").slice(0, 30))}
-                    {lang !== undefined ? ` · ${t("Edited transcript")} · ${lang ? endonym(lang) : t("Original")}` : null}
+                    {lang !== undefined ? ` · ${t("Edited transcript")} · ${language ? endonym(language) : t("Original")}` : null}
                   </a>
                 );
               })}
@@ -637,7 +639,8 @@ function Player({
       el.scrollIntoView({ block: "center" });
     }
   }, [cur]);
-  const [trLang, setTrLang] = useTranscriptLang(tp, face);
+  const { sync } = useReading(tp, face);
+  const trLang = sync.lang;
   const lines = useMemo(() => (tp ? trLines(tp, trLang) : []), [tp, trLang]);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
@@ -767,11 +770,16 @@ function Player({
                 />
               )
             ) : null}
-            {tp.segs.length > 0 ? (
+            {tp.segs.length > 0 && (!trLang || sync.versions.has(trLang)) ? (
               <button
                 type="button"
                 className="btn"
-                onClick={() => face.saveText(formatTranscriptText(tp, title, t, trHeading), transcriptFileName(title))}
+                onClick={() =>
+                  face.saveText(
+                    trLang ? formatDeckTranscriptText(tp, [], lines, title, trLang, t) : formatTranscriptText(tp, title, t, trHeading),
+                    transcriptFileName(title),
+                  )
+                }
               >
                 {t("Download transcript")}
               </button>
@@ -858,7 +866,7 @@ function Player({
       {tp.segs.length ? (
         <div className="ar-script-h">
           <h3 className="ar-side-h">{t("Transcript")}</h3>
-          <TranslateBar w={w} tp={tp} lang={trLang} onLang={setTrLang} translateTake={face.translateTake} toast={toast} t={t} />
+          <TranslateBar w={w} block={b} tp={tp} {...sync} translateTake={face.translateTake} toast={toast} t={t} />
         </div>
       ) : null}
       {tp.segs.length ? (
@@ -869,18 +877,14 @@ function Player({
                 {clock(s.t)}
               </button>
               {s.sp ? <b className="ar-sp">{speaker(tp, s.sp, t)}</b> : <span />}
-              {trLang ? (
-                <span className={`ar-line${s.state === "none" ? " dim" : ""}`} lang={s.state === "none" ? undefined : trLang}>
-                  {s.state === "none" ? s.text : s.tr}
-                </span>
-              ) : (
-                <span className="ar-line">{s.text}</span>
-              )}
+              <span className={`ar-line${s.state === "none" ? " dim" : ""}`} lang={trLang || undefined}>
+                {s.tr || "…"}
+              </span>
             </li>
           ))}
         </ol>
       ) : null}
-      {tp.trText.length && !tp.langs.has(tp.tr) ? (
+      {!trLang && tp.trText.length && !tp.langs.has(tp.tr) ? (
         <div className="ar-trs">
           <h3 className="ar-side-h">{t("Translation · {lang}", { lang: fmt.language(tp.tr, lang()) })}</h3>
           {tp.trText.map((x) => (

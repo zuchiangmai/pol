@@ -182,6 +182,7 @@ function buildAuthorSystemPrompt(
       : "- Never embed the same slide number more than once.";
   return [
     `You are a senior publication editor turning ${chunkTotal > 1 ? `part ${chunkIndex + 1} of ${chunkTotal} of ` : ""}a recorded talk and ${pages}-slide presentation (total duration ${formatClock(durMs)}) into a full-fidelity, richly illustrated edited talk manuscript in ${outLang}.`,
+    `Write every heading, caption and passage in ${outLang}. Translate all other languages in the source, including changes of language within a sentence. Keep proper names and technical terms accurate.`,
     "Core editorial standard — FULL-FIDELITY EDITED TRANSCRIPT, NEVER A SHORT SUMMARY:",
     "- This is substantively a complete, logically reorganized edited transcript that reads like a high-craft long-form article.",
     "- Preserve the speaker's own first-person voice ('I' / '我'; for multi-speaker events, organize clearly by speaker/topic while keeping each speaker's full argument).",
@@ -335,7 +336,7 @@ export async function composeManuscript(params: {
     return article;
   };
 
-  let primary = existing.get("");
+  let primary = existing.get(primaryLang);
   if (!primary) {
     const chunks = splitTranscript(transcript, chunkChars);
     const used = new Set<number>();
@@ -411,8 +412,8 @@ export async function composeManuscript(params: {
     }
   }
   if (!translation || issues(translation, bounds, primary).length) throw new Error("Incomplete manuscript translation");
-  const result = new Map<string, Manuscript>([["", primary]]);
-  if (primaryLang === "zh-Hans") result.set(primaryLang, primary);
-  result.set(secondaryLang, translation);
-  return result;
+  return new Map([
+    [primaryLang, primary],
+    [secondaryLang, translation],
+  ]);
 }

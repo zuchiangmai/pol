@@ -97,6 +97,8 @@ const SttJob = s.object({
   take: s.string(600),
   n: s.int(),
   job: s.string(200),
+  editionCity: s.optional(s.text(600)),
+  editions: s.optional(s.array(s.object({ lang: s.oneOf("en", "zh-Hans"), attempts: s.int() }), 2)),
   mode: s.optional(s.oneOf("fill", "retry", "replace")),
   source: s.optional(s.text(64)),
   paused: s.optional(s.boolean()),

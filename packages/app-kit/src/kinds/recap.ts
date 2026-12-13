@@ -65,15 +65,20 @@ const RecapBlock = s.object({
   level: s.optional(s.int()),
   slide: s.optional(s.int()),
   cid: s.optional(s.string(200)),
+  cover: s.optional(s.boolean()),
 });
 export const RecapEdition = s.object({
   edition: s.oneOf("story", "manuscript"),
   verbatim: s.optional(s.boolean()),
   slideCount: s.optional(s.int()),
   lead: s.optional(s.string(1000)),
-  blocks: s.array(RecapBlock, 120),
+  blocks: s.array(RecapBlock, 360),
 });
 export type RecapEdition = Infer<typeof RecapEdition>;
+
+export function recapProse(text: unknown): string {
+  return typeof text === "string" ? text.replace(/https?:\/\/\S+/giu, "").trim() : "";
+}
 
 export function readRecapEdition(raw: string, source: RecapSource): RecapEdition | undefined {
   let draft: unknown;
@@ -84,7 +89,7 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
   }
   if (!RecapEdition.is(draft)) return;
   const { blocks, edition } = draft;
-  if (!blocks.some((b) => b.kind === "paragraph" && b.text?.trim())) return;
+  if (!blocks.some((b) => b.kind === "paragraph" && (draft.verbatim ? b.text?.trim() : recapProse(b.text)))) return;
   const images = blocks.filter((b) => b.kind === "image");
   if (draft.verbatim) {
     const pages = source.pictures.filter((p) => p.slide && p.slide > 0);
@@ -92,7 +97,14 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
     if (images.some((b) => !pages.some((p) => p.cid === b.cid && p.slide === b.slide))) return;
     if (blocks.some((b) => b.kind !== "image" && (b.kind !== "paragraph" || !b.timeLabel))) return;
   } else if (images.length > 20 || images.some((b) => !source.pictures.some((p) => p.cid === b.cid))) return;
-  if (edition === "story" && images.length === 0) return;
+  const covers = blocks.filter((b) => b.cover);
+  if (
+    (draft.verbatim && covers.length) ||
+    covers.length > 1 ||
+    covers.some((b) => b.kind !== "image" || images.some((i) => i !== b && i.cid === b.cid))
+  )
+    return;
+  if (edition === "story" && !images.some((b) => !b.cover)) return;
   if (edition === "manuscript" && !blocks.some((b) => b.timeLabel && (b.kind === "paragraph" || b.kind === "quote"))) return;
   if (blocks.some((b) => (b.kind !== "divider" && b.kind !== "image" && !b.text?.trim()) || (b.kind === "quote" && !b.timeLabel))) return;
   return draft;
@@ -108,7 +120,7 @@ export function recapEditions(items: readonly { kind: string; body: string; titl
   const prose = (draft: RecapEdition) =>
     draft.blocks
       .filter((b) => b.kind === "paragraph" || b.kind === "quote")
-      .map((b) => b.text)
+      .map((b) => recapProse(b.text))
       .join("")
       .replace(/\s+/g, "")
       .toLowerCase();

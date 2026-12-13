@@ -30,7 +30,7 @@ const tapeOf = (segs: ArcTape["segs"], langs: ArcTape["langs"]): ArcTape => ({
 });
 
 describe("a transcript read in another language", () => {
-  test("a line shows its kept translation exactly when that was made from the sentence now said, by V0.3's sentence or V0.2's fingerprint; any other line shows the original (fix d3a406f15, fix c6f5595fe)", () => {
+  test("a line shows its kept translation exactly when that was made from the sentence now said, by V0.3's sentence or V0.2's fingerprint; any other line is marked missing (fix d3a406f15, fix c6f5595fe)", () => {
     fc.assert(
       fc.property(fc.array(lineArb, { minLength: 1, maxLength: 8 }), fc.constantFrom(...LANGS), (lines, lang) => {
         const segs = lines.map(({ text }, i) => ({ t: i * 1000, d: 900, sp: "", text }));
@@ -63,7 +63,7 @@ describe("a transcript read in another language", () => {
     );
   });
 
-  test("it opens on the language last chosen when this transcript keeps it, else on the reader's own when kept, else on the original, and always on one it keeps (fix ff0fa50e2)", () => {
+  test("it opens on the language last chosen when this transcript keeps it, else on the reader's own, English, Chinese, or another available language (fix ff0fa50e2)", () => {
     const codeArb = fc.constantFrom(...LANGS, "zh", "fr");
     fc.assert(
       fc.property(
@@ -74,10 +74,11 @@ describe("a transcript read in another language", () => {
           const kept = new Map<string, boolean>(keptCodes.map((code) => [code, true]));
           const same = (code: string): string => (code === "zh" ? "zh-Hans" : code);
           const opened = firstLang(kept, chosen, mine);
-          expect(opened === "" || kept.has(opened)).toBe(true);
-          if (chosen === "") expect(opened).toBe("");
-          else if (chosen !== undefined && kept.has(same(chosen))) expect(opened).toBe(same(chosen));
-          else expect(opened).toBe(kept.has(same(mine)) ? same(mine) : "");
+          expect(opened === "" ? kept.size === 0 : kept.has(opened)).toBe(true);
+          if (chosen && kept.has(same(chosen))) expect(opened).toBe(same(chosen));
+          else if (kept.has(same(mine))) expect(opened).toBe(same(mine));
+          else if (mine.startsWith("zh") && (kept.has("zh-Hans") || kept.has("zh-Hant"))) expect(opened).toMatch(/^zh-/);
+          else if (kept.has("en")) expect(opened).toBe("en");
         },
       ),
       { numRuns: 200 },

@@ -1,4 +1,5 @@
 import { asArray, asObject } from "@pol/svc-kit";
+import { sessionBytes } from "./recap-reading.ts";
 import type { SandboxStagedFile } from "./sandbox.ts";
 
 const PREVIEW_LIMIT_BYTES = 80 * 1024;
@@ -58,7 +59,10 @@ export async function stageRecapPreviews(files: readonly SandboxStagedFile[]): P
   if (!packet || !pictures) return files;
   const refs = new Set(pictures.flatMap((pic) => [pic?.path, ...(asArray(pic?.embeddedImages) ?? [])]));
   const visuals = files.filter((f) => photoPath.test(f.path) && refs.has(`/workspace/${f.path}`));
-  if (visuals.length <= CELLS && visuals.reduce((sum, file) => sum + file.bytes.byteLength, 0) <= 256 * 1024) return files;
+  if (visuals.length <= CELLS && visuals.reduce((sum, file) => sum + file.bytes.byteLength, 0) <= 256 * 1024) {
+    if (manifest.bytes.length < 40 * 1024) return files;
+    return files.map((file) => (file === manifest ? { path: manifest.path, bytes: sessionBytes(packet) } : file));
+  }
   const cells = new Map<string, Cell>();
   const remaining = files.filter((f) => !visuals.includes(f) && f !== manifest);
   for (let i = 0; i < visuals.length; i += CELLS) {
@@ -81,5 +85,5 @@ export async function stageRecapPreviews(files: readonly SandboxStagedFile[]): P
       delete pic.embeddedImages;
     }
   }
-  return [{ path: manifest.path, bytes: Buffer.from(JSON.stringify(packet)) }, ...remaining];
+  return [{ path: manifest.path, bytes: sessionBytes(packet) }, ...remaining];
 }

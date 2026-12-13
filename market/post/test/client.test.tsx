@@ -182,15 +182,34 @@ test("post interface plugin registers into main when model arrives and unregiste
     targets: [],
     event: "did:zu:ada~session",
     from: ["did:zu:ada~take"],
-    blocks: [{ id: "p1", kind: "paragraph" as const, text: `${edition} text` }],
+    blocks: [
+      { id: "banner", kind: "image" as const, media: { cid: "banner", mime: "image/jpeg" }, cover: true, caption: `${edition} cover` },
+      { id: "photo", kind: "image" as const, media: { cid: "photo", mime: "image/jpeg" }, caption: "Opening scene" },
+      ...Array.from({ length: 132 }, (_, i) => ({ id: `p${i}`, kind: "paragraph" as const, text: `${edition} paragraph ${i}` })),
+    ],
   }));
   studioCell.set({ ...SNAP, drafts: [...SNAP.drafts, ...pair] });
   frame.open("post", "recap/recap-1");
   await vi.waitFor(() => expect(syncRecaps).toHaveBeenCalledWith("recap-1", undefined));
   const partner = () => [...frame.box.querySelectorAll<HTMLButtonElement>(".ps-linked-pill .ps-link-inline")][0];
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Transcript"));
+  const sheet = () => frame.box.querySelector(".ps-substack-sheet");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("story paragraph 131"));
+  expect(sheet()?.querySelector("figure")?.textContent).toContain("story cover");
+  expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).not.toContain("story cover");
+  expect(frame.box.querySelector(".ps-substack-bar")?.textContent).not.toContain("Thread");
   partner()?.click();
   await vi.waitFor(() => expect(partner()?.textContent).toBe("Edited Article"));
+  await vi.waitFor(() => expect(sheet()?.querySelector(".ps-substack-prose")?.textContent).toContain("manuscript paragraph 131"));
+  expect(sheet()?.querySelector("figure")?.textContent).toContain("manuscript cover");
+  const distribute = frame.box.querySelector<HTMLButtonElement>(".ps-ed-distribute");
+  distribute?.click();
+  await vi.waitFor(() =>
+    expect([...frame.box.querySelectorAll(".ps-comp-tab")].map((tab) => tab.textContent)).toEqual(["X Articles", "Substack"]),
+  );
+  expect(frame.box.querySelector(".ps-article-proof")?.textContent).toContain("manuscript paragraph 131");
+  expect(frame.box.querySelector(".ps-article-proof")?.textContent?.match(/manuscript cover/g)).toHaveLength(1);
+  expect(frame.box.querySelector(".ps-article-proof")?.textContent).toContain("Opening scene");
   frame.open("other");
   await vi.waitFor(() => expect(frame.box.querySelector(".ps-shell")).toBeNull());
   const cards = pair.map((d) =>

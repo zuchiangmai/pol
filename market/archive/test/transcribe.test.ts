@@ -156,6 +156,509 @@ function reopen(from: ReturnType<typeof open>, service?: FakeService) {
   return next;
 }
 
+describe("recording editions", () => {
+  const mixed: FakeService = async (call) =>
+    call === "start"
+      ? { job: "mixed" }
+      : {
+          done: true,
+          tokens: [
+            { text: "Um, 今天 we meet.", start: 150, end: 900, speaker: "1" },
+            { text: "对, at noon.", start: 2100, end: 2900, speaker: "2" },
+          ],
+        };
+
+  const inputOf = (input: unknown) => {
+    const serialized = JSON.stringify(input);
+    return {
+      lang: /目标语言：([\w-]+)/.exec(serialized)?.[1],
+      times: [...serialized.matchAll(/\[(\d+)\] /g)].map((m) => Number(m[1])),
+    };
+  };
+  const audio = { kind: "audio", bytes: MP3, type: "audio/mpeg", dur: 3000, name: "talk.mp3" } as const;
+  const upload = async (api: ArchiveDriver, read: () => Promise<Archive>, priv = false) => {
+    await read();
+    const id = await api.addItem(EVENT, audio, priv);
+    const takeId = (await read()).blocks.get(id)?.take;
+    if (!takeId) throw new Error("Missing audio");
+    return takeId;
+  };
+
+  test.each(["standalone", "slides"])("%s uploads keep mixed speech and generate two edited, timed editions once", async (kind) => {
+    const requests: ReturnType<typeof inputOf>[] = [];
+    const { api, read, device } = open({
+      services: {
+        stt: mixed,
+        ai: async (_, input) => {
+          const request = inputOf(input);
+          requests.push(request);
+          const texts = request.lang === "en" ? ["We meet today.", "Yes, at noon."] : ["今天见面。", "对，正午。"];
+          return { text: JSON.stringify({ segs: request.times.map((t, i) => ({ t, text: texts[i] })) }), cut: false };
+        },
+      },
+    });
+    const takeId = kind === "slides" ? await deckWithAudio(api, read) : await upload(api, read);
+    const done = await until(read, (w) => w.tapes.get(takeId)?.langs.size === 2);
+    const tape = done.tapes.get(takeId);
+    expect(tape?.segs.map(({ t, text }) => [t, text])).toEqual([
+      [150, "Um, 今天 we meet."],
+      [2100, "对, at noon."],
+    ]);
+    expect(requests).toEqual([
+      { lang: "en", times: [150, 2100] },
+      { lang: "zh-Hans", times: [150, 2100] },
+    ]);
+    expect(tape?.langs.get("en")?.get(150)).toEqual({ text: "We meet today.", of: "Um, 今天 we meet." });
+    expect(tape?.langs.get("zh-Hans")?.get(2100)).toEqual({ text: "对，正午。", of: "对, at noon." });
+    expect(await api.translateTake(takeId, "zh")).toEqual({ done: 0, total: 0 });
+    await api.loadTapes([takeId]);
+    expect(requests).toHaveLength(2);
+    expect(device.records("arc/tr")).toHaveLength(2);
+    device.dispose();
+  });
+
+  test("partial replies save only returned lines, concurrent retries share one request and other languages need a write", async () => {
+    const requests: ReturnType<typeof inputOf>[] = [];
+    const { api, read, device } = open({ services: { stt: mixed } });
+    const id = await upload(api, read);
+    await until(read, (w) => w.tapes.get(id)?.text === true);
+    device.serve("ai", async (_, input) => {
+      const req = inputOf(input);
+      requests.push(req);
+      const times = requests.length === 1 ? req.times.slice(0, 1) : req.times;
+      return { text: JSON.stringify({ segs: times.map((t) => ({ t, text: `Texte ${t}` })) }), cut: false };
+    });
+    await api.loadTapes([id]);
+    await read();
+    expect(requests).toEqual([]);
+    expect(await api.translateTake(id, "fr")).toEqual({ done: 1, total: 2 });
+    expect((await read()).tapes.get(id)?.langs.get("fr")?.size).toBe(1);
+    await Promise.all([api.translateTake(id, "fr"), api.translateTake(id, "fr")]);
+    expect(requests).toEqual([
+      { lang: "fr", times: [150, 2100] },
+      { lang: "fr", times: [2100] },
+    ]);
+    expect((await read()).tapes.get(id)?.langs.get("fr")?.size).toBe(2);
+    device.dispose();
+  });
+
+  test("private audio is not submitted to city speech or translation services", async () => {
+    const speech = stt();
+    const ai = vi.fn(async () => ({ text: "{}", cut: false }));
+    const { api, read, device } = open({ services: { stt: speech.fake, ai } });
+    const id = await upload(api, read, true);
+    await read();
+    expect(speech.started).toHaveLength(0);
+    await expect(api.translateTake(id, "en")).rejects.toThrow("permission");
+    expect(ai).not.toHaveBeenCalled();
+    device.dispose();
+  });
+
+  const slides = { title: "Demo", bytes: PDF, name: "deck.pdf", type: "application/pdf", pages: 2 };
+
+  test.each(["private", "hide", "drop", "private deck", "presentation link"])(
+    "adding public event materials never transcribes restricted audio (%s)",
+    async (source) => {
+      const speech = stt();
+      const { api, read, device } = open({ services: { stt: speech.fake } });
+      await read();
+      const id =
+        source === "private deck"
+          ? await api.addDeck(EVENT, { ...slides, title: "Private", audio: { ...audio, mime: audio.type } }, true)
+          : await api.addItem(EVENT, audio, true);
+      const take = (await read()).blocks.get(id)?.take;
+      if (!take) throw new Error("Missing recording");
+      device.tick(5000);
+      if (source === "hide" || source === "drop") {
+        await api.mark(id, "open");
+        device.tick(100);
+        await api.mark(id, source);
+      }
+      const added =
+        source === "presentation link"
+          ? await api.addItem(EVENT, { kind: "link", url: "https://docs.google.com/presentation/d/deck-id/edit" })
+          : await api.addDeck(EVENT, slides, false);
+      const after = await read();
+      expect(after.blocks.get(added)?.take).toBe("");
+      expect(speech.started).toHaveLength(0);
+      expect(after.tapes.get(take)?.segs).toHaveLength(0);
+      expect(after.tapes.get(take)?.text).toBeUndefined();
+      expect(after.stt?.has(take)).not.toBe(true);
+      device.dispose();
+    },
+  );
+
+  test("an owner can explicitly transcribe a private recording without starting editions", async () => {
+    const speech = stt();
+    const ai = vi.fn(async () => ({ text: "{}", cut: false }));
+    const { api, read, device } = open({ services: { stt: speech.fake, ai } });
+    const id = await upload(api, read, true);
+    await api.transcribeTake(id);
+    expect(speech.started).toHaveLength(1);
+    expect((await read()).tapes.get(id)?.text).toBe(true);
+    expect(ai).not.toHaveBeenCalled();
+    device.dispose();
+  });
+
+  test("a public deck still fills the only public recording at the event", async () => {
+    const { api, read, device } = open();
+    const id = await upload(api, read);
+    device.tick(5000);
+    const speech = stt();
+    device.serve("stt", speech.fake);
+    await api.addDeck(EVENT, slides);
+    const after = await until(read, (w) => w.tapes.get(id)?.text === true);
+    expect(speech.started).toHaveLength(1);
+    expect(after.tapes.get(id)?.segs).toHaveLength(2);
+    device.dispose();
+  });
+
+  test.each(["retry", "start", "get", "save"])("stops automatic transcription if visibility changes during %s", async (phase) => {
+    const calls: string[] = [];
+    const ai = vi.fn(async () => ({ text: "{}", cut: false }));
+    const { api, read, device } = open({ services: { ai } });
+    const restrict = async () => {
+      const card = [...api.sources.archive.getSnapshot().blocks.values()].find((b) => b.kind === "audio");
+      if (!card) throw new Error("Missing recording");
+      device.seed(ALICE, { type: "arc/mark", key: card.ref, to: CITY, at: NOW + 6000, body: { to: "mine" } });
+      await read();
+    };
+    device.serve("stt", async (action) => {
+      calls.push(action);
+      if (phase === "retry" && calls.length === 1) {
+        await restrict();
+        throw new Error("Busy");
+      }
+      if (phase === action) await restrict();
+      if (action === "start") return { job: "one" };
+      if (phase === "save") {
+        const put = device.ctx.files.put;
+        vi.spyOn(device.ctx.files, "put").mockImplementationOnce(async (...args) => {
+          await restrict();
+          return put(...args);
+        });
+      }
+      return { done: true, tokens: TOKENS };
+    });
+    const id = await upload(api, read);
+    const after = await until(read, (w) => w.stt?.get(id) !== "");
+    expect(calls).toEqual(phase === "start" || phase === "retry" ? ["start"] : ["start", "get"]);
+    expect(after.tapes.get(id)?.segs).toHaveLength(0);
+    expect(after.tapes.get(id)?.text).toBeUndefined();
+    if (phase !== "retry") {
+      await api.transcribeTake(id);
+      expect(calls.filter((action) => action === "start")).toHaveLength(1);
+      expect((await read()).tapes.get(id)?.segs).toHaveLength(2);
+    }
+    expect(ai).not.toHaveBeenCalled();
+    device.dispose();
+  });
+
+  test("reopening a now-private recording waits for an explicit retry and reuses its speech job", async () => {
+    const held = stt(true);
+    const one = open({ services: { stt: held.fake } });
+    const id = await upload(one.api, one.read);
+    const card = [...(await one.read()).blocks.values()].find((b) => b.kind === "audio" && b.take === id);
+    if (!card) throw new Error("Missing recording");
+    expect(held.started).toHaveLength(1);
+    one.device.dispose();
+    held.finish();
+    const speech = vi.fn(stt().fake);
+    const two = reopen(one, speech);
+    two.device.seed(ALICE, { type: "arc/mark", key: card.ref, to: CITY, at: NOW + 5000, body: { to: "mine" } });
+    expect((await two.read()).blocks.get(card.id)?.private).toBe(true);
+    expect(speech).not.toHaveBeenCalled();
+    await two.api.transcribeTake(id);
+    expect(speech.mock.calls.map(([action]) => action)).toEqual(["get"]);
+    expect((await two.read()).tapes.get(id)?.segs).toHaveLength(2);
+    two.device.dispose();
+  });
+
+  test("manual transcription of an older recording does not start paid editions", async () => {
+    const ai = vi.fn(async () => ({ text: "{}", cut: false }));
+    const { api, read, device } = open({ services: { ai } });
+    const id = await upload(api, read);
+    device.serve("stt", mixed);
+    await api.transcribeTake(id);
+    await read();
+    expect(ai).not.toHaveBeenCalled();
+    expect((await read()).tapes.get(id)?.segs).toHaveLength(2);
+    device.dispose();
+  });
+
+  test("retries a missing line and a temporary failure once on upload", async () => {
+    const requests: ReturnType<typeof inputOf>[] = [];
+    const { api, read, device } = open({
+      services: {
+        stt: mixed,
+        ai: async (_, input) => {
+          const req = inputOf(input);
+          const first = !requests.some((row) => row.lang === req.lang);
+          requests.push(req);
+          if (req.lang === "zh-Hans" && first) throw Object.assign(new Error("Busy"), { word: "busy" });
+          const times = first ? req.times.slice(0, 1) : req.times;
+          return { text: JSON.stringify({ segs: times.map((t) => ({ t, text: `Line ${t}` })) }), cut: false };
+        },
+      },
+    });
+    const id = await upload(api, read);
+    const w = await until(read, (x) => x.tapes.get(id)?.langs.get("zh-Hans")?.size === 2);
+    expect(w.tapes.get(id)?.langs.get("en")?.size).toBe(2);
+    expect(requests.filter((req) => req.lang === "en").map((req) => req.times)).toEqual([[150, 2100], [2100]]);
+    expect(requests.filter((req) => req.lang === "zh-Hans")).toHaveLength(2);
+    expect(w.editionRetries?.has(id)).not.toBe(true);
+    device.dispose();
+  });
+
+  test.each(["full", "offline"])(
+    "a persistent %s response leaves a manual retry and no charges from reading or reopening",
+    async (word) => {
+      const calls: string[] = [];
+      const fail: FakeService = async (_, input) => {
+        calls.push(inputOf(input).lang ?? "");
+        throw Object.assign(new Error(word), { word });
+      };
+      const one = open({ services: { stt: mixed, ai: fail } });
+      const id = await upload(one.api, one.read);
+      const paused = await until(one.read, (w) => w.editionRetries?.has(id) === true);
+      expect(paused.editionRetries?.get(id)).toEqual(["en", "zh-Hans"]);
+      const attempts = calls.length;
+      expect(attempts).toBe(word === "full" ? 1 : 4);
+      one.device.dispose();
+      const two = reopen(one);
+      two.device.serve("ai", fail);
+      await two.read();
+      await two.api.loadTapes([id]);
+      expect((await two.read()).editionRetries?.get(id)).toEqual(["en", "zh-Hans"]);
+      expect(calls).toHaveLength(attempts);
+      two.device.serve("ai", async (_, input) => ({
+        text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: `Line ${t}` })) }),
+        cut: false,
+      }));
+      await two.api.translateTake(id, "en");
+      expect((await two.read()).editionRetries?.get(id)).toEqual(["zh-Hans"]);
+      await two.api.translateTake(id, "zh");
+      expect((await two.read()).editionRetries?.has(id)).not.toBe(true);
+      expect(two.device.kept.get("arc/pref\u0000stt")).toEqual({ stt: [] });
+      two.device.dispose();
+    },
+  );
+
+  const articleBytes = (lang: string) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        lang,
+        title: "Title",
+        lead: "Lead",
+        sections: [{ title: "Chapter", t: 0, slide: 1, paragraphs: [{ t: 0, text: "Paragraph." }] }],
+      }),
+    );
+
+  test("uploading, translating and opening a selected deck never download unrelated manuscripts", async () => {
+    const { api, read, device } = open({
+      services: {
+        stt: mixed,
+        ai: async (_, input) => ({
+          text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: `Line ${t}` })) }),
+          cut: false,
+        }),
+      },
+    });
+    await read();
+    const cards = new Map<string, Uint8Array>();
+    const addRemote = (key: string, deck: string, lang: string) => {
+      const file = `remote-${key}`;
+      const bytes = articleBytes(lang);
+      cards.set(file, bytes);
+      device.seed(ALICE, { type: "arc/article", key, to: CITY, at: NOW + 1000, body: { deck, lang, file, size: bytes.length } });
+    };
+    const local = device.ctx.files.read;
+    const fetches: string[] = [];
+    vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+      if (cards.has(cid)) {
+        fetches.push(cid);
+        return cards.get(cid);
+      }
+      return local(cid);
+    });
+    const other = await api.addDeck(EVENT, { title: "Other", bytes: PDF, name: "other.pdf", type: "application/pdf", pages: 2 });
+    const otherRef = (await read()).blocks.get(other)?.ref;
+    if (!otherRef) throw new Error("Missing unrelated deck");
+    const unsubscribe = api.sources.archive.subscribe(() => undefined);
+    addRemote("other", otherRef, "en");
+    const take = await deckWithAudio(api, read);
+    const ready = await until(read, (w) => w.tapes.get(take)?.langs.size === 2);
+    expect(fetches).toEqual([]);
+    const deck = [...ready.blocks.values()].find((b) => b.kind === "deck" && b.take === take);
+    if (!deck) throw new Error("Missing deck");
+    addRemote("selected", deck.ref, "en");
+    addRemote("another-language", deck.ref, "ja");
+    await read();
+    await api.translateTake(take, "de");
+    expect(fetches).toEqual([]);
+    await unwrapOutcome(api.commands.translate.run({ takeId: deck.id, part: "article", lang: "fr" }));
+    expect(fetches).toEqual(["remote-selected"]);
+    await api.loadTapes([take]);
+    expect(fetches).toEqual(["remote-selected"]);
+    await api.loadTapes([deck.id]);
+    expect(fetches).toEqual(["remote-selected", "remote-another-language"]);
+    expect((await read()).blocks.get(deck.id)?.articles?.get("ja")?.title).toBe("Title");
+    await api.loadTapes([take]);
+    expect(fetches).not.toContain("remote-other");
+    unsubscribe();
+    device.dispose();
+  });
+
+  test.each(["read", "reply"])("stops article generation when the deck becomes private during %s", async (phase) => {
+    const { api, read, device } = open();
+    await read();
+    const id = await api.addDeck(EVENT, { title: "Session", bytes: PDF, name: "deck.pdf", type: "application/pdf", pages: 2 });
+    const deck = (await read()).blocks.get(id)?.ref;
+    if (!deck) throw new Error("Missing deck");
+    const hide = async () => {
+      device.seed(ALICE, { type: "arc/mark", key: deck, to: CITY, at: NOW + 2000, body: { to: "mine" } });
+      await read();
+    };
+    const bytes = articleBytes("en");
+    const local = device.ctx.files.read;
+    vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+      if (cid !== "remote-article") return local(cid);
+      if (phase === "read") await hide();
+      return bytes;
+    });
+    device.seed(ALICE, {
+      type: "arc/article",
+      key: "source",
+      to: CITY,
+      at: NOW + 1000,
+      body: { deck, lang: "en", file: "remote-article", size: bytes.length },
+    });
+    await read();
+    let requests = 0;
+    device.serve("ai", async (_, input) => {
+      requests++;
+      if (phase === "reply") await hide();
+      return { text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: "Line" })) }), cut: false };
+    });
+    const result = await api.commands.translate.run({ takeId: id, part: "article", lang: "fr" });
+    expect(result.ok).toBe(false);
+    expect(requests).toBe(phase === "read" ? 0 : 1);
+    expect(device.records("arc/article")).toHaveLength(1);
+    device.dispose();
+  });
+
+  test("resumes the missing edition after reopening an upload, without retranscribing or repeating saved translations", async () => {
+    let release = (): void => {};
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    const one = open({
+      services: {
+        stt: mixed,
+        ai: async (_, input) => {
+          const { lang, times } = inputOf(input);
+          if (lang === "zh-Hans") await pending;
+          return { text: JSON.stringify({ segs: times.map((t) => ({ t, text: `Line ${t}` })) }), cut: false };
+        },
+      },
+    });
+    const id = await upload(one.api, one.read);
+    await until(one.read, () => one.api.sources.translateProgress?.getSnapshot().get(id)?.lang === "zh-Hans");
+    expect(one.api.sources.translateProgress?.getSnapshot().get(id)).toEqual({ lang: "zh-Hans", done: 0, total: 2 });
+    one.device.dispose();
+    release();
+    const requests: ReturnType<typeof inputOf>[] = [];
+    const two = reopen(one);
+    two.device.serve("ai", async (_, input) => {
+      const req = inputOf(input);
+      requests.push(req);
+      return { text: JSON.stringify({ segs: req.times.map((t) => ({ t, text: `译文 ${t}` })) }), cut: false };
+    });
+    for (const row of one.device.records("arc/tr")) {
+      const h = row.header;
+      if (row.body) two.device.seed(h.by, { type: h.type, key: h.key, to: CITY, at: Number(h.at), body: row.body });
+    }
+    const w = await until(two.read, (x) => x.tapes.get(id)?.langs.size === 2);
+    expect(requests).toEqual([{ lang: "zh-Hans", times: [150, 2100] }]);
+    expect(w.tapes.get(id)?.langs.get("en")?.get(150)?.text).toBe("Line 150");
+    expect(w.tapes.get(id)?.langs.get("zh-Hans")?.get(150)?.text).toBe("译文 150");
+    two.device.dispose();
+  });
+
+  test("discards a reply when the active account changes", async () => {
+    const { api, read, device } = open({ services: { stt: mixed } });
+    const id = await upload(api, read);
+    await until(read, (w) => w.tapes.get(id)?.text === true);
+    device.serve("ai", async () => {
+      device.as(COORD, ["coordinator"], true);
+      await read();
+      return { text: JSON.stringify({ segs: [{ t: 150, text: "Late reply." }] }), cut: false };
+    });
+    await expect(api.translateTake(id, "en")).rejects.toThrow("permission");
+    expect(device.records("arc/tr")).toHaveLength(0);
+    device.dispose();
+  });
+
+  test.each(["fr", "en"])("a person editing the %s edition during a request takes precedence", async (changed) => {
+    const { api, read, device } = open();
+    await read();
+    const id = await api.addDeck(EVENT, { title: "Slides", bytes: PDF, name: "talk.pdf", type: "application/pdf", pages: 3 });
+    const markdown = "# Title\n\nLead\n\n## Chapter @00:00 #2\n\n[00:00] Text";
+    await api.saveArticle(id, "en", markdown);
+    device.serve("ai", async (_, input) => {
+      device.tick(200);
+      await api.saveArticle(id, changed, markdown.replace("Title", "Human edit"));
+      return { text: JSON.stringify({ segs: inputOf(input).times.map((t) => ({ t, text: "Automatic" })) }), cut: false };
+    });
+    const result = await api.commands.translate.run({ takeId: id, part: "article", lang: "fr" });
+    expect(result).toMatchObject({ ok: false, error: { code: "conflict" } });
+    const deck = (await read()).blocks.get(id);
+    expect(deck?.articles?.get(changed)?.title).toBe("Human edit");
+    if (changed === "en") expect(deck?.articles?.has("fr")).toBe(false);
+    device.dispose();
+  });
+
+  test("an edited article can be translated on demand without changing its sources or chapter times", async () => {
+    const requests: ReturnType<typeof inputOf>[] = [];
+    const { api, read, device } = open({
+      services: {
+        ai: async (_, input) => {
+          const req = inputOf(input);
+          requests.push(req);
+          const text = ["Le titre", "Introduction", "Le chapitre", "Le texte", "Le dessin"];
+          return { text: JSON.stringify({ segs: req.times.map((t, i) => ({ t, text: text[i] })) }), cut: false };
+        },
+      },
+    });
+    await read();
+    const id = await api.addDeck(EVENT, { title: "Slides", bytes: PDF, name: "talk.pdf", type: "application/pdf", pages: 3 });
+    const markdown = "# Title\n\nLead\n\n## Chapter @00:00 #2\n\n> [00:00] Text\n> — Speaker\n\n![Figure](slide:2)";
+    await unwrapOutcome(api.commands.saveArticle.run({ id, lang: "en", markdown, creditText: "Speaker" }));
+    const before = (await read()).blocks.get(id)?.articles?.get("en");
+    const run = () => unwrapOutcome(api.commands.translate.run({ takeId: id, part: "article", lang: "fr" }));
+    await run();
+    const deck = (await read()).blocks.get(id);
+    expect(deck?.articles?.get("en")).toEqual(before);
+    expect(deck?.articleCredits?.get("fr")?.creditText).toBe("Speaker");
+    expect(deck?.articles?.get("fr")).toMatchObject({
+      title: "Le titre",
+      lead: "Introduction",
+      sections: [
+        {
+          title: "Le chapitre",
+          slide: 2,
+          t: 0,
+          paragraphs: [
+            { text: "Le texte", kind: "quote", cite: "Speaker", t: 0 },
+            { text: "Le dessin", kind: "figure", slide: 2, t: 0 },
+          ],
+        },
+      ],
+    });
+    expect(await run()).toMatchObject({ done: 0, total: 0 });
+    expect(requests).toHaveLength(1);
+    device.dispose();
+  });
+});
+
 describe("editing an existing recording transcript", () => {
   test("fills only the internal and trailing holes, preserves captions and translations, and supports undo on this device", async () => {
     const started: unknown[] = [];
@@ -201,7 +704,7 @@ describe("editing an existing recording transcript", () => {
 
   test("retranscribes every part but does not attach old translations or speaker names to new sentences", async () => {
     const started: unknown[] = [];
-    const { read, run, takeId, segs } = await partial(async (action, input) => {
+    const { api, read, run, takeId, segs } = await partial(async (action, input) => {
       if (action === "start") {
         started.push(input.ref);
         return { job: String(started.length) };
@@ -216,7 +719,21 @@ describe("editing an existing recording transcript", () => {
     expect(spoken?.names.size).toBe(0);
     expect(spoken?.langs.get("zh-Hans")?.get(0)).toBeUndefined();
     expect(spoken?.langs.get("zh-Hans")?.get(180_000)?.text).toBe("概述");
+    const ref = `${ALICE}~tape-split`;
+    const translated = { ref, part: "transcript", lang: "zh-Hans" } as const;
+    const unavailable = { ok: false, error: { code: "unavailable" } };
+    expect(await api.commands.exportTranscript.run({ id: takeId, format: "srt", lang: "zh-Hans" })).toMatchObject(unavailable);
+    expect(await api.commands.exportTranscript.run({ id: takeId, lang: "fr" })).toMatchObject(unavailable);
+    expect(await api.commands.readRange.run(translated)).toMatchObject(unavailable);
+    expect(await api.commands.readRange.run({ ...translated, fromMs: 180_000, toMs: 270_000 })).toMatchObject({
+      ok: true,
+      data: { content: expect.stringContaining("概述") },
+    });
     await run("restore");
+    expect(await api.commands.exportTranscript.run({ id: takeId, format: "vtt", lang: "zh" })).toMatchObject({
+      ok: true,
+      data: { content: expect.stringContaining("开场") },
+    });
     const original = (await read()).tapes.get(takeId);
     expect(original?.segs).toEqual(segs);
     expect(original?.names.get("1")).toBe("Author");

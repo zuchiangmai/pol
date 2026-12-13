@@ -1,6 +1,14 @@
 import { type DeckChapter, newKey } from "@pol/app-kit";
 import type { SocialPlatform } from "@pol/contract/svc/social";
-import { type ArticleBlock, type MediaAttachment, mediaForPlatform, type PostDraft, type ThreadSegment } from "./model.ts";
+import {
+  ARTICLE_BLOCK_LIMIT,
+  type ArticleBlock,
+  articleParts,
+  type MediaAttachment,
+  mediaForPlatform,
+  type PostDraft,
+  type ThreadSegment,
+} from "./model.ts";
 import { measureBlueskyPost, measureFarcasterCast, measureThreadsPost, measureXPost, splitIntoXThread } from "./x-text.ts";
 
 const X_LONG_POST_MAX = 25_000;
@@ -160,7 +168,7 @@ export function deckChaptersToArticle(input: {
     });
   }
 
-  return { title, lead, blocks: blocks.slice(0, 120) };
+  return { title, lead, blocks: blocks.slice(0, ARTICLE_BLOCK_LIMIT) };
 }
 
 export function deckChaptersToThreadSegments(input: {
@@ -281,7 +289,7 @@ export function articleToLongPostText(draft: Pick<PostDraft, "title" | "lead" | 
   }
 
   return {
-    text: parts.join("\n\n").slice(0, X_LONG_POST_MAX),
+    text: parts.join("\n\n"),
     media,
   };
 }
@@ -557,7 +565,7 @@ export function articleToRichHtml(
   }
 
   const blocks = draft.blocks && draft.blocks.length > 0 ? draft.blocks : threadSegmentsToArticle({ ...draft, tag: "" }, 0).blocks;
-  for (const b of blocks) {
+  for (const b of articleParts(blocks).body) {
     if (b.kind === "divider") {
       htmlParts.push("<hr />");
       mdParts.push("---");
@@ -670,7 +678,8 @@ export function articleToXArticlePayload(
   const mediaList: { readonly cid: string; readonly mime: string; readonly alt?: string }[] = [];
   const seenCids = new Set<string>();
 
-  for (const b of converted.blocks) {
+  const { cover, ordered } = articleParts(converted.blocks);
+  for (const b of ordered) {
     if (b.kind === "divider") continue;
     if (b.kind === "image" && (b.media || (b.gallery?.length ?? 0) > 0)) {
       const allMedia = [...(b.media ? [b.media] : []), ...(b.gallery ?? [])];
@@ -691,7 +700,7 @@ export function articleToXArticlePayload(
         outBlocks.push({
           kind: "image",
           media: mediaEntry,
-          ...(cleanCap && itemMedia === allMedia.at(-1) ? { caption: cleanCap.slice(0, 1000) } : {}),
+          ...(b !== cover && cleanCap && itemMedia === allMedia.at(-1) ? { caption: cleanCap.slice(0, 1000) } : {}),
         });
       }
       continue;
@@ -1097,7 +1106,7 @@ export function normalizePolishedArticleDeliverable(input: {
     title,
     lead,
     ...(hookTweet ? { hookTweet } : {}),
-    blocks: blocks.slice(0, 120),
+    blocks: blocks.slice(0, ARTICLE_BLOCK_LIMIT),
     segments,
   };
 }

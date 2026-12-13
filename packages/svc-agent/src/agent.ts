@@ -521,10 +521,16 @@ export function agentProvider(opts: AgentProviderOptions): {
       async get(input, ctx) {
         const asker = requireAsker(ctx.asker);
         const { job, events } = runner.get(asker, input.job, input.after === undefined ? 0 : Number(input.after));
-        const recap = job.state === "done" ? opts.store.recap(job.id) : undefined;
+        const recap = job.deliverables.length ? opts.store.recap(job.id) : undefined;
         const available =
           !recap ||
-          (!!opts.storage && (await recapStillPublic({ city: opts.city, storage: opts.storage, now: readNow(), is: opts.is }, recap)));
+          ((job.state === "done" || job.state === "stopped" || job.state === "failed") &&
+            !!opts.storage &&
+            (await recapStillPublic(
+              { city: opts.city, storage: opts.storage, now: readNow(), is: opts.is },
+              recap,
+              job.state === "done" ? "history" : "delivery",
+            )));
         const draftText = runner.getLiveDraft(job.id);
         const pollMs = job.state === "running" ? 150 : job.state === "queued" ? 400 : 0;
         const isTainted = runner.getSessionTaint(job.id).kind === "readers" || job.taint.kind === "readers";

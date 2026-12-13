@@ -7,12 +7,17 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { type AddApi, AddSheet } from "../src/client/add.tsx";
-import { DeckRead, TranslateBar } from "../src/client/deck.tsx";
+import { DeckRead } from "../src/client/deck.tsx";
+import { TranslateBar } from "../src/client/reading.tsx";
 import { SpacePage } from "../src/client/space.tsx";
 import type { ArchiveStoreProps } from "../src/client/store.ts";
 import type { ArcFlipSet, Archive, ArchivePref, ArcTape, Block, Chan } from "../src/model.ts";
 
-const prefOf = (pref: ArchivePref = {}) => ({ usePref: hookOf(cell(pref)), setPref: vi.fn(async () => undefined) });
+const prefOf = (pref: ArchivePref = {}) => ({
+  usePref: hookOf(cell(pref)),
+  useTranslateProgress: hookOf(cell(new Map())),
+  setPref: vi.fn(async () => undefined),
+});
 
 let root: Root | null = null;
 const t = appWords("archive");
@@ -152,7 +157,7 @@ const WORLD: Archive = {
   cards: false,
 };
 
-test("DeckRead opens on the translation in the reader's interface language, remembers a switch to the original, and saves edited flips", async () => {
+test("DeckRead opens on the translation in the reader's interface language, lets the owner inspect the transcript without saving it as a default, and saves edited flips", async () => {
   const saveFlips = vi.fn(async () => undefined);
   const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
   const pref = prefOf();
@@ -196,7 +201,7 @@ test("DeckRead opens on the translation in the reader's interface language, reme
     (original as HTMLButtonElement).click();
   });
   expect(box.textContent).toContain("Prediction markets are epistemic engines.");
-  expect(pref.setPref).toHaveBeenCalledWith("tr", "");
+  expect(pref.setPref).not.toHaveBeenCalled();
 
   const editBtn = box.querySelector('button[aria-label="调整翻页"]') as HTMLButtonElement;
   expect(editBtn).toBeTruthy();
@@ -413,7 +418,7 @@ test("DeckRead shows the original edited transcript when the chosen language onl
   );
   await openEdited(box);
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Markets that know things");
-  expect(box.querySelector(".ar-ms-lang")?.textContent).toContain("简体中文");
+  expect(box.querySelector(".ar-lang-btn")).toBeNull();
 });
 
 test("DeckRead exposes manuscript languages in the language switcher even when the tape has no line translations", async () => {
@@ -508,7 +513,7 @@ test("DeckRead with its file not yet on this device reads the transcript without
   await act(async () => {});
   expect(box.querySelector(".ar-fill-why")?.textContent).toBe(t("This file hasn’t synced to this device yet. It opens once synced."));
   expect(box.querySelectorAll(".mock-slide")).toHaveLength(0);
-  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+  expect(box.textContent).toContain("预测市场是认知引擎。");
 
   arrived = true;
   await act(async () => {
@@ -545,7 +550,7 @@ test("DeckRead with a file on this device that will not parse says so and shows 
   expect(box.querySelectorAll(".mock-slide")).toHaveLength(0);
   expect(box.querySelector(".ar-dk-pin")).toBeNull();
   expect(box.querySelector(".ar-dk-stage")?.classList.contains("bare")).toBe(true);
-  expect(box.textContent).toContain("Prediction markets are epistemic engines.");
+  expect(box.textContent).toContain("预测市场是认知引擎。");
 });
 
 test("DeckRead keeps one slide beside the text, turns it with playback, lets a reader scroll away and come back, and opens full screen", async () => {
@@ -565,7 +570,7 @@ test("DeckRead keeps one slide beside the text, turns it with playback, lets a r
   expect(pinned()).toEqual([t("Page {n}", { n: 1 })]);
   expect(box.querySelectorAll(".ar-dk-flow .mock-slide")).toHaveLength(0);
 
-  const second = [...box.querySelectorAll(".ar-dk-sent")].find((el) => el.textContent?.includes("Every slide stays synced"));
+  const second = [...box.querySelectorAll(".ar-dk-sent")].find((el) => el.textContent?.includes("每页幻灯片与完整逐字稿同步"));
   await act(async () => {
     (second as HTMLButtonElement).click();
   });
@@ -705,7 +710,7 @@ test("the language menu lists the languages kept, and heads the ones the city's 
     />,
   );
   const trigger = box.querySelector(".ar-lang-btn") as HTMLButtonElement;
-  expect(trigger.textContent).toContain("原文");
+  expect(trigger.textContent).toContain(t("Transcript"));
   await act(async () => {
     trigger.click();
   });
@@ -811,7 +816,7 @@ test("a running translation shows its progress and stops on request, saying the 
   expect(box.querySelector(".ar-lang-busy")).toBeNull();
 });
 
-test("a translated line whose sentence changed shows the original dimmed, and no line carries a tag", async () => {
+test("a stale translation retains its timestamp and omits both raw and outdated words", async () => {
   const tp: ArcTape = {
     ...TAPE,
     langs: new Map([
@@ -857,7 +862,7 @@ test("a translated line whose sentence changed shows the original dimmed, and no
   const sents = [...box.querySelectorAll(".ar-dk-sent")];
   expect(sents.map((x) => [x.textContent, x.classList.contains("dim")])).toEqual([
     ["预测市场是认知引擎。", false],
-    ["Every slide stays synced with the full transcript.", true],
+    ["…", true],
   ]);
   expect(box.querySelectorAll(".ar-tag.warn")).toHaveLength(0);
   expect(box.textContent).not.toContain("旧译文");
@@ -1130,4 +1135,272 @@ test("DeckRead downloads slides, translated transcript, and recording, aligns pa
   expect(box.textContent).toContain("整理稿尚未完成");
   expect(box.textContent).not.toContain("预测市场是认知引擎。");
   expect(box.querySelector("details")).toBeNull();
+});
+
+test("sync and edited modes each offer only their actual languages and keep the matching credits", async () => {
+  const box = deckWith({
+    ...DECK_BLOCK,
+    articles: new Map([
+      ["", EDITED],
+      ["en", { ...EDITED, title: "Edited English" }],
+      ["ja", { ...EDITED, title: "日本語版" }],
+    ]),
+    articleCredits: new Map([["en", { by: WORLD.me, key: "en", lang: "en", creator: [{ name: "Editor" }] }]]),
+  });
+  await act(async () => {});
+  expect(box.querySelector(".ar-dk-sent")?.textContent).toBe("预测市场是认知引擎。");
+  expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("简体中文");
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("Edited English");
+  expect(box.querySelector(".ar-ms-text")?.getAttribute("lang")).toBe("en");
+  expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent).toBe("Editor");
+  expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("English");
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  expect(document.body.querySelector('.ar-lang-opt[lang="zh-Hans"]')).toBeNull();
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="ja"]')?.click());
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("日本語版");
+  await act(async () => modeButton(box, "同步听读")?.click());
+  expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("简体中文");
+  expect(box.querySelector(".ar-dk-sent")?.textContent).toBe("预测市场是认知引擎。");
+});
+
+test("a reader never gets a raw transcript choice when a published language exists", async () => {
+  const box = mount(
+    <DeckRead
+      b={{ ...DECK_BLOCK, may: { ...DECK_BLOCK.may, mine: false, flip: false } }}
+      w={{ ...WORLD, me: "did:zu:reader" }}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf({ tr: "" }) }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(box.querySelector(".ar-dk-sent")?.getAttribute("lang")).toBe("zh-Hans");
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  expect(document.body.querySelector('.ar-lang-opt[lang="zh-Hans"]')).not.toBeNull();
+  expect(document.body.querySelector(".ar-lang-opt:not([lang])")).toBeNull();
+  expect(document.body.textContent).not.toContain(t("Original"));
+});
+
+test("another edited language requires confirmation and targets the deck without changing the current version on error", async () => {
+  const translateTake = vi.fn(async () => ({ done: 1, total: 1 })).mockRejectedValueOnce(new Error("Offline"));
+  const toast = vi.fn();
+  const box = mount(
+    <DeckRead
+      b={{ ...DECK_BLOCK, articles: new Map([["en", EDITED]]) }}
+      w={WORLD}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, translateTake, ...prefOf() }}
+      toast={toast}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-chip[lang="ja"]')?.click());
+  expect(document.body.querySelector(".ui-alert-title")?.textContent).toContain("整理稿");
+  expect(translateTake).not.toHaveBeenCalled();
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledWith(DECK_BLOCK.id, "ja", expect.any(Function), expect.any(AbortSignal), "article");
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+  expect(toast).toHaveBeenCalledWith("Offline", true);
+  await act(async () => buttonNamed("重试")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(1);
+  await act(async () => buttonNamed("翻译")?.click());
+  expect(translateTake).toHaveBeenCalledTimes(2);
+});
+
+test.each([{ closed: true }, { ai: "" }, { me: "" }, { here: { id: WORLD.ai, name: "Zuzalu", member: false, steward: false } }])(
+  "read-only contexts keep published languages without starting paid translations (%o)",
+  async (changes) => {
+    const translateTake = vi.fn();
+    const box = mount(
+      <TranslateBar
+        w={{ ...WORLD, ...changes }}
+        tp={TAPE}
+        lang="zh-Hans"
+        onLang={vi.fn()}
+        translateTake={translateTake}
+        toast={vi.fn()}
+        t={t}
+      />,
+    );
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+    expect(document.body.querySelector('.ar-lang-opt[lang="zh-Hans"]')).not.toBeNull();
+    expect(document.body.querySelector(".ar-lang-chip")).toBeNull();
+    expect(translateTake).not.toHaveBeenCalled();
+  },
+);
+
+test("an automatic language pass shows progress without exposing the rough words or queuing another job", async () => {
+  const tp = { ...TAPE, langs: new Map() };
+  const translateTake = vi.fn();
+  const progress = cell(new Map([[tp.id, { lang: "en", done: 1, total: 4 }]]));
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={{ ...WORLD, tapes: new Map([[tp.id, tp]]) }}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf(), useTranslateProgress: hookOf(progress), translateTake }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(box.querySelector(".ar-lang-busy")?.textContent).toContain("English");
+  expect(box.querySelector(".ar-lang-busy")?.textContent).toContain("25%");
+  expect(box.querySelector(".ar-lang-busy button")).toBeNull();
+  expect(box.textContent).not.toContain(TAPE.segs[0]?.text);
+  expect(translateTake).not.toHaveBeenCalled();
+});
+
+test("published manuscripts remain readable without the recording and without generation permissions", async () => {
+  const box = mount(
+    <DeckRead
+      b={{
+        ...DECK_BLOCK,
+        articles: new Map([
+          ["en", EDITED],
+          ["zh-Hans", { ...EDITED, title: "中文版" }],
+        ]),
+      }}
+      w={{ ...WORLD, closed: true, tapes: new Map() }}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf(), translateTake: vi.fn() }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await openEdited(box);
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("中文版");
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  expect(document.body.querySelector(".ar-lang-chip")).toBeNull();
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="en"]')?.click());
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+});
+
+function legacyDeck(by = WORLD.ai, lead = EDITED.lead): Block {
+  const id = "f".repeat(64);
+  const key = id.slice(0, 32);
+  return {
+    ...DECK_BLOCK,
+    id,
+    may: { ...DECK_BLOCK.may, mine: false, flip: false },
+    articles: new Map([
+      ["", { ...EDITED, lead }],
+      ["zh-Hans", { ...EDITED, title: "中文版" }],
+    ]),
+    articleCredits: new Map([
+      ["", { by, key: `${key}-orig`, lang: "", creator: [{ name: "Speaker" }] }],
+      ["zh-Hans", { by: WORLD.ai, key: `${key}-zh-Hans`, lang: "zh-Hans" }],
+    ]),
+  };
+}
+
+test.each([null, "", "en"])(
+  "the old city English manuscript remains readable for request %s without a new translation",
+  async (request) => {
+    const translateTake = vi.fn();
+    const box = mount(
+      <DeckRead
+        b={legacyDeck()}
+        w={{ ...WORLD, me: "did:zu:reader" }}
+        face={{
+          openDeck: async () => STAND_IN_DECK,
+          at: () => 0,
+          articleLanguage: () => request,
+          ...prefOf({ tr: request === null ? "en" : "zh-Hans" }),
+          translateTake,
+        }}
+        toast={vi.fn()}
+        useFile={() => "blob:mock"}
+        Slide={() => null}
+        t={t}
+      />,
+    );
+    if (request === null) await openEdited(box);
+    else await act(async () => {});
+    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+    expect(box.querySelector(".ar-ms-text")?.getAttribute("lang")).toBe("en");
+    expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent).toBe("Speaker");
+    expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("English");
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+    expect(document.body.querySelector('.ar-lang-opt[lang="en"]')).not.toBeNull();
+    expect(document.body.querySelector('.ar-lang-chip[lang="en"]')).toBeNull();
+    expect(translateTake).not.toHaveBeenCalled();
+  },
+);
+
+test.each([legacyDeck(WORLD.me), legacyDeck(WORLD.ai, "为什么 a price can carry knowledge."), { ...legacyDeck(), id: "0".repeat(64) }])(
+  "resident, mixed or mismatched original manuscripts are never relabeled English",
+  async (deck) => {
+    const box = deckWith(deck, { tr: "en" });
+    await openEdited(box);
+    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("中文版");
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+    expect(document.body.querySelector('.ar-lang-opt[lang="en"]')).toBeNull();
+  },
+);
+
+test("the uploader may confirm a retry for the missing default edition while another language remains readable", async () => {
+  const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
+  const w = { ...WORLD, editionRetries: new Map([[TAPE.id, ["zh-Hans", "en"]]]) };
+  const box = mount(
+    <DeckRead
+      b={DECK_BLOCK}
+      w={w}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, ...prefOf(), translateTake }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await act(async () => {});
+  expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("简体中文");
+  const retry = box.querySelector<HTMLButtonElement>(".ar-langs .ar-dk-pill");
+  expect(retry?.textContent).toBe(t("Try Again"));
+  await act(async () => retry?.click());
+  expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain("English");
+  expect(translateTake).not.toHaveBeenCalled();
+});
+
+test("the English label keeps the original city record key for creator edits", async () => {
+  const deck = legacyDeck();
+  const setCredits = vi.fn(async () => undefined);
+  const box = mount(
+    <DeckRead
+      b={{ ...deck, may: { ...deck.may, creditArticle: [""] } }}
+      w={WORLD}
+      face={{ openDeck: async () => STAND_IN_DECK, at: () => 0, articleLanguage: () => "en", ...prefOf(), setCredits }}
+      toast={vi.fn()}
+      useFile={() => "blob:mock"}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-ms-text .ar-sharer-e")?.click());
+  await act(async () => buttonNamed(t("Save"))?.click());
+  expect(setCredits).toHaveBeenCalledWith(deck.id, expect.objectContaining({ creator: [{ name: "Speaker" }] }), "");
+});
+
+test("a default edition received while the retry dialog is open cannot be charged again", async () => {
+  const translateTake = vi.fn(async () => ({ done: 2, total: 2 }));
+  const w = { ...WORLD, editionRetries: new Map([[TAPE.id, ["zh-Hans"]]]) };
+  const render = (tp: ArcTape) => (
+    <TranslateBar w={w} tp={tp} lang="zh-Hans" onLang={vi.fn()} translateTake={translateTake} toast={vi.fn()} t={t} />
+  );
+  const box = mount(render({ ...TAPE, langs: new Map() }));
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-langs .ar-dk-pill")?.click());
+  expect(document.body.querySelector('[role="alertdialog"]')).not.toBeNull();
+  await act(async () => root?.render(render(TAPE)));
+  expect(box.querySelector(".ar-langs .ar-dk-pill")).toBeNull();
+  await act(async () => buttonNamed(t("Translate"))?.click());
+  expect(translateTake).not.toHaveBeenCalled();
 });

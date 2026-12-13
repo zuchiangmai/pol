@@ -258,7 +258,10 @@
   "29eaw86e41u": "La IA no está activada en esta ciudad.",
   "0e7rsuvqx07": "Resumen de IA",
   "23hq7o4h57e": "Idioma del resumen",
-  "0dl4thmswmb": "Al añadir archivos y enlaces públicos, se enviarán fragmentos de su contenido a la IA de esta ciudad."
+  "0dl4thmswmb": "Al añadir archivos y enlaces públicos, se enviarán fragmentos de su contenido a la IA de esta ciudad.",
+  "22ez43l6k25": "¿Traducir la transcripción editada al {lang}?",
+  "0i4jysg3lt3": "La transcripción editada se enviará a la IA de esta ciudad.",
+  "1g7dq3q07td": "Se detuvo la traducción."
  },
  "beam": {
   "0g6lw8imbol": "Entrega en persona",
