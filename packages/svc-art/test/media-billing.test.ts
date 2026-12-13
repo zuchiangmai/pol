@@ -2,7 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artMeter, artProvider, Config, type Illustrator, openrouter } from "@pol/svc-art";
-import { CityServiceHub, callOpenAiCompatible, defaultCityRoutes, KeyState, memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
+import {
+  CityServiceHub,
+  callOpenAiCompatible,
+  defaultCityRoutes,
+  drawCityImage,
+  KeyState,
+  memoryLimits,
+  Quota,
+  QuotaLedger,
+} from "@pol/svc-kit";
 import { Config as SpeechConfig, sttMeter, sttProvider, whisper } from "@pol/svc-stt";
 import { Cid, RAW } from "@pol/zu";
 import { createVolatile, updateVolatile } from "cordis";
@@ -185,7 +194,7 @@ test("a price change affects the next image and never changes an in-flight cost"
   expect(ai.balance(payer)).toMatchObject({ spent: 600, held: 0, available: 0 });
 });
 
-test("a real hub uses a priced default, groups fallback attempts, and charges the GPT image token receipt", async () => {
+test("a real hub uses a priced Sunburst default, groups fallback attempts, and charges the GPT image token receipt", async () => {
   const { ai, options, fetcher, responses, sent } = fixture(150_000);
   const root = mkdtempSync(join(tmpdir(), "pol-media-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -196,7 +205,9 @@ test("a real hub uses a priced default, groups fallback attempts, and charges th
   responses.push(Response.json({ data: [image], usage: { cost: 0.039 } }));
   await p.call("start", { prompt: "draw" }, session);
   await p.idle();
-  expect(sent[0]?.held).toBe(58_661);
+  expect(sent[0]?.held).toBeGreaterThanOrEqual(52_680);
+  expect(sent[0]?.held).toBeLessThan(60_000);
+  expect(JSON.parse(sent[0]?.body ?? "")).toMatchObject({ model: "openai/gpt-image-2.5-sunburst", size: "1024x1024", quality: "high" });
   updateVolatile(options.config.microsPerImage, createVolatile(50_000));
   responses.push(
     Response.json({ error: "try later" }, { status: 429 }),
@@ -206,7 +217,7 @@ test("a real hub uses a priced default, groups fallback attempts, and charges th
   await p.idle();
   expect(sent).toHaveLength(3);
   expect(sent[2]?.url).toBe("https://api.openai.com/v1/images/generations");
-  expect(sent[2]?.body).toContain("gpt-image-2.5-flare");
+  expect(sent[2]?.body).toContain("gpt-image-2.5-sunburst");
   expect(sent[2]?.body).not.toContain("response_format");
   expect(ai.balance(payer)).toMatchObject({ spent: 69_050, pending: 0 });
   const attempts = ai.history(payer).items;
@@ -216,6 +227,108 @@ test("a real hub uses a priced default, groups fallback attempts, and charges th
     { cost: 39_000, units: 1 },
   ]);
   expect(attempts[0]?.group).toBe(attempts[1]?.group);
+});
+
+function imageHub() {
+  const { ai, fetcher, sent, responses } = fixture(1_000_000);
+  const root = mkdtempSync(join(tmpdir(), "pol-sunburst-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const hub = new CityServiceHub({ root, city, env: { OPENROUTER_API_KEY: "fixture", OPENAI_API_KEY: "fixture" }, fetcher });
+  const draw = (aspect = "16:9", resolution = "1K") =>
+    drawCityImage({
+      hub,
+      request: { prompt: "Illustrate a garden", aspect, user: "anonymous" },
+      timeoutMs: 1000,
+      resolution,
+      billing: { ledger: ai, payer, service: "agent", purpose: "image", task: "garden" },
+    });
+  return { ai, sent, hub, responses, draw };
+}
+
+test.each(["openai", "openrouter"])("a capped %s drawing keeps the chosen model and aspect, and bills token details", async (provider) => {
+  const { hub, draw, ai, sent, responses } = imageHub();
+  const model = provider === "openai" ? "gpt-image-2.5-sunburst" : "openai/gpt-image-2.5-sunburst";
+  hub.saveRoutes({ ...defaultCityRoutes(), art: { provider, model } });
+  responses.push(
+    Response.json({
+      data: [image],
+      usage: {
+        input_tokens: 15,
+        input_tokens_details: { text_tokens: 10, image_tokens: 5 },
+        output_tokens: 1012,
+        output_tokens_details: { text_tokens: 12, image_tokens: 1000 },
+      },
+    }),
+  );
+  await draw();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.held).toBeGreaterThanOrEqual(32_340);
+  const body = JSON.parse(sent[0]?.body ?? "");
+  expect(body).toMatchObject({ model, n: 1, quality: "high", size: "1536x864" });
+  expect(body.resolution).toBeUndefined();
+  expect(body.aspect_ratio).toBeUndefined();
+  if (provider === "openrouter") expect(body.response_format).toBe("b64_json");
+  else expect(body.safety_identifier).toBe("anonymous");
+  expect(ai.balance(payer)).toMatchObject({ held: 0, spent: 30_090, pending: 0 });
+  expect(ai.history(payer).items).toMatchObject([
+    { task: "garden", purpose: "image", input: 15, output: 1012, source: "catalog", cost: 30_090 },
+  ]);
+});
+
+test("all supported aspect ratios reach Sunburst as valid pixels at every city resolution", async () => {
+  const { hub, sent, responses } = imageHub();
+  hub.saveRoutes(defaultCityRoutes());
+  for (const resolution of ["512", "768", "1K", "1.5K", "2K"]) {
+    for (const aspect of ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]) {
+      responses.push(Response.json({ data: [image] }));
+      await drawCityImage({ hub, resolution, request: { prompt: "A tree", aspect, user: "a" }, timeoutMs: 1000 });
+      const { size } = JSON.parse(sent.at(-1)?.body ?? "");
+      const [w, h] = size.split("x").map(Number);
+      expect((w % 16) + (h % 16)).toBe(0);
+      expect(Math.max(w, h)).toBeLessThanOrEqual(3840);
+      expect(w * h).toBeGreaterThanOrEqual(655_360);
+      expect(w * h).toBeLessThanOrEqual(8_294_400);
+      const [a = 0, b = 0] = aspect.split(":").map(Number);
+      expect(w * b).toBe(h * a);
+    }
+  }
+});
+
+test("a missing price for a saved image route cannot dispatch a different paid model", async () => {
+  const { hub, ai, sent, draw } = imageHub();
+  hub.saveRoutes({ ...defaultCityRoutes(), art: { provider: "openrouter", model: "custom/image" } });
+  await expect(draw()).rejects.toMatchObject({ word: "busy" });
+  expect(sent).toHaveLength(0);
+  expect(ai.history(payer).items).toHaveLength(0);
+});
+
+test("a provider charge on rejection stops image failover and wins over a token estimate", async () => {
+  const { ai, sent, responses, draw } = imageHub();
+  responses.push(Response.json({ error: { usage: { cost: 0.04, input_tokens: 3, output_tokens: 4 } } }, { status: 429 }));
+  await expect(draw()).rejects.toMatchObject({ status: 429 });
+  expect(sent).toHaveLength(1);
+  expect(ai.history(payer).items).toMatchObject([{ cost: 40_000, source: "provider", failed: true }]);
+});
+
+test("private art requests cannot fall through to a route without the selected data policy", async () => {
+  const { hub, ai, sent, responses, draw } = imageHub();
+  hub.saveRoutes({ ...defaultCityRoutes(), art: { provider: "openrouter", model: "openai/gpt-image-2.5-sunburst", zdr: true } });
+  responses.push(Response.json({ error: "busy" }, { status: 429 }));
+  await expect(draw()).rejects.toMatchObject({ status: 429 });
+  expect(sent).toHaveLength(1);
+  expect(JSON.parse(sent[0]?.body ?? "")).toMatchObject({ provider: { zdr: true, data_collection: "deny" } });
+  expect(ai.balance(payer)).toMatchObject({ held: 0, spent: 0, pending: 0 });
+});
+
+test("saved Gemini drawings retain their own pricing and request format", async () => {
+  const { hub, ai, sent, responses, draw } = imageHub();
+  const model = "google/gemini-2.5-flash-image";
+  hub.saveRoutes({ ...defaultCityRoutes(), art: { provider: "openrouter", model } });
+  responses.push(Response.json({ data: [image], usage: { cost: 0.039 } }));
+  await draw("1:1");
+  expect(sent[0]?.held).toBe(58_661);
+  expect(JSON.parse(sent[0]?.body ?? "")).toMatchObject({ model, aspect_ratio: "1:1", resolution: "1K" });
+  expect(ai.balance(payer)).toMatchObject({ spent: 39_000, held: 0 });
 });
 
 test("unknown image charges stay provisional without a ceiling and a storage failure cannot erase a paid picture", async () => {

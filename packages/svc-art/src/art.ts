@@ -13,6 +13,7 @@ import {
   drawCityImage,
   fetchImage,
   type GeneratedImage,
+  IMAGE_ASPECTS,
   type ImageDriver,
   type ImageRequest,
   imageType,
@@ -23,6 +24,7 @@ import {
   keyWards,
   type Meter,
   type MeterSpec,
+  OPENROUTER_IMAGE_MODEL,
   operatedCity,
   type Prober,
   type Provider,
@@ -44,7 +46,7 @@ export const inject = ["svc", "cities", "records", "quota"];
 
 export const KEY_NAME = "openrouter";
 
-export const ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] as const;
+export const ASPECTS = IMAGE_ASPECTS;
 const RESOLUTIONS = ["512", "768", "1K", "1.5K", "2K"] as const;
 
 export interface Config {
@@ -76,7 +78,7 @@ function oneOf<T extends string>(list: readonly T[], fallback: T): (value: unkno
 
 export const Config = fields<Config>({
   base: field.string("https://openrouter.ai/api/v1"),
-  model: field.volatile(field.string("google/gemini-2.5-flash-image")),
+  model: field.volatile(field.string(OPENROUTER_IMAGE_MODEL)),
   keyEnv: field.string("OPENROUTER_API_KEY"),
   who: field.volatile(whoField("resident")),
   perDay: field.volatile(field.integer(0, 10_000, 12)),
@@ -246,10 +248,11 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         service: KEY_NAME,
         keys,
         store: opts.store,
-        get provider() {
-          return label();
+        provider: illustrator?.provider ?? "OpenRouter",
+        model: () => {
+          const target = routedTarget();
+          return illustrator?.model ?? (target?.provider === "openrouter" ? target.model : readLive(config.model));
         },
-        model,
         is,
         ...(opts.probe ? { probe: opts.probe } : {}),
         ...(opts.noted ? { noted: opts.noted } : {}),
@@ -293,7 +296,7 @@ export function artProvider(opts: ArtOptions): Provider & { idle(): Promise<void
         const n = input.n === undefined ? 1 : Number(input.n);
         if (!Number.isInteger(n) || n < 1 || n > maxPictures) throw new SvcFailure("bad", `n is from 1 to ${maxPictures}`);
         const aspect = input.aspect === undefined || input.aspect === "" ? "1:1" : input.aspect;
-        if (!(ASPECTS as readonly string[]).includes(aspect)) throw new SvcFailure("bad", `aspect is one of ${ASPECTS.join(", ")}`);
+        if (!ASPECTS.some((ratio) => ratio === aspect)) throw new SvcFailure("bad", `aspect is one of ${ASPECTS.join(", ")}`);
         if (runningFor(asker)) throw new SvcFailure("busy", "your last round is still being drawn; wait for it");
         if (running() >= readLive(config.running)) throw new SvcFailure("busy", "this service is busy; try again shortly");
         opts.meter.take(asker, n);
