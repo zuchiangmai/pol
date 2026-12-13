@@ -858,6 +858,27 @@ describe("automatic agent model selection", () => {
     expect(calls).toBe(2);
   });
 
+  test("shared assistant, writing and vision routes retain Neon images and provider privacy settings", async () => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    const src = "data:image/png;base64,QUJD";
+    const calls: string[] = [];
+    const hub = routed(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      calls.push(body.model);
+      expect(body.provider).toMatchObject({ zdr: true, data_collection: "deny" });
+      expect(body.messages[0].content[1].image_url.url).toBe(src);
+      return success();
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, assistant: neon, writing: neon, vision: neon, fallbacks: [] } });
+    const slots: AiSlot[] = ["assistant", "writing", "vision"];
+    for (const slot of slots) {
+      await hub.chat({ slot, messages: [{ role: "user", content: "Read", images: [src] }], turnRoutes: new Map(), maxTokens: 256 });
+    }
+    expect(calls).toEqual([neon.model, neon.model, neon.model]);
+    expect(hub.aiChain("main")[0]).toEqual(primary);
+    expect(modelMetadata(neon)).toMatchObject({ contextWindow: 1_048_576, maxTokens: 943_718, input: ["text", "image"] });
+  });
+
   test("image input routes past a text-only model with the image intact", async () => {
     const src = "data:image/png;base64,QUJD";
     const calls: string[] = [];
