@@ -18,6 +18,7 @@
     "./context-menu": "./src/context-menu.tsx",
     "./creator-editor": "./src/creator-editor.tsx",
     "./date-picker": "./src/date-picker.tsx",
+    "./deck-slides": "./src/deck-slides.ts",
     "./desk-card": "./src/desk-card.tsx",
     "./field": "./src/field.tsx",
     "./figures": "./src/figures.tsx",
@@ -56,6 +57,7 @@
     "cmdk": "1.1.1",
     "lucide-react": "1.50.0",
     "pdfjs-dist": "6.4.299",
+    "pptxtojson": "2.2.0",
     "radix-ui": "1.6.7",
     "react": "19.3.0",
     "react-day-picker": "9.14.0"
