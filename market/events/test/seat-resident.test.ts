@@ -68,6 +68,9 @@ test("reserved visa did:seat:<cid> works for hosts, speakers, crew, guests, and 
   expect(openEv.crew).toEqual([seatA]);
   expect(openEv.guests).toEqual([seatA]);
   expect(openEv.agenda[0]?.by).toBe(seatA);
+  const before = await model.commands.list.run({ performer: "@dr-lin" });
+  expect(before).toMatchObject({ ok: true, data: { total: 1, items: [{ performer: [{ did: seatA, name: "Dr. Lin" }] }] } });
+  expect(await model.commands.list.run({ performer: HOST })).toMatchObject({ ok: true, data: { total: 0 } });
   expect(openEv.going.has(seatA)).toBe(true);
   expect(openEv.checked.has(seatA)).toBe(true);
   expect(openEv.people.get(seatA)?.status).toBe("checked");
@@ -103,6 +106,16 @@ test("reserved visa did:seat:<cid> works for hosts, speakers, crew, guests, and 
   expect(settledEv.crew).toEqual([PERSON_A]);
   expect(settledEv.guests).toEqual([PERSON_A]);
   expect(settledEv.agenda[0]?.by).toBe(PERSON_A);
+  for (const who of [PERSON_A, seatA]) {
+    expect(await model.commands.list.run({ performer: who })).toMatchObject({
+      ok: true,
+      data: { total: 1, items: [{ performer: [{ did: PERSON_A, name: "Dr. Lin" }] }] },
+    });
+  }
+  expect(await model.commands.show.run({ event: code })).toMatchObject({
+    ok: true,
+    data: { performer: [{ did: PERSON_A }], organizer: [{ did: HOST }, { did: PERSON_A }] },
+  });
   expect(settledEv.going.has(seatA)).toBe(false);
   expect(settledEv.going.has(PERSON_A)).toBe(true);
   expect(settledEv.checked.has(seatA)).toBe(false);

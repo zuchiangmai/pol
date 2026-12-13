@@ -308,6 +308,7 @@ test("receipt RPC checks the viewer, city and draft event before sending an upda
       { cityDid: "did:zu:elsewhere" },
       { event: "other" },
       { cityDid: null },
+      { creator: [{ did: "did:seat:invalid" }] },
     ]) {
       send({ ...receipt, ...mismatch });
       expect(postMessage.mock.lastCall?.[0]).toMatchObject({ type: "ZUPOST_RPC_RESULT", ok: false });
@@ -324,6 +325,9 @@ test("receipt RPC checks the viewer, city and draft event before sending an upda
     expect(postMessage.mock.lastCall?.[0]).toMatchObject({ ok: true, data: { noteKey: receipt.noteKey, receiptCount: 1 } });
     send({ platform: "x", url: "https://example.com/p/legacy" });
     expect(upsertReceipt).toHaveBeenCalledTimes(2);
+    const credits = { creator: [{ name: "Studio" }], creditText: "Published by the team." };
+    send({ ...receipt, from: undefined, fromRefs: receipt.from, ...credits });
+    expect(upsertReceipt).toHaveBeenCalledWith({ ...receipt, ...credits });
   } finally {
     detach();
   }

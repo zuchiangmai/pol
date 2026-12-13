@@ -1,6 +1,7 @@
+import type { CreatorCredits } from "@pol/app-kit";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcSharer, ArcTapePart, Block } from "../model.ts";
+import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcTapePart, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { WallView } from "./lib/wall.ts";
@@ -108,8 +109,8 @@ export interface ArchiveFace {
   loadReports?: (reportIds?: readonly string[]) => Promise<void>;
   loadLinkCaches?: (cids?: readonly string[]) => Promise<void>;
 
-  add(chanId: string, item: IntakeItem, priv: boolean, sharer: ArcSharer | null): Promise<string>;
-  addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, sharer: ArcSharer | null) => Promise<string>;
+  add(chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null): Promise<string>;
+  addDeck?: (chanId: string, input: DeckBuildInput, priv: boolean, credits: CreatorCredits | null) => Promise<string>;
   saveFlips?: (blockId: string, flips: readonly ArcFlip[], end: number) => Promise<void>;
   translateTake?: (
     takeId: string,
@@ -140,6 +141,8 @@ export interface ArchiveFace {
   back(): void;
   replace(address: string): void;
   at(): number;
+  articleLanguage?(): string | null;
+  setCredits?(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
 }
 
 export type ArchiveProps = MainProps<ArchiveFace, "archive"> & ArchiveStoreProps;

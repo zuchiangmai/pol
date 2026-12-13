@@ -972,27 +972,8 @@
     "src/apps/archive/view.jsx"
    ]
   },
-  "1yko1m4vv0o": {
-   "s": "Use This Name",
-   "f": [
-    "src/apps/archive/sharer.tsx"
-   ]
-  },
   "07gqysfvinh": {
    "s": "Name",
-   "f": [
-    "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "18j65rd0lzg": {
-   "s": "Link",
-   "ctx": "Input field: a URL carried by the sharer's name",
-   "f": [
-    "src/apps/archive/sharer.tsx"
-   ]
-  },
-  "29st3y50afg": {
-   "s": "Choose a Resident",
    "f": [
     "src/apps/archive/sharer.tsx"
    ]

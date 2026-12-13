@@ -1,4 +1,4 @@
-import type { ArchiveMaterialItem, ContactKind, MaterialChannel, Source } from "@pol/app-kit";
+import type { ArchiveMaterialItem, ContactKind, CreatorEntry, MaterialChannel, Source } from "@pol/app-kit";
 import type { GardenCommands } from "./commands.ts";
 
 declare module "cordis" {
@@ -355,6 +355,12 @@ export interface Opened {
   readonly upload?: { readonly src: string; readonly name: string };
 }
 
+export interface PublicCredits {
+  readonly owner: string;
+  readonly handle: string;
+  readonly items: readonly CreatorEntry[];
+}
+
 export interface SiteFile {
   readonly path: string;
   readonly bytes: Uint8Array;
@@ -405,6 +411,7 @@ export interface GardenModel {
     readonly draft: Source<Draft>;
     readonly studio: Source<StudioDraft>;
     readonly garden: Source<Garden>;
+    readonly creditRevision: Source<number>;
     readonly guide: Source<string>;
   };
   readonly commands: GardenCommands;

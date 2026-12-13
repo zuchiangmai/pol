@@ -99,6 +99,10 @@ test("cold-start headless post commands handle create, update, uploadMedia, sche
 
   const created = await model.commands.create.run({
     text: "Hello from Zuzalu CLI",
+    event: "did:zu:ada~forum",
+    creator: [{ name: "Studio" }],
+    creditText: "Uploaded by the team.",
+    from: ["did:zu:ada~transcript"],
     targets: [{ platform: "bsky", owner: "me", account: "did:plc:ada" }],
   });
   expect(created.ok).toBe(true);
@@ -130,6 +134,12 @@ test("cold-start headless post commands handle create, update, uploadMedia, sche
   }
   expect(publishedCalls).toHaveLength(1);
   expect(dev.records("post/note")).toHaveLength(1);
+  expect(dev.records("post/note")[0]?.body).toMatchObject({
+    event: "did:zu:ada~forum",
+    creator: [{ name: "Studio" }],
+    creditText: "Uploaded by the team.",
+    from: ["did:zu:ada~transcript"],
+  });
 
   const afterPublish = await model.commands.list.run({});
   expect(afterPublish.ok).toBe(true);
@@ -219,6 +229,7 @@ test("post read commands support cursor pagination across list, show, accounts, 
     scheduleDraft: async () => ({ sentCount: 0, errors: [] }),
     unscheduleDraft: async () => {},
     takeDownNote: async () => {},
+    setCredits: async () => {},
     refreshConnections: async () => {},
     syncRecaps: async () => ({}),
     startPlatformAuth: async () => ({ kind: "none" }),

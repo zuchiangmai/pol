@@ -1,3 +1,4 @@
+import { type Creator, eventCredits, isStandIn, personSlug } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Sigil } from "@pol/ui-kit/figures";
 import { TimePicker } from "@pol/ui-kit/time-picker";
@@ -8,7 +9,7 @@ import { type HostFace, hostFaces } from "../helpers.ts";
 import type { Ev, EvAgendaPart, PictureRef } from "../model.ts";
 import { Editable } from "./editable.tsx";
 import { MAP, PIN, Raw } from "./icons.tsx";
-import type { Kit, T } from "./kit.ts";
+import { handleOf, type Kit, type T } from "./kit.ts";
 import {
   clock,
   dayLabel,
@@ -27,6 +28,50 @@ import {
   wallFmt,
   zoned,
 } from "./lib/ev.ts";
+
+export const speakersOf = (e: Ev): readonly Creator[] => eventCredits(e.agenda, []).performer ?? [];
+
+export function personHref(k: Kit, did: string): string {
+  const slug = personSlug(did, handleOf(k, did), k.city?.members);
+  return `/@${slug.replace(/^@/, "")}`;
+}
+
+export function SpeakerLine({
+  k,
+  people,
+  links = true,
+}: {
+  readonly k: Kit;
+  readonly people: readonly Creator[];
+  readonly links?: boolean;
+}) {
+  return (
+    <span className="ev-performers">
+      <span className="ev-credit-label">{k.t("Speakers")}</span>
+      {people.map((person, i) => {
+        const did = person.did;
+        const name = person.name || (did ? k.nameOf(did) : "");
+        const body = (
+          <>
+            {did && <Mark who={did} size={links ? 22 : 18} />}
+            <span dir="auto">{name}</span>
+          </>
+        );
+        if (links && did && !isStandIn(did))
+          return (
+            <a key={did} className="ev-performer" href={personHref(k, did)}>
+              {body}
+            </a>
+          );
+        return (
+          <span className="ev-performer" key={did ?? `${person.name}-${i}`}>
+            {body}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 export const facesOf = (e: Ev): HostFace[] => hostFaces(e);
 export const faceName = (k: Kit, f: HostFace): string => ("who" in f ? k.nameOf(f.who) : f.name);
@@ -239,7 +284,7 @@ function Speaker({
   const face = x.by ? (
     <>
       <Mark who={x.by} size={16} />
-      <span>{k.nameOf(x.by, x.who)}</span>
+      <span>{x.who || k.nameOf(x.by)}</span>
     </>
   ) : (
     x.who
@@ -249,6 +294,12 @@ function Speaker({
       <button type="button" className={`m${x.by ? " ev-ag-who" : face ? "" : " ph"}`} onClick={onPick}>
         {face || t("Speaker")}
       </button>
+    );
+  if (x.by?.startsWith("did:") && !isStandIn(x.by))
+    return (
+      <a className="m ev-ag-who" href={personHref(k, x.by)}>
+        {face}
+      </a>
     );
   return face ? <span className={`m${x.by ? " ev-ag-who" : ""}`}>{face}</span> : null;
 }

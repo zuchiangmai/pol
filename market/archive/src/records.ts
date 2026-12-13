@@ -52,28 +52,12 @@ export const Edits = record("arc/edit", EditBody);
 export const SharerBody = s.object({ by: s.optional(s.string(600)), who: s.optional(s.string(40)), url: s.optional(s.string(500)) });
 export const Sharers = record("arc/sharer", s.object({ sharer: SharerBody }));
 
-const DeckFileRef = s.object({
-  cid: s.string(200),
-  type: s.string(120),
-  size: s.int(),
-  name: s.optional(s.string(120)),
-  blob: s.optional(blobSchema),
-});
-
-const DeckBody = s.object({
-  title: s.text(120),
-  pages: s.int(),
-  files: s.array(DeckFileRef, 200),
-  take: s.optional(s.string(600)),
-  cover: s.optional(Pic),
-  event: s.optional(s.string(600)),
-  about: s.optional(s.string(1000)),
-  private: s.optional(s.boolean()),
-  sharer: s.optional(SharerBody),
-  from: s.optional(s.array(s.string(600), 60)),
-});
-export type DeckRecord = Infer<typeof DeckBody>;
-export const Decks = record("arc/deck", DeckBody);
+export {
+  type DeckArticle as ArtRecord,
+  DeckArticles as Articles,
+  type DeckMaterial as DeckRecord,
+  DeckMaterials as Decks,
+} from "@pol/app-kit";
 
 const FlipBody = s.object({
   flips: s.array(s.object({ t: s.int(), page: s.int() }), 2000),
@@ -92,16 +76,6 @@ const TrBody = s.object({
 });
 export type TrRecord = Infer<typeof TrBody>;
 export const Translations = record("arc/tr", TrBody);
-
-const ArtBody = s.object({
-  deck: s.string(600),
-  lang: s.string(40),
-  file: s.string(200),
-  size: s.int(),
-  blob: s.optional(blobSchema),
-});
-export type ArtRecord = Infer<typeof ArtBody>;
-export const Articles = record("arc/article", ArtBody);
 
 const Job = s.object({
   id: s.text(64),

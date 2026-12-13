@@ -14,6 +14,7 @@ import type {
   EchoPref,
   EchoProcessStep,
   EchoRecap,
+  EchoRecapCredits,
   EchoSeed,
   EchoVerdict,
   EchoViewpoint,
@@ -41,8 +42,8 @@ export interface EchoFace {
   judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
   revisit(targetId: string): Promise<number>;
   keep(targetId: string, keys: readonly string[], hide: boolean): Promise<void>;
-  saveNote(targetId: string, text: string): Promise<void>;
-  publishNote(targetId: string, title: string, text: string): Promise<void>;
+  saveNote(targetId: string, text: string, credits?: EchoRecapCredits): Promise<void>;
+  publishNote(targetId: string, title: string, text: string, credits?: EchoRecapCredits): Promise<void>;
   suggest(targetId: string, terms: readonly string[]): Promise<string[]>;
   listen(eventId: string, seed: EchoSeed, maxCalls: number): Promise<void>;
   listenWatch(watchId: string, maxCalls: number): Promise<void>;

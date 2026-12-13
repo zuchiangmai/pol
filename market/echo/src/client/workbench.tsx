@@ -18,7 +18,7 @@ import type {
 import { parseUrlLocally } from "../records.ts";
 import { mdLabel, platformName, viewpointText, wall, ymdLabel } from "./lib/ev.ts";
 import type { EchoProps, T } from "./page.tsx";
-import { PlatformPill } from "./parts.tsx";
+import { CreatorIdentity, PlatformPill } from "./parts.tsx";
 import type { EchoMetricTab, EchoPostSlice, EchoRangeKey, EchoTableSort } from "./store.ts";
 
 const DAY_MS = 86_400_000;
@@ -301,7 +301,9 @@ function ProfileCreateForm(props: {
   const maxCalls = useEcho((s) => s.service?.caps.run ?? 30);
 
   const [name, setName] = useState("");
-  const [profileKind, setProfileKind] = useState<EchoProfileKind>("org");
+  const residents = useEcho((s) => s.residents);
+  const [creatorDid, setCreatorDid] = useState("");
+  const [profileKind, setProfileKind] = useState<EchoProfileKind>(steward ? "org" : "person");
   const [keywordsRaw, setKeywordsRaw] = useState("");
   const [accountRaw, setAccountRaw] = useState("");
   const [handles, setHandles] = useState<readonly EchoCreatorHandle[]>([]);
@@ -331,7 +333,9 @@ function ProfileCreateForm(props: {
         ? [...handles, pending.handle]
         : handles;
     const mergedDomains = pending.domain && !domains.includes(pending.domain) ? [...domains, pending.domain] : domains;
-    const cleanName = (name.trim() || mergedHandles[0]?.handle || "").trim();
+    const did = steward ? creatorDid : me;
+    const person = residents.find((p) => p.did === did);
+    const cleanName = (name.trim() || person?.name || person?.handle || mergedHandles[0]?.handle || "").trim();
     if (!cleanName || busy) return;
 
     const kw = splitKeywords(keywordsRaw);
@@ -341,7 +345,7 @@ function ProfileCreateForm(props: {
       kind: "creator",
       title: cleanName,
       roleLabel: profileKind === "person" ? "Person" : "Organization",
-      ...(steward ? (profileKind === "person" && me ? { did: me } : {}) : me ? { did: me } : {}),
+      ...(did ? { did } : {}),
       handles: mergedHandles,
       ...(mergedDomains.length > 0 ? { domains: mergedDomains } : {}),
       terms,
@@ -385,6 +389,8 @@ function ProfileCreateForm(props: {
           </div>
         </div>
       </div>
+
+      {steward ? <CreatorIdentity residents={residents} value={creatorDid} onChange={setCreatorDid} t={t} /> : null}
 
       <label className="ec-wb-field">
         <span className="ec-wb-label">{t("Keywords")}</span>
@@ -503,7 +509,7 @@ function EmptyProfilesView(props: EchoProps & { readonly closed: boolean }): Rea
       kind: "creator",
       title,
       roleLabel: steward ? "Organization" : "Person",
-      ...(me ? { did: me } : {}),
+      ...(!steward && me ? { did: me } : {}),
       handles: discovered,
       terms: [title, ...discovered.map((d) => d.handle)].slice(0, 10),
     })

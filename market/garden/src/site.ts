@@ -11,6 +11,7 @@ import {
   Names,
   readTranscript,
   refusal,
+  resolveCityDid,
   SITE_NAME,
   type Space,
   seatDid,
@@ -22,6 +23,7 @@ import { type BlobRef, isValueMap, type ValueMap } from "@pol/zu";
 import { applyPatches, enablePatches, type Patch, produceWithPatches } from "immer";
 import { bytesToDataUrl, dataUrlBytes } from "./bytes.ts";
 import { gardenCommands } from "./commands.ts";
+import { gardenCredits } from "./credits.ts";
 import {
   bare,
   blocksText,
@@ -934,6 +936,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     built = next;
     return next.slice;
   });
+  const credits = gardenCredits(ctx, cityDid, slice);
   const ready = async (): Promise<GardenSlice> => {
     await localReady(records);
     return slice.getSnapshot();
@@ -1724,16 +1727,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     await load();
   };
 
-  const names = new Map<string, Named>();
   const resolve = async (name: string): Promise<Named> => {
+    const local = await credits.owner(name);
+    if (local) return { kind: "person", id: local };
+    if (!SITE_NAME.test(name)) return { kind: "", id: "" };
     if (name !== "" && name === handle()) return { kind: "person", id: me() };
-    const had = names.get(name);
-    if (had) return had;
     try {
       const did = await ctx.garden.find(name);
-      const got: Named = did === undefined ? { kind: "", id: "" } : { kind: "person", id: did };
-      names.set(name, got);
-      return got;
+      return did === undefined ? { kind: "", id: "" } : { kind: "person", id: resolveCityDid(ctx.city.source.getSnapshot(), did) };
     } catch {
       return { kind: "offline", id: "" };
     }
@@ -1756,13 +1757,6 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       return { ...d, pages: { ...d.pages, [pid]: { ...page, blocks: page.blocks.map((b) => (b.id === id ? fn(b) : b)) } } };
     });
 
-  const findLocalOwner = (lower: string): string | undefined => {
-    const cur = read ?? reads.getSnapshot();
-    if (!cur) return undefined;
-    for (const [did, n] of cur.names) if (n.toLowerCase() === lower) return did;
-    return undefined;
-  };
-
   const waitForLocalRead = async (): Promise<void> => {
     await Promise.all([loaded, localReady(records)]);
     follow(reads.getSnapshot());
@@ -1778,30 +1772,27 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   const open = async (name: string, versionId?: string): Promise<Opened> => {
     const lower = name.toLowerCase();
-    if (!SITE_NAME.test(lower)) return { owner: undefined, site: null };
     await waitForLocalRead();
-    const localOwner = findLocalOwner(lower);
-    if (localOwner !== undefined) {
-      const localResult = openFromOwner(localOwner, lower, versionId);
-      if (localResult.site !== null || localResult.upload !== undefined) return localResult;
-    }
+    const localOwner = await credits.owner(lower);
+    if (localOwner !== undefined) return openFromOwner(localOwner, handleOfOwner(localOwner) || lower, versionId);
+    if (!SITE_NAME.test(lower)) return { owner: undefined, site: null };
     let owner: string | undefined;
     try {
       owner = await ctx.garden.find(lower);
     } catch (err) {
       await opening;
-      owner = findLocalOwner(lower);
+      owner = await credits.owner(lower);
       if (owner === undefined) throw err;
     }
     if (owner === undefined) return { owner: undefined, site: null };
     await opening;
-    return openFromOwner(owner, lower, versionId);
+    const current = (await credits.owner(lower)) ?? resolveCityDid(ctx.city.source.getSnapshot(), owner);
+    return openFromOwner(current, handleOfOwner(current) || lower, versionId);
   };
 
   const takeName = async (name: string): Promise<void> => {
     if (!SITE_NAME.test(name)) throw new Error("Site names can use only lowercase letters, numbers and hyphens.");
     await Names.put(ctx.store, { key: name, to: ctx.city.now().did, body: {}, confirmed: true });
-    names.delete(name);
     fresh = true;
     await load();
   };
@@ -1909,6 +1900,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const commands = gardenCommands({
+    async reading(id) {
+      await waitForLocalRead();
+      return credits.read(id);
+    },
+    async credits(target) {
+      await waitForLocalRead();
+      return credits.profile(target);
+    },
     async readState() {
       await waitForLocalRead();
       return { garden: garden.getSnapshot(), draft: drafts.getSnapshot() };
@@ -1995,7 +1994,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   });
 
   return {
-    sources: { draft: drafts, studio: studios, garden, guide },
+    sources: { draft: drafts, studio: studios, garden, guide, creditRevision: credits.revision },
     commands,
     async change(fn, key) {
       change(fn, key);

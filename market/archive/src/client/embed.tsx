@@ -1,9 +1,10 @@
+import { resolvedCreators } from "@pol/app-kit";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import type { ArcLinkPicture, ArcPostMedia, Block } from "../model.ts";
+import type { Archive, ArcLinkPicture, ArcPostMedia, Block } from "../model.ts";
 import { type ResolvedEmbed, resolveEmbed } from "./lib/embed.ts";
 import { linkParts } from "./lib/link.ts";
 import { ArrowIcon, LinkIcon, PersonMark, Pic } from "./parts.tsx";
-import type { ArchiveProps, Names, T } from "./store.ts";
+import type { ArchiveProps, T } from "./store.ts";
 
 type UseFile = ArchiveProps["useFile"];
 
@@ -321,13 +322,13 @@ function PostMediaItem({ media, useFile }: { readonly media: ArcPostMedia; reado
 export function PostNoteView({
   b,
   online,
-  names,
+  w,
   useFile,
   t,
 }: {
   readonly b: Block;
   readonly online: boolean;
-  readonly names: Names;
+  readonly w: Archive;
   readonly useFile: UseFile;
   readonly t: T;
 }): ReactNode {
@@ -354,7 +355,8 @@ export function PostNoteView({
   const embed = useMemo(() => (targetUrl && !linkOnly ? resolveEmbed(targetUrl, dark) : null), [targetUrl, dark, linkOnly]);
   const canLive = embed !== null && online;
   const activeMode = canLive && viewMode === "live" ? "live" : "post";
-  const authorName = names.of(b.by);
+  const creators = resolvedCreators(b.creator, w);
+  const authorName = creators.map((p) => p.name ?? p.did).join(", ");
   const segments = post && post.segments.length > 0 ? post.segments : b.body ? [b.body] : [b.title];
   const media = post?.media ?? [];
   const targetHost = activeReceipt?.label || linkParts({ url: targetUrl }).host;
@@ -408,9 +410,9 @@ export function PostNoteView({
           {!liveReady ? (
             <article className="ar-post-card fallback">
               <header className="ar-post-head">
-                <PersonMark did={b.by} size={36} />
+                {creators[0]?.did ? <PersonMark did={creators[0].did} size={36} /> : null}
                 <div className="ar-post-who">
-                  <b>{authorName}</b>
+                  {authorName ? <b>{authorName}</b> : null}
                   {activeReceipt ? (
                     <span>
                       {activeReceipt.handle ? `${activeReceipt.label} · @${activeReceipt.handle.replace(/^@/, "")}` : activeReceipt.label}
@@ -431,9 +433,9 @@ export function PostNoteView({
       ) : (
         <article className="ar-post-card">
           <header className="ar-post-head">
-            <PersonMark did={b.by} size={36} />
+            {creators[0]?.did ? <PersonMark did={creators[0].did} size={36} /> : null}
             <div className="ar-post-who">
-              <b>{authorName}</b>
+              {authorName ? <b>{authorName}</b> : null}
               <span>
                 {activeReceipt
                   ? activeReceipt.handle

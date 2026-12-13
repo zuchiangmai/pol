@@ -82,7 +82,8 @@ describe("the recap source", () => {
     const row = model.sources.recap.getSnapshot().rows.get(TALK);
     expect(row?.inCity).toBeGreaterThan(0);
     expect(row?.pending).toBe(1);
-    expect(row?.outside).toBe(0);
+    expect(row?.outside).toBe(1);
+    expect(model.sources.echo.getSnapshot().reports.get(TALK)?.confirmed).toMatchObject([{ via: "post", post: { ref: `${RES}~p1` } }]);
   });
 
   test("has a row even when an old switch says echo is off for the event, and none at all when the city does not run the service", async () => {

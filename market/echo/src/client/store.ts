@@ -1,6 +1,6 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { EchoMentionRole, EchoWatchKind } from "../model.ts";
+import type { EchoMentionRole, EchoRecapCredits, EchoWatchKind } from "../model.ts";
 
 export type EchoRailFilter = "all" | EchoWatchKind;
 export type EchoLedgerRoleFilter = "all" | "ext" | EchoMentionRole;
@@ -35,6 +35,7 @@ interface EchoUiState {
   postSort: EchoLedgerSort;
   linkRoleDraft: EchoMentionRole;
   noteDrafts: Record<string, string>;
+  noteCredits: Record<string, EchoRecapCredits>;
   linkDrafts: Record<string, string>;
 }
 
@@ -64,6 +65,7 @@ export const echoStore = () =>
       postSort: "eng",
       linkRoleDraft: "person",
       noteDrafts: {},
+      noteCredits: {},
       linkDrafts: {},
     }),
     actions: {
@@ -159,6 +161,9 @@ export const echoStore = () =>
         state.workFilter = "";
         state.postQuery = "";
       },
+      setNoteCredits(state, targetId: string, credits: EchoRecapCredits) {
+        state.noteCredits[targetId] = credits;
+      },
       setNoteDraft(state, targetId: string, text: string) {
         state.noteDrafts[targetId] = text;
       },
@@ -196,6 +201,7 @@ export interface EchoStoreProps {
     readonly setLinkRoleDraft: (role: EchoMentionRole) => void;
     readonly clearLedgerFilters: () => void;
     readonly setNoteDraft: (targetId: string, text: string) => void;
+    readonly setNoteCredits: (targetId: string, credits: EchoRecapCredits) => void;
     readonly setLinkDraft: (targetId: string, url: string) => void;
   };
 }

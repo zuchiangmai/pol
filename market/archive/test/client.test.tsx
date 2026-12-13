@@ -57,6 +57,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     comment: async () => {},
     mark: no,
     saveFlips: async () => {},
+    setCredits: async () => {},
     saveArticle: async () => {},
     translateTake: async () => ({ done: 0, total: 0 }),
     transcribeTake: async () => {},
@@ -385,8 +386,12 @@ test("an item of the add sheet reaches the model as the app takes it; a link's c
   expect(await face.card(url)).toEqual({ title: "Opening night", site: "Example" });
   expect(await face.card(url)).toEqual({ title: "Opening night", site: "Example" });
   expect(cards).toEqual([url]);
-  await face.add(data.EVENT, { id: "t1", kind: "link", title: "", url }, true, { who: "一位讲者" });
-  expect(added.at(-1)).toEqual({ chan: data.EVENT, item: { kind: "link", title: "opening night", url, site: "Example" }, priv: true });
+  await face.add(data.EVENT, { id: "t1", kind: "link", title: "", url }, true, { creator: [{ name: "一位讲者" }] });
+  expect(added.at(-1)).toEqual({
+    chan: data.EVENT,
+    item: { kind: "link", title: "opening night", url, site: "Example", creator: [{ name: "一位讲者" }] },
+    priv: true,
+  });
   await expect(face.add(data.EVENT, { id: "t2", kind: "text", title: "", body: " " }, false, null)).rejects.toThrow(
     "Write something first",
   );

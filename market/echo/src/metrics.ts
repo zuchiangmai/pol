@@ -1,4 +1,4 @@
-import { type Item, ref, type SitePage, shortCodeOfId, type Take } from "@pol/app-kit";
+import { type Item, isCreditUrl, ref, type SitePage, shortCodeOfId, type Take } from "@pol/app-kit";
 import { inferSentiment, liveSummaryOf, sentimentSummaryOf } from "./followup.ts";
 import type {
   EchoCategoryBand,
@@ -33,6 +33,7 @@ import {
   type MentionBody,
   type PostNoteBody,
   parseUrlLocally,
+  postText,
   type SnapBody,
 } from "./records.ts";
 
@@ -109,6 +110,7 @@ interface ComputedCityRipples {
   readonly timestamps: readonly { readonly at: number; readonly label: string }[];
   readonly archivedUrls: ReadonlySet<string>;
   readonly postReceipts: readonly {
+    readonly post?: EchoMentionView["post"];
     readonly by: string;
     readonly at: number;
     readonly text: string;
@@ -218,6 +220,7 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     receiptsCount: number;
   }[] = [];
   const postReceipts: {
+    post?: EchoMentionView["post"];
     by: string;
     at: number;
     text: string;
@@ -226,14 +229,14 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
     handle?: string;
   }[] = [];
   for (const n of ctx.postNotes) {
-    if (!ctx.residents.has(n.by)) continue;
-    const matched = n.body.event === event.id || mentionsEventInText(n.body.text, event.id);
+    const text = postText(n.body);
+    const matched = n.body.event === event.id || (!n.body.event && mentionsEventInText(text, event.id));
     if (!matched) continue;
-    const recs = n.body.receipts ?? [];
+    const recs = (n.body.receipts ?? []).filter((r) => isCreditUrl(r.url));
     notes.push({
       ref: ref(n.by, n.key),
       by: n.by,
-      text: n.body.text.slice(0, 140),
+      text: text.slice(0, 140),
       at: n.at,
       receiptsCount: recs.length,
     });
@@ -243,7 +246,8 @@ export function cityRipplesOf(event: EchoEvent, ctx: CityRippleContext): Compute
         postReceipts.push({
           by: n.by,
           at: n.at,
-          text: n.body.text.slice(0, 180),
+          text: text.slice(0, 180),
+          ...("segments" in n.body ? { post: { ref: ref(n.by, n.key) } } : {}),
           platform: r.platform,
           url: r.url,
           ...(r.handle ? { handle: r.handle } : {}),
@@ -374,9 +378,12 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
   }
 
   const synthesized = new Map<string, { by: string; at: number; url: string; pf: string; author: string; quote: string }>();
+  const linked = new Map<string, NonNullable<EchoMentionView["post"]>>();
   for (const r of ctx.postReceipts ?? []) {
     const parsed = parseUrlLocally(r.url);
-    if (!parsed || grouped.has(parsed.key) || synthesized.has(parsed.key)) continue;
+    if (!parsed) continue;
+    if (r.post && (!linked.has(parsed.key) || r.post.credited)) linked.set(parsed.key, r.post);
+    if (grouped.has(parsed.key) || synthesized.has(parsed.key)) continue;
     synthesized.set(parsed.key, {
       by: r.by,
       at: r.at,
@@ -465,6 +472,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       ...(sn.views !== undefined ? { views: sn.views } : {}),
     }));
 
+    const post = linked.get(key);
     out.push({
       key,
       url: canonicalUrl,
@@ -476,6 +484,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       title: cleanTitle,
       quote: cleanQuote,
       via: primary.body.via,
+      ...(post ? { post } : {}),
       ...(primary.body.q ? { q: primary.body.q } : {}),
       by: earliest.by,
       ...(primary.body.ai ? { ai: primary.body.ai } : {}),
@@ -509,6 +518,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
     const role: EchoMentionRole = judge?.body.role ?? (isOwn ? "own" : "person");
     const day = start !== null ? dayOf(syn.at, start, zone) : null;
     const synStance = judge?.body.stance;
+    const post = linked.get(key);
     out.push({
       key,
       url: syn.url,
@@ -520,6 +530,7 @@ export function foldMentionsForTarget(ctx: TargetMentionFoldContext): EchoMentio
       title: "",
       quote: syn.quote,
       via: "post",
+      ...(post ? { post } : {}),
       by: syn.by,
       ...(judge ? { human: judge.body.v } : {}),
       verdict,
@@ -1011,11 +1022,13 @@ export function creatorWorksAndDualOf(
   readonly dailyDual: readonly EchoCreatorDailyBin[];
   readonly spark: readonly number[];
 } {
-  const owns = confirmed.filter((m) => m.role === "own").sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  const normalized = confirmed.map((m) => (m.post?.credited && m.role !== "own" ? { ...m, role: "own" as const } : m));
+  const isWork = (m: EchoMentionView) => m.role === "own" && m.post?.credited !== false;
+  const owns = normalized.filter(isWork).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const ownKeys = new Set(owns.map((o) => o.key));
   const ownsAsc = [...owns].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
-  const resolved = confirmed.map((m) => {
+  const resolved = normalized.map((m) => {
     if (m.role === "own") return m;
     if (m.replyTo && ownKeys.has(m.replyTo)) return m;
     const hay = `${m.title} ${m.quote} ${m.url}`.toLowerCase();
@@ -1065,7 +1078,7 @@ export function creatorWorksAndDualOf(
 
   const byDate = new Map<string, { date: string; ownCount: number; ownTitle?: string; externalCount: number; externalEng: number }>();
   for (const m of [...resolved].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
-    if (m.at === undefined) continue;
+    if (m.at === undefined || (m.role === "own" && !isWork(m))) continue;
     const d = mdLabelWithZone(m.at, zone);
     const cur = byDate.get(d) ?? { date: d, ownCount: 0, externalCount: 0, externalEng: 0 };
     if (m.role === "own") {

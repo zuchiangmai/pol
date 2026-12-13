@@ -6,7 +6,8 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
-  type DeckChapter,
+  type CreatorCredits,
+  creatorFields,
   defineCommands,
   type NextStepResolver,
   recordCodeMap,
@@ -26,7 +27,9 @@ import type {
   MediaAttachment,
   MediaOrigin,
   PlatformStatus,
+  PostDeckChapter,
   PostDraft,
+  PostRelations,
   PostSnapshot,
   PublishOutcome,
   RecordManualPublishInput,
@@ -36,9 +39,22 @@ import type {
   UpsertExternalReceiptInput,
 } from "./model.ts";
 
+import { creditsOf, relationsOf } from "./model.ts";
+
+const relationFields = {
+  ...creatorFields,
+  event: s.optional(s.doc(s.string(600), "Reference to the event linked to this post. On update, pass an empty string to unlink.")),
+  from: s.optional(s.doc(s.array(s.string(600), 40), "Up to 40 source material references")),
+};
+
 interface PostCommandOps {
   readStudio(): Promise<PostSnapshot>;
-  createDraft(initialText?: string | readonly string[], scheduledAt?: number, targets?: readonly DraftTarget[]): Promise<string>;
+  createDraft(
+    initialText?: string | readonly string[],
+    scheduledAt?: number,
+    targets?: readonly DraftTarget[],
+    relations?: PostRelations,
+  ): Promise<string>;
   saveDraft(draft: PostDraft): Promise<void>;
   duplicateDraft(draftId: string): Promise<string>;
   deleteDraft(draftId: string): Promise<void>;
@@ -67,6 +83,7 @@ interface PostCommandOps {
   }): Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
   unscheduleDraft(draftId: string): Promise<void>;
   takeDownNote(key: string): Promise<void>;
+  setCredits(key: string, credits: CreatorCredits): Promise<void>;
   refreshConnections(): Promise<void>;
   syncRecaps(job?: string): Promise<{ draftId?: string }>;
   startPlatformAuth(
@@ -98,7 +115,7 @@ interface PostCommandOps {
   createDraftFromRefs(refs: readonly string[], eventRef?: string): Promise<string>;
   createEventDraft(input: EventDraftInput): Promise<string>;
   splitTextToSegments(title: string, text: string): Promise<readonly string[]>;
-  loadDeckChapters?(itemId: string, preferredLang?: string): Promise<readonly DeckChapter[]>;
+  loadDeckChapters?(itemId: string, preferredLang?: string): Promise<readonly PostDeckChapter[]>;
   createDraftFromDeck?(input: CreateDeckDraftInput): Promise<string>;
   stageDraftMedia?(draftId: string): Promise<Readonly<Record<string, string>>>;
   recordManualPublish?(input: RecordManualPublishInput): Promise<string>;
@@ -170,6 +187,7 @@ const deckSlideAttachmentSchema = s.object({
 });
 
 const deckChapterSchema = s.object({
+  articleRef: s.optional(s.text(600)),
   index: s.int(),
   slide: s.int(),
   timeMs: s.int(),
@@ -258,6 +276,7 @@ function summarizeDraft(draft: PostDraft, codes: ReadonlyMap<string, string>) {
     pinned: draft.pinned,
     ...(draft.scheduledAt !== undefined ? { scheduledAt: draft.scheduledAt } : {}),
     updatedAt: draft.updatedAt,
+    ...relationsOf(draft),
   };
 }
 
@@ -388,6 +407,31 @@ export function postCommands(ops: PostCommandOps) {
       classify,
     );
 
+  const withPublication = <T>(
+    id: string,
+    save: (key: string) => Promise<void>,
+    result: (key: string, code: string) => T,
+  ): Promise<ActionOutcome<T>> =>
+    guard("Verify the published note key via post.list.", async () => {
+      const snap = await ops.readStudio();
+      const codes = recordCodeMap(snap.posted.map((n) => n.key));
+      const note = resolveRecordSlug(id.trim(), snap.posted, (n) => n.key, undefined, codes);
+      if (!note || !snap.me || note.by !== snap.me) {
+        return {
+          ok: false,
+          error: {
+            code: note ? "forbidden" : "not_found",
+            field: "id",
+            retryable: false,
+            messageKey: note ? "You can only change your own published notes." : "Published note not found.",
+            nextStep: "Sign in as the publisher and run post.list to check the note key.",
+          },
+        };
+      }
+      await save(note.key);
+      return { ok: true, data: result(note.key, codes.get(note.key) ?? shortCodeOfId(note.key, codes)) };
+    });
+
   const created = async (id: string): Promise<{ readonly id: string; readonly code: string }> => {
     const snap = await ops.readStudio();
     const codes = recordCodeMap(snap.drafts.map((d) => d.id));
@@ -410,6 +454,7 @@ export function postCommands(ops: PostCommandOps) {
             id: s.string(),
             code: s.string(),
             text: s.string(),
+            ...relationFields,
             segmentCount: s.int(),
             targets: s.array(targetSchema),
             pinned: s.boolean(),
@@ -425,6 +470,7 @@ export function postCommands(ops: PostCommandOps) {
             at: s.int(),
             pending: s.boolean(),
             text: s.string(),
+            ...relationFields,
             receiptCount: s.int(),
           }),
         ),
@@ -446,6 +492,7 @@ export function postCommands(ops: PostCommandOps) {
             pending: n.pending,
             text: n.segments.join("\n\n").slice(0, 500),
             receiptCount: n.receipts.length,
+            ...relationsOf(n),
           }));
           const win = multiPageWindow([allDrafts.length, allPosted.length], args.limit, args.cursor);
           return {
@@ -488,8 +535,7 @@ export function postCommands(ops: PostCommandOps) {
         pinned: s.boolean(),
         updatedAt: s.int(),
         scheduledAt: s.optional(s.int()),
-        event: s.optional(s.string()),
-        from: s.optional(s.array(s.string())),
+        ...relationFields,
         nextCursor: s.optional(s.string()),
       }),
       errs: { not_found: "Couldn’t find this draft." },
@@ -573,6 +619,7 @@ export function postCommands(ops: PostCommandOps) {
       doc: "Create a new multi-platform post draft.",
       effect: "write",
       args: s.object({
+        ...relationFields,
         text: s.optional(s.doc(s.string(5000), "Initial post text, up to 5,000 characters. Ignored when segments are supplied.")),
         segments: s.optional(s.doc(s.array(s.string(5000), 25), "Up to 25 thread entries in order, each up to 5,000 characters")),
         scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
@@ -584,7 +631,7 @@ export function postCommands(ops: PostCommandOps) {
       run: (args) =>
         guard("Check local device storage and retry post.create.", async () => {
           await ops.readStudio();
-          const id = await ops.createDraft(args.segments ?? args.text ?? "", args.scheduledAt, args.targets);
+          const id = await ops.createDraft(args.segments ?? args.text ?? "", args.scheduledAt, args.targets, relationsOf(args));
           return { ok: true, data: await created(id) };
         }),
     }),
@@ -613,8 +660,8 @@ export function postCommands(ops: PostCommandOps) {
         tag: s.optional(s.doc(s.string(80), "Draft label, up to 80 characters")),
         pinned: s.optional(s.doc(s.boolean(), "Pin the draft in the draft list")),
         scheduledAt: s.optional(s.doc(s.int(), "Planned publication time as a Unix timestamp in milliseconds")),
-        event: s.optional(s.doc(s.string(256), "Reference to the event linked to this post")),
-        from: s.optional(s.doc(s.array(s.string(256), 40), "Up to 40 source material references to credit")),
+        ...relationFields,
+        clearCredits: s.optional(s.doc(s.boolean(), "Clear previous credits before applying the supplied creator list or note")),
         outcomes: s.optional(
           s.doc(s.array(outcomeSchema, 32), "Up to 32 per-account delivery results with state and optional error or progress"),
         ),
@@ -625,8 +672,10 @@ export function postCommands(ops: PostCommandOps) {
       errs: { not_found: "Couldn’t find this draft." },
       run: (args) =>
         withDraft(args.id, "Run post.list to verify the draft ID, then retry post.update.", async (existing, code) => {
+          const { creator: _creator, creditText: _creditText, ...withoutCredits } = existing;
           const next: PostDraft = {
-            ...existing,
+            ...(args.clearCredits ? withoutCredits : existing),
+            ...creditsOf(args),
             ...(args.format !== undefined ? { format: args.format } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
             ...(args.lead !== undefined ? { lead: args.lead } : {}),
@@ -837,6 +886,20 @@ export function postCommands(ops: PostCommandOps) {
           return { ok: true, data: { id: draft.id, code, unscheduled: true } };
         }),
     }),
+    setCredits: cmd({
+      doc: "Replace credits on your published note without sending a new post. Omit creator and creditText to clear both.",
+      effect: "write",
+      args: s.object({ id: s.doc(s.text(256), "Published note key or short code"), ...creatorFields }),
+      ret: s.object({ key: s.string(), code: s.string(), ...creatorFields }),
+      run: (args) => {
+        const credits = creditsOf(args);
+        return withPublication(
+          args.id,
+          (key) => ops.setCredits(key, credits),
+          (key, code) => ({ key, code, ...credits }),
+        );
+      },
+    }),
     takeDown: cmd({
       doc: "Withdraw a published post receipt from the local city log.",
       effect: "write",
@@ -848,38 +911,11 @@ export function postCommands(ops: PostCommandOps) {
         forbidden: "You can only withdraw your own published notes.",
       },
       run: ({ id }) =>
-        guard("Verify note key via post.list and retry post.takeDown.", async () => {
-          const snap = await ops.readStudio();
-          const codes = recordCodeMap(snap.posted.map((n) => n.key));
-          const note = resolveRecordSlug(id.trim(), snap.posted, (n) => n.key, undefined, codes);
-          if (!note) {
-            return {
-              ok: false,
-              error: {
-                code: "not_found",
-                field: "id",
-                retryable: false,
-                messageKey: "Published note not found.",
-                nextStep: "Run post.list to inspect published note keys and codes.",
-              },
-            };
-          }
-          if (snap.me && note.by !== snap.me) {
-            return {
-              ok: false,
-              error: {
-                code: "forbidden",
-                field: "id",
-                retryable: false,
-                messageKey: "You can only withdraw your own published notes.",
-                nextStep: "Sign in as the author of this note before withdrawing it.",
-              },
-            };
-          }
-          const code = codes.get(note.key) ?? shortCodeOfId(note.key, codes);
-          await ops.takeDownNote(note.key);
-          return { ok: true, data: { key: note.key, code, removed: true } };
-        }),
+        withPublication(
+          id,
+          (key) => ops.takeDownNote(key),
+          (key, code) => ({ key, code, removed: true }),
+        ),
     }),
     setSlotTimes: cmd({
       doc: "Set daily queue scheduling slot times in HH:MM format.",
@@ -1490,8 +1526,7 @@ export function postCommands(ops: PostCommandOps) {
         text: s.optional(s.doc(s.string(20_000), "Published post text, up to 20,000 characters")),
         segments: s.optional(s.doc(s.array(s.string(5000), 25), "Up to 25 published thread entries, each up to 5,000 characters")),
         media: s.optional(s.doc(s.array(mediaAttachmentSchema, 20), "Up to 20 media attachments from the published post")),
-        event: s.optional(s.doc(s.string(600), "Reference to the event linked to this post")),
-        from: s.optional(s.doc(s.array(s.string(600), 40), "Up to 40 source material references to credit")),
+        ...relationFields,
         archiveDraft: s.optional(s.doc(s.boolean(), "Remove the local draft after saving the publication receipt")),
       }),
       ret: s.object({ noteKey: s.string(), receiptCount: s.int() }),
@@ -1513,8 +1548,7 @@ export function postCommands(ops: PostCommandOps) {
             ...(args.text ? { text: args.text } : {}),
             ...(args.segments ? { segments: args.segments } : {}),
             ...(args.media ? { media: args.media } : {}),
-            ...(args.event ? { event: args.event } : {}),
-            ...(args.from ? { from: args.from } : {}),
+            ...relationsOf(args),
             ...(args.archiveDraft !== undefined ? { archiveDraft: args.archiveDraft } : {}),
           });
           return { ok: true, data };

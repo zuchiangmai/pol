@@ -57,6 +57,7 @@ const conn = (chan: string, block: string, by: string, at: number): ArcConn => (
 interface Shape {
   readonly id: string;
   readonly by: string;
+  readonly creator?: string;
   readonly at: number;
   readonly kind: ArcBlock["kind"];
   readonly title: string;
@@ -65,7 +66,7 @@ interface Shape {
   readonly more?: Partial<ArcBlock>;
 }
 
-const block = ({ id, by, at, kind, title, body = "", in: chan, more = {} }: Shape): ArcBlock => ({
+const block = ({ id, by, creator, at, kind, title, body = "", in: chan, more = {} }: Shape): ArcBlock => ({
   id,
   ref: `${by}~${id.slice(0, 6)}`,
   by,
@@ -90,6 +91,7 @@ const block = ({ id, by, at, kind, title, body = "", in: chan, more = {} }: Shap
   state: "open",
   private: false,
   sharer: { by },
+  ...(creator ? { creator: [{ did: creator, name: nameOf(creator) }] } : {}),
   pending: false,
   ...more,
 });
@@ -98,6 +100,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: TEXT,
     by: ME,
+    creator: ME,
     at: NOW - 20 * HOUR,
     kind: "text",
     title: "会议笔记",
@@ -118,6 +121,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: PHOTO,
     by: ADA,
+    creator: ADA,
     at: NOW - 31 * HOUR,
     kind: "image",
     title: "合影",
@@ -127,6 +131,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: DOC,
     by: ME,
+    creator: ME,
     at: NOW - 32 * HOUR,
     kind: "file",
     title: "讲稿",
@@ -141,6 +146,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: AUDIO,
     by: ADA,
+    creator: ADA,
     at: NOW - 40 * HOUR,
     kind: "audio",
     title: "录音 · 城邦夜谈：身份怎么带走",
@@ -150,6 +156,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: HIDDEN,
     by: ADA,
+    creator: ADA,
     at: NOW - 41 * HOUR,
     kind: "text",
     title: "草稿",
@@ -160,6 +167,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: MINUTES,
     by: ME,
+    creator: ME,
     at: NOW - 10 * HOUR,
     kind: "text",
     title: "纪要",
@@ -180,6 +188,7 @@ export const BLOCKS: readonly ArcBlock[] = [
   block({
     id: LOOSE,
     by: ME,
+    creator: ME,
     at: NOW - 2 * HOUR,
     kind: "image",
     title: "白板",

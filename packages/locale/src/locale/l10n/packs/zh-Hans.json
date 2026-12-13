@@ -231,15 +231,9 @@
   "0tjxx7aldk4": "全选",
   "083fjvwi7a3": "选择",
   "1xmzn6b5vrt": "已选 {n}",
-  "1jrc352hl4b": "清除创作者",
-  "1yko1m4vv0o": "使用此名字",
   "07gqysfvinh": "名字",
-  "18j65rd0lzg": "链接",
-  "29st3y50afg": "选择居民",
-  "04wlk1oeip4": "搜索居民或输入创作者名字",
   "2bk6pehjgmh": "编辑创作者",
   "0a46vpxbw57": "编辑",
-  "16gongk3jtb": "创作者：{name}",
   "22x6q4r866o": "新建专题",
   "1g2nmq80yw0": "新建",
   "190tz8jn2w0": "名称",
@@ -411,7 +405,8 @@
   "237scz59abu": "目录",
   "0e7rsuvqx07": "AI 简介",
   "23hq7o4h57e": "简介语言",
-  "0dl4thmswmb": "添加后，将公开文件和链接的部分文字发给本城 AI。"
+  "0dl4thmswmb": "添加后，将公开文件和链接的部分文字发给本城 AI。",
+  "07fokn3j3d9": "分享者"
  },
  "curate": {
   "0vh88ypv7zp": "已复制",
@@ -785,7 +780,6 @@
   "0d50fx2x9lv": "已刷新 {n} 条提及的最新互动快照",
   "2f5xvonms7q": "打开活动页 ↗",
   "0l2opob68ed": "创作者",
-  "2gii7b8lf1p": "已绑定城邦身份",
   "05ab7qrp4nm": "未命名",
   "0ruqo6xdzuc": "事件",
   "03jbj4nnnln": "居民发起",
@@ -1133,7 +1127,12 @@
   "200v44kleab": "找到 {found} 条 · 采纳 {kept} 条 · 待确认 {unsure} 条",
   "1kj0j1fx5qv": "请求 {calls} / {max}",
   "2g0jyob02q5": "没有找到新内容。",
-  "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}"
+  "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}",
+  "0eoav2oadkr": "创作者在城邦的身份",
+  "095ufcoog0b": "未关联身份",
+  "04fopz0z501": "来源推文",
+  "0s1zxg7srhw": "请选一个要添加署名的链接。",
+  "1g53lp7smrq": "账号发布"
  },
  "embassy": {
   "2c0xmgjqv9i": "{i} / {n}",
@@ -4495,7 +4494,14 @@
   "2cknufxpuuk": "未能完成，请重试。",
   "13nsss1wf12": "本城本期的 AI 额度已经用完。可在设置里打开个人 AI，改用自己的密钥。",
   "22lcfqpi08r": "图文稿",
-  "0m7whalyxxo": "整理稿"
+  "0m7whalyxxo": "整理稿",
+  "006l8r7t8x4": "编辑署名",
+  "1zxbvkib3br": "整理稿",
+  "0pgi5hi0jgt": "原文",
+  "08b93dytnvj": "请先登录再修改署名。",
+  "1n5h9co7fjc": "找不到已发布的推文。",
+  "1z15wvgah0q": "关联活动",
+  "07fv0jwt0pj": "搜索活动"
  },
  "sola": {
   "1xu1om2fkis": "Social Layer",
@@ -5039,7 +5045,12 @@
   "0mlyss9yqf8": "日程、录音与手札优先缓存在本地，弱网或离线也能即刻打开。",
   "1zahv0ksk5l": "公共档案馆",
   "20xrh0tto28": "在全城 {count} 个应用间查阅讲稿、双语录音转写与共享资料。",
-  "0qdyj2uvjhq": "档案馆 →"
+  "0qdyj2uvjhq": "档案馆 →",
+  "2dt6zjg43zf": "添加创作者",
+  "1tx28a0v5us": "姓名或用户名",
+  "01eifql9y39": "仅填写姓名",
+  "1wlktuxi0dm": "添加附注",
+  "0gf5w4vdxdt": "署名附注"
  },
  "bulletin": {
   "08oko43n4uo": "仅协调者可张贴告示",
@@ -7724,7 +7735,14 @@
   "0d5s3t007pq": "打开花园",
   "0zqecv2k695": "打开页面 ↗",
   "1ks9zgdycp4": "近期加入或更新了个人页面的居民",
-  "1xlex1yjcpq": "新面孔"
+  "1xlex1yjcpq": "新面孔",
+  "1qr0pa1j50a": "作品",
+  "12rm779iik4": "主讲活动",
+  "0off6q4x4vi": "相关推文",
+  "0ru9myd7zd2": "显示更多",
+  "0e882iuux4k": "查看推文",
+  "1dckj57hsb9": "整理稿",
+  "0rcpu26daza": "找不到可查看的署名记录。"
  },
  "events": {
   "0w6ysoj0kj4": "状态",
@@ -8171,7 +8189,6 @@
   "1z8avah44y9": "现在",
   "1uoeuklcj6i": "城已关闭，未举行",
   "01luf7cvp8c": "正在查找活动…",
-  "1ybvfrk0t4e": "发起人与讲者",
   "1nnwb34a1vr": "已报名 {n} · 计划 {m} 人",
   "2dygyq50u9a": "已报名 {n} 人",
   "289wuvatf5u": "你报名了这场活动。",
@@ -8314,7 +8331,12 @@
   "048f6fzjnec": "今日暂无活动。",
   "17zo32yxauu": "打开主题季",
   "15a8tkzdvuk": "本主题季暂无活动。",
-  "25ak6o0fx56": "{n} 处场地进行中"
+  "25ak6o0fx56": "{n} 处场地进行中",
+  "2dqepz6rjkl": "讲者",
+  "1s50ty1tol0": "选择讲者",
+  "1qpjxez91ux": "移除讲者",
+  "1perpaxq275": "在本城主讲过 {n} 场活动",
+  "1tx28a0v5us": "姓名或用户名"
  },
  "pol-embassy": {
   "09zebugu6w5": "工坊里还没有应用。",

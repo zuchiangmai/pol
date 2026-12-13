@@ -12,7 +12,7 @@ import { FormRenderer } from "@pol/ui-kit/form-renderer";
 import type { ReactNode } from "react";
 import type { PageProps } from "./event.tsx";
 import type { Kit, T } from "./kit.ts";
-import { faceName, facesOf, type Run } from "./parts.tsx";
+import { faceName, facesOf, type Run, SpeakerLine, speakersOf } from "./parts.tsx";
 
 const REVIEW_LABEL = (t: T, status: FoldedFormEntry["status"]): { text: string; tone: string } => {
   if (status === "ok") return { text: t("Approved"), tone: "ok" };
@@ -35,6 +35,7 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
   const effectiveDef = k.closed !== undefined || e.archived ? { ...resolvedDef, open: false } : resolvedDef;
   const existing = k.me ? k.forms.entries.find((x) => x.scope === "event-feedback" && x.target === e.id && x.by === k.me) : undefined;
 
+  const speakers = speakersOf(e);
   const hostNames = e.src
     ? facesOf(e).map((f) => ({ name: faceName(k, f) }))
     : (e.hosts.length ? e.hosts : [e.host]).map((h) => ({
@@ -55,8 +56,14 @@ export function FeedbackPage({ k, e }: PageProps): ReactNode {
           <p className="ev-form-kicker">{t("Post-Event Feedback")}</p>
           <h2 className="ev-form-title">{e.title || t("No name")}</h2>
           <div className="ev-form-meta">
-            <span>{t("Hosts")}</span>
-            <span className="ev-form-hosts">{hostNames.map((h) => h.name).join(" · ")}</span>
+            {speakers.length ? (
+              <SpeakerLine k={k} people={speakers} />
+            ) : (
+              <>
+                <span>{t("Hosts")}</span>
+                <span className="ev-form-hosts">{hostNames.map((h) => h.name).join(" · ")}</span>
+              </>
+            )}
             {e.place ? <span> · {e.place}</span> : null}
           </div>
           {existing ? (

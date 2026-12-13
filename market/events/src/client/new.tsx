@@ -509,10 +509,13 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
               : t("Goes straight to {city}’s community calendar when published. Everyone can see it.", { city: c.name });
 
   const posterId = polis || "8c00";
-  const hostLine = hosts
-    .filter(Boolean)
-    .map((who) => k.nameOf(who))
-    .join(" · ");
+  const presenters = agenda.map((part) => (part.by ? k.nameOf(part.by, part.who) : part.who.trim())).filter(Boolean);
+  const hostLine = presenters.length
+    ? presenters.join(" · ")
+    : hosts
+        .filter(Boolean)
+        .map((who) => k.nameOf(who))
+        .join(" · ");
   const repeatBadge =
     repeat.mode === "daily" && activeDates.length > 1
       ? t("Daily · {n} sessions", { n: activeDates.length })
@@ -626,7 +629,7 @@ export function NewPage({ k, like }: { readonly k: Kit; readonly like?: Ev | und
           ) : null}
         </div>
 
-        <InlineAgenda t={t} rows={agenda} defaultTime={sTime} onChange={setAgenda} />
+        <InlineAgenda k={k} people={people} rows={agenda} defaultTime={sTime} onChange={setAgenda} />
 
         <HostsPicker k={k} hosts={hosts} candidates={people} onChange={setHosts} />
 

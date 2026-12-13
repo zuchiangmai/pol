@@ -9,6 +9,7 @@ export type SlideView = (props: { readonly d: Deck | null; readonly i: number; r
 
 interface SheetProps {
   readonly article: Manuscript;
+  readonly credits?: ReactNode;
   readonly title: string;
   readonly lang: string;
   readonly note: string;
@@ -79,6 +80,7 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
         </nav>
         <article className="ar-ms-text" lang={lang || undefined}>
           <h2>{article.title ?? title}</h2>
+          {props.credits}
           {article.lead ? <p className="lead">{article.lead}</p> : null}
           {note ? <p className="ar-ms-lang">{note}</p> : null}
           {article.sections.map((sec, i) => (

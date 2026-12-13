@@ -7,6 +7,8 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  CreatorReading,
+  creatorReadingFields,
   defineCommands,
   type NextStepResolver,
   recordCodeMap,
@@ -26,6 +28,7 @@ import type {
   Garden,
   Named,
   Opened,
+  PublicCredits,
   Published,
   PublishResult,
   SiteFile,
@@ -36,6 +39,8 @@ import { exportPageMarkdown, exportSiteMarkdown, exportSiteSourceJson, markdownT
 import { readZip } from "./zip-archive.ts";
 
 interface GardenCommandOps {
+  credits(target: string): Promise<PublicCredits | undefined>;
+  reading(id: string): Promise<CreatorReading | undefined>;
   readState(): Promise<{ readonly garden: Garden; readonly draft: Draft }>;
   newId(n?: number): string;
   setDraftPage(input: { readonly pageId?: string; readonly title?: string; readonly blocks: Draft["pages"][string]["blocks"] }): Promise<{
@@ -74,6 +79,21 @@ interface GardenCommandOps {
 }
 
 const MAX_BYTES = 50 * 1024 * 1024;
+
+const creditRole = s.oneOf("creator", "performer", "related");
+const creditEntry = s.object({
+  ...creatorReadingFields,
+  at: s.int(),
+  href: s.text(),
+  kind: s.oneOf("event", "work", "post", "article"),
+  role: creditRole,
+  lang: s.optional(s.string(40)),
+  url: s.optional(s.text()),
+});
+const creditCursor: Schema<string | null> = {
+  is: (value: unknown): value is string | null => value === null || typeof value === "string",
+  field: { type: "any" },
+};
 
 const exhibitSchema = s.object({
   owner: s.doc(s.string(), "Owner DID"),
@@ -410,6 +430,14 @@ type RetOf<D> = {
 };
 
 export function gardenCommands(ops: GardenCommandOps) {
+  const exhibitFor = async (target: string, garden: Garden) => {
+    const name = target.replace(/^@/, "").toLowerCase();
+    if (name.startsWith("did:seat:") || name.startsWith("u-")) {
+      const person = await ops.resolve(name);
+      if (person.kind === "person") return garden.exhibits.find((ex) => ex.owner === person.id);
+    }
+    return resolveExhibit(target, garden.exhibits, recordCodeMap(garden.exhibits.map((e) => e.owner)));
+  };
   const guard = async <T>(nextStep: string, fn: () => Promise<ActionOutcome<T>>): Promise<ActionOutcome<T>> => {
     try {
       return await fn();
@@ -440,6 +468,65 @@ export function gardenCommands(ops: GardenCommandOps) {
     });
 
   const defs = {
+    reading: cmd({
+      doc: "Read one visible work or event in the Zu Creator format. Use a complete zu:// object ID from garden.credits.",
+      effect: "read",
+      args: s.object({ id: s.doc(s.text(), "Normalized Zu path of the work or event") }),
+      ret: s.object({ reading: CreatorReading }),
+      run: ({ id }) =>
+        guard("Check the ID and retry garden.reading.", async () => {
+          const reading = await ops.reading(id);
+          if (!reading)
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "id",
+                retryable: false,
+                messageKey: "No public credit record found.",
+                nextStep: "Run garden.credits to find a visible event or work ID.",
+              },
+            };
+          return { ok: true, data: { reading } };
+        }),
+    }),
+    credits: cmd({
+      doc: "List a person’s public works, talks and related posts without requiring a published website.",
+      effect: "read",
+      args: s.object({
+        target: s.doc(s.text(512), "Garden @handle, person code, DID or reserved DID"),
+        role: s.optional(s.doc(creditRole, "Filter by explicit creation, speaking or directly related coverage")),
+        limit: s.optional(s.doc(s.int(), "Number of credits per page, up to 100")),
+        cursor: s.optional(s.doc(s.text(), "Last object ID from the previous page")),
+      }),
+      ret: s.object({
+        owner: s.string(),
+        handle: s.string(),
+        items: s.array(creditEntry, 100),
+        nextCursor: creditCursor,
+      }),
+      run: ({ target, role, limit = 20, cursor }) =>
+        guard("Check the person and retry garden.credits.", async () => {
+          const profile = await ops.credits(target);
+          if (!profile)
+            return {
+              ok: false,
+              error: {
+                code: "not_found",
+                field: "target",
+                retryable: false,
+                messageKey: "Couldn’t find this garden.",
+                nextStep: "Check the @handle or DID in this city.",
+              },
+            };
+          const items = role ? profile.items.filter((item) => item.role === role) : profile.items;
+          const page = paginateItems(items, Math.min(100, Math.max(1, limit)), cursor, (row) => row.id);
+          return {
+            ok: true,
+            data: { owner: profile.owner, handle: profile.handle, items: page.items, nextCursor: page.nextCursor ?? null },
+          };
+        }),
+    }),
     list: cmd({
       doc: "List published gardens in the current city from local state.",
       effect: "read",
@@ -592,8 +679,7 @@ export function gardenCommands(ops: GardenCommandOps) {
             };
           };
           if (rawTarget === "") return showMine();
-          const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
-          const found = resolveExhibit(rawTarget, garden.exhibits, codes);
+          const found = await exhibitFor(rawTarget, garden);
           if (!found) {
             const lower = rawTarget.replace(/^@/, "").toLowerCase();
             if (garden.handle !== "" && garden.handle.toLowerCase() === lower) return showMine();
@@ -634,10 +720,10 @@ export function gardenCommands(ops: GardenCommandOps) {
         }),
     }),
     open: cmd({
-      doc: "Open a garden by @handle (local-first, then host lookup if needed).",
+      doc: "Open a garden by @handle, person code or DID.",
       effect: "read",
       args: s.object({
-        name: s.doc(s.text(128), "Handle (with or without leading @)"),
+        name: s.doc(s.text(512), "Garden @handle, person code or DID"),
         version: s.optional(s.doc(s.string(256), "Optional version CID")),
       }),
       ret: s.object({
@@ -652,10 +738,10 @@ export function gardenCommands(ops: GardenCommandOps) {
         })),
     }),
     resolve: cmd({
-      doc: "Resolve a garden @handle to an owner DID.",
+      doc: "Resolve a garden @handle or person code to an owner DID.",
       effect: "read",
       args: s.object({
-        name: s.doc(s.text(128), "Handle to resolve"),
+        name: s.doc(s.text(512), "Garden @handle, person code or DID"),
       }),
       ret: s.object({
         kind: s.oneOf("person", "offline", ""),
@@ -1014,8 +1100,7 @@ export function gardenCommands(ops: GardenCommandOps) {
             let targetDraft = draft;
             let handle = garden.handle || "garden";
             if (rawTarget !== "") {
-              const codes = recordCodeMap(garden.exhibits.map((e) => e.owner));
-              const found = resolveExhibit(rawTarget, garden.exhibits, codes);
+              const found = await exhibitFor(rawTarget, garden);
               if (!found?.site) {
                 return {
                   ok: false,

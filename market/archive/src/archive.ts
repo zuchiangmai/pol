@@ -1,5 +1,8 @@
 import {
   type AppContext,
+  ArchiveCredits,
+  archiveCreatorKey,
+  archiveCreditsOf,
   cell,
   cleanManuscript,
   derive,
@@ -44,6 +47,7 @@ import { type ArchiveFiles, filesOf, type KeptFile } from "./files.ts";
 import {
   type CityNow,
   canAdd,
+  canCreditArticle,
   canFlip,
   canShare,
   cleanFlipSet,
@@ -100,6 +104,7 @@ import {
   Translations,
 } from "./records.ts";
 import { type ArchiveServices, servicesOf } from "./services.ts";
+import { manuscriptSources } from "./sources.ts";
 import { type ArchiveSlice, archiveUnit } from "./units.ts";
 
 export type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "data" | "files", "svc.ai" | "svc.link" | "svc.stt" | "svc.shot">;
@@ -297,6 +302,7 @@ function kept(was: Archive, next: Archive): Archive {
     me: next.me,
     here: keep(was.here, next.here),
     residents: keep(was.residents, next.residents),
+    ...(next.seatDids ? { seatDids: keep(was.seatDids ?? {}, next.seatDids) } : {}),
     chans: keptMap(was.chans, next.chans),
     blocks: keptMap(was.blocks, next.blocks),
     conns: keptMap(was.conns, next.conns),
@@ -346,6 +352,9 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
       see: visible(w, b, me),
       talk: mayTalk(w, b, me),
       share: canShare(w, b, me),
+      ...(b.articleCredits
+        ? { creditArticle: [...b.articleCredits.values()].filter((a) => canCreditArticle(w, b, me, a.by)).map((a) => a.lang) }
+        : {}),
       ...(mayRename(w, b, me) ? { name: true } : {}),
       ...(b.kind === "deck" ? { flip: canFlip(w, b, me) } : {}),
       open: markable(w, b, me, "open"),
@@ -376,6 +385,7 @@ function archiveFrom(w: World, me: string, here: Archive["here"], services: { re
     me,
     here,
     residents: w.city.residents,
+    ...(w.city.seatDids ? { seatDids: w.city.seatDids } : {}),
     chans,
     blocks,
     conns: w.conns,
@@ -605,6 +615,7 @@ export function archiveOf(
       did: view.did,
       label: view.label,
       residents: view.residents,
+      ...(view.seatDids ? { seatDids: view.seatDids } : {}),
       coordinators: view.holders.coordinator,
       reviewers: [...reviewersOf(view)],
     };
@@ -628,6 +639,7 @@ export function archiveOf(
       orders: data.orders,
       edits: data.edits,
       sharers: data.sharers,
+      credits: data.credits,
       marks: data.marks,
       hides: data.hides,
       comments: data.comments,
@@ -723,6 +735,18 @@ export function archiveOf(
     const b = currentWorld().blocks.get(id);
     if (!b) throw new Error(NO.gone);
     return b;
+  };
+  const sourceRefs = (ids?: readonly string[]): string[] | undefined => {
+    if (!ids?.length) return;
+    const w = currentWorld();
+    const articles = ids.some((id) => id.includes("~")) ? manuscriptSources(w.blocks.values()) : undefined;
+    const refs = new Set<string>();
+    for (const id of ids) {
+      const source = w.blocks.get(id);
+      const b = source ?? articles?.get(id)?.block;
+      if (b && visible(w, b, me())) refs.add(source?.ref ?? id);
+    }
+    return refs.size ? [...refs].slice(0, 60) : undefined;
   };
   const resident = (who: string): boolean => currentWorld().city.residents.includes(who);
   const fileOk = (chanId: string): boolean => {
@@ -1197,12 +1221,12 @@ export function archiveOf(
       if (!canAdd(world, c, me())) throw new Error(NO.add);
       const now = ctx.clock.now();
       const event = c.kind === "event" ? c.ref : undefined;
-      const from = (it.from ?? []).map((id) => world.blocks.get(id)?.ref).filter((ref): ref is string => ref !== undefined);
       const common = {
+        ...archiveCreditsOf(it),
         private: priv ? true : undefined,
         sharer: sharerOf(sharer),
         event,
-        from: from.length > 0 ? from.slice(0, 60) : undefined,
+        from: sourceRefs(it.from),
       };
       let key: string;
       let autoTranscribeTake = "";
@@ -1452,6 +1476,8 @@ export function archiveOf(
           event,
           private: priv ? true : undefined,
           sharer: sharerOf(sharer),
+          ...archiveCreditsOf(deck),
+          from: sourceRefs(deck.from),
         }),
       });
       const deckRef = `${me()}~${key}`;
@@ -1488,23 +1514,40 @@ export function archiveOf(
       await load();
     },
 
-    async saveArticle(blockId, asked, article) {
+    async setCredits(id, credits, lang) {
+      const w = currentWorld();
+      const b = blockOf(id);
+      if (!visible(w, b, me()) || b.kind === "post") throw new Error(NO.mark);
+      const article = lang !== undefined ? b.articleCredits?.get(lang) : undefined;
+      if (lang !== undefined && !article) throw new Error(NO.gone);
+      if (article ? !canCreditArticle(w, b, me(), article.by) : !canShare(w, b, me())) throw new Error(NO.mark);
+      await ArchiveCredits.put(ctx.store, {
+        key: article ? archiveCreatorKey(`${article.by}~${article.key}`, true) : archiveCreatorKey(b.ref),
+        to: to(),
+        body: { credits },
+      });
+      await load();
+    },
+    async saveArticle(blockId, asked, article, credits) {
       const w = currentWorld();
       const b = blockOf(blockId);
       if (b.kind !== "deck") throw new Error(NO.gone);
       const lang = asked === "" ? "" : translationLang(asked);
-      const may = canFlip(w, b, me()) || (!(b.articles?.has(lang) ?? false) && w.city.residents.includes(me()));
+      const may = canFlip(w, b, me()) || (!b.articleCredits?.has(lang) && w.city.residents.includes(me()));
       if (!may) throw new Error(NO.mark);
       const kept = cleanManuscript(article, b.pages ?? 0);
       if (!kept) throw new Error(NO.made);
       const file = await files.keep(articleBytes(lang, kept), TAPE_FILE_TYPE);
       articles.set(file.cid, { lang, ...kept });
+      const key = `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`;
+      const previous = b.articleCredits?.get(lang);
       await Articles.put(ctx.store, {
-        key: `${idOf(b.ref).slice(0, 32)}-${lang || "orig"}`,
+        key,
         to: to(),
         body: clean({
           deck: b.ref,
           lang,
+          ...archiveCreditsOf(credits ?? (previous?.by === me() && previous.key === key ? previous : undefined)),
           file: file.cid,
           size: file.size,
           blob: file.blob,

@@ -436,7 +436,8 @@ export function apply(ctx: Context): void {
   );
 
   const read: ReadFace = {
-    hooks: { garden: model.sources.garden, stroll },
+    hooks: { garden: model.sources.garden, stroll, creditRevision: model.sources.creditRevision },
+    credits: (args) => cmds.credits(args),
     open: (name, version) => cmds.open({ name, ...(version !== undefined ? { version } : {}) }),
     leaveStroll: () => stroll.set(false),
     versionParam: () => (typeof location === "undefined" ? "" : new URLSearchParams(location.search).get("v") || ""),
