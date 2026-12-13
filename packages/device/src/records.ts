@@ -256,6 +256,10 @@ function matches(q: RecordQuery, h: Matched): boolean {
   return true;
 }
 
+function matchesLocal(q: RecordQuery, entry: Entry): boolean {
+  return matches(q, q.to === "" && entry.to === undefined ? entry.header : entry);
+}
+
 const classPrefixOf = (type: string): string => {
   const idx = type.indexOf("/");
   return idx >= 0 ? type.slice(0, idx + 1) : type;
@@ -1647,7 +1651,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       if (this.m.pathWinners.has(path)) {
         const cached = this.m.pathWinners.get(path);
         if (!cached) return [];
-        if (matches(q, cached) && (!allow || allow(cached))) return [cached];
+        if (matchesLocal(q, cached) && (!allow || allow(cached))) return [cached];
         return [];
       }
     }
@@ -1668,6 +1672,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       };
       return q.all ? paged.queryAllPage(arg) : paged.queryCurrentPage(arg);
     };
+    const permitted = (entry: Entry) => (q.to !== "" || entry.header.to === "") && (!allow || allow(entry));
     const initialCursor: PagedCursor | undefined = parsed ? { at: parsed.at, cidBytes: parsed.cid.bytes } : undefined;
     if (limit === undefined) {
       const rows = await run(initialCursor, undefined);
@@ -1675,7 +1680,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       for (const row of rows) {
         this.rememberId(row.cid);
         const entry = Entry.kept(row);
-        if (!allow || allow(entry)) out.push(entry);
+        if (permitted(entry)) out.push(entry);
       }
       return out;
     }
@@ -1688,7 +1693,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       for (const row of rows) {
         this.rememberId(row.cid);
         const entry = Entry.kept(row);
-        if (!allow || allow(entry)) {
+        if (permitted(entry)) {
           out.push(entry);
           if (out.length >= limit) break;
         }
@@ -2661,7 +2666,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
       const now = this.now();
       const found: Entry[] = [];
       for (const e of this.candidates(q)) {
-        if (!actsAt(e, now) || !matches(q, e)) continue;
+        if (!actsAt(e, now) || !matchesLocal(q, e)) continue;
         if (cursor !== undefined) {
           const byAt = BigInt(e.at) - cursor.at;
           if (byAt > 0n || (byAt === 0n && e.cid.compare(cursor.cid) >= 0)) continue;
@@ -2675,7 +2680,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
 
     if (q.by !== undefined && q.key !== undefined && q.type !== undefined && prefixOf(q.type) === undefined) {
       const top = this.m.currentByPath.get(pathOf({ by: q.by, type: q.type, key: q.key }));
-      if (!top || !matches(q, top)) return [];
+      if (!top || !matchesLocal(q, top)) return [];
       if (cursor !== undefined) {
         const byAt = BigInt(top.at) - cursor.at;
         if (byAt > 0n || (byAt === 0n && top.cid.compare(cursor.cid) >= 0)) return [];
@@ -2702,7 +2707,7 @@ export class RecordClient extends Service implements AppFacing, AppStore {
     const out: Entry[] = [];
     for (let i = hi - 1; i >= lo && out.length < limit; i--) {
       const e = bucket[i] as Entry;
-      if (!matches(q, e)) continue;
+      if (!matchesLocal(q, e)) continue;
       if (allow && !allow(e)) continue;
       out.push(e);
     }
