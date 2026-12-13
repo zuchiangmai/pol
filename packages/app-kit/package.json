@@ -10,6 +10,7 @@
     "./kinds": "./src/kinds/index.ts",
     "./platform": "./src/platform.ts",
     "./projection": "./src/projection.ts",
+    "./recovery": "./src/recovery.ts",
     "./source": "./src/source.ts",
     "./table": "./src/table.ts",
     "./testing": "./src/testing.ts",
