@@ -15,7 +15,8 @@ import {
   readMeterNumber,
   SvcFailure,
 } from "@pol/svc-kit";
-import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS, stageBotMemory } from "./bot-skills.ts";
+import { BOT_SKILL_DIR, type BotSkill, CLEAR_BOT_SKILLS, skillProposal, skillSaveParameters, stageBotMemory } from "./bot-skills.ts";
+import { editorialSkills } from "./editorial-skills.ts";
 import type { LiveInput, RunLease } from "./inbox.ts";
 import { AgentInterruption, modelInterruption, serviceInterruption, toolInterruption } from "./interruption.ts";
 import type { AgentChatAnswer, AgentChatRequest } from "./loop.ts";
@@ -417,28 +418,40 @@ export class AgentGate {
     return this.opts.modelForSlot?.(slot) ?? this.opts.hub?.aiChain(slot)[0] ?? { provider: "pol", model: "pol-routed" };
   }
 
+  private sharedSkills({ bot, owner, allowedTools }: Pick<GateRunSession, "bot" | "owner" | "allowedTools">): readonly BotSkill[] {
+    return bot && owner === this.opts.city && allowedTools?.has("event_materials") && allowedTools.has("deliver_draft")
+      ? editorialSkills
+      : [];
+  }
+
   bridgeSource(session: GateRunSession): string {
-    return buildPolPiBridgeSource({ tools: this.opts.tools, ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}) });
+    return buildPolPiBridgeSource({
+      tools: this.opts.tools,
+      sharedSkills: this.sharedSkills(session),
+      ...(session.allowedTools ? { allowedTools: session.allowedTools } : {}),
+    });
   }
 
   async stageBotMemory(
     sandbox: SandboxBackend,
-    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal">,
+    session: Pick<GateRunSession, "jobId" | "owner" | "bot" | "signal" | "allowedTools">,
     timeoutMs: number,
     allowNet?: boolean,
   ): Promise<boolean> {
     const { jobId, owner, bot, signal } = session;
     if (!bot) return false;
-    const write = () =>
-      stageBotMemory(
+    const write = () => {
+      const recap = this.opts.store.recap(jobId);
+      return stageBotMemory(
         sandbox,
         jobId,
-        this.opts.store.recap(jobId) ? [] : this.opts.store.listMemories(this.opts.city, owner, bot),
+        recap ? [] : this.opts.store.listMemories(this.opts.city, owner, bot),
         timeoutMs,
         signal,
         allowNet,
-        owner === this.opts.city && (bot === "pol" || bot === "content"),
+        recap ? editorialSkills : this.sharedSkills(session),
       );
+    };
     const previous = this.memoryWrites.get(jobId);
     const pending = previous ? previous.then(write, write) : write();
     this.memoryWrites.set(jobId, pending);
@@ -1177,10 +1190,16 @@ export class AgentGate {
     const needsApproval =
       typeof toolDef.needsApproval === "function" ? toolDef.needsApproval(args, toolCtx) : toolDef.needsApproval === true;
     if (needsApproval) {
+      let input: string;
+      try {
+        input = JSON.stringify(canonical === "skill_save" ? skillProposal(args, this.sharedSkills(session)) : args);
+      } catch (error) {
+        return jsonResponse(400, { ok: false, error: error instanceof Error ? error.message : "Invalid approval request." });
+      }
       const pending: PendingApproval = {
         callId,
         tool: canonical,
-        input: JSON.stringify(args),
+        input,
       };
       const draftPreview =
         canonical === "propose_draft" ? buildProposedDraft(args, toolCtx, this.opts.taint.current(session.jobId)) : undefined;
@@ -1242,6 +1261,7 @@ export class AgentGate {
 
 export function buildPolPiBridgeSource(opts?: {
   readonly tools?: ToolRegistry;
+  readonly sharedSkills?: readonly BotSkill[];
   readonly allowedTools?: ReadonlySet<string>;
   readonly web?: boolean;
 }): string {
@@ -1256,8 +1276,9 @@ export function buildPolPiBridgeSource(opts?: {
     if ((name === "web_search" || name === "web_fetch") && !opts?.web) conditions.push("process.env.POL_WEB === '1'");
     const guard = conditions.length ? `if (${conditions.join(" && ")}) ` : "";
     const label = name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    const parameters = name === "skill_save" && opts?.sharedSkills?.length ? skillSaveParameters(opts.sharedSkills) : tool.parameters;
     registrations.push(
-      `  ${guard}pi.registerTool(makeTool('pol_${name}', ${JSON.stringify(label)}, ${JSON.stringify(tool.description)}, ${JSON.stringify(tool.parameters)}));`,
+      `  ${guard}pi.registerTool(makeTool('pol_${name}', ${JSON.stringify(label)}, ${JSON.stringify(tool.description)}, ${JSON.stringify(parameters)}));`,
     );
   }
   return [

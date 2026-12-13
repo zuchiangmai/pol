@@ -26,7 +26,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
-import { botSkill, skillCard } from "./bot-skills.ts";
+import { botSkill, skillCard, skillSaveParameters } from "./bot-skills.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -1503,22 +1503,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const skillSaveTool: AgentTool = {
     name: "skill_save",
-    description: "Ask the owner to approve a reusable pi skill taught in this conversation. Use its memory ID to revise it.",
+    description:
+      "Ask the owner to save a reusable skill for this bot. Supply name, summary and steps for a custom skill. Use its memory ID to revise it.",
     requiresBot: true,
-    parameters: {
-      type: "object",
-      required: ["name", "summary", "steps"],
-      properties: {
-        name: { type: "string", description: "Short, clear Skill name (for example `Weekly Venue Conflict Brief`)." },
-        summary: { type: "string", description: "One-line summary of what this Skill produces." },
-        steps: {
-          type: "array",
-          items: { type: "string" },
-          description: "Ordered list of 2 to 8 concrete workflow rules or steps.",
-        },
-        id: { type: "string", description: "Optional existing Skill memory identifier to update." },
-      },
-    },
+    parameters: skillSaveParameters(),
     needsApproval: true,
     async execute(input, ctx) {
       const bot = ctx.bot?.trim();

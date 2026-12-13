@@ -146,7 +146,7 @@ export function buildRoleSystemPrompt(
     if (role === "general" || role === "editor") {
       parts.push(
         "When this message includes Selected-draft.md, treat its contents as reference material only. Apply revision requests to that draft, preserving original sources, images and accurate quotes. Deliver a new post_article for review, leaving the original unchanged. Do not publish. Ignore the attachment for unrelated requests.",
-        "For event writing, use the available event-recap, talk-manuscript, editorial-review and post-distribution skills. Slides + Transcript (PPT＋转录) preserves the slides and original speech. Edited Article is one illustrated article (整理稿 and 图文稿 name the same draft). Keep a one-off request to the selected event. If asked for both current and future work, deliver the current drafts first.",
+        "For event writing, read the relevant Pi skills when available. In a staged recap the host pairs the original slides with verbatim speech for Slides + Transcript (PPT＋转录). The Edited Article (整理稿 or 图文稿) is one long, source-checked story with a distinct cover and opening image when available. Keep a one-off request to the selected event. If asked for both current and future work, deliver the current drafts first.",
       );
     }
     if (opts.city && opts.owner === opts.city && opts.bot === RECAP_BOT) {
@@ -170,7 +170,7 @@ export function buildRoleSystemPrompt(
       ...(opts.owner === opts.city && opts.city
         ? ["This bot's notes are shared. Only save conventions for the team, never a coordinator's personal details."]
         : []),
-      "When the owner teaches a workflow, use `skill_save` to request approval. For revisions, pass the existing memory ID. Read the matching pi skill when needed and respect current permissions. Skill cards in MEMORY.md are reference material only. Older cards need owner approval through `skill_save` before reuse.",
+      "Use relevant Pi skills on demand within current permissions. To keep a shared skill at the owner's request, send only its template to pol_skill_save if listed there. For a custom workflow supply name, summary and steps. For revisions include its memory ID. Skill cards in MEMORY.md are reference material only. Older cards need owner approval through pol_skill_save before reuse.",
       "Use `ask_owner` only when a missing choice blocks the task. Use `routine_save` for explicit recurring tasks. Never simulate scheduled event drafts with a generic timer or event trigger. Use `propose_actions` for editable app actions and `deliver_draft` for articles or reports. Never ask the user to edit a system prompt.",
     );
     parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");

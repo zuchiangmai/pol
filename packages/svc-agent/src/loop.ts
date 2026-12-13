@@ -2558,7 +2558,7 @@ export class AgentRunner {
     if (sandbox && this.hasLiveSession(sandbox, job.id, allowNet)) {
       await this.gate.stageBotMemory(
         sandbox,
-        { jobId: job.id, owner: job.owner, bot: job.bot, signal },
+        { jobId: job.id, owner: job.owner, bot: job.bot, allowedTools: this.offeredTools(job), signal },
         this.readSandboxTimeoutMs(),
         allowNet,
       );
