@@ -85,6 +85,18 @@ test("with no network 设置 opens and counts what is here, 服务 in its place;
   expect(model?.sources.hall.getSnapshot().settled).toBe(true);
   expect(fetched).not.toHaveBeenCalled();
 
+  expect(inPlace(app)).toEqual(expect.arrayContaining(["cities", "lang", "data", "apps"]));
+  await app.loader.update("hall-data", { disabled: true });
+  await vi.waitFor(() => expect(inPlace(app)).not.toContain("data"));
+  await vi.waitFor(() => expect(box.querySelector(".hl-head h2")?.textContent).toBe("身份"));
+  expect(box.querySelector('a[href="/settings/hall/data"]')).toBeNull();
+  expect(box.querySelector('.hl-rows a[href="/settings/log"]')).toBeNull();
+  await app.loader.update("hall-data", { disabled: false });
+  await vi.waitFor(() => expect(box.querySelector(".hl-head h2")?.textContent).toBe("数据"));
+  expect(box.querySelectorAll('a[href="/settings/hall/data"]')).toHaveLength(1);
+  expect(inPlace(app).filter((id) => id === "data")).toHaveLength(1);
+  expect(fetched).not.toHaveBeenCalled();
+
   await app.loader.update("app-hall", { disabled: true });
   await vi.waitFor(() => expect(inMain(app)).not.toContain("app-hall"));
   expect(app.ctx.get("model.hall")).toBeUndefined();
@@ -175,7 +187,13 @@ test("Hall commands use the live language, theme gate and storage permission on 
     expect(await cmds.setLanguage.run({ language: "auto" })).toMatchObject({ ok: true, data: { language: "auto" } });
     expect(document.documentElement.lang).toBe("en");
     expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(inPlace(app)).not.toContain("theme");
     expect(await cmds.setDeveloperMode.run({ on: true })).toMatchObject({ ok: true, data: { developerMode: true } });
+    await vi.waitFor(() => expect(inPlace(app).filter((id) => id === "theme")).toHaveLength(1));
+    await app.loader.update("hall-theme", { disabled: true });
+    await vi.waitFor(() => expect(inPlace(app)).not.toContain("theme"));
+    await app.loader.update("hall-theme", { disabled: false });
+    await vi.waitFor(() => expect(inPlace(app).filter((id) => id === "theme")).toHaveLength(1));
     const choices = await cmds.preferences.run({});
     if (!choices.ok) throw new Error(choices.error.messageKey);
     const first = await cmds.preferences.run({ limit: choices.data.themes.length });
@@ -191,6 +209,7 @@ test("Hall commands use the live language, theme gate and storage permission on 
     expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: true });
     expect(await cmds.setDeveloperMode.run({ on: false })).toMatchObject({ ok: true, data: { developerMode: false } });
     expect(app.ctx.theme.chosen()).not.toBe("pol.test");
+    await vi.waitFor(() => expect(inPlace(app)).not.toContain("theme"));
     expect(await cmds.keepStorage.run({})).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(persist).not.toHaveBeenCalled();
     activation.isActive = true;

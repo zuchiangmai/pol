@@ -10,7 +10,13 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client/index.ts"
+    "./client": "./src/client/index.ts",
+    "./client/cities": "./src/client/cities.tsx",
+    "./client/lang": "./src/client/lang.tsx",
+    "./client/theme": "./src/client/themes.tsx",
+    "./client/data": "./src/client/data.tsx",
+    "./client/apps": "./src/client/apps.tsx",
+    "./client/developer": "./src/client/developer.tsx"
   },
   "dependencies": {
     "@pol/app-kit": "*",
