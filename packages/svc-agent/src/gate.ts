@@ -1024,7 +1024,7 @@ export class AgentGate {
         think: false,
         purpose,
         ...(review ? { timeoutMs: opts.timeoutMs } : {}),
-        maxTokens: Math.min(review ? 384 : 2048, session.defaultStepTokens, available),
+        maxTokens: Math.min(2048, session.defaultStepTokens, available),
         user: createHash("sha256")
           .update(session.city + session.asker)
           .digest("hex")
