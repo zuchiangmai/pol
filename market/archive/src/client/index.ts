@@ -21,6 +21,7 @@ import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
 import { linkParts } from "./lib/link.ts";
+import { openingPages } from "./lib/opening-pages.ts";
 import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
 import { documentExcerpt } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
@@ -540,13 +541,15 @@ export function apply(ctx: Context): void {
         return throwLocalized(err);
       }
     },
-    openDeck: async (b) => {
+    openings: openingPages(),
+    openDeck: async (b, onBytes) => {
       try {
         const f = b.files?.[0];
         if (!f) throw new Error("Can’t preview this file.");
         const read = async () => {
           const res = await model.commands.readFile.run({ cid: f.file });
           if (!res.ok) throw new Error("Can’t preview this file.");
+          onBytes?.();
           return res.data.bytes;
         };
         if (b.kind === "file" && presentationFile(f) === "pptx") return await recent.open(f.file, read);

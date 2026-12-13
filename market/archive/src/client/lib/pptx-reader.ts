@@ -3,6 +3,8 @@ import type { PptxPart, PptxReply, PptxRequest } from "./pptx.worker.ts";
 const PAGES_PER_BATCH = 3;
 const MAX_BATCHES = 3;
 const MAX_WAITING = 4;
+const OPEN_TIMEOUT_MS = 5000;
+const BATCH_TIMEOUT_MS = 10000;
 const unavailable = () => new Error("Can’t preview this file.");
 type Batch = { start: number; resolve: (part: PptxPart) => void; reject: (error: Error) => void };
 
@@ -12,41 +14,53 @@ export async function readPptx(bytes: Uint8Array) {
   const waiting: Batch[] = [];
   let current: Batch | undefined;
   let closed = false;
-  const send = (req: PptxRequest, transfer: Transferable[] = []) => worker.postMessage(req, transfer);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  type Opened = Extract<PptxReply, { kind: "opened" }>;
+  let opening: { resolve: (value: Opened) => void; reject: (reason: Error) => void } | undefined;
+  const ready = new Promise<Opened>((resolve, reject) => {
+    opening = { resolve, reject };
+  });
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
+    worker.terminate();
+    opening?.reject(unavailable());
+    opening = undefined;
+    current?.reject(unavailable());
+    current = undefined;
+    for (const batch of waiting) batch.reject(unavailable());
+    waiting.length = 0;
+    cache.clear();
+  };
+  const send = (req: PptxRequest, transfer: Transferable[] = []) => {
+    timer = setTimeout(close, req.op === "open" ? OPEN_TIMEOUT_MS : BATCH_TIMEOUT_MS);
+    try {
+      worker.postMessage(req, transfer);
+    } catch {
+      close();
+    }
+  };
   const pump = () => {
     if (current || closed) return;
     current = waiting.shift();
     if (current) send({ op: "read", start: current.start, count: PAGES_PER_BATCH });
   };
-  type Opened = Extract<PptxReply, { kind: "opened" }>;
-  let opened: (value: Opened) => void;
-  let failed: (reason: Error) => void;
-  const ready = new Promise<Opened>((resolve, reject) => {
-    opened = resolve;
-    failed = reject;
-  });
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    worker.terminate();
-    failed(unavailable());
-    current?.reject(unavailable());
-    for (const batch of waiting) batch.reject(unavailable());
-    waiting.length = 0;
-    cache.clear();
-  };
   worker.onerror = close;
   worker.onmessageerror = close;
   worker.onmessage = (event: MessageEvent<PptxReply>) => {
+    clearTimeout(timer);
     const data = event.data;
-    if (data.kind === "opened") {
-      opened(data);
+    if (opening) {
+      if (data.kind !== "opened") return close();
+      opening.resolve(data);
+      opening = undefined;
       return;
     }
-    if (!current) {
-      close();
-      return;
-    }
+    if (!current || data.kind === "opened") return close();
     if (data.kind === "pages") current.resolve(data.part);
     else current.reject(unavailable());
     current = undefined;
