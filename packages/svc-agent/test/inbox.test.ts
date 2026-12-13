@@ -32,7 +32,7 @@ function workspace() {
 
 function mount(
   root: string,
-  chat: (prompt: string) => Partial<AgentChatAnswer> | Promise<Partial<AgentChatAnswer>> = () => ({}),
+  chat: (prompt: string, maxTokens: number) => Partial<AgentChatAnswer> | Promise<Partial<AgentChatAnswer>> = () => ({}),
   isCoordinator = () => true,
   isResident: (who: Who) => boolean = () => true,
   quota = memoryQuota(() => 10_000),
@@ -68,7 +68,7 @@ function mount(
         const prompt = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
         userTurns.push(req.messages.filter((m) => m.role === "user").map((m) => m.content));
         prompts.push(prompt);
-        return { model: "inbox-v1", tokens: 10, cut: false, text: `Done ${prompt}`, ...(await chat(prompt)) };
+        return { model: "inbox-v1", tokens: 10, cut: false, text: `Done ${prompt}`, ...(await chat(prompt, req.maxTokens)) };
       },
     },
     is: (_did, who) => (who === "coordinator" ? isCoordinator() : isResident(who)),
@@ -929,6 +929,29 @@ test("after answering, a city bot can learn a shared convention once through a p
   await h.runner.drain();
   expect(h.reviews).toHaveLength(1);
   expect(h.systems.at(-1)).toContain(text);
+});
+
+test.each([512, 8000])("a memory review budgets for reasoning and respects the %i token step limit", async (step) => {
+  const text = "以后团队的活动稿默认用简体中文";
+  const budgets: number[] = [];
+  const h = mount(
+    workspace(),
+    (prompt, maxTokens) => {
+      if (!prompt.startsWith("Brief: ")) return { text: "OK" };
+      budgets.push(maxTokens);
+      const cut = maxTokens < 821;
+      return { cut, tokens: Math.min(maxTokens, 821), text: cut ? "" : JSON.stringify({ topic: "Language", text }) };
+    },
+    undefined,
+    undefined,
+    undefined,
+    Config({ defaultStepTokens: step }),
+  );
+  const { job } = h.runner.start(asker, { ...home, owner: city, ask: text });
+  await h.runner.drain();
+  expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "OK" });
+  expect(budgets).toEqual([Math.min(2048, step)]);
+  expect(h.store.listMemories(city, city, home.bot).map((item) => item.text)).toEqual(step < 821 ? [] : [text]);
 });
 
 test("a late review cannot interrupt or overwrite a new turn", async () => {
