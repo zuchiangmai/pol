@@ -267,6 +267,9 @@ function buildSonioxTranscriptionBody(
   return body;
 }
 
+export const SONIOX_UPLOAD_TIMEOUT_MS = 300_000;
+export const SONIOX_CREATE_TIMEOUT_MS = 30_000;
+
 interface SonioxPoll {
   readonly base: string;
   readonly key: string;
@@ -278,6 +281,7 @@ interface SonioxPoll {
   readonly report?: ReportTranscription;
   readonly onResult?: (tokens: ZutalkToken[]) => Promise<void>;
   readonly onRemoved?: () => void;
+  readonly onPause?: () => void;
 }
 
 export async function removeSonioxFile(opts: Pick<SonioxPoll, "base" | "key" | "fetcher" | "onRemoved">, file: string, remote: string) {
@@ -322,7 +326,7 @@ export async function transcribeSonioxFile(
       duplex: "half",
     };
     const uploaded = asObject(
-      await providerJson(provider, await timedFetch(provider, opts.fetcher, url("/v1/files"), uploadInit, 300_000)),
+      await providerJson(provider, await timedFetch(provider, opts.fetcher, url("/v1/files"), uploadInit, SONIOX_UPLOAD_TIMEOUT_MS)),
     );
     fileId = typeof uploaded?.id === "string" ? uploaded.id : "";
     if (!fileId) throw new ProviderError(provider, 502, "missing file id");
@@ -347,7 +351,7 @@ export async function transcribeSonioxFile(
             headers: { ...auth, "content-type": "application/json" },
             body: JSON.stringify(reqBody),
           },
-          30_000,
+          SONIOX_CREATE_TIMEOUT_MS,
         ),
       ),
     );
@@ -364,17 +368,37 @@ export async function transcribeSonioxFile(
 
 export async function finishSonioxFile(opts: SonioxPoll, fileId: string, sonioxJobId: string): Promise<ZutalkToken[]> {
   const provider = "Soniox";
-  const url = (path: string) => `${trimBase(opts.base)}${path}`;
+  const url = `${trimBase(opts.base)}/v1/transcriptions/${encodeURIComponent(sonioxJobId)}`;
   const auth = { authorization: `Bearer ${opts.key}` };
-  const read = (res: Response) => transcriptionJson(provider, res, opts.report);
+  const deadline = Date.now() + opts.waitMs;
+  const base = Math.max(10, Math.trunc(opts.pollMs));
+  let paused = false;
+  const pause = () => {
+    if (!opts.onPause) return;
+    paused = true;
+    opts.onPause();
+  };
+  const read = async (path: string, timeoutMs: number) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await timedFetch(provider, opts.fetcher, url + path, { headers: auth }, timeoutMs);
+        return asObject(await transcriptionJson(provider, res, opts.report));
+      } catch (err) {
+        if (!opts.onPause || !(err instanceof ProviderError) || (err.status > 0 && err.status < 500 && ![408, 429].includes(err.status)))
+          throw err;
+        const wait = Math.min(5_000, base * (attempt + 1));
+        if (attempt >= 2 || Date.now() + wait >= deadline) {
+          pause();
+          throw err;
+        }
+        await opts.sleep(wait);
+      }
+    }
+  };
   try {
-    const deadline = Date.now() + opts.waitMs;
-    const base = Math.max(10, Math.trunc(opts.pollMs));
     let polls = 0;
     for (;;) {
-      const statusObj = asObject(
-        await read(await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}`), { headers: auth }, 30_000)),
-      );
+      const statusObj = await read("", 30_000);
       if (statusObj?.status === "completed") break;
       if (statusObj?.status === "error") {
         throw new ProviderError(
@@ -383,7 +407,10 @@ export async function finishSonioxFile(opts: SonioxPoll, fileId: string, sonioxJ
           typeof statusObj.error_message === "string" ? statusObj.error_message : "transcription failed",
         );
       }
-      if (Date.now() >= deadline) throw new ProviderError(provider, 504, "transcription timed out");
+      if (Date.now() >= deadline) {
+        pause();
+        throw new ProviderError(provider, 504, "transcription timed out");
+      }
       const delayMs = polls < 2 ? base : polls < 6 ? base * 2 : base >= 500 ? Math.max(base * 2, Math.min(base * 4, 5_000)) : base * 4;
       polls += 1;
       if (opts.webhook) {
@@ -394,11 +421,12 @@ export async function finishSonioxFile(opts: SonioxPoll, fileId: string, sonioxJ
       }
     }
 
-    const transcript = asObject(
-      await read(await timedFetch(provider, opts.fetcher, url(`/v1/transcriptions/${sonioxJobId}/transcript`), { headers: auth }, 120_000)),
-    );
+    const transcript = await read("/transcript", 120_000);
     const rawTokens = asArray(transcript?.tokens);
-    if (!rawTokens) throw new ProviderError(provider, 502, "missing tokens");
+    if (!rawTokens) {
+      pause();
+      throw new ProviderError(provider, 502, "missing tokens");
+    }
     const out: ZutalkToken[] = [];
     for (const item of rawTokens) {
       const o = asObject(item);
@@ -418,7 +446,7 @@ export async function finishSonioxFile(opts: SonioxPoll, fileId: string, sonioxJ
     return out;
   } finally {
     opts.webhook?.dispose();
-    await removeSonioxFile(opts, fileId, sonioxJobId);
+    if (!paused) await removeSonioxFile(opts, fileId, sonioxJobId);
   }
 }
 

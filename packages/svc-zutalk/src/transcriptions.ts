@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { selfKey } from "@pol/contract/identity";
 import { SvcFailure } from "@pol/svc-kit";
 import { decode, encode, fromHex, isValueMap, sha256, toHex, type Value } from "@pol/zu";
-import type { ZutalkToken } from "./upstreams.ts";
+import { SONIOX_CREATE_TIMEOUT_MS, type ZutalkToken } from "./upstreams.ts";
 
 export function uploadIntent(city: string, asker: string, key: Value | undefined) {
   if (key === undefined) return;
@@ -44,8 +44,10 @@ export class Transcriptions {
       db.exec(`PRAGMA busy_timeout=2000;
         CREATE TABLE IF NOT EXISTS submissions (
           scope TEXT PRIMARY KEY, job TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL,
+          phase TEXT NOT NULL DEFAULT 'uploading',
           file TEXT, remote TEXT, model TEXT, result BLOB
         ) STRICT;
+        CREATE INDEX IF NOT EXISTS preparing ON submissions(updated) WHERE phase IN ('uploading','cancelled');
         CREATE INDEX IF NOT EXISTS results ON submissions(updated) WHERE result IS NOT NULL;
         CREATE INDEX IF NOT EXISTS uploads ON submissions(updated) WHERE file IS NOT NULL;`);
       return work(db);
@@ -70,17 +72,40 @@ export class Transcriptions {
   }
 
   release(job: string) {
-    this.use((db) => db.prepare("DELETE FROM submissions WHERE job=? AND remote IS NULL AND result IS NULL").run(job));
+    this.use((db) => db.prepare("DELETE FROM submissions WHERE job=? AND phase='cancelled'").run(job));
   }
 
-  submitted(job: string, file: string, remote: string | null, model: string, now: number) {
-    this.use((db) =>
-      db.prepare("UPDATE submissions SET file=?, remote=?, model=?, updated=? WHERE job=?").run(file, remote, model, now, job),
+  cancel(job: string) {
+    return this.use(
+      (db) => db.prepare("UPDATE submissions SET phase='cancelled' WHERE job=? AND phase='uploading'").run(job).changes === 1,
     );
   }
 
+  cancelStale(before: number) {
+    if (!existsSync(this.path)) return [];
+    return this.use((db) => {
+      db.prepare("UPDATE submissions SET phase='cancelled' WHERE phase='uploading' AND updated < ?").run(before);
+      return db
+        .prepare("SELECT job FROM submissions WHERE phase='cancelled' LIMIT 32")
+        .all()
+        .flatMap(({ job }) => (typeof job === "string" ? [job] : []));
+    });
+  }
+
+  submitted(job: string, file: string, remote: string | null, model: string, now: number) {
+    const updated = this.use(
+      (db) =>
+        db
+          .prepare("UPDATE submissions SET phase='submitted', file=?, remote=?, model=?, updated=? WHERE job=? AND phase=?")
+          .run(file, remote, model, now, job, remote === null ? "uploading" : "submitted").changes,
+    );
+    if (updated !== 1) throw new SvcFailure("gone");
+  }
+
   removed(job: string) {
-    this.use((db) => db.prepare("UPDATE submissions SET file=NULL, remote=NULL, model=NULL WHERE job=?").run(job));
+    this.use((db) =>
+      db.prepare("UPDATE submissions SET phase='closed', file=NULL, remote=NULL, model=NULL WHERE job=? AND phase='submitted'").run(job),
+    );
   }
 
   async complete(intent: Intent, job: string, model: string, tokens: ZutalkToken[], now: number) {
@@ -88,13 +113,20 @@ export class Transcriptions {
     this.use((db) => db.prepare("UPDATE submissions SET result=?, model=NULL, updated=? WHERE job=?").run(sealed, now, job));
   }
 
-  async recover(intent: Intent, job: string, before: number) {
+  async recover(intent: Intent, job: string, now: number, keepMs: number) {
     const row = this.use((db) =>
       db
-        .prepare("SELECT file, remote, model, CASE WHEN updated >= ? THEN result END AS result FROM submissions WHERE scope=? AND job=?")
-        .get(before, intent.scope, job),
+        .prepare(
+          "SELECT phase, updated, file, remote, model, CASE WHEN updated >= ? THEN result END AS result FROM submissions WHERE scope=? AND job=?",
+        )
+        .get(now - keepMs, intent.scope, job),
     );
     if (!row) throw new SvcFailure("gone");
+    if (
+      row.phase === "uploading" ||
+      (row.phase === "submitted" && row.remote === null && Number(row.updated) + SONIOX_CREATE_TIMEOUT_MS > now)
+    )
+      return { done: false };
     if (row.result instanceof Uint8Array) {
       const plain = await intent.cipher.open(row.result, encode([intent.scope, job]));
       const answer = plain && decode(plain);

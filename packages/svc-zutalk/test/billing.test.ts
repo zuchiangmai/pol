@@ -451,6 +451,196 @@ test("uncertain provider submission cannot be retried as a new purchase after re
   expect(f.ai.balance(payer).pending).toBe(56);
 });
 
+test("a second service sees an upload in progress without reporting a premature failure", async () => {
+  const f = fixture();
+  f.limit(56);
+  const speechApi = speech(() => {});
+  let resume = () => {};
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const { svc } = f.start(async (input, init) => {
+    if (String(input).endsWith("/files")) await paused;
+    return speechApi(input, init);
+  });
+  const request = { chunk: wave(2), done: true, key };
+  const job = String((await svc.call("upload", request, ctx)).job);
+  const parallel = f.start(speechApi).svc;
+  try {
+    expect(await parallel.call("upload", request, ctx)).toMatchObject({ job, reused: true });
+    expect(await parallel.call("job", { key, job }, ctx)).toEqual({ done: false });
+  } finally {
+    resume();
+    await svc.idle();
+  }
+  expect(await parallel.call("job", { key, job }, ctx)).toHaveProperty("tokens");
+  expect(f.ai.history(payer).items).toMatchObject([{ task: job, cost: 12 }]);
+});
+
+test("an interrupted file upload releases both reservations only before a transcription could have been submitted", async () => {
+  const f = fixture();
+  const restored = fixture();
+  f.limit(56);
+  restored.limit(56);
+  const { svc } = f.start(
+    speech(() => {
+      cpSync(join(f.root, "zutalk"), join(restored.root, "zutalk"), { recursive: true });
+    }, "refused"),
+  );
+  const request = { chunk: wave(2), done: true, key };
+  const job = String((await svc.call("upload", request, ctx)).job);
+  await svc.idle();
+  restored.ai.reserve({
+    id: "interrupted",
+    payer,
+    service: "zutalk",
+    purpose: "transcription",
+    provider: "soniox",
+    task: job,
+    model: "stt-async-v6",
+    ceiling: 56,
+  });
+  const attempts = vi.fn();
+  const before = restored.start(speech(attempts));
+  expect(before.money.used(payer, restored.now())).toBe(56);
+  expect(restored.ai.balance(payer).held).toBe(56);
+  restored.tick(16 * 60_000);
+  restored.ai.recover();
+  const after = restored.start(speech(attempts));
+  expect(after.money.used(payer, restored.now())).toBe(0);
+  expect(restored.ai.balance(payer)).toMatchObject({ pending: 0, held: 0, spent: 0 });
+  const next = String((await after.svc.call("upload", request, ctx)).job);
+  await after.svc.idle();
+  expect(next).not.toBe(job);
+  expect(restored.ai.history(payer).items).toMatchObject([
+    { task: next, cost: 12 },
+    { task: job, state: "void" },
+  ]);
+  expect(attempts).toHaveBeenCalledTimes(1);
+  restored.tick(16 * 60_000);
+  after.svc.sweep();
+  expect(after.money.used(payer, restored.now())).toBe(28);
+});
+
+test("a slow upload cannot submit or undo a replacement charge after the reservation is reclaimed", async () => {
+  const f = fixture();
+  f.limit(56);
+  const upstream = vi.fn(speech(() => {}));
+  let resume = () => {};
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const first = f.start(async (url, init) => {
+    if (String(url).endsWith("/files")) {
+      await paused;
+      if (init?.body instanceof ReadableStream) await new Response(init.body).arrayBuffer();
+      return Response.json({ id: "late-file" });
+    }
+    return upstream(url, init);
+  });
+  const request = { chunk: wave(2), done: true, key };
+  const job = String((await first.svc.call("upload", request, ctx)).job);
+  try {
+    f.tick(7 * 60_000);
+    const next = f.start(upstream);
+    const replacement = String((await next.svc.call("upload", request, ctx)).job);
+    expect(replacement).not.toBe(job);
+    await next.svc.idle();
+    expect(next.money.used(payer, f.now())).toBe(28);
+  } finally {
+    resume();
+    await first.svc.idle();
+  }
+  expect(upstream.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url).endsWith("/transcriptions"))).toHaveLength(1);
+  expect(f.ai.history(payer).items).toMatchObject([{ cost: 12 }, { task: job, state: "void" }]);
+  expect(f.start(upstream).money.used(payer, f.now())).toBe(28);
+});
+
+test("pausing a paid transcription keeps the standalone service charge when shared billing is off", async () => {
+  const f = fixture();
+  const upstream = speech(() => {});
+  let offline = true;
+  const { svc, money } = f.start(
+    async (url, init) => {
+      if (offline && String(url).endsWith("/transcript")) return Response.json({}, { status: 503 });
+      return upstream(url, init);
+    },
+    { pollMs: 10 },
+    false,
+  );
+  const job = String((await svc.call("upload", { key, chunk: wave(2), done: true }, ctx)).job);
+  await svc.idle();
+  expect(money.used(payer, f.now())).toBe(56);
+  offline = false;
+  expect(await svc.call("job", { key, job }, ctx)).toEqual({ done: false });
+  await svc.idle();
+  expect(await svc.call("job", { key, job }, ctx)).toHaveProperty("tokens");
+  expect(money.used(payer, f.now())).toBe(56);
+});
+
+test.each(["request", "transcript"])("a temporary failure reading %s preserves the accepted job and receipt", async (part) => {
+  const f = fixture();
+  f.limit(100);
+  const upstream = speech(() => {});
+  const calls: string[] = [];
+  let fail = true;
+  const { svc } = f.start(
+    async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      calls.push(`${init?.method ?? "GET"} ${path}`);
+      if (fail && path.endsWith(`/${part}`) && init?.method !== "DELETE") {
+        fail = false;
+        return Response.json({}, { status: 503 });
+      }
+      return upstream(url, init);
+    },
+    { pollMs: 10 },
+  );
+  const job = String((await svc.call("upload", { key, chunk: wave(2), done: true }, ctx)).job);
+  await svc.idle();
+  expect(await svc.call("job", { key, job }, ctx)).toMatchObject({ done: true, tokens: [{ text: "hello" }] });
+  expect(calls.filter((s) => s === "POST /v1/transcriptions")).toHaveLength(1);
+  expect(calls.filter((s) => s.startsWith("GET ") && s.endsWith(`/${part}`))).toHaveLength(2);
+  expect(calls.slice(-2)).toEqual(["DELETE /v1/transcriptions/request", "DELETE /v1/files/file"]);
+  expect(f.ai.history(payer).items).toMatchObject([{ task: job, cost: 12 }]);
+});
+
+test("a persistent transcript outage pauses recovery until a later poll, including across a second restart", async () => {
+  const f = fixture();
+  f.limit(100);
+  const upstream = speech(() => {});
+  const calls: string[] = [];
+  let offline = true;
+  const start = () =>
+    f.start(
+      async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        calls.push(`${init?.method ?? "GET"} ${path}`);
+        if (offline && path.endsWith("/transcript")) throw new Error("offline");
+        return upstream(url, init);
+      },
+      { pollMs: 10 },
+    ).svc;
+  const first = start();
+  const request = { key, chunk: wave(2), done: true };
+  const job = String((await first.call("upload", request, ctx)).job);
+  await first.idle();
+  expect(calls.some((s) => s.startsWith("DELETE"))).toBe(false);
+  const next = start();
+  expect(await next.call("job", { key, job }, ctx)).toEqual({ done: false });
+  await next.idle();
+  expect(calls.some((s) => s.startsWith("DELETE"))).toBe(false);
+  offline = false;
+  const last = start();
+  expect(await last.call("upload", request, ctx)).toMatchObject({ job, reused: true });
+  await last.call("job", { key, job }, ctx);
+  await last.idle();
+  expect(await last.call("job", { key, job }, ctx)).toMatchObject({ done: true, tokens: [{ text: "hello" }] });
+  expect(calls.filter((s) => s === "POST /v1/transcriptions")).toHaveLength(1);
+  expect(calls.slice(-2)).toEqual(["DELETE /v1/transcriptions/request", "DELETE /v1/files/file"]);
+  expect(f.ai.history(payer).items).toMatchObject([{ task: job, cost: 12 }]);
+});
+
 test("a lost create response leaves only a cleanup reference after restart and never triggers another POST", async () => {
   const f = fixture();
   const restored = fixture();

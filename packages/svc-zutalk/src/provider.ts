@@ -35,6 +35,7 @@ import {
   generateTitlesWithAi,
   mintSonioxKeys,
   removeSonioxFile,
+  SONIOX_UPLOAD_TIMEOUT_MS,
   type SonioxWebhookTarget,
   type TranscribeContext,
   transcribeSonioxFile,
@@ -48,6 +49,7 @@ const MAX_UPLOAD_CHUNK_BYTES = 6 * 1024 * 1024;
 const MAX_BATCH_LINES = 40;
 const MAX_CONTEXT_LINES = 20;
 const UPLOAD_IDLE_TTL_MS = 30 * 60_000;
+const PREPARATION_TTL_MS = SONIOX_UPLOAD_TIMEOUT_MS + 60_000;
 const DEFAULT_WAV_BYTE_RATE = 32_000;
 const WAV_HEADER_BYTES = 44;
 const OGG_OPUS_SAMPLE_RATE = 48_000;
@@ -58,6 +60,7 @@ interface UploadJob {
   readonly asker: string;
   readonly scope?: string;
   dispatch?: Promise<unknown>;
+  paused?: boolean;
   readonly wavPath: string;
   size: number;
   updatedAt: number;
@@ -396,6 +399,12 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
     }
   };
   const removed = (id: string) => updateHistory(() => submissions.removed(id));
+  const cancelUpload = (id: string, stale = false) =>
+    updateHistory(() => {
+      if (!stale && !submissions.cancel(id)) return;
+      ledger.cancelUpload(id);
+      submissions.release(id);
+    });
   let cleaning = false;
   let nextSweep = 0;
 
@@ -403,6 +412,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
     if (cleaning || at < nextSweep) return;
     nextSweep = at + Math.min(keepMs, 60_000);
     try {
+      for (const id of submissions.cancelStale(at - PREPARATION_TTL_MS)) cancelUpload(id, true);
       const expired = submissions.expire(at - keepMs, at - Math.max(keepMs, readLive(config.waitMs) + UPLOAD_IDLE_TTL_MS));
       const key = resolveSonioxKey();
       if (!key || expired.length === 0) return;
@@ -830,6 +840,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 },
                 seconds,
                 asyncRate,
+                intent ? job.id : undefined,
               );
             receipt = charge();
             if (!receipt) {
@@ -931,10 +942,16 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                             },
                             onResult: (tokens) => submissions.complete(intent, target.id, model, tokens, now()).catch(warnHistory),
                             onRemoved: () => removed(target.id),
+                            onPause: () => {
+                              target.paused = true;
+                            },
                           }
                         : {}),
                       onSubmit(file) {
-                        if (intent) submissions.submitted(target.id, file, null, model, now());
+                        if (intent) {
+                          submissions.submitted(target.id, file, null, model, now());
+                          updateHistory(() => ledger.submitted(target.id));
+                        }
                         submitted = true;
                       },
                     });
@@ -967,19 +984,20 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                   (err instanceof ChargedFailure
                     ? err.usage.source === "waived"
                     : err instanceof ProviderError && [400, 401, 402, 403, 404, 405, 413, 415, 422, 429].includes(err.status));
-                if (waived) {
+                if (waived && !target.paused) {
                   used = 0;
                   if (Math.floor(now() / 86_400_000) === startedDay) meters.soniox.giveBack(asker, 1);
                 }
-                target.failed = asFailure(err, sttKeys).message;
-                if (intent && !submitted) updateHistory(() => submissions.release(target.id));
+                if (!target.paused) target.failed = asFailure(err, sttKeys).message;
+                if (intent && !submitted) cancelUpload(target.id);
               },
             )
             .finally(() => {
-              if (receipt && used !== undefined) ledger.refundAsync(asker, receipt, used);
+              if (receipt && used !== undefined && (!intent || submitted)) ledger.refundAsync(asker, receipt, used);
               rmSync(target.wavPath, { force: true });
               target.done = true;
               delete target.dispatch;
+              if (target.paused) jobs.delete(target.id);
               target.updatedAt = now();
               work.delete(task);
             });
@@ -1002,7 +1020,7 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
         const id = typeof input.job === "string" ? input.job : "";
         const intent = uploadIntent(city, asker, input.key);
         if (intent && asker && !jobs.has(id)) {
-          const saved = await submissions.recover(intent, id, now() - readLive(config.keepMs));
+          const saved = await submissions.recover(intent, id, now(), readLive(config.keepMs));
           if (saved.remote === undefined) return saved;
           if (jobs.has(id)) return { done: false };
           if (runningAsyncCountFor(asker) >= readLive(config.maxAsyncPerUser) || runningAsyncCount() >= readLive(config.maxAsyncRunning)) {
@@ -1032,6 +1050,9 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
               sleep,
               onResult: (tokens) => submissions.complete(intent, id, model, tokens, now()).catch(warnHistory),
               onRemoved: () => removed(id),
+              onPause: () => {
+                target.paused = true;
+              },
             },
             saved.file,
             saved.remote,
@@ -1041,11 +1062,12 @@ export function zutalkProvider(opts: ZutalkProviderOptions): Provider & { idle()
                 target.tokens = tokens;
               },
               (err: unknown) => {
-                target.failed = asFailure(err, sttKeys).message;
+                if (!target.paused) target.failed = asFailure(err, sttKeys).message;
               },
             )
             .finally(() => {
               target.done = true;
+              if (target.paused) jobs.delete(target.id);
               target.updatedAt = now();
               work.delete(task);
             });

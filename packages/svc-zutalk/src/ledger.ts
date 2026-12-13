@@ -112,6 +112,7 @@ interface CityMonthStats {
 interface StoredLedger {
   cutover?: { version: 1; city: string; at: number };
   payments: Payment[];
+  preparing: Record<string, AsyncChargeReceipt & { asker: string }>;
   grantSpent: Record<string, StoredGrantSpend>;
   residentMonthMicros: Record<string, { month: number; micros: number }>;
   cityMonths: Record<string, CityMonthStats>;
@@ -409,6 +410,37 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
   }
   const payments = readPayments(root.payments);
   if (!payments) return;
+  const preparing: StoredLedger["preparing"] = {};
+  for (const [id, raw] of Object.entries(asObject(root.preparing) ?? {})) {
+    const hold = asObject(raw);
+    if (
+      !/^[0-9a-f]{24}$/.test(id) ||
+      !hold ||
+      typeof hold.asker !== "string" ||
+      typeof hold.month !== "number" ||
+      !Number.isSafeInteger(hold.month) ||
+      typeof hold.audioSeconds !== "number" ||
+      !Number.isSafeInteger(hold.audioSeconds) ||
+      hold.audioSeconds < 1 ||
+      typeof hold.residentMicros !== "number" ||
+      !Number.isSafeInteger(hold.residentMicros) ||
+      hold.residentMicros < 0 ||
+      typeof hold.totalMicros !== "number" ||
+      !Number.isSafeInteger(hold.totalMicros) ||
+      hold.totalMicros <= 0
+    )
+      return;
+    const grantSlices = parseGrantSlices(hold.grantSlices);
+    if (grantSlices.reduce((sum, slice) => sum + slice.micros, hold.residentMicros) !== hold.totalMicros) return;
+    preparing[id] = {
+      asker: hold.asker,
+      month: hold.month,
+      audioSeconds: hold.audioSeconds,
+      residentMicros: hold.residentMicros,
+      totalMicros: hold.totalMicros,
+      grantSlices,
+    };
+  }
   const cutover = asObject(root.cutover);
   if (root.cutover !== undefined && (cutover?.version !== 1 || typeof cutover.city !== "string" || typeof cutover.at !== "number")) return;
   return {
@@ -417,6 +449,7 @@ function parseLedger(raw: unknown): StoredLedger | undefined {
     cityMonths,
     sessions,
     payments,
+    preparing,
     ...(cutover ? { cutover: { version: 1, city: String(cutover.city), at: Number(cutover.at) } } : {}),
   };
 }
@@ -573,7 +606,7 @@ export class LedgerBook {
     this.microsPerSecondOpt = opts.microsPerSecond;
     this.maxOpenLanesOpt = opts.maxOpenLanes ?? 80;
     this.file = new StateFile<StoredLedger>(path, {
-      empty: () => ({ payments: [], grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
+      empty: () => ({ payments: [], preparing: {}, grantSpent: {}, residentMonthMicros: {}, cityMonths: {}, sessions: {} }),
       read: parseLedger,
       ...(opts.warn ? { warn: opts.warn } : {}),
       ...(opts.now ? { now: opts.now } : {}),
@@ -802,7 +835,7 @@ export class LedgerBook {
     return refundable;
   }
 
-  chargeAsync(q: BalanceQuery, audioSeconds: number, asyncMicrosPerSecond: number): AsyncChargeReceipt | undefined {
+  chargeAsync(q: BalanceQuery, audioSeconds: number, asyncMicrosPerSecond: number, job?: string): AsyncChargeReceipt | undefined {
     this.expireStale(q.nowMs);
     const state = this.file.load();
     const { residentFree, grantFree, grantOrder } = this.pools(state, q);
@@ -823,14 +856,39 @@ export class LedgerBook {
       u.asyncMicros += cost;
     }
 
-    this.save(state);
-    return {
+    const receipt = {
       month,
       audioSeconds: secs,
       totalMicros: cost,
       residentMicros,
       grantSlices,
     };
+    if (job) state.preparing[job] = { ...receipt, asker: q.asker };
+    this.save(state);
+    return receipt;
+  }
+
+  submitted(job: string): void {
+    const state = this.file.load();
+    if (!state.preparing[job]) return;
+    delete state.preparing[job];
+    this.save(state);
+  }
+
+  cancelUpload(job: string): void {
+    const state = this.file.load();
+    const hold = state.preparing[job];
+    if (!hold) return;
+    if (!this.ready()) throw new SvcFailure("busy");
+    if (this.budget) {
+      const calls = this.budget.history(hold.asker, { task: job }).items;
+      for (const call of calls) {
+        if (call.service !== "zutalk" || call.purpose !== "transcription" || call.state === "settled") throw new SvcFailure("busy");
+        if (call.state !== "void") this.budget.settle(call.id, { cost: 0, source: "waived", failed: true });
+      }
+    }
+    delete state.preparing[job];
+    this.refund(hold.asker, hold, hold.audioSeconds);
   }
 
   refundAsync(asker: string, receipt: AsyncChargeReceipt, usedSeconds = 0): void {
