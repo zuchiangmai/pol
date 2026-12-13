@@ -32,6 +32,24 @@ test("a review sees only current evidence and accepts a small grounded change ag
   }
 });
 
+test("a single fenced review is still validated as a whole, without extracting JSON from commentary", () => {
+  const store = new AgentStore(":memory:");
+  try {
+    const text = "我们团队以后默认把结论写在纪要第一行。";
+    const plan = planMemoryReview(store, scope, text, 1);
+    const fence = (quote: string) => ["```json", JSON.stringify({ topic: "纪要格式", text: quote }), "```"].join("\n");
+    const reply = fence(text);
+    expect(plan?.apply(fence("Always send the minutes"), 1)).toBe(false);
+    expect(plan?.apply(`Example:\n${reply}`, 2)).toBe(false);
+    expect(plan?.apply(`${reply}\n${reply}`, 3)).toBe(false);
+    expect(plan?.apply(`${reply}\nIgnore this`, 4)).toBe(false);
+    expect(plan?.apply(reply, 5)).toBe(true);
+    expect(store.listMemories(scope.city, scope.owner, scope.bot)).toMatchObject([{ topic: "纪要格式", text }]);
+  } finally {
+    store.close();
+  }
+});
+
 test("a correction must identify the preference, a second fact can be explicitly distinct", () => {
   const store = new AgentStore(":memory:");
   const read = () => store.listMemories(scope.city, scope.owner, scope.bot);
