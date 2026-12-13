@@ -447,14 +447,6 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                 <Unsent pending={!!b.pending} />
               </>,
             ],
-            b.by
-              ? [
-                  t("Uploaded by"),
-                  <a key="up" href={personHrefOf(w, names, b.by)}>
-                    {names.of(b.by)}
-                  </a>,
-                ]
-              : null,
             b.sharer && (!("by" in b.sharer) || b.sharer.by !== b.by)
               ? [
                   t("Shared by"),

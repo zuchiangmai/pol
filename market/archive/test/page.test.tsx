@@ -515,7 +515,7 @@ test("活动 names the event a block came from first, then the events it was pla
   const box = await drawWith(`b/${data.TEXT}`, data.TEXT, {
     in: [placed(data.QUIET, data.TEXT), placed(data.EVENT, data.TEXT), placed(data.TOPIC, data.TEXT)],
   });
-  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["创作者", "活动", "添加于", "上传者"]);
+  expect([...box.querySelectorAll(".ar-kv dt")].map((x) => x.textContent)).toEqual(["创作者", "活动", "添加于"]);
   const row = rowOf(box, "活动");
   expect(row?.querySelector("dd")?.textContent).toBe("城邦夜谈：身份怎么带走 · 11月16日、读书会 · 11月13日");
   expect([...(row?.querySelectorAll("a") ?? [])].map((x) => x.getAttribute("href"))).toEqual([
@@ -1316,7 +1316,7 @@ test("channels, blocks, and contributor pages use readable slugs and @handles wh
   expect(adaBox.querySelector(".ar-sp-head .btn")).toBeNull();
 });
 
-test("wall cards hide uploaders when creator is unspecified and show explicit creators, while detail separates 创作者 from 上传者", async () => {
+test("wall cards and item details omit uploaders while showing explicit creators", async () => {
   const base = archiveOf({});
   const unattributed = withBlock(base, data.LINK, { sharer: null });
   const attributed = withBlock(unattributed, data.TEXT, { sharer: { who: "Desk" }, creator: [{ name: "Studio" }] });
@@ -1333,15 +1333,15 @@ test("wall cards hide uploaders when creator is unspecified and show explicit cr
 
   const detailNoEdit = await drawWith(`c/${data.EVENT}/b/${data.LINK}`, data.LINK, { sharer: null });
   expect(rowOf(detailNoEdit, "创作者")).toBeUndefined();
-  expect(rowOf(detailNoEdit, "上传者")?.querySelector("dd")?.textContent).toBe("阿达");
+  expect(rowOf(detailNoEdit, "上传者")).toBeUndefined();
   await unmount();
 
   const detailCanEdit = await drawWith(`c/${data.TOPIC}/b/${data.NOTE}`, data.NOTE, { sharer: null });
   expect(rowOf(detailCanEdit, "创作者")?.querySelector(".ar-sharer-none")?.textContent).toBe("未指定");
-  expect(rowOf(detailCanEdit, "上传者")?.querySelector("dd")?.textContent).toBe("小明");
+  expect(rowOf(detailCanEdit, "上传者")).toBeUndefined();
 });
 
-test("an explicit creator links to Garden and a correction can remove it without changing the uploader", async () => {
+test("an explicit creator links to Garden and a correction can remove it without showing the uploader", async () => {
   const asked: unknown[][] = [];
   const w = withBlock(archiveOf({}), data.TEXT, {
     creator: [{ did: "did:web:author.example", name: "Author" }],
@@ -1354,7 +1354,7 @@ test("an explicit creator links to Garden and a correction can remove it without
   const row = rowOf(box, "创作者");
   expect(row?.querySelector("a")?.textContent).toBe("Author");
   expect(row?.querySelector("a")?.getAttribute("href")).toBe("/@writer");
-  expect(rowOf(box, "上传者")?.querySelector("dd")?.textContent).toBe("小明");
+  expect(rowOf(box, "上传者")).toBeUndefined();
   await act(async () => click(box, ".ar-sharer-e"));
   await act(async () => click(document.body, ".ui-credit-name button"));
   await act(async () => click(document.body, '.ar-sheet-acts button[data-variant="primary"]'));
