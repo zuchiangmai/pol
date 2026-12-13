@@ -53,6 +53,12 @@ export interface DataConfig {
   readonly attachToPod?: boolean;
 }
 
+interface OpenData {
+  readonly db: DataDb;
+  readonly key: Promise<CryptoKey>;
+  readonly loaded: Promise<void>;
+}
+
 export type { Sealed } from "./data-db.ts";
 
 export class DataError extends Error {
@@ -78,6 +84,8 @@ export class DataService extends Service implements AppFacing, AppData {
   private key: Promise<CryptoKey> | undefined;
   private readonly items = new Map<string, Sealed>();
   private loaded: Promise<void> | undefined;
+  private readonly active = new Set<Promise<unknown>>();
+  private closing = false;
 
   constructor(ctx: Context, config: DataConfig) {
     super(ctx, "data");
@@ -94,17 +102,33 @@ export class DataService extends Service implements AppFacing, AppData {
       });
     }
     ctx.effect(
-      () => () => {
+      () => async () => {
+        this.closing = true;
         unregister?.();
         unregister = undefined;
+        await Promise.allSettled([this.key, this.loaded, ...this.active]);
         this.db?.close();
+        this.items.clear();
         this.db = undefined;
+        this.key = undefined;
+        this.loaded = undefined;
       },
       "data.db",
     );
   }
 
-  private ensureOpen(): { readonly db: DataDb; readonly key: Promise<CryptoKey>; readonly loaded: Promise<void> } {
+  private async withDb<T>(run: (opened: OpenData) => Promise<T>): Promise<T> {
+    if (this.closing) throw new DataError("This data space has closed.");
+    const operation = run(this.ensureOpen());
+    this.active.add(operation);
+    try {
+      return await operation;
+    } finally {
+      this.active.delete(operation);
+    }
+  }
+
+  private ensureOpen(): OpenData {
     if (!this.db || !this.key || !this.loaded) {
       const db = this.home.bail("data/db", this.dbName, this.keepMode) ?? openDataDb(this.keepMode, this.dbName, { space: this.space });
       this.db = db;
@@ -144,19 +168,20 @@ export class DataService extends Service implements AppFacing, AppData {
     if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
-    const opened = this.ensureOpen();
-    const storedKey = this.resolveKey(key);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const sealed = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: this.label(type, storedKey) },
-      await opened.key,
-      encode(value).slice(),
-    );
-    await opened.loaded;
-    const item: Sealed = { type, key: storedKey, iv, ciphertext: new Uint8Array(sealed) };
-    this.items.set(`${type}\u0000${storedKey}`, item);
-    await opened.db.put(item);
-    this.home.emit("data/changed", this.space);
+    return this.withDb(async (opened) => {
+      const storedKey = this.resolveKey(key);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const sealed = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: this.label(type, storedKey) },
+        await opened.key,
+        encode(value).slice(),
+      );
+      await opened.loaded;
+      const item: Sealed = { type, key: storedKey, iv, ciphertext: new Uint8Array(sealed) };
+      this.items.set(`${type}\u0000${storedKey}`, item);
+      await opened.db.put(item);
+      this.home.emit("data/changed", this.space);
+    });
   }
 
   /** Drops one item, if the calling app may write this type. Dropping what is not there does nothing. */
@@ -164,30 +189,32 @@ export class DataService extends Service implements AppFacing, AppData {
     if (!grantedList(grantOf(this.ctx, "data"), "write").includes(type)) {
       throw new DataError(`${this.ctx.fiber.name} may not write ${type}`);
     }
-    const opened = this.ensureOpen();
-    const storedKey = this.resolveKey(key);
-    await opened.loaded;
-    const had = this.items.delete(`${type}\u0000${storedKey}`);
-    await opened.db.remove(type, storedKey);
-    if (had) this.home.emit("data/changed", this.space);
+    return this.withDb(async (opened) => {
+      const storedKey = this.resolveKey(key);
+      await opened.loaded;
+      const had = this.items.delete(`${type}\u0000${storedKey}`);
+      await opened.db.remove(type, storedKey);
+      if (had) this.home.emit("data/changed", this.space);
+    });
   }
 
   /** The items of a type, if the calling app may read it; otherwise none. */
   async read(type: string): Promise<{ key: string; value: ValueMap }[]> {
     if (!grantedList(grantOf(this.ctx, "data"), "read").includes(type)) return [];
-    const opened = this.ensureOpen();
-    await opened.loaded;
-    const raw: { key: string; value: ValueMap }[] = [];
-    for (const item of this.items.values()) {
-      if (item.type !== type) continue;
-      const plain = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: item.iv.slice(), additionalData: this.label(item.type, item.key) },
-        await opened.key,
-        item.ciphertext.slice(),
-      );
-      raw.push({ key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
-    }
-    return this.filterItems(raw);
+    return this.withDb(async (opened) => {
+      await opened.loaded;
+      const raw: { key: string; value: ValueMap }[] = [];
+      for (const item of this.items.values()) {
+        if (item.type !== type) continue;
+        const plain = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: item.iv.slice(), additionalData: this.label(item.type, item.key) },
+          await opened.key,
+          item.ciphertext.slice(),
+        );
+        raw.push({ key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
+      }
+      return this.filterItems(raw);
+    });
   }
 
   /** Kernel only: what is kept, as it is kept. */
@@ -201,67 +228,71 @@ export class DataService extends Service implements AppFacing, AppData {
       space: this.space,
       stats: async (caller) => {
         assertKernelCaller(caller, "stats");
-        const opened = this.ensureOpen();
-        await opened.loaded;
-        const grouped = new Map<string, { count: number; bytes: number }>();
-        for (const item of this.items.values()) {
-          const prev = grouped.get(item.type) ?? { count: 0, bytes: 0 };
-          grouped.set(item.type, { count: prev.count + 1, bytes: prev.bytes + item.ciphertext.length });
-        }
-        return [...grouped.entries()]
-          .map(([type, { count, bytes }]) => ({ type, count, bytes }))
-          .sort((a, b) => a.type.localeCompare(b.type));
+        return this.withDb(async (opened) => {
+          await opened.loaded;
+          const grouped = new Map<string, { count: number; bytes: number }>();
+          for (const item of this.items.values()) {
+            const prev = grouped.get(item.type) ?? { count: 0, bytes: 0 };
+            grouped.set(item.type, { count: prev.count + 1, bytes: prev.bytes + item.ciphertext.length });
+          }
+          return [...grouped.entries()]
+            .map(([type, { count, bytes }]) => ({ type, count, bytes }))
+            .sort((a, b) => a.type.localeCompare(b.type));
+        });
       },
       exportItems: async (caller) => {
         assertKernelCaller(caller, "exportItems");
-        const opened = this.ensureOpen();
-        await opened.loaded;
-        const key = await opened.key;
-        const out: DataItem[] = [];
-        for (const item of this.items.values()) {
-          const plain = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: item.iv.slice(), additionalData: this.label(item.type, item.key) },
-            key,
-            item.ciphertext.slice(),
-          );
-          out.push({ type: item.type, key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
-        }
-        return out.sort((a, b) => a.type.localeCompare(b.type) || a.key.localeCompare(b.key));
+        return this.withDb(async (opened) => {
+          await opened.loaded;
+          const key = await opened.key;
+          const out: DataItem[] = [];
+          for (const item of this.items.values()) {
+            const plain = await crypto.subtle.decrypt(
+              { name: "AES-GCM", iv: item.iv.slice(), additionalData: this.label(item.type, item.key) },
+              key,
+              item.ciphertext.slice(),
+            );
+            out.push({ type: item.type, key: item.key, value: decode(new Uint8Array(plain)) as ValueMap });
+          }
+          return out.sort((a, b) => a.type.localeCompare(b.type) || a.key.localeCompare(b.key));
+        });
       },
       importItems: async (caller, incoming) => {
         assertKernelCaller(caller, "importItems");
-        const opened = this.ensureOpen();
-        await opened.loaded;
-        const key = await opened.key;
-        let kept = 0;
-        for (const entry of incoming) {
-          const iv = crypto.getRandomValues(new Uint8Array(12));
-          const sealed = await crypto.subtle.encrypt(
-            { name: "AES-GCM", iv, additionalData: this.label(entry.type, entry.key) },
-            key,
-            encode(entry.value).slice(),
-          );
-          const item: Sealed = { type: entry.type, key: entry.key, iv, ciphertext: new Uint8Array(sealed) };
-          this.items.set(`${entry.type}\u0000${entry.key}`, item);
-          await opened.db.put(item);
-          kept += 1;
-        }
-        if (kept > 0) this.home.emit("data/changed", this.space);
-        return kept;
+        return this.withDb(async (opened) => {
+          await opened.loaded;
+          const key = await opened.key;
+          let kept = 0;
+          for (const entry of incoming) {
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const sealed = await crypto.subtle.encrypt(
+              { name: "AES-GCM", iv, additionalData: this.label(entry.type, entry.key) },
+              key,
+              encode(entry.value).slice(),
+            );
+            const item: Sealed = { type: entry.type, key: entry.key, iv, ciphertext: new Uint8Array(sealed) };
+            this.items.set(`${entry.type}\u0000${entry.key}`, item);
+            await opened.db.put(item);
+            kept += 1;
+          }
+          if (kept > 0) this.home.emit("data/changed", this.space);
+          return kept;
+        });
       },
       clearType: async (caller, type) => {
         assertKernelCaller(caller, "clearType");
-        const opened = this.ensureOpen();
-        await opened.loaded;
-        let removed = 0;
-        for (const item of [...this.items.values()]) {
-          if (item.type !== type) continue;
-          this.items.delete(`${item.type}\u0000${item.key}`);
-          await opened.db.remove(item.type, item.key);
-          removed += 1;
-        }
-        if (removed > 0) this.home.emit("data/changed", this.space);
-        return removed;
+        return this.withDb(async (opened) => {
+          await opened.loaded;
+          let removed = 0;
+          for (const item of [...this.items.values()]) {
+            if (item.type !== type) continue;
+            this.items.delete(`${item.type}\u0000${item.key}`);
+            await opened.db.remove(item.type, item.key);
+            removed += 1;
+          }
+          if (removed > 0) this.home.emit("data/changed", this.space);
+          return removed;
+        });
       },
     };
   }

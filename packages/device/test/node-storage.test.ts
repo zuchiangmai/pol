@@ -410,3 +410,24 @@ test("an explicitly memory-only Node host keeps records, app data and attached f
     await root.fiber.dispose();
   }
 });
+
+test("a Node Pod finishes its last encrypted write before disposal and cannot reopen through an old reference", async () => {
+  const dir = makeTempDir();
+  const open = async () => {
+    const ctx = new Context();
+    await ctx.use(NodeStorageService, { dir });
+    await ctx.use(DataService, { name: `pol-data:${ALICE}`, space: "personal" });
+    const data = ctx.intercept("data", { read: ["draft/item"], write: ["draft/item"] }).data;
+    return { ctx, data };
+  };
+  const active = await open();
+  const writing = active.data.write("draft/item", "saved", { text: "before switch" });
+  await Promise.all([active.ctx.fiber.dispose(), writing]);
+  await expect(active.data.write("draft/item", "stale", { text: "after switch" })).rejects.toThrow();
+  const reopened = await open();
+  try {
+    expect(await reopened.data.read("draft/item")).toEqual([{ key: "saved", value: { text: "before switch" } }]);
+  } finally {
+    await reopened.ctx.fiber.dispose();
+  }
+});

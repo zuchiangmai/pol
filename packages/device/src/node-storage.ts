@@ -34,6 +34,10 @@ export function defaultPolDataDir(env: Readonly<Record<string, string | undefine
   return join(base, "pol");
 }
 
+function nodeDataDbPath(dir: string, name: string): string {
+  return join(dir, `data-${encodeSafeFileSegment(name)}.sqlite`);
+}
+
 export function nodeRecordDbPath(dir: string, name: string): string {
   return join(dir, podRecordFileName(name));
 }
@@ -487,7 +491,7 @@ export class NodeStorageService extends Service {
     ensurePrivateDir(this.dir);
 
     ctx.on("store/db", (name, keep) => (keep === "memory" ? undefined : this.recordDb(name)));
-    ctx.on("data/db", (name, keep) => (keep === "memory" ? undefined : this.dataDb(name)));
+    ctx.on("data/db", (name, keep) => (keep === "memory" ? undefined : openNodeDataDb(nodeDataDbPath(this.dir, name))));
     ctx.on("files/db", (name, keep) => (keep === "memory" ? undefined : this.fileDb(name)));
     ctx.on("keys/keyring", () => this.keyring());
     ctx.on("identity/keyring", () => this.keyring());
@@ -538,7 +542,7 @@ export class NodeStorageService extends Service {
   dataDb(name: string): NodeDataDb {
     const existing = this.m.dataDbs.get(name);
     if (existing) return existing;
-    const path = join(this.dir, `data-${encodeSafeFileSegment(name)}.sqlite`);
+    const path = nodeDataDbPath(this.dir, name);
     const db = new NodeDataDb(path, () => {
       if (this.m.dataDbs.get(name) === db) this.m.dataDbs.delete(name);
     });
