@@ -33,7 +33,8 @@ export function planMemoryReview(store: AgentStore, scope: { city: string; owner
     brief,
     apply(answer: string, now: number) {
       try {
-        const item = asObject(JSON.parse(answer));
+        const block = /^```(?:json)?[ \t]*\r?\n([\s\S]+)\r?\n```$/i.exec(answer.trim());
+        const item = asObject(JSON.parse(block?.[1] ?? answer));
         if (typeof item?.topic !== "string" || typeof item.text !== "string") return false;
         const { id } = item;
         const topic = item.topic.trim();
