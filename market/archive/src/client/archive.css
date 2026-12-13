@@ -1004,7 +1004,6 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-ms-text { min-width: 0; color: var(--ui-ink); }
 .ar-ms-text h2 { margin: 0; font-size: 34px; line-height: 1.3; font-weight: 700; text-wrap: balance; overflow-wrap: anywhere; }
 .ar-ms-text .lead { margin: 16px 0 0; font-size: 18px; line-height: 1.75; color: var(--ui-muted); }
-.ar-ms-text .ar-ms-lang { margin: 16px 0 0; font-size: 14px; line-height: 1.6; color: var(--ui-muted); }
 .ar-ms-text section { scroll-margin-top: var(--ms-top, 88px); }
 .ar-ms-text h3 { margin: 52px 0 0; font-size: 23px; line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; }
 .ar-ms-text h3 .ar-art-t { margin-left: 10px; font-weight: 400; vertical-align: 3px; white-space: nowrap; }
@@ -1054,7 +1053,7 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-dk-rest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-top: 12px; }
 .ar-dk-rest-card { display: grid; gap: 6px; font-size: 12.5px; color: var(--ui-muted); }
 
-.ar-langs { display: inline-flex; align-items: center; gap: 6px; }
+.ar-langs { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .ar-lang-busy { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ui-muted); white-space: nowrap; }
 .ar-lang-busy b { color: var(--ui-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ar-lang-btn { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-raised); color: var(--ui-ink); font: 500 13px / 1 inherit; cursor: pointer; white-space: nowrap; }
@@ -1062,16 +1061,17 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-lang-btn.on { border-color: color-mix(in srgb, var(--ui-accent) 45%, var(--ui-line)); color: var(--ui-accent); }
 .ar-lang-btn:disabled { opacity: .6; cursor: default; }
 .ar-chev { opacity: .55; }
-.ar-lang-pop { width: 256px; padding: 8px; display: grid; gap: 8px; }
+.ar-lang-pop { width: min(288px, calc(100vw - 32px)); max-height: min(70dvh, var(--radix-popover-content-available-height, 70dvh)); overflow-y: auto; padding: 8px; display: grid; gap: 8px; }
 .ar-lang-list { display: grid; gap: 2px; }
 .ar-lang-opt { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 9px; border: 0; border-radius: 8px; background: none; color: var(--ui-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .ar-lang-opt:hover { background: var(--ui-soft); }
 .ar-lang-opt.on { background: color-mix(in srgb, var(--ui-accent) 10%, transparent); color: var(--ui-accent); font-weight: 600; }
 .ar-lang-fill { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 9px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-soft); color: var(--ui-ink); font: 600 12.5px / 1 inherit; cursor: pointer; }
-.ar-lang-ai { padding-top: 8px; border-top: 1px solid var(--ui-line); display: grid; gap: 6px; }
+.ar-lang-ai { display: grid; gap: 6px; }
+.ar-lang-pop > * + .ar-lang-ai, .ar-lang-source { padding-top: 8px; border-top: 1px solid var(--ui-line); }
 .ar-lang-ai-h { display: flex; align-items: center; gap: 5px; padding: 0 4px; font-size: 11.5px; color: var(--ui-muted); }
 .ar-lang-grid { display: flex; flex-wrap: wrap; gap: 4px; }
-.ar-lang-chip { padding: 4px 8px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-raised); color: var(--ui-ink); font: inherit; font-size: 12px; cursor: pointer; }
+.ar-lang-chip { min-height: 32px; padding: 5px 9px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-raised); color: var(--ui-ink); font: inherit; font-size: 12px; cursor: pointer; }
 .ar-lang-chip:hover { background: var(--ui-soft); border-color: var(--ui-ink); }
 .ar-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 5px; background: var(--ui-soft); color: var(--ui-muted); font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: middle; }
 .ar-tag.warn { background: color-mix(in srgb, var(--ar-ask) 16%, transparent); color: var(--ar-ask); }

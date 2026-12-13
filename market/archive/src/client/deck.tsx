@@ -1,17 +1,13 @@
-import { isManuscript, type Manuscript } from "@pol/app-kit";
-import { lang as uiLang } from "@pol/locale/words";
+import type { Manuscript } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
-import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import {
   ArrowDown,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
   FileText,
-  Globe,
   Headphones,
   Layers,
   Maximize2,
@@ -21,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { ArcFlip, ArcFlipSet, Archive, ArcTape, Block } from "../model.ts";
+import type { ArcFlip, ArcFlipSet, Archive, Block } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml } from "./lib/edited.ts";
 import {
@@ -29,18 +25,17 @@ import {
   draftFlips,
   endonym,
   evenFlips,
-  firstLang,
   formatDeckTranscriptText,
   gapOf,
   joins,
   paragraphs,
   parseAlignResult,
   sections,
-  TR_LANGS,
   trLines,
 } from "./lib/flip.ts";
 import { clock, locate, speaker, transcriptFileName, usePlayableAudioUrl } from "./lib/tape.ts";
 import { ManuscriptSheet, type SlideView } from "./manuscript.tsx";
+import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
 import { MaterialCredits } from "./sharer.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 import { TakeText } from "./take-text.tsx";
@@ -55,199 +50,6 @@ const hush = (quiet: { current: number }): void => {
 };
 const momentHref = (ms: number): string => `?t=${(ms / 1000).toFixed(1).replace(/\.0$/, "")}`;
 const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"]);
-
-type TrPref = Pick<ArchiveProps, "usePref"> & Pick<ArchiveFace, "setPref">;
-
-export function useTranscriptLang(
-  tp: ArcTape | undefined,
-  face: TrPref,
-  extraLangs?: ReadonlyMap<string, unknown>,
-  requested?: string,
-): readonly [string, (code: string) => void] {
-  const chosen = face.usePref((p) => p.tr);
-  const [picked, setPicked] = useState<{ readonly take: string; readonly code: string } | null>(null);
-  const take = tp?.id ?? "";
-  const kept = useMemo(() => {
-    const out = new Set<string>(tp?.langs.keys() ?? []);
-    for (const code of extraLangs?.keys() ?? []) {
-      if (code !== "") out.add(code);
-    }
-    return out;
-  }, [tp?.langs, extraLangs]);
-  const shown = picked && picked.take === take ? picked.code : (requested ?? (kept.size > 0 ? firstLang(kept, chosen, uiLang()) : ""));
-  const choose = (code: string): void => {
-    setPicked({ take, code });
-    void face.setPref("tr", code).catch(() => undefined);
-  };
-  return [shown, choose];
-}
-
-export function TranslateBar({
-  w,
-  tp,
-  lang,
-  onLang,
-  extraLangs,
-  translateTake,
-  toast,
-  t,
-}: {
-  readonly w: Archive;
-  readonly tp: ArcTape;
-  readonly lang: string;
-  readonly onLang: (code: string) => void;
-  readonly extraLangs?: ReadonlyMap<string, unknown>;
-  readonly translateTake?: ArchiveFace["translateTake"];
-  readonly toast: ArchiveProps["toast"];
-  readonly t: T;
-}): ReactNode {
-  const [open, setOpen] = useState(false);
-  const [ask, setAsk] = useState<{ readonly lang: string; readonly rest: boolean } | null>(null);
-  const [busy, setBusy] = useState<{ readonly lang: string; readonly done: number; readonly total: number } | null>(null);
-  const stopper = useRef<AbortController | null>(null);
-  const existing = useMemo(() => {
-    const out = [...tp.langs.keys()];
-    for (const code of extraLangs?.keys() ?? []) {
-      if (code !== "" && !out.includes(code)) out.push(code);
-    }
-    return out;
-  }, [tp.langs, extraLangs]);
-  const canAi = w.ai !== "" && !!translateTake && tp.segs.length > 0;
-  const shownLangs = useMemo(() => {
-    const out = [...existing];
-    if (lang && !out.includes(lang)) out.push(lang);
-    return out;
-  }, [existing, lang]);
-  const lines = useMemo(() => trLines(tp, lang), [tp, lang]);
-  const rest = lang !== "" && canAi && !busy && lines.some((s) => s.state === "none");
-  const available = TR_LANGS.filter((code) => !existing.includes(code));
-
-  const runTranslate = async (target: string): Promise<void> => {
-    if (!translateTake || busy) return;
-    const stop = new AbortController();
-    stopper.current = stop;
-    onLang(target);
-    setBusy({ lang: target, done: 0, total: tp.segs.length });
-    try {
-      const res = await translateTake(tp.id, target, (done, total) => setBusy({ lang: target, done, total }), stop.signal);
-      if (stop.signal.aborted) toast(t("Translation stopped. The lines translated so far are kept."));
-      else if (res.total > 0) toast(t("Translated into {lang}.", { lang: endonym(target) }));
-    } catch (err) {
-      toast(said(err), true);
-    } finally {
-      stopper.current = null;
-      setBusy(null);
-    }
-  };
-
-  const choose = (target: string, fill: boolean): void => {
-    setOpen(false);
-    setAsk({ lang: target, rest: fill });
-  };
-
-  if (shownLangs.length === 0 && !canAi) return null;
-
-  return (
-    <div className="ar-langs">
-      {busy ? (
-        <span className="ar-lang-busy" role="status">
-          <span>{t("Translating…")}</span>
-          <b>{`${busy.total > 0 ? Math.floor((busy.done / busy.total) * 100) : 0}%`}</b>
-          <button
-            type="button"
-            className="ar-dk-ic"
-            aria-label={t("Stop translating")}
-            title={t("Stop translating")}
-            onClick={() => stopper.current?.abort()}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </span>
-      ) : null}
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} aria-label={t("Transcript language")}>
-            <Globe size={14} aria-hidden="true" />
-            <span>{lang ? endonym(lang) : t("Original")}</span>
-            <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="ar-lang-pop" align="end">
-          <div className="ar-lang-list">
-            <button
-              type="button"
-              className={`ar-lang-opt${lang === "" ? " on" : ""}`}
-              aria-pressed={lang === ""}
-              onClick={() => {
-                onLang("");
-                setOpen(false);
-              }}
-            >
-              <span>{t("Original")}</span>
-              {lang === "" ? <Check size={13} aria-hidden="true" /> : null}
-            </button>
-            {shownLangs.map((code) => (
-              <button
-                key={code}
-                type="button"
-                lang={code}
-                className={`ar-lang-opt${lang === code ? " on" : ""}`}
-                aria-pressed={lang === code}
-                onClick={() => {
-                  onLang(code);
-                  setOpen(false);
-                }}
-              >
-                <span>{endonym(code)}</span>
-                {lang === code ? <Check size={13} aria-hidden="true" /> : null}
-              </button>
-            ))}
-          </div>
-          {rest ? (
-            <button type="button" className="ar-lang-fill" onClick={() => choose(lang, true)}>
-              <Sparkles size={13} aria-hidden="true" />
-              <span>{t("Translate the rest")}</span>
-            </button>
-          ) : null}
-          {canAi && !busy && available.length > 0 ? (
-            <div className="ar-lang-ai">
-              <div className="ar-lang-ai-h">
-                <Sparkles size={12} aria-hidden="true" />
-                <span>{t("Translate into")}</span>
-              </div>
-              <div className="ar-lang-grid">
-                {available.map((code) => (
-                  <button key={code} type="button" lang={code} className="ar-lang-chip" onClick={() => choose(code, false)}>
-                    {endonym(code)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </PopoverContent>
-      </Popover>
-      <AlertDialog
-        open={ask !== null}
-        onOpenChange={(on) => {
-          if (!on) setAsk(null);
-        }}
-        title={t("Translate the transcript into {lang}?", { lang: ask ? endonym(ask.lang) : "" })}
-        description={
-          ask?.rest
-            ? t("The lines not yet translated will be sent to this city’s AI.")
-            : t("The transcript will be sent to this city’s AI.")
-        }
-        cancelLabel={t("Cancel")}
-        actionLabel={t("Translate")}
-        onAction={() => {
-          const target = ask?.lang;
-          setAsk(null);
-          if (target) void runTranslate(target);
-        }}
-      />
-    </div>
-  );
-}
 
 export function DeckRead({
   b,
@@ -350,9 +152,8 @@ export function DeckRead({
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [follow, setFollow] = useState(true);
-  const requested = face.articleLanguage?.();
-  const target = requested != null && b.articles?.has(requested) ? requested : undefined;
-  const [trLang, setTrLang] = useTranscriptLang(tp, face, b.articles, target);
+  const { target, sync, article: edited } = useReading(tp, face, b);
+  const trLang = sync.lang;
   const [editing, setEditing] = useState(false);
   const [pickPage, setPickPage] = useState(1);
   const [draft, setDraft] = useState<readonly ArcFlip[]>([]);
@@ -551,15 +352,13 @@ export function DeckRead({
 
   const deckTitle = title || b.title || "slides";
   const canEditFlips = !!b.may.flip && !!face.saveFlips && !!tp && tp.segs.length > 0;
-  const inLang = b.articles?.get(trLang);
-  const original = b.articles?.get("");
-  const article = inLang && isManuscript(inLang) ? inLang : original && isManuscript(original) ? original : inLang;
-  const articleLang = article === inLang ? trLang : "";
+  const articleLang = edited.lang;
+  const article = edited.manuscripts.get(articleLang);
   const canArticle = article !== undefined || (!!tp && tp.segs.length > 0 && w.ai !== "" && !b.private);
   const credits = b.articleCredits?.get(articleLang);
   const saveCredits = !closed && b.may.creditArticle?.includes(articleLang) ? face.setCredits : undefined;
   const hasSlideDl = !!(f && href);
-  const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText);
+  const hasTextDl = !!(tp && tp.segs.length > 0 && face.saveText && (!trLang || sync.versions.has(trLang)));
   const hasAudioDl = !!(tp && tp.parts.length > 0 && face.saveRecording);
   const hasAnyDl = hasSlideDl || hasTextDl || hasAudioDl || (!!article && !!face.saveText);
   const nowPara = useMemo(
@@ -806,17 +605,10 @@ export function DeckRead({
               </fieldset>
             ) : null}
             {tp ? <TakeText w={w} tp={tp} face={face} toast={toast} t={t} /> : null}
-            {tp ? (
-              <TranslateBar
-                w={w}
-                tp={tp}
-                lang={trLang}
-                onLang={setTrLang}
-                {...(b.articles ? { extraLangs: b.articles } : {})}
-                translateTake={face.translateTake}
-                toast={toast}
-                t={t}
-              />
+            {mode === "article" ? (
+              <TranslateBar key={b.id} w={w} block={b} {...edited} translateTake={face.translateTake} toast={toast} t={t} />
+            ) : tp ? (
+              <TranslateBar key={tp.id} w={w} block={b} tp={tp} {...sync} translateTake={face.translateTake} toast={toast} t={t} />
             ) : null}
             {staged && mode === "sync" ? (
               <button
@@ -853,7 +645,7 @@ export function DeckRead({
                     <button type="button" className="ar-dl-item" onClick={() => void downloadArticle(article)}>
                       <FileText size={14} aria-hidden="true" />
                       <span className="ar-dl-lbl">{t("Download edited transcript")}</span>
-                      <span className="ar-dl-sub">{articleLang ? endonym(articleLang) : t("Original")}</span>
+                      <span className="ar-dl-sub">{articleLang ? endonym(articleLang) : null}</span>
                     </button>
                   ) : null}
                   {hasTextDl && tp && face.saveText ? (
@@ -867,7 +659,7 @@ export function DeckRead({
                     >
                       <FileText size={14} aria-hidden="true" />
                       <span className="ar-dl-lbl">{t("Download transcript")}</span>
-                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : t("Original")}</span>
+                      <span className="ar-dl-sub">{trLang ? endonym(trLang) : null}</span>
                     </button>
                   ) : null}
                   {hasAudioDl && tp && tp.parts.length === 1 && tp.parts[0] ? (
@@ -1037,7 +829,6 @@ export function DeckRead({
             }
             title={deckTitle}
             lang={articleLang}
-            note={trLang && articleLang !== trLang ? t("Not available in {lang}. This is the original.", { lang: endonym(trLang) }) : ""}
             top={barH}
             now={cur > from || playing ? nowPara : -1}
             active={activeChapter}
@@ -1134,7 +925,7 @@ export function DeckRead({
                             const line = lines[segIdx];
                             if (!line) return null;
                             const isNow = segIdx === nowLine;
-                            const showText = trLang && line.state !== "none" ? line.tr : line.text;
+                            const showText = line.tr || "…";
                             const sep =
                               pos === 0 ? "" : trLang ? gapOf(lines[p.list[pos - 1] ?? 0]?.tr || "", showText) : (seps[segIdx] ?? " ");
                             return (
@@ -1193,7 +984,7 @@ export function DeckRead({
         </section>
       ) : null}
 
-      {tp && tp.segs.length > 0 && secs.length === 0 ? (
+      {mode === "sync" && tp && tp.segs.length > 0 && secs.length === 0 ? (
         <div className="ar-dk-fallback-tr">
           <h3 className="ar-side-h">{t("Transcript")}</h3>
           <ol className="ar-script">
@@ -1203,7 +994,9 @@ export function DeckRead({
                   {clock(s.t)}
                 </button>
                 <b className="ar-sp">{s.sp ? speaker(tp, s.sp, t) : ""}</b>
-                <span className="ar-line">{trLang && s.state !== "none" ? s.tr : s.text}</span>
+                <span className="ar-line" lang={trLang || undefined}>
+                  {s.tr || "…"}
+                </span>
               </li>
             ))}
           </ol>

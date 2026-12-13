@@ -262,3 +262,49 @@ test("offline device reads synced transcript and locally cached recording bytes 
   expect(await api.readFile(cachedAudioCid)).toEqual(cachedAudioBytes);
   expect(await api.readFile(remoteUncachedCid)).toBeUndefined();
 });
+
+test("recordings prefer a complete language and never mix raw or stale lines into the selected text or download", async () => {
+  const saved = vi.fn();
+  const tape: ArcTape = {
+    ...data.TAPE,
+    tr: "",
+    trText: [],
+    langs: new Map([
+      [
+        "zh-Hans",
+        new Map([
+          [1000, { text: "身份与迁移", of: "" }],
+          [6000, { text: "旧译", of: "stale" }],
+        ]),
+      ],
+      [
+        "en",
+        new Map([
+          [1000, { text: "Identity.", of: "" }],
+          [6000, { text: "Migration.", of: "" }],
+        ]),
+      ],
+    ]),
+  };
+  const w = { ...screenArchiveOf({}), tapes: new Map([[tape.id, tape]]) };
+  const box = await page(`c/${data.EVENT}/b/${data.AUDIO}`, { pref: { tr: "" } }, undefined, [], {
+    useArchive: hookOf(cell(w)),
+    saveText: saved,
+  });
+  const download = [...box.querySelectorAll<HTMLButtonElement>(".ar-ftop button")].find((button) =>
+    button.textContent?.includes("下载转写稿"),
+  );
+  expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("English");
+  expect(box.querySelector(".ar-script")?.textContent).toContain("Migration.");
+  await act(async () => download?.click());
+  expect(saved.mock.calls[0]?.[0]).toContain("Migration.");
+  expect(saved.mock.calls[0]?.[0]).not.toContain("先从迁移说起");
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]')?.click());
+  expect(box.querySelector(".ar-script")?.textContent).toContain("身份与迁移");
+  expect(box.querySelector(".ar-script")?.textContent).not.toContain("先从迁移说起");
+  expect(box.querySelector(".ar-script")?.textContent).not.toContain("旧译");
+  await act(async () => download?.click());
+  expect(saved.mock.calls[1]?.[0]).toContain("身份与迁移");
+  expect(saved.mock.calls[1]?.[0]).not.toContain("先从迁移说起");
+});

@@ -180,3 +180,21 @@ test("with nothing shared the widget says so, and names no count for today", () 
   expect(box.querySelector(".dc-head-aside span")).toBeNull();
   expect(box.querySelector(".arc-w-all")).not.toBeNull();
 });
+
+test("the recording preview uses published languages and never guesses the transcript language from the first words", async () => {
+  const { tracksOf } = await import("../src/client/card.tsx");
+  const audio = world().blocks.get(data.AUDIO);
+  if (!audio) throw new Error("Missing recording");
+  const tape = {
+    ...data.TAPE,
+    tr: "",
+    trText: [],
+    segs: [{ t: 0, d: 1000, sp: "", text: "大家好 um well hello" }],
+    langs: new Map([
+      ["zh-Hans", new Map([[0, { text: "大家好。", of: "" }]])],
+      ["en", new Map([[0, { text: "Welcome.", of: "" }]])],
+    ]),
+  };
+  expect(tracksOf(audio, tape).map((track) => track.lines[0]?.text)).toEqual(["Welcome.", "大家好。"]);
+  expect(tracksOf(audio, { ...tape, langs: new Map() })).toEqual([]);
+});

@@ -467,7 +467,7 @@ export function apply(ctx: Context): void {
   };
 
   const face: ArchiveFace = {
-    hooks: { archive, pref: model.sources.pref, names },
+    hooks: { archive, pref: model.sources.pref, names, translateProgress: model.sources.translateProgress ?? cell(new Map()) },
     setPref,
     newChannel: async (title, set, owner) =>
       (await cmds.newChannel({ title, ...(set !== undefined ? { set } : {}), ...(owner !== undefined ? { owner } : {}) })).id,
@@ -488,7 +488,7 @@ export function apply(ctx: Context): void {
     add,
     addDeck,
     saveFlips: async (id, flips, end) => void (await cmds.saveFlips({ id, flips, end })),
-    translateTake: async (takeId, trLang, onProgress, stop) => {
+    translateTake: async (takeId, trLang, onProgress, stop, part) => {
       const progress = model.sources.translateProgress;
       const stopWatch =
         onProgress && progress
@@ -498,7 +498,7 @@ export function apply(ctx: Context): void {
             })
           : undefined;
       try {
-        const res = await cmds.translate({ takeId, lang: trLang }, { signal: stop });
+        const res = await cmds.translate({ takeId, lang: trLang, ...(part ? { part } : {}) }, { signal: stop });
         return { done: res.done, total: res.total };
       } finally {
         stopWatch?.();

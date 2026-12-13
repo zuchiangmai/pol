@@ -3,9 +3,9 @@ import type { ArcFlip, ArcFlipSet, ArcTape, ArcTapeSeg } from "../../model.ts";
 import { clock, speaker } from "./tape.ts";
 
 export const TR_LANGS: readonly string[] = [
+  "en",
   "zh-Hans",
   "zh-Hant",
-  "en",
   "th",
   "ja",
   "ko",
@@ -122,20 +122,41 @@ export function paragraphs(segs: readonly ArcTapeSeg[], idx: readonly number[], 
   return out;
 }
 
-export function firstLang(kept: { readonly has: (key: string) => boolean }, chosen: string | undefined, mine: string): string {
-  if (chosen === "") return "";
-  if (chosen !== undefined && kept.has(translationLang(chosen))) return translationLang(chosen);
+type LanguageKeys = Pick<ReadonlySet<string>, "has" | "keys">;
+
+export function firstLang(kept: LanguageKeys, chosen: string | undefined, mine: string): string {
+  if (chosen && kept.has(translationLang(chosen))) return translationLang(chosen);
   const own = translationLang(mine);
-  return kept.has(own) ? own : "";
+  const family = own.startsWith("zh") ? ["zh-Hant", "zh-Hans"] : [own.split("-")[0] ?? ""];
+  for (const code of [own, ...family, "en", "zh-Hans"]) if (code && kept.has(code)) return code;
+  for (const code of kept.keys()) if (code) return code;
+  return "";
+}
+
+type Translations = NonNullable<ReturnType<ArcTape["langs"]["get"]>>;
+
+function translated(map: Translations, s: ArcTapeSeg): string {
+  const hit = map.get(s.t);
+  return hit?.text.trim() && stillTranslates(hit.of, s.text) ? hit.text : "";
+}
+
+export function transcriptLanguages(tp: ArcTape | undefined): ReadonlyMap<string, boolean> {
+  const languages = new Map<string, boolean>();
+  if (!tp) return languages;
+  for (const [lang, map] of tp.langs) {
+    if (!lang) continue;
+    let kept = 0;
+    for (const s of tp.segs) if (translated(map, s)) kept++;
+    if (kept) languages.set(lang, kept === tp.segs.length);
+  }
+  return languages;
 }
 
 export function trLines(tp: ArcTape, lang: string): TrLine[] {
-  const map = lang ? tp.langs.get(lang) : undefined;
+  const map = tp.langs.get(lang);
   return tp.segs.map((s) => {
-    if (!lang) return { ...s, tr: s.text, state: "ok" };
-    const hit = map?.get(s.t);
-    if (!hit || hit.text.trim() === "" || !stillTranslates(hit.of, s.text)) return { ...s, tr: "", state: "none" };
-    return { ...s, tr: hit.text, state: "ok" };
+    const tr = lang ? (map ? translated(map, s) : "") : s.text;
+    return { ...s, tr, state: tr ? "ok" : "none" };
   });
 }
 
@@ -338,7 +359,7 @@ export function formatDeckTranscriptText(
       for (const idx of sec.idx) {
         const line = lines[idx];
         if (!line) continue;
-        const body = trLang && line.state !== "none" ? line.tr : line.text;
+        const body = line.tr || "…";
         const who = line.sp ? speaker(tp, line.sp, t) : "";
         out.push(who ? `[${clock(line.t)}] ${who}: ${body}` : `[${clock(line.t)}] ${body}`);
       }
@@ -346,7 +367,7 @@ export function formatDeckTranscriptText(
     }
   } else {
     for (const line of lines) {
-      const body = trLang && line.state !== "none" ? line.tr : line.text;
+      const body = line.tr || "…";
       const who = line.sp ? speaker(tp, line.sp, t) : "";
       out.push(who ? `[${clock(line.t)}] ${who}: ${body}` : `[${clock(line.t)}] ${body}`);
     }

@@ -12,7 +12,6 @@ interface SheetProps {
   readonly credits?: ReactNode;
   readonly title: string;
   readonly lang: string;
-  readonly note: string;
   readonly top: number;
   readonly now: number;
   readonly active: number;
@@ -27,7 +26,7 @@ interface SheetProps {
 }
 
 export function ManuscriptSheet(props: SheetProps): ReactNode {
-  const { article, title, lang, note, top, now, active, d, Slide, pageName, onPlay, onOpen, sectionRef, nowRef, t } = props;
+  const { article, title, lang, top, now, active, d, Slide, pageName, onPlay, onOpen, sectionRef, nowRef, t } = props;
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
   const held = (p: ManuscriptPara): { readonly className: string; readonly ref?: (el: HTMLElement | null) => void } =>
@@ -82,7 +81,6 @@ export function ManuscriptSheet(props: SheetProps): ReactNode {
           <h2>{article.title ?? title}</h2>
           {props.credits}
           {article.lead ? <p className="lead">{article.lead}</p> : null}
-          {note ? <p className="ar-ms-lang">{note}</p> : null}
           {article.sections.map((sec, i) => (
             <section key={`${sec.t}-${sec.slide}`} ref={sectionRef(sec.t)} data-t={sec.t}>
               <h3>
