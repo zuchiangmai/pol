@@ -204,9 +204,6 @@ export interface GardenFace extends Actions {
   open(url: string): void;
   openAfter(url: string, ready: () => Promise<boolean>): void;
 
-  enterExhibit(): void;
-  leaveStroll(): void;
-
   readonly origin: string;
   readonly host: string;
   readonly mac: boolean;
