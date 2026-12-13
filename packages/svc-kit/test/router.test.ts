@@ -879,6 +879,29 @@ describe("automatic agent model selection", () => {
     expect(modelMetadata(neon)).toMatchObject({ contextWindow: 1_048_576, maxTokens: 943_718, input: ["text", "image"] });
   });
 
+  test("Neon gets supported reasoning levels and a truncated result never becomes the preferred route", async () => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    const bodies: Record<string, unknown>[] = [];
+    const hub = routed(async (_, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      if (bodies.length > 1) return success();
+      return Response.json({
+        choices: [{ message: { content: "" }, finish_reason: "length" }],
+        usage: { prompt_tokens: 128_000, completion_tokens: 16_384, completion_tokens_details: { reasoning_tokens: 16_384 } },
+      });
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: neon, fallbacks: [primary] } });
+    const turnRoutes = new Map<AiSlot, ModelTarget>();
+    const req = { turnRoutes, messages, maxTokens: 16_384 };
+    expect((await hub.chat({ ...req, think: true })).cut).toBe(true);
+    expect(turnRoutes.size).toBe(0);
+    expect((await hub.chat({ ...req, think: false })).text).toBe("Done");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ model: neon.model, reasoning: { effort: "medium" }, max_tokens: 16_384 });
+    expect(bodies[1]).toMatchObject({ model: neon.model, reasoning: { effort: "low" }, provider: { zdr: true, data_collection: "deny" } });
+    expect(turnRoutes.get("main")).toMatchObject(neon);
+  });
+
   test("image input routes past a text-only model with the image intact", async () => {
     const src = "data:image/png;base64,QUJD";
     const calls: string[] = [];
