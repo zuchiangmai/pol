@@ -113,12 +113,6 @@ body:has(#desk-now) {
   .nw-top:has(.login-btn) .nw-place {
     flex: 1 1 176px;
   }
-  .nw-top:has(.login-btn) .city-btn {
-    max-width: 100%;
-    font-size: 17px;
-    column-gap: var(--ui-space-2);
-    padding-inline: var(--ui-space-1);
-  }
   .nw-top:has(.login-btn) .nw-me {
     flex: 1 0 auto;
     max-width: 100%;

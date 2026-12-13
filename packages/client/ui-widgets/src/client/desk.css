@@ -108,9 +108,6 @@
   #desk .top:has(.login-btn) .city-btn {
     flex: 1 1 176px;
     justify-content: start;
-    font-size: 17px;
-    column-gap: var(--ui-space-2);
-    padding-inline: var(--ui-space-1);
   }
   #desk .top:has(.login-btn) .me-slot {
     flex: 1 0 auto;

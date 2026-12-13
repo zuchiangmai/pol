@@ -842,6 +842,34 @@ div.city-pick.on {
     max-block-size var(--city-turn) var(--city-ease-turn),
     opacity 180ms linear;
 }
+@media (max-width: 520px) {
+  .city-btn {
+    max-width: 100%;
+    font-size: 17px;
+    column-gap: var(--ui-space-2);
+    padding-inline: var(--ui-space-1);
+  }
+}
+
+@media (max-width: 420px) {
+  .city-btn:has(.city-visit:not([hidden])) {
+    grid-template-columns: auto minmax(0, auto) auto;
+    height: auto;
+    min-height: var(--ui-control-h);
+  }
+  .city-btn .city-visit:not([hidden]) {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-self: start;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .city-btn .city-visit:not([hidden]) ~ .city-sub {
+    grid-row: 3;
+  }
+}
+
 .city-btn .city-sub.said {
   max-block-size: 16px;
   opacity: 1;
