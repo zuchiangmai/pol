@@ -1,0 +1,172 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Storage } from "@pol/host";
+import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { afterEach, expect, test } from "vitest";
+import { agentMeter, agentProvider, Config } from "../src/agent.ts";
+import { DEFAULT_CHECKPOINT_KEEP_COUNT, LocalDiskCheckpointStore } from "../src/checkpoints.ts";
+import type { SandboxBackend } from "../src/sandbox.ts";
+import { AgentStore, agentDbPath } from "../src/store.ts";
+import { createPiVm } from "../src/testing.ts";
+import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
+
+const city = "did:zu:cccccccccccccccccccccccc";
+const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
+const cleanup: Array<() => void> = [];
+
+afterEach(() => {
+  for (const close of cleanup.splice(0).reverse()) close();
+});
+
+function workspace() {
+  const root = mkdtempSync(join(tmpdir(), "pol-agent-restore-"));
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function mount(root: string, closeSandboxOnDone = true) {
+  const storage = new Storage(root);
+  const store = new AgentStore(agentDbPath(root));
+  const vm = createPiVm(join(root, "vm"));
+  const config = Config({});
+  const { meter } = memoryQuota(() => 10_000).register(agentMeter(config));
+  const history: string[][] = [];
+  const faults = { missing: false, refuseBoot: false, emptyExport: false };
+  const base = vm.sandbox();
+  const sandbox = {
+    ...base,
+    hasSession: () => vm.vmDirs.size > 0,
+    async checkSession() {
+      return !faults.missing;
+    },
+    async ensureSession() {
+      if (faults.refuseBoot) throw new Error("The cloud computer is unavailable.");
+    },
+    async exportWorkspace(...args: Parameters<NonNullable<SandboxBackend["exportWorkspace"]>>) {
+      if (faults.emptyExport) return new Uint8Array();
+      if (!base.exportWorkspace) throw new Error("Expected workspace export");
+      return base.exportWorkspace(...args);
+    },
+  };
+  const checkpoints = new LocalDiskCheckpointStore(root);
+  const { runner, gate } = agentProvider({
+    city,
+    config,
+    store,
+    storage,
+    meter,
+    checkpoints,
+    closeSandboxOnDone,
+    tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
+    getSandbox: () => sandbox,
+    getPublicGateUrl: vm.getPublicGateUrl,
+    keys: new KeyState("mock"),
+    completer: {
+      provider: "Mock",
+      model: "restore",
+      async chat(req) {
+        history.push(req.messages.filter((msg) => msg.role === "user").map((msg) => msg.content));
+        return { model: "restore", tokens: 5, cut: false, text: "Finished" };
+      },
+    },
+    is: () => true,
+  });
+  vm.attach(gate);
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    runner.dispose();
+    store.close();
+    storage.close();
+  }
+  cleanup.push(close);
+  return { runner, store, vm, sandbox, history, faults, checkpoints, close };
+}
+
+function attachment(name: string) {
+  return { name, mime: "text/plain", text: name };
+}
+
+test("a branch still has its source workspace and all input files after a queued restart and another message", async () => {
+  const root = workspace();
+  const first = mount(root);
+  const source = first.runner.start(asker, { ask: "Source", attachments: [attachment("original")] });
+  await first.runner.drain();
+  const { job } = first.runner.start(asker, { ask: "Branch", fromJob: source.job, attachments: [attachment("branch")] });
+  first.close();
+
+  const next = mount(root, false);
+  next.runner.say(asker, job, "Add this", { attachments: [attachment("later")] });
+  await next.runner.drain();
+  expect(next.store.getJob(job)?.state).toBe("done");
+  expect(next.history.at(-1)).toEqual(["Source", "Branch", "Add this"]);
+  const dir = next.vm.vmDirs.values().next().value?.workspace;
+  if (!dir) throw new Error("Expected the resumed workspace");
+  for (const name of ["original", "branch", "later"]) expect(readFileSync(join(dir, "inputs", name), "utf8")).toBe(name);
+});
+
+test.each(["local", "provider"])("a %s eviction restores the Pi session even when the runner remembers a live VM", async (eviction) => {
+  const h = mount(workspace(), false);
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  if (eviction === "local") await h.sandbox.closeSession?.(job);
+  else {
+    h.faults.missing = true;
+    const dir = h.vm.vmDirs.values().next().value?.workspace;
+    if (!dir) throw new Error("Expected the original workspace");
+    rmSync(join(dir, ".pi"), { recursive: true });
+  }
+  h.runner.say(asker, job, "Next");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["First", "Next"]);
+});
+
+test("a plain task acquires a computer before dispatching a prompt", async () => {
+  const h = mount(workspace());
+  h.faults.refuseBoot = true;
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  expect(h.vm.piRuns).toHaveLength(0);
+  expect(h.store.getJob(job)?.state).toBe("failed");
+});
+
+test("a damaged archive falls back to the newest verified one and an unreadable history never starts fresh", async () => {
+  const root = workspace();
+  const h = mount(root);
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  h.runner.say(asker, job, "Second");
+  await h.runner.drain();
+  const dir = join(root, "agent-checkpoints", city.replaceAll(":", "_"), asker.replaceAll(":", "_"), job);
+  expect(existsSync(join(dir, "2.tar.zst"))).toBe(true);
+  writeFileSync(join(dir, "2.tar.zst"), "damaged");
+  h.runner.say(asker, job, "Third");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["First", "Third"]);
+  expect(h.store.eventsAfter(job, 0).some((event) => event.kind === "checkpoint" && JSON.parse(event.data).restoredSeq === 1)).toBe(true);
+  writeFileSync(join(dir, "manifest.json"), "[]");
+  h.runner.say(asker, job, "Fourth");
+  await h.runner.drain();
+  expect(h.vm.piRuns).toHaveLength(3);
+  expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: expect.stringMatching(/workspace/i) });
+});
+
+test("an empty export never replaces the last full workspace when older snapshots are pruned", async () => {
+  const h = mount(workspace(), false);
+  const { job } = h.runner.start(asker, { ask: "First" });
+  await h.runner.drain();
+  h.faults.emptyExport = true;
+  for (let i = 0; i < DEFAULT_CHECKPOINT_KEEP_COUNT; i++) {
+    h.runner.say(asker, job, "Again");
+    await h.runner.drain();
+  }
+  expect(h.store.getCheckpointState(job, 1)?.workspaceArchive).toBe(true);
+  expect(h.checkpoints.list(city, asker, job)).toHaveLength(DEFAULT_CHECKPOINT_KEEP_COUNT);
+  await h.sandbox.closeSession?.(job);
+  h.faults.emptyExport = false;
+  h.runner.say(asker, job, "Next");
+  await h.runner.drain();
+  expect(h.history.at(-1)).toEqual(["First", "Next"]);
+});

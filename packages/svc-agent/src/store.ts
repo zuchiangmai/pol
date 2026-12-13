@@ -838,6 +838,7 @@ export function agentDbPath(root: string): string {
 }
 
 export class AgentStore {
+  readonly root: string | undefined;
   private readonly workflows: string | undefined;
 
   workflowPath(job: string, task: string, batch: unknown, lease?: RunLease): string {
@@ -891,8 +892,9 @@ export class AgentStore {
   private readonly getCkptStateStmt: StatementSync;
 
   constructor(dbPath: string) {
-    this.workflows = dbPath === ":memory:" ? undefined : join(dirname(dbPath), "agent", "workflows");
-    if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
+    this.root = dbPath === ":memory:" ? undefined : dirname(dbPath);
+    this.workflows = this.root ? join(this.root, "agent", "workflows") : undefined;
+    if (this.root) mkdirSync(this.root, { recursive: true });
     this.db = new DatabaseSync(dbPath);
     if (dbPath !== ":memory:") this.db.exec("pragma journal_mode = WAL;");
     this.db.exec("pragma busy_timeout = 5000;");

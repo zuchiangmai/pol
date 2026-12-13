@@ -35,7 +35,13 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, resolvePath, toHex } from "@pol/zu";
-import { type CheckpointRecord, type CheckpointStore, DEFAULT_CHECKPOINT_KEEP_COUNT, MemoryCheckpointStore } from "./checkpoints.ts";
+import {
+  type CheckpointRecord,
+  type CheckpointStore,
+  DEFAULT_CHECKPOINT_KEEP_COUNT,
+  LocalDiskCheckpointStore,
+  MemoryCheckpointStore,
+} from "./checkpoints.ts";
 import { formatAssistantCredentialJson, verifyLiveCityPass } from "./city-pass.ts";
 import { HostAttachmentStore, type TranscribeAudioFn } from "./deck-audio.ts";
 import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
@@ -46,6 +52,7 @@ import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } 
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
 import type {
+  AgentBotHeadRow,
   AgentEventRow,
   AgentJobRow,
   AgentStore,
@@ -412,7 +419,7 @@ export class AgentRunner {
     this.city = opts.city;
     this.store = opts.store;
     if (opts.storage) this.storage = opts.storage;
-    this.checkpoints = opts.checkpoints ?? new MemoryCheckpointStore();
+    this.checkpoints = opts.checkpoints ?? (opts.store.root ? new LocalDiskCheckpointStore(opts.store.root) : new MemoryCheckpointStore());
     this.closeSandboxOnDone = opts.closeSandboxOnDone ?? opts.checkpoints !== undefined;
     this.tools = opts.tools;
     this.limits = opts.limits;
@@ -772,16 +779,6 @@ export class AgentRunner {
           branchArchive = archive;
         }
       }
-    } else if (!branchArchive && bot && botHead?.latestCkptJobId && botHead.latestCkptSeq) {
-      const snap = this.store.getCheckpointState(botHead.latestCkptJobId, botHead.latestCkptSeq);
-      if (snap?.workspaceArchive) {
-        try {
-          const loaded = this.checkpoints.load(this.city, owner, botHead.latestCkptJobId, botHead.latestCkptSeq);
-          if (loaded) branchArchive = loaded;
-        } catch {
-          branchArchive = undefined;
-        }
-      }
     }
 
     const blobsAllowed = effectiveUses === undefined || effectiveUses.includes("blobs");
@@ -1065,11 +1062,18 @@ export class AgentRunner {
       if (preparedAtts.stagedFiles.length > 0) {
         this.attachments.stageFiles(job.id, preparedAtts.stagedFiles);
       }
-      if (branchArchive || stagedFiles.length > 0) {
-        this.pendingBootstraps.set(job.id, {
-          ...(branchArchive ? { branchArchive } : {}),
-          stagedFiles,
+      if (branchArchive) {
+        const seed = this.checkpoints.save(this.city, owner, job.id, "Starting workspace", branchArchive, createdAt);
+        this.store.saveCheckpointState(job.id, seed.seq, {
+          messages: initialMessages.slice(0, -1),
+          plan: job.plan,
+          deliverables: job.deliverables,
+          workspaceArchive: true,
         });
+        this.store.updateJob(job.id, { checkpoints: [seed], updatedAt: createdAt });
+      }
+      if (stagedFiles.length > 0) {
+        this.pendingBootstraps.set(job.id, { stagedFiles });
       }
       this.schedule(job.id, bgTrigger, bot);
     }
@@ -1175,34 +1179,16 @@ export class AgentRunner {
     let handoffArchive: Uint8Array | undefined;
     if (input.includeWorkspace === true) {
       const sandbox = this.getSandbox();
-      if (srcJob && this.liveSandboxSessions.has(srcJob.id) && sandbox?.exportWorkspace) {
+      const allowNet = sourceTaint.kind === "readers" ? false : undefined;
+      if (srcJob && sandbox?.exportWorkspace && this.hasLiveSession(sandbox, srcJob.id, allowNet)) {
         try {
-          handoffArchive = await sandbox.exportWorkspace(
-            srcJob.id,
-            this.readSandboxTimeoutMs(),
-            undefined,
-            sourceTaint.kind === "readers" ? false : undefined,
-          );
+          handoffArchive = await sandbox.exportWorkspace(srcJob.id, this.readSandboxTimeoutMs(), undefined, allowNet);
         } catch {
           handoffArchive = undefined;
         }
       }
-      if (!handoffArchive && srcJob) {
-        for (let i = srcJob.checkpoints.length - 1; i >= 0; i--) {
-          const ckpt = srcJob.checkpoints[i];
-          if (!ckpt) continue;
-          const snap = this.store.getCheckpointState(srcJob.id, ckpt.seq);
-          if (snap?.workspaceArchive) {
-            handoffArchive = this.checkpoints.load(this.city, srcJob.owner, srcJob.id, ckpt.seq);
-            if (handoffArchive) break;
-          }
-        }
-      }
-      if (!handoffArchive && fromHead?.latestCkptJobId && fromHead.latestCkptSeq) {
-        const snap = this.store.getCheckpointState(fromHead.latestCkptJobId, fromHead.latestCkptSeq);
-        if (snap?.workspaceArchive) {
-          handoffArchive = this.checkpoints.load(this.city, owner, fromHead.latestCkptJobId, fromHead.latestCkptSeq);
-        }
+      if (!handoffArchive?.byteLength) {
+        handoffArchive = this.savedWorkspace(srcJob, fromHead)?.archive;
       }
     }
 
@@ -1825,44 +1811,25 @@ export class AgentRunner {
     const current = this.store.getJob(jobId);
     if (!current) return undefined;
     const sandbox = this.getSandbox();
-    const useWorkspaceExport = this.liveSandboxSessions.has(jobId) && sandbox?.exportWorkspace !== undefined;
-
-    let archiveBytes: Uint8Array;
-    let workspaceArchive = false;
+    const snapshot = {
+      messages,
+      plan: current.plan,
+      deliverables: current.deliverables,
+      ...(text !== undefined ? { text } : {}),
+    };
     const allowNet = this.taint.current(jobId).kind === "readers" || current.taint.kind === "readers" ? false : undefined;
-    if (useWorkspaceExport && sandbox?.exportWorkspace) {
-      try {
-        archiveBytes = await sandbox.exportWorkspace(jobId, this.readSandboxTimeoutMs(), signal, allowNet);
-        workspaceArchive = true;
-      } catch {
-        archiveBytes = encodeFallbackSnapshot({
-          messages,
-          plan: current.plan,
-          deliverables: current.deliverables,
-          ...(text !== undefined ? { text } : {}),
-        });
-      }
-    } else {
-      archiveBytes = encodeFallbackSnapshot({
-        messages,
-        plan: current.plan,
-        deliverables: current.deliverables,
-        ...(text !== undefined ? { text } : {}),
-      });
-    }
+    const archive =
+      sandbox?.exportWorkspace && this.hasLiveSession(sandbox, jobId, allowNet)
+        ? await sandbox.exportWorkspace(jobId, this.readSandboxTimeoutMs(), signal, allowNet).catch(() => undefined)
+        : undefined;
+    const workspaceArchive = Boolean(archive?.byteLength);
+    const archiveBytes = archive?.byteLength ? archive : encodeFallbackSnapshot(snapshot);
+    const protectedSeq = workspaceArchive ? undefined : this.savedWorkspace(current)?.seq;
 
     const now = this.now();
     return this.store.transaction(() => {
       const record = this.checkpoints.save(this.city, current.owner, jobId, label, archiveBytes, now);
-      this.store.saveCheckpointState(jobId, record.seq, {
-        messages,
-        plan: current.plan,
-        deliverables: current.deliverables,
-        ...(text !== undefined ? { text } : {}),
-        workspaceArchive,
-      });
-      const botHead = current.bot ? this.store.getBotHead(this.city, current.owner, current.bot, current.asker) : undefined;
-      const protectedSeq = workspaceArchive ? record.seq : botHead?.latestCkptJobId === jobId ? botHead.latestCkptSeq : undefined;
+      this.store.saveCheckpointState(jobId, record.seq, { ...snapshot, workspaceArchive });
       const keptCheckpoints = this.checkpoints.prune(this.city, current.owner, jobId, DEFAULT_CHECKPOINT_KEEP_COUNT, protectedSeq);
       this.store.pruneCheckpointStates(
         jobId,
@@ -1872,7 +1839,7 @@ export class AgentRunner {
       this.store.appendEvent(
         jobId,
         "checkpoint",
-        { seq: record.seq, label: record.label, bytes: record.bytes, sha256: record.sha256 },
+        { seq: record.seq, label: record.label, bytes: record.bytes, sha256: record.sha256, workspaceArchive },
         now,
       );
       if (current.bot && !this.store.recap(jobId)) {
@@ -1897,7 +1864,47 @@ export class AgentRunner {
     });
   }
 
-  private async prepareWorkspaceSession(job: AgentJobRow, signal: AbortSignal): Promise<void> {
+  private hasLiveSession(sandbox: SandboxBackend, jobId: string, allowNet?: boolean): boolean {
+    return this.liveSandboxSessions.has(jobId) && sandbox.hasSession?.(jobId, allowNet) !== false;
+  }
+
+  private savedWorkspace(
+    job: AgentJobRow | undefined,
+    head?: AgentBotHeadRow,
+  ): { readonly archive: Uint8Array; readonly seq: number; readonly recovered: boolean } | undefined {
+    const unavailable = () => new SvcFailure("busy", "Couldn’t restore the saved workspace. Try again.");
+    const load = (source: AgentJobRow, latestSeq?: number) => {
+      let damaged = false;
+      for (const { seq } of source.checkpoints.toReversed()) {
+        if (latestSeq !== undefined && seq > latestSeq) continue;
+        const snapshot = this.store.getCheckpointState(source.id, seq);
+        if (snapshot && !snapshot.workspaceArchive) continue;
+        let archive: Uint8Array | undefined;
+        try {
+          archive = this.checkpoints.load(this.city, source.owner, source.id, seq);
+        } catch {
+          archive = undefined;
+        }
+        if (!archive?.byteLength) {
+          damaged = true;
+          continue;
+        }
+        if (!snapshot && parseFallbackSnapshot(archive)) continue;
+        return { archive, seq, recovered: damaged || (latestSeq !== undefined && latestSeq !== seq) };
+      }
+      if (damaged || latestSeq !== undefined) throw unavailable();
+      return undefined;
+    };
+    const own = job && load(job);
+    if (own || !head?.latestCkptJobId || !head.latestCkptSeq) return own;
+    const source = this.store.getOwnedJob(this.city, head.owner, head.latestCkptJobId);
+    if (!source || source.bot !== head.bot || source.id === job?.id || (head.owner === this.city && job && source.asker !== job.asker)) {
+      throw unavailable();
+    }
+    return load(source, head.latestCkptSeq);
+  }
+
+  private async prepareWorkspaceSession(job: AgentJobRow, signal: AbortSignal, midRun = false): Promise<void> {
     const sandbox = this.getSandbox();
     if (!sandbox) return;
 
@@ -1925,52 +1932,33 @@ export class AgentRunner {
       this.liveSandboxSessions.add(job.id);
     };
 
+    const live =
+      this.hasLiveSession(sandbox, job.id, allowNet) &&
+      (midRun || !sandbox.checkSession || (await sandbox.checkSession(job.id, timeoutMs, signal, allowNet)));
+    if (!live) this.liveSandboxSessions.delete(job.id);
     const bootstrap = this.pendingBootstraps.get(job.id);
-    if (bootstrap) {
-      this.pendingBootstraps.delete(job.id);
+    const botHead = job.bot && !editorial ? this.store.getBotHead(this.city, job.owner, job.bot, job.asker) : undefined;
+    const saved = !live && !bootstrap?.branchArchive ? this.savedWorkspace(job, botHead) : undefined;
+    const archive = bootstrap?.branchArchive ?? saved?.archive;
+    if (sandbox.ensureSession) {
+      await sandbox.ensureSession(job.id, timeoutMs, signal, allowNet);
+    } else if (live && !archive) {
+      await sandbox.resumeSession?.(job.id);
     }
-
-    if (this.liveSandboxSessions.has(job.id)) {
-      if (bootstrap?.branchArchive && sandbox.importWorkspace) {
-        await sandbox.importWorkspace(job.id, bootstrap.branchArchive, timeoutMs, signal, allowNet);
-      } else if (sandbox.resumeSession) {
-        await sandbox.resumeSession(job.id).catch(() => undefined);
-      }
-    } else if (sandbox.importWorkspace) {
-      let baseArchive = bootstrap?.branchArchive;
-      if (!baseArchive) {
-        for (let i = job.checkpoints.length - 1; i >= 0; i--) {
-          const ckpt = job.checkpoints[i];
-          if (!ckpt) continue;
-          const snap = this.store.getCheckpointState(job.id, ckpt.seq);
-          if (snap?.workspaceArchive) {
-            baseArchive = this.checkpoints.load(this.city, job.owner, job.id, ckpt.seq);
-            if (baseArchive) break;
-          }
-        }
-      }
-      if (!baseArchive && job.bot && !editorial) {
-        const head = this.store.getBotHead(this.city, job.owner, job.bot, job.asker);
-        if (head?.latestCkptJobId && head.latestCkptSeq) {
-          const snap = this.store.getCheckpointState(head.latestCkptJobId, head.latestCkptSeq);
-          if (snap?.workspaceArchive) {
-            baseArchive = this.checkpoints.load(this.city, job.owner, head.latestCkptJobId, head.latestCkptSeq);
-          }
-        }
-      }
-      if (baseArchive) {
-        await sandbox.importWorkspace(job.id, baseArchive, timeoutMs, signal, allowNet);
-        this.liveSandboxSessions.add(job.id);
-      }
+    if (archive) {
+      if (!sandbox.importWorkspace) throw new SvcFailure("busy", "This computer can’t restore the saved workspace.");
+      await sandbox.importWorkspace(job.id, archive, timeoutMs, signal, allowNet);
+      if (saved?.recovered) this.store.appendEvent(job.id, "checkpoint", { restoredSeq: saved.seq }, this.now());
     }
-
-    const overlayFiles: SandboxStagedFile[] = [...(bootstrap?.stagedFiles ?? [])];
-    if (!bootstrap && this.attachments.hasDiskBacking) {
+    const overlayFiles: SandboxStagedFile[] = [];
+    if (!live || archive) {
       for (const path of this.attachments.listFiles(job.id)) {
         if (path.startsWith(".pol/")) continue;
         const bytes = this.attachments.readFile(job.id, path);
         if (bytes) overlayFiles.push({ path, bytes });
       }
+    } else if (bootstrap) {
+      overlayFiles.push(...bootstrap.stagedFiles);
     }
     if (job.pluginSchemas !== undefined && !overlayFiles.some((f) => f.path === ".pol/plugins.json")) {
       overlayFiles.push({
@@ -1978,7 +1966,6 @@ export class AgentRunner {
         bytes: new Uint8Array(Buffer.from(job.pluginSchemas, "utf8")),
       });
     }
-    const botHead = job.bot && !editorial ? this.store.getBotHead(this.city, job.owner, job.bot, job.asker) : undefined;
     const soulText = job.soul ?? botHead?.soul;
     if (job.bot !== undefined || soulText !== undefined) {
       overlayFiles.push({
@@ -1998,6 +1985,8 @@ export class AgentRunner {
     if (overlayFiles.length > 0) {
       await stageWorkspaceFiles(overlayFiles);
     }
+    if (archive || sandbox.ensureSession) this.liveSandboxSessions.add(job.id);
+    if (bootstrap && this.pendingBootstraps.get(job.id) === bootstrap) this.pendingBootstraps.delete(job.id);
   }
 
   private async parkJobForApproval(
@@ -2181,8 +2170,8 @@ export class AgentRunner {
       messages[0] = { role: "system", content: refreshedSystem };
     }
     const sandbox = this.getSandbox();
-    if (sandbox && this.liveSandboxSessions.has(job.id)) {
-      const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
+    const allowNet = this.taint.current(job.id).kind === "readers" || job.taint.kind === "readers" ? false : undefined;
+    if (sandbox && this.hasLiveSession(sandbox, job.id, allowNet)) {
       await this.gate.stageBotMemory(
         sandbox,
         { jobId: job.id, owner: job.owner, bot: job.bot, signal },
@@ -2193,10 +2182,8 @@ export class AgentRunner {
   }
 
   private async flushMidRunBootstrapFiles(job: AgentJobRow, signal: AbortSignal): Promise<void> {
-    if (!this.liveSandboxSessions.has(job.id)) return;
-    const boot = this.pendingBootstraps.get(job.id);
-    if (!boot || (boot.stagedFiles.length === 0 && !boot.branchArchive)) return;
-    await this.prepareWorkspaceSession(job, signal);
+    if (!this.pendingBootstraps.has(job.id)) return;
+    await this.prepareWorkspaceSession(job, signal, true);
   }
 
   private async executeApprovedPiTool(
