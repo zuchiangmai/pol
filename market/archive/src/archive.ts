@@ -91,7 +91,9 @@ import {
   type Block,
   type Chan,
   isCommunityCollection,
+  isSlidePreview,
   ORDER_MAX,
+  PREVIEW_PAGES,
   type TranscriptMode,
   type TranslateProgress,
 } from "./model.ts";
@@ -1535,6 +1537,22 @@ export function archiveOf(
       )
         fillLinkedTake(event);
       const id = idOf(ref);
+      if (!priv && it.kind === "file" && it.previewPages?.length && presentationFile(it) === "pptx") {
+        const pics: NonNullable<Edit["pics"]>[number][] = [];
+        for (const page of it.previewPages.slice(0, Math.min(PREVIEW_PAGES, Math.max(0, it.pages ?? 0)))) {
+          if (!isSlidePreview(page)) break;
+          const kept = await keepPicture(page).catch(() => undefined);
+          if (!kept) break;
+          pics.push(kept);
+        }
+        if (pics.length) {
+          await writeEdit(ref, (was) => {
+            const block = currentWorld().blocks.get(id);
+            if (!block || block.by !== me() || block.private || block.state !== "open") return;
+            return { ...was, pics };
+          }).catch(() => undefined);
+        }
+      }
       if (it.tidy && !priv && (it.kind === "file" || it.kind === "link") && services.policy(to()).on) {
         await preferencesReady;
         const input = clean({ lang: it.tidy.lang, text: it.kind === "file" ? it.tidy.text : undefined, keepTitle: it.tidy.keepTitle });

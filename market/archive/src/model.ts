@@ -119,6 +119,7 @@ export interface ArcBlock extends CreatorCredits {
   readonly report?: string;
   readonly post?: ArcPostNote;
   readonly linkPics?: readonly ArcLinkPicture[];
+  readonly previewPages?: readonly ArcLinkPicture[];
   readonly linkCache?: ArcLinkCache;
   readonly cachedText?: string;
   readonly dur: number;
@@ -254,6 +255,12 @@ interface ArcPicture {
   readonly h: number;
 }
 
+export const PREVIEW_PAGES = 3;
+export function isSlidePreview(p: ArcPicture | ArcLinkPicture): boolean {
+  const bytes = "bytes" in p ? p.bytes.byteLength : p.size;
+  return /^(image\/webp|image\/jpeg|image\/png)$/.test(p.type) && p.w > 0 && p.h > 0 && bytes > 0 && bytes <= 2 * 1024 * 1024;
+}
+
 export interface ArcNewItem extends CreatorCredits {
   readonly kind: "text" | "link" | "image" | "video" | "file" | "audio";
   readonly title?: string;
@@ -264,6 +271,7 @@ export interface ArcNewItem extends CreatorCredits {
   readonly tr?: string;
   readonly tidy?: TidyRequest;
   readonly picture?: ArcPicture;
+  readonly previewPages?: readonly ArcPicture[];
   readonly bytes?: Uint8Array;
   readonly type?: string;
   readonly name?: string;
