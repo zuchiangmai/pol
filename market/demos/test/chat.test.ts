@@ -80,3 +80,10 @@ test("the offline window retains an unanswered handoff and the latest prompt dur
   expect(hasPendingHandoff(saved?.events ?? [])).toBe(true);
   expect(saved?.events.at(-1)?.seq).toBe(180);
 });
+
+test("a cached shared list entry does not synthesize the current person's chat on cold start", () => {
+  const summary = { ...chat("unverified", 10), events: [], ask: "A shared entry", state: "stopped" };
+  const restored = parseStoredTask(summary.job, serializeTask(summary), "city");
+  expect(restored).toBeDefined();
+  expect(projectChat(restored, []).rows).toEqual([]);
+});

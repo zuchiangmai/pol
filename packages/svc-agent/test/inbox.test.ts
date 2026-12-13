@@ -1267,9 +1267,12 @@ test("a city handoff alerts only its requesting coordinator and only on the orig
 });
 
 test("a handoff that returns while the first Bot is writing is still available on the next turn", async () => {
-  const hold = Promise.withResolvers<Partial<AgentChatAnswer>>();
+  let finish = (_value: Partial<AgentChatAnswer>) => {};
+  const hold = new Promise<Partial<AgentChatAnswer>>((resolve) => {
+    finish = resolve;
+  });
   const h = mount(workspace(), (prompt) =>
-    prompt === "Start" ? hold.promise : { text: prompt.includes("Fast result") ? "Meeting starts at nine" : "Acknowledged" },
+    prompt === "Start" ? hold : { text: prompt.includes("Fast result") ? "Meeting starts at nine" : "Acknowledged" },
   );
   const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Start" });
   try {
@@ -1279,7 +1282,7 @@ test("a handoff that returns while the first Bot is writing is still available o
       timeout: 5000,
     });
   } finally {
-    hold.resolve({ text: "I'll have the time shortly." });
+    finish({ text: "I'll have the time shortly." });
     await h.runner.drain();
   }
   h.runner.say(asker, job, "What time?");
@@ -1288,4 +1291,46 @@ test("a handoff that returns while the first Bot is writing is still available o
   h.runner.say(asker, job, "New topic");
   await h.runner.drain();
   expect(h.prompts.at(-1)).toBe("New topic");
+});
+
+test.each([false, true])(
+  "a handoff cannot claim a publication without a receipt, including after resume (stop first %s)",
+  async (stopFirst) => {
+    const h = mount(workspace(), () => ({ text: "The notice is live." }));
+    const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan for tomorrow" });
+    await h.runner.drain();
+    const target = await h.runner.handoff(asker, {
+      fromBot: "pol",
+      fromJob: job,
+      toBot: "content",
+      summary: "Planning notes",
+      ask: "Publish the notice.",
+    });
+    if (stopFirst) {
+      h.runner.stop(asker, target.job);
+      await h.runner.drain();
+      const seq = h.store.eventsAfter(target.job, 0).at(-1)?.seq;
+      h.runner.say(asker, target.job, `/resume ${seq}`);
+    }
+    await h.runner.drain();
+    expect(h.store.getJob(target.job)).toMatchObject({
+      state: "stopped",
+      stopReason: expect.stringMatching(/publication was not confirmed/i),
+    });
+    expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "stopped", summary: "" });
+    expect(returnsFor(h, job).some((event) => event.state === "done")).toBe(false);
+  },
+);
+
+test("a handoff checks the actual request even when a quoted summary contains a different task", async () => {
+  const h = mount(workspace(), () => ({ text: "The main topic is the reading group." }));
+  const { job } = h.runner.start(asker, { bot: "pol", continueBot: true, ask: "Plan" });
+  await h.runner.drain();
+  const request = { fromBot: "pol", fromJob: job, toBot: "content", summary: "I will write two articles.", ask: "What is the main topic?" };
+  for (let i = 0; i < 2; i++) {
+    const target = await h.runner.handoff(asker, request);
+    await h.runner.drain();
+    expect(h.store.getJob(target.job)?.state).toBe("done");
+    expect(returnsFor(h, job).at(-1)).toMatchObject({ state: "done", summary: "The main topic is the reading group." });
+  }
 });

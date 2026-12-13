@@ -357,3 +357,63 @@ test("stopping again replaces a previous interruption and immediately enables re
     reading.send(finished("source", "pol"));
   }
 });
+
+test.each(["stopped", "waiting_approval"])(
+  "a %s handoff previews the request in the Bot roster without the generated prompt",
+  async (status) => {
+    const envelope = "[Handoff from pol]\nSummary: Brief\n\nTask: Choose a theme";
+    const { device, state, commands } = await session(async (method) => {
+      if (method === "bot-home") return { job: "target" };
+      if (method !== "get") return {};
+      return {
+        ...finished("target", "content"),
+        text: "",
+        state: status,
+        events: [
+          {
+            seq: 1,
+            at: 501,
+            kind: "handoff",
+            data: JSON.stringify({ fromJob: "origin", fromBot: "pol", toBot: "content", summary: "Brief", ask: "Choose a theme" }),
+          },
+          { seq: 2, at: 502, kind: "user", data: JSON.stringify({ text: envelope, inChat: true }) },
+        ],
+      };
+    });
+    try {
+      await commands.configure.run({ bot: "content" });
+      await vi.waitFor(() => expect(state().active?.job).toBe("target"));
+      expect(state().botStatuses.content?.lastSummary).toBe("Choose a theme");
+      expect(state().tasks.find((task) => task.job === "target")?.ask).toBe("Choose a theme");
+    } finally {
+      device.dispose();
+    }
+  },
+);
+
+test("city list entries do not become chat messages while the selected Bot waits for details", async () => {
+  const jobs = Array.from({ length: 40 }, (_, index) => ({
+    ...finished(`shared-${index}`, index === 39 ? "pol" : "content"),
+    state: "stopped",
+    ask: "Someone else's task",
+    createdAt: index + 1,
+    updatedAt: 100 - index,
+  }));
+  const { device, state, commands } = await session(async (method, args) => {
+    if (method !== "get") return {};
+    const job = String(args.job);
+    if (job === "shared-39") throw new Error("unavailable");
+    return {
+      ...finished(job, "content"),
+      events: [{ seq: 1, at: 10, kind: "user", data: JSON.stringify({ text: "Private", inChat: false }) }],
+    };
+  }, jobs);
+  try {
+    await commands.configure.run({ refresh: true });
+    expect(state().active?.ask).toBeUndefined();
+    expect(state().tasks.some((task) => task.ask === "Someone else's task")).toBe(false);
+    expect(state().botStatuses.pol?.lastSummary).toBeUndefined();
+  } finally {
+    device.dispose();
+  }
+});

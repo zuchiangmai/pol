@@ -121,7 +121,7 @@ export class AgentReceipts {
 
   private instructions({ jobId, taskId }: RunLease, previous?: { version: number; goal: Goal }) {
     const inputs = this.db
-      .prepare(`select seq, kind, prompt from agent_inputs
+      .prepare(`select seq, kind, coalesce(goal_prompt,prompt) as prompt from agent_inputs
       where job_id = ? and task_id = ? and seq > ? and state in ('delivering','consumed') and kind != 'approval' order by seq`)
       .all(jobId, taskId, previous?.version ?? 0);
     const last = inputs.at(-1);
@@ -131,7 +131,7 @@ export class AgentReceipts {
       if (input.kind !== "resume") goal = requestedGoal(String(input.prompt), goal);
       else if (!previous?.version) {
         const original = this.db
-          .prepare(`select prompt from agent_inputs where job_id = ? and task_id = ?
+          .prepare(`select coalesce(goal_prompt,prompt) as prompt from agent_inputs where job_id = ? and task_id = ?
           and kind in ('start','say','steer') order by seq limit 1`)
           .get(jobId, taskId);
         if (typeof original?.prompt === "string") goal = requestedGoal(original.prompt, goal);

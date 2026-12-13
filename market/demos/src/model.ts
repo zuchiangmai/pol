@@ -357,6 +357,15 @@ export function stripStandingInstructionsPrefix(raw: string): string {
   return end >= 0 ? raw.slice(end + 3) : raw;
 }
 
+export function botPreviewText(raw: string | undefined, job?: string): string {
+  const text = stripStandingInstructionsPrefix(raw?.trim() ?? "").trim();
+  if (!text || text === job || text.startsWith("[Standing instructions:")) return "";
+  if (/^\[Handoff from [^\]\r\n]+\]\r?\nSummary:/.test(text)) {
+    return /\r?\n\r?\nTask: ([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "";
+  }
+  return /^\[Routine: ([^\]\r\n]+)\]\r?\n/.exec(text)?.[1] ?? text;
+}
+
 export interface DemosAttachment {
   readonly name: string;
   readonly mime: string;
@@ -484,6 +493,7 @@ export interface DemosTaskDetail {
   readonly plan: readonly DemosPlanStep[];
   readonly checkpoints: readonly DemosCheckpoint[];
   readonly deliverables: readonly DemosDeliverable[];
+  readonly summaryOnly?: true;
   readonly events: readonly DemosEventItem[];
   readonly createdAt: number;
   readonly updatedAt: number;

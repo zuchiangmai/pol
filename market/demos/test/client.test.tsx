@@ -929,7 +929,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   let modePhase: "failed" | "stopped" | "question" | "tool_pending" | "done" = "failed";
   const approvePayloads: Array<Readonly<Record<string, unknown>>> = [];
   const startPayloads: Array<Readonly<Record<string, unknown>>> = [];
-  let sayCalled = false;
+  const sayPayloads: Array<Readonly<Record<string, unknown>>> = [];
 
   const device = start(demosApp, {
     me: "did:zu:ada",
@@ -964,7 +964,6 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
           startPayloads.push(input);
           const nextJob = `dm_p0_${startPayloads.length}`;
           if (startPayloads.length === 2) modePhase = "stopped";
-          else if (startPayloads.length === 3) modePhase = "question";
           return {
             job: nextJob,
             bot: typeof input.bot === "string" ? input.bot : "pol",
@@ -1015,7 +1014,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
               steps: 1,
               tokens: 90,
               question: {
-                callId: "q_comp_1",
+                callId: sayPayloads.length > 1 ? "q_comp_2" : "q_comp_1",
                 prompt: "Preferred length?",
                 options: ["Short", "Long"],
               },
@@ -1053,12 +1052,18 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
         }
         if (call === "approve") {
           approvePayloads.push(input);
+          if (input.allow === false) {
+            modePhase = "stopped";
+            return { job: String(input.job), state: "stopped" };
+          }
           modePhase = modePhase === "question" ? "tool_pending" : "done";
           return { job: String(input.job), state: "queued" };
         }
         if (call === "say") {
-          sayCalled = true;
-          throw new Error("job is waiting for approval");
+          sayPayloads.push(input);
+          if (modePhase !== "stopped") throw new Error("job is waiting for approval");
+          modePhase = "question";
+          return { job: String(input.job), state: "queued" };
         }
         return {};
       },
@@ -1145,10 +1150,9 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(startPayloads).toHaveLength(2);
   setTextarea(resumed, "Finish the second item");
   resumed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(startPayloads).toHaveLength(3));
-  expect(startPayloads[2]?.ask).toBe("Finish the second item");
-  expect(startPayloads[2]?.continueBot).toBe(true);
-  expect(startPayloads[2]?.fromCheckpoint).toBeUndefined();
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
+  expect(sayPayloads[0]).toMatchObject({ job: "dm_p0_2", text: "Finish the second item" });
+  expect(startPayloads).toHaveLength(2);
 
   await vi.waitFor(() => expect(box.textContent).toContain("Preferred length?"));
   expect(box.querySelectorAll(".dm-stage textarea")).toHaveLength(1);
@@ -1159,13 +1163,22 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   await vi.waitFor(() => expect(composerWhileQuestion.placeholder).toContain("Message Pol"));
   expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(0);
   expect(approvePayloads).toHaveLength(0);
-  toggle?.click();
+  setTextarea(composerWhileQuestion, "Start a new topic");
+  composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(2));
+  expect(approvePayloads[0]).toMatchObject({ job: "dm_p0_2", callId: "q_comp_1", allow: false, input: JSON.stringify({ skip: true }) });
+  expect(sayPayloads[1]).toMatchObject({ job: "dm_p0_2", text: "Start a new topic" });
+  expect(startPayloads).toHaveLength(2);
   await vi.waitFor(() => expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(2));
   setTextarea(composerWhileQuestion, "Detailed two-page brief");
   composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(approvePayloads).toHaveLength(1));
-  expect(sayCalled).toBe(false);
-  expect(approvePayloads[0]?.input).toBe(JSON.stringify({ answer: "Detailed two-page brief" }));
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(2));
+  expect(sayPayloads).toHaveLength(2);
+  expect(approvePayloads[1]).toMatchObject({
+    job: "dm_p0_2",
+    callId: "q_comp_2",
+    input: JSON.stringify({ answer: "Detailed two-page brief" }),
+  });
 
   await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]')?.textContent).toContain("Run a command"));
   expect(box.textContent).not.toMatch(/sandbox_exec|\{"language"/);
@@ -1176,9 +1189,9 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
 
   const approveToolBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Approve") as HTMLButtonElement;
   approveToolBtn.click();
-  await vi.waitFor(() => expect(approvePayloads).toHaveLength(2));
-  expect(approvePayloads[1]?.allow).toBe(true);
-  expect(approvePayloads[1]?.input).toBeUndefined();
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(3));
+  expect(approvePayloads[2]?.allow).toBe(true);
+  expect(approvePayloads[2]?.input).toBeUndefined();
   await vi.waitFor(() => expect(box.textContent).toContain("Completed cleanly."));
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();

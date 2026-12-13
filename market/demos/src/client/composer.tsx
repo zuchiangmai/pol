@@ -1,7 +1,7 @@
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
-import { agentToneOf, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
+import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
@@ -240,20 +240,14 @@ export function HomeComposer({
           return;
         }
       }
-      const continuing =
-        activeForCurrentBot &&
-        snap.mode === "agent" &&
-        activeForCurrentBot.state !== "failed" &&
-        activeForCurrentBot.state !== "stopped" &&
-        !ui.includeLocalContext &&
-        !isWaitingQuestion;
+      const continuing = activeForCurrentBot && snap.mode === "agent" && !ui.includeLocalContext;
       const res = continuing
         ? await steer({ job: activeForCurrentBot.job, text, ...attachments, ...local })
         : await dispatch({
             ask: text,
             bot: botId,
             web: effectiveWebEnabled,
-            continueBot: true,
+            continueBot: !activeForCurrentBot,
             keepSelection: true,
             ...attachments,
             ...local,
@@ -286,7 +280,8 @@ export function HomeComposer({
     const toBot = ui.handoffTargetBot;
     if (!activeForCurrentBot || ui.handoffJob !== activeForCurrentBot.job || !otherBots.some((bot) => bot.id === toBot)) return;
     const summarySource =
-      activeForCurrentBot.text?.trim().slice(0, 280) || activeForCurrentBot.ask.trim().slice(0, 280) || botTitleOf(snap.activeBot, t);
+      botPreviewText(activeForCurrentBot.text || activeForCurrentBot.ask, activeForCurrentBot.job).slice(0, 280) ||
+      botTitleOf(snap.activeBot, t);
     const ask = ui.handoffNote.trim() || t("Continue from {name}’s latest context and prepare the next step.", { name: activeBotTitle });
     sending.current = true;
     try {

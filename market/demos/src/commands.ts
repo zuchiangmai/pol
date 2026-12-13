@@ -16,6 +16,7 @@ import { coordinatorForbiddenOutcome } from "./bus.ts";
 import {
   type AdoptTarget,
   type AgentRoleId,
+  botPreviewText,
   DEMOS_ROLES,
   type DemosAttachment,
   type DemosBot,
@@ -868,7 +869,11 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         const toBot = args.toBot.trim();
         const ask = args.ask.trim();
         const snap = ops.snapshot();
-        const summary = (args.summary?.trim() || snap.active?.text?.slice(0, 600) || snap.active?.ask || ask).trim();
+        const summary = (
+          args.summary?.trim() ||
+          botPreviewText(snap.active?.text || snap.active?.ask, snap.active?.job).slice(0, 600) ||
+          ask
+        ).trim();
         if (!toBot || !ask) {
           return {
             ok: false,

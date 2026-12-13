@@ -9,6 +9,7 @@ interface ChatRow {
 }
 
 export function inChat(task: DemosTaskDetail): boolean | undefined {
+  if (task.summaryOnly) return false;
   for (const event of task.events) {
     if (event.kind !== "user") continue;
     const mine = parseBodyJson(event.data)?.inChat;

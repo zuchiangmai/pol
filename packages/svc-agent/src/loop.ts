@@ -705,7 +705,13 @@ export class AgentRunner {
     const pluginSchemas = input.pluginSchemas !== undefined && input.pluginSchemas.trim() !== "" ? input.pluginSchemas.trim() : undefined;
 
     const digest = inputDigest({ ...input, id: undefined, ask, owner });
-    const receipt = { digest, ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}) };
+    const receipt = {
+      digest,
+      ...(cleanClientId !== undefined ? { clientId: cleanClientId } : {}),
+      ...(bgTrigger?.kind === "handoff" && typeof bgTrigger.eventPayload.ask === "string"
+        ? { goalPrompt: bgTrigger.eventPayload.ask }
+        : {}),
+    };
     if (cleanClientId !== undefined) {
       const existing = this.store.findJobByClientId(this.city, asker, cleanClientId, digest);
       if (existing) {

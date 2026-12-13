@@ -1,5 +1,6 @@
 import { type DemosHandoffTurn, handoffTurns, isHandoffPrompt } from "./handoffs.ts";
 import {
+  botPreviewText,
   type DemosCheckpoint,
   type DemosDeliverable,
   type DemosTaskDetail,
@@ -443,7 +444,8 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       skipRoutinePrompt = false;
       if (isHandoffPrompt(handoffs.get(ev.seq - 1), meta.text) || isHandoffPrompt(handoffs.get(ev.seq + 1), meta.text)) continue;
 
-      if (!meta.text && meta.attachments.length === 0 && !meta.localContext) continue;
+      const visibleText = botPreviewText(meta.text);
+      if (!visibleText && meta.attachments.length === 0 && !meta.localContext) continue;
       activity = undefined;
       segmentCitationUrls = new Set<string>();
       turns.push({
@@ -453,7 +455,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         at: ev.at,
         isSteer: ev.kind === "steer",
         ...(meta.resumed ? { resumed: true } : {}),
-        text: meta.text,
+        text: visibleText,
         attachments: meta.attachments,
         localContext: meta.localContext,
       });
@@ -725,14 +727,15 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
     }
   }
 
-  if (!sawAnyPromptOrTurn && detail.ask.trim() !== "") {
+  const fallbackAsk = botPreviewText(detail.ask, detail.job);
+  if (!sawAnyPromptOrTurn && fallbackAsk) {
     turns.unshift({
       id: `user-fallback-${detail.job}`,
       kind: "user",
       seq: 0,
       at: detail.createdAt,
       isSteer: false,
-      text: stripStandingInstructionsPrefix(detail.ask).trim(),
+      text: fallbackAsk,
       attachments: [],
       localContext: false,
     });

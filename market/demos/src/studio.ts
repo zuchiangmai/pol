@@ -39,6 +39,7 @@ import { LIBRARY_KEY_PREFIX, libraryItems, MAX_LIBRARY_STARS, readStars } from "
 import {
   type AdoptTarget,
   type AgentRoleId,
+  botPreviewText,
   cloudSetupIssue,
   DEFAULT_CITY_BOTS,
   type DemosAttachment,
@@ -544,9 +545,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               !latestJob ||
               (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
           const head = useRemote ? remoteStatus : latestJob;
-          const summary = useRemote
-            ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
-            : latestJob?.text || latestJob?.ask;
+          const summary = botPreviewText(
+            useRemote
+              ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
+              : latestJob?.text || latestJob?.ask,
+            head?.job,
+          );
 
           const botMemories = [...local.memories.values()].filter((m) => m.bot === bot.id);
           const memCount = botMemories.length;
@@ -925,7 +929,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const nextActiveJob =
         curSnap.activeJobId === undefined
           ? [...curMap.values()]
-              .filter((t) => t.bot === state.getSnapshot().activeBot.id && inChat(t) !== false)
+              .filter((t) => t.bot === state.getSnapshot().activeBot.id && (t.summaryOnly || inChat(t) !== false))
               .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.job
           : undefined;
       updateLocal({
@@ -938,7 +942,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       const activeIdToRefresh = curSnap.activeJobId ?? nextActiveJob;
       if (activeIdToRefresh && !activeWatchers.has(activeIdToRefresh) && !deletedSet.has(activeIdToRefresh)) {
-        toHydrate.push(activeIdToRefresh);
+        toHydrate.unshift(activeIdToRefresh);
       }
       if (toHydrate.length > 0 && !disposed) {
         const uniqueHydrate = [...new Set(toHydrate)].slice(0, 15);

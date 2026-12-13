@@ -2,6 +2,7 @@ import type { ValueMap } from "@pol/zu";
 import { cleanPluginsList, inferBotIdForTask } from "./bots.ts";
 import {
   type AgentRoleId,
+  botPreviewText,
   type DemosBlobItem,
   type DemosBotStatus,
   type DemosCheckpoint,
@@ -220,6 +221,16 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
   const bot = inferBotIdForTask(role, typeof value.bot === "string" ? value.bot : undefined);
   const question = parseQuestion(value.question);
   const pending = parsePending(value.pending);
+  const events = parseEventList(value.events);
+  const summaryOnly =
+    value.summaryOnly === true ||
+    (!events.length &&
+      !value.text &&
+      !value.error &&
+      !value.stopReason &&
+      !pending &&
+      !question &&
+      ![value.deliverables, value.plan, value.checkpoints].some((items) => Array.isArray(items) && items.length > 0));
   return {
     job,
     bot,
@@ -239,7 +250,8 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
     plan: parsePlanList(value.plan),
     checkpoints: parseCheckpointList(value.checkpoints),
     deliverables: parseDeliverableList(value.deliverables),
-    events: parseEventList(value.events),
+    events,
+    ...(summaryOnly ? { summaryOnly: true as const } : {}),
     createdAt: Number(value.createdAt ?? 0),
     updatedAt: Number(value.updatedAt ?? 0),
   };
@@ -248,6 +260,8 @@ export function parseStoredTask(key: string, value: ValueMap, cityDid: string): 
 function recentEvents(events: readonly DemosEventItem[]): readonly DemosEventItem[] {
   if (events.length <= MAX_STORED_EVENTS_ITEMS) return events;
   const retained = new Set(events.slice(-40));
+  const user = events.findLast((event) => event.kind === "user");
+  if (user) retained.add(user);
   for (let i = events.length - 1; i >= 0 && retained.size < MAX_STORED_EVENTS_ITEMS; i--) {
     const event = events[i];
     if (event && !["tool_call", "tool_result", "checkpoint"].includes(event.kind)) retained.add(event);
@@ -268,6 +282,7 @@ export function serializeTask(task: DemosTaskDetail): ValueMap {
     role: task.role,
     state: task.state,
     ask: task.ask,
+    ...(task.summaryOnly ? { summaryOnly: true } : {}),
     steps: task.steps,
     tokens: task.tokens,
     ...(task.text !== undefined ? { text: task.text } : {}),
@@ -317,7 +332,7 @@ export function toSummary(detail: DemosTaskDetail): DemosTaskSummary {
     scope: detail.scope,
     role: detail.role,
     state: detail.state,
-    ask: detail.ask,
+    ask: botPreviewText(detail.ask, detail.job),
     steps: detail.steps,
     tokens: detail.tokens,
     deliverableCount: detail.deliverables.length,
