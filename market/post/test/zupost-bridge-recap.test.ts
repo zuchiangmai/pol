@@ -92,6 +92,13 @@ test("ordinary articles retain ordered figures, repeated placements, metadata an
   expect(draft).not.toHaveProperty("edition");
 });
 
+test("the handoff distinguishes a source transcript from a legacy edited transcript", () => {
+  const source = { ...manuscript, transcriptSlides: 79 };
+  expect(mapDraftForZuPost(source)).toMatchObject({ edition: "manuscript", transcriptSlides: 79 });
+  expect(mapDraftForZuPost(manuscript)).not.toHaveProperty("transcriptSlides");
+  expect(mapDraftForZuPost({ ...story, transcriptSlides: 79 })).not.toHaveProperty("transcriptSlides");
+});
+
 test("paired articles survive the city feed and opening an edited manuscript directly", () => {
   expect(buildZuPostCityPayload(snap).drafts).toMatchObject([
     { id: story.id, edition: "story", pairedDraftId: manuscript.id },

@@ -277,8 +277,7 @@ export function recapInbox(
     start(match ? undefined : job);
     if (!match) return {};
     const draft = (kind: RecapEdition["edition"]) => opts.drafts().find((d) => d.id === `recap-${match.recap}-${kind}` && !d.withdrawn);
-    const manuscript = draft("manuscript");
-    const draftId = (edition ? draft(edition) : manuscript?.transcriptSlides ? manuscript : (draft("story") ?? manuscript))?.id;
+    const draftId = (edition ? draft(edition) : (draft("story") ?? draft("manuscript")))?.id;
     return draftId ? { draftId } : {};
   };
 }

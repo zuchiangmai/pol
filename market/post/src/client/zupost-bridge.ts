@@ -71,6 +71,7 @@ interface CityDraftSummary extends RecapEdition, CreatorCredits {
   readonly articleLangs?: readonly string[];
   readonly articleRefs?: Readonly<Record<string, string>>;
   readonly articleBlocks?: readonly CityArticleBlock[];
+  readonly transcriptSlides?: number;
   readonly assetCids?: readonly string[];
   readonly assets?: readonly CityAssetSummary[];
 }
@@ -682,6 +683,7 @@ export function mapDraftForZuPost(draft: PostDraft, drafts?: ReadonlyMap<string,
     id: draft.id,
     ...creditsOf(draft),
     ...recap,
+    ...(recap.edition === "manuscript" && draft.transcriptSlides ? { transcriptSlides: draft.transcriptSlides } : {}),
     format: draft.format === "article" ? "article" : "short",
     title,
     lead: draft.lead ?? "",

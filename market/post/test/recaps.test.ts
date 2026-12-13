@@ -295,7 +295,7 @@ function setup(detail: ValueMap, coordinator = true, older = false) {
   return { device, model, calls, drafts: () => model.sources.studio.getSnapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
 }
 
-test("a new recap opens the source first and preserves its slides, spoken lines and explicit edition choices", async () => {
+test("a new recap opens the edited article first and preserves its slides, spoken lines and explicit edition choices", async () => {
   const spoken = "[0:02] A · Hello!\n[0:06] B · How does it work?";
   const pictures = [1, 2].map((slide) => ({ ...recap.pictures[0], slide }));
   const body = {
@@ -329,7 +329,7 @@ test("a new recap opens the source first and preserves its slides, spoken lines 
   if (!saved) throw new Error("Missing source draft");
   expect(hydrateDraft(storedDraft(saved))).toMatchObject({ transcriptSlides: 160, title: "Original recording" });
   const select = (edition?: "story" | "manuscript") => model.commands.syncRecaps.run({ job: summary.job, ...(edition ? { edition } : {}) });
-  expect(await select()).toEqual({ ok: true, data: { draftId: source.id } });
+  expect(await select()).toEqual({ ok: true, data: { draftId: article.id } });
   expect(await select("story")).toEqual({ ok: true, data: { draftId: article.id } });
   expect(await select("manuscript")).toEqual({ ok: true, data: { draftId: source.id } });
   await model.deleteDraft(source.id);
