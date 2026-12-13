@@ -403,6 +403,15 @@ span.ar-sheet-meta { margin: 0; }
 @media (pointer: coarse) { .ar-x { width: 40px; height: 40px; } }
 
 .ar-dslide.wait { background: var(--soft); }
+.ar-doc .ar-dslide.wait { background: var(--ar-raised); }
+.ar-doc .ar-dslide.wait > :is(iframe, canvas) { visibility: hidden; }
+.ar-doc .ar-dslide { scroll-margin-top: 72px; }
+.ar-doc .ar-fposter { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ar-doc .ar-fstatus { position: absolute; bottom: 10px; inset-inline-end: 10px; border-radius: 8px; padding: 4px 8px; font-size: 13px; color: var(--muted); background: var(--ar-raised); }
+.ar-doc .ar-ftop { position: sticky; top: 0; z-index: 1; margin: -8px 0; padding: 8px 0; background: var(--soft); }
+.ar-doc select { max-width: 9em; padding: 6px 8px; color: var(--ink); background: var(--ar-raised); font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+.ar-doc .ar-dbad, .ar-doc .ar-fill-why { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.ar-doc:fullscreen { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; overflow: auto; padding: 12px 20px 20px; background: var(--soft); }
 
 .ar-fread { display: grid; gap: 20px; width: 100%; }
 .ar-vbox { display: grid; gap: 10px; width: 100%; }
