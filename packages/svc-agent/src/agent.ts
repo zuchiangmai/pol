@@ -55,6 +55,7 @@ import { recapStillPublic } from "./recap-sources.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
 import {
+  DEFAULT_EXE_POOL,
   type ExeDevSandboxOptions,
   type ExeEgressPolicy,
   exeDevSandbox,
@@ -219,6 +220,15 @@ export function agentMeter(config: LiveFields<Config>): MeterSpec {
     perCity: config.cityTokensPerDay,
     costMicrosPerUnit: () => readLive(config.microsPerMillionTokens) / 1_000_000,
   };
+}
+
+export function resolveExeSandboxPool(root: string): string {
+  try {
+    return readFileSync(join(root, "exe-agent.pool"), "utf8").trim();
+  } catch (err) {
+    if (asObject(err)?.code === "ENOENT") return DEFAULT_EXE_POOL;
+    throw new Error("Could not read the exe.dev shared pool setting.");
+  }
 }
 
 export function resolveExeSandboxToken(config: Pick<Config, "exeTokenEnv">, root?: string, city?: string): string | undefined {
@@ -1078,6 +1088,7 @@ function createHostSandbox(
     token: () => resolveExeSandboxToken(config, root, city),
     image: config.exeImage,
     baseVm: config.exeBaseVm,
+    pool: () => resolveExeSandboxPool(root),
     egress: egressLive,
     sessionIdleTtlMs: config.sandboxIdleTtlMs,
     maxSessions: config.running,
@@ -1168,7 +1179,7 @@ export function apply(ctx: Context, config: Config): void {
     leases: store.sandboxLeases(city),
     onCleanupError: (vmName, err) => log.warn("sandbox cleanup failed for %s: %s", vmName, err instanceof Error ? err.message : "unknown"),
     onProviderFailure: (phase, category, status, exit) =>
-      log.warn("exe.dev default pool %s failed (%s, HTTP %d, exit %d)", phase, category, status, exit),
+      log.warn("exe.dev shared pool %s failed (%s, HTTP %d, exit %d)", phase, category, status, exit),
   });
   const taint = new SessionTaintTracker();
   const attachments = new HostAttachmentStore(root);

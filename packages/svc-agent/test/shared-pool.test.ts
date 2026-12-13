@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { exeDevSandbox } from "../src/sandbox.ts";
 
-function setup(calls: string[], handle: (s: string) => Promise<Response> | Response, maximum = 4) {
+function setup(calls: string[], handle: (s: string) => Promise<Response> | Response, maximum = 4, pool?: string) {
   return exeDevSandbox({
     baseUrl: "https://exe.dev",
     token: "test",
@@ -9,6 +9,7 @@ function setup(calls: string[], handle: (s: string) => Promise<Response> | Respo
     image: "exeuntu",
     egress: "none",
     maxSessions: maximum,
+    ...(pool === undefined ? {} : { pool }),
     async fetcher(_url, init) {
       const s = String(init?.body);
       calls.push(s);
@@ -17,17 +18,28 @@ function setup(calls: string[], handle: (s: string) => Promise<Response> | Respo
   });
 }
 
-test("every clone and image boot explicitly selects the default pool, including the short-lived path", async () => {
+test.each([undefined, "pol"])("clones, image fallback and short-lived work use the selected pool (%s)", async (pool) => {
   const calls: string[] = [];
-  const vm = setup(calls, (s) => (s.startsWith("cp ") ? new Response("VM base not found", { status: 404 }) : new Response("ok")));
+  const vm = setup(calls, (s) => (s.startsWith("cp ") ? new Response("VM base not found", { status: 404 }) : new Response("ok")), 4, pool);
   try {
     for (const req of [{ sessionId: "sticky" }, {}]) await vm.exec({ ...req, language: "sh", code: "true", timeoutMs: 2000 });
     const starts = calls.filter((s) => /^(cp|new) /.test(s));
     expect(starts).toHaveLength(4);
     for (const cmd of starts) {
-      expect(cmd).toMatch(/ --pool=default( |$)/);
+      expect(cmd.match(/--pool=\S+/g)).toEqual([`--pool=${pool ?? "default"}`]);
       expect(cmd).not.toMatch(/--(sandbox|standalone|no-pool)/);
     }
+  } finally {
+    await vm.dispose?.();
+  }
+});
+
+test.each(["", " --sandbox", "--standalone", "pol --pool=another", "pool\nnew", "3"])("invalid pool %j blocks launch", async (pool) => {
+  const calls: string[] = [];
+  const vm = setup(calls, () => new Response("ok"), 4, pool);
+  try {
+    await expect(vm.ensureSession?.("refused", 2000)).rejects.toThrow(/pool/i);
+    expect(calls).toHaveLength(0);
   } finally {
     await vm.dispose?.();
   }

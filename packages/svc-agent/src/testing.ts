@@ -346,7 +346,7 @@ export interface FakePiVmOptions {
 }
 
 export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
-  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string }>();
+  const vmDirs = new Map<string, { readonly workspace: string; readonly tmp: string; readonly pool: string }>();
   const createdVms: string[] = [];
   const createdAt = new Map<string, string>();
   const removedVms: string[] = [];
@@ -362,12 +362,14 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     return t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/'"'"'/g, "'") : t;
   };
 
-  const allocateVm = (vmName: string): void => {
+  const allocateVm = (vmName: string, command: string): void => {
+    const pool = / --pool=([^ ]+)/.exec(command)?.[1];
+    if (!pool) throw new Error("Missing shared pool.");
     const workspace = join(baseDir, vmName, "workspace");
     const tmp = join(baseDir, vmName, "tmp");
     mkdirSync(workspace, { recursive: true });
     mkdirSync(tmp, { recursive: true });
-    vmDirs.set(vmName, { workspace, tmp });
+    vmDirs.set(vmName, { workspace, tmp, pool });
     createdVms.push(vmName);
     createdAt.set(vmName, new Date().toISOString());
   };
@@ -404,7 +406,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
         vm_name,
         created_at: createdAt.get(vm_name),
         type: "pool",
-        pool_name: "default",
+        pool_name: vmDirs.get(vm_name)?.pool,
         tags: ["pol-sbx"],
         status:
           pausedVms.filter((name) => name === vm_name).length > resumedVms.filter((name) => name === vm_name).length ? "paused" : "running",
@@ -414,13 +416,13 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     if (body.startsWith("cp ")) {
       const m = /^cp\s+([a-z0-9-]+)\s+([a-z0-9-]+)/i.exec(body);
       if (!m?.[2]) return new Response("bad cp", { status: 400, headers: { "x-exe-exit": "1" } });
-      allocateVm(m[2]);
+      allocateVm(m[2], body);
       return ok("cloned\n");
     }
     if (body.startsWith("new ")) {
       const m = /--name\s+([a-z0-9-]+)/i.exec(body);
       if (!m?.[1]) return new Response("bad new", { status: 400, headers: { "x-exe-exit": "1" } });
-      allocateVm(m[1]);
+      allocateVm(m[1], body);
       return ok("created\n");
     }
     if (body.startsWith("tag ") || body.startsWith("egress ")) return ok("ok\n");

@@ -71,6 +71,7 @@ export interface ExeDevSandboxOptions {
   readonly token: Live<string | undefined> | (() => string | undefined);
   readonly image: string;
   readonly baseVm?: Live<string> | (() => string);
+  readonly pool?: string | (() => string);
   readonly egress: Live<ExeEgressPolicy>;
   readonly leases?: SandboxLeases;
   readonly onProviderFailure?: (phase: string, category: string, status: number, exit: number) => void;
@@ -91,7 +92,7 @@ const CLEANUP_TIMEOUT_MS = 10_000;
 const LIFECYCLE_TIMEOUT_MS = 30_000;
 const DEFAULT_SESSION_IDLE_TTL_MS = 600_000;
 const DEFAULT_MAX_SESSIONS = 16;
-const POOL_FLAG = "--pool=default";
+export const DEFAULT_EXE_POOL = "default";
 const HEARTBEAT_MS = 30_000;
 
 interface ExeReply {
@@ -397,6 +398,12 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
 
   const readToken = (): string | undefined => (typeof opts.token === "function" ? opts.token() : readLive(opts.token));
 
+  const readPool = (): string => {
+    const pool = typeof opts.pool === "function" ? opts.pool() : (opts.pool ?? DEFAULT_EXE_POOL);
+    if (typeof pool !== "string" || !/^[a-z][a-zA-Z0-9_-]*$/.test(pool)) throw new Error("Invalid exe.dev shared pool name.");
+    return pool;
+  };
+
   const readBaseVm = (): string => {
     if (opts.baseVm === undefined) return "";
     const raw = typeof opts.baseVm === "function" ? opts.baseVm() : readLive(opts.baseVm);
@@ -512,11 +519,11 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return vms;
   };
 
-  const ownedVm = (vm: Record<string, unknown>, created: number) => {
+  const ownedVm = (vm: Record<string, unknown>, created: number, pool: string) => {
     const at = typeof vm.created_at === "string" ? Date.parse(vm.created_at) : Number.NaN;
     return (
       vm.type === "pool" &&
-      vm.pool_name === "default" &&
+      vm.pool_name === pool &&
       Array.isArray(vm.tags) &&
       vm.tags.includes("pol-sbx") &&
       Math.abs(at - created) < 120000
@@ -529,6 +536,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     if (due.length === 0) return;
     const token = readToken();
     if (!token) return;
+    const pool = readPool();
     const vms = await inventory(token, AbortSignal.timeout(CLEANUP_TIMEOUT_MS));
     for (const row of due) {
       if (disposed) break;
@@ -538,7 +546,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
         !vm ||
         !isSafeSandboxVmName(row.name, prefix, readBaseVm()) ||
         !/^[a-f0-9]{12}$/.test(row.name.slice(prefix.length + 1)) ||
-        !ownedVm(vm, row.createdAt)
+        !ownedVm(vm, row.createdAt, pool)
       ) {
         leases.forget(row.name);
         if (vm) opts.onCleanupError?.(row.name, new Error("Cloud computer ownership could not be verified."));
@@ -551,7 +559,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
   const reap = (): Promise<void> => {
     if (!reaping)
       reaping = sweep()
-        .catch(() => opts.onCleanupError?.("default", new Error("Cloud computer cleanup check failed.")))
+        .catch(() => opts.onCleanupError?.("shared pool", new Error("Cloud computer cleanup check failed.")))
         .finally(() => {
           reaping = undefined;
         });
@@ -563,7 +571,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       leases?.renew();
       void reap();
     } catch {
-      opts.onCleanupError?.("default", new Error("Cloud computer lease renewal failed."));
+      opts.onCleanupError?.("shared pool", new Error("Cloud computer lease renewal failed."));
     }
   };
   const heartbeat = leases ? setInterval(tick, HEARTBEAT_MS) : undefined;
@@ -619,16 +627,17 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     const proxyCfg =
       opts.ironProxy === undefined ? undefined : typeof opts.ironProxy === "function" ? opts.ironProxy() : readLive(opts.ironProxy);
     const proxyEnv = egress === "none" ? {} : buildIronProxyEnv(proxyCfg);
-    return { token, egress, wireEgress, integrations, proxyEnv };
+    return { token, pool: readPool(), egress, wireEgress, integrations, proxyEnv };
   };
 
   const createVm = async (cfg: ReturnType<typeof readVmConfig>, signal: AbortSignal): Promise<string> => {
     const vmName = `${prefix}-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const baseVm = readBaseVm();
     assertSafeSandboxVmName(vmName, prefix, baseVm);
+    const poolFlag = `--pool=${cfg.pool}`;
     const flags = [
       "new",
-      POOL_FLAG,
+      poolFlag,
       "--no-email",
       "--name",
       vmName,
@@ -642,7 +651,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     let reply: ExeReply;
     try {
       if (baseVm && SAFE_VM_NAME.test(baseVm)) {
-        reply = await postExec(`cp ${baseVm} ${vmName} ${POOL_FLAG} --egress=${cfg.wireEgress}`, cfg.token, signal);
+        reply = await postExec(`cp ${baseVm} ${vmName} ${poolFlag} --egress=${cfg.wireEgress}`, cfg.token, signal);
         if ((reply.status >= 400 || reply.exitCode !== 0) && missingVm(reply, baseVm)) {
           phase = "create";
           reply = await postExec(flags.join(" "), cfg.token, signal);
@@ -821,7 +830,7 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       try {
         const vm = (await inventory(cfg.token, guard.signal)).get(entry.vmName);
         if (entry.closed || sessions.get(key) !== entry) return false;
-        if (!vm || !ownedVm(vm, entry.createdAt)) {
+        if (!vm || !ownedVm(vm, entry.createdAt, cfg.pool)) {
           if (entry.idleTimer) clearTimeout(entry.idleTimer);
           entry.closed = true;
           sessions.delete(key);

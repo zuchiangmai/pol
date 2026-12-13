@@ -21,7 +21,7 @@ import {
 } from "@pol/zu";
 import { createVolatile, updateVolatile } from "cordis";
 import { expect, onTestFinished, test } from "vitest";
-import { agentMeter, agentProvider, Config, resolveExeSandboxToken } from "../src/agent.ts";
+import { agentMeter, agentProvider, Config, resolveExeSandboxPool, resolveExeSandboxToken } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import { AgentGate, buildPolPiBridgeSource, type GateRunSession, runPiInSandbox } from "../src/gate.ts";
 import type { AgentCompleter } from "../src/loop.ts";
@@ -791,6 +791,32 @@ test("private CID attachment and private record reads block public deliver_draft
     store.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the host reads its shared pool for launches and checks without restarting or deleting a VM from a different pool", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pol-pool-"));
+  const file = join(root, "exe-agent.pool");
+  const vm = createPiVm(root);
+  const sandbox = vm.sandbox({ pool: () => resolveExeSandboxPool(root) });
+  try {
+    expect(resolveExeSandboxPool(root)).toBe("default");
+    writeFileSync(file, "pol\n");
+    await sandbox.ensureSession?.("live", 5000);
+    expect(vm.rawCommands[0]).toContain("--pool=pol ");
+    expect(await sandbox.checkSession?.("live", 5000)).toBe(true);
+    writeFileSync(file, " \n");
+    await expect(sandbox.checkSession?.("live", 5000)).rejects.toThrow(/pool/i);
+    expect(sandbox.hasSession?.("live")).toBe(true);
+    writeFileSync(file, "shared_2\n");
+    expect(await sandbox.checkSession?.("live", 5000)).toBe(false);
+    expect(vm.removedVms).toEqual([]);
+    await sandbox.ensureSession?.("next", 5000);
+    expect(vm.rawCommands.filter((s) => s.startsWith("cp ")).at(-1)).toContain("--pool=shared_2 ");
+    expect(await sandbox.checkSession?.("next", 5000)).toBe(true);
+  } finally {
+    await sandbox.dispose?.();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

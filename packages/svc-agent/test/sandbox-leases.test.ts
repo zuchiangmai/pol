@@ -9,7 +9,7 @@ const vm = (name: string, at: number) => ({
   created_at: new Date(at).toISOString(),
   tags: ["pol-sbx"],
   type: "pool",
-  pool_name: "default",
+  pool_name: "pol",
   status: "running",
 });
 
@@ -42,6 +42,7 @@ test("an expired boot is reaped only with a matching city, creation time, tag, p
     image: "image",
     egress: "none",
     baseVm: "pol-sbx-666666666666",
+    pool: "pol",
     leases,
     async fetcher(_url, init) {
       const cmd = String(init?.body);
@@ -53,7 +54,7 @@ test("an expired boot is reaped only with a matching city, creation time, tag, p
             vm("pol-sbx-123456abcdef0", start),
             { ...vm("pol-sbx-222222222222", start), tags: [] },
             { ...vm("pol-sbx-333333333333", start), type: "standalone" },
-            { ...vm("pol-sbx-444444444444", start), pool_name: "other" },
+            { ...vm("pol-sbx-444444444444", start), pool_name: "default" },
             vm("pol-sbx-555555555555", start - 600000),
             vm("pol-sbx-666666666666", start),
             vm("pol-sbx-888888888888", start),
@@ -93,6 +94,7 @@ test("a lost create response is recovered on the next sweep without deleting any
     token: "test",
     image: "image",
     egress: "none",
+    pool: "pol",
     baseVm: "base",
     leases,
     async fetcher(_url, init) {
