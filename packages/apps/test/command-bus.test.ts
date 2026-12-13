@@ -1,9 +1,10 @@
 import { type AppContext, cell, defineCommands, s } from "@pol/app-kit";
 import { boot, type Profile } from "@pol/boot";
+import { WorkerSandbox } from "@pol/boot/sandbox";
 import type { AppCommandBus } from "@pol/contract/app";
 import { appId, type Listing, type ShippedEntry } from "@pol/contract/market";
 import { deviceModules } from "@pol/device";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { AppsService } from "../src/index.ts";
 
 const SHIPPED: readonly ShippedEntry[] = [
@@ -271,7 +272,7 @@ async function setupHarness() {
   await running.loader.await();
   const apps = running.ctx.get("apps") as AppsService;
   const bus = running.ctx.get("commandBus") as AppCommandBus;
-  return { apps, bus, bookings, notices };
+  return { apps, bus, bookings, notices, loader: running.loader };
 }
 
 test("listApps and describeApp wake lazy first-party and third-party worker plugins in memory", async () => {
@@ -292,6 +293,87 @@ test("listApps and describeApp wake lazy first-party and third-party worker plug
 
   const workerInvoke = await bus.invoke("ledger", "tally", { amount: 21 });
   expect(workerInvoke).toEqual({ ok: true, data: { doubled: 42 } });
+});
+
+const oldWorkerListing = {
+  ...workerListing,
+  cid: "cid-ledger-old",
+  code: `() => ({
+    types: [{ type: "ledger/old", word: "Old", reach: "device", growth: "state" }],
+    apply() {},
+  })`,
+};
+
+function holdWorker() {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
+
+test.each(["disable", "uninstall"])("after %s a late Worker cannot publish types or replace the active commands", async (operation) => {
+  const { apps, bus } = await setupHarness();
+  const { gate, release } = holdWorker();
+  let obsolete: WorkerSandbox | undefined;
+  const evaluate = WorkerSandbox.evaluate;
+  const preparing = vi.spyOn(WorkerSandbox, "evaluate").mockImplementationOnce(async (...args) => {
+    await gate;
+    obsolete = await evaluate(...args);
+    return obsolete;
+  });
+  try {
+    const pending = apps.install(oldWorkerListing, CITY, {});
+    await vi.waitFor(() => expect(preparing).toHaveBeenCalledOnce());
+    if (operation === "disable") await apps.setEnabled(WORKER_ID, false);
+    else {
+      await apps.uninstall(WORKER_ID);
+      await apps.install(workerListing, CITY, {});
+    }
+    release();
+    await pending;
+    await vi.waitFor(() => expect(obsolete?.terminated).toBe(true));
+    expect(apps.types().has("ledger/old")).toBe(false);
+    expect(apps.installed(WORKER_ID)?.error).toBeUndefined();
+    if (operation === "disable") {
+      await apps.setEnabled(WORKER_ID, true);
+      expect(apps.types().has("ledger/old")).toBe(true);
+    } else {
+      expect(apps.workerCommandsOf(WORKER_ID)?.commands().tally?.effect).toBe("read");
+      expect(await bus.invoke("ledger", "tally", { amount: 21 })).toEqual({ ok: true, data: { doubled: 42 } });
+    }
+  } finally {
+    release();
+    preparing.mockRestore();
+    await obsolete?.terminate();
+  }
+});
+
+test("a late Worker disposal cannot remove a replacement installed during reload", async () => {
+  const { apps, bus, loader } = await setupHarness();
+  await apps.install(oldWorkerListing, CITY, {});
+  const { gate, release } = holdWorker();
+  const terminate = WorkerSandbox.prototype.terminate;
+  const disposing = vi.spyOn(WorkerSandbox.prototype, "terminate").mockImplementationOnce(async function (this: WorkerSandbox, reason) {
+    await gate;
+    return terminate.call(this, reason);
+  });
+  try {
+    const pending = Promise.allSettled([loader.import(`@app/${WORKER_ID}`)]);
+    await vi.waitFor(() => expect(disposing).toHaveBeenCalledOnce());
+    await apps.uninstall(WORKER_ID);
+    await apps.install(workerListing, CITY, {});
+    release();
+    const [reload] = await pending;
+    expect(reload.status).toBe("rejected");
+    expect(apps.installed(WORKER_ID)?.error).toBeUndefined();
+    expect(apps.types().has("ledger/old")).toBe(false);
+    expect(apps.workerCommandsOf(WORKER_ID)?.commands().tally?.effect).toBe("read");
+    expect(await bus.invoke("ledger", "tally", { amount: 21 })).toEqual({ ok: true, data: { doubled: 42 } });
+  } finally {
+    release();
+    disposing.mockRestore();
+  }
 });
 
 test("invoke enforces DRISL arg validation, confirm guard, dryRun, idempotency, and cross-plugin facade calls", async () => {

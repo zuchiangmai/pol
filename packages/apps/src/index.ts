@@ -304,6 +304,11 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 const TILE_WARM_MS = 400;
 const DESK_PLACES = "desk";
 
+interface AppMount {
+  readonly current: () => boolean;
+  pending?: Promise<void>;
+}
+
 interface LayoutSnapshot {
   readonly activePanelId: string | null;
   readonly app: string | null;
@@ -360,7 +365,7 @@ export class AppsService extends Service {
   private readonly declaredTypes = new Map<string, readonly TypeDecl[]>();
   private readonly preparedWorkers = new Map<string, PreparedWorkerPlugin>();
   private readonly warmedClients = new Set<string>();
-  private readonly mounting = new Map<string, Promise<void>>();
+  private readonly mounts = new Map<string, AppMount>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly companionTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -453,6 +458,7 @@ export class AppsService extends Service {
     yield this.ctx.provide("commandBus", this.commandBus);
     yield () => {
       this.disposed = true;
+      this.mounts.clear();
       this.warmAgain = false;
       for (const prepared of this.preparedWorkers.values()) void prepared.dispose();
       this.preparedWorkers.clear();
@@ -502,11 +508,12 @@ export class AppsService extends Service {
     const routePrimaries = this.roster.apps.filter((app) => app.enabled !== false && this.isRoutePrimary(app));
     const primaryIds = new Set(routePrimaries.map((app) => app.id));
     if (routePrimaries.length > 0) {
-      await Promise.all(routePrimaries.map((app) => this.add(app, true)));
+      const entries = routePrimaries.map((app) => ({ app, mount: this.mountFor(app.id) }));
+      await Promise.all(entries.map(({ app, mount }) => this.add(app, true, mount)));
       this.ctx.inject(["apps"], () => {
         void Promise.all(routePrimaries.map((app) => this.awaitAppEntries(app, true))).then(async () => {
           if (this.disposed) return;
-          await Promise.all(routePrimaries.map((app) => this.collect(app, true)));
+          await Promise.all(entries.map(({ app, mount }) => this.collect(app, true, mount)));
           if (!this.disposed && routePrimaries.some((app) => this.errors.has(app.id))) {
             this.changed();
           }
@@ -516,11 +523,11 @@ export class AppsService extends Service {
     const starting = this.roster.apps.filter((app) => app.enabled !== false && !primaryIds.has(app.id) && !this.isLazyCatalogApp(app));
     if (starting.length > 0) {
       this.ctx.inject(["apps"], () => {
-        const bootEntries = starting.map((app) => ({ app, withClient: !this.defersClientOnBoot(app) }));
-        void Promise.all(bootEntries.map(({ app, withClient }) => this.add(app, withClient))).then(() =>
+        const bootEntries = starting.map((app) => ({ app, withClient: !this.defersClientOnBoot(app), mount: this.mountFor(app.id) }));
+        void Promise.all(bootEntries.map(({ app, withClient, mount }) => this.add(app, withClient, mount))).then(() =>
           Promise.all(bootEntries.map(({ app, withClient }) => this.awaitAppEntries(app, withClient))).then(async () => {
             if (this.disposed) return;
-            await Promise.all(bootEntries.map(({ app, withClient }) => this.collect(app, withClient)));
+            await Promise.all(bootEntries.map(({ app, withClient, mount }) => this.collect(app, withClient, mount)));
             if (!this.disposed && bootEntries.some(({ app }) => this.errors.has(app.id))) {
               this.changed();
             }
@@ -1514,12 +1521,17 @@ export class AppsService extends Service {
   private async component(id: string): Promise<unknown> {
     const app = this.findApp(id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
+    const mount = this.mountFor(id);
     try {
       const print = (line: string): void => this.ctx.logger("apps").info(line);
       if (app.publisher !== POL) {
         if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
-        await this.preparedWorkers.get(id)?.dispose();
-        this.preparedWorkers.delete(id);
+        const previous = this.preparedWorkers.get(id);
+        if (previous) {
+          this.preparedWorkers.delete(id);
+          await previous.dispose();
+          if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
+        }
         const prepared = await prepareWorkerPlugin(app.name, app.code, {
           publisher: app.publisher,
           print,
@@ -1528,11 +1540,13 @@ export class AppsService extends Service {
             const old = outdated(inject);
             if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
           },
-          onTypes: (types) => {
-            const found = readDeclaredTypes({ types });
-            if (found.length > 0) this.declaredTypes.set(id, found);
-          },
         });
+        if (!mount.current()) {
+          await prepared.dispose();
+          throw new AppsError(`${app.name} was unmounted`);
+        }
+        const found = readDeclaredTypes(prepared);
+        if (found.length > 0) this.declaredTypes.set(id, found);
         this.preparedWorkers.set(id, prepared);
         return prepared.plugin;
       }
@@ -1545,10 +1559,10 @@ export class AppsService extends Service {
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
       const found = readDeclaredTypes(exports);
-      if (found.length > 0) this.declaredTypes.set(id, found);
+      if (mount.current() && found.length > 0) this.declaredTypes.set(id, found);
       return guarded(exports, app.name);
     } catch (err) {
-      this.errors.set(id, err instanceof Error ? err.message : String(err));
+      if (mount.current()) this.errors.set(id, err instanceof Error ? err.message : String(err));
       throw err;
     }
   }
@@ -1577,15 +1591,25 @@ export class AppsService extends Service {
     }
   }
 
+  private mountFor(id: string): AppMount {
+    const existing = this.mounts.get(id);
+    if (existing) return existing;
+    const mount: AppMount = { current: () => !this.disposed && this.mounts.get(id) === mount };
+    this.mounts.set(id, mount);
+    return mount;
+  }
+
   private async ensureMounted(app: Installed, withClient: boolean): Promise<void> {
-    const existing = this.mounting.get(app.id);
-    if (existing) await existing;
     const current = this.findApp(app.id);
-    if (!current || current.enabled === false) return;
+    if (this.disposed || !current || current.enabled === false) return;
+    const mount = this.mountFor(current.id);
+    if (mount.pending) await mount.pending;
+    if (!mount.current()) return;
     const rowEntry = this.loader?.store[rowId(current.id)];
     const clientEntry = this.loader?.store[clientRowId(current.id)];
     if (this.isEntrySettling(rowEntry) || (withClient && this.isEntrySettling(clientEntry))) {
       await this.awaitAppEntries(current, withClient);
+      if (!mount.current()) return;
     }
     const freshRow = this.loader?.store[rowId(current.id)];
     const hasRow = Boolean(freshRow);
@@ -1600,21 +1624,26 @@ export class AppsService extends Service {
     if (hasRow && !rowBroken && !needsClient) return;
     const run = (async () => {
       const prevError = this.errors.get(current.id);
-      if (rowBroken || clientBroken) await this.unmount(current.id);
-      const added = await this.add(current, withClient);
+      if (rowBroken || clientBroken) {
+        await this.clearEntries(current.id);
+        if (!mount.current()) return;
+      }
+      const added = await this.add(current, withClient, mount);
+      if (!mount.current()) return;
       if (!added.ok) {
         if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
         return;
       }
       await this.awaitAppEntries(current, withClient);
-      await this.collect(current, withClient);
+      await this.collect(current, withClient, mount);
+      if (!mount.current()) return;
       if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
     })();
-    this.mounting.set(current.id, run);
+    mount.pending = run;
     try {
       await run;
     } finally {
-      if (this.mounting.get(current.id) === run) this.mounting.delete(current.id);
+      if (mount.pending === run) delete mount.pending;
     }
   }
 
@@ -1623,7 +1652,7 @@ export class AppsService extends Service {
     await this.ensureMounted(app, withClient);
   }
 
-  private async add(app: Installed, withClient = true): Promise<{ ok: boolean; cleared: boolean }> {
+  private async add(app: Installed, withClient: boolean, mount: AppMount): Promise<{ ok: boolean; cleared: boolean }> {
     const loader = this.loader;
     if (!loader) return { ok: false, cleared: false };
     const cleared = this.errors.delete(app.id);
@@ -1636,7 +1665,11 @@ export class AppsService extends Service {
       const client = clientOf(app.name);
       if (withClient && app.publisher === POL && loader.has(client) && !loader.store[clientRowId(app.id)]) {
         const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
-        tasks.push(loader.import(client).then(() => loader.create(ui)));
+        tasks.push(
+          loader.import(client).then(() => {
+            if (mount.current() && !loader.store[ui.id]) return loader.create(ui);
+          }),
+        );
       }
       if (tasks.length > 0) {
         const settled = await Promise.allSettled(tasks);
@@ -1645,17 +1678,19 @@ export class AppsService extends Service {
       }
       return { ok: true, cleared };
     } catch (err) {
-      this.errors.set(app.id, err instanceof Error ? err.message : String(err));
+      if (mount.current()) this.errors.set(app.id, err instanceof Error ? err.message : String(err));
       return { ok: false, cleared };
     }
   }
 
-  private async collect(app: Installed, withClient = false): Promise<void> {
+  private async collect(app: Installed, withClient: boolean, mount: AppMount): Promise<void> {
+    if (!mount.current()) return;
     const entry = this.loader?.store[rowId(app.id)];
     const failed: unknown = await entry?.innerFiber?.then(
       () => undefined,
       (err: unknown) => err,
     );
+    if (!mount.current()) return;
     if (failed) {
       this.errors.set(app.id, failed instanceof Error ? failed.message : String(failed));
       return;
@@ -1676,6 +1711,7 @@ export class AppsService extends Service {
         () => undefined,
         (err: unknown) => err,
       ));
+    if (!mount.current()) return;
     if (innerFailed) {
       this.errors.set(app.id, innerFailed instanceof Error ? innerFailed.message : String(innerFailed));
     } else if (!clientEntry?.outerFiber && !clientEntry?.innerFiber && !this.errors.has(app.id)) {
@@ -1684,6 +1720,11 @@ export class AppsService extends Service {
   }
 
   private unmount(id: string): Promise<void> {
+    this.mounts.delete(id);
+    return this.clearEntries(id);
+  }
+
+  private clearEntries(id: string): Promise<void> {
     this.declaredTypes.delete(id);
     const unloading: Promise<unknown>[] = [];
     const prepared = this.preparedWorkers.get(id);
