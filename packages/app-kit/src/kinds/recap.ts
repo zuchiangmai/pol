@@ -76,6 +76,10 @@ export const RecapEdition = s.object({
 });
 export type RecapEdition = Infer<typeof RecapEdition>;
 
+export function recapProse(text: unknown): string {
+  return typeof text === "string" ? text.replace(/https?:\/\/\S+/giu, "").trim() : "";
+}
+
 export function readRecapEdition(raw: string, source: RecapSource): RecapEdition | undefined {
   let draft: unknown;
   try {
@@ -85,7 +89,7 @@ export function readRecapEdition(raw: string, source: RecapSource): RecapEdition
   }
   if (!RecapEdition.is(draft)) return;
   const { blocks, edition } = draft;
-  if (!blocks.some((b) => b.kind === "paragraph" && b.text?.trim())) return;
+  if (!blocks.some((b) => b.kind === "paragraph" && (draft.verbatim ? b.text?.trim() : recapProse(b.text)))) return;
   const images = blocks.filter((b) => b.kind === "image");
   if (draft.verbatim) {
     const pages = source.pictures.filter((p) => p.slide && p.slide > 0);
@@ -116,7 +120,7 @@ export function recapEditions(items: readonly { kind: string; body: string; titl
   const prose = (draft: RecapEdition) =>
     draft.blocks
       .filter((b) => b.kind === "paragraph" || b.kind === "quote")
-      .map((b) => b.text)
+      .map((b) => recapProse(b.text))
       .join("")
       .replace(/\s+/g, "")
       .toLowerCase();

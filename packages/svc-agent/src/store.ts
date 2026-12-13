@@ -1164,13 +1164,22 @@ export class AgentStore {
     });
   }
 
-  recapHistory(city: string, owner = city): { id: string; job: string; state: string }[] {
+  recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {
     return this.db
       .prepare(
-        "select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state from agent_jobs j join agent_events e on e.job_id = j.id where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null order by j.created_at desc",
+        `select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state,
+         case when json_type(e.payload_json, '$.recap.from') = 'array' then json_extract(e.payload_json, '$.recap.from') else '[]' end as refs
+         from agent_jobs j join agent_events e on e.job_id = j.id
+         where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null
+         order by j.created_at desc`,
       )
       .all(city, owner)
-      .map((row) => ({ id: String(row.id), job: String(row.job), state: String(row.state) }));
+      .map((row) => ({
+        id: String(row.id),
+        job: String(row.job),
+        state: String(row.state),
+        from: (asArray(JSON.parse(String(row.refs))) ?? []).filter((ref): ref is string => typeof ref === "string"),
+      }));
   }
 
   recapTrigger(jobId: string) {

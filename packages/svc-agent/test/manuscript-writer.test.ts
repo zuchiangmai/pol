@@ -567,7 +567,7 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
         file: { ...picture, type: "image/png" },
       });
     };
-    for (let n = 1; n <= 12; n++) await add(n);
+    await add(1);
     advance(70_000);
     const opts = () => ({
       storage,
@@ -579,6 +579,18 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       since: start,
       history: [],
     });
+    const first = await nextRecap(opts());
+    if (!first) throw new Error("Missing first session");
+    advance(1_000);
+    await add(2);
+    const firstHistory = [{ id: first.source.id, state: "done", from: first.source.from }];
+    expect(await recapStillPublic(opts(), first.source, "history")).toBe(true);
+    expect(await recapStillPublic(opts(), first.source, "delivery")).toBe(false);
+    expect(await nextRecap({ ...opts(), history: firstHistory })).toBeUndefined();
+    expect((await nextRecap({ ...opts(), history: firstHistory, manual: true, review: true }))?.source.from).toContain(
+      `${RESIDENT}~picture-2`,
+    );
+    for (let n = 3; n <= 12; n++) await add(n);
     const old = await nextRecap(opts());
     if (!old) throw new Error("No gallery session");
     await add(13);

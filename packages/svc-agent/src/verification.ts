@@ -1,4 +1,4 @@
-import { RECAP_BOT, recapDelay } from "@pol/app-kit";
+import { RECAP_BOT, recapDelay, recapProse } from "@pol/app-kit";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import { eventRequest } from "./event-request.ts";
@@ -228,6 +228,7 @@ function inspectDraft(item: DeliverableItem, readable: (file: DeliverableBlobIte
         const block = asObject(raw);
         if (!block) return { error: "A draft section is unreadable." };
         if ((block.kind === "paragraph" || block.kind === "quote") && hasProse(block)) {
+          if (body.edition === "story" && !recapProse(block.text)) continue;
           valid = true;
           prose.push(
             String(block.text ?? block.html)

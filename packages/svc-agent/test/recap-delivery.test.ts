@@ -52,6 +52,21 @@ describe("scheduled event draft evidence", () => {
     expect(proof.blocks.some((b) => b.cover)).toBe(false);
   });
 
+  test("a source link is neither original writing nor a difference between editions", () => {
+    const url = "https://city.example.org/archive/e/readings";
+    const link = { kind: "paragraph", text: url };
+    const copy = { kind: "paragraph", text: segs.map((s) => s.text).join(" ") };
+    const publish = (blocks: object[]) => bindRecapEdition(source, article(blocks), [], segs, undefined, url);
+    expect(() => publish([])).toThrow(/prose/i);
+    expect(() => publish([link])).toThrow(/prose/i);
+    expect(() => publish([copy])).toThrow(/distinct/i);
+    expect(() => publish([copy, link])).toThrow(/distinct/i);
+    expect(() => publish(Array(360 - 1).fill(intro))).toThrow(/source/i);
+    const good = publish([intro]);
+    expect(good.blocks.at(-1)).toMatchObject(link);
+    expect(recapEditions([receipt(good), receipt({ edition: "manuscript", blocks: [intro] })], source)).toBeUndefined();
+  });
+
   test("the editor catches a mismatched slide caption and a placeholder before delivery", () => {
     expect(() => submit({ ...story, blocks: [intro, { kind: "image", asset: 1, slide: 8 }] })).toThrow(/slide/i);
     expect(() => submit(article([intro, { ...middle, text: "[插图占位：补课件]" }, final]))).toThrow(/placeholder/i);

@@ -82,7 +82,7 @@ export interface RecapOptions {
   readonly manual: boolean;
   readonly review?: boolean;
   readonly selection?: string | undefined;
-  readonly history: readonly { id: string; state: string }[];
+  readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
   readonly keepBlob?: InspectDeckOptions["keepBlob"];
   readonly read?: InspectDeckOptions["read"];
   readonly event?: string | undefined;
@@ -240,7 +240,8 @@ interface EventEntry {
   readonly recording?: string;
   readonly slides?: string;
 }
-type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review">;
+type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review"> &
+  Partial<Pick<RecapOptions, "history">>;
 interface Search {
   readonly slug?: string | undefined;
   readonly period?: string | undefined;
@@ -501,11 +502,14 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor
             selectedPhotos.map((f) => f.body.file.cid),
           ]),
         ).slice(0, 32);
-      if (typeof photosFor === "object" && eligible.length > MAX_SESSION_PHOTOS && sessionId(attached) !== photosFor.id) {
-        const refs = new Set(photosFor.from);
-        const selected = eligible.filter((p) => refs.has(`${p.by}~${p.key}`));
-        attached = selected.length === MAX_SESSION_PHOTOS ? selected : eligible.slice(0, MAX_SESSION_PHOTOS);
-      }
+      const priorPhotos = (refs: readonly string[]) => eligible.filter((p) => refs.includes(`${p.by}~${p.key}`));
+      if (typeof photosFor === "object" && sessionId(attached) !== photosFor.id) attached = priorPhotos(photosFor.from);
+      if (
+        photosFor === "schedule" &&
+        !manual &&
+        opts.history?.some(({ from, id }) => from?.[0] === recording.ref && from[1] === deckRef && sessionId(priorPhotos(from)) === id)
+      )
+        continue;
       const id = sessionId(attached);
       const article = articleState(deck, speakers, explicit ? recording.take?.by : undefined);
       const missingMedia =

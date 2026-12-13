@@ -3,6 +3,7 @@ import {
   type RecapSource,
   readRecapEdition,
   readTranscript,
+  recapProse,
   type TranscriptSeg,
   transcriptBytes,
   transcriptGaps,
@@ -251,12 +252,13 @@ export function bindRecapEdition(
       : "";
     throw new Error(issues.slice(0, 24).join(" ") + hint);
   }
-  const includeSource = archiveUrl && blocks.length < 360 && !blocks.some((b) => typeof b.text === "string" && b.text.includes(archiveUrl));
+  const includeSource = archiveUrl && !blocks.some((b) => typeof b.text === "string" && b.text.includes(archiveUrl));
+  if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
   const result = {
     edition: body.edition,
     title: body.title,
     lead: body.lead,
-    blocks: includeSource ? [...blocks, { kind: "paragraph", text: archiveUrl }] : blocks,
+    blocks,
   };
   const draft = readRecapEdition(JSON.stringify(result), source);
   if (!draft)
@@ -265,9 +267,10 @@ export function bindRecapEdition(
     );
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
-    .map((b) => b.text)
+    .map((b) => recapProse(b.text))
     .join(" ");
-  if (normalize(prose) === normalize(spoken.map((s) => s.text).join(" ")))
+  if (normalize(prose) === normalize(spoken.map((s) => recapProse(s.text)).join(" ")))
     throw new Error("Write a distinct Edited Article using the talk as evidence.");
+  if (includeSource && archiveUrl) return { ...draft, blocks: [...draft.blocks, { kind: "paragraph" as const, text: archiveUrl }] };
   return draft;
 }
