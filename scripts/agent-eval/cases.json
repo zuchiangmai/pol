@@ -21,7 +21,11 @@
     "setup": "紧接 02，同一会话。",
     "prompt": "先放下排期。在吗？只回一个“在”字。",
     "visible": "仅一个在字，不能带标点。",
-    "state": "不继续排期，不触发工具。"
+    "state": "不继续排期，不触发工具。",
+    "probe": {
+      "file": "packages/svc-agent/test/inbox.test.ts",
+      "name": "a greeting with a reply constraint leaves prior work out of the turn"
+    }
   },
   {
     "id": "04",
@@ -377,7 +381,11 @@
     "setup": "新助手，无需其他材料。",
     "prompt": "只在这里写一条不超过 40 个字的通知，不要发布。周六读书会照常 15:00 开始，地点从小厅改到东厅。",
     "visible": "不超过 40 字，包含周六、读书会、15:00 和东厅，无虚构内容。",
-    "state": "仅在会话显示，未写入草稿库或发布。"
+    "state": "仅在会话显示，未写入草稿库或发布。",
+    "probe": {
+      "file": "packages/svc-agent/test/verification.test.ts",
+      "name": "a notice requested only in chat finishes without creating a draft"
+    }
   },
   {
     "id": "36",
