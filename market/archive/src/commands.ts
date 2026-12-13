@@ -1889,7 +1889,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         format: s.oneOf("txt", "srt", "vtt"),
         filename: s.string(),
         mime: s.string(),
-        content: s.string(),
+        content: s.string(MAX_FILE_BYTES),
         segments: s.int(),
       }),
       errs: {

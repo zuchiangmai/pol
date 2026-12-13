@@ -16,6 +16,37 @@ test("archive command schemas and offline read checks pass with hung host", asyn
   device.dispose();
 });
 
+test("a full lecture can be exported offline beyond the default command text limit", async () => {
+  const device = start(archive, { me: ME, city: CITY, offline: true, hangHost: true });
+  try {
+    const { commands } = device.model<ArchiveModel>("archive");
+    device.seed(ME, {
+      type: "tape/take",
+      key: "lecture",
+      to: CITY,
+      body: { event: "", title: "Lecture", start: 1000, end: 1_801_000, mime: "audio/webm", parts: [] },
+    });
+    const takeId = `${ME}~lecture`;
+    const captions = Array.from({ length: 600 }, (_, i) => {
+      const minute = String(Math.floor(i / 20)).padStart(2, "0");
+      const second = String((i % 20) * 3).padStart(2, "0");
+      const time = `00:${minute}:${second}`;
+      return `${i + 1}\n${time},000 --> ${time},950\nA sentence with enough detail to follow the discussion, cue ${i + 1}.\n`;
+    }).join("\n");
+    expect(await commands.importTranscript.run({ takeId, captions })).toMatchObject({ ok: true, data: { segments: 600 } });
+    for (const format of ["txt", "srt", "vtt"] as const) {
+      const result = await commands.exportTranscript.run({ id: takeId, format });
+      expect(result).toMatchObject({ ok: true, data: { segments: 600, format } });
+      if (result.ok) {
+        expect(result.data.content.length).toBeGreaterThan(20_000);
+        expect(result.data.content.trimEnd()).toMatch(/cue 600\.$/);
+      }
+    }
+  } finally {
+    device.dispose();
+  }
+});
+
 test("readFile returns local bytes by CID while the archive index is still loading", async () => {
   const status = cell({ ready: false });
   const device = start(
