@@ -4,7 +4,7 @@ import type { DemosCommands } from "./commands.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
 
-export type DemosMode = "agent" | "none";
+type DemosMode = "agent" | "none";
 export type DemosScope = "city";
 export type AdoptTarget = "post_draft" | "post_note" | "archive_item" | "bulletin_notice";
 type DemosReceiptTarget = AdoptTarget | "plugin_command";
@@ -1168,7 +1168,7 @@ export function extractErrorEventText(events: readonly DemosEventItem[]): string
 export interface DemosSnapshot {
   readonly ready: boolean;
   readonly mode: DemosMode;
-  readonly agentUnconfigured: boolean;
+  readonly connection: "absent" | "checking" | "offline" | "setup" | "ready";
   readonly busy: boolean;
   readonly webEnabled: boolean;
   readonly me: string;

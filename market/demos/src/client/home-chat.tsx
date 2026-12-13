@@ -650,7 +650,7 @@ export function HomeChatStage({
   };
   const currentError = snap.error ?? activeErrorText;
   const showSetupBanner =
-    snap.agentUnconfigured || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
+    snap.connection === "setup" || !!cloudSetupIssue(currentError) || isAiQuotaText(currentError) || isMissingAiKeyText(currentError);
 
   const question = activeForCurrentBot?.state === "waiting_approval" ? activeForCurrentBot.question : undefined;
   const callKey = question ? JSON.stringify([activeForCurrentBot?.job, question.callId]) : undefined;

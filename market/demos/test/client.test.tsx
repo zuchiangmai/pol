@@ -1288,8 +1288,18 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   await applyLanguages(["zh-Hant-HK"]);
   await vi.waitFor(() => expect(connection()?.textContent).toBe("未連接"));
   await applyLanguages(["en"]);
-  device.online(true);
   device.serve("agent", async (call) => (call === "state" ? { configured: true } : { jobs: [] }));
+  await device.settle();
+  expect(send()?.disabled).toBe(true);
+  expect(box.querySelector(".dm-alert-banner")).toBeNull();
+  expect(box.querySelector(".dm-alert")).toBeNull();
+  const retry = await vi.waitFor(() => {
+    const button = [...box.querySelectorAll<HTMLButtonElement>(".dm-composer-wrap button")].find((item) => item.textContent === "Retry");
+    if (!button) throw new Error("Missing retry after a failed connection.");
+    return button;
+  });
+  device.online(true);
+  retry.click();
   await vi.waitFor(() => expect(send()?.disabled).toBe(false));
   expect(connection()).toBeNull();
   expect(box.querySelector(".dm-alert-banner")).toBeNull();

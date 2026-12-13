@@ -15,6 +15,53 @@ function deferred() {
   return { send, value };
 }
 
+test("the connection check starts when coordinator access arrives after the service", async () => {
+  const device = start(demosApp, {
+    me: ME,
+    city: CITY,
+    services: { agent: async (call) => (call === "state" ? { key: "ok" } : { jobs: [] }) },
+  });
+  try {
+    await device.settle();
+    const state = device.model<DemosModel>("demos").sources.state;
+    expect(state.getSnapshot().canManageCity).toBe(false);
+    expect(device.calls.some(({ call }) => call === "state")).toBe(false);
+    device.as(ME, ["coordinator"]);
+    await device.settle();
+    expect(state.getSnapshot().canManageCity).toBe(true);
+    expect(state.getSnapshot().mode).toBe("agent");
+    device.as(ME, []);
+    await device.settle();
+    expect(state.getSnapshot().mode).toBe("none");
+    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("a registered service must answer before sending, even when its first reply is slow", async () => {
+  const slow = deferred();
+  const device = start(demosApp, {
+    me: ME,
+    city: CITY,
+    roles: ["coordinator"],
+    hangHost: true,
+    services: { agent: async (call) => (call === "state" ? slow.value : new Promise<ValueMap>(() => {})) },
+  });
+  try {
+    await device.settle();
+    const state = device.model<DemosModel>("demos").sources.state;
+    expect(state.getSnapshot().ready).toBe(true);
+    expect(state.getSnapshot().mode).toBe("none");
+    slow.send({ key: "ok" });
+    await device.settle();
+    expect(state.getSnapshot().mode).toBe("agent");
+    expect(device.calls.some(({ call }) => call === "start" || call === "say")).toBe(false);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("a late setup reply from a disconnected service cannot disable the current Bot", async () => {
   const device = start(demosApp, { me: ME, city: CITY, roles: ["coordinator"] });
   try {
