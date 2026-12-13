@@ -100,6 +100,17 @@ test("a running terminal clears stale content on external account changes before
   expect((await cli.call(["notes", "list"])).data.notes).toEqual([]);
 }, 30000);
 
+test("the terminal edits defaults through the same scoped config commands as MCP", async () => {
+  const { session, dir } = device();
+  await session.start();
+  const invoke = vi.spyOn(session.cli, "call");
+  await visit(session, "Settings");
+  await select(session, "Local Mode");
+  const configCalls = invoke.mock.calls.map(([args]) => args.slice(0, 2).join(" ")).filter((name) => name.startsWith("config "));
+  expect(configCalls).toEqual(["config list", "config set"]);
+  expect(readCliConfig(dir).local).toBe(true);
+}, 30000);
+
 test("Settings explains daemon startup without starting a process", async () => {
   const { session, dir } = device();
   await session.start();
@@ -180,7 +191,9 @@ test("Settings uses plugin declarations and keeps unrelated actions in Commands"
   await session.start();
   await visit(session, "Settings");
   await select(session, "hall");
-  expect(session.items.map(({ title }) => title)).toContain("pol hall addCity");
+  expect(session.items.map(({ title }) => title)).toEqual(
+    expect.arrayContaining(["pol hall addCity", "pol hall preferences", "pol hall setLanguage", "pol hall setTheme"]),
+  );
   expect(session.items.map(({ title }) => title)).not.toContain("pol hall removeCity");
   await visit(session, "Settings");
   await select(session, "events");

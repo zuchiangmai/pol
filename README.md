@@ -154,6 +154,11 @@ The flag also works with `pol tui` and `pol mcp`. Use `POL_READ_TIMEOUT_MS`
 to override the saved value for a shell session. Offline reads skip this wait.
 Write and outbox timeouts stay unchanged.
 
+**Settings → Hall** includes `preferences`, `setLanguage` and `setTheme`.
+Terminal preferences live in this device directory. Language controls date
+formatting. Use `auto` to follow the system and `default` or `mono` for
+the terminal palette. Use the browser for developer mode and storage consent.
+
 **Settings → Services** opens provider commands. Sign in to save choices,
 personal AI settings and keys for that account. They stay encrypted on this
 device. Changing the endpoint origin requires a new key or an empty key to
@@ -195,7 +200,6 @@ Inspect `settings` in `pol <app> --schema`, MCP `pol.describe` or
 `pol://schema/<app>`. The names are relative to that app and respect the
 caller's scope. Listing settings runs no command. Each plugin validates
 and saves its own values.
-Interactive prompts and account-specific checks can also run directly.
 
 ### Use a command in a script
 

@@ -1,10 +1,4 @@
-import {
-  type CliConfigKey,
-  ConfigAccountChanged,
-  type ConfigScope,
-  setCliConfigValue,
-  unsetCliConfigValue,
-} from "@pol/command/config-store";
+import type { CliConfigKey, ConfigScope } from "@pol/command/config-store";
 import type { AppSchemaEntry } from "@pol/command/format";
 import { hasMarketplaceStateOnDisk } from "@pol/command/service";
 import { loadCommandSchemas } from "../command.ts";
@@ -108,7 +102,7 @@ export class Session {
       await work(controller.signal);
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (error instanceof AccountChanged || error instanceof ConfigAccountChanged) {
+        if (error instanceof AccountChanged) {
           await this.start();
           this.message = "Account changed. Check the active account and try again.";
           this.redraw();
@@ -310,7 +304,9 @@ export class Session {
         return;
       }
       const cli =
-        section === "Notes" || section === "Passport" || section === "Accounts" || section === "Workshop" ? this.scoped : this.cli;
+        section === "Notes" || section === "Passport" || section === "Accounts" || section === "Workshop" || section === "Settings"
+          ? this.scoped
+          : this.cli;
       const page = await loadPage(cli, section, signal, {
         period,
         query,
@@ -419,10 +415,10 @@ export class Session {
   private configure(key: CliConfigKey, value?: string) {
     const device = this.cli.device;
     if (!device) return;
-    try {
-      const target = { scope: this.scope, expectedDid: this.did };
-      if (value) setCliConfigValue(device.dir, key, value, target);
-      else unsetCliConfigValue(device.dir, key, target);
+    return this.request(async (signal) => {
+      const args = JSON.stringify({ key, scope: this.scope, ...(value ? { value } : {}) });
+      await this.scoped.call(["config", value ? "set" : "unset", "--input", args], signal);
+      if (signal.aborted) return;
       this.cli = client(device.options);
       this.stats = [];
       this.prompt = undefined;
@@ -439,15 +435,7 @@ export class Session {
                 : undefined;
         this.message = effective !== undefined && value && String(effective) !== value ? "Default saved. A launch option is active." : "";
       });
-    } catch (error) {
-      if (error instanceof ConfigAccountChanged) {
-        return this.start().then(() => {
-          this.message = error.message;
-          this.redraw();
-        });
-      }
-      this.message = error instanceof Error ? clean(error.message) : "Check this setting.";
-    }
+    });
   }
 
   private async submit(form: Form, approved = false) {

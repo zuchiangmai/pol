@@ -217,6 +217,11 @@ const tryRun = async <TRes>(fn: () => Promise<TRes>, nextStep: string, field?: s
 };
 
 export const settingsCommands = [
+  "preferences",
+  "setLanguage",
+  "setTheme",
+  "setDeveloperMode",
+  "keepStorage",
   "current",
   "cities",
   "addCity",

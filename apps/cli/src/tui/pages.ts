@@ -1,4 +1,4 @@
-import { type CliConfigKey, CONFIG_KEYS, type ConfigScope, parseEnvBoolean, readCliConfig } from "@pol/command/config-store";
+import { type CliConfigKey, CONFIG_KEYS, type ConfigScope, parseEnvBoolean } from "@pol/command/config-store";
 import { type AppSchemaEntry, formatCommandHelp } from "@pol/command/format";
 import { loadCommandSchemas } from "../command.ts";
 import { type Client, type Data, type Reply, record, text } from "./client.ts";
@@ -191,14 +191,21 @@ async function daemonStatusItem(cli: Client, override: boolean | undefined): Pro
   }
 }
 
-async function settings(cli: Client, schemas: readonly AppSchemaEntry[], scope: ConfigScope, did: string | null): Promise<Page> {
+async function settings(
+  cli: Client,
+  schemas: readonly AppSchemaEntry[],
+  scope: ConfigScope,
+  did: string | null,
+  signal: AbortSignal,
+): Promise<Page> {
   const names = { city: "City", host: "Host", local: "Local Mode", daemon: "Daemon", readTimeoutMs: "Read Timeout" };
   const daemonOverride = parseEnvBoolean(process.env.POL_DAEMON);
-  const saved = cli.device ? readCliConfig(cli.device.dir, scope, did) : {};
+  const saved = (await cli.call(["config", "list", "--scope", scope], signal)).data;
   const items: Item[] = [];
   if (did) items.push({ title: "Save For", meta: scope === "account" ? "This Account" : "This Device", action: { kind: "scope" } });
   for (const key of CONFIG_KEYS) {
-    const value = saved[key];
+    const raw = saved[key];
+    const value = typeof raw === "boolean" || typeof raw === "number" || typeof raw === "string" ? raw : undefined;
     const inherited = scope === "account" && value === undefined;
     const label = (v: string | number | boolean | undefined) =>
       typeof v === "boolean" ? (v ? "On" : "Off") : typeof v === "number" ? `${v} ms` : (v ?? "Default");
@@ -405,7 +412,7 @@ export async function loadPage(
       );
     }
     case "Settings":
-      return settings(cli, schemas ?? (await loadCommandSchemas(cli.device)), scope, did);
+      return settings(cli, schemas ?? (await loadCommandSchemas(cli.device)), scope, did, signal);
     case "Commands":
       return { kind: "list", title: "Commands", items: (schemas ?? (await loadCommandSchemas(cli.device))).map(commandItem) };
   }
