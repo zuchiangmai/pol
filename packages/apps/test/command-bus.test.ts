@@ -277,14 +277,14 @@ async function setupHarness(shipped: readonly ShippedEntry[] = SHIPPED) {
 
 test("a plugin starting up can wake a disabled sibling and inspect its commands before its own activation finishes", async () => {
   const { bus, loader } = await setupHarness([]);
-  const release = Promise.withResolvers<void>();
+  const { gate, release } = holdActivation();
   let found: string | undefined;
   const unregister = loader.provideModules("@probe/", async (name) => {
     if (name === "spaces") return createSpacesPlugin([]);
     return {
       name: "reader",
       async apply() {
-        const schema = await Promise.race([bus.describeApp("spaces"), release.promise]);
+        const schema = await Promise.race([bus.describeApp("spaces"), gate]);
         if (schema) found = schema.app;
       },
     };
@@ -294,7 +294,7 @@ test("a plugin starting up can wake a disabled sibling and inspect its commands 
   try {
     await vi.waitFor(() => expect(found).toBe("spaces"));
   } finally {
-    release.resolve();
+    release();
     await starting;
     unregister();
   }
@@ -329,7 +329,7 @@ const oldWorkerListing = {
   })`,
 };
 
-function holdWorker() {
+function holdActivation() {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -339,7 +339,7 @@ function holdWorker() {
 
 test.each(["disable", "uninstall"])("after %s a late Worker cannot publish types or replace the active commands", async (operation) => {
   const { apps, bus } = await setupHarness();
-  const { gate, release } = holdWorker();
+  const { gate, release } = holdActivation();
   let obsolete: WorkerSandbox | undefined;
   const evaluate = WorkerSandbox.evaluate;
   const preparing = vi.spyOn(WorkerSandbox, "evaluate").mockImplementationOnce(async (...args) => {
@@ -377,7 +377,7 @@ test.each(["disable", "uninstall"])("after %s a late Worker cannot publish types
 test("a late Worker disposal cannot remove a replacement installed during reload", async () => {
   const { apps, bus, loader } = await setupHarness();
   await apps.install(oldWorkerListing, CITY, {});
-  const { gate, release } = holdWorker();
+  const { gate, release } = holdActivation();
   const terminate = WorkerSandbox.prototype.terminate;
   const disposing = vi.spyOn(WorkerSandbox.prototype, "terminate").mockImplementationOnce(async function (this: WorkerSandbox, reason) {
     await gate;

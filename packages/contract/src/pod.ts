@@ -260,13 +260,12 @@ export interface PodPlacesState {
   readonly cities: Readonly<Record<string, PodPlaceChoice>>;
 }
 
-function choiceOrder(c: PodPlaceChoice): string {
-  // The earliest visit merges independently and cannot break a tie between two snapshots.
+function choiceTieBreaker(c: PodPlaceChoice): string {
   return JSON.stringify([c.on, c.standing, c.quiet, c.host, c.handle, c.name, c.about]);
 }
 
 export function laterPlaceChoice(a: PodPlaceChoice, b: PodPlaceChoice): boolean {
-  return a.at !== b.at ? a.at > b.at : choiceOrder(a) > choiceOrder(b);
+  return a.at !== b.at ? a.at > b.at : choiceTieBreaker(a) > choiceTieBreaker(b);
 }
 
 /** Deterministic associative, commutative, idempotent merge of two `places` maps. */

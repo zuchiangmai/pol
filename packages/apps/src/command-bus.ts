@@ -338,7 +338,6 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     const loader = this.loader();
     const row = loader?.store[`app-${name}`] ?? loader?.store[name];
     if (row?.options.disabled && loader && wake) {
-      // The caller can itself be starting. Only the requested row must finish.
       await loader.update(row.options.id, { disabled: false });
     } else if (row?.inertia) {
       await row.inertia.then(ignore, ignore);
