@@ -374,7 +374,7 @@ export class Session {
         const key = action.key;
         const value = this.cli.device?.config[key];
         if (key === "local" || key === "daemon") return this.configure(key, String(!value));
-        this.prompt = { kind: "setting", key, input: text(value) };
+        this.prompt = { kind: "setting", key, input: String(value ?? "") };
         return;
       }
       case "manage": {
@@ -408,7 +408,14 @@ export class Session {
       const index = this.current.selection;
       return this.load("Settings").then(() => {
         this.current.selection = index;
-        const effective = key === "local" ? this.cli.local : key === "city" ? this.cli.device?.city : undefined;
+        const effective =
+          key === "local"
+            ? this.cli.local
+            : key === "city"
+              ? this.cli.device?.city
+              : key === "readTimeoutMs"
+                ? this.cli.device?.readTimeoutMs
+                : undefined;
         this.message = effective !== undefined && value && String(effective) !== value ? "Default saved. A launch option is active." : "";
       });
     } catch (error) {

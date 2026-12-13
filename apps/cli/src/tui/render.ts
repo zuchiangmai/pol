@@ -125,8 +125,11 @@ function dialog(s: Session, cols: number, rows: number): string[] {
         "v             Split or single view",
         "q   Ctrl+C    Quit",
       ]);
-    case "setting":
-      return show(prompt.key, [prompt.key === "city" ? "City URL or DID" : "Host URL", "", `${prompt.input}▏`], true);
+    case "setting": {
+      const wait = prompt.key === "readTimeoutMs";
+      const hint = wait ? "Wait for city data in milliseconds (1–60000)" : prompt.key === "city" ? "City URL or DID" : "Host URL";
+      return show(wait ? "Read Timeout" : prompt.key, [hint, "", `${prompt.input}▏`], true);
+    }
     case "field":
       return show(
         prompt.field.name,
@@ -227,7 +230,7 @@ export function draw(s: Session, columns: number, rows: number): string[] {
     : s.pending && s.prompt?.kind !== "login"
       ? paint("page", "Loading…")
       : status === "partial"
-        ? paint("menu", "Sync incomplete · r refresh")
+        ? paint("menu", "Sync incomplete · r refresh · Settings → Read Timeout")
         : status === "offline"
           ? paint("menu", "Offline · saved data")
           : s.cli.local

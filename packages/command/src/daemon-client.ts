@@ -18,6 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { readTimeoutValue } from "./flags.ts";
 import { formatHumanData } from "./format.ts";
 import { containsControlChar } from "./shaping.ts";
 
@@ -717,6 +718,8 @@ function readFastSavedConfig(dataDir: string): { readonly city?: string; readonl
     for (const [k, v] of Object.entries(rec)) {
       if (k === "host" || k === "city") {
         if (v !== undefined && (typeof v !== "string" || containsControlChar(v))) return null;
+      } else if (k === "readTimeoutMs") {
+        if (typeof v !== "number" || readTimeoutValue(v) === undefined) return null;
       } else if (k === "local" || k === "daemon") {
         if (v !== undefined && typeof v !== "boolean") return null;
       } else {
@@ -734,7 +737,7 @@ function readFastSavedConfig(dataDir: string): { readonly city?: string; readonl
 }
 
 export async function tryFastDaemonCli(argv: readonly string[]): Promise<number | undefined> {
-  if ((process.env.POL_DAEMON_BROKER?.trim() ?? "") !== "") return undefined;
+  if (process.env.POL_DAEMON_BROKER?.trim() || process.env.POL_READ_TIMEOUT_MS?.trim()) return undefined;
   const nonInteractive = argv.includes("--json") || argv.includes("--yes") || process.stdout.isTTY !== true;
   if (!nonInteractive) return undefined;
 

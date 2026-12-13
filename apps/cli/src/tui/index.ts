@@ -5,7 +5,7 @@ import { client } from "./client.ts";
 import { draw } from "./render.ts";
 import { Session } from "./session.ts";
 
-const usage = `Usage: pol tui [--city <did-or-url>] [--dir <path>] [--local | --no-local]
+const usage = `Usage: pol tui [--city <did-or-url>] [--dir <path>] [--local | --no-local] [--read-timeout-ms <ms>]
 
 Browse your city, switch accounts, manage defaults, and run plugin commands.
 Use ↑ ↓ to move, Enter to open, Esc to go back, ? for keys, and q to quit.`;
@@ -34,6 +34,7 @@ export async function runTui(args: string[]): Promise<number> {
         dir: { type: "string" },
         city: { type: "string" },
         local: { type: "boolean" },
+        "read-timeout-ms": { type: "string" },
       },
     });
     if (values.help) {
@@ -44,7 +45,7 @@ export async function runTui(args: string[]): Promise<number> {
       stderr.write("pol tui needs an interactive terminal. Run pol --list for text output.\n");
       return 2;
     }
-    session = new Session(client(values), redraw);
+    session = new Session(client({ ...values, readTimeoutMs: values["read-timeout-ms"] }), redraw);
   } catch (error) {
     stderr.write(`pol tui: ${error instanceof Error ? error.message : "Check your options."}\n${usage}\n`);
     return 2;

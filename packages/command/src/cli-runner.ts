@@ -19,7 +19,8 @@ import {
   parseCommandFlags,
   suggestClosest,
 } from "./args.ts";
-import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig } from "./config-store.ts";
+import { type CliConfig, ConfigSecurityError, nonEmptyEnv, parseEnvBoolean, readCliConfig, resolveReadTimeoutMs } from "./config-store.ts";
+import { DEFAULT_READ_TIMEOUT_MS } from "./flags.ts";
 import {
   formatAppHelp,
   formatAppList,
@@ -248,9 +249,11 @@ function loadSavedConfigOrOutcome(
   dataDir: string,
   jsonMode: boolean,
   io: CliIo,
-): { readonly ok: true; readonly config: CliConfig } | { readonly ok: false; readonly code: number } {
+  override: number | undefined,
+): { readonly ok: true; readonly config: CliConfig; readonly readTimeoutMs: number } | { readonly ok: false; readonly code: number } {
   try {
-    return { ok: true, config: readCliConfig(dataDir) };
+    const config = readCliConfig(dataDir);
+    return { ok: true, config, readTimeoutMs: resolveReadTimeoutMs(config, override) };
   } catch (err) {
     const isForbidden = err instanceof ConfigSecurityError;
     const code = emitOutcome(
@@ -473,7 +476,12 @@ function emitOutcome(
     io.stdout(stringifyJson(payload));
     return effectiveOutcome.ok ? 0 : 1;
   }
-  if (incomplete) io.stderr(sync.offline ? "Offline. Showing saved data." : "Sync incomplete. Some results may be missing.");
+  if (incomplete)
+    io.stderr(
+      sync.offline
+        ? "Offline. Showing saved data."
+        : "Sync incomplete. Some results may be missing. Retry with a longer --read-timeout-ms.",
+    );
   if (effectiveOutcome.ok) {
     if (
       extra?.dryRun &&
@@ -679,7 +687,7 @@ export function parseResumePreflight(
   }
 
   const dataDir = overrides?.dataDir ?? resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
-  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io);
+  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io, flags.readTimeoutMs);
   if (!loadedCfg.ok) return { kind: "done", code: loadedCfg.code };
   const savedConfig = loadedCfg.config;
   const flagCity = flags.city !== undefined && flags.city.trim() !== "" ? flags.city.trim() : undefined;
@@ -689,7 +697,7 @@ export function parseResumePreflight(
   return {
     kind: "ready",
     argv,
-    flags,
+    flags: { ...flags, readTimeoutMs: loadedCfg.readTimeoutMs },
     token,
     dataDir,
     ...(effectiveCity !== undefined ? { effectiveCity } : {}),
@@ -1010,7 +1018,7 @@ export async function prepareCliCommand(
   }
 
   const dataDir = overrides?.dataDir ?? resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
-  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io);
+  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io, flags.readTimeoutMs);
   if (!loadedCfg.ok) return { kind: "done", code: loadedCfg.code };
   const savedConfig = loadedCfg.config;
 
@@ -1130,7 +1138,7 @@ export async function prepareCliCommand(
   return {
     kind: "execute",
     argv,
-    flags: effectiveFlags,
+    flags: { ...effectiveFlags, readTimeoutMs: loadedCfg.readTimeoutMs },
     appName,
     cmdName,
     ...(expectedDid !== undefined ? { expectedDid } : {}),
@@ -1224,7 +1232,10 @@ export class CliRunnerService extends Service {
         const checked = await enforcePass(pass, pending.app, pending.command, spec.effect, { store: this.ctx.get("store", false) });
         if (!checked.ok) return emitOutcome(checked, flags.json, io);
       }
-      const sync = spec.effect === "read" && !commands.local ? await commands.settleReads({ signal }) : undefined;
+      const sync =
+        spec.effect === "read" && !commands.local
+          ? await commands.settleReads({ signal, timeoutMs: flags.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS })
+          : undefined;
       const confirm = this.ctx.get("confirm", false);
       const restoreConfirm = confirm && warm ? confirm.setHandler(() => true) : undefined;
       try {
@@ -1332,7 +1343,10 @@ export class CliRunnerService extends Service {
         if (!checked.ok) return emitOutcome(checked, flags.json, io);
       }
 
-      const sync = spec.effect === "read" && !commands.local ? await commands.settleReads({ signal }) : undefined;
+      const sync =
+        spec.effect === "read" && !commands.local
+          ? await commands.settleReads({ signal, timeoutMs: flags.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS })
+          : undefined;
 
       if (expectedDid !== undefined) {
         await commands.catchUp();

@@ -13,11 +13,12 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { DEFAULT_READ_TIMEOUT_MS, READ_TIMEOUT_HINT, readTimeoutValue } from "./flags.ts";
 import { formatHumanData } from "./format.ts";
 import { containsControlChar } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
 
-export const CONFIG_KEYS = ["city", "host", "local", "daemon"] as const;
+export const CONFIG_KEYS = ["city", "host", "local", "daemon", "readTimeoutMs"] as const;
 export const CONFIG_SUBCOMMANDS = ["set", "get", "list", "unset"] as const;
 
 export type CliConfigKey = (typeof CONFIG_KEYS)[number];
@@ -27,6 +28,7 @@ export interface CliConfig {
   readonly host?: string;
   readonly local?: boolean;
   readonly daemon?: boolean;
+  readonly readTimeoutMs?: number;
 }
 
 export interface ConfigCliIo {
@@ -42,24 +44,25 @@ const DEFAULT_IO: ConfigCliIo = {
 const CONFIG_FILE = "config.json";
 
 const CONFIG_USAGE = `Usage:
-  pol config set <city|host|local|daemon> <value> [--dir <path>] [--json]
-  pol config get <city|host|local|daemon> [--dir <path>] [--json]
+  pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--json]
+  pol config get <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
   pol config list [--dir <path>] [--json]
-  pol config unset <city|host|local|daemon> [--dir <path>] [--json]
+  pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
 
 Read or update persistent user defaults in config.json (0600).`;
 
 const CONFIG_SUB_USAGE: Readonly<Record<string, string>> = {
-  set: `Usage: pol config set <city|host|local|daemon> <value> [--dir <path>] [--json]
+  set: `Usage: pol config set <${CONFIG_KEYS.join("|")}> <value> [--dir <path>] [--json]
 
-Persist a default CLI setting in config.json with 0600 permissions.`,
-  get: `Usage: pol config get <city|host|local|daemon> [--dir <path>] [--json]
+Persist a default CLI setting in config.json with 0600 permissions.
+readTimeoutMs ${READ_TIMEOUT_HINT}`,
+  get: `Usage: pol config get <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
 
 Read a single CLI setting from config.json without modifying disk.`,
   list: `Usage: pol config list [--dir <path>] [--json]
 
 List all persisted CLI settings from config.json without modifying disk.`,
-  unset: `Usage: pol config unset <city|host|local|daemon> [--dir <path>] [--json]
+  unset: `Usage: pol config unset <${CONFIG_KEYS.join("|")}> [--dir <path>] [--json]
 
 Remove a persisted CLI setting from config.json.`,
 };
@@ -73,7 +76,7 @@ export class ConfigValidationError extends Error {
 }
 
 export function isCliConfigKey(value: string): value is CliConfigKey {
-  return value === "city" || value === "host" || value === "local" || value === "daemon";
+  return CONFIG_KEYS.some((key) => key === value);
 }
 
 export function nonEmptyEnv(raw: string | undefined): string | undefined {
@@ -158,6 +161,18 @@ function validateBooleanValue(key: "local" | "daemon", raw: string): boolean {
   throw new ConfigValidationError(`${key} expects a boolean (true or false), got "${raw}".`);
 }
 
+function validateReadTimeout(raw: string | number, label = "readTimeoutMs"): number {
+  const timeout = readTimeoutValue(raw);
+  if (timeout === undefined) throw new ConfigValidationError(`${label} ${READ_TIMEOUT_HINT}`);
+  return timeout;
+}
+
+export function resolveReadTimeoutMs(config: CliConfig, override?: number | string): number {
+  if (override !== undefined) return validateReadTimeout(override, "--read-timeout-ms");
+  const env = nonEmptyEnv(process.env.POL_READ_TIMEOUT_MS);
+  return env === undefined ? (config.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS) : validateReadTimeout(env, "POL_READ_TIMEOUT_MS");
+}
+
 function ensurePrivateDir(dir: string): void {
   const st = lstatSync(dir, { throwIfNoEntry: false });
   if (!st) {
@@ -238,6 +253,7 @@ export function readCliConfig(dataDir: string): CliConfig {
   let host: string | undefined;
   let local: boolean | undefined;
   let daemon: boolean | undefined;
+  let readTimeoutMs: number | undefined;
 
   if (rec.city !== undefined) {
     if (typeof rec.city !== "string") throw new ConfigValidationError('config.json field "city" must be a string.');
@@ -255,41 +271,60 @@ export function readCliConfig(dataDir: string): CliConfig {
     if (typeof rec.daemon !== "boolean") throw new ConfigValidationError('config.json field "daemon" must be a boolean.');
     daemon = rec.daemon;
   }
+  if (rec.readTimeoutMs !== undefined) {
+    if (typeof rec.readTimeoutMs !== "number") throw new ConfigValidationError('config.json field "readTimeoutMs" must be a number.');
+    readTimeoutMs = validateReadTimeout(rec.readTimeoutMs);
+  }
 
   return {
     ...(city !== undefined ? { city } : {}),
     ...(host !== undefined ? { host } : {}),
     ...(local !== undefined ? { local } : {}),
     ...(daemon !== undefined ? { daemon } : {}),
+    ...(readTimeoutMs !== undefined ? { readTimeoutMs } : {}),
   };
 }
 
 export function resolveCliDefaults(
-  options: { readonly dir?: string | undefined; readonly city?: string | undefined; readonly local?: boolean | undefined } = {},
-): { dir: string; config: CliConfig; city?: string; local: boolean } {
+  options: {
+    readonly dir?: string | undefined;
+    readonly city?: string | undefined;
+    readonly local?: boolean | undefined;
+    readonly readTimeoutMs?: number | string | undefined;
+  } = {},
+): { dir: string; config: CliConfig; city?: string; local: boolean; readTimeoutMs: number } {
   const dir = resolveConfigDataDir(options.dir);
   const config = readCliConfig(dir);
   const city = nonEmptyEnv(options.city) ?? nonEmptyEnv(process.env.POL_CITY) ?? config.city;
   const local = options.local ?? parseEnvBoolean(process.env.POL_LOCAL) ?? config.local ?? false;
-  return { dir, config, ...(city !== undefined ? { city } : {}), local };
+  return {
+    dir,
+    config,
+    ...(city !== undefined ? { city } : {}),
+    local,
+    readTimeoutMs: resolveReadTimeoutMs(config, options.readTimeoutMs),
+  };
 }
 
 function serializeConfig(config: CliConfig): string {
-  const ordered: Record<string, string | boolean> = {};
+  const ordered: Record<string, string | boolean | number> = {};
   if (config.city !== undefined) ordered.city = config.city;
   if (config.host !== undefined) ordered.host = config.host;
   if (config.local !== undefined) ordered.local = config.local;
   if (config.daemon !== undefined) ordered.daemon = config.daemon;
+  if (config.readTimeoutMs !== undefined) ordered.readTimeoutMs = config.readTimeoutMs;
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
 /** Validates and writes a single CLI configuration key into `config.json` (`0600`). */
-export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: string): string | boolean {
-  let parsedValue: string | boolean;
+export function setCliConfigValue(dataDir: string, key: CliConfigKey, rawValue: string): string | boolean | number {
+  let parsedValue: string | boolean | number;
   if (key === "city") {
     parsedValue = validateCityValue(rawValue);
   } else if (key === "host") {
     parsedValue = validateHostValue(rawValue);
+  } else if (key === "readTimeoutMs") {
+    parsedValue = validateReadTimeout(rawValue);
   } else {
     parsedValue = validateBooleanValue(key, rawValue);
   }
@@ -313,6 +348,7 @@ export function unsetCliConfigValue(dataDir: string, key: CliConfigKey): boolean
     ...(key !== "host" && current.host !== undefined ? { host: current.host } : {}),
     ...(key !== "local" && current.local !== undefined ? { local: current.local } : {}),
     ...(key !== "daemon" && current.daemon !== undefined ? { daemon: current.daemon } : {}),
+    ...(key !== "readTimeoutMs" && current.readTimeoutMs !== undefined ? { readTimeoutMs: current.readTimeoutMs } : {}),
   };
   writePrivateConfigText(dataDir, serializeConfig(next));
   return hadKey;

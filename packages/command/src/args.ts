@@ -7,7 +7,7 @@ import {
   type MapFieldDescription,
 } from "@pol/contract/outcome";
 import { base64urlDecode } from "@pol/zu";
-import { commandFlag, toKebab } from "./flags.ts";
+import { commandFlag, READ_TIMEOUT_HINT, readTimeoutValue, toKebab } from "./flags.ts";
 import { containsControlChar, parseCursorFlag, parseFieldsFlag, parseMaxItemsFlag } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
 
@@ -32,6 +32,7 @@ export interface GlobalCliFlags {
   readonly idempotencyKey?: string;
   readonly fields?: readonly string[];
   readonly maxItems?: number;
+  readonly readTimeoutMs?: number;
   readonly cursor?: number;
   readonly cursorRaw?: string;
   readonly rest: readonly string[];
@@ -79,6 +80,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
   let idempotencyKey: string | undefined;
   let fields: readonly string[] | undefined;
   let maxItems: number | undefined;
+  let readTimeoutMs: number | undefined;
   let cursor: number | undefined;
   let cursorRaw: string | undefined;
   const rest: string[] = [];
@@ -215,6 +217,12 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
       }
       continue;
     }
+    if (token === "--read-timeout-ms" || token.startsWith("--read-timeout-ms=")) {
+      const raw = token === "--read-timeout-ms" ? takeVal(token) : token.slice("--read-timeout-ms=".length);
+      readTimeoutMs = readTimeoutValue(raw);
+      if (readTimeoutMs === undefined) throw new CliUsageError(`--read-timeout-ms ${READ_TIMEOUT_HINT}`);
+      continue;
+    }
     if (token === "--max-items") {
       const raw = takeVal("--max-items");
       try {
@@ -277,6 +285,7 @@ export function extractGlobalFlags(argv: readonly string[]): GlobalCliFlags {
     ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
     ...(fields !== undefined ? { fields } : {}),
     ...(maxItems !== undefined ? { maxItems } : {}),
+    ...(readTimeoutMs !== undefined ? { readTimeoutMs } : {}),
     ...(cursor !== undefined ? { cursor } : {}),
     ...(cursorRaw !== undefined ? { cursorRaw } : {}),
     rest,

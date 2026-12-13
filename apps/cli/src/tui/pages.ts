@@ -136,10 +136,17 @@ function commandItem(entry: AppSchemaEntry): Item {
 }
 
 function settings(cli: Client, schemas: readonly AppSchemaEntry[]): Page {
-  const names = { city: "City", host: "Host", local: "Local Mode", daemon: "Daemon" };
+  const names = { city: "City", host: "Host", local: "Local Mode", daemon: "Daemon", readTimeoutMs: "Read Timeout" };
   const items: Item[] = CONFIG_KEYS.map((key) => {
     const value = cli.device?.config[key];
-    const meta = typeof value === "boolean" ? (value ? "On" : "Off") : (value ?? "Default");
+    const meta =
+      key === "readTimeoutMs" && cli.device
+        ? `${cli.device.readTimeoutMs} ms`
+        : typeof value === "boolean"
+          ? value
+            ? "On"
+            : "Off"
+          : String(value ?? "Default");
     return { title: names[key], meta, action: { kind: "setting", key } };
   });
   const services = schemas.find(({ app }) => app === "services");

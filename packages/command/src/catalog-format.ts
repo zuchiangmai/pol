@@ -44,6 +44,7 @@ export function formatMainHelp(apps: readonly AppCatalogMeta[]): string {
     "",
     "Global Options:",
     "  --local                  Run offline using local device storage only",
+    "  --read-timeout-ms <ms>   Wait for city data before returning a partial read",
     "  --daemon                 Route execution through a warm local daemon if running",
     "  --json                   Output strict machine-readable JSON",
     "  --dry-run                Check arguments and a supplied pass without running",

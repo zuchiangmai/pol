@@ -7,6 +7,7 @@ import type {} from "@pol/device";
 import { Cid, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { CliUsageError, coerceJsonInput } from "./args.ts";
+import { DEFAULT_READ_TIMEOUT_MS, MAX_READ_TIMEOUT_MS } from "./flags.ts";
 import { normalizeForJson, stringifyJson } from "./json-codec.ts";
 import { enforcePass, formatPassError, parsePass, passAllows, type ScopedPass } from "./pass.ts";
 import { type CreatedApproval, createApprovalToken } from "./resume.ts";
@@ -37,6 +38,7 @@ export interface McpServerConfig {
   readonly pass: string;
   readonly version: string;
   readonly autoStart: boolean;
+  readonly readTimeoutMs: number;
 }
 
 interface JsonRpcRequest {
@@ -100,6 +102,7 @@ Start the stdio Model Context Protocol (MCP) server exposing Pol apps as tools.
 
 Options:
   --no-local      Override saved local mode for this session
+  --read-timeout-ms <ms>  Wait for city data before returning a partial read
   --apps <a,b,c>  Expose only the listed comma-separated apps
   --compact       Expose 3 progressive meta-tools (pol.apps, pol.describe, pol.call)`;
 
@@ -113,6 +116,7 @@ const VALUE_GLOBAL_FLAGS: ReadonlySet<string> = new Set([
   "--fields",
   "--max-items",
   "--cursor",
+  "--read-timeout-ms",
 ]);
 
 const COMPACT_META_TOOLS: readonly McpTool[] = [
@@ -761,6 +765,7 @@ export class McpServerService extends Service {
     pass: field.string(""),
     version: field.string("0.1.0"),
     autoStart: field.boolean(true),
+    readTimeoutMs: field.integer(1, MAX_READ_TIMEOUT_MS, DEFAULT_READ_TIMEOUT_MS),
   });
 
   readonly done: Promise<number>;
@@ -1209,7 +1214,10 @@ export class McpServerService extends Service {
     }
 
     if (signal?.aborted) return undefined;
-    const sync = spec.effect === "read" && !commands.local ? await commands.settleReads(signal ? { signal } : undefined) : undefined;
+    const sync =
+      spec.effect === "read" && !commands.local
+        ? await commands.settleReads({ timeoutMs: this.config.readTimeoutMs, ...(signal ? { signal } : {}) })
+        : undefined;
     if (signal?.aborted) return undefined;
     const syncInfo = sync && (!sync.settled || sync.offline) ? { sync } : {};
     let capturedApproval: CreatedApproval | undefined;

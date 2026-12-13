@@ -89,11 +89,26 @@ your identity. Press Esc to cancel a pending sign-in.
 account’s views and drafts. **Sign Out** keeps the account on this device.
 
 **Settings** edits the defaults shared by the accounts in this `--dir`.
-Enter edits City or Host and toggles Local Mode or Daemon. Backspace resets
+Enter edits City, Host or Read Timeout and toggles Local Mode or Daemon. Backspace resets
 a default. City selects a city, while Host supplies the endpoint for service
 and host-agent commands. Command flags take precedence over environment
 variables, then saved defaults. Use `--no-local` to override offline mode.
-Start a new MCP session to pick up changed city or local defaults.
+Restart the MCP session after changing these defaults.
+
+**Read Timeout** controls how long an online read waits for city data. It
+returns as soon as sync finishes. The default is 10,000 milliseconds, and
+the accepted range is 1–60,000. A slow connection can still return partial
+data. Look for `sync.settled: false` in JSON or MCP, or press `r` in the TUI.
+
+```sh
+pol config set readTimeoutMs 15000
+pol events list --read-timeout-ms 20000 --json
+pol config unset readTimeoutMs
+```
+
+The flag also works with `pol tui` and `pol mcp`. Use `POL_READ_TIMEOUT_MS`
+to override the saved value for a shell session. Offline reads skip this wait.
+Write and outbox timeouts stay unchanged.
 
 **Settings → Services** opens provider commands. Sign in to save choices,
 personal AI settings and keys for that account. They stay encrypted on this

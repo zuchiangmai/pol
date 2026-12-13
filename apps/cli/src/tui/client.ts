@@ -18,7 +18,12 @@ export function text(value: unknown): string {
 
 export type Progress = (event: Data) => void;
 export type Reply = { data: Data; status: "offline" | "partial" | "" };
-export type Options = { city?: string | undefined; dir?: string | undefined; local?: boolean | undefined };
+export type Options = {
+  city?: string | undefined;
+  dir?: string | undefined;
+  local?: boolean | undefined;
+  readTimeoutMs?: number | string | undefined;
+};
 
 export class AccountChanged extends Error {}
 
@@ -26,19 +31,19 @@ export type Client = {
   label: string;
   local: boolean;
   host: string | undefined;
-  device?: { dir: string; city?: string; config: CliConfig; options: Options };
+  device?: { dir: string; city?: string; config: CliConfig; readTimeoutMs: number; options: Options };
   call(args: string[], signal?: AbortSignal, progress?: Progress, expectedDid?: string | null): Promise<Reply>;
 };
 
 export function client(options: Options): Client {
-  const { dir, city: preferred, local, config } = resolveCliDefaults(options);
+  const { dir, city: preferred, local, config, readTimeoutMs } = resolveCliDefaults(options);
   const saved = readSavedCity(dir);
   const city = preferred ?? saved?.origin ?? saved?.did;
   const url = city && /^https?:\/\//.test(city) ? new URL(city) : undefined;
   if (city !== undefined && ((!url && !city.startsWith("did:")) || url?.username || url?.password)) {
     throw new Error("Use a city URL or DID.");
   }
-  const flags = ["--json", "--dir", dir];
+  const flags = ["--json", "--dir", dir, "--read-timeout-ms", String(readTimeoutMs)];
   if (city) flags.push("--city", city);
 
   async function call(args: string[], signal?: AbortSignal, progress?: Progress, expectedDid?: string | null): Promise<Reply> {
@@ -71,5 +76,5 @@ export function client(options: Options): Client {
   }
 
   const label = url?.host ?? (city === saved?.did ? saved?.label : city) ?? "This device";
-  return { call, local, host: url?.origin, label, device: { dir, config, options, ...(city ? { city } : {}) } };
+  return { call, local, host: url?.origin, label, device: { dir, config, readTimeoutMs, options, ...(city ? { city } : {}) } };
 }

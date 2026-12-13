@@ -14,6 +14,10 @@ import type { CommandRuntime } from "./runtime.ts";
 
 export type { CliIo };
 
+function forwardedArgs(argv: readonly string[], readTimeoutMs?: number): readonly string[] {
+  return process.env.POL_READ_TIMEOUT_MS?.trim() && readTimeoutMs !== undefined ? [`--read-timeout-ms=${readTimeoutMs}`, ...argv] : argv;
+}
+
 const STATIC_SCHEMA_RESOLVER: CliSchemaResolver = {
   catalog: APP_CATALOG,
   findAppMeta,
@@ -74,7 +78,7 @@ export async function runResumeCli(
   const { stripDaemonFlag, tryResumeViaDaemon } = await import("@pol/command/daemon-client");
   const remoteResult = await tryResumeViaDaemon({
     dataDir: preflight.dataDir,
-    argv: stripDaemonFlag(argv),
+    argv: stripDaemonFlag(forwardedArgs(argv, preflight.flags.readTimeoutMs)),
     ...(preflight.effectiveLocal ? { local: true } : {}),
     ...(preflight.effectiveCity !== undefined ? { city: preflight.effectiveCity } : {}),
   });
@@ -129,7 +133,7 @@ export async function runCommandCli(
     const { execViaDaemonBroker, stripDaemonFlag, stripPassFlag } = await import("@pol/command/daemon-client");
     const remoteResult = await execViaDaemonBroker({
       brokerToken: prepared.pass.brokerToken,
-      argv: stripPassFlag(stripDaemonFlag(argv)),
+      argv: stripPassFlag(stripDaemonFlag(forwardedArgs(argv, prepared.flags.readTimeoutMs))),
       ...(prepared.pass.brokerSocket !== undefined ? { socket: prepared.pass.brokerSocket } : {}),
       dataDir: prepared.pass.brokerDataDir ?? prepared.dataDir,
       ...(prepared.flags.input === "-" && prepared.baseInput !== undefined ? { stdin: stringifyJson(prepared.baseInput) } : {}),
@@ -144,7 +148,7 @@ export async function runCommandCli(
     const { stripDaemonFlag, tryExecViaDaemon } = await import("@pol/command/daemon-client");
     const remoteResult = await tryExecViaDaemon({
       dataDir: prepared.dataDir,
-      argv: stripDaemonFlag(argv),
+      argv: stripDaemonFlag(forwardedArgs(argv, prepared.flags.readTimeoutMs)),
       local: prepared.effectiveLocal,
       ...(prepared.effectiveCity !== undefined ? { city: prepared.effectiveCity } : {}),
       ...(prepared.flags.input === "-" && prepared.baseInput !== undefined ? { stdin: stringifyJson(prepared.baseInput) } : {}),
