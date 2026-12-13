@@ -480,7 +480,8 @@ export function apply(ctx: Context): void {
         stopWatch?.();
       }
     },
-    transcribeTake: async (takeId) => void (await cmds.transcribe({ takeId })),
+    transcribeTake: async (takeId, mode) => void (await cmds.transcribe({ takeId, ...(mode ? { mode } : {}) })),
+    compareTranscript: (takeId, cursor) => cmds.compareTranscript({ takeId, cursor, limit: 3 }),
     importTranscript: async (takeId: string, file: File) => (await cmds.importTranscript({ takeId, captions: await file.text() })).segments,
     addText: async (channel, title, body, from, priv) =>
       (

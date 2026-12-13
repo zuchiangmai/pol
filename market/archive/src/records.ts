@@ -86,6 +86,30 @@ const Job = s.object({
 });
 export type CatalogJob = Infer<typeof Job>;
 
+const TranscriptBackup = s.object({
+  active: s.text(64),
+  text: s.object({ file: s.string(200), size: s.int(), blob: s.optional(blobSchema) }),
+  speakers: s.optional(s.array(s.object({ sp: s.string(8), name: s.string(40) }), 200)),
+  translations: s.optional(s.array(s.object({ lang: s.string(40), file: s.string(200), size: s.int(), blob: s.optional(blobSchema) }), 20)),
+});
+const TranscriptHistory = s.object({
+  city: s.string(600),
+  take: s.string(600),
+  versions: s.array(TranscriptBackup, 2),
+  checked: s.array(s.text(64), 2),
+});
+export type TranscriptHistory = Infer<typeof TranscriptHistory>;
+
+const SttJob = s.object({
+  take: s.string(600),
+  n: s.int(),
+  job: s.string(200),
+  mode: s.optional(s.oneOf("fill", "retry", "replace")),
+  source: s.optional(s.text(64)),
+  paused: s.optional(s.boolean()),
+});
+export type SttJob = Infer<typeof SttJob>;
+
 export const Prefs = local(
   "arc/pref",
   s.object({
@@ -93,7 +117,8 @@ export const Prefs = local(
     tidy: s.optional(s.boolean()),
     job: s.optional(Job),
     tr: s.optional(s.string(35)),
-    stt: s.optional(s.array(s.object({ take: s.string(600), n: s.int(), job: s.string(200) }), 2000)),
+    stt: s.optional(s.array(SttJob, 2000)),
+    history: s.optional(TranscriptHistory),
   }),
 );
 export const STT_KEY = "stt";

@@ -61,6 +61,7 @@ function modelOf(archive: Archive = archiveOf({})) {
     saveArticle: async () => {},
     translateTake: async () => ({ done: 0, total: 0 }),
     transcribeTake: async () => {},
+    transcriptVersions: async () => ({ previous: { segs: [] }, current: { segs: [] } }),
     importTranscript: async () => 0,
     fillCard: async () => {},
     async card(url) {

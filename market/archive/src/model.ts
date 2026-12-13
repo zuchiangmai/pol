@@ -352,8 +352,19 @@ export interface Chan extends ArcChan {
   };
 }
 
+export type TranscriptMode = "fill" | "retry" | "replace" | "restore";
+
+export interface TranscriptComparison {
+  readonly previous: number;
+  readonly current: number;
+  readonly changed: number;
+  readonly items: readonly { readonly t: number; readonly before: string; readonly after: string }[];
+  readonly nextCursor?: string;
+}
+
 export interface Archive extends Pick<CityView, "seatDids"> {
   readonly read: boolean;
+  readonly closed?: boolean;
   readonly syncing?: boolean;
   readonly me: string;
   readonly here: ArcHere | null;
@@ -369,6 +380,8 @@ export interface Archive extends Pick<CityView, "seatDids"> {
   readonly ai: string;
   readonly cards: boolean;
   readonly transcribe?: boolean;
+  readonly undoTranscript?: ReadonlySet<string>;
+  readonly checkedTranscript?: ReadonlySet<string>;
   readonly stt?: ReadonlyMap<string, string>;
 }
 

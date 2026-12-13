@@ -21,6 +21,7 @@ import {
   postPlatformLabel,
   type Reel,
   type SpaceItemBody,
+  stillTranslates,
   type Take,
   type TranscriptFile,
   type TranslationFile,
@@ -230,16 +231,23 @@ export function tapesOf(
       if (!file) continue;
       const code = translationLang(x.lang);
       const lang = langs.get(code) ?? new Map<number, { text: string; of: string }>();
-      for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
-      langs.set(code, lang);
+      for (const s of file.segs) {
+        const line = segs.get(s.t);
+        if (line && stillTranslates(s.of, line.text)) lang.set(s.t, { text: s.text, of: s.of ?? "" });
+      }
+      if (lang.size) langs.set(code, lang);
     }
     for (const tr of addedTrs) {
       const file = r.translations.get(tr.body.file);
       if (!file) continue;
       const code = translationLang(tr.body.lang);
       const lang = langs.get(code) ?? new Map<number, { text: string; of: string }>();
-      for (const s of file.segs) lang.set(s.t, { text: s.text, of: s.of ?? "" });
-      langs.set(code, lang);
+      for (const s of file.segs) {
+        const line = segs.get(s.t);
+        if (!s.of && tr.at < take.at) continue;
+        if (line && stillTranslates(s.of, line.text)) lang.set(s.t, { text: s.text, of: s.of ?? "" });
+      }
+      if (lang.size) langs.set(code, lang);
     }
     const list = [...files.values()].sort((a, c) => a.n - c.n);
     const dur = list.reduce((m, p) => Math.max(m, p.t0 + p.dur), 0);

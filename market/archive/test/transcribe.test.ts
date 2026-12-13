@@ -1,6 +1,6 @@
-import { readTranscript, transcriptBytes } from "@pol/app-kit";
+import { readTranscript, transcriptBytes, translationBytes, unwrapOutcome } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { readCaptions } from "../src/captions.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
@@ -98,6 +98,289 @@ async function deckWithAudio(api: ArchiveDriver, read: () => Promise<Archive>): 
   if (!take) throw new Error("expected the deck's take");
   return take;
 }
+
+async function partial(service: FakeService) {
+  const app = open({ services: { stt: service } });
+  const { device, api, read } = app;
+  const takeId = `${ALICE}~split`;
+  const json = async (bytes: Uint8Array) => {
+    const kept = await device.ctx.files.put(bytes, "application/json");
+    return { file: kept.cid, size: bytes.length, blob: kept.ref };
+  };
+  const parts = await Promise.all(
+    [0, 1, 2, 3].map(async (n) => {
+      const kept = await device.ctx.files.put(new Uint8Array([...MP3, n]), "audio/mpeg");
+      return { n, t0: n * 90_000, dur: 90_000, file: kept.cid, size: kept.size, blob: kept.ref, lv: "", mime: "audio/mpeg" };
+    }),
+  );
+  const segs = [
+    { t: 0, d: 90_000, sp: "1", text: "Opening" },
+    { t: 180_000, d: 90_000, sp: "1", text: "Overview" },
+  ];
+  const text = await json(transcriptBytes({ segs, tr: [{ t: 0, text: "Opening caption" }] }));
+  const zh = await json(
+    translationBytes({
+      lang: "zh",
+      segs: [
+        { t: 0, text: "开场" },
+        { t: 180_000, text: "概述" },
+      ],
+    }),
+  );
+  const body = {
+    title: "Session",
+    event: `${HOST}~ev1`,
+    start: NOW - 370_000,
+    end: NOW - 10_000,
+    text,
+    parts,
+    speakers: [{ sp: "1", name: "Author" }],
+    translations: [{ lang: "zh", ...zh }],
+  };
+  device.seed(ALICE, { type: "tape/take", key: "split", at: NOW - 10_000, to: CITY, body });
+  await read();
+  await api.loadTapes?.([takeId]);
+  const run = (mode: "fill" | "replace" | "restore") => unwrapOutcome(api.commands.transcribe.run({ takeId, mode }));
+  return { ...app, body, run, takeId, segs };
+}
+
+function reopen(from: ReturnType<typeof open>, service?: FakeService) {
+  const next = open(service ? { services: { stt: service } } : {});
+  for (const [path, value] of from.device.kept) next.device.kept.set(path, value);
+  for (const [cid, f] of from.device.files) next.device.files.set(cid, f);
+  for (const record of from.device.records("tape/take")) {
+    const h = record.header;
+    if (record.body)
+      next.device.seed(h.by, { type: h.type, key: h.key, ...(h.to ? { to: h.to } : {}), at: Number(h.at), body: record.body });
+  }
+  return next;
+}
+
+describe("editing an existing recording transcript", () => {
+  test("fills only the internal and trailing holes, preserves captions and translations, and supports undo on this device", async () => {
+    const started: unknown[] = [];
+    const { read, run, body, takeId, segs, device, api } = await partial(async (action, input) => {
+      if (action === "start") {
+        started.push(input.ref);
+        return { job: String(started.length) };
+      }
+      return { done: true, tokens: [{ start: 0, end: 90_000, text: "Recovered" }] };
+    });
+    await run("fill");
+    expect(started).toEqual([body.parts[1]?.blob.ref, body.parts[3]?.blob.ref]);
+    const after = await read();
+    const spoken = after.tapes.get(takeId);
+    expect(spoken?.segs.map((s) => s.t)).toEqual([0, 90_000, 180_000, 270_000]);
+    expect(spoken?.segs[0]).toEqual(segs[0]);
+    expect(spoken?.segs[2]).toEqual(segs[1]);
+    expect(spoken?.trText).toEqual([{ t: 0, text: "Opening caption" }]);
+    expect(spoken?.langs.get("zh-Hans")?.get(0)?.text).toBe("开场");
+    expect(after.undoTranscript?.has(takeId)).toBe(true);
+    const sample = await unwrapOutcome(api.commands.compareTranscript.run({ takeId, limit: 1 }));
+    expect(sample).toMatchObject({
+      previous: 2,
+      current: 4,
+      changed: 2,
+      items: [{ t: 90_000, before: "", after: "Recovered" }],
+      nextCursor: "1",
+    });
+    const next = await unwrapOutcome(api.commands.compareTranscript.run({ takeId, cursor: "1", limit: 1 }));
+    expect(next.items).toEqual([{ t: 270_000, before: "", after: "Recovered" }]);
+    await run("fill");
+    expect(started).toHaveLength(2);
+    expect((await read()).tapes.get(takeId)?.revision).toBe(spoken?.revision);
+    device.serve("stt", undefined);
+    await run("restore");
+    expect((await read()).tapes.get(takeId)?.segs).toEqual(segs);
+    await run("restore");
+    expect((await read()).tapes.get(takeId)?.segs).toEqual(spoken?.segs);
+    device.as(COORD, ["coordinator"], true);
+    await read();
+    await expect(unwrapOutcome(api.commands.compareTranscript.run({ takeId }))).rejects.toThrow("You don’t have permission.");
+  });
+
+  test("retranscribes every part but does not attach old translations or speaker names to new sentences", async () => {
+    const started: unknown[] = [];
+    const { read, run, takeId, segs } = await partial(async (action, input) => {
+      if (action === "start") {
+        started.push(input.ref);
+        return { job: String(started.length) };
+      }
+      return { done: true, tokens: [{ start: 0, end: 90_000, text: input.job === "3" ? "Overview" : "New words" }] };
+    });
+    await run("replace");
+    expect(started).toHaveLength(4);
+    const spoken = (await read()).tapes.get(takeId);
+    expect(spoken?.segs.map((s) => s.text)).toEqual(["New words", "New words", "Overview", "New words"]);
+    expect(spoken?.trText).toEqual([]);
+    expect(spoken?.names.size).toBe(0);
+    expect(spoken?.langs.get("zh-Hans")?.get(0)).toBeUndefined();
+    expect(spoken?.langs.get("zh-Hans")?.get(180_000)?.text).toBe("概述");
+    await run("restore");
+    const original = (await read()).tapes.get(takeId);
+    expect(original?.segs).toEqual(segs);
+    expect(original?.names.get("1")).toBe("Author");
+    expect(original?.langs.get("zh-Hans")?.get(0)?.text).toBe("开场");
+  });
+
+  test("checks silence without changing existing captions and rejects an empty or failed replacement", async () => {
+    let fail = false;
+    const { run, read, takeId } = await partial(async (action) =>
+      action === "start" ? { job: "quiet" } : fail ? { done: true, failed: "failure" } : { done: true, tokens: [] },
+    );
+    const original = (await read()).tapes.get(takeId);
+    await run("fill");
+    await expect(run("replace")).rejects.toThrow("No speech was heard in this recording.");
+    fail = true;
+    await expect(run("replace")).rejects.toThrow("Transcription failed. Try again.");
+    expect((await read()).tapes.get(takeId)).toEqual(original);
+    expect((await read()).undoTranscript?.has(takeId)).not.toBe(true);
+  });
+
+  test("a failed part can be retried without paying for parts already recognized", async () => {
+    const started: unknown[] = [];
+    const { run, takeId, read, body, segs } = await partial(async (action, input) => {
+      if (action === "start") {
+        started.push(input.ref);
+        return { job: String(started.length) };
+      }
+      return input.job === "2" ? { done: true, failed: "unavailable" } : { done: true, text: "Additional details" };
+    });
+    await expect(run("fill")).rejects.toThrow("Transcription failed");
+    expect((await read()).tapes.get(takeId)?.segs).toEqual(segs);
+    await run("fill");
+    expect((await read()).tapes.get(takeId)?.segs).toHaveLength(4);
+    expect(started).toEqual([body.parts[1]?.blob.ref, body.parts[3]?.blob.ref, body.parts[3]?.blob.ref]);
+  });
+
+  test("a fill resumes after closing the page and can be restored after a second restart without speech services", async () => {
+    const first = stt(true);
+    const one = await partial(first.fake);
+    const { takeId, segs } = one;
+    const stopped = expect(one.run("fill")).rejects.toThrow("Transcription stopped");
+    await until(one.read, () => first.started.length === 1);
+    expect(first.started).toHaveLength(1);
+    one.device.dispose();
+    first.finish();
+    await stopped;
+    const again = stt();
+    const two = reopen(one, again.fake);
+    const checked = await until(two.read, (x) => x.undoTranscript?.has(takeId) === true);
+    expect(checked.tapes.get(takeId)?.segs).toHaveLength(6);
+    expect(again.started).toHaveLength(1);
+    two.device.dispose();
+    const three = reopen(two);
+    expect((await three.read()).undoTranscript?.has(takeId)).toBe(true);
+    await unwrapOutcome(three.api.commands.transcribe.run({ takeId, mode: "restore" }));
+    expect((await three.read()).tapes.get(takeId)?.segs).toEqual(segs);
+  });
+
+  test("a failed write does not consume the previous restore point on this device", async () => {
+    const app = await partial(stt().fake);
+    const { takeId, api, run, device, read, segs } = app;
+    await run("fill");
+    vi.spyOn(device.ctx.store, "write").mockRejectedValueOnce(new Error("Write failed"));
+    await expect(api.importTranscript(takeId, "00:01.000 --> 00:02.000\nCaption")).rejects.toThrow();
+    expect((await read()).undoTranscript?.has(takeId)).toBe(true);
+    device.dispose();
+    const again = reopen(app);
+    expect((await again.read()).undoTranscript?.has(takeId)).toBe(true);
+    await unwrapOutcome(again.api.commands.transcribe.run({ takeId, mode: "restore" }));
+    expect((await again.read()).tapes.get(takeId)?.segs).toEqual(segs);
+  });
+
+  test("a retry after a failed recording write reuses completed speech jobs", async () => {
+    const service = stt();
+    const { run, takeId, segs, read, device } = await partial(service.fake);
+    vi.spyOn(device.ctx.store, "write").mockRejectedValueOnce(new Error("Write failed"));
+    await expect(run("fill")).rejects.toThrow();
+    expect((await read()).tapes.get(takeId)?.segs).toEqual(segs);
+    await run("fill");
+    expect(service.started).toHaveLength(2);
+    expect((await read()).tapes.get(takeId)?.segs).toHaveLength(6);
+  });
+
+  test("caption imports retain matching translations but drop unbound overlays for edited lines", async () => {
+    const { device, api, read, takeId, run } = await partial(stt().fake);
+    const bytes = translationBytes({
+      lang: "de",
+      segs: [
+        { t: 0, text: "Einstieg", of: "Opening" },
+        { t: 180_000, text: "Überblick" },
+      ],
+    });
+    const kept = await device.ctx.files.put(bytes, "application/json");
+    device.seed(ALICE, {
+      type: "arc/tr",
+      to: CITY,
+      key: "overlay",
+      at: NOW - 1_000,
+      body: { take: takeId, lang: "de", file: kept.cid, blob: kept.ref, size: bytes.length },
+    });
+    await read();
+    await api.loadTapes([takeId]);
+    expect((await read()).tapes.get(takeId)?.langs.get("de")?.size).toBe(2);
+    await api.importTranscript(takeId, "00:00.000 --> 00:15.000\nOpening\n\n03:00.000 --> 03:15.000\nRevised");
+    const edited = (await read()).tapes.get(takeId);
+    expect(edited?.langs.get("zh-Hans")?.get(0)?.text).toBe("开场");
+    expect(edited?.langs.get("de")?.get(0)?.text).toBe("Einstieg");
+    expect(edited?.langs.get("zh-Hans")?.has(180_000)).not.toBe(true);
+    expect(edited?.langs.get("de")?.has(180_000)).not.toBe(true);
+    await run("restore");
+    expect((await read()).tapes.get(takeId)?.langs.get("zh-Hans")?.get(180_000)?.text).toBe("概述");
+  });
+
+  test("a checked silent interval is not sent for recognition again on the same transcript", async () => {
+    const starts: unknown[] = [];
+    const service: FakeService = async (action, input) => {
+      if (action === "start") {
+        starts.push(input.ref);
+        return { job: String(starts.length) };
+      }
+      return { done: true, tokens: [] };
+    };
+    const app = await partial(service);
+    const { takeId } = app;
+    await app.run("fill");
+    await app.run("fill");
+    expect(starts).toHaveLength(2);
+    app.device.dispose();
+    const again = reopen(app, service);
+    await again.read();
+    await unwrapOutcome(again.api.commands.transcribe.run({ takeId, mode: "fill" }));
+    expect(starts).toHaveLength(2);
+    await unwrapOutcome(again.api.commands.transcribe.run({ takeId, mode: "retry" }));
+    expect(starts).toHaveLength(4);
+    await expect(unwrapOutcome(again.api.commands.transcribe.run({ takeId, mode: "replace" }))).rejects.toThrow("No speech");
+    expect(starts).toHaveLength(8);
+  });
+
+  test("a truncated replacement cannot overwrite previously recognized speech", async () => {
+    const { run, read, takeId, segs } = await partial(async (action, input) =>
+      action === "start" ? { job: String(input.ref) } : { done: true, tokens: [{ start: 72_000, end: 89_000, text: "Only a fragment" }] },
+    );
+    await expect(run("replace")).rejects.toThrow("The new transcript missed part of the recording.");
+    expect((await read()).tapes.get(takeId)?.segs).toEqual(segs);
+  });
+
+  test("edits are owner-only even for coordinators, and an update during work cannot be overwritten", async () => {
+    const service = stt(true);
+    const { api, device, run, body, takeId, read } = await partial(service.fake);
+    const pending = run("fill");
+    await until(read, (x) => x.stt?.has(takeId) === true && service.started.length === 1);
+    await expect(run("replace")).rejects.toThrow("This recording is being transcribed");
+    await expect(api.importTranscript?.(takeId, "00:01.000 --> 00:02.000\nCaption")).rejects.toThrow("This recording is being transcribed");
+    device.seed(ALICE, { type: "tape/take", key: "split", to: CITY, at: NOW + 10_000, body: { ...body, title: "Revised" } });
+    await read();
+    service.finish();
+    await expect(pending).rejects.toThrow("The recording changed.");
+    expect(service.started).toHaveLength(1);
+    expect((await read()).tapes.get(takeId)?.segs).toHaveLength(2);
+    device.as(COORD, ["coordinator"], true);
+    await read();
+    for (const mode of ["replace", "fill", "restore"] as const) await expect(run(mode)).rejects.toThrow("You don’t have permission.");
+  });
+});
 
 describe("a recording's transcript: the city's transcription and captions files", () => {
   test("a slide transcript made from a local audio file is transcribed by the city and keeps the transcript on its take", async () => {

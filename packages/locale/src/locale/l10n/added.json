@@ -619,6 +619,60 @@
       "s": "Transcript ready."
     },
     {
+      "s": "Transcript Options"
+    },
+    {
+      "s": "Compare Versions"
+    },
+    {
+      "s": "Previous Version"
+    },
+    {
+      "s": "Current Version"
+    },
+    {
+      "s": "No wording changes."
+    },
+    {
+      "s": "{previous} → {current} lines"
+    },
+    {
+      "s": "Fill Gaps"
+    },
+    {
+      "s": "Recheck Gaps"
+    },
+    {
+      "s": "Transcribe Again"
+    },
+    {
+      "s": "Restore Previous"
+    },
+    {
+      "s": "Transcribe this recording again?"
+    },
+    {
+      "s": "The new transcript will replace this one. You can restore this version on this device."
+    },
+    {
+      "s": "Transcript restored."
+    },
+    {
+      "s": "Checked for missing speech."
+    },
+    {
+      "s": "The recording changed. Try again."
+    },
+    {
+      "s": "There’s no previous transcript on this device."
+    },
+    {
+      "s": "Couldn’t open the previous transcript. Try again."
+    },
+    {
+      "s": "The new transcript missed part of the recording. The previous transcript is unchanged."
+    },
+    {
       "s": "Transcript imported."
     },
     {
