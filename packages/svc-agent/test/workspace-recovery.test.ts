@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
@@ -240,4 +241,57 @@ test("a missing first archive is reported before Pi can silently start over", as
   await h.runner.drain();
   expect(h.history).toHaveLength(1);
   expect(h.store.getJob(job)?.error).toMatch(/workspace/i);
+});
+
+test("in-process PiVm stages multi-chunk and long UTF-8 paths without spawning shells and interoperates with system tar", async () => {
+  const root = workspace();
+  const fastVm = createPiVm(join(root, "fast-vm"));
+  const fastSandbox = fastVm.sandbox();
+  const shellVm = createPiVm(join(root, "shell-vm"), { piBinDir: root });
+  const shellSandbox = shellVm.sandbox();
+  const longPath = `inputs/${"中文目录与长文件名-".repeat(8)}a'b.bin`;
+  const payload = new Uint8Array(randomBytes(90_013));
+
+  try {
+    await fastSandbox.stageFiles?.(
+      "job-fast",
+      [
+        { path: longPath, bytes: payload },
+        { path: "notes/summary.md", bytes: Buffer.from("kept intact", "utf8") },
+      ],
+      10_000,
+    );
+    const archive = await fastSandbox.exportWorkspace?.("job-fast", 10_000);
+    if (!archive) throw new Error("Expected exported archive");
+
+    await expect(fastSandbox.importWorkspace?.("job-fast", Buffer.from("corrupt"), 10_000)).rejects.toThrow();
+    const fastDir = fastVm.vmDirs.values().next().value?.workspace;
+    if (!fastDir) throw new Error("Expected fast workspace");
+    expect(readFileSync(join(fastDir, "notes/summary.md"), "utf8")).toBe("kept intact");
+    expect(fastVm.shellCommands).toEqual([]);
+
+    symlinkSync(root, join(fastDir, "escape"));
+    const escapingArchive = await fastSandbox.exportWorkspace?.("job-fast", 10_000);
+    rmSync(join(fastDir, "escape"), { force: true });
+    if (!escapingArchive) throw new Error("Expected escaping archive");
+    await expect(fastSandbox.importWorkspace?.("job-fast", escapingArchive, 10_000)).rejects.toThrow();
+    expect(readFileSync(join(fastDir, "notes/summary.md"), "utf8")).toBe("kept intact");
+
+    await shellSandbox.importWorkspace?.("job-shell", archive, 15_000);
+    const shellDir = shellVm.vmDirs.values().next().value?.workspace;
+    if (!shellDir) throw new Error("Expected shell workspace");
+    expect(Buffer.compare(readFileSync(join(shellDir, longPath)), Buffer.from(payload))).toBe(0);
+
+    const shellArchive = await shellSandbox.exportWorkspace?.("job-shell", 15_000);
+    if (!shellArchive) throw new Error("Expected shell-exported archive");
+    await fastSandbox.importWorkspace?.("job-restored", shellArchive, 10_000);
+    const restoredDir = [...fastVm.vmDirs.values()][1]?.workspace;
+    if (!restoredDir) throw new Error("Expected restored workspace");
+    expect(Buffer.compare(readFileSync(join(restoredDir, longPath)), Buffer.from(payload))).toBe(0);
+    expect(readFileSync(join(restoredDir, "notes/summary.md"), "utf8")).toBe("kept intact");
+    expect(fastVm.shellCommands).toEqual([]);
+  } finally {
+    await fastSandbox.dispose?.();
+    await shellSandbox.dispose?.();
+  }
 });

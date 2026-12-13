@@ -1,8 +1,26 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { asArray, asObject } from "@pol/svc-kit";
+import { BOT_SKILL_DIR, CLEAR_BOT_SKILLS } from "./bot-skills.ts";
 import { buildPolPiBridgeSource } from "./gate.ts";
 import { type ExeDevSandboxOptions, exeDevSandbox, type SandboxBackend } from "./sandbox.ts";
 
@@ -98,6 +116,21 @@ const PI_BUILTIN_TOOLS: readonly ToolSpec[] = [
 
 const PI_COMMAND = "exec pi --mode json";
 
+const ENSURE_WORKSPACE_SH =
+  "if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi";
+
+const EXPORT_WORKSPACE_SH =
+  "test -d /workspace && test -n \"$(ls -A /workspace)\" && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then tar -cf - -C /workspace . | zstd -q -c | base64; else tar --zstd -cf - -C /workspace . | base64; fi'";
+
+const STAGE_SETUP_PREFIX = `${ENSURE_WORKSPACE_SH} && mkdir -p `;
+const STAGE_SETUP_MID = " && umask 077 && set -C && ";
+const VERIFY_PREFIX = "digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ";
+const VERIFY_MID = [') && test "$', '{digest%% *}" = "'].join("");
+
+function invokesPi(code: string, env: Readonly<Record<string, string>>): boolean {
+  return code.includes(PI_COMMAND) || (Boolean(env.POL_BRIEF) && code.includes("exec pi --provider pol-gate"));
+}
+
 function parseShellQuoted(src: string, start: number): { readonly value: string; readonly end: number } {
   let pos = start;
   let value = "";
@@ -116,7 +149,12 @@ function parseShellQuoted(src: string, start: number): { readonly value: string;
   return { value, end: pos };
 }
 
-function parseRemoteCommand(inner: string): { readonly env: Record<string, string>; readonly code: string } {
+function parseRemoteCommand(inner: string): {
+  readonly env: Record<string, string>;
+  readonly cwd: string | undefined;
+  readonly bin: string | undefined;
+  readonly code: string;
+} {
   const env: Record<string, string> = {};
   let pos = 0;
   while (inner.startsWith("export ", pos)) {
@@ -127,8 +165,493 @@ function parseRemoteCommand(inner: string): { readonly env: Record<string, strin
     pos = parsed.end;
     if (inner.startsWith("; ", pos)) pos += 2;
   }
-  const script = /printf %s '([A-Za-z0-9+/=]*)' \| base64 -d/.exec(inner.slice(pos));
-  return { env, code: script?.[1] ? Buffer.from(script[1], "base64").toString("utf8") : "" };
+  let cwd: string | undefined;
+  const cdPrefix = `${ENSURE_WORKSPACE_SH} && cd `;
+  if (inner.startsWith(cdPrefix, pos)) {
+    const parsedCwd = parseShellQuoted(inner, pos + cdPrefix.length);
+    cwd = parsedCwd.value;
+    pos = parsedCwd.end;
+    if (inner.startsWith(" && ", pos)) pos += 4;
+  }
+  const rest = inner.slice(pos);
+  const full = /^printf %s '([A-Za-z0-9+/=]*)' \| base64 -d > \S+ && (?:\{ )?(node|python3|sh) /.exec(rest);
+  if (full) {
+    return { env, cwd, bin: full[2], code: Buffer.from(full[1] ?? "", "base64").toString("utf8") };
+  }
+  const script = /printf %s '([A-Za-z0-9+/=]*)' \| base64 -d/.exec(rest);
+  return { env, cwd, bin: undefined, code: script?.[1] ? Buffer.from(script[1], "base64").toString("utf8") : "" };
+}
+
+interface VmDirs {
+  readonly workspace: string;
+  readonly tmp: string;
+}
+
+interface FastSshReply {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number;
+}
+
+function resolveVmTarget(dirs: VmDirs, remotePath: string): string | undefined {
+  if (remotePath === "/workspace") return dirs.workspace;
+  if (remotePath.startsWith("/workspace/")) {
+    const rel = posix.normalize(remotePath.slice("/workspace/".length));
+    if (!rel || rel === "." || rel === ".." || rel.startsWith("../")) return undefined;
+    const full = join(dirs.workspace, rel);
+    return full.startsWith(`${dirs.workspace}/`) ? full : undefined;
+  }
+  if (remotePath.startsWith("/tmp/pol-ckpt.tar.zst.")) {
+    const name = remotePath.slice("/tmp/".length);
+    if (!name || name.includes("/") || name === "..") return undefined;
+    return join(dirs.tmp, name);
+  }
+  return undefined;
+}
+
+function writeTarOctal(header: Buffer, offset: number, width: number, value: number): void {
+  const digits = Math.max(0, Math.floor(value))
+    .toString(8)
+    .padStart(width - 1, "0");
+  header.write(digits.slice(-(width - 1)), offset, width - 1, "ascii");
+  header[offset + width - 1] = 0;
+}
+
+function buildTarHeader(name: string, mode: number, size: number, mtimeSec: number, typeflag: string, linkname = ""): Buffer {
+  const header = Buffer.alloc(512, 0);
+  header.write(name, 0, 100, "utf8");
+  writeTarOctal(header, 100, 8, mode & 0o7777);
+  writeTarOctal(header, 108, 8, 0);
+  writeTarOctal(header, 116, 8, 0);
+  writeTarOctal(header, 124, 12, size);
+  writeTarOctal(header, 136, 12, mtimeSec);
+  header.fill(0x20, 148, 156);
+  header[156] = typeflag.charCodeAt(0);
+  if (linkname) header.write(linkname, 157, 100, "utf8");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += header[i] ?? 0;
+  header.write(sum.toString(8).padStart(6, "0"), 148, 6, "ascii");
+  header[154] = 0;
+  header[155] = 0x20;
+  return header;
+}
+
+function appendTarEntry(
+  chunks: Buffer[],
+  entryPath: string,
+  mode: number,
+  mtimeSec: number,
+  typeflag: string,
+  payload?: Buffer,
+  linkname = "",
+): void {
+  if (Buffer.byteLength(entryPath, "utf8") > 99 || Buffer.byteLength(linkname, "utf8") > 99) {
+    if (Buffer.byteLength(linkname, "utf8") > 99) {
+      const longLink = Buffer.from(`${linkname}\0`, "utf8");
+      chunks.push(buildTarHeader("././@LongLink", 0o644, longLink.length, 0, "K"));
+      chunks.push(longLink);
+      const pad = (512 - (longLink.length % 512)) % 512;
+      if (pad > 0) chunks.push(Buffer.alloc(pad, 0));
+    }
+    if (Buffer.byteLength(entryPath, "utf8") > 99) {
+      const longName = Buffer.from(`${entryPath}\0`, "utf8");
+      chunks.push(buildTarHeader("././@LongLink", 0o644, longName.length, 0, "L"));
+      chunks.push(longName);
+      const pad = (512 - (longName.length % 512)) % 512;
+      if (pad > 0) chunks.push(Buffer.alloc(pad, 0));
+    }
+  }
+  const size = payload ? payload.length : 0;
+  chunks.push(buildTarHeader(entryPath, mode, size, mtimeSec, typeflag, linkname));
+  if (payload && size > 0) {
+    chunks.push(payload);
+    const pad = (512 - (size % 512)) % 512;
+    if (pad > 0) chunks.push(Buffer.alloc(pad, 0));
+  }
+}
+
+function packTarDirectory(rootDir: string): Buffer {
+  const chunks: Buffer[] = [];
+  const walk = (absDir: string, relPrefix: string): void => {
+    const entries = readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = join(absDir, entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const stat = lstatSync(full);
+      const mtimeSec = Math.floor(stat.mtimeMs / 1000);
+      if (stat.isDirectory()) {
+        appendTarEntry(chunks, `./${rel}/`, stat.mode || 0o755, mtimeSec, "5");
+        walk(full, rel);
+      } else if (stat.isSymbolicLink()) {
+        appendTarEntry(chunks, `./${rel}`, 0o777, mtimeSec, "2", undefined, readlinkSync(full));
+      } else if (stat.isFile()) {
+        appendTarEntry(chunks, `./${rel}`, stat.mode || 0o644, mtimeSec, "0", readFileSync(full));
+      }
+    }
+  };
+  walk(rootDir, "");
+  chunks.push(Buffer.alloc(1024, 0));
+  return Buffer.concat(chunks);
+}
+
+interface ParsedTarEntry {
+  readonly relPath: string;
+  readonly typeflag: string;
+  readonly mode: number;
+  readonly data: Uint8Array;
+  readonly linkname: string;
+}
+
+function readTarString(buf: Uint8Array): string {
+  const zero = buf.indexOf(0);
+  const slice = zero >= 0 ? buf.subarray(0, zero) : buf;
+  return Buffer.from(slice).toString("utf8");
+}
+
+function readTarNumber(field: Uint8Array): number {
+  const first = field[0] ?? 0;
+  if ((first & 0x80) !== 0) {
+    let val = 0;
+    for (let i = 1; i < field.length; i++) {
+      val = val * 256 + (field[i] ?? 0);
+    }
+    return val;
+  }
+  const raw = readTarString(field).trim();
+  if (raw === "") return 0;
+  if (!/^[0-7]+$/.test(raw)) throw new Error("invalid tar octal field");
+  return Number.parseInt(raw, 8);
+}
+
+function parsePaxRecords(buf: Uint8Array): Record<string, string> {
+  const out: Record<string, string> = {};
+  let pos = 0;
+  while (pos < buf.byteLength) {
+    if (buf[pos] === 0) break;
+    const space = buf.indexOf(0x20, pos);
+    if (space < 0) break;
+    const len = Number.parseInt(Buffer.from(buf.subarray(pos, space)).toString("ascii"), 10);
+    if (!Number.isFinite(len) || len <= space - pos || pos + len > buf.byteLength) break;
+    const end = buf[pos + len - 1] === 0x0a ? pos + len - 1 : pos + len;
+    const rec = Buffer.from(buf.subarray(space + 1, end)).toString("utf8");
+    const eq = rec.indexOf("=");
+    if (eq > 0) out[rec.slice(0, eq)] = rec.slice(eq + 1);
+    pos += len;
+  }
+  return out;
+}
+
+function parseTarArchive(tarBytes: Uint8Array): ParsedTarEntry[] {
+  if (tarBytes.byteLength < 512 || tarBytes.byteLength % 512 !== 0) {
+    throw new Error("invalid tar archive size");
+  }
+  const entries: ParsedTarEntry[] = [];
+  let offset = 0;
+  let nextLongName: string | undefined;
+  let nextLongLink: string | undefined;
+  let paxPath: string | undefined;
+  let paxLink: string | undefined;
+
+  while (offset + 512 <= tarBytes.byteLength) {
+    const header = tarBytes.subarray(offset, offset + 512);
+    let allZero = true;
+    for (let i = 0; i < 512; i++) {
+      if (header[i] !== 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (allZero) break;
+
+    const expectedChk = readTarNumber(header.subarray(148, 156));
+    let unsignedSum = 0;
+    let signedSum = 0;
+    for (let i = 0; i < 512; i++) {
+      const b = i >= 148 && i < 156 ? 0x20 : (header[i] ?? 0);
+      unsignedSum += b;
+      signedSum += b >= 128 ? b - 256 : b;
+    }
+    if (expectedChk !== unsignedSum && expectedChk !== signedSum) {
+      throw new Error("corrupt tar header checksum");
+    }
+
+    const size = readTarNumber(header.subarray(124, 136));
+    const mode = readTarNumber(header.subarray(100, 108));
+    const flagByte = header[156] ?? 0;
+    const typeflag = flagByte === 0 ? "0" : String.fromCharCode(flagByte);
+    const dataStart = offset + 512;
+    const dataEnd = dataStart + size;
+    const nextOffset = dataStart + Math.ceil(size / 512) * 512;
+    if (nextOffset > tarBytes.byteLength) {
+      throw new Error("truncated tar archive");
+    }
+    const payload = tarBytes.subarray(dataStart, dataEnd);
+
+    if (typeflag === "L") {
+      nextLongName = readTarString(payload);
+      offset = nextOffset;
+      continue;
+    }
+    if (typeflag === "K") {
+      nextLongLink = readTarString(payload);
+      offset = nextOffset;
+      continue;
+    }
+    if (typeflag === "x") {
+      const pax = parsePaxRecords(payload);
+      if (pax.path !== undefined) paxPath = pax.path;
+      if (pax.linkpath !== undefined) paxLink = pax.linkpath;
+      offset = nextOffset;
+      continue;
+    }
+    if (typeflag === "g") {
+      offset = nextOffset;
+      continue;
+    }
+
+    const name = readTarString(header.subarray(0, 100));
+    const magic = readTarString(header.subarray(257, 263));
+    const prefix = magic === "ustar" || magic === "ustar " ? readTarString(header.subarray(345, 500)) : "";
+    const rawPath = paxPath ?? nextLongName ?? (prefix ? `${prefix}/${name}` : name);
+    const linkname = paxLink ?? nextLongLink ?? readTarString(header.subarray(157, 257));
+    paxPath = undefined;
+    paxLink = undefined;
+    nextLongName = undefined;
+    nextLongLink = undefined;
+
+    const stripped = rawPath.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+    if (stripped !== "" && stripped !== ".") {
+      const normalized = posix.normalize(stripped);
+      if (normalized.startsWith("/") || normalized === ".." || normalized.startsWith("../")) {
+        throw new Error(`tar entry "${rawPath}" escapes workspace`);
+      }
+      if (typeflag === "2") {
+        if (!linkname || linkname.startsWith("/")) {
+          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
+        }
+        const resolvedLink = posix.normalize(posix.join(posix.dirname(normalized), linkname));
+        if (resolvedLink === ".." || resolvedLink.startsWith("../") || resolvedLink.startsWith("/")) {
+          throw new Error(`tar symlink "${rawPath}" escapes workspace`);
+        }
+      }
+      entries.push({ relPath: normalized, typeflag, mode, data: payload, linkname });
+    }
+    offset = nextOffset;
+  }
+  return entries;
+}
+
+function assertNoSymlinkAncestors(destDir: string, relPath: string): void {
+  const parts = relPath.split("/");
+  let current = destDir;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    current = join(current, part);
+    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`tar entry "${relPath}" traverses symlinked directory`);
+    }
+  }
+}
+
+function extractTarEntries(destDir: string, entries: readonly ParsedTarEntry[]): void {
+  for (const entry of entries) {
+    const full = join(destDir, entry.relPath);
+    if (!full.startsWith(`${destDir}/`)) throw new Error("tar target escapes workspace");
+    assertNoSymlinkAncestors(destDir, entry.relPath);
+    if (entry.typeflag === "5") {
+      mkdirSync(full, { recursive: true, mode: (entry.mode || 0o755) | 0o700 });
+    } else if (entry.typeflag === "2") {
+      mkdirSync(dirname(full), { recursive: true });
+      rmSync(full, { recursive: true, force: true });
+      symlinkSync(entry.linkname, full);
+    } else if (entry.typeflag === "0") {
+      mkdirSync(dirname(full), { recursive: true });
+      rmSync(full, { recursive: true, force: true });
+      writeFileSync(full, entry.data, { mode: entry.mode || 0o644 });
+    }
+  }
+}
+
+function parseVerifyClause(src: string): { readonly path: string; readonly expectedHex: string; readonly end: number } | undefined {
+  if (!src.startsWith(VERIFY_PREFIX)) return undefined;
+  const pathQuoted = parseShellQuoted(src, VERIFY_PREFIX.length);
+  if (!src.startsWith(VERIFY_MID, pathQuoted.end)) return undefined;
+  const hexStart = pathQuoted.end + VERIFY_MID.length;
+  const hex = src.slice(hexStart, hexStart + 64);
+  if (!/^[0-9a-f]{64}$/.test(hex) || src[hexStart + 64] !== '"') return undefined;
+  return { path: pathQuoted.value, expectedHex: hex, end: hexStart + 65 };
+}
+
+function runStageCommit(dirs: VmDirs, src: string): FastSshReply | undefined {
+  const verify = parseVerifyClause(src);
+  if (!verify) return undefined;
+  const dirCheckPrefix = " && test ! -d ";
+  if (!src.startsWith(dirCheckPrefix, verify.end)) return undefined;
+  const dest1 = parseShellQuoted(src, verify.end + dirCheckPrefix.length);
+  const mvPrefix = " && mv -f ";
+  if (!src.startsWith(mvPrefix, dest1.end)) return undefined;
+  const temp = parseShellQuoted(src, dest1.end + mvPrefix.length);
+  if (src[temp.end] !== " ") return undefined;
+  const dest2 = parseShellQuoted(src, temp.end + 1);
+  if (dest2.end !== src.length || temp.value !== verify.path || dest1.value !== dest2.value) return undefined;
+
+  const stageLocal = resolveVmTarget(dirs, verify.path);
+  const destLocal = resolveVmTarget(dirs, dest1.value);
+  if (!stageLocal || !destLocal) return undefined;
+  if (!existsSync(stageLocal)) return { stdout: "", stderr: "missing staged file", exitCode: 1 };
+  const actualHex = createHash("sha256").update(readFileSync(stageLocal)).digest("hex");
+  if (actualHex !== verify.expectedHex) return { stdout: "", stderr: "digest mismatch", exitCode: 1 };
+  if (lstatSync(destLocal, { throwIfNoEntry: false })?.isDirectory()) {
+    return { stdout: "", stderr: "destination is a directory", exitCode: 1 };
+  }
+  renameSync(stageLocal, destLocal);
+  return { stdout: "", stderr: "", exitCode: 0 };
+}
+
+function tryFastSsh(raw: string, dirs: VmDirs): FastSshReply | undefined {
+  if (raw === ENSURE_WORKSPACE_SH) {
+    mkdirSync(dirs.workspace, { recursive: true });
+    return { stdout: "", stderr: "", exitCode: 0 };
+  }
+
+  if (raw === EXPORT_WORKSPACE_SH) {
+    if (!existsSync(dirs.workspace) || readdirSync(dirs.workspace).length === 0) {
+      return { stdout: "", stderr: "", exitCode: 1 };
+    }
+    const archive = zstdCompressSync(packTarDirectory(dirs.workspace));
+    return { stdout: `${Buffer.from(archive).toString("base64")}\n`, stderr: "", exitCode: 0 };
+  }
+
+  if (raw.startsWith(STAGE_SETUP_PREFIX)) {
+    const dirQuoted = parseShellQuoted(raw, STAGE_SETUP_PREFIX.length);
+    if (!raw.startsWith(STAGE_SETUP_MID, dirQuoted.end)) return undefined;
+    const dirLocal = resolveVmTarget(dirs, dirQuoted.value);
+    if (!dirLocal) return undefined;
+    const rest = raw.slice(dirQuoted.end + STAGE_SETUP_MID.length);
+    if (rest.startsWith(": > '")) {
+      const stageQuoted = parseShellQuoted(rest, 4);
+      if (stageQuoted.end !== rest.length) return undefined;
+      const stageLocal = resolveVmTarget(dirs, stageQuoted.value);
+      if (!stageLocal) return undefined;
+      mkdirSync(dirs.workspace, { recursive: true });
+      mkdirSync(dirLocal, { recursive: true });
+      try {
+        writeFileSync(stageLocal, new Uint8Array(), { mode: 0o600, flag: "wx" });
+        return { stdout: "", stderr: "", exitCode: 0 };
+      } catch (err) {
+        return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+      }
+    }
+    if (rest.startsWith("printf %s '")) {
+      const chunkQuoted = parseShellQuoted(rest, 10);
+      const pipeMid = " | base64 -d > ";
+      if (!rest.startsWith(pipeMid, chunkQuoted.end)) return undefined;
+      const stageQuoted = parseShellQuoted(rest, chunkQuoted.end + pipeMid.length);
+      if (!rest.startsWith(" && ", stageQuoted.end)) return undefined;
+      const stageLocal = resolveVmTarget(dirs, stageQuoted.value);
+      if (!stageLocal) return undefined;
+      mkdirSync(dirs.workspace, { recursive: true });
+      mkdirSync(dirLocal, { recursive: true });
+      try {
+        writeFileSync(stageLocal, Buffer.from(chunkQuoted.value, "base64"), { mode: 0o600, flag: "wx" });
+      } catch (err) {
+        return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+      }
+      return runStageCommit(dirs, rest.slice(stageQuoted.end + 4));
+    }
+    return undefined;
+  }
+
+  if (raw.startsWith("printf %s '")) {
+    const partQuoted = parseShellQuoted(raw, 10);
+    const ddMid = " | base64 -d | dd of=";
+    if (raw.startsWith(ddMid, partQuoted.end)) {
+      const destQuoted = parseShellQuoted(raw, partQuoted.end + ddMid.length);
+      const tail = /^ bs=(\d+) seek=(\d+) conv=notrunc 2>\/dev\/null$/.exec(raw.slice(destQuoted.end));
+      if (!tail) return undefined;
+      const destLocal = resolveVmTarget(dirs, destQuoted.value);
+      if (!destLocal) return undefined;
+      const width = Number.parseInt(tail[1] ?? "0", 10);
+      const index = Number.parseInt(tail[2] ?? "0", 10);
+      const bytes = Buffer.from(partQuoted.value, "base64");
+      mkdirSync(dirname(destLocal), { recursive: true });
+      const fd = openSync(destLocal, existsSync(destLocal) ? "r+" : "w", 0o600);
+      try {
+        writeSync(fd, bytes, 0, bytes.length, width * index);
+      } finally {
+        closeSync(fd);
+      }
+      return { stdout: "", stderr: "", exitCode: 0 };
+    }
+  }
+
+  const importInit = /^umask 077 && set -C && : > (\/tmp\/pol-ckpt\.tar\.zst\.[0-9a-f-]+)$/.exec(raw);
+  if (importInit?.[1]) {
+    const archiveLocal = resolveVmTarget(dirs, importInit[1]);
+    if (!archiveLocal) return undefined;
+    mkdirSync(dirname(archiveLocal), { recursive: true });
+    try {
+      writeFileSync(archiveLocal, new Uint8Array(), { mode: 0o600, flag: "wx" });
+      return { stdout: "", stderr: "", exitCode: 0 };
+    } catch (err) {
+      return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+    }
+  }
+
+  if (raw.startsWith(VERIFY_PREFIX)) {
+    const stageCommit = runStageCommit(dirs, raw);
+    if (stageCommit) return stageCommit;
+    const verify = parseVerifyClause(raw);
+    if (verify) {
+      const archivePath = verify.path;
+      const expectedImportSuffix = ` && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C /workspace; else tar --zstd -xf ${archivePath} -C /workspace; fi' && rm -f ${archivePath}`;
+      if (raw.slice(verify.end) === expectedImportSuffix) {
+        const archiveLocal = resolveVmTarget(dirs, archivePath);
+        if (!archiveLocal) return undefined;
+        if (!existsSync(archiveLocal)) return { stdout: "", stderr: "missing archive", exitCode: 1 };
+        const archiveBytes = readFileSync(archiveLocal);
+        const actualHex = createHash("sha256").update(archiveBytes).digest("hex");
+        if (actualHex !== verify.expectedHex) return { stdout: "", stderr: "archive digest mismatch", exitCode: 1 };
+        mkdirSync(dirs.tmp, { recursive: true });
+        const stageDir = mkdtempSync(join(dirs.tmp, "restore-"));
+        try {
+          const parsedEntries = parseTarArchive(zstdDecompressSync(archiveBytes));
+          extractTarEntries(stageDir, parsedEntries);
+          rmSync(dirs.workspace, { recursive: true, force: true });
+          renameSync(stageDir, dirs.workspace);
+        } catch (err) {
+          rmSync(stageDir, { recursive: true, force: true });
+          return { stdout: "", stderr: err instanceof Error ? err.message : String(err), exitCode: 1 };
+        }
+        rmSync(archiveLocal, { force: true });
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+    }
+  }
+
+  if (raw.startsWith("rm -f '")) {
+    const targetQuoted = parseShellQuoted(raw, 6);
+    if (targetQuoted.end === raw.length) {
+      const targetLocal = resolveVmTarget(dirs, targetQuoted.value);
+      if (targetLocal) {
+        rmSync(targetLocal, { force: true });
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+    }
+  }
+  const rmCkpt = /^rm -f (\/tmp\/pol-ckpt\.tar\.zst\.[0-9a-f-]+)$/.exec(raw);
+  if (rmCkpt?.[1]) {
+    const targetLocal = resolveVmTarget(dirs, rmCkpt[1]);
+    if (targetLocal) {
+      rmSync(targetLocal, { force: true });
+      return { stdout: "", stderr: "", exitCode: 0 };
+    }
+  }
+
+  return undefined;
 }
 
 function bridgeSession(workspace: string, env: Readonly<Record<string, string>>, gate: GateLike) {
@@ -359,6 +882,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
   const pausedVms: string[] = [];
   const resumedVms: string[] = [];
   const rawCommands: string[] = [];
+  const shellCommands: string[] = [];
   const piRuns: FakePiRun[] = [];
   let gate: GateLike | undefined;
   const pathEnv = [...(opts.piBinDir ? [opts.piBinDir] : []), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"].join(":");
@@ -453,21 +977,41 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
       const dirs = vm ? vmDirs.get(vm) : undefined;
       if (!vm || !dirs || !m?.[2]) return new Response("unknown vm", { status: 404, headers: { "x-exe-exit": "1" } });
       const raw = unquote(m[2]);
+      if (opts.piBinDir === undefined) {
+        const fast = tryFastSsh(raw, dirs);
+        if (fast) return ndjson(fast.stdout, fast.stderr, fast.exitCode);
+      }
       const remote = parseRemoteCommand(raw);
-      if (
-        (remote.code.includes(PI_COMMAND) || (remote.env.POL_BRIEF && remote.code.includes("exec pi --provider pol-gate"))) &&
-        opts.piBinDir === undefined
-      ) {
-        if (opts.piInstalled === false) return ndjson("", "", 127);
-        if (!gate) throw new Error("fake pi has no gate attached");
-        const res = await runFakePi(gate, remote.env, dirs.workspace, pathEnv, piRuns, vm, remote.code);
-        return ndjson(res.stdout, "", res.exitCode);
+      if (opts.piBinDir === undefined) {
+        if (invokesPi(remote.code, remote.env)) {
+          if (opts.piInstalled === false) return ndjson("", "", 127);
+          if (!gate) throw new Error("fake pi has no gate attached");
+          if (remote.code.includes(CLEAR_BOT_SKILLS)) {
+            if (lstatSync(join(dirs.workspace, ".pol"), { throwIfNoEntry: false })?.isSymbolicLink()) {
+              return ndjson("", "", 1);
+            }
+            rmSync(join(dirs.workspace, BOT_SKILL_DIR), { recursive: true, force: true });
+          }
+          if (remote.code.includes("mkdir -p ./.pi")) {
+            mkdirSync(join(dirs.workspace, ".pi"), { recursive: true });
+          }
+          const res = await runFakePi(gate, remote.env, dirs.workspace, pathEnv, piRuns, vm, remote.code);
+          return ndjson(res.stdout, "", res.exitCode);
+        }
+        if (remote.bin === "sh" && (remote.cwd === undefined || remote.cwd === "/workspace") && remote.code === CLEAR_BOT_SKILLS) {
+          if (lstatSync(join(dirs.workspace, ".pol"), { throwIfNoEntry: false })?.isSymbolicLink()) {
+            return ndjson("", "", 1);
+          }
+          rmSync(join(dirs.workspace, BOT_SKILL_DIR), { recursive: true, force: true });
+          return ndjson("", "", 0);
+        }
       }
       const inner = raw
         .replace(/\/workspace(?![A-Za-z0-9_-])/g, dirs.workspace)
         .replace(/\/tmp\/pol-ckpt\.tar\.zst/g, `${dirs.tmp}/pol-ckpt.tar.zst`)
         .replace(/\/tmp\/run(-[a-z0-9]+)?\.(mjs|py|sh)/g, (_s, id: string | undefined, ext: string) => `${dirs.tmp}/run${id ?? ""}.${ext}`);
-      const proc = spawnSync("sh", ["-lc", inner], {
+      shellCommands.push(inner);
+      const proc = spawnSync("sh", ["-c", inner], {
         cwd: dirs.workspace,
         env: { PATH: pathEnv, HOME: dirs.tmp },
         encoding: "utf8",
@@ -486,6 +1030,7 @@ export function createPiVm(baseDir: string, opts: FakePiVmOptions = {}) {
     pausedVms,
     resumedVms,
     rawCommands,
+    shellCommands,
     piRuns,
     getPublicGateUrl: (): string => GATE_URL,
     attach(next: GateLike): void {
