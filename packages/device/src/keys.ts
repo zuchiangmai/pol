@@ -2,6 +2,7 @@ import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/bo
 import { type AppFacing, appSurface } from "@pol/boot/sandbox";
 import type { AppKeys } from "@pol/contract/app";
 import { type Identity, type KeyringKv, type SelfKey, vaultSelfKey } from "@pol/contract/identity";
+import type { PodScope } from "@pol/contract/pod";
 import { batch } from "@pol/contract/source";
 import {
   authorize,
@@ -28,8 +29,9 @@ export { openKeyringKv } from "./opfs-aux.ts";
 declare module "cordis" {
   interface Context {
     keys: KeyService;
+    activePod: PodScope;
     podSession: {
-      activate(did: string | undefined, change: () => void): Promise<void>;
+      activate(did: string | undefined, change: () => void, homeCity?: string): Promise<void>;
       settle(): Promise<void>;
     };
   }

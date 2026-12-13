@@ -240,6 +240,7 @@ export class Session {
         }
         return true;
       },
+      () => this.cli.tree?.runtime?.app.ctx.get("activePod", false)?.appsKey,
     );
     return () => {
       controller.abort();

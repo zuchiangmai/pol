@@ -24,7 +24,7 @@ async function legacyDevice() {
   try {
     for (const [i, did] of [first, second].entries()) {
       const secret = new Uint8Array(32).fill(i + 1);
-      await kv.put(`account:${did}`, encodeHeld({ did, secret }));
+      await kv.put(`account:${did}`, encodeHeld({ did, secret, homeCity: cityA }));
       const signer = secretKeySigner(secret);
       const bytes = new TextEncoder().encode(`file-${i}`);
       const file = blobRef(bytes);
@@ -92,4 +92,27 @@ test("legacy import restores only attributable history, attached files and the o
   }
   expect(readFileSync(recordsFile)).toEqual(recordsBefore);
   expect(readFileSync(filesFile)).toEqual(filesBefore);
+}, 30_000);
+
+test("one DID collects records and files from both cities but each city's app data and roster have their own scope", async () => {
+  const { dir, fileIds } = await legacyDevice();
+  for (const [city, expected] of [
+    [cityA, undefined],
+    [cityB, undefined],
+    [cityA, cityA],
+    [cityB, cityB],
+  ] as const) {
+    const runtime = await startCommandRuntime({ dir, profile: "cli", city, local: true });
+    try {
+      const root = runtime.app.ctx;
+      expect(root.activePod.appsKey).toBe(city === cityA ? `pol.apps:${first}` : `pol.apps:${first}:${city}`);
+      expect(root.store.inspect().dbName).toBe(`pol-records:${first}`);
+      expect(await root.files.inventory()).toMatchObject([{ cid: fileIds.get(first) }]);
+      const { data } = root.intercept("data", { read: ["draft/item"], write: ["draft/item"] });
+      expect(await data.read("draft/item")).toMatchObject(expected ? [{ value: { city: expected } }] : []);
+      await data.write("draft/item", "shared-key", { city });
+    } finally {
+      await runtime.dispose({ flush: false });
+    }
+  }
 }, 30_000);

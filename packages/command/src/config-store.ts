@@ -284,11 +284,19 @@ export function readActiveDid(dir: string): string | undefined {
   return did;
 }
 
+function accountDigest(did: string): string {
+  return createHash("sha256").update(did).digest("hex");
+}
+
+export function cliAppsFile(appsKey: string): string {
+  return `cli-apps-${accountDigest(appsKey)}.json`;
+}
+
 function accountKey(dir: string, expectedDid?: string | null): string | undefined {
   const did = readActiveDid(dir);
   if (expectedDid !== undefined && expectedDid !== (did ?? null))
     throw new ConfigAccountChanged("Account changed. Reopen Settings and try again.");
-  return did ? createHash("sha256").update(did).digest("hex") : undefined;
+  return did ? accountDigest(did) : undefined;
 }
 
 function currentAccount(dir: string, expectedDid?: string | null): string {

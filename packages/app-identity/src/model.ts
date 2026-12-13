@@ -540,7 +540,7 @@ export class IdentityService extends Service implements IdentityModel {
       else keys.unload();
     };
     const session = this.home.get("podSession", false);
-    if (session) await session.activate(held?.did, change);
+    if (session) await session.activate(held?.did, change, held?.homeCity);
     else change();
   }
 

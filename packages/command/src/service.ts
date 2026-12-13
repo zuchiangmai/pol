@@ -34,7 +34,7 @@ import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
 import { settingsMetadata } from "./catalog-format.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
-import { readActiveDid } from "./config-store.ts";
+import { cliAppsFile, readActiveDid } from "./config-store.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
 
@@ -93,7 +93,6 @@ export interface ResolvedCityInfo {
 }
 
 const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
-const CLI_APPS_FILE = "cli-apps.json";
 const VALID_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set([
   "invalid",
   "forbidden",
@@ -506,8 +505,11 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
 
 /** Checks whether `dataDir` contains persisted third-party apps or `app/listing` records on disk. */
 export function hasMarketplaceStateOnDisk(dataDir: string, city = ""): boolean {
-  const cliAppsPath = join(dataDir, CLI_APPS_FILE);
-  if (isRegularFile(cliAppsPath)) {
+  const scope = podScope(readActiveDid(dataDir), city, false);
+  for (const key of new Set([scope.appsKey, podScope(scope.did, city, true).appsKey])) {
+    if (!key) continue;
+    const cliAppsPath = join(dataDir, cliAppsFile(key));
+    if (!isRegularFile(cliAppsPath)) continue;
     try {
       const parsed = JSON.parse(readFileSync(cliAppsPath, "utf8")) as { apps?: unknown };
       if (
@@ -518,7 +520,6 @@ export function hasMarketplaceStateOnDisk(dataDir: string, city = ""): boolean {
       }
     } catch {}
   }
-  const scope = podScope(readActiveDid(dataDir), city, false);
   return hasListing(nodeRecordDbPath(dataDir, scope.store.name)) || hasListing(nodeRecordDbPath(dataDir, "pol-records"));
 }
 
@@ -563,7 +564,7 @@ export class CommandService extends Service {
   private readonly activated = new Map<string, CommandMap>();
   private readonly lastKnownDescriptors = new Map<string, CommandDescriptorMap>();
   private readonly resolvedHandles = new Map<string, string>();
-  private readonly fallbackIdemStore = createMemoryIdempotencyStore();
+  private fallbackIdemStore = createMemoryIdempotencyStore();
   private readonly inFlightIdem = new Map<string, Promise<void>>();
   private readonly listingSummaries = new Map<string, string>();
   private persistedRoster: string | undefined;
@@ -593,6 +594,7 @@ export class CommandService extends Service {
 
     ctx.on("internal/service", (service) => {
       if (service !== "activePod") return;
+      this.fallbackIdemStore = createMemoryIdempotencyStore();
       this.activated.clear();
       this.lastKnownDescriptors.clear();
       this.resolvedHandles.clear();
@@ -796,10 +798,22 @@ export class CommandService extends Service {
     return isPlainRecord(linkCfg) && typeof linkCfg.origin === "string" && linkCfg.origin.trim() !== "";
   }
 
+  private get rosterPath(): string | undefined {
+    const appsKey = this.ctx.get("activePod", false)?.appsKey;
+    return appsKey ? join(this.dataDir, cliAppsFile(appsKey)) : undefined;
+  }
+
+  private get retryStore(): IdempotencyStore {
+    const scope = this.ctx.get("activePod", false);
+    if (!scope?.did) return this.fallbackIdemStore;
+    return this.ctx.get("nodeStorage", false)?.idempotencyStore(scope.appsKey) ?? this.fallbackIdemStore;
+  }
+
   private async refreshCliApps(): Promise<void> {
     const apps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!apps) return;
-    const path = join(this.dataDir, CLI_APPS_FILE);
+    const path = this.rosterPath;
+    if (!path) return;
     const stamp = rosterStamp(path);
     if (stamp === this.rosterStamp) return;
     const text = stamp ? readFileSync(path, "utf8") : undefined;
@@ -829,7 +843,8 @@ export class CommandService extends Service {
   private persistCliApps(): void {
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!currentApps) return;
-    const cliAppsPath = join(this.dataDir, CLI_APPS_FILE);
+    const cliAppsPath = this.rosterPath;
+    if (!cliAppsPath) return;
     const hasThirdParty = currentApps.installedThirdPartyApps().length > 0;
     const hasChoices = Object.keys(currentApps.choices()).length > 0;
     if (!hasThirdParty && !hasChoices && !isRegularFile(cliAppsPath)) return;
@@ -1011,9 +1026,9 @@ export class CommandService extends Service {
           if (!idemKey) {
             return executeOnce();
           }
-          const idemStore = env?.idempotencyStore ?? this.ctx.get("nodeStorage", false)?.idempotencyStore() ?? this.fallbackIdemStore;
+          const idemStore = env?.idempotencyStore ?? this.retryStore;
           const idemAppKey = workerApp.id;
-          const flightKey = `${idemAppKey}\0${cmdName}\0${idemKey}`;
+          const flightKey = `${this.ctx.get("activePod", false)?.appsKey ?? ""}\0${idemAppKey}\0${cmdName}\0${idemKey}`;
           while (this.inFlightIdem.has(flightKey)) {
             await this.inFlightIdem.get(flightKey);
           }
@@ -1158,7 +1173,7 @@ export class CommandService extends Service {
       typeof idempotencyKeyOrOptions === "string" ? { idempotencyKey: idempotencyKeyOrOptions } : (idempotencyKeyOrOptions ?? {});
     const trimmed = opts.idempotencyKey?.trim();
     const hasKey = trimmed !== undefined && trimmed !== "";
-    const idempotencyStore = hasKey ? this.ctx.get("nodeStorage", false)?.idempotencyStore() : undefined;
+    const idempotencyStore = hasKey ? this.retryStore : undefined;
     const clock = this.ctx.get("clock", false);
     const env: CommandRunContext & { readonly pass?: ScopedPass } = {
       app: appName,

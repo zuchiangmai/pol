@@ -156,3 +156,17 @@ test("a warm device keeps records, attachments and drafts in the active DID's Po
     await runtime.dispose({ flush: false });
   }
 }, 30_000);
+
+test("independent accounts can reuse an idempotency key without replaying another account's result", async () => {
+  const { run, create } = device();
+  const first = await create();
+  const write = (text: string) => ["notes", "write", "--text", text, "--idempotency-key", "same-retry-key"];
+  expect(await run(write("A"), first)).toMatchObject({ code: 0 });
+  const second = await create();
+  expect(await run(write("B"), second)).toMatchObject({ code: 0 });
+  expect(await run(write("B"), second)).toMatchObject({ code: 0 });
+  expect(await run(["notes", "list"], second)).toMatchObject({ result: { data: { notes: [{ text: "B" }] } } });
+  expect(await run(["identity", "unlock", "--did", first], second)).toMatchObject({ code: 0 });
+  expect(await run(write("A"), first)).toMatchObject({ code: 0 });
+  expect(await run(["notes", "list"], first)).toMatchObject({ result: { data: { notes: [{ text: "A" }] } } });
+}, 30_000);

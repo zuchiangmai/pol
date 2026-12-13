@@ -881,3 +881,27 @@ test("built apps/cli/dist/pol.mjs subprocesses install, inspect help, execute Wo
   expect(hangJson.error.code).toBe("unavailable");
   expect(hangJson.error.messageKey).toMatch(/timed out/i);
 }, 30_000);
+
+test("the command catalog follows the active DID's installed apps through a warm account switch", async () => {
+  const { cityDid, residentDid } = await seedCityAndThirdPartyChess(dir);
+  const runtime = await startCommandRuntime({ profile: "cli", dir, city: cityDid, local: true });
+  try {
+    const hasChess = async () => (await runtime.schemas()).some((entry) => entry.app === "chess");
+    const workshop = await runtime.commandsOf("workshop");
+    expect(await workshop?.install?.run({ app: "chess" })).toMatchObject({ ok: true });
+    expect(await hasChess()).toBe(true);
+    expect(await runtime.commandsOf("chess")).toBeDefined();
+    const identity = runtime.app.ctx.identity.commands;
+    await identity.create.run({ submitPlc: false });
+    expect(runtime.app.ctx.keys.did()).not.toBe(residentDid);
+    expect(await hasChess()).toBe(false);
+    expect(await runtime.commandsOf("chess")).toBeUndefined();
+    await identity.signOut.run({});
+    expect(await hasChess()).toBe(false);
+    expect(await identity.unlock.run({ did: residentDid })).toMatchObject({ ok: true });
+    expect(await hasChess()).toBe(true);
+    expect(await runtime.commandsOf("chess")).toBeDefined();
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+}, 30_000);
