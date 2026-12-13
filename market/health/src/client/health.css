@@ -862,6 +862,7 @@
   .h-tile-ring[data-tone="bad"] { --tone: var(--h-bad); }
   .h-tile-arc { stroke: var(--tone); }
   .h-tile-ring text { fill: var(--tone); font-size: 18px; font-weight: 650; text-anchor: middle; dominant-baseline: central; }
+  .h-tile-ring .h-tile-probe { visibility: hidden; }
   .h-tile-dots { display: flex; gap: 4px; }
   .h-tile-dots i { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--h-inset); box-shadow: inset 0 0 0 1px var(--h-line); }
   .h-tile-dots i[data-on] { background: var(--h-ink); box-shadow: none; }
@@ -884,6 +885,8 @@
   .h-cvd-v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
   .h-cvd-m, .h-cvd-g { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--h-muted); overflow-wrap: anywhere; }
   .h-cvd-g b { font-weight: 600; color: var(--h-ink); }
+  .h-cvd-sec .h-note, .h-cvd-form .h-note { margin-inline: 0; }
+  .h-cvd-ref { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--h-muted); }
   .h-cvd-in { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .h-cvd-in > .h-cvd-list { align-self: stretch; }
   .h-cvd-row[data-missing] .h-cvd-v { color: var(--h-muted); font-weight: 400; }

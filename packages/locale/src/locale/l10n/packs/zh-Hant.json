@@ -5125,7 +5125,6 @@
   "13e5dhdd5gs": "連接設備",
   "1ipvb2lw2zl": "代謝",
   "191bwu4kxch": "認知",
-  "295fa902nax": "癌症篩查",
   "084h66d5x95": "健康追蹤",
   "0a46vpxbw57": "編輯",
   "12jw3nnjdnr": "把{name}往前移",
@@ -5174,7 +5173,9 @@
   "1ha6u65qfqw": "使用的數據",
   "1gns9dxdnjl": "{min}–{max} 歲",
   "1qo43enje0o": "{name}（{unit}）",
-  "1en6np2m8i2": "{range}（{source}）"
+  "1en6np2m8i2": "{range}（{source}）",
+  "220wg7wqefg": "1 次測量",
+  "0wxgnu8q0mm": "癌症篩查"
  },
  "health-desk": {
   "04d632azv6i": "{device} · {time}",

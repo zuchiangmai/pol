@@ -12,7 +12,7 @@ import { localInput, parseLocal, parseNumber } from "../manual-form.ts";
 import { unitLabel } from "../model.ts";
 import { UnitChoice, useSheetHost } from "../parts.tsx";
 import type { CvdView } from "./cvd-data.ts";
-import { inputLabel } from "./cvd-words.ts";
+import { inputLabel, readingsText } from "./cvd-words.ts";
 
 const t = domain("health");
 
@@ -133,15 +133,7 @@ function rowsOf(view: CvdView, group: Group): Row[] {
         {
           key: "sbp",
           value: bp ? `${num(bp.value, 0)}/${bp.dbp === null ? "–" : num(bp.dbp, 0)} mmHg` : null,
-          meta: bp
-            ? [
-                t("{n, plural, one {# reading} other {average of # readings}} over {d, plural, one {# day} other {# days}}", {
-                  n: bp.n,
-                  d: bp.days,
-                }),
-                day(bp.at),
-              ].join(" · ")
-            : null,
+          meta: bp ? [readingsText(bp.n, bp.days), day(bp.at)].join(" · ") : null,
         },
       ];
     }
@@ -191,7 +183,6 @@ export function CvdInputs({ view, model, enter }: { view: CvdView; model: ModelI
       </p>
       {groupsOf(model).map((group) => {
         const rows = rowsOf(view, group);
-        const have = rows.every((r) => r.value !== null);
         return (
           <div key={group} className="h-cvd-in">
             <ul className="h-cvd-list" aria-label={groupTitle(group)}>
@@ -204,11 +195,7 @@ export function CvdInputs({ view, model, enter }: { view: CvdView; model: ModelI
                 </li>
               ))}
             </ul>
-            <Button
-              variant={have ? "ghost" : "secondary"}
-              aria-label={t("Add data: {name}", { name: groupTitle(group) })}
-              onClick={() => setOpen(group)}
-            >
+            <Button variant="secondary" aria-label={t("Add data: {name}", { name: groupTitle(group) })} onClick={() => setOpen(group)}>
               {t("Add data")}
             </Button>
           </div>
@@ -363,7 +350,7 @@ function InputSheet({
       }
     >
       {group ? (
-        <div className="h-form-in">
+        <div className="h-form-in h-cvd-form">
           {group === "lipids" ? <UnitChoice units={[MMOL, MGDL]} value={unit} onChange={setUnit} label={t("Unit (required)")} /> : null}
           {field("a", ka, a, setA)}
           {kb ? field("b", kb, b, setB) : null}
