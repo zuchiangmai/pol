@@ -1,7 +1,6 @@
 import type { AppEntry, MainProps } from "@pol/ui";
 import { forSome, groundOf, hasTile, type Look, markClass, markIcon, tileFor } from "@pol/ui-kit/app-look";
 import { AddTile, PageTile } from "@pol/ui-kit/app-tile";
-import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
 import { HomeWidgets } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
@@ -86,11 +85,9 @@ function useShownApps({ useApps, useLooks, useCity }: Pick<NowProps, "useApps" |
 }
 
 export function NowPage(props: NowProps): ReactNode {
-  const { renderFactorySlot, useMe, useAvatar, useFile, useCity, useNow, useCanLogin, useLooks, useStore, actions } = props;
-  const { go, openApp, openMe, login, signup, words, t } = props;
+  const { renderFactorySlot, useMe, useAvatar, useFile, useCity, useNow, useLooks, useStore, actions } = props;
+  const { go, openApp, t } = props;
   const me = useMe((v) => v.did);
-  const avatar = useAvatar(me ?? "", (a) => a);
-  const canLogin = useCanLogin((up) => up);
   const reviewer = useCity((c) => c.roles.includes("curator") || c.roles.includes("coordinator"));
   const feed = useNow((f) => f);
   const view = useMemo(() => nowOf(feed, me, reviewer), [feed, me, reviewer]);
@@ -120,20 +117,7 @@ export function NowPage(props: NowProps): ReactNode {
             </span>
           ) : null}
         </div>
-        <div className="nw-me">
-          {me !== undefined ? (
-            <button className="nw-avatar" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
-              <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={40} />
-            </button>
-          ) : canLogin ? (
-            <>
-              <Button onClick={login}>{words.kernel("Sign In")}</Button>
-              <Button variant="primary" onClick={signup ?? (() => go("/new"))}>
-                {t("Sign Up")}
-              </Button>
-            </>
-          ) : null}
-        </div>
+        <div className="nw-me">{renderFactorySlot("identity.button", { avatarClass: "nw-avatar", size: 40 })}</div>
       </header>
       <div className="nw-pages" ref={hold} onScroll={turned}>
         <section className="nw-page nw-main" aria-label={pages[0]}>

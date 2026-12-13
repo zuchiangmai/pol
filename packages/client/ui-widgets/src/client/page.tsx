@@ -9,7 +9,7 @@ import { AddTile, PageTile } from "@pol/ui-kit/app-tile";
 import { Button } from "@pol/ui-kit/button";
 import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
-import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
+import { Icon } from "@pol/ui-kit/figures";
 import { HomeWidgets } from "@pol/ui-kit/tree";
 import {
   type ComponentType,
@@ -79,7 +79,7 @@ export interface DeskFace extends DeskModel {
   };
   readonly arrangeHome: (home: HomeLayout, animate?: boolean) => void;
   readonly arrangeApps?: (order: readonly string[], animate?: boolean) => void;
-  readonly words: { readonly os: Say; readonly passport: Say; readonly hall: Say; readonly kernel: Say };
+  readonly words: { readonly os: Say };
 }
 
 export interface Turn {
@@ -105,15 +105,12 @@ export function DeskFrame({
   renderSlot,
   renderFactorySlot,
   useMe,
-  useAvatar,
-  useFile,
   useApps,
   useNavigation,
   useCity,
   useTile,
   useLooks,
   useWidgets,
-  useCanLogin,
   useTurns,
   useOffers,
   useQuicks = defaultUseQuicks,
@@ -126,9 +123,6 @@ export function DeskFrame({
   openApp,
   warmApp,
   activateApp,
-  openMe,
-  login,
-  signup,
   arrangeHome,
   arrangeApps,
   report,
@@ -137,8 +131,6 @@ export function DeskFrame({
   t,
 }: DeskProps & { readonly Home: ComponentType<HomeProps>; readonly wide?: boolean }): ReactNode {
   const me = useMe((value) => value.did);
-  const avatar = useAvatar(me ?? "", (a) => a);
-  const canLogin = useCanLogin((up) => up);
   const apps = useApps((list) => list);
   const editing = useStore((state) => state.editing) && me !== undefined;
   const phoneEditing = editing && !wide;
@@ -193,20 +185,9 @@ export function DeskFrame({
             >
               <Icon name="i-plus" className="add-widget-icon" />
             </button>
-          ) : me !== undefined ? (
-            <button className="me-btn" title={words.hall("Identity")} aria-label={words.hall("Identity")} type="button" onClick={openMe}>
-              <PersonAvatar did={me} avatar={avatar} useFile={useFile} size={44} />
-            </button>
-          ) : canLogin ? (
-            <>
-              <Button className="login-btn" onClick={login}>
-                {words.kernel("Sign In")}
-              </Button>
-              <Button variant="primary" className="signup-btn" onClick={signup ?? (() => go("/new"))}>
-                {t("Sign Up")}
-              </Button>
-            </>
-          ) : null}
+          ) : (
+            renderFactorySlot("identity.button", {})
+          )}
         </div>
       </header>
       <Home

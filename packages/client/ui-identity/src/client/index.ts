@@ -11,6 +11,7 @@ import { storageKeeper } from "../keeper.ts";
 import type { IdentityConfig } from "../model.ts";
 import { consumeReturnTo, isEmbeddedBrowser, readReturnTo, saveReturnTo } from "../start.ts";
 import { askWhenNeeded } from "./asker.ts";
+import * as identityButton from "./button.tsx";
 import type { CityLoginFace } from "./city.tsx";
 import type { CreateFace } from "./create.tsx";
 import type { GiveFace } from "./give.tsx";
@@ -704,5 +705,6 @@ function register(ctx: Context): void {
 
 export async function apply(ctx: Context, config: IdentityConfig): Promise<void> {
   await ctx.use(Identity, config);
+  await ctx.use(identityButton);
   ctx.inject(["slots", "layout", "locale", "uiIdentity"], register);
 }
