@@ -375,6 +375,23 @@ async function draw(
   };
 }
 
+test("sent credits link guests by DID even when a name-only credit has the same label", async () => {
+  const { box, root } = await draw([], {
+    ...SAMPLE,
+    posted: SAMPLE.posted.map((entry) => ({
+      ...entry,
+      pending: false,
+      creator: [{ did: "did:web:guest.example", name: "Guest" }, { name: "Guest" }],
+    })),
+  });
+  const sent = [...box.querySelectorAll<HTMLButtonElement>(".ps-nav-btn")].find((b) => b.textContent?.includes("已发"))!;
+  await act(async () => sent.click());
+  expect(box.querySelectorAll(".ps-sent-credits a")).toHaveLength(1);
+  expect(box.querySelector(".ps-sent-credits a")?.getAttribute("href")).toMatch(/^\/@u-/);
+  expect(box.querySelector(".ps-sent-credits span")?.textContent).toBe("Guest");
+  act(() => root.unmount());
+});
+
 test("linking and unlinking an event keeps speakers and publishing credits independent", async () => {
   const event = "did:web:host.example~walk";
   const { box, root, savedDrafts } = await draw([], {

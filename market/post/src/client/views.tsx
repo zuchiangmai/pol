@@ -551,7 +551,7 @@ export function SentModule(props: SentModuleProps): ReactNode {
                   const person = people.find((p) => p.did === creator.did);
                   const label =
                     creator.name && !creator.name.startsWith("did:") ? creator.name : (person?.name ?? creator.name ?? creator.did);
-                  const href = person ? `/@${personSlug(person.did, person.handle, city.residents).replace(/^@/, "")}` : creator.url;
+                  const href = creator.did ? `/@${personSlug(creator.did, person?.handle, city.residents).replace(/^@/, "")}` : creator.url;
                   const key = JSON.stringify(creator);
                   return href ? (
                     <a key={key} href={href}>

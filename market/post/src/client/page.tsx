@@ -1,4 +1,13 @@
-import { CAMERA_IMAGE_ACCEPT, type CreatorCredits, type DeckChapter, isDeckMaterial, newKey, ref, resolvedCreators } from "@pol/app-kit";
+import {
+  CAMERA_IMAGE_ACCEPT,
+  type CreatorCredits,
+  type DeckChapter,
+  isDeckMaterial,
+  newKey,
+  ref,
+  resolveCityDid,
+  resolvedCreators,
+} from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
@@ -112,6 +121,7 @@ import { EntityMatrixModal, InboxModule, ScheduleModule, SentModule } from "./vi
 export interface PostNames {
   readonly of: (did: string) => string;
   readonly handle?: (did: string) => string | undefined;
+  readonly known?: () => readonly string[];
 }
 
 export interface PostFace {
@@ -456,14 +466,15 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const snap = useStudio((s) => s);
   const names = useNames((n) => n);
-  const people = useMemo(
-    () =>
-      (snap.residents ?? []).map((did) => {
-        const handle = names.handle?.(did);
-        return { did, name: snap.openSeats?.[did] ?? names.of(did), ...(handle ? { handle } : {}) };
-      }),
-    [snap.residents, snap.openSeats, names],
-  );
+  const people = useMemo(() => {
+    const dids = [...(snap.me ? [snap.me] : []), ...(snap.residents ?? []), ...(names.known?.() ?? [])];
+    const city = snap.seatDids ? { seatDids: snap.seatDids } : undefined;
+    const current = new Set(dids.map((did) => resolveCityDid(city, did)));
+    return [...current].map((did) => {
+      const handle = names.handle?.(did);
+      return { did, name: snap.openSeats?.[did] ?? names.of(did), ...(handle ? { handle } : {}) };
+    });
+  }, [snap.me, snap.residents, snap.openSeats, snap.seatDids, names]);
   const signInNotice = useSignIn((s) => s);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("Post"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
