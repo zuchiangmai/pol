@@ -36,6 +36,24 @@ afterEach(async () => {
 });
 
 describe("Cordis lifecycle hardening (#382 / DSH P2)", () => {
+  test("a self-disabling entry notifies Harness before removal and rc.15 after removal", async () => {
+    const ctx = createRoot();
+    const plugin = { name: "self-disabling", apply() {} };
+    const seen: string[] = [];
+    for (const event of ["internal/plugin", "internal/fiber"] as const) {
+      ctx.on(event, (fiber) => {
+        if (fiber.uid !== null || fiber.runtime?.callback !== plugin.apply) return;
+        const live = ctx.registry.get(plugin);
+        seen.push(`${event}:${live?.fibers.length ?? "removed"}`);
+      });
+    }
+    const handle = ctx.use(plugin);
+    await handle;
+    await handle.dispose();
+    expect(seen).toEqual(["internal/plugin:1", "internal/fiber:removed"]);
+    expect(ctx.registry.has(plugin)).toBe(false);
+  });
+
   test("defect 1: cleanup callback registering ctx.effect during dependency-loss UNLOADING is rejected with INACTIVE_EFFECT and leaks zero effects", async () => {
     const ctx = createRoot();
     const provider = ctx.use((owner) => {

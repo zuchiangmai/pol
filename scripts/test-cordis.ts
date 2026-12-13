@@ -13,6 +13,10 @@ const suites = [
   "cordis-core-events-removal",
   "cordis-core-lifecycle",
   "cordis-core-rc12",
+  "cordis-entry-commit",
+  "cordis-entry-yaml",
+  "cordis-include-journal",
+  "cordis-loader-rc9",
   "cordis-loader-resolve",
   "cordis-timer",
   "volatile-config",
@@ -54,7 +58,7 @@ function prepare(root: string, official: string, harness: string) {
     cpSync(source, join(root, "packages", pkg, "src"), { recursive: true });
   }
   const files = suites.map((suite) => `scripts/${suite}.spec.ts`);
-  const helpers = ["cosmokit", "loader", "schemastery", "timer"];
+  const helpers = ["cosmokit", "include", "loader", "schemastery", "timer"];
   extract(
     harness,
     expected.dsh,
@@ -96,6 +100,7 @@ function prepare(root: string, official: string, harness: string) {
     "@cordisjs/spec": join(root, "packages/spec/src/index.ts"),
     "@cordisjs/fs": join(root, "packages/fs/core/src/index.ts"),
     "@deepseek-ai/cordis": core,
+    "@deepseek-ai/cordis-plugin-include": join(root, "dsh/vendor/include/src/index.ts"),
     "@deepseek-ai/cordis-plugin-loader": join(root, "dsh/vendor/loader/src/index.ts"),
     "@deepseek-ai/cordis-plugin-timer": join(root, "dsh/vendor/timer/src/index.ts"),
     "@deepseek-ai/cosmokit": join(root, "dsh/vendor/cosmokit/src/index.ts"),
@@ -160,7 +165,7 @@ function compare(root: string) {
   console.log(
     `Documented differences: ${expected.dshFiber.length} Fiber, ${expected.dshLogger.length} logger, ${expected.dataOnlyConfig.length} expression. Optional skips: ${expected.optionalImporter.length}.`,
   );
-  if (unexpected || differences.size || passed.dsh !== 69 || passed.core !== 272 || passed.group !== 17 || passed.spec !== 42) {
+  if (unexpected || differences.size || passed.dsh !== 102 || passed.core !== 272 || passed.group !== 17 || passed.spec !== 42) {
     throw new Error(`${unexpected} changed results, ${differences.size} missing cases. Review both source pins and differences.`);
   }
 }

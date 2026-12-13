@@ -160,11 +160,11 @@ export class Fiber {
                 return async () => {
                     this.uid = null;
                     this._failure = undefined;
+                    this._callback(() => this.ctx.emit('internal/plugin', this));
                     const runtime = this.runtime;
                     this._remove();
                     if (!runtime.fibers.length)
                         this.ctx.registry['_unregister'](runtime);
-                    this._callback(() => this.ctx.emit('internal/plugin', this));
                     this._callback(() => this.ctx.emit('internal/fiber', this));
                     this._setEpoch(INACTIVE);
                     if (!this._inertia) {
