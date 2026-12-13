@@ -267,7 +267,12 @@ export function DeckRead({
   readonly names?: Names;
   readonly closed?: boolean;
   readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck" | "saveFlips" | "translateTake" | "at"> &
-    Partial<Pick<ArchiveFace, "design" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript">> &
+    Partial<
+      Pick<
+        ArchiveFace,
+        "design" | "saveText" | "saveRecording" | "online" | "missing" | "transcribeTake" | "importTranscript" | "compareTranscript"
+      >
+    > &
     TrPref;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];

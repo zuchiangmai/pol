@@ -105,7 +105,7 @@ import {
   storedDraft,
   storedReplyCache,
 } from "./pod-store.ts";
-import { recapInbox } from "./recap-inbox.ts";
+import { recapInbox, recapReceipts, visibleDrafts } from "./recap-inbox.ts";
 import {
   Grants,
   Notes,
@@ -418,6 +418,7 @@ function sortDrafts(list: readonly PostDraft[]): PostDraft[] {
 
 interface LocalState {
   readonly drafts: readonly PostDraft[];
+  readonly recaps: Awaited<ReturnType<typeof recapReceipts>>;
   readonly slotTimes: readonly string[];
   readonly materialPrefs: MaterialPrefs;
   readonly tapeQuotes: Readonly<Record<string, readonly TapeQuote[]>>;
@@ -460,6 +461,7 @@ export function postStudio(ctx: PostCtx): PostModel {
 
   const localCell = cell<LocalState>({
     drafts: [],
+    recaps: new Map(),
     slotTimes: [...DEFAULT_SLOTS],
     materialPrefs: DEFAULT_MATERIAL_PREFS,
     tapeQuotes: {},
@@ -530,11 +532,12 @@ export function postStudio(ctx: PostCtx): PostModel {
   };
 
   const loadLocal = async (): Promise<void> => {
-    const [storedDrafts, storedSlots, storedPrefs, storedReplies] = await Promise.all([
+    const [storedDrafts, storedSlots, storedPrefs, storedReplies, recaps] = await Promise.all([
       DraftStore.list(ctx.data),
       SlotStore.list(ctx.data),
       MaterialPrefsStore.list(ctx.data),
       ReplyCacheStore.list(ctx.data),
+      recapReceipts(ctx.data),
     ]);
     if (!alive) return;
     let drafts = sortDrafts(storedDrafts.map((d) => hydrateDraft(d.value)));
@@ -551,6 +554,7 @@ export function postStudio(ctx: PostCtx): PostModel {
     const cur = localCell.getSnapshot();
     updateLocal({
       drafts,
+      recaps,
       slotTimes,
       materialPrefs: matPrefs,
       ...(cur.replies.length === 0 && cachedReplies.items.length > 0 ? { replies: cachedReplies.items } : {}),
@@ -632,9 +636,13 @@ export function postStudio(ctx: PostCtx): PostModel {
     ready: loaded,
     seed: (at) => defaultDraft(at, []),
     drafts: () => localCell.getSnapshot().drafts,
-    accept: (fresh) => {
-      const drafts = localCell.getSnapshot().drafts;
-      updateLocal({ drafts: sortDrafts([...drafts, ...fresh.filter((d) => !drafts.some((prev) => prev.id === d.id))]) });
+    receipts: () => localCell.getSnapshot().recaps,
+    accept: (fresh, receipt) => {
+      const { drafts, recaps } = localCell.getSnapshot();
+      updateLocal({
+        drafts: fresh.length ? sortDrafts([...drafts, ...fresh.filter((d) => !drafts.some((prev) => prev.id === d.id))]) : drafts,
+        recaps: new Map(recaps).set(receipt.recap, receipt),
+      });
     },
   });
   let reading: Promise<void> = Promise.resolve();
@@ -957,7 +965,7 @@ export function postStudio(ctx: PostCtx): PostModel {
           ),
         ),
         slotTimes: loc.slotTimes,
-        drafts: loc.drafts,
+        drafts: visibleDrafts(loc.drafts, loc.recaps, cityView),
         posted,
         replies: loc.replies,
         loadingReplies: loc.loadingReplies,

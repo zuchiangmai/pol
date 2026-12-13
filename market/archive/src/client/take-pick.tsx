@@ -1,3 +1,4 @@
+import { presentationFile, presentationMime } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
@@ -12,9 +13,6 @@ import type { ExistingSlideOption } from "./add.tsx";
 import { noonInZone, openDay, wall } from "./lib/ev.ts";
 import { clock } from "./lib/tape.ts";
 import type { Shown, T } from "./store.ts";
-
-const PDF_MIME = "application/pdf";
-const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 export function deckTakesOf(w: Archive, chanId: string, t: T): readonly DeckTakeOption[] {
   const res = queryRecordingOptions(w, {
@@ -55,14 +53,14 @@ export function deckSlidesOf(w: Archive, chanId: string): readonly ExistingSlide
     if (b?.kind !== "file" || !b.may.see || b.state !== "open") continue;
     const f = b.files?.[0];
     if (!f || seen.has(f.file)) continue;
-    const isSlide = f.type === PDF_MIME || f.type === PPTX_MIME || /\.(pdf|pptx)$/i.test(f.name);
-    if (!isSlide) continue;
+    const format = presentationFile(f);
+    if (!format || format === "gslides") continue;
     seen.add(f.file);
     out.push({
       id: b.id,
       cid: f.file,
-      name: f.name || `${b.title || "slides"}.pdf`,
-      type: f.type === PPTX_MIME || /\.pptx$/i.test(f.name) ? PPTX_MIME : PDF_MIME,
+      name: f.name || `${b.title || "slides"}.${format}`,
+      type: presentationMime(format),
       size: f.size,
       pages: b.pages ?? 0,
       title: b.title,

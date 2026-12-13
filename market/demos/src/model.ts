@@ -256,7 +256,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     scope: "city",
     role: "editor",
     prompt:
-      "Run the city talk-to-article workflow in two phases: (1) Opening dialogue — when given an audio recording (or transcript) and a PPTX/PDF slide deck, call inspect_deck and transcribe_audio on the host first, summarize the detected slide chapters and talk themes, and use ask_owner to align with the coordinator on article angle, depth, or target audience unless already specified. (2) Synthesis — call synthesize_deck_article to align timestamped speech segments with slides, strip spoken filler while keeping authentic insights and quotes, and call deliver_draft with kind post_article embedding slideCid figures with captions alongside clean, publishable article prose.",
+      "Check Archive with event_materials before recommending an event. Use its recording, slides and photos to prepare an illustrated story and a separate edited transcript for Post. Verify that there is no article yet. For direct uploads, use inspect_deck, transcribe_audio as needed, and synthesize_deck_article to align the two sources. Keep tool names out of the reply. Ask only about an unresolved choice or missing access. Leave publication to the editor.",
     plugins: [],
     updatedAt: 0,
   },
@@ -674,6 +674,7 @@ function richBlocksToPlainText(nodes: readonly DemosRichBlockNode[]): string {
 }
 
 interface DemosArticlePreviewBlock {
+  readonly timeLabel?: string;
   readonly id: string;
   readonly kind: "heading" | "paragraph" | "quote" | "image" | "divider";
   readonly text?: string;
@@ -849,6 +850,7 @@ export function deliverableToCleanArticleText(d: DemosDeliverable): string {
       if (block.kind === "image" || block.kind === "divider") continue;
       const blockText = (block.text ?? (block.richBlocks ? richBlocksToPlainText(block.richBlocks) : "")).trim();
       if (!blockText) continue;
+      if (block.timeLabel) parts.push(`[${block.timeLabel}]`);
       if (block.kind === "heading") {
         parts.push(`${block.level === 3 ? "###" : "##"} ${blockText}`);
       } else if (block.kind === "quote") {
@@ -880,6 +882,7 @@ export function deliverableToMarkdown(d: DemosDeliverable): string {
     const parts: string[] = [`# ${preview.title}`];
     if (preview.lead) parts.push(preview.lead);
     for (const block of preview.blocks) {
+      if (block.timeLabel) parts.push(`[${block.timeLabel}]`);
       if (block.kind === "divider") {
         parts.push("---");
       } else if (block.kind === "heading" && block.text) {
@@ -1008,6 +1011,9 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             ...(richBlocks && richBlocks.length > 0 ? { richBlocks } : {}),
             ...(kind === "heading" ? { level } : {}),
             ...(kind === "quote" && cite ? { cite } : {}),
+            ...(kind !== "heading" && typeof item.timeLabel === "string" && /^\d{1,4}:\d\d(?::\d\d)?$/.test(item.timeLabel)
+              ? { timeLabel: item.timeLabel }
+              : {}),
           });
         }
       }

@@ -146,6 +146,7 @@ interface BlockProps {
     | "saveFlips"
     | "translateTake"
     | "transcribeTake"
+    | "compareTranscript"
     | "importTranscript"
     | "design"
     | "saveText"

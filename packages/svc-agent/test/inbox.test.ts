@@ -142,6 +142,36 @@ test("unrecognized language hints cannot add prose to the model instructions", a
   expect(h.store.inbox.uiLanguage(job, asker)).toBeUndefined();
 });
 
+test("a preparation timeout retries the pending message once without replaying any work", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const h = mount(workspace());
+  vi.spyOn(h.sandbox, "stageFiles").mockRejectedValueOnce(new Error("sandbox timed out after 120000ms"));
+  const { job } = h.runner.start(asker, { ...home, ask: "Draft from the lecture" });
+  await h.runner.drain();
+  expect(h.store.getJob(job)?.state).toBe("queued");
+  expect(h.prompts).toEqual([]);
+  await vi.advanceTimersByTimeAsync(15_000);
+  await h.runner.drain();
+  expect(h.prompts).toEqual(["Draft from the lecture"]);
+  expect(h.store.getJob(job)?.state).toBe("done");
+});
+
+test("repeated preparation timeouts keep the question without exposing runtime diagnostics or retrying forever", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const h = mount(workspace());
+  const stage = vi.spyOn(h.sandbox, "stageFiles").mockRejectedValue(new Error("sandbox timed out after 120000ms"));
+  const { job } = h.runner.start(asker, { ...home, ask: "Draft from the lecture" });
+  await h.runner.drain();
+  await vi.advanceTimersByTimeAsync(15_000);
+  await h.runner.drain();
+  await vi.advanceTimersByTimeAsync(90_000);
+  await h.runner.drain();
+  expect(stage).toHaveBeenCalledTimes(2);
+  expect(h.prompts).toEqual([]);
+  expect(h.store.getJob(job)).toMatchObject({ state: "failed", error: "The assistant took too long to connect. Try again." });
+  expect(h.meter.used(asker)).toBe(0);
+});
+
 test("a full shared pool keeps the original input, corrections and request ID across a restart", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   const root = workspace();
@@ -439,7 +469,9 @@ test("the gate only offers the active requester's input and an unconfirmed offer
   const next = mount(root);
   next.runner.say(asker, job, "Resume");
   await next.runner.drain();
-  expect(next.prompts).toEqual(["Resume\n\nDeliver later"]);
+  expect(next.prompts).toHaveLength(1);
+  expect(next.prompts[0]).toContain('"request":"First"');
+  expect(next.prompts[0]).toMatch(/Resume\n\nDeliver later$/);
 });
 
 test("a new soul waits for the next Pi invocation and does not bypass queued work", async () => {
@@ -1004,6 +1036,30 @@ test("repeating the same lookup and result stops before a fourth debit and a new
   expect(h.store.getJob(job)).toMatchObject({ state: "done", text: "Understood." });
   expect(ai.history(asker).items).toHaveLength(4);
 });
+
+test.each(["继续", "继续刚刚被中断的两篇稿件。保留时间码。", "Please resume the interrupted task."])(
+  "a typed continuation after a restart carries the saved task without exposing the recovery command: %s",
+  async (text) => {
+    const root = workspace();
+    const first = mount(root);
+    const ask = "Review the workshop agenda, including the final discussion.";
+    const { job } = first.runner.start(asker, { ...home, ask, soul: "A careful editor" });
+    const lease = first.store.inbox.claim(job, 101);
+    if (!lease) throw new Error("No lease");
+    first.store.inbox.dispatch(lease, 102);
+    first.close();
+    const again = mount(root);
+    expect(again.store.getJob(job)?.state).toBe("stopped");
+    await again.runner.sayChat(asker, job, text, { soul: "A careful editor" });
+    await again.runner.drain();
+    expect(again.prompts).toHaveLength(1);
+    expect(again.prompts[0]).toContain(ask);
+    expect(again.prompts[0]).toContain(text);
+    const turns = again.store.eventsAfter(job, 0).filter((event) => event.kind === "user");
+    expect(turns.at(-1)?.data).not.toContain("Resume the interrupted task from");
+    expect(again.store.getJob(job)?.state).toBe("done");
+  },
+);
 
 test("resume binds to one interruption across restarts without steering another run or discarding the task", async () => {
   const root = workspace();

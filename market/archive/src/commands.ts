@@ -23,14 +23,16 @@ import {
   type Schema,
   s,
   shortCodeOfId,
+  type TranscriptFile,
   translationLang,
   utf8,
 } from "@pol/app-kit";
 import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
-import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan } from "./model.ts";
+import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 import { sha256 } from "./sha.ts";
 import { visibleSources } from "./sources.ts";
+import { transcriptChanges } from "./transcript-edit.ts";
 
 interface ArchiveDeckAudioPartInput {
   readonly bytes: Uint8Array;
@@ -87,7 +89,8 @@ interface ArchiveCommandOps {
   setCredits(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
   saveArticle(blockId: string, lang: string, article: Manuscript, credits?: CreatorCredits): Promise<void>;
   translateTake(takeId: string, lang: string, stop?: AbortSignal): Promise<{ readonly done: number; readonly total: number }>;
-  transcribeTake(takeId: string): Promise<void>;
+  transcribeTake(takeId: string, mode?: TranscriptMode): Promise<void>;
+  transcriptVersions(takeId: string): Promise<{ previous: TranscriptFile; current: TranscriptFile }>;
   importTranscript(takeId: string, captions: string): Promise<number>;
   fillCard(id: string): Promise<void>;
   card(url: string): Promise<ArcCard | null>;
@@ -223,7 +226,11 @@ const INVALID_MESSAGES = new Set<string>([
   "The content isn’t in the right format.",
 ]);
 
-const CONFLICT_MESSAGES = new Set<string>(["This recording already has a transcript."]);
+const CONFLICT_MESSAGES = new Set<string>([
+  "This recording already has a transcript.",
+  "The recording changed. Try again.",
+  "There’s no previous transcript on this device.",
+]);
 
 const BUSY_CONFLICT_MESSAGES = new Set<string>(["This recording is being transcribed. Try again when it’s done."]);
 
@@ -1145,7 +1152,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     addItem: cmd({
-      doc: "Add a text note, link, image, video, audio recording, or PDF/PPTX file to an archive channel.",
+      doc: "Add a text note, link, image, video, audio recording, or presentation (PDF, PPTX, PPT, or Keynote) to an archive channel. Use a link for Google Slides, Gamma, or iCloud Keynote.",
       effect: "write",
       args: s.object({
         channel: s.doc(s.text(256), "Destination channel ID, short code, slug, or title"),
@@ -1165,7 +1172,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         bytes: s.optional(
           s.doc(
             s.bytes(MAX_FILE_BYTES),
-            "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or PDF/PPTX file",
+            "Raw bytes for image (including Canon CR3/CR2/CRW/HIF, HEIC, DNG/NEF/ARW, JPEG, PNG, WebP), video, or presentation file (PDF, PPTX, PPT, or Keynote)",
           ),
         ),
         type: s.optional(s.doc(s.string(120), "MIME type for bytes payload")),
@@ -1173,7 +1180,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         w: s.optional(s.doc(s.int(), "Width in pixels")),
         h: s.optional(s.doc(s.int(), "Height in pixels")),
         dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
-        pages: s.optional(s.doc(s.int(), "Page count for PDF/PPTX files")),
+        pages: s.optional(s.doc(s.int(), "Presentation page count")),
         picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
         from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
         private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
@@ -1234,13 +1241,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         ),
     }),
     addDeck: cmd({
-      doc: "Create a slide deck block (PDF/PPTX bytes, optional audio bytes, and optional page turns).",
+      doc: "Create a slide deck block (PDF, PPTX, PPT, or Keynote file with optional audio and page turns).",
       effect: "write",
       args: s.object({
         channel: s.doc(s.text(256), "Destination channel ID, short code, or slug"),
         title: s.doc(s.string(120), "Deck title"),
-        bytes: s.doc(s.bytes(MAX_FILE_BYTES), "PDF or PPTX raw bytes"),
-        type: s.doc(s.text(120), "MIME type (application/pdf or PPTX)"),
+        bytes: s.doc(s.bytes(MAX_FILE_BYTES), "PDF, PPTX, PPT, or Keynote raw bytes"),
+        type: s.doc(s.text(120), "Presentation file MIME type"),
         name: s.doc(s.text(120), "Original filename"),
         pages: s.doc(s.int(), "Slide page count"),
         picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
@@ -1872,6 +1879,33 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           };
         }),
     }),
+    compareTranscript: cmd({
+      doc: "Compare your current transcript with the previous version saved on this device, by recording time.",
+      effect: "read",
+      args: s.object({
+        takeId: s.doc(s.text(256), "Recording take ID or audio/deck block ID"),
+        limit: s.optional(s.doc(s.int(), "Maximum changes to return, up to 32")),
+        cursor: s.optional(s.doc(s.string(40), "Next cursor from the previous page")),
+      }),
+      ret: s.object({
+        previous: s.int(),
+        current: s.int(),
+        changed: s.int(),
+        items: s.array(s.object({ t: s.int(), before: s.string(), after: s.string() }), 32),
+        nextCursor: s.optional(s.string()),
+      }),
+      run: ({ takeId, limit, cursor }) =>
+        guard("Choose your own recording with a previous transcript on this device.", async () => {
+          const snap = await ops.readArchive("index");
+          const block = resolveBlock(takeId, snap);
+          const id = block?.take || takeId.trim();
+          if (block?.may.see === false || restrictedRecordings(snap).has(id)) return cannotRead("takeId");
+          const { previous, current } = await ops.transcriptVersions(id);
+          const changes = transcriptChanges(previous, current);
+          const page = paginateItems(changes, Math.min(32, Math.max(1, limit ?? 5)), cursor);
+          return { ok: true, data: { previous: previous.segs.length, current: current.segs.length, changed: changes.length, ...page } };
+        }),
+    }),
     importTranscript: cmd({
       doc: "Import SRT or WebVTT timed captions into a recording take.",
       effect: "write",
@@ -1897,10 +1931,16 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     transcribe: cmd({
-      doc: "Trigger speech-to-text transcription for a recording take.",
+      doc: "Transcribe a recording you own. By default an existing transcript is left unchanged.",
       effect: "write",
       args: s.object({
         takeId: s.doc(s.text(256), "Recording take ID or audio/deck block ID"),
+        mode: s.optional(
+          s.doc(
+            s.oneOf("fill", "retry", "replace", "restore"),
+            "Fill gaps of at least one minute once per version, explicitly retry checked gaps, replace the whole transcript, or restore the previous transcript on this device.",
+          ),
+        ),
       }),
       ret: s.object({
         takeId: s.string(),
@@ -1910,11 +1950,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         forbidden: "You don’t have permission.",
         not_found: "Item not found",
       },
-      run: ({ takeId }) =>
-        guard("Check city transcription service availability and retry archive.transcribe.", async () => {
+      run: ({ takeId, mode }) =>
+        guard("Check the recording, mode and transcription service before retrying archive.transcribe.", async () => {
           const snap = await ops.readArchive();
           const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
-          await ops.transcribeTake(resolvedTake);
+          await ops.transcribeTake(resolvedTake, mode);
           return { ok: true, data: { takeId: resolvedTake, done: true } };
         }),
     }),

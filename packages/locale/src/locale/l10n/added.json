@@ -91,7 +91,7 @@
       "s": "Only images, videos, PDF and PPTX are supported."
     },
     {
-      "s": "Only images, videos, audio, PDF and PPTX are supported."
+      "s": "Choose an image, video, recording, or presentation."
     },
     {
       "s": "Image",
@@ -165,7 +165,7 @@
       "s": "Files, links & text"
     },
     {
-      "s": "Choose PDF or PPTX file"
+      "s": "Choose Presentation"
     },
     {
       "s": "Unspecified"
@@ -507,10 +507,10 @@
       "s": "Page turns aligned automatically."
     },
     {
-      "s": "Choose a slides file (PDF or PPTX) first."
+      "s": "Choose a presentation first."
     },
     {
-      "s": "Choose slides (PDF / PPTX)"
+      "s": "Slides (PDF, PPT, PPTX, or Keynote)"
     },
     {
       "s": "Slide transcript title"
@@ -617,6 +617,60 @@
     },
     {
       "s": "Transcript ready."
+    },
+    {
+      "s": "Transcript Options"
+    },
+    {
+      "s": "Compare Versions"
+    },
+    {
+      "s": "Previous Version"
+    },
+    {
+      "s": "Current Version"
+    },
+    {
+      "s": "No wording changes."
+    },
+    {
+      "s": "{previous} → {current} lines"
+    },
+    {
+      "s": "Fill Gaps"
+    },
+    {
+      "s": "Recheck Gaps"
+    },
+    {
+      "s": "Transcribe Again"
+    },
+    {
+      "s": "Restore Previous"
+    },
+    {
+      "s": "Transcribe this recording again?"
+    },
+    {
+      "s": "The new transcript will replace this one. You can restore this version on this device."
+    },
+    {
+      "s": "Transcript restored."
+    },
+    {
+      "s": "Checked for missing speech."
+    },
+    {
+      "s": "The recording changed. Try again."
+    },
+    {
+      "s": "There’s no previous transcript on this device."
+    },
+    {
+      "s": "Couldn’t open the previous transcript. Try again."
+    },
+    {
+      "s": "The new transcript missed part of the recording. The previous transcript is unchanged."
     },
     {
       "s": "Transcript imported."
@@ -18468,6 +18522,18 @@
   ],
   "demos": [
     {
+      "s": "Checking event materials"
+    },
+    {
+      "s": "{name} is too large for chat. Add it to the event in Archive, then paste the event link here."
+    },
+    {
+      "s": "Couldn’t read {name}. Choose a presentation or paste its sharing link."
+    },
+    {
+      "s": "Couldn’t attach {name}. Choose a smaller file."
+    },
+    {
       "s": "Not connected"
     },
     {
@@ -18770,6 +18836,9 @@
     },
     {
       "s": "Couldn’t start the cloud computer. Try again."
+    },
+    {
+      "s": "The assistant took too long to connect. Try again."
     },
     {
       "s": "Waiting for a cloud computer. This task will start automatically."

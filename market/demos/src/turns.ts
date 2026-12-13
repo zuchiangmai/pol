@@ -380,6 +380,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       const answer = typeof payload.answer === "string" ? payload.answer : "";
       if (!answer && payload.allow !== false) continue;
       completedQuestions.add(callId);
+      activity = undefined;
       turns.push({
         id: `question-${ev.seq}`,
         kind: "ask_card",
@@ -532,6 +533,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
       if (tool === "ask_owner" && resRec && typeof resRec.answer === "string" && resRec.answer.trim() !== "") {
         if (callId && completedQuestions.has(callId)) continue;
         if (callId) completedQuestions.add(callId);
+        activity = undefined;
         const prompt = typeof recordedInput?.prompt === "string" ? recordedInput.prompt.trim() : "";
         const options = Array.isArray(recordedInput?.options)
           ? recordedInput.options.filter((o): o is string => typeof o === "string" && o.trim() !== "").map((o) => o.trim())
@@ -831,6 +833,7 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   list_files: "Reading workspace files",
   grep: "Reading workspace files",
   search: "Reading workspace files",
+  event_materials: "Checking event materials",
   inspect_deck: "Reading slide deck",
   transcribe_audio: "Transcribing audio",
   synthesize_deck_article: "Organizing article draft",
@@ -857,7 +860,11 @@ interface LiveActivityStatus {
 
 export function resolveLiveActivityStatus(detail: DemosTaskDetail, turns: readonly DemosHomeTurn[], nowMs: number): LiveActivityStatus {
   const start = turns.findLastIndex(
-    (turn) => turn.kind === "user" || turn.kind === "routine" || (turn.kind === "handoff" && turn.direction === "incoming"),
+    (turn) =>
+      turn.kind === "user" ||
+      turn.kind === "ask_card" ||
+      turn.kind === "routine" ||
+      (turn.kind === "handoff" && turn.direction === "incoming"),
   );
   const turnStartAt = turns[start]?.at || detail.updatedAt || detail.createdAt;
   const elapsedMinutes = turnStartAt > 0 && nowMs > turnStartAt ? Math.floor((nowMs - turnStartAt) / 60_000) : 0;

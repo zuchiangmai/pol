@@ -25,6 +25,8 @@ const RecapSource = s.object({
   pictures: s.array(RecapPicture, 200),
   transcript: s.optional(s.text(200)),
   audio: s.optional(s.text(200)),
+  durationMs: s.optional(s.int()),
+  reviewOnly: s.optional(s.boolean()),
   parts: s.optional(s.array(s.object({ cid: s.text(200), mime: s.text(80), offset: s.int() }), 2000)),
 });
 export type RecapSource = Infer<typeof RecapSource>;
@@ -39,6 +41,7 @@ export function recapSource(data: string): RecapSource | undefined {
   if (!payload || typeof payload !== "object" || !("recap" in payload)) return;
   const source = payload.recap;
   if (!RecapSource.is(source) || !/^[0-9a-f]{32}$/.test(source.id) || !source.from.length || !source.pictures.length) return;
+  if (source.durationMs !== undefined && source.durationMs <= 0) return;
   if (source.parts && (!source.audio || source.parts[0]?.cid !== source.audio || source.parts.some((part) => part.offset < 0))) return;
   if (source.pictures.some((p) => !source.from.includes(p.ref) || !p.mime.startsWith("image/") || p.size <= 0)) return;
   return source;

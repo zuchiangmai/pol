@@ -18,6 +18,7 @@
     "@pol/host": "*",
     "@pol/svc-kit": "*",
     "@pol/zu": "*",
-    "cordis": "*"
+    "cordis": "*",
+    "pdfjs-dist": "6.4.299"
   }
 }

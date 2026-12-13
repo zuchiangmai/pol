@@ -1179,12 +1179,12 @@ export class AgentStore {
     });
   }
 
-  recapHistory(city: string): { id: string; job: string; state: string }[] {
+  recapHistory(city: string, owner = city): { id: string; job: string; state: string }[] {
     return this.db
       .prepare(
         "select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state from agent_jobs j join agent_events e on e.job_id = j.id where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null order by j.created_at desc",
       )
-      .all(city, city)
+      .all(city, owner)
       .map((row) => ({ id: String(row.id), job: String(row.job), state: String(row.state) }));
   }
 

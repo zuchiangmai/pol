@@ -1,4 +1,4 @@
-import { CAMERA_IMAGE_ACCEPT, type CreatorCredits, isCameraPhotoFileLike } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, type CreatorCredits, isCameraPhotoFileLike, PRESENTATION_ACCEPT, SLIDE_FILE_ACCEPT } from "@pol/app-kit";
 import { fmt, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
@@ -90,20 +90,18 @@ type Run = {
 };
 
 const CARDS_AT_ONCE = 3;
-const ACCEPT = `${CAMERA_IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac,.pdf,.pptx,.ppt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation`;
+const ACCEPT = `${CAMERA_IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac,${PRESENTATION_ACCEPT}`;
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const whyNot = (v: Verdict, d: Dest | null, t: T): string =>
   v === "dest"
     ? d?.kind === "event"
       ? t("Files can’t be added to this event.")
       : t("Files can’t be added to this collection.")
-    : v === "ppt"
-      ? t("Save it as PPTX or PDF first.")
-      : v === "format"
-        ? t("Only images, videos, audio, PDF and PPTX are supported.")
-        : v === "size"
-          ? t("This file is over the 50 MB limit.")
-          : "";
+    : v === "format"
+      ? t("Choose an image, video, recording, or presentation.")
+      : v === "size"
+        ? t("This file is over the 50 MB limit.")
+        : "";
 const groupName = (k: GroupKey, t: T): string =>
   ({
     image: t("Images", { $ctx: "Add items: group title in the tray" }),
@@ -398,7 +396,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       return;
     }
     if (!deckDoc) {
-      setDeckErr(t("Choose a slides file (PDF or PPTX) first."));
+      setDeckErr(t("Choose a presentation first."));
       return;
     }
     if (!deckTake && !deckAudio) {
@@ -761,7 +759,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                   />
                 </div>
                 <div className="aa-deck-f">
-                  <span className="aa-dest-l">{t("Choose slides (PDF / PPTX)")}</span>
+                  <span className="aa-dest-l">{t("Slides (PDF, PPT, PPTX, or Keynote)")}</span>
                   <div className="aa-deck-pick aa-slide-chips">
                     {slideOptions.map((sl) => {
                       const activeSlide = pickedSlideId === sl.id;
@@ -789,13 +787,13 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                     })}
                     <Button onClick={() => deckDocPicker.current?.click()}>
                       <FileText aria-hidden />
-                      {deckDoc && !pickedSlideId ? `${deckDoc.name} (${fileLine(deckDoc)})` : t("Choose PDF or PPTX file")}
+                      {deckDoc && !pickedSlideId ? `${deckDoc.name} (${fileLine(deckDoc)})` : t("Choose Presentation")}
                     </Button>
                     <input
                       ref={deckDocPicker}
                       type="file"
                       hidden
-                      accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                      accept={SLIDE_FILE_ACCEPT}
                       onChange={(e) => {
                         const f = e.currentTarget.files?.[0] ?? null;
                         setPickedSlideId("");

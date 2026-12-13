@@ -52,6 +52,35 @@ async function session(agent: FakeService, now = NOW) {
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands, opened, serviceWrites };
 }
 
+test("a follow-up that prepares a pair tracks the returned job without rewriting the first turn", async () => {
+  const question = "Please prepare both drafts from the event.";
+  const { device, state, commands } = await session(async (call, input) => {
+    if (call === "say") return { job: "pair", state: "queued" };
+    if (call === "get")
+      return input.job === "pair"
+        ? interrupted({
+            job: "pair",
+            state: "done",
+            text: "Ready for review",
+            events: [
+              { seq: 1, at: NOW + 1, kind: "user", data: JSON.stringify({ text: question }) },
+              { seq: 2, at: NOW + 2, kind: "done", data: JSON.stringify({ text: "Ready for review", verified: true }) },
+            ],
+          })
+        : interrupted({ state: "done", events: [user] });
+    return {};
+  });
+  try {
+    const result = await commands.steer.run({ job: JOB, text: question });
+    expect(result).toMatchObject({ ok: true, data: { job: "pair" } });
+    await vi.waitFor(() => expect(state().tasks.some((t) => t.job === "pair" && t.state === "done")).toBe(true));
+    expect(state().activeBot.id).toBe("pol");
+    expect(state().tasks.filter((t) => t.job === JOB)).toHaveLength(1);
+  } finally {
+    device.dispose();
+  }
+});
+
 test("resume addresses one interrupted turn and leaves later Bot selection alone", async () => {
   let finish: () => void = () => {};
   const response = new Promise<void>((resolve) => {

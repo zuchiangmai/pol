@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { type Live, readLive } from "@pol/boot/config";
 import { asObject } from "@pol/svc-kit";
@@ -812,6 +812,43 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
     return res.stdout;
   };
 
+  function verifyBytes(path: string, bytes: Uint8Array) {
+    const expected = createHash("sha256").update(bytes).digest("hex");
+    return `digest=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi < ${shellQuote(path)}) && test "\${digest%% *}" = "${expected}"`;
+  }
+
+  const transferLimit = 8;
+  async function transferBatch<T>(items: readonly T[], limit: number, send: (item: T, index: number) => Promise<unknown>) {
+    const pending = items.entries();
+    let failed = false;
+    const write = async () => {
+      try {
+        for (const [index, item] of pending) {
+          if (failed) return;
+          await send(item, index);
+        }
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    };
+    const sent = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, write));
+    const failure = sent.find((res) => res.status === "rejected");
+    if (failure) throw failure.reason;
+  }
+
+  function writeParts(
+    chunks: readonly string[],
+    dest: string,
+    width: number,
+    send: (body: string) => Promise<string>,
+    limit = transferLimit,
+  ) {
+    return transferBatch(chunks, limit, (part, index) =>
+      send(`printf %s ${shellQuote(part)} | base64 -d | dd of=${shellQuote(dest)} bs=${width} seek=${index} conv=notrunc 2>/dev/null`),
+    );
+  }
+
   const hasSession = (sessionId: string, allowNet?: boolean): boolean => {
     const entry = sessions.get(sessionId.trim());
     const egress = allowNet === false ? "none" : readLive(opts.egress);
@@ -1000,45 +1037,35 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const key = sessionId.trim();
       if (!key) throw new Error("stageFiles requires a non-empty sessionId");
       if (files.length === 0) return;
-      const prepared = files.map((file) => ({
-        ...resolveSandboxFilePath(file.path),
-        chunks: splitBase64Chunks(Buffer.from(file.bytes).toString("base64")),
-      }));
+      const prepared = files.map((file) => ({ ...resolveSandboxFilePath(file.path), bytes: file.bytes }));
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
+      const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "stageFiles");
       try {
-        for (const item of prepared) {
-          if (item.chunks.length === 0) {
-            await runSshChecked(
-              entry,
-              cfg.token,
-              `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && : > ${shellQuote(item.absPath)}`,
-              guard.signal,
-              "stageFiles",
-            );
-            continue;
+        const unique = new Set(prepared.map((item) => item.absPath)).size === prepared.length;
+        const limit = unique ? Math.min(4, prepared.length) : 1;
+        await transferBatch(prepared, limit, async (item) => {
+          const chunks = splitBase64Chunks(Buffer.from(item.bytes).toString("base64"));
+          const stage = `${item.dirPath}/.pol-stage-${randomUUID()}`;
+          const temp = shellQuote(stage);
+          const dest = shellQuote(item.absPath);
+          const setup = `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && umask 077 && set -C`;
+          const commit = `${verifyBytes(stage, item.bytes)} && test ! -d ${dest} && mv -f ${temp} ${dest}`;
+          try {
+            if (chunks.length < 2) {
+              await send(`${setup} && printf %s ${shellQuote(chunks[0] ?? "")} | base64 -d > ${temp} && ${commit}`);
+            } else {
+              await send(`${setup} && : > ${temp}`);
+              await writeParts(chunks, stage, (STAGE_BASE64_CHUNK_BYTES * 3) / 4, send, Math.floor(transferLimit / limit));
+              await send(commit);
+            }
+          } catch (error) {
+            await send(`rm -f ${temp}`).catch(() => undefined);
+            throw error;
           }
-          const first = item.chunks[0] ?? "";
-          await runSshChecked(
-            entry,
-            cfg.token,
-            `${ENSURE_WORKSPACE_SH} && mkdir -p ${shellQuote(item.dirPath)} && rm -f ${shellQuote(item.absPath)} && printf %s ${shellQuote(first)} | base64 -d > ${shellQuote(item.absPath)}`,
-            guard.signal,
-            "stageFiles",
-          );
-          for (let i = 1; i < item.chunks.length; i++) {
-            const chunk = item.chunks[i] ?? "";
-            await runSshChecked(
-              entry,
-              cfg.token,
-              `printf %s ${shellQuote(chunk)} | base64 -d >> ${shellQuote(item.absPath)}`,
-              guard.signal,
-              "stageFiles",
-            );
-          }
-        }
+        });
       } finally {
         guard.cleanup();
         endUse(entry);
@@ -1089,39 +1116,27 @@ export function exeDevSandbox(opts: ExeDevSandboxOptions): SandboxBackend {
       const key = sessionId.trim();
       if (!key) throw new Error("importWorkspace requires a non-empty sessionId");
       if (archive.byteLength === 0) throw new Error("importWorkspace requires a non-empty .tar.zst archive");
-      const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"));
+      const width = 45_000;
+      const chunks = splitBase64Chunks(Buffer.from(archive).toString("base64"), (width * 4) / 3);
+      const archivePath = `/tmp/pol-ckpt.tar.zst.${randomUUID()}`;
       const effectiveAllowNet = allowNet === false || sessions.get(key)?.egress === "none" ? false : allowNet;
       const cfg = readVmConfig(effectiveAllowNet);
       const entry = await acquireSession(key, cfg, timeoutMs, signal);
       const guard = combineSignals(timeoutMs, signal);
+      const send = (body: string) => runSshChecked(entry, cfg.token, body, guard.signal, "importWorkspace");
       try {
-        const first = chunks[0] ?? "";
+        await send(`umask 077 && set -C && : > ${archivePath}`);
+        await writeParts(chunks, archivePath, width, send);
+        const verify = verifyBytes(archivePath, archive);
         await runSshChecked(
           entry,
           cfg.token,
-          `rm -f /tmp/pol-ckpt.tar.zst && printf %s ${shellQuote(first)} | base64 -d > /tmp/pol-ckpt.tar.zst`,
-          guard.signal,
-          "importWorkspace",
-        );
-        for (let i = 1; i < chunks.length; i++) {
-          const chunk = chunks[i] ?? "";
-          await runSshChecked(
-            entry,
-            cfg.token,
-            `printf %s ${shellQuote(chunk)} | base64 -d >> /tmp/pol-ckpt.tar.zst`,
-            guard.signal,
-            "importWorkspace",
-          );
-        }
-        await runSshChecked(
-          entry,
-          cfg.token,
-          `${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -tf - >/dev/null; else tar --zstd -tf /tmp/pol-ckpt.tar.zst >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc /tmp/pol-ckpt.tar.zst | tar -xf - -C /workspace; else tar --zstd -xf /tmp/pol-ckpt.tar.zst -C /workspace; fi' && rm -f /tmp/pol-ckpt.tar.zst`,
+          `${verify} && ${ENSURE_WORKSPACE_SH} && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -tf - >/dev/null; else tar --zstd -tf ${archivePath} >/dev/null; fi' && find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf {} + && bash -o pipefail -c 'if command -v zstd >/dev/null 2>&1; then zstd -q -dc ${archivePath} | tar -xf - -C /workspace; else tar --zstd -xf ${archivePath} -C /workspace; fi' && rm -f ${archivePath}`,
           guard.signal,
           "importWorkspace",
         );
       } catch (err) {
-        await postExec(buildExeSshCommand(entry.vmName, "rm -f /tmp/pol-ckpt.tar.zst"), cfg.token, guard.signal).catch(() => undefined);
+        await postExec(buildExeSshCommand(entry.vmName, `rm -f ${archivePath}`), cfg.token, guard.signal).catch(() => undefined);
         throw err;
       } finally {
         guard.cleanup();

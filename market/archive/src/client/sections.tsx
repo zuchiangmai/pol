@@ -1,6 +1,11 @@
+import { presentationFile, presentationLabel } from "@pol/app-kit";
 import type { Block } from "../model.ts";
 
-export const docLabel = (b: Block): string => (b.files?.[0]?.type === "application/pdf" ? "PDF" : b.files?.[0] ? "PPTX" : "");
+export function docLabel(b: Block): string {
+  const file = b.files?.[0];
+  const format = file && presentationFile(file);
+  return format ? presentationLabel(format) : "";
+}
 
 export function videoLabel(b: Block): string {
   const type = b.files?.[0]?.type ?? "";

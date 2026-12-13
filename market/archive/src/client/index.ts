@@ -1,4 +1,14 @@
-import { type CreatorCredits, cell, derive, isImageFileLike, type Source } from "@pol/app-kit";
+import {
+  type CreatorCredits,
+  cell,
+  derive,
+  googleSlidesShortcut,
+  isImageFileLike,
+  presentationBinary,
+  presentationFile,
+  presentationMime,
+  type Source,
+} from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, sentence } from "@pol/ui/helpers";
 import type {} from "@pol/ui-layout";
@@ -20,11 +30,6 @@ import { ArchiveLatestQuick, ArchiveRecapsQuick, ArchiveRecordingsQuick } from "
 import { type ArchiveFace, archiveStore, type DeckBuildInput, type DropHeard, type Shown } from "./store.ts";
 
 export const inject = ["slots", "model.archive"];
-
-const PDF = "application/pdf";
-const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-const docType = (file: File): string =>
-  file.type === PDF || /\.pdf$/i.test(file.name) ? PDF : file.type === PPTX || /\.pptx$/i.test(file.name) ? PPTX : "";
 
 const OPEN = '[role="dialog"], [role="alertdialog"], dialog[open]';
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
@@ -131,14 +136,13 @@ export function apply(ctx: Context): void {
     return shownUrls.acquire(`${cid}\u0000${type}`, res.data.bytes, type);
   };
 
-  const readDeckFile = async (file: File): Promise<{ bytes: Uint8Array; type: string }> => {
-    const type = docType(file);
-    if (!type) throw new Error("Only PDF and PPTX are supported.");
+  const readDeckFile = async (file: File) => {
+    if (!presentationFile(file)) throw new Error("Can’t read this file.");
     if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const head = String.fromCharCode(...bytes.subarray(0, 4));
-    if ((type === PDF && head !== "%PDF") || (type === PPTX && head !== "PK\u0003\u0004")) throw new Error("Can’t read this file.");
-    return { bytes, type };
+    const format = presentationBinary(bytes);
+    if (!format) throw new Error("Can’t read this file.");
+    return { bytes, type: presentationMime(format), native: format === "ppt" || format === "key" };
   };
   const picture = async (file: Blob, opts?: { max?: number; bytes?: number; type?: string }) => {
     const img = await shrink(file, opts);
@@ -153,22 +157,25 @@ export function apply(ctx: Context): void {
     credits: CreatorCredits | null,
     tidy?: ArcNewItem["tidy"],
   ): Promise<string> => {
-    const { bytes, type } = await readDeckFile(file);
+    const { bytes, type, native } = await readDeckFile(file);
     const d = await openDeck(bytes, type).catch(() => {
+      if (native) return undefined;
       throw new Error("Can’t read this file.");
     });
     let pages = 0;
     let excerpt = "";
     let cover: ArcNewItem["picture"];
-    try {
-      pages = d.count;
-      if (tidy && !priv) excerpt = await documentExcerpt(d).catch(() => "");
-      const blob = await d.cover(640);
-      if (blob) cover = await picture(blob, { max: 640, bytes: 90000, type: "image/webp" });
-    } catch {
-      cover = undefined;
-    } finally {
-      d.close();
+    if (d) {
+      try {
+        pages = d.count;
+        if (tidy && !priv) excerpt = await documentExcerpt(d).catch(() => "");
+        const blob = await d.cover(640);
+        if (blob) cover = await picture(blob, { max: 640, bytes: 90000, type: "image/webp" });
+      } catch {
+        cover = undefined;
+      } finally {
+        d.close();
+      }
     }
     const res = await cmds.addItem({
       channel: chanId,
@@ -178,7 +185,7 @@ export function apply(ctx: Context): void {
       bytes,
       type,
       name: file.name.slice(0, 120),
-      pages,
+      ...(pages ? { pages } : {}),
       ...(cover ? { picture: cover } : {}),
       ...(priv ? { private: true } : {}),
       ...credits,
@@ -220,7 +227,7 @@ export function apply(ctx: Context): void {
   };
   const addAudio = async (chanId: string, file: File, priv: boolean, title: string, credits: CreatorCredits | null): Promise<string> => {
     const mime = audioType(file);
-    if (!mime) throw new Error("Only images, videos, audio, PDF and PPTX are supported.");
+    if (!mime) throw new Error("Choose an image, video, recording, or presentation.");
     if (file.size > ATTACH_MAX) throw new Error("This file is over the 50 MB limit.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength === 0) throw new Error("Can’t read this file.");
@@ -249,14 +256,8 @@ export function apply(ctx: Context): void {
     if (!isImageFileLike(file)) {
       if (canFile(chanId) && videoType(file)) return addVideo(chanId, file, priv, title, credits);
       if (canFile(chanId) && audioType(file)) return addAudio(chanId, file, priv, title, credits);
-      if (canFile(chanId) && docType(file)) return addFile(chanId, file, priv, title, credits, tidy);
-      throw new Error(
-        !canFile(chanId)
-          ? "Only images can be added here."
-          : /\.ppt$/i.test(file.name)
-            ? "Save it as PPTX or PDF first."
-            : "Only images, videos, audio, PDF and PPTX are supported.",
-      );
+      if (canFile(chanId) && presentationFile(file)) return addFile(chanId, file, priv, title, credits, tidy);
+      throw new Error(!canFile(chanId) ? "Only images can be added here." : "Choose an image, video, recording, or presentation.");
     }
     const pic = await picture(file);
     const res = await cmds.addItem({
@@ -299,8 +300,15 @@ export function apply(ctx: Context): void {
     cards.set(url, asked);
     return asked;
   };
-  const add = async (chanId: string, it: IntakeItem, priv: boolean, credits: CreatorCredits | null): Promise<string> => {
+  const add = async (chanId: string, item: IntakeItem, priv: boolean, credits: CreatorCredits | null): Promise<string> => {
     try {
+      let it = item;
+      if (item.kind === "file" && item.file && presentationFile(item.file) === "gslides") {
+        if (!canFile(chanId)) throw new Error("Only images can be added here.");
+        const url = item.file.size <= 64 * 1024 ? googleSlidesShortcut(new Uint8Array(await item.file.arrayBuffer())) : undefined;
+        if (!url) throw new Error("Can’t read this file.");
+        it = { ...item, kind: "link", url };
+      }
       const tidy = it.tidy && !priv ? { lang: lang() === "en-XA" ? "en" : lang(), ...(it.edited ? { keepTitle: true } : {}) } : undefined;
       if (it.kind === "image" || it.kind === "video" || it.kind === "audio" || it.kind === "file") {
         if (!it.file) throw new Error("Can’t read this file.");
@@ -356,8 +364,9 @@ export function apply(ctx: Context): void {
 
   const addDeck: NonNullable<ArchiveFace["addDeck"]> = async (chanId, input: DeckBuildInput, priv, credits) => {
     try {
-      const { bytes, type } = await readDeckFile(input.doc);
+      const { bytes, type, native } = await readDeckFile(input.doc);
       const d = await openDeck(bytes, type).catch(() => {
+        if (native) throw new Error("Save it as PPTX or PDF first.");
         throw new Error("Can’t read this file.");
       });
       let pages = 1;
@@ -480,7 +489,8 @@ export function apply(ctx: Context): void {
         stopWatch?.();
       }
     },
-    transcribeTake: async (takeId) => void (await cmds.transcribe({ takeId })),
+    transcribeTake: async (takeId, mode) => void (await cmds.transcribe({ takeId, ...(mode ? { mode } : {}) })),
+    compareTranscript: (takeId, cursor) => cmds.compareTranscript({ takeId, cursor, limit: 3 }),
     importTranscript: async (takeId: string, file: File) => (await cmds.importTranscript({ takeId, captions: await file.text() })).segments,
     addText: async (channel, title, body, from, priv) =>
       (

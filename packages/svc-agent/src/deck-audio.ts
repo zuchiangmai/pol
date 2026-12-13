@@ -19,6 +19,10 @@ import {
   type DeckChapter,
   type DeckFlipPoint,
   formatMaterialClock,
+  googleSlidesShortcut,
+  type PresentationPage,
+  presentationBinary,
+  readPresentationPages,
   readTranscript,
   type SpeechToken,
   segsOfTokens,
@@ -44,7 +48,12 @@ import {
   transcriptionJson,
   transcriptWindows,
 } from "@pol/svc-kit";
+import { type PresentationReader, PresentationSourceError, presentationSource } from "./presentation-link.ts";
+import { pdfPurpose, pdfTextByPage } from "./presentation-pdf.ts";
 import type { DeliverableBlobItem, DeliverableItem, StoredMessage } from "./store.ts";
+
+export { type PresentationReader, PresentationSourceError } from "./presentation-link.ts";
+export { pdfPurpose } from "./presentation-pdf.ts";
 
 export interface KeptMediaBlob {
   readonly cid: string;
@@ -69,7 +78,8 @@ export interface DeckSlideInfo {
 }
 
 export interface InspectDeckResult {
-  readonly format: "pptx" | "pdf";
+  readonly format: "pptx" | "pdf" | "ppt" | "key" | "gamma";
+  readonly purpose: "slides" | "document" | "unknown";
   readonly title: string;
   readonly pages: number;
   readonly slides: readonly DeckSlideInfo[];
@@ -77,6 +87,7 @@ export interface InspectDeckResult {
 
 export interface InspectDeckOptions {
   readonly bytes: Uint8Array;
+  readonly read?: PresentationReader;
   readonly fileName?: string;
   readonly mime?: string;
   readonly title?: string;
@@ -216,6 +227,9 @@ export interface SynthesizeDeckArticleResult {
 const MAX_ZIP_ENTRY_BYTES = 36 * 1024 * 1024;
 const MAX_ZIP_TOTAL_BYTES = 96 * 1024 * 1024;
 const MAX_PDF_STREAM_BYTES = 24 * 1024 * 1024;
+const MAX_DECK_BYTES = 50 * 1024 * 1024;
+const MAX_DECK_PAGES = 2_000;
+const MAX_PDF_OBJECTS = 100_000;
 const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;
 const FILLER_PREFIX_RE = /^(?:(?:um+|uh+|er+|ah+|okay|ok|alright|right|so|well|like|you know|basically|actually)[,.\s]+)+/i;
 const MIC_CHECK_LINE_RE =
@@ -655,6 +669,7 @@ function readZipEntries(zipBytes: Uint8Array): Map<string, Uint8Array> {
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
+  if (totalEntries > 12_000) throw new PresentationSourceError("export");
   const cdSize = view.getUint32(eocdOffset + 12, true);
   const cdOffset = view.getUint32(eocdOffset + 16, true);
   if (cdOffset + cdSize > zipBytes.byteLength) {
@@ -787,6 +802,14 @@ function extractPptxSlideContent(slideXml: string, slideNum: number): { readonly
     if (paras.length === 0) continue;
     if (!explicitTitle && (phType === "title" || phType === "ctrtitle")) {
       explicitTitle = paras.join(" ").trim();
+    } else if (
+      !phMatch &&
+      paras.length === 2 &&
+      paras.every((line) => /^[\p{L}\p{M}-]{1,24}$/u.test(line)) &&
+      /<([\w]+:)?pPr\b[^>]*\balgn=["']ctr["']/.test(spBody) &&
+      !/<(?:\w+:)?bu(?:AutoNum|Char|Blip)\b/.test(spBody)
+    ) {
+      bodyLines.push(paras.join(" "));
     } else {
       bodyLines.push(...paras);
     }
@@ -839,6 +862,15 @@ function extractPptxNotesText(notesXml: string): string {
   return lines.join("\n").trim();
 }
 
+interface RawPresentationSlide {
+  readonly slide: number;
+  readonly title: string;
+  readonly bullets: readonly string[];
+  readonly notes?: string;
+  readonly mediaCids: readonly string[];
+  readonly primaryImage?: { readonly bytes: Uint8Array; readonly mime: string };
+}
+
 async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckResult> {
   const entries = readZipEntries(opts.bytes);
   const presBytes = entries.get("ppt/presentation.xml");
@@ -874,16 +906,10 @@ async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckRe
   if (slidePaths.length === 0) {
     throw new Error("PPTX contains no slides under ppt/slides/");
   }
+  if (slidePaths.length > MAX_DECK_PAGES) throw new PresentationSourceError("export");
 
   const cachedMediaCids = new Map<string, { readonly cid: string; readonly bytes: Uint8Array; readonly mime: string }>();
-  const rawSlides: Array<{
-    readonly slide: number;
-    readonly title: string;
-    readonly bullets: readonly string[];
-    readonly notes?: string;
-    readonly mediaCids: readonly string[];
-    readonly primaryImage?: { readonly bytes: Uint8Array; readonly mime: string };
-  }> = [];
+  const rawSlides: RawPresentationSlide[] = [];
 
   for (let idx = 0; idx < slidePaths.length; idx++) {
     const slidePath = slidePaths[idx] ?? "";
@@ -957,6 +983,17 @@ async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckRe
     });
   }
 
+  return renderDeck(opts, "pptx", rawSlides);
+}
+
+type RenderDeckOptions = Pick<InspectDeckOptions, "fileName" | "title" | "keepBlob">;
+
+async function renderDeck(
+  opts: RenderDeckOptions,
+  format: InspectDeckResult["format"],
+  rawSlides: readonly RawPresentationSlide[],
+  purpose: InspectDeckResult["purpose"] = "slides",
+): Promise<InspectDeckResult> {
   const fallbackStem = opts.fileName
     ? posix
         .basename(opts.fileName)
@@ -967,7 +1004,6 @@ async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckRe
   const firstSlideTitle = rawSlides[0]?.title ?? "";
   const deckTitle =
     opts.title?.trim() ||
-    "" ||
     (firstSlideTitle && !/^slide\s+\d+$/i.test(firstSlideTitle) ? firstSlideTitle : "") ||
     fallbackStem ||
     "Presentation Deck";
@@ -998,7 +1034,8 @@ async function inspectPptxBytes(opts: InspectDeckOptions): Promise<InspectDeckRe
   }
 
   return {
-    format: "pptx",
+    format,
+    purpose,
     title: deckTitle,
     pages: slides.length,
     slides,
@@ -1029,6 +1066,7 @@ function parsePdfObjects(pdfBytes: Uint8Array): Map<number, ParsedPdfObject> {
   const objHeaderRe = /(?:^|[\r\n\s])(\d+)\s+(\d+)\s+obj\b/g;
 
   for (let m = objHeaderRe.exec(latin1); m !== null; m = objHeaderRe.exec(latin1)) {
+    if (objects.size >= MAX_PDF_OBJECTS) throw new PresentationSourceError("export");
     const objId = Number.parseInt(m[1] ?? "", 10);
     if (!Number.isFinite(objId)) continue;
     const bodyStart = m.index + m[0].length;
@@ -1077,6 +1115,7 @@ function parsePdfObjects(pdfBytes: Uint8Array): Map<number, ParsedPdfObject> {
       const nextRelOff = k + 3 < headerNums.length ? headerNums[k + 3] : undefined;
       if (nestedId === undefined || relOff === undefined || !Number.isFinite(nestedId) || !Number.isFinite(relOff)) continue;
       if (objects.has(nestedId)) continue;
+      if (objects.size >= MAX_PDF_OBJECTS) throw new PresentationSourceError("export");
       const start = firstOffset + relOff;
       const end = nextRelOff !== undefined && Number.isFinite(nextRelOff) ? firstOffset + nextRelOff : text.length;
       if (start >= 0 && start < text.length && end >= start) {
@@ -1336,7 +1375,8 @@ function collectPdfPagesInOrder(objects: ReadonlyMap<number, ParsedPdfObject>): 
 
   const ordered: ParsedPdfObject[] = [];
   const visited = new Set<number>();
-  const walk = (id: number): void => {
+  const walk = (id: number, depth = 0): void => {
+    if (depth > 64) throw new PresentationSourceError("export");
     if (visited.has(id)) return;
     visited.add(id);
     const node = objects.get(id);
@@ -1345,7 +1385,7 @@ function collectPdfPagesInOrder(objects: ReadonlyMap<number, ParsedPdfObject>): 
       const kidsMatch = /\/Kids\s*\[([\s\S]*?)\]/.exec(node.dict);
       if (kidsMatch?.[1]) {
         for (const childId of collectPdfRefNumbers(kidsMatch[1])) {
-          walk(childId);
+          walk(childId, depth + 1);
         }
       }
       return;
@@ -1406,20 +1446,22 @@ function collectPdfPageXObjectIds(pageDict: string, objects: ReadonlyMap<number,
 }
 
 async function inspectPdfBytes(opts: InspectDeckOptions): Promise<InspectDeckResult> {
+  if (opts.bytes.length > MAX_DECK_BYTES) throw new PresentationSourceError("export");
   const objects = parsePdfObjects(opts.bytes);
   const pageObjects = collectPdfPagesInOrder(objects);
+  if (pageObjects.length > MAX_DECK_PAGES) throw new PresentationSourceError("export");
   if (pageObjects.length === 0) {
     throw new Error("PDF contains no readable page objects");
   }
+  const hasFontMaps = Array.from(objects.values()).some((obj) => /\/(?:ToUnicode|Identity-[HV]|Type0)\b/.test(obj.dict));
+  const mappedText = hasFontMaps
+    ? await pdfTextByPage(opts.bytes, pageObjects.length).catch(() => {
+        throw new PresentationSourceError("export");
+      })
+    : undefined;
 
   const cachedImageByObj = new Map<number, { readonly cid: string; readonly bytes: Uint8Array; readonly mime: string }>();
-  const rawSlides: Array<{
-    readonly slide: number;
-    readonly title: string;
-    readonly bullets: readonly string[];
-    readonly mediaCids: readonly string[];
-    readonly primaryImage?: { readonly bytes: Uint8Array; readonly mime: string };
-  }> = [];
+  const rawSlides: RawPresentationSlide[] = [];
 
   for (let idx = 0; idx < pageObjects.length; idx++) {
     const pageObj = pageObjects[idx];
@@ -1435,16 +1477,18 @@ async function inspectPdfBytes(opts: InspectDeckOptions): Promise<InspectDeckRes
       if (bytes) decodedChunks.push(Buffer.from(bytes).toString("latin1"));
     };
 
-    if (contentIds.length > 0) {
+    const mapped = mappedText?.get(pageObj.id);
+    if (mappedText && !mapped) throw new PresentationSourceError("export");
+    if (!mapped && contentIds.length > 0) {
       for (const cidNum of contentIds) {
         const cObj = objects.get(cidNum);
         if (cObj) readStreamOf(cObj);
       }
-    } else if (pageObj.rawStream) {
+    } else if (!mapped && pageObj.rawStream) {
       readStreamOf(pageObj);
     }
 
-    const lines = parsePdfContentText(decodedChunks.join("\n"))
+    const lines = (mapped ?? parsePdfContentText(decodedChunks.join("\n")))
       .map((l) => l.replace(/\s+/g, " ").trim())
       .filter((l) => l.length > 0 && !/^(?:page|slide)?\s*\d+(?:\s*\/\s*\d+)?$/i.test(l));
 
@@ -1491,75 +1535,52 @@ async function inspectPdfBytes(opts: InspectDeckOptions): Promise<InspectDeckRes
     });
   }
 
-  const fallbackStem = opts.fileName
-    ? posix
-        .basename(opts.fileName)
-        .replace(/\.[^.]+$/, "")
-        .replace(/[_-]+/g, " ")
-        .trim()
-    : "";
-  const firstTitle = rawSlides[0]?.title ?? "";
-  const deckTitle =
-    opts.title?.trim() || "" || (firstTitle && !/^slide\s+\d+$/i.test(firstTitle) ? firstTitle : "") || fallbackStem || "Presentation Deck";
+  return renderDeck(opts, "pdf", rawSlides, pdfPurpose(opts.bytes));
+}
 
-  const slides: DeckSlideInfo[] = [];
-  for (const item of rawSlides) {
-    const svgBytes = renderEditorialSlideSvg({
-      deckTitle,
-      slide: item.slide,
-      totalSlides: rawSlides.length,
-      title: item.title,
-      bullets: item.bullets,
-      ...(item.primaryImage ? { embeddedImage: item.primaryImage } : {}),
-    });
-    const keptSvg = await opts.keepBlob(svgBytes, "image/svg+xml");
-    const fullText = [item.title, ...item.bullets].filter((s) => s.trim().length > 0).join("\n");
-    slides.push({
-      slide: item.slide,
-      title: item.title,
-      text: fullText,
-      bullets: item.bullets,
-      slideCid: keptSvg.cid,
-      slideMime: "image/svg+xml",
-      slideSize: keptSvg.size,
-      mediaCids: item.mediaCids,
-    });
-  }
+function renderTextDeck(opts: RenderDeckOptions, format: "ppt" | "key" | "gamma", pages: readonly PresentationPage[]) {
+  return renderDeck(
+    opts,
+    format,
+    pages.map(({ lines, notes }, index) => ({
+      slide: index + 1,
+      title: lines[0] || `Slide ${index + 1}`,
+      bullets: lines.slice(1),
+      ...(notes ? { notes } : {}),
+      mediaCids: [],
+    })),
+  );
+}
 
-  return {
-    format: "pdf",
-    title: deckTitle,
-    pages: slides.length,
-    slides,
-  };
+export async function inspectPresentationLink(
+  opts: Omit<InspectDeckOptions, "bytes" | "fileName" | "mime"> & { readonly url: string },
+): Promise<InspectDeckResult> {
+  const source = await presentationSource(opts.url, opts.read);
+  if (source.kind === "cards") return renderTextDeck(opts, "gamma", source.pages);
+  const format = presentationBinary(source.bytes);
+  const file = { bytes: source.bytes, keepBlob: opts.keepBlob, ...(opts.title ? { title: opts.title } : {}) };
+  if (format === "pdf") return inspectPdfBytes(file);
+  if (format === "pptx") return inspectPptxBytes(file);
+  throw new PresentationSourceError("export", opts.url);
 }
 
 export async function inspectDeckFile(opts: InspectDeckOptions): Promise<InspectDeckResult> {
-  const bytes = opts.bytes;
-  if (bytes.byteLength === 0) {
-    throw new Error("deck file is empty");
+  if (opts.bytes.length > MAX_DECK_BYTES) throw new PresentationSourceError("export");
+  const format = presentationBinary(opts.bytes);
+  if (format === "pdf") return inspectPdfBytes(opts);
+  if (format === "pptx") return inspectPptxBytes(opts);
+  if (format === "ppt" || format === "key") {
+    let pages: readonly PresentationPage[];
+    try {
+      pages = await readPresentationPages(opts.bytes, format);
+    } catch {
+      throw new PresentationSourceError("export");
+    }
+    return renderTextDeck(opts, format, pages);
   }
-  const isZip =
-    bytes.byteLength >= 4 &&
-    bytes[0] === 0x50 &&
-    bytes[1] === 0x4b &&
-    ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06));
-  if (isZip) {
-    return inspectPptxBytes(opts);
-  }
-  const headStr = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 1024))).toString("latin1");
-  if (headStr.includes("%PDF-")) {
-    return inspectPdfBytes(opts);
-  }
-  const ext = posix.extname((opts.fileName ?? "").toLowerCase());
-  const mime = (opts.mime ?? "").toLowerCase();
-  if (ext === ".pptx" || mime.includes("presentationml")) {
-    return inspectPptxBytes(opts);
-  }
-  if (ext === ".pdf" || mime === "application/pdf") {
-    return inspectPdfBytes(opts);
-  }
-  throw new Error("unsupported deck format; expected a .pptx or .pdf presentation");
+  const url = googleSlidesShortcut(opts.bytes);
+  if (url) return inspectPresentationLink({ ...opts, url });
+  throw new PresentationSourceError("unreadable");
 }
 
 function parseClockToMs(hStr: string | undefined, mStr: string, sStr: string, msStr?: string): number {
