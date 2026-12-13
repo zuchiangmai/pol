@@ -41,6 +41,25 @@ interface Callbacks {
   readonly after: () => void;
 }
 
+interface HomeWidgetsProps extends Callbacks {
+  readonly useWidgets: <T>(pick: (items: readonly { readonly key: string; readonly view: View }[]) => T) => T;
+  readonly hideEmpty?: boolean;
+}
+
+export function HomeWidgets({ useWidgets, report, after, hideEmpty }: HomeWidgetsProps): ReactNode {
+  const widgets = useWidgets((list) => list);
+  if (hideEmpty && !widgets.length) return null;
+  return (
+    <section className="widgets">
+      <div>
+        {widgets.map((widget) => (
+          <TreeView key={widget.key} view={widget.view} report={report} after={after} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const isList = (view: CheckedView): view is readonly CheckedView[] => Array.isArray(view);
 
 function draw(view: CheckedView, key: string, callbacks: Callbacks): ReactNode {

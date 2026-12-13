@@ -1,8 +1,9 @@
 import type { AppEntry, MainProps, SourceHook } from "@pol/ui";
 import { forSome, hasTile, type Look, type Looks, markClass, markColors, markIcon, tileFor, tileMarks } from "@pol/ui-kit/app-look";
+import { PageTile } from "@pol/ui-kit/app-tile";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
-import { TreeView } from "@pol/ui-kit/tree";
+import { HomeWidgets } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import "@pol/ui-kit/kiln.css";
 import "./classic.css";
@@ -69,7 +70,7 @@ export function ClassicPage({
         {...(warmApp ? { warmApp } : {})}
         {...(activateApp ? { activateApp } : {})}
       />
-      {me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
+      {me !== undefined ? <HomeWidgets useWidgets={useWidgets} report={report} after={after} /> : null}
     </div>
   );
 }
@@ -99,11 +100,8 @@ function Grid({ useNavigation, useApps, useCity, useTile, useLooks, go, openApp,
   const here = useMemo(() => (loaded ? { resident, roles: new Set<string>(roles) } : undefined), [loaded, resident, roles]);
   return (
     <div className="grid">
-      {shortcuts.map(({ key, title, icon, path }) => (
-        <button className={`tile ${icon}`} key={key} type="button" onClick={() => go(path)}>
-          <Icon name={icon} />
-          <span>{title}</span>
-        </button>
+      {shortcuts.map((tile) => (
+        <PageTile key={tile.key} tile={tile} open={() => go(tile.path)} full />
       ))}
       {tiles.map((app) => (
         <AppTile
@@ -166,18 +164,5 @@ function AppTile({ app, here, useLooks, useTile, openApp, warmApp, activateApp }
         <b className="tile-dot" aria-hidden="true" />
       ) : null}
     </button>
-  );
-}
-
-function Widgets({ useWidgets, report, after }: Pick<ClassicProps, "useWidgets" | "report" | "after">): ReactNode {
-  const widgets = useWidgets((list) => list);
-  return (
-    <section className="widgets">
-      <div>
-        {widgets.map((widget) => (
-          <TreeView key={widget.key} view={widget.view} report={report} after={after} />
-        ))}
-      </div>
-    </section>
   );
 }

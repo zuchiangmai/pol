@@ -10,7 +10,7 @@ import { Button } from "@pol/ui-kit/button";
 import { ContextMenu, type ContextMenuEntry } from "@pol/ui-kit/context-menu";
 import type { DeskMark } from "@pol/ui-kit/desk-card";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
-import { TreeView } from "@pol/ui-kit/tree";
+import { HomeWidgets } from "@pol/ui-kit/tree";
 import {
   type ComponentType,
   type CSSProperties,
@@ -234,7 +234,7 @@ export function DeskFrame({
         onQuickScale={setQuickOpen}
         words={words}
         t={t}
-        tail={me !== undefined ? <Widgets useWidgets={useWidgets} report={report} after={after} /> : null}
+        tail={me !== undefined ? <HomeWidgets useWidgets={useWidgets} report={report} after={after} /> : null}
       />
     </div>
   );
@@ -812,7 +812,7 @@ function Pages({
           <section key={places[0]?.key ?? n} className="page" aria-label={label(screens.length + n + 1)} {...held}>
             {places.map((place) =>
               "tile" in place ? (
-                <PageTile key={place.key} title={place.tile.title} icon={place.tile.icon} open={() => go(place.tile.path)} still={still} />
+                <PageTile key={place.key} tile={place.tile} open={() => go(place.tile.path)} still={still} />
               ) : "app" in place ? (
                 <AppTile
                   key={place.key}
@@ -1029,18 +1029,5 @@ export function HomeCard({ widget, page, appId, system, useLooks, renderSlot, ed
         ? { resize: { label: t("Resize {name}", { name: widget.name }), sizer: arrange.sizer(widget) } }
         : {})}
     />
-  );
-}
-
-function Widgets({ useWidgets, report, after }: Pick<DeskProps, "useWidgets" | "report" | "after">): ReactNode {
-  const widgets = useWidgets((list) => list);
-  return (
-    <section className="widgets">
-      <div>
-        {widgets.map((widget) => (
-          <TreeView key={widget.key} view={widget.view} report={report} after={after} />
-        ))}
-      </div>
-    </section>
   );
 }

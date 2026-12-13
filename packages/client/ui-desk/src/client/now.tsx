@@ -3,6 +3,7 @@ import { forSome, groundOf, hasTile, type Look, markClass, markIcon, tileFor } f
 import { AddTile, PageTile } from "@pol/ui-kit/app-tile";
 import { Button } from "@pol/ui-kit/button";
 import { Icon, PersonAvatar } from "@pol/ui-kit/figures";
+import { HomeWidgets } from "@pol/ui-kit/tree";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { AppTile, Library, usePager } from "./app-tiles.tsx";
 import type { DeskFace } from "./face.ts";
@@ -136,26 +137,31 @@ export function NowPage(props: NowProps): ReactNode {
       </header>
       <div className="nw-pages" ref={hold} onScroll={turned}>
         <section className="nw-page nw-main" aria-label={pages[0]}>
-          {view.happening ? <Live event={view.happening} i={nextIn()} {...tile} /> : null}
-          {view.approvals.slice(0, 2).map((a) => (
-            <Approval key={a.ref} approval={a} i={nextIn()} {...tile} />
-          ))}
-          {view.reviews > 0 ? <Reviews count={view.reviews} i={nextIn()} go={go} t={t} /> : null}
-          {view.next.slice(0, 3).map((e) => (
-            <Next key={e.ref} event={e} i={nextIn()} {...tile} />
-          ))}
-          {view.fresh.slice(0, 4).map((b) => (
-            <Fresh key={b.id} block={b} archive={archive} useLooks={useLooks} i={nextIn()} {...tile} />
-          ))}
-          {feed.ready && empty ? <p className="nw-quiet">{t("Nothing coming up")}</p> : null}
-          {bulletin ? (
-            <Board app={bulletin} notices={feed.notices} useLooks={useLooks} openApp={openApp} i={nextIn()} now={now} t={t} />
+          {!empty || feed.ready || bulletin || (garden && me !== undefined) ? (
+            <div className="nw-feed">
+              {view.happening ? <Live event={view.happening} i={nextIn()} {...tile} /> : null}
+              {view.approvals.slice(0, 2).map((a) => (
+                <Approval key={a.ref} approval={a} i={nextIn()} {...tile} />
+              ))}
+              {view.reviews > 0 ? <Reviews count={view.reviews} i={nextIn()} go={go} t={t} /> : null}
+              {view.next.slice(0, 3).map((e) => (
+                <Next key={e.ref} event={e} i={nextIn()} {...tile} />
+              ))}
+              {view.fresh.slice(0, 4).map((b) => (
+                <Fresh key={b.id} block={b} archive={archive} useLooks={useLooks} i={nextIn()} {...tile} />
+              ))}
+              {feed.ready && empty ? <p className="nw-quiet">{t("Nothing coming up")}</p> : null}
+              {bulletin ? (
+                <Board app={bulletin} notices={feed.notices} useLooks={useLooks} openApp={openApp} i={nextIn()} now={now} t={t} />
+              ) : null}
+              {garden && me !== undefined ? <Mine app={garden} me={me} useLooks={useLooks} i={nextIn()} {...tile} /> : null}
+            </div>
           ) : null}
-          {garden && me !== undefined ? <Mine app={garden} me={me} useLooks={useLooks} i={nextIn()} {...tile} /> : null}
+          {me !== undefined ? <HomeWidgets hideEmpty useWidgets={props.useWidgets} report={props.report} after={props.after} /> : null}
         </section>
         <nav className="nw-page nw-icons" aria-label={pages[1]}>
-          {tiles.map(({ key, title, icon, path }) => (
-            <PageTile key={key} title={title} icon={icon} open={() => go(path)} />
+          {tiles.map((entry) => (
+            <PageTile key={entry.key} tile={entry} open={() => go(entry.path)} />
           ))}
           {shown.map((app) => (
             <AppTile

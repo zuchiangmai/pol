@@ -232,8 +232,8 @@ function Shelves({
         onPointerMove={magnifyDock}
         onPointerLeave={resetDock}
       >
-        {links.tiles.map(({ key, title, icon, path }) => (
-          <PageTile key={key} title={title} icon={icon} open={() => go(path)} />
+        {links.tiles.map((entry) => (
+          <PageTile key={entry.key} tile={entry} open={() => go(entry.path)} />
         ))}
         {dockArrange.apps.map(tile)}
         <span className="dock-gap" aria-hidden="true" />
