@@ -46,6 +46,7 @@ interface DemosUserTurn {
   readonly seq: number;
   readonly at: number;
   readonly isSteer: boolean;
+  readonly resumed?: boolean;
   readonly text: string;
   readonly attachments: readonly string[];
   readonly localContext: boolean;
@@ -187,7 +188,7 @@ export type DemosHomeTurn =
   | DemosCheckpointTurn
   | DemosStatusTurn;
 
-function parseEventJson(raw: string): Record<string, unknown> | undefined {
+export function parseEventJson(raw: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     return isPlainRecord(parsed) ? parsed : undefined;
@@ -343,6 +344,7 @@ function collectCitationsFromResult(
 }
 
 export function parseUserEventPayload(raw: string): {
+  readonly resumed?: boolean;
   readonly text: string;
   readonly attachments: readonly string[];
   readonly localContext: boolean;
@@ -361,6 +363,7 @@ export function parseUserEventPayload(raw: string): {
     text,
     attachments,
     localContext: parsed.localContext === true,
+    ...(typeof parsed.resumeSeq === "number" && parsed.resumeSeq > 0 ? { resumed: true } : {}),
   };
 }
 
@@ -534,6 +537,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
         seq: ev.seq,
         at: ev.at,
         isSteer: ev.kind === "steer",
+        ...(meta.resumed ? { resumed: true } : {}),
         text: meta.text,
         attachments: meta.attachments,
         localContext: meta.localContext,

@@ -19,6 +19,7 @@ export function apply(ctx: Context): void {
     open: (job) => cmds.open({ job }),
     dispatch: (input) => cmds.dispatch(input),
     answer: (input) => cmds.answer(input),
+    resume: (input) => cmds.resume(input),
     steer: (input) => cmds.steer(input),
     restore: (input) => cmds.restore(input),
     branchCheckpoint: (input) => cmds.branchCheckpoint(input),

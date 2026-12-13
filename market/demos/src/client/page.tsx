@@ -32,6 +32,7 @@ export function DemosPage({
   revokeCityPass,
   dispatch,
   answer,
+  resume,
   steer,
   restore,
   branchCheckpoint,
@@ -203,6 +204,7 @@ export function DemosPage({
                 configure={configure}
                 dispatch={dispatch}
                 answer={answer}
+                resume={resume}
                 steer={steer}
                 restore={restore}
                 branchCheckpoint={branchCheckpoint}

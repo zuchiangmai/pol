@@ -806,6 +806,102 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   device.dispose();
 });
 
+test("resume keeps an unsent draft separate, shows the daily reset, and carries the exact interrupted turn into the next answer", async () => {
+  await applyLanguages(["en"]);
+  let resumed = false;
+  const day = 86_400_000;
+  const at = Date.now();
+  const midnight = at - (at % day) + day;
+  const device = start(demosApp, {
+    me: "did:zu:ada",
+    city: "did:zu:city",
+    roles: ["coordinator"],
+    now: at,
+    services: {
+      agent: async (call, input) => {
+        if (call === "state") return { key: "ok" };
+        if (call === "list") return { jobs: [] };
+        if (call === "say") {
+          resumed = true;
+          return { job: "draft", state: "queued" };
+        }
+        if (call !== "get") return {};
+        const daily = input.job === "limited";
+        const reason = daily
+          ? "Your daily assistant limit has been reached. Try again after midnight UTC."
+          : "The AI service is busy. Try again later.";
+        const events = [
+          { seq: 1, kind: "user", at: at - 6000, data: '{"text":"Outline a talk."}' },
+          { seq: 2, kind: "assistant", at: at - 5000, data: '{"text":"The introduction is ready."}' },
+          {
+            seq: 3,
+            kind: daily ? "stopped" : "error",
+            at,
+            data: JSON.stringify(daily ? { kind: "daily", reason } : { kind: "provider_busy", error: reason }),
+          },
+          ...(resumed
+            ? [
+                { seq: 4, kind: "user", at: at + 1, data: '{"text":"Resume","resumeSeq":3}' },
+                { seq: 5, kind: "done", at: at + 2, data: '{"text":"Talk finished.","verified":true}' },
+              ]
+            : []),
+        ];
+        return {
+          job: String(input.job),
+          bot: "pol",
+          owner: "did:zu:city",
+          role: "general",
+          steps: 1,
+          tokens: 80,
+          state: resumed ? "done" : daily ? "stopped" : "failed",
+          ...(resumed ? { text: "Talk finished." } : daily ? { stopReason: reason } : { error: reason }),
+          events: events.filter((ev) => ev.seq > Number(input.after)),
+        };
+      },
+    },
+  });
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+  const host = new Context();
+  root = host;
+  await host.use(ViewService);
+  await host.use(renderer);
+  await host.use(locale);
+  const frame = await framed(host);
+  await host.use(client);
+  await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  frame.open("demos");
+  const { box } = frame;
+  await model.commands.open.run({ job: "limited" });
+  const action = () => box.querySelector<HTMLButtonElement>(".dm-status-card button");
+  await vi.waitFor(() =>
+    expect(box.querySelector(".dm-status-card time")?.getAttribute("datetime")).toBe(new Date(midnight).toISOString()),
+  );
+  expect(action()?.textContent).toBe("Resume");
+  expect(action()?.disabled).toBe(true);
+  action()?.click();
+  expect(resumed).toBe(false);
+  await model.commands.open.run({ job: "draft" });
+  await vi.waitFor(() => expect(action()?.disabled).toBe(false));
+  const composer = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  if (!composer) throw new Error("Missing composer");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(composer, "A later topic");
+  composer.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(composer.value).toBe("A later topic"));
+  expect(action()?.textContent).toBe("Resume");
+  action()?.click();
+  action()?.click();
+  await vi.waitFor(() => expect(box.textContent).toContain("Talk finished."));
+  expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([{ job: "draft", text: "/resume 3" }]);
+  expect(device.calls.some(({ call }) => ["start", "approve", "restore"].includes(call))).toBe(false);
+  expect(box.querySelector(".dm-status-card")).toBeNull();
+  expect(box.textContent).not.toContain("/resume");
+  expect(box.querySelector('[data-user-seq="4"]')?.textContent).toContain("Resume");
+  expect(composer.value).toBe("A later topic");
+  device.dispose();
+});
+
 test("offers Retry for a failed start and a follow-up for paid work, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
   await applyLanguages(["en"]);
 
@@ -1017,7 +1113,9 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   expect(box.textContent).toContain("Stopped");
   expect(box.textContent).toContain("step limit reached");
 
-  const followUp = box.querySelector<HTMLButtonElement>('[data-status="stopped"] button');
+  const stoppedActions = [...box.querySelectorAll<HTMLButtonElement>('[data-status="stopped"] button')];
+  expect(stoppedActions[0]?.textContent).toBe("Resume");
+  const followUp = stoppedActions.find((button) => button.textContent === "Follow Up");
   expect(followUp?.textContent).toBe("Follow Up");
   followUp?.click();
   const resumed = box.querySelector(".dm-capsule-input");

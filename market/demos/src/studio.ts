@@ -37,6 +37,7 @@ import { LIBRARY_KEY_PREFIX, libraryItems, MAX_LIBRARY_STARS, readStars } from "
 import {
   type AdoptTarget,
   type AgentRoleId,
+  cloudSetupIssue,
   DEFAULT_CITY_BOTS,
   type DemosAttachment,
   type DemosBot,
@@ -60,6 +61,7 @@ import {
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
 } from "./model.ts";
+import { recoveryFor } from "./recovery.ts";
 import { mergeListedJobSummary, mergeRemoteTaskSnapshot, type RemoteAgentGetPayload } from "./remote.ts";
 import {
   computeAdaptivePollDelayMs,
@@ -80,6 +82,7 @@ import {
   TASKS_STORE_TYPE,
   toSummary,
 } from "./storage.ts";
+import { parseEventJson } from "./turns.ts";
 import { CityBots, demosBotsUnit, demosReceiptsUnit } from "./units.ts";
 
 export type { DemosCtx };
@@ -1309,6 +1312,90 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
+  const resume = async (input: { readonly job: string; readonly seq: number }): Promise<ActionOutcome<{ job: string; state: string }>> => {
+    const auth = requireCoordinator();
+    if (!auth.ok) return auth.outcome;
+    const target = resolveTargetTask(input.job);
+    const agent = ctx["svc.agent"];
+    if (!target) return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
+    if (!agent || state.getSnapshot().mode === "none") {
+      return { ok: false, error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." } };
+    }
+    const changed = (): ActionOutcome<never> => ({
+      ok: false,
+      error: { code: "invalid", retryable: false, messageKey: "This task has changed. Open it again." },
+    });
+    const canResume = (task: DemosTaskDetail): boolean => {
+      const action = recoveryFor(task);
+      return action.kind === "resume" && action.seq === input.seq && (!action.after || ctx.clock.now() >= action.after);
+    };
+    const current = (): boolean => {
+      const snap = state.getSnapshot();
+      return (
+        !disposed &&
+        snap.canManageCity &&
+        !snap.cityClosed &&
+        snap.me === auth.me &&
+        snap.city === auth.cityDid &&
+        snap.bots.some((b) => b.id === target.bot) &&
+        resolveTargetTask(target.job) === target
+      );
+    };
+    if (!current() || state.getSnapshot().busy || target.owner !== auth.cityDid) return changed();
+    if (!canResume(target)) return { ok: false, error: { code: "invalid", retryable: false, messageKey: "This task can’t be resumed." } };
+    let attempted = false;
+    updateLocal({ busy: true, clearError: true });
+    try {
+      const remote = await agent.call("get", { job: target.job, after: 0 });
+      if (!current() || remote.job !== target.job || remote.owner !== target.owner || remote.bot !== target.bot) return changed();
+      const fresh = mergeRemoteTaskSnapshot({
+        jobId: target.job,
+        remote,
+        existing: target,
+        cityDid: auth.cityDid,
+        now: ctx.clock.now(),
+        appendEvents: false,
+      });
+      if (!canResume(fresh)) {
+        await upsertTask(fresh);
+        if (!disposed && (fresh.state === "running" || fresh.state === "queued")) void watch(fresh.job, lastPositiveSeq(fresh.events));
+        return changed();
+      }
+      attempted = true;
+      const res = await agent.call("say", { job: target.job, text: `/resume ${input.seq}` });
+      if (res.job !== target.job) return changed();
+      if (current()) {
+        const now = ctx.clock.now();
+        const { error, stopReason, text, draftText, ...prior } = fresh;
+        const event = { seq: -now, kind: "user", at: now, data: JSON.stringify({ text: "Resume", resumeSeq: input.seq }) };
+        await upsertTask({ ...prior, state: res.state, events: [...prior.events, event], updatedAt: now });
+        if (!disposed) void watch(target.job, lastPositiveSeq(prior.events));
+      }
+      return { ok: true, data: { job: res.job, state: res.state } };
+    } catch (err) {
+      if (attempted && current()) {
+        const latest = await openTask(target.job, false, current);
+        if (
+          latest?.job === target.job &&
+          latest.owner === target.owner &&
+          latest.bot === target.bot &&
+          latest.events.some((e) => e.kind === "user" && e.seq > input.seq && parseEventJson(e.data)?.resumeSeq === input.seq)
+        )
+          return { ok: true, data: { job: target.job, state: latest.state } };
+      }
+      const reason = errorMessage(err);
+      const detail = isPlainRecord(err) && err.service === "agent" && typeof err.detail === "string" ? err.detail : reason;
+      const refusal = ["This task has changed. Open it again.", "This task can’t be resumed."].find((text) => detail.endsWith(text));
+      const known = refusal ?? agentLimitMessage(err) ?? (cloudSetupIssue(reason) ? reason : undefined);
+      return {
+        ok: false,
+        error: { code: "external_failed", retryable: !known, messageKey: known ?? "Couldn’t resume. Check the task and try again." },
+      };
+    } finally {
+      if (!disposed) updateLocal({ busy: false });
+    }
+  };
+
   const steer = async (input: {
     readonly text: string;
     readonly job?: string;
@@ -2006,6 +2093,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       open,
       dispatch,
       answer,
+      resume,
       steer,
       checkpoints,
       restore,

@@ -22,6 +22,7 @@ import {
   isMissingAiKeyText,
   previewDeliverable,
 } from "../model.ts";
+import { recoveryFor } from "../recovery.ts";
 import { type DemosHomeTurn, projectHomeTurns, resolveLiveActivityStatus } from "../turns.ts";
 import { Activity } from "./activity.tsx";
 import { ArticleImage } from "./article-image.tsx";
@@ -29,6 +30,7 @@ import { BotAvatar } from "./bot-avatar.tsx";
 import { HomeComposer } from "./composer.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
+import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
   botDirectQuestionOf,
@@ -520,6 +522,7 @@ interface HomeChatStageProps {
   readonly configure: DemosFace["configure"];
   readonly dispatch: DemosFace["dispatch"];
   readonly answer: DemosFace["answer"];
+  readonly resume: DemosFace["resume"];
   readonly steer: DemosFace["steer"];
   readonly restore: DemosFace["restore"];
   readonly branchCheckpoint: DemosFace["branchCheckpoint"];
@@ -543,6 +546,7 @@ export function HomeChatStage({
   configure,
   dispatch,
   answer,
+  resume,
   steer,
   restore,
   branchCheckpoint,
@@ -638,8 +642,7 @@ export function HomeChatStage({
   };
 
   const followUp =
-    activeForCurrentBot?.state === "stopped" ||
-    (activeForCurrentBot?.state === "failed" && (activeForCurrentBot.steps > 0 || activeForCurrentBot.tokens > 0)) ||
+    (activeForCurrentBot && activeForCurrentBot.state !== "done" && recoveryFor(activeForCurrentBot).kind !== "retry") ||
     turns.filter((turn) => turn.kind === "user").length > 1;
   const retryLabel = followUp ? t("Follow Up") : t("Retry");
 
@@ -652,6 +655,7 @@ export function HomeChatStage({
     const latestCheckpoint = snap.mode === "agent" ? activeForCurrentBot.checkpoints.at(-1) : undefined;
     const res = await dispatch({
       ask: activeForCurrentBot.ask,
+      keepSelection: true,
       bot: activeForCurrentBot.bot,
       role: activeForCurrentBot.role,
       scope: activeForCurrentBot.scope,
@@ -745,7 +749,9 @@ export function HomeChatStage({
       ? deliverableToMarkdown(latestDeliverable)
       : turns
           .filter((item) => item.kind === "user" || item.kind === "assistant")
-          .map((item) => (item.kind === "user" ? `**You:** ${item.text}` : `**${activeBotTitle}:**\n\n${item.text}`))
+          .map((item) =>
+            item.kind === "user" ? `**You:** ${item.resumed ? t("Resume") : item.text}` : `**${activeBotTitle}:**\n\n${item.text}`,
+          )
           .join("\n\n");
     if (!(await copyToClipboardSafe(md))) toast(t("Couldn’t copy."), true);
     uiActions.setShareMenuOpen(false);
@@ -1016,12 +1022,13 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "user") {
+                  const userText = turn.resumed ? t("Resume") : turn.text;
                   return (
                     <div key={messageKey} className="dm-user-wrap" data-user-seq={turn.seq}>
                       {clockLabel ? <div className="dm-time-divider">{clockLabel}</div> : null}
-                      <Message kind="user" text={turn.text || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
+                      <Message kind="user" text={userText || turn.attachments.join("\n") || t("Local Plugin Data")} {...actions}>
                         <div className="dm-user-pill" data-tone={activeTone} dir="auto">
-                          {turn.text ? <UserText text={turn.text} /> : null}
+                          {userText ? <UserText text={userText} /> : null}
                           {turn.attachments.length > 0 || turn.localContext ? (
                             <div className="dm-user-chips">
                               {turn.attachments.map((att) => (
@@ -1370,34 +1377,17 @@ export function HomeChatStage({
                 }
 
                 return (
-                  <section
-                    key={turn.id}
-                    className="dm-action-box dm-status-card"
-                    data-status={turn.status}
-                    role={turn.status === "failed" ? "alert" : "status"}
-                    aria-label={turn.status === "failed" ? t("Failed") : t("Stopped")}
-                  >
-                    <div className="dm-action-head">
-                      <span className="dm-badge" data-tone={turn.status === "failed" ? "danger" : "warn"}>
-                        {turn.status === "failed" ? t("Failed") : t("Stopped")}
-                      </span>
-                    </div>
-                    <p className="dm-article-p" dir="auto">
-                      {turn.message ? taskErrorText(turn.message) : turn.status === "failed" ? t("Task failed.") : t("Task stopped.")}
-                    </p>
-                    {!snap.cityClosed ? (
-                      <div className="dm-acts">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          disabled={snap.busy || snap.mode === "none"}
-                          onClick={() => void onRetryActive()}
-                        >
-                          {retryLabel}
-                        </Button>
-                      </div>
-                    ) : null}
-                  </section>
+                  <RecoveryCard
+                    key={`${turn.id}:${turn.seq}`}
+                    task={activeForCurrentBot}
+                    turn={turn}
+                    snap={snap}
+                    resume={resume}
+                    onRetry={onRetryActive}
+                    onFollowUp={() => composerInputRef.current?.focus()}
+                    message={taskErrorText}
+                    t={t}
+                  />
                 );
               })}
 
