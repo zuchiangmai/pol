@@ -1,4 +1,5 @@
 import { fmt } from "@pol/ui/helpers";
+import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
 import { type ReactNode, useState } from "react";
 import { liveSummaryOf, sentimentOfMention } from "../followup.ts";
 import type {
@@ -14,6 +15,7 @@ import type {
   EchoOutwardSummary,
   EchoPlatformStat,
   EchoProcessStep,
+  EchoRecapCredits,
   EchoStance,
   EchoTurnout,
   EchoVerdict,
@@ -975,6 +977,10 @@ export function BenchmarkAndNoteSection({
   city,
   outward,
   noteDraft,
+  credits,
+  people,
+  mentions,
+  onCreditsChange,
   onNoteDraftChange,
   saveNote,
   publishNote,
@@ -991,18 +997,28 @@ export function BenchmarkAndNoteSection({
   readonly city?: EchoCityRipples;
   readonly outward: EchoOutwardSummary;
   readonly noteDraft: string | undefined;
+  readonly credits: EchoRecapCredits;
+  readonly people: CreatorEditorProps["people"];
+  readonly mentions: readonly EchoMentionView[];
+  readonly onCreditsChange: (value: EchoRecapCredits) => void;
   readonly onNoteDraftChange: (text: string) => void;
-  readonly saveNote: (target: string, text: string) => Promise<void>;
-  readonly publishNote: (target: string, title: string, text: string) => Promise<void>;
+  readonly saveNote: (target: string, text: string, credits: EchoRecapCredits) => Promise<void>;
+  readonly publishNote: (target: string, title: string, text: string, credits: EchoRecapCredits) => Promise<void>;
   readonly toast: (msg: string, err?: boolean) => void;
   readonly t: T;
 }): ReactNode {
   const draft = noteDraft ?? note;
+  const sources = new Map<string, string>();
+  for (const mention of mentions) {
+    if (mention.post) sources.set(mention.post.ref, mention.title || mention.quote || mention.url);
+  }
+  const selected = new Set(credits.from);
+  for (const from of selected) if (!sources.has(from)) sources.set(from, from);
   const [saving, setSaving] = useState(false);
 
   const onSaveLocal = (): void => {
     setSaving(true);
-    void saveNote(targetId, draft)
+    void saveNote(targetId, draft, credits)
       .then(() => toast(t("Recap note saved on this device")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
@@ -1011,7 +1027,7 @@ export function BenchmarkAndNoteSection({
   const onPublishArchive = (): void => {
     if (!draft.trim()) return;
     setSaving(true);
-    void publishNote(targetId, `${targetTitle} · ${t("Recap note")}`, draft)
+    void publishNote(targetId, `${targetTitle} · ${t("Recap note")}`, draft, credits)
       .then(() => toast(t("Published to the event archive")))
       .catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), true))
       .finally(() => setSaving(false));
@@ -1048,6 +1064,12 @@ export function BenchmarkAndNoteSection({
             <h3>{t("Recap note")}</h3>
             <span className="ec-muted">{t("Saved only on this device. You can publish it to Archive.")}</span>
           </div>
+          <CreatorEditor
+            value={credits}
+            people={people}
+            disabled={saving}
+            onChange={(value) => onCreditsChange({ ...value, ...(credits.from ? { from: credits.from } : {}) })}
+          />
           <textarea
             className="ec-textarea"
             rows={4}
@@ -1055,6 +1077,29 @@ export function BenchmarkAndNoteSection({
             onChange={(ev) => onNoteDraftChange(ev.target.value)}
             placeholder={t("Note key takeaways, follow-ups or archive context")}
           />
+          {sources.size > 0 ? (
+            <details>
+              <summary>
+                {t("Source posts")} · {selected.size}
+              </summary>
+              {[...sources].map(([from, label]) => (
+                <label key={from} className="ec-btn-row">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(from)}
+                    disabled={saving || (!selected.has(from) && selected.size >= 60)}
+                    onChange={(ev) => {
+                      const next = new Set(selected);
+                      if (ev.target.checked) next.add(from);
+                      else next.delete(from);
+                      onCreditsChange({ ...credits, from: [...next] });
+                    }}
+                  />
+                  {label.slice(0, 120)}
+                </label>
+              ))}
+            </details>
+          ) : null}
           <div className="ec-btn-row">
             <button type="button" className="ec-btn" disabled={saving} onClick={onSaveLocal}>
               {t("Save Draft on This Device")}

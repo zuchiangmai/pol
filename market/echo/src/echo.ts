@@ -2,6 +2,7 @@ import {
   type AppContext,
   cell,
   checkedIn,
+  creatorMatches,
   type DomainCalendarSnap,
   derive,
   domainCalendarOf,
@@ -9,6 +10,7 @@ import {
   Hidden,
   hostsOf,
   type Item,
+  isCreditUrl,
   Materials,
   newKey,
   type PAGE_SERVICES,
@@ -72,12 +74,14 @@ import { queriesOf, suggestPrompt, termsOf } from "./plan.ts";
 import {
   type CreatorHandleBody,
   Judges,
+  type LocalNote,
   type MentionBody,
   Mentions,
   Notes,
   Prefs,
   type ProcessStepBody,
   parseUrlLocally,
+  postText,
   Seeds,
   type SnapBody,
   type ViewpointBody,
@@ -399,6 +403,12 @@ function cleanHandles(handles: readonly CreatorHandleBody[] | undefined): Creato
   return out;
 }
 
+function recapNote(value: LocalNote | undefined) {
+  if (!value) return { note: "" };
+  const { text, ...noteCredits } = value;
+  return { note: text, noteCredits };
+}
+
 export function echoOf(ctx: Ctx): EchoModel {
   const cityDid = ctx.city.now().did;
   const sharedCalendar = domainCalendarOf(ctx["domain.events"]);
@@ -407,7 +417,7 @@ export function echoOf(ctx: Ctx): EchoModel {
   void ctx.city.refresh().catch(() => undefined);
 
   const pref = cell<EchoPref>({ period: "30d", sort: "start", intro: false });
-  const notesCell = cell<ReadonlyMap<string, string>>(new Map());
+  const notesCell = cell<ReadonlyMap<string, LocalNote>>(new Map());
   const serviceCell = cell<EchoServiceView | null>(null);
   const jobsCell = cell<ReadonlyMap<string, EchoJobView>>(new Map());
 
@@ -423,7 +433,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           }),
         );
       }
-      notesCell.set(new Map(notes.map((n) => [n.key, n.value.text])));
+      notesCell.set(new Map(notes.map((n) => [n.key, n.value])));
     })
     .catch(() => undefined);
 
@@ -452,6 +462,7 @@ export function echoOf(ctx: Ctx): EchoModel {
       const allCalendar = sharedCalendar ? cal.happenings : data.calendar(view);
       const standingOn = allCalendar.filter((h) => h.standing === "on").sort((a, b) => b.body.start - a.body.start);
 
+      const postNotes = data.visiblePosts(view, allCalendar);
       const archiveItems = data.archive(view);
       const archiveFiles = data.archiveFiles(view);
       const byEventArchiveNotes = new Map<string, { ref: string; kind: "link" | "note"; url?: string; at: number }[]>();
@@ -574,7 +585,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           arcComments: data.arcComments,
           arcConnects: data.arcConnects,
           sitePages: data.sitePages,
-          postNotes: data.postNotes,
+          postNotes,
         });
 
         const rawMentions = foldMentionsForEvent({
@@ -684,7 +695,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           spikes: p.spikes,
           band,
           headline,
-          note: noteOf.get(p.event.id) ?? "",
+          ...recapNote(noteOf.get(p.event.id)),
           ageDays: p.ageDays,
           sentiment: sentimentSummaryOf(p.confirmed.filter((m) => m.role !== "own")),
           liveSummary: liveSummaryOf(p.confirmed, p.viewpoints),
@@ -810,7 +821,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             spikes,
             ...(linkedRep ? { turnout: linkedRep.turnout, city: linkedRep.city, band: linkedRep.band } : {}),
             headline,
-            note: noteOf.get(watchKey) ?? "",
+            ...recapNote(noteOf.get(watchKey)),
             ageDays,
             sentiment: sentimentSummaryOf(structured.confirmed.filter((m) => m.role !== "own")),
             liveSummary: liveSummaryOf(structured.confirmed, structured.viewpoints),
@@ -834,20 +845,31 @@ export function echoOf(ctx: Ctx): EchoModel {
           const canAddLink = canManage;
 
           const creatorPostReceipts = creatorDid
-            ? data.postNotes
-                .filter((n) => n.by === creatorDid)
-                .flatMap((n) =>
-                  (n.body.receipts ?? [])
-                    .filter((r) => Boolean(r.url))
-                    .map((r) => ({
+            ? postNotes.flatMap((n) => {
+                const credited = creatorMatches(n.body.creator, creatorDid, view);
+                const ownAccount = n.by === creatorDid;
+                if (!credited && !ownAccount) return [];
+                return (n.body.receipts ?? []).flatMap((r) => {
+                  if (!isCreditUrl(r.url)) return [];
+                  const handle = r.handle?.toLowerCase().replace(/^@/, "");
+                  if (
+                    !credited &&
+                    (!handle || !body.handles.some((h) => h.pf === r.platform && h.handle.toLowerCase().replace(/^@/, "") === handle))
+                  )
+                    return [];
+                  return [
+                    {
+                      post: { ref: ref(n.by, n.key), credited },
                       by: n.by,
                       at: n.at,
-                      text: n.body.text.slice(0, 180),
+                      text: postText(n.body).slice(0, 180),
                       platform: r.platform,
                       url: r.url,
                       ...(r.handle ? { handle: r.handle } : {}),
-                    })),
-                )
+                    },
+                  ];
+                });
+              })
             : [];
 
           const rawMentions = foldMentionsForTarget({
@@ -857,7 +879,6 @@ export function echoOf(ctx: Ctx): EchoModel {
             zone,
             ownAccounts: body.handles.map((h) => h.handle),
             ownDomains: body.domains ?? [],
-            hostDids: creatorDid ? [creatorDid] : [],
             managers,
             mentions: data.mentions,
             judges: data.judges,
@@ -912,7 +933,7 @@ export function echoOf(ctx: Ctx): EchoModel {
             excluded,
             excludedCount: excluded.length,
             outward,
-            note: noteOf.get(watchKey) ?? "",
+            ...recapNote(noteOf.get(watchKey)),
             sentiment: sentimentSummaryOf(creatorFold.externalPosts),
             liveSummary: liveSummaryOf(creatorFold.externalPosts, creatorDraft?.viewpoints),
           };
@@ -972,6 +993,7 @@ export function echoOf(ctx: Ctx): EchoModel {
           band: rep.band,
           headline: rep.headline,
           note: rep.note,
+          ...(rep.noteCredits ? { noteCredits: rep.noteCredits } : {}),
           ageDays: rep.ageDays,
           ...(rep.sentiment ? { sentiment: rep.sentiment } : {}),
           ...(rep.liveSummary ? { liveSummary: rep.liveSummary } : {}),
@@ -1037,7 +1059,8 @@ export function echoOf(ctx: Ctx): EchoModel {
         })
         .map((did) => {
           const handle = gardenHandleByDid.get(did);
-          return handle ? { did, handle } : { did };
+          const name = view.openSeats?.[did];
+          return { did, ...(handle ? { handle } : {}), ...(name ? { name } : {}) };
         });
 
       const viewerRole: EchoViewerRole = isSteward
@@ -1050,9 +1073,9 @@ export function echoOf(ctx: Ctx): EchoModel {
 
       siblingTitles = new Map(allCalendar.map((h) => [h.ref, h.body.title]));
       const followup = deriveEchoFollowup(watchReports, reports);
-      const visiblePostReceipts = data.postNotes
+      const visiblePostReceipts = postNotes
         .filter((n) => isSteward || (me !== undefined && resolveCityDid(view, n.by) === me))
-        .flatMap((n) => (n.body.receipts ?? []).filter((r) => Boolean(r.url)));
+        .flatMap((n) => (n.body.receipts ?? []).filter((r) => isCreditUrl(r.url)));
       const discoveredAccounts = discoverUntrackedPostAccounts(visiblePostReceipts, followup.accounts);
 
       last = kept(last, {
@@ -1483,7 +1506,8 @@ export function echoOf(ctx: Ctx): EchoModel {
       return updated;
     },
 
-    async keep(targetId, keys, hide) {
+    async keep(targetId, keys, hide, credits) {
+      if (keys.length !== 1 && (credits.creator || credits.creditText)) throw new Error("Choose a single link to credit.");
       await unitReady(slice);
       const w = requireWatchManager(targetId);
       const selected = new Set(keys);
@@ -1502,7 +1526,8 @@ export function echoOf(ctx: Ctx): EchoModel {
             url: m.url,
             ...(eventField ? { event: eventField } : {}),
             ...(m.quote ? { about: m.quote.slice(0, 1000) } : {}),
-            ...(m.author ? { sharer: { who: m.author.slice(0, 40), url: m.url.slice(0, 500) } } : {}),
+            ...(m.post ? { from: [m.post.ref] } : {}),
+            ...credits,
           },
         });
         if (hide && me) {
@@ -1512,23 +1537,24 @@ export function echoOf(ctx: Ctx): EchoModel {
       await unitReady(slice);
     },
 
-    async saveNote(targetId, text) {
+    async saveNote(targetId, text, credits, from) {
       await localReady;
       await unitReady(slice);
       const w = requireWatchManager(targetId);
       const cut = text.slice(0, NOTE_MAX);
-      await Notes.put(ctx.data, w.id, { text: cut });
+      const note = { text: cut, ...credits, ...(from?.length ? { from: [...new Set(from)] } : {}) };
+      await Notes.put(ctx.data, w.id, note);
       const next = new Map(notesCell.getSnapshot());
-      next.set(w.id, cut);
+      next.set(w.id, note);
       notesCell.set(next);
     },
 
-    async publishNote(targetId, title, text) {
+    async publishNote(targetId, title, text, credits, from) {
       await unitReady(slice);
       const w = requireWatchManager(targetId);
       const cleanText = text.trim().slice(0, NOTE_MAX);
       if (!cleanText) return;
-      const cleanTitle = (title.trim() || `${w.title} · 复盘手记`).slice(0, 120);
+      const cleanTitle = (title.trim() || `${w.title} · Recap note`).slice(0, 120);
       const itemKey = newKey(ctx.clock.now(), `echo-note:${w.id}`);
       const eventField = w.kind === "event" ? (w.eventRef ?? (echo.getSnapshot().reports.has(w.id) ? w.id : undefined)) : undefined;
       await Materials.put(ctx.store, {
@@ -1538,6 +1564,8 @@ export function echoOf(ctx: Ctx): EchoModel {
           kind: "note",
           title: cleanTitle,
           text: cleanText,
+          ...credits,
+          ...(from?.length ? { from: [...new Set(from)] } : {}),
           ...(eventField ? { event: eventField } : {}),
         },
       });

@@ -1,4 +1,14 @@
-import { type Infer, local, record, type Schema, s, utf8 } from "@pol/app-kit";
+import {
+  creatorFields,
+  type Infer,
+  local,
+  type PostNoteRecord,
+  PostNotes as PublishedPosts,
+  record,
+  type Schema,
+  s,
+  utf8,
+} from "@pol/app-kit";
 import { CAT_MAX, NOTE_MAX } from "./model.ts";
 
 const words = (max: number, count: number) => s.array(s.string(max), count);
@@ -172,14 +182,21 @@ const PostReceipt = s.object({
   url: s.string(2000),
   handle: s.optional(s.string(120)),
 });
-const PostNoteSchema = s.object({
+const LegacyNote = s.object({
+  ...creatorFields,
   text: s.string(20_000),
   channel: s.optional(s.string(40)),
   event: s.optional(s.string(600)),
   receipts: s.optional(s.array(PostReceipt, 16)),
 });
-export const PostNotes = record("post/note", PostNoteSchema);
-export type PostNoteBody = Infer<typeof PostNoteSchema>;
+export type PostNoteBody = PostNoteRecord | Infer<typeof LegacyNote>;
+export const PostNotes = record("post/note", {
+  is: (body): body is PostNoteBody => PublishedPosts.fits(body) || (LegacyNote.is(body) && !("segments" in body)),
+});
+
+export function postText(body: PostNoteBody): string {
+  return body.text || ("segments" in body ? body.segments.join("\n\n") : "");
+}
 
 export const Prefs = local(
   "echo/pref",
@@ -190,7 +207,9 @@ export const Prefs = local(
   }),
 );
 
-export const Notes = local("echo/note", s.object({ text: s.string(NOTE_MAX) }));
+const NoteSchema = s.object({ text: s.string(NOTE_MAX), ...creatorFields, from: s.optional(s.array(s.text(600), 60)) });
+export type LocalNote = Infer<typeof NoteSchema>;
+export const Notes = local("echo/note", NoteSchema);
 
 const SHA256_K = [
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,

@@ -1,5 +1,5 @@
 import { parseRef, ref } from "@pol/app-kit";
-import type { MaterialItem, PostDraft } from "./model.ts";
+import { type MaterialItem, materialEvent, type PostDraft } from "./model.ts";
 
 export interface RecapEdition {
   readonly edition?: "story" | "manuscript";
@@ -40,11 +40,12 @@ export function recapEdition(draft: PostDraft, drafts?: ReadonlyMap<string, Post
 export function archivePairs(materials: readonly MaterialItem[], articleIds: ReadonlySet<string>): ReadonlyMap<string, string> {
   const events = new Map<string, { decks: MaterialItem[]; notes: Map<string, MaterialItem> }>();
   for (const item of materials) {
-    if (!item.eventRef || !articleIds.has(item.ref)) continue;
-    const group = events.get(item.eventRef) ?? { decks: [], notes: new Map<string, MaterialItem>() };
+    const event = materialEvent(item);
+    if (!event || !articleIds.has(item.ref)) continue;
+    const group = events.get(event) ?? { decks: [], notes: new Map<string, MaterialItem>() };
     if (item.deck) group.decks.push(item);
     else if (item.kind === "text") group.notes.set(item.ref, item);
-    events.set(item.eventRef, group);
+    events.set(event, group);
   }
   const pairs = new Map<string, string>();
   for (const { decks, notes } of events.values()) {

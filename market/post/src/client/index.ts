@@ -15,7 +15,7 @@ import type {
   SocialPlatform,
   ThreadSegment,
 } from "../model.ts";
-import { mediaForPlatform } from "../model.ts";
+import { creditsOf, mediaForPlatform, relationsOf } from "../model.ts";
 import { draftHasVideo } from "../video.ts";
 import { copyText, readFileBytes, renderCarouselPack, renderWaveQuoteJpeg } from "./cards.ts";
 import { type PostEventFace, PostNext, PostPromote } from "./event.tsx";
@@ -101,17 +101,20 @@ export function apply(ctx: Context): void {
   const face = (): PostFace => ({
     hooks: { studio: model.sources.studio, names, signIn },
     clearSignIn,
-    createDraft: async (initialText, scheduledAt, targets) =>
+    createDraft: async (initialText, scheduledAt, targets, relations) =>
       (
         await cmds.create({
           ...(typeof initialText === "string" ? { text: initialText } : Array.isArray(initialText) ? { segments: initialText } : {}),
           ...(scheduledAt !== undefined ? { scheduledAt } : {}),
           ...(targets ? { targets } : {}),
+          ...relationsOf(relations ?? {}),
         })
       ).id,
     saveDraft: async (draft) => {
       await cmds.update({
         id: draft.id,
+        clearCredits: true,
+        ...creditsOf(draft),
         ...(draft.format !== undefined ? { format: draft.format } : {}),
         ...(draft.title !== undefined ? { title: draft.title } : {}),
         ...(draft.lead !== undefined ? { lead: draft.lead } : {}),
@@ -225,6 +228,9 @@ export function apply(ctx: Context): void {
     },
     unscheduleDraft: async (draftId) => {
       await cmds.unschedule({ id: draftId });
+    },
+    setCredits: async (id, credits) => {
+      await cmds.setCredits({ id, ...creditsOf(credits) });
     },
     takeDownNote: async (key) => {
       await cmds.takeDown({ id: key });
@@ -393,6 +399,7 @@ export function apply(ctx: Context): void {
           readFile: async (cid) => (await cmds.readFile({ cid })).bytes,
           upsertReceipt: async (input) =>
             cmds.upsertReceipt({
+              ...creditsOf(input),
               ...(input.viewerDid !== undefined ? { viewerDid: input.viewerDid } : {}),
               ...(input.cityDid !== undefined ? { cityDid: input.cityDid } : {}),
               ...(input.draftId ? { draftId: input.draftId } : {}),
@@ -448,6 +455,7 @@ export function apply(ctx: Context): void {
               segments.push({ id: `seg-${idx + 1}`, text: seg.text, media });
             }
             const created = await cmds.create({
+              ...creditsOf(input),
               segments: segments.map((s) => s.text),
               scheduledAt: runAt,
               targets: [...input.targets],

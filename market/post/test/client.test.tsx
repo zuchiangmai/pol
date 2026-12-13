@@ -100,6 +100,7 @@ test("post interface plugin registers into main when model arrives and unregiste
     scheduleDraft: async () => ({ sentCount: 0, errors: [] }),
     unscheduleDraft: async () => {},
     takeDownNote: async () => {},
+    setCredits: async () => {},
     refreshConnections: async () => {},
     syncRecaps,
     startPlatformAuth: async () => ({ kind: "oauth", url: "https://example.com/oauth" }),

@@ -1,4 +1,6 @@
+import { type CreatorCredits, personSlug, resolvedCreators } from "@pol/app-kit";
 import type { InternalRoute } from "@pol/contract/routes";
+import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { EntityView, PostScope } from "../entities.ts";
 import type {
@@ -6,6 +8,7 @@ import type {
   ConnectPlatformInput,
   PlatformStatus,
   PostDraft,
+  PostSnapshot,
   PublishedNote,
   ReplyEntry,
   SetAccountGrantInput,
@@ -14,6 +17,7 @@ import type {
   SocialGrantRole,
   SocialPlatform,
 } from "../model.ts";
+import { creditsOf } from "../model.ts";
 import type { PostTranslate } from "./loupe.tsx";
 
 const PLATFORM_NAMES: Readonly<Record<SocialPlatform, string>> = {
@@ -479,6 +483,9 @@ export function InboxModule(props: InboxModuleProps): ReactNode {
 }
 
 interface SentModuleProps {
+  readonly people: CreatorEditorProps["people"];
+  readonly city: PostSnapshot;
+  readonly setCredits: ((key: string, credits: CreatorCredits) => Promise<void>) | undefined;
   readonly notes: readonly PublishedNote[];
   readonly closed?: boolean;
   readonly t: PostTranslate;
@@ -490,6 +497,22 @@ interface SentModuleProps {
 export function SentModule(props: SentModuleProps): ReactNode {
   const { notes, closed = false, t, onRepurposeToThread, onDeleteNote } = props;
   const [confirmDeleteKey, setConfirmDeleteKey] = useState("");
+  const { city, people, setCredits } = props;
+  const [editing, setEditing] = useState<{ key: string; value: CreatorCredits }>();
+  const [saving, setSaving] = useState(false);
+  const [creditError, setCreditError] = useState("");
+  const save = async () => {
+    if (!setCredits || !editing || saving) return;
+    setSaving(true);
+    try {
+      await setCredits(editing.key, editing.value);
+      setEditing(undefined);
+    } catch (err) {
+      setCreditError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="ps-module-page">
@@ -506,6 +529,41 @@ export function SentModule(props: SentModuleProps): ReactNode {
       ) : (
         notes.map((n) => (
           <div key={n.key} className="ps-sent-card">
+            {editing?.key === n.key && !closed && city.me === n.by ? (
+              <>
+                <CreatorEditor
+                  value={editing.value}
+                  people={people}
+                  disabled={saving}
+                  onChange={(value) => setEditing({ key: n.key, value })}
+                />
+                {creditError ? <p role="alert">{creditError}</p> : null}
+                <button type="button" className="ps-ghost-btn accent" disabled={saving} onClick={() => void save()}>
+                  {t("Save")}
+                </button>
+                <button type="button" className="ps-ghost-btn" disabled={saving} onClick={() => setEditing(undefined)}>
+                  {t("Cancel")}
+                </button>
+              </>
+            ) : n.creator?.length || n.creditText ? (
+              <div className="ps-sent-credits">
+                {resolvedCreators(n.creator, city).map((creator) => {
+                  const person = people.find((p) => p.did === creator.did);
+                  const label =
+                    creator.name && !creator.name.startsWith("did:") ? creator.name : (person?.name ?? creator.name ?? creator.did);
+                  const href = person ? `/@${personSlug(person.did, person.handle, city.residents).replace(/^@/, "")}` : creator.url;
+                  const key = JSON.stringify(creator);
+                  return href ? (
+                    <a key={key} href={href}>
+                      {label}
+                    </a>
+                  ) : (
+                    <span key={key}>{label}</span>
+                  );
+                })}
+                {n.creditText ? <small>{n.creditText}</small> : null}
+              </div>
+            ) : null}
             <div
               style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}
             >
@@ -530,6 +588,18 @@ export function SentModule(props: SentModuleProps): ReactNode {
             </div>
             <div style={{ fontSize: 14.5, lineHeight: 1.62, whiteSpace: "pre-wrap" }}>{n.segments.join("\n\n").slice(0, 420)}</div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+              {!closed && setCredits && city.me === n.by && !editing ? (
+                <button
+                  type="button"
+                  className="ps-ghost-btn"
+                  onClick={() => {
+                    setEditing({ key: n.key, value: creditsOf(n) });
+                    setCreditError("");
+                  }}
+                >
+                  {t("Edit Credits")}
+                </button>
+              ) : null}
               <button type="button" className="ps-ghost-btn accent" onClick={() => onRepurposeToThread(n)}>
                 {t("To Thread")}
               </button>

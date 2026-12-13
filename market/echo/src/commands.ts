@@ -6,6 +6,8 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  type CreatorCredits,
+  creatorFields,
   defineCommands,
   type NextStepResolver,
   recordCodeMap,
@@ -48,6 +50,10 @@ interface EchoRefusalCatalog {
   readonly unknownEvent: string;
 }
 
+function noteCredits({ creator, creditText }: CreatorCredits): CreatorCredits {
+  return { ...(creator ? { creator } : {}), ...(creditText ? { creditText } : {}) };
+}
+
 export interface EchoCommandOps {
   readonly refused: EchoRefusalCatalog;
   readEcho(): Promise<Echo>;
@@ -62,9 +68,9 @@ export interface EchoCommandOps {
   addLink(targetId: string, url: string, opts?: EchoAddLinkOptions): Promise<void>;
   judge(targetId: string, keys: readonly string[], verdict: EchoVerdict, role?: EchoMentionRole, meta?: EchoJudgeMeta): Promise<void>;
   revisit(targetId: string): Promise<number>;
-  keep(targetId: string, keys: readonly string[], hide: boolean): Promise<void>;
-  saveNote(targetId: string, text: string): Promise<void>;
-  publishNote(targetId: string, title: string, text: string): Promise<void>;
+  keep(targetId: string, keys: readonly string[], hide: boolean, credits: CreatorCredits): Promise<void>;
+  saveNote(targetId: string, text: string, credits: CreatorCredits, from?: readonly string[]): Promise<void>;
+  publishNote(targetId: string, title: string, text: string, credits: CreatorCredits, from?: readonly string[]): Promise<void>;
   suggest(targetId: string, terms: readonly string[]): Promise<string[]>;
   listen(eventId: string, seed: EchoSeed, maxCalls: number): Promise<void>;
   listenWatch(watchId: string, maxCalls: number): Promise<void>;
@@ -1176,7 +1182,8 @@ export function echoCommands(ops: EchoCommandOps) {
       effect: "write",
       args: s.object({
         target: s.doc(s.text(600), "Watch or event ID, slug, or short code"),
-        keys: s.doc(s.array(s.text(200), 100), "Mention keys to archive"),
+        ...creatorFields,
+        keys: s.doc(s.array(s.text(200), 100), "Mention keys to archive. Supply credits for a single item only."),
         hide: s.optional(s.doc(s.boolean(), "Hide newly archived items from default feed")),
       }),
       ret: s.object({
@@ -1190,7 +1197,7 @@ export function echoCommands(ops: EchoCommandOps) {
       },
       run: (args) =>
         withTarget(args.target, "Verify manager permissions and retry echo.keep.", async (resolved) => {
-          await ops.keep(resolved, args.keys, args.hide === true);
+          await ops.keep(resolved, args.keys, args.hide === true, noteCredits(args));
           return { target: resolved, code: await codeAfter(resolved), archived: args.keys.length };
         }),
     }),
@@ -1199,7 +1206,9 @@ export function echoCommands(ops: EchoCommandOps) {
       effect: "write",
       args: s.object({
         target: s.doc(s.text(600), "Watch or event ID, slug, or short code"),
+        ...creatorFields,
         text: s.doc(s.string(NOTE_MAX), "Recap note text"),
+        from: s.optional(s.doc(s.array(s.text(600), 60), "Materials used to write the recap")),
       }),
       ret: s.object({
         target: s.string(),
@@ -1212,7 +1221,7 @@ export function echoCommands(ops: EchoCommandOps) {
       },
       run: (args) =>
         withTarget(args.target, "Verify manager permissions and retry echo.saveNote.", async (resolved) => {
-          await ops.saveNote(resolved, args.text);
+          await ops.saveNote(resolved, args.text, noteCredits(args), args.from);
           return { target: resolved, code: await codeAfter(resolved), length: args.text.length };
         }),
     }),
@@ -1221,6 +1230,8 @@ export function echoCommands(ops: EchoCommandOps) {
       effect: "write",
       args: s.object({
         target: s.doc(s.text(600), "Watch or event ID, slug, or short code"),
+        ...creatorFields,
+        from: s.optional(s.doc(s.array(s.text(600), 60), "Materials used to write the recap")),
         title: s.optional(s.doc(s.string(120), "Archive note title")),
         text: s.doc(s.text(NOTE_MAX), "Recap note body"),
       }),
@@ -1235,7 +1246,7 @@ export function echoCommands(ops: EchoCommandOps) {
       },
       run: (args) =>
         withTarget(args.target, "Verify manager permissions and retry echo.publishNote.", async (resolved) => {
-          await ops.publishNote(resolved, args.title ?? "", args.text);
+          await ops.publishNote(resolved, args.title ?? "", args.text, noteCredits(args), args.from);
           return { target: resolved, code: await codeAfter(resolved), published: true };
         }),
     }),

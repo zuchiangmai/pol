@@ -2,9 +2,19 @@ import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMateria
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { ArrowLeft, Check, Copy, Link2, Maximize2, PanelLeftClose, Plus, Search, SlidersHorizontal, Star, Upload, X } from "lucide-react";
 import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { DeckSlideAttachment, DraftFormat, MaterialItem, MediaAttachment, MediaOrigin, PostDraft, TapeQuote } from "../model.ts";
+import type {
+  DeckSlideAttachment,
+  DraftFormat,
+  MaterialItem,
+  MediaAttachment,
+  MediaOrigin,
+  PostDeckChapter,
+  PostDraft,
+  TapeQuote,
+} from "../model.ts";
 import { extractDeckAssetsForDraft, type OpenedDeckSlides, openDeckSlides } from "./deck-slides.ts";
 import type { PostTranslate } from "./loupe.tsx";
+import { useManuscript } from "./manuscript.tsx";
 import type { ShelfPane, SourceCategory } from "./page.tsx";
 
 export const DRAG_MATERIAL_MIME = "application/x-pol-article-item";
@@ -130,7 +140,7 @@ interface ArticleSideArchiveProps {
   readonly onOpenCropMaterial: (item: MaterialItem) => void;
   readonly onMakeQuoteCard: (quote: TapeQuote, item: MaterialItem) => Promise<void>;
   readonly onLoadQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
-  readonly onLoadDeckChapters?: (itemId: string) => Promise<readonly DeckChapter[]>;
+  readonly onLoadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly onReadMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   readonly onSaveMedia: (
     bytes: Uint8Array,
@@ -141,6 +151,7 @@ interface ArticleSideArchiveProps {
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
     readonly format: DraftFormat;
+    readonly preferredLang?: string;
     readonly chapters: readonly DeckChapter[];
     readonly slides: readonly DeckSlideAttachment[];
     readonly slideTexts: Readonly<Record<number, string>>;
@@ -799,7 +810,7 @@ function SideReferenceReader(props: {
   readonly onOpenCropMaterial: (item: MaterialItem) => void;
   readonly onMakeQuoteCard: (quote: TapeQuote, item: MaterialItem) => Promise<void>;
   readonly onLoadQuotes: (itemId: string) => Promise<readonly TapeQuote[]>;
-  readonly onLoadDeckChapters?: (itemId: string) => Promise<readonly DeckChapter[]>;
+  readonly onLoadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly onReadMaterialFile?: (cid: string) => Promise<Uint8Array | undefined>;
   readonly onSaveMedia: (
     bytes: Uint8Array,
@@ -810,6 +821,7 @@ function SideReferenceReader(props: {
   readonly onConvertDeck: (input: {
     readonly item: MaterialItem;
     readonly format: DraftFormat;
+    readonly preferredLang?: string;
     readonly chapters: readonly DeckChapter[];
     readonly slides: readonly DeckSlideAttachment[];
     readonly slideTexts: Readonly<Record<number, string>>;
@@ -841,7 +853,9 @@ function SideReferenceReader(props: {
   const readerWrapRef = useRef<HTMLDivElement>(null);
 
   const [slidePage, setSlidePage] = useState(1);
-  const [chapters, setChapters] = useState<readonly DeckChapter[]>([]);
+  const { preferredLang, selector } = useManuscript(item, t);
+  const [chapters, setChapters] = useState<readonly PostDeckChapter[]>([]);
+  const textRef = isDeck ? (chapters[0]?.articleRef ?? item.ref) : item.ref;
   const [loadingDeck, setLoadingDeck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [openedDeck, setOpenedDeck] = useState<OpenedDeckSlides | undefined>(undefined);
@@ -918,10 +932,10 @@ function SideReferenceReader(props: {
       });
 
     const loadAll = async (): Promise<void> => {
-      let remoteChapters: readonly DeckChapter[] = [];
+      let remoteChapters: readonly PostDeckChapter[] = [];
       try {
         if (loadDeckChaptersRef.current) {
-          remoteChapters = await loadDeckChaptersRef.current(activeItemId).catch(() => []);
+          remoteChapters = await loadDeckChaptersRef.current(activeItemId, preferredLang).catch(() => []);
         }
         if (!cancelled) {
           setChapters(remoteChapters.length > 0 ? remoteChapters : buildFallback());
@@ -943,7 +957,7 @@ function SideReferenceReader(props: {
       }
       if (activeSlides) {
         setOpenedDeck(activeSlides);
-        if (remoteChapters.length <= 1 && activeSlides.slideTexts.size > 1) {
+        if (!remoteChapters[0]?.articleRef && remoteChapters.length <= 1 && activeSlides.slideTexts.size > 1) {
           setChapters(buildFallback(activeSlides));
         }
       }
@@ -954,7 +968,7 @@ function SideReferenceReader(props: {
       cancelled = true;
       activeSlides?.close();
     };
-  }, [isDeck, item.id]);
+  }, [isDeck, item.id, preferredLang]);
 
   const totalPages = Math.max(1, openedDeck?.count ?? item.deck?.pages ?? Math.max(1, deckImageFiles.length));
 
@@ -1033,6 +1047,7 @@ function SideReferenceReader(props: {
       await onConvertDeck({
         item,
         format: "article",
+        ...(preferredLang ? { preferredLang } : {}),
         chapters: extracted.chapters,
         slides: extracted.slides,
         slideTexts: extracted.slideTexts,
@@ -1088,7 +1103,7 @@ function SideReferenceReader(props: {
           <button
             type="button"
             onClick={() => {
-              onInsertQuote(selPop.text, displayTitle, item.ref);
+              onInsertQuote(selPop.text, displayTitle, textRef);
               setClippedCount((c) => c + 1);
               setSelPop(null);
             }}
@@ -1098,7 +1113,7 @@ function SideReferenceReader(props: {
           <button
             type="button"
             onClick={() => {
-              onInsertText(selPop.text, item.ref);
+              onInsertText(selPop.text, textRef);
               setClippedCount((c) => c + 1);
               setSelPop(null);
             }}
@@ -1160,6 +1175,7 @@ function SideReferenceReader(props: {
             </div>
 
             <div className="ps-ref-passages">
+              {selector}
               {loadingDeck ? (
                 <p className="ps-empty-note">{t("Loading chapters…")}</p>
               ) : (
@@ -1179,7 +1195,7 @@ function SideReferenceReader(props: {
                             type="button"
                             className="ps-mat-btn"
                             onClick={() => {
-                              onInsertQuote(entry.text, `${displayTitle} · P${ch.slide}`, item.ref);
+                              onInsertQuote(entry.text, `${displayTitle} · P${ch.slide}`, textRef);
                               setClippedCount((c) => c + 1);
                             }}
                           >
@@ -1189,7 +1205,7 @@ function SideReferenceReader(props: {
                             type="button"
                             className="ps-mat-btn"
                             onClick={() => {
-                              onInsertText(entry.text, item.ref);
+                              onInsertText(entry.text, textRef);
                               setClippedCount((c) => c + 1);
                             }}
                           >

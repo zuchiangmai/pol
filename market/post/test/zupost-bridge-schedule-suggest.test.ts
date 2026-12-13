@@ -324,6 +324,8 @@ test("ZUPOST_SCHEDULE_DRAFT reuses existing Archive CIDs, uploads base64 local m
         title: "Longevity Recap Thread",
         eventId: "did:zu:host~ev-longevity",
         fromRefs: ["did:zu:ada~stage-photo"],
+        creator: [{ name: "Speaker" }],
+        creditText: "With help from the event team.",
         channel: "zuzalu",
         targets: [{ platform: "bsky", account: "did:plc:ada", owner: "me" }],
         segments: [
@@ -401,6 +403,7 @@ test("ZUPOST_SCHEDULE_DRAFT reuses existing Archive CIDs, uploads base64 local m
       expect(savedDraft?.title).toBe("Longevity Recap Thread");
       expect(savedDraft?.event).toBe("did:zu:host~ev-longevity");
       expect(savedDraft?.from).toEqual(["did:zu:ada~stage-photo"]);
+      expect(savedDraft).toMatchObject({ creator: validBase.creator, creditText: validBase.creditText });
       expect(savedDraft?.channel).toBe("zuzalu");
       expect(savedDraft?.segments).toHaveLength(2);
       expect(savedDraft?.segments[0]).toMatchObject({

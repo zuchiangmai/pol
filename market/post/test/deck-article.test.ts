@@ -130,6 +130,7 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const deckItemId = `arc:${ADA}~deck-infofi`;
   const chapters = await model.loadDeckChapters(deckItemId, "zh-Hans");
   expect(chapters.length).toBe(2);
+  expect(chapters[0]).toMatchObject({ articleRef: `${ADA}~deck-infofi-zh` });
   expect(chapters[0]?.slide).toBe(1);
   expect(chapters[1]?.slide).toBe(2);
 
@@ -146,7 +147,7 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const created = snapOffline.drafts.find((d) => d.id === draftId);
   expect(created?.format).toBe("article");
   expect(created?.title).toBe("从预测市场到信息金融");
-  expect(created?.from).toEqual([`${ADA}~deck-infofi`]);
+  expect(created?.from).toEqual([`${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`]);
   expect((created?.blocks ?? []).filter((b) => b.kind === "image").length).toBe(2);
 
   const distilled = articleToThreadSegments(created!, NOW);
@@ -194,7 +195,7 @@ test("converts Illustrated Deck (with arc/article) offline into article & thread
   const notes = device.records("post/note");
   expect(notes.length).toBe(1);
   expect(notes[0]?.body).toMatchObject({
-    from: [`${ADA}~deck-infofi`],
+    from: [`${ADA}~deck-infofi`, `${ADA}~deck-infofi-zh`],
     receipts: [{ platform: "x", id: "tw-long-1", url: "https://x.com/ada_notes/status/9001" }],
   });
 });

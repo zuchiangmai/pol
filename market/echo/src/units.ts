@@ -1,6 +1,7 @@
 import {
   archiveFilesFromHeld,
   archiveFromHeld,
+  archivePublicAccess,
   type CityView,
   calendarFromHeld,
   EMPTY_PATHS,
@@ -13,6 +14,7 @@ import {
   type HeldRecord,
   HostLists,
   type Item,
+  isCreditUrl,
   Joins,
   latest,
   type Material,
@@ -20,6 +22,8 @@ import {
   Pages,
   type Paths,
   parseHeld,
+  postNoteArchiveKey,
+  ref,
   retractPath,
   Seen,
   type SitePage,
@@ -75,6 +79,7 @@ interface EchoSlice {
   readonly sitePages: readonly Item<SitePage>[];
   readonly gardenNames: readonly Item<object>[];
   readonly postNotes: readonly Item<PostNoteBody>[];
+  readonly visiblePosts: (city: CityView, events: readonly Happening[]) => readonly Item<PostNoteBody>[];
   readonly watches: readonly Item<WatchBody>[];
   readonly drafts: readonly Item<DraftBody>[];
   readonly seeds: readonly Item<SeedBody>[];
@@ -135,6 +140,7 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
       const events = v02.with(Events, realEvents);
       const joins = v02.with(Joins, realJoins);
       const hosts = v02.with(HostLists, realHosts);
+      const postNotes = parseHeld(all, PostNotes, city);
       return {
         events,
         joins,
@@ -152,7 +158,24 @@ export function echoUnit(city: string): Unit<Paths<HeldRecord>, EchoSlice> {
         takes: parseHeld(all, Takes, city),
         sitePages: parseHeld(all, Pages, city),
         gardenNames: parseHeld(all, Names, city),
-        postNotes: parseHeld(all, PostNotes, city),
+        postNotes,
+        visiblePosts(view, events) {
+          const visible = archivePublicAccess(all, view, events, v02.here);
+          const publicEvents = new Set(
+            events
+              .filter(
+                (ev) => ev.standing === "on" && !ev.binned && ev.body.scope !== "link" && (ev.body.scope !== "polis" || view.resident),
+              )
+              .map((ev) => ev.ref),
+          );
+          return postNotes.filter(
+            ({ by, key, body, pending }) =>
+              !pending &&
+              body.receipts?.some((r) => isCreditUrl(r.url)) &&
+              (!body.event || publicEvents.has(v02.here(body.event))) &&
+              visible(by, [ref(by, postNoteArchiveKey(key)), ref(by, key)], body.event, "post/note"),
+          );
+        },
         watches: parseHeld(all, Watches, city),
         drafts: parseHeld(all, Drafts, city),
         seeds: parseHeld(all, Seeds, city),

@@ -1,4 +1,4 @@
-import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
+import { personSlug, recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { type ReactNode, useState } from "react";
 import { liveSummaryOf } from "../followup.ts";
@@ -79,6 +79,7 @@ function resolveWatchView(s: Echo, rawId: string): EchoWatchView | undefined {
       band: r.band,
       headline: r.headline,
       note: r.note,
+      ...(r.noteCredits ? { noteCredits: r.noteCredits } : {}),
     };
   }
 
@@ -122,6 +123,7 @@ function resolveWatchView(s: Echo, rawId: string): EchoWatchView | undefined {
       band: r.band,
       headline: r.headline,
       note: r.note,
+      ...(r.noteCredits ? { noteCredits: r.noteCredits } : {}),
       ageDays: r.ageDays,
     };
     return fallback;
@@ -155,6 +157,9 @@ export function WatchReportView(
   const targetKey = watch?.id ?? canonicalId;
   const linkDraft = useStore((s) => s.linkDrafts[targetKey] ?? "");
   const noteDraft = useStore((s) => s.noteDrafts[targetKey]);
+  const noteCredits = useStore((s) => s.noteCredits[targetKey]);
+  const residents = useEcho((s) => s.residents);
+  const person = watch?.kind === "creator" ? residents.find((p) => p.did === watch.did) : undefined;
 
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -206,7 +211,21 @@ export function WatchReportView(
               <div className="ec-report-kicker">
                 <span className="ec-kind-tag creator">{t("Creator")}</span>
                 {watch.roleLabel ? <span>{creatorRoleText(watch.roleLabel, t)}</span> : null}
-                {watch.did ? <span className="ec-cat-pill">{t("Linked to city ID")}</span> : null}
+                {person ? (
+                  <a
+                    className="ec-cat-pill"
+                    href={
+                      "/@" +
+                      personSlug(
+                        person.did,
+                        person.handle,
+                        residents.map((p) => p.did),
+                      ).replace(/^@/, "")
+                    }
+                  >
+                    {t("Garden")}
+                  </a>
+                ) : null}
               </div>
               <h2 className="ec-report-title">{watch.title || t("No name")}</h2>
               {watch.about ? <p className="ec-headline">{watch.about}</p> : null}
@@ -480,6 +499,10 @@ export function WatchReportView(
         targetId={watch.id}
         targetTitle={watch.title}
         note={watch.note}
+        people={residents.map((p) => ({ ...p, name: p.name ?? p.handle ?? p.did }))}
+        credits={noteCredits ?? watch.noteCredits ?? {}}
+        mentions={watch.confirmed}
+        onCreditsChange={(value) => actions.setNoteCredits(watch.id, value)}
         canManage={watch.canManage}
         canPublish={!closed}
         {...(watch.kind === "event" && watch.band ? { band: watch.band } : {})}

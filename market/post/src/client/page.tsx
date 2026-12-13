@@ -1,7 +1,8 @@
-import { CAMERA_IMAGE_ACCEPT, type DeckChapter, isDeckMaterial, newKey } from "@pol/app-kit";
+import { CAMERA_IMAGE_ACCEPT, type CreatorCredits, type DeckChapter, isDeckMaterial, newKey, ref, resolvedCreators } from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
+import { CreatorEditor } from "@pol/ui-kit/creator-editor";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -65,7 +66,9 @@ import {
   type MediaOrigin,
   mediaForPlatform,
   type PlatformStatus,
+  type PostDeckChapter,
   type PostDraft,
+  type PostRelations,
   type PostSnapshot,
   type PublishedNote,
   type PublishOutcome,
@@ -107,6 +110,7 @@ import { EntityMatrixModal, InboxModule, ScheduleModule, SentModule } from "./vi
 
 export interface PostNames {
   readonly of: (did: string) => string;
+  readonly handle?: (did: string) => string | undefined;
 }
 
 export interface PostFace {
@@ -120,6 +124,7 @@ export interface PostFace {
     initialText?: string | readonly string[],
     scheduledAt?: number,
     targets?: readonly DraftTarget[],
+    relations?: PostRelations,
   ) => Promise<string>;
   readonly saveDraft: (draft: PostDraft) => Promise<void>;
   readonly duplicateDraft: (draftId: string) => Promise<string>;
@@ -155,6 +160,7 @@ export interface PostFace {
     resolveUrl?: (cid: string, mime: string) => string | undefined,
   ) => Promise<{ readonly sentCount: number; readonly errors: readonly string[] }>;
   readonly unscheduleDraft: (draftId: string) => Promise<void>;
+  readonly setCredits?: (key: string, credits: CreatorCredits) => Promise<void>;
   readonly takeDownNote: (key: string) => Promise<void>;
   readonly refreshConnections: () => Promise<void>;
   readonly syncRecaps?: (job?: string) => Promise<string | undefined>;
@@ -187,7 +193,7 @@ export interface PostFace {
   readonly createEventDraft: (event: string, kind: EventDraftMode, refs: readonly string[]) => Promise<string>;
   readonly backTo: (fallback: InternalRoute) => InternalRoute;
   readonly splitTextToSegments: (title: string, text: string) => Promise<readonly string[]>;
-  readonly loadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly DeckChapter[]>;
+  readonly loadDeckChapters?: (itemId: string, preferredLang?: string) => Promise<readonly PostDeckChapter[]>;
   readonly createDraftFromDeck?: (input: CreateDeckDraftInput) => Promise<string>;
   readonly stageDraftMedia?: (draftId: string) => Promise<Readonly<Record<string, string>>>;
   readonly recordManualPublish?: (input: RecordManualPublishInput) => Promise<string>;
@@ -415,6 +421,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     publishNow,
     scheduleAt,
     unscheduleDraft,
+    setCredits,
     takeDownNote,
     clearSignIn,
     refreshConnections,
@@ -448,6 +455,14 @@ export function PostPage(props: PostPageProps): ReactNode {
 
   const snap = useStudio((s) => s);
   const names = useNames((n) => n);
+  const people = useMemo(
+    () =>
+      (snap.residents ?? []).map((did) => {
+        const handle = names.handle?.(did);
+        return { did, name: snap.openSeats?.[did] ?? names.of(did), ...(handle ? { handle } : {}) };
+      }),
+    [snap.residents, snap.openSeats, names],
+  );
   const signInNotice = useSignIn((s) => s);
   const appTitle = useApps((apps) => apps.find((a) => a.name === "post")?.title ?? t("Post"));
   const cityName = useCity((c) => c.name || "zuzalu.ink");
@@ -776,8 +791,12 @@ export function PostPage(props: PostPageProps): ReactNode {
   const creditAuthorForRef = (fromRef?: string): string | undefined => {
     if (!autoCredit || !fromRef) return undefined;
     const matched = archiveMaterials.find((m) => m.ref === fromRef);
-    if (!matched || !matched.authorDid || matched.authorDid === snap.me) return undefined;
-    return names.of(matched.authorDid);
+    return (
+      resolvedCreators(matched?.creator, snap)
+        .map((p) => (p.name && !p.name.startsWith("did:") ? p.name : p.did ? (snap.openSeats?.[p.did] ?? names.of(p.did)) : ""))
+        .filter(Boolean)
+        .join(", ") || undefined
+    );
   };
 
   const insertTextIntoDraft = (text: string, fromRef?: string): void => {
@@ -1037,6 +1056,7 @@ export function PostPage(props: PostPageProps): ReactNode {
   const handleConvertDeckFromLoupe = async (input: {
     readonly item: MaterialItem;
     readonly format: DraftFormat;
+    readonly preferredLang?: string;
     readonly chapters: readonly DeckChapter[];
     readonly slides: readonly DeckSlideAttachment[];
     readonly slideTexts: Readonly<Record<number, string>>;
@@ -1045,6 +1065,7 @@ export function PostPage(props: PostPageProps): ReactNode {
     if (createDraftFromDeck) {
       const id = await createDraftFromDeck({
         itemId: input.item.id,
+        ...(input.preferredLang ? { preferredLang: input.preferredLang } : {}),
         format: input.format,
         slides: input.slides,
         slideTexts: input.slideTexts,
@@ -2436,6 +2457,19 @@ export function PostPage(props: PostPageProps): ReactNode {
                     </div>
                   </div>
 
+                  <div className="ps-draft-credit-bar">
+                    <CreatorEditor
+                      key={activeDraft.id}
+                      value={activeDraft}
+                      people={people}
+                      disabled={closed || busy}
+                      onChange={(credits) => {
+                        const { creator: _creator, creditText: _note, ...rest } = activeDraft;
+                        commitDraft({ ...rest, ...credits });
+                      }}
+                    />
+                  </div>
+
                   {isArticle ? (
                     <>
                       <SubstackArticleEditor
@@ -3198,13 +3232,18 @@ export function PostPage(props: PostPageProps): ReactNode {
       ) : (
         <SentModule
           notes={scopedNotes}
+          people={people}
+          city={snap}
+          setCredits={setCredits}
           closed={closed}
           t={t}
           onRepurposeToThread={(note: PublishedNote) => {
-            void createDraft(note.segments, undefined, scopeTargets(scope, views, snap.platforms)).then((id) => {
-              uiActions.setSelectedId(id);
-              uiActions.setModule("write");
-            });
+            void createDraft(note.segments, undefined, scopeTargets(scope, views, snap.platforms), { from: [ref(note.by, note.key)] }).then(
+              (id) => {
+                uiActions.setSelectedId(id);
+                uiActions.setModule("write");
+              },
+            );
           }}
           onDeleteNote={(key) => void takeDownNote(key)}
           onOpenExternal={openExternal}

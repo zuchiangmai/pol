@@ -56,11 +56,11 @@ export function apply(ctx: Context): void {
     keep: async (target, keys, hide) => {
       await cmds.keep({ target, keys, hide });
     },
-    saveNote: async (target, text) => {
-      await cmds.saveNote({ target, text });
+    saveNote: async (target, text, credits) => {
+      await cmds.saveNote({ target, text, ...credits });
     },
-    publishNote: async (target, title, text) => {
-      await cmds.publishNote({ target, title, text });
+    publishNote: async (target, title, text, credits) => {
+      await cmds.publishNote({ target, title, text, ...credits });
     },
     suggest: async (target, terms) => [...(await cmds.suggest({ target, terms })).queries],
     listen: async (target, seed, maxCalls) => {
