@@ -15,6 +15,32 @@ export interface ModelUsage {
   readonly costSource?: "provider" | "catalog";
 }
 
+export function projectedInput(target: ModelTarget, req: RoutedChatRequest, size: number, unitsPerToken: number, reserve = false) {
+  let text = size;
+  let vision = 0;
+  const allowance = imageTokenAllowance(target, reserve);
+  if (!allowance) return Math.ceil(size / unitsPerToken);
+  for (const message of req.messages) {
+    for (const image of message.images ?? []) {
+      if (!image.startsWith("data:image/")) continue;
+      const marker = ";base64,";
+      const i = image.indexOf(marker);
+      if (i < 0) continue;
+      text -= image.length - i - marker.length;
+      vision += allowance;
+    }
+  }
+  return Math.max(0, Math.ceil(text / unitsPerToken)) + vision;
+}
+
+function imageTokenAllowance({ provider, model }: ModelTarget, reserve: boolean): number | undefined {
+  const name = provider === "openrouter" ? model : `${provider}/${model}`;
+  if (/^(?:google|gemini)\/gemini-4-(neon|hydrogen)$/.test(name)) return reserve ? 2_240 : 1_120;
+  if (provider === "deepseek" && modelMetadata({ provider, model }).input?.includes("image")) return 1_024;
+  if (/^anthropic\/claude-(haiku|sonnet|opus)-5[.-]5$/.test(name)) return 4_784;
+  return undefined;
+}
+
 function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
@@ -74,7 +100,7 @@ export function meterChat(
   const inputTokens =
     input ??
     (total === undefined
-      ? Math.max(1, Math.ceil(JSON.stringify([req.messages, req.tools]).length / 4))
+      ? Math.max(1, projectedInput(target, req, JSON.stringify([req.messages, req.tools]).length, 4))
       : Math.max(0, total - outputTokens));
   const cacheReadTokens = Math.min(inputTokens, read);
   const cacheWriteTokens = Math.min(inputTokens - cacheReadTokens, write);

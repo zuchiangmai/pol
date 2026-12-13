@@ -7,6 +7,7 @@ import {
   callOpenAiCompatible,
   defaultCityRoutes,
   memoryLimits,
+  meterChat,
   ProviderError,
   Quota,
   QuotaLedger,
@@ -146,6 +147,180 @@ test("a failed charge, compatibility retry and fallback have separate reserves w
   expect(ai.totals()).toEqual({ spent: 170, pending: 0, held: 0, used: 170 });
   expect(ai.balance(city).spent).toBe(0);
 });
+test("direct Astra keeps the requested cap through billing without a legacy max_tokens field", async () => {
+  const { req, fetcher, responses, bodies, ai } = fixture();
+  responses.push(complete(0.00021));
+  await callOpenAiCompatible({
+    req: { ...req, maxTokens: 1000, think: false, temperature: 0.5 },
+    providerId: "openai",
+    providerLabel: "OpenAI",
+    model: "gpt-6.3-astra",
+    baseUrl: "https://api.openai.com/v1",
+    fetcher,
+    key: "demo",
+    timeoutMs: 1000,
+  });
+  const [body] = bodies.map((b) => JSON.parse(b));
+  expect(body).toMatchObject({ max_completion_tokens: 1000, reasoning_effort: "low" });
+  expect(body.max_tokens).toBeUndefined();
+  expect(body.temperature).toBeUndefined();
+  expect(ai.balance(payer)).toMatchObject({ held: 0, spent: 210 });
+});
+
+test("native Claude keeps images in the tool result they came from", async () => {
+  const { hub, req, responses, bodies } = fixture();
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "anthropic", model: "claude-sonnet-5-5" }, fallbacks: [] } });
+  responses.push(
+    Response.json({ content: [{ type: "text", text: "chart" }], stop_reason: "end_turn", usage: { input_tokens: 2000, output_tokens: 2 } }),
+  );
+  await hub.chat({
+    ...req,
+    turnRoutes: new Map(),
+    messages: [
+      { role: "user", content: "Look" },
+      { role: "assistant", content: "", tool_calls: [{ id: "read", type: "function", function: { name: "read", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "read", content: "chart.png", images: ["data:image/png;base64,QUJD"] },
+    ],
+  });
+  const last = JSON.parse(bodies[0] ?? "{}").messages.at(-1);
+  expect(last.content).toEqual([
+    {
+      type: "tool_result",
+      tool_use_id: "read",
+      content: [
+        { type: "text", text: "chart.png" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } },
+      ],
+    },
+  ]);
+});
+
+test("Claude 5.5 never receives a manual thinking budget or an inflated output cap", async () => {
+  const { hub, req, bodies, responses } = fixture();
+  for (const model of ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]) {
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: { provider: "anthropic", model }, fallbacks: [] } });
+    for (const think of [true, false]) {
+      responses.push(
+        Response.json({
+          content: [{ type: "text", text: "done" }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 10, output_tokens: 5 },
+        }),
+      );
+      await hub.chat({ ...req, maxTokens: 6000, think });
+    }
+  }
+  const sent = bodies.map((s) => JSON.parse(s));
+  expect(sent.map((s) => s.max_tokens)).toEqual(Array(6).fill(6000));
+  expect(sent.every((s) => s.thinking?.budget_tokens === undefined)).toBe(true);
+  expect(sent[1].thinking).toEqual({ type: "between_tools" });
+  expect(sent[3].thinking).toEqual({ type: "disabled" });
+  expect(sent[5].output_config).toMatchObject({ effort: "low" });
+});
+
+test.each([
+  ["gemini", "gemini-4-hydrogen"],
+  ["groq", "openai/gpt-oss-20b"],
+])("a direct %s fast call uses supported low effort", async (providerId, model) => {
+  const { req, fetcher, responses, bodies } = fixture();
+  responses.push(complete(0.00002));
+  await callOpenAiCompatible({
+    providerId,
+    providerLabel: providerId,
+    model,
+    req: { ...req, think: false },
+    baseUrl: "https://example.invalid",
+    fetcher,
+    key: "demo",
+    timeoutMs: 1000,
+  });
+  expect(bodies.map((b) => JSON.parse(b))).toMatchObject([{ model, reasoning_effort: "low", max_tokens: 256 }]);
+});
+
+test("large inline images count towards transport bytes but not text tokens, even across a failover", async () => {
+  const { hub, billing, responses, ai, held, bodies } = fixture(25_000);
+  const main = defaultCityRoutes().ai.main;
+  const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main, vision: neon, fallbacks: [neon] } });
+  const image = `data:image/png;base64,${"AAAA".repeat(830_000)}`;
+  const req = {
+    messages: [{ role: "user", content: "Read", images: [image] }],
+    billing: { ...billing, purpose: "vision" },
+    slot: "vision" as const,
+    turnRoutes: new Map(),
+    maxTokens: 512,
+  };
+  responses.push(Response.json({ error: { message: "busy" } }, { status: 429 }), complete(0.000175));
+  const result = await hub.chat(req);
+  expect(result.tokens).toBe(38);
+  expect(bodies.map((b) => JSON.parse(b).model)).toEqual([neon.model, main.model]);
+  expect(held[0]).toBeGreaterThanOrEqual(2240 * 3 + 512 * 15);
+  expect(held[0]).toBeLessThan(20_000);
+  expect(held[1]).toBeLessThan(2_000);
+  expect(ai.balance(payer)).toMatchObject({ spent: 175, pending: 0, held: 0 });
+  expect(ai.history(payer).items.map((row) => row.imageBytes)).toEqual([image.length, image.length]);
+  const missing = meterChat(neon, req, "done", undefined);
+  expect(missing.usage).toMatchObject({ estimated: true });
+  expect(missing.usage.inputTokens).toBeGreaterThanOrEqual(1120);
+  expect(missing.usage.inputTokens).toBeLessThan(1300);
+  await expect(hub.chat({ ...req, messages: [{ role: "user", content: "a".repeat(image.length) }] })).rejects.toMatchObject({
+    word: "big",
+  });
+  expect(bodies).toHaveLength(2);
+});
+
+test("a direct Luna tool call uses non-reasoning Chat Completions with and without billing", async () => {
+  const { req, fetcher, responses, bodies } = fixture();
+  const tools = [{ type: "function", function: { name: "inspect", parameters: { type: "object" } } }];
+  const { billing, ...base } = req;
+  for (const account of [{ billing }, {}]) {
+    responses.push(complete(0.00001));
+    await callOpenAiCompatible({
+      req: { ...base, ...account, think: true, tools },
+      providerId: "openai",
+      providerLabel: "OpenAI",
+      model: "gpt-6-luna",
+      baseUrl: "https://api.openai.com/v1",
+      fetcher,
+      key: "demo",
+      timeoutMs: 1000,
+    });
+  }
+  for (const body of bodies.map((b) => JSON.parse(b))) {
+    expect(body).toMatchObject({ max_completion_tokens: 256, reasoning_effort: "none" });
+    expect(body.max_tokens).toBeUndefined();
+  }
+});
+
+test("a repeated Neon vision fallback can use the city Flash model with the same image and payer", async () => {
+  const { hub, billing, responses, bodies, ai } = fixture();
+  const main = defaultCityRoutes().ai.main;
+  const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+  const image = "data:image/png;base64,QUJD";
+  hub.saveRoutes({ ...defaultCityRoutes(), ai: { main, assistant: neon, vision: neon, fallbacks: [neon] } });
+  expect(hub.aiChain("vision")).toEqual([neon, main]);
+  responses.push(Response.json({ error: { message: "busy" } }, { status: 429 }), complete(0.000103));
+  const result = await hub.chat({
+    messages: [{ role: "user", content: "Read", images: [image] }],
+    turnRoutes: new Map(),
+    billing: { ...billing, purpose: "vision" },
+    slot: "vision",
+    maxTokens: 256,
+  });
+  expect(result.model).toBe(main.model);
+  const sent = bodies.map((b) => JSON.parse(b));
+  expect(sent.map((s) => s.model)).toEqual([neon.model, main.model]);
+  expect(sent[0].provider).toMatchObject({ zdr: true, data_collection: "deny" });
+  expect(sent.map((s) => s.messages[0].content[1].image_url.url)).toEqual([image, image]);
+  const attempts = ai.history(payer).items;
+  expect(attempts).toMatchObject([
+    { reason: "fallback", purpose: "vision", cost: 103 },
+    { reason: "initial", state: "void" },
+  ]);
+  expect(attempts[0]?.group).toBe(attempts[1]?.group);
+  expect(ai.balance(payer)).toMatchObject({ held: 0, pending: 0, spent: 103 });
+});
+
 test("zero budget stops requests before sending and unknown prices never bypass it", async () => {
   const { hub, bodies, req } = fixture(0);
   await expect(hub.chat(req)).rejects.toMatchObject({ word: "full" });

@@ -3,6 +3,7 @@ import { description as AI_SERVICE } from "@pol/contract/svc/ai";
 import type { description as quotaDescription } from "@pol/contract/svc/quota";
 import { SOCIAL_PLATFORMS, type SocialPlatform } from "@pol/contract/svc/social";
 import type { SvcBridge, Variable } from "@pol/device";
+import { chatParameters, PROVIDER_CATALOG } from "@pol/svc-kit/catalog";
 import { descriptionCid, type ServiceClient, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { servicesCommands } from "./commands.ts";
@@ -47,6 +48,7 @@ function createPersonalAiBridge(ctx: Context, cfg: PersonalAiConfig): SvcBridge 
   const owner = ctx.get("keys", false)?.did();
   const base = cfg.baseUrl.replace(/\/+$/, "");
   const endpoint = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+  const provider = PROVIDER_CATALOG.find((item) => item.defaultBase && `${item.defaultBase}/chat/completions` === endpoint)?.id ?? "custom";
   return {
     name: "ai",
     spec: descriptionCid(AI_SERVICE),
@@ -66,9 +68,15 @@ function createPersonalAiBridge(ctx: Context, cfg: PersonalAiConfig): SvcBridge 
       const body: Record<string, unknown> = {
         model: cfg.model,
         messages: input.messages,
+        ...chatParameters(
+          { provider, model: cfg.model },
+          {
+            ...(typeof input.max === "number" && input.max > 0 ? { maxTokens: input.max } : {}),
+            ...(Array.isArray(input.tools) ? { tools: input.tools } : {}),
+          },
+        ),
       };
       if (input.json === true) body.response_format = { type: "json_object" };
-      if (typeof input.max === "number" && input.max > 0) body.max_tokens = input.max;
       if (Array.isArray(input.tools) && input.tools.length > 0) body.tools = input.tools;
       const res = await ctx.env.fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
       if (!res.ok) {

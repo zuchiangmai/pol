@@ -55,7 +55,7 @@ describe("Provider catalog & Hermes auto-chain routing", () => {
 
     const mainChain = resolveAiChain(routes, "main", hasKey);
     expect(mainChain.length).toBeGreaterThan(0);
-    expect(mainChain[0]).toEqual({ provider: "openrouter", model: "anthropic/claude-sonnet-4.6", zdr: true });
+    expect(mainChain[0]).toEqual({ provider: "openrouter", model: "google/gemini-4-neon", zdr: true });
 
     const fastChain = resolveAiChain(routes, "fast", hasKey);
     expect(fastChain[0]?.provider).toBe("openrouter");
@@ -65,6 +65,41 @@ describe("Provider catalog & Hermes auto-chain routing", () => {
 
     const artChain = resolveArtChain(routes, hasKey);
     expect(artChain).toEqual([{ provider: "openrouter", model: "openai/gpt-image-2.5-sunburst" }]);
+  });
+
+  test("built-in suggestions have current defaults and provider-specific prices, limits and input types", () => {
+    const retired = new Set(["deepseek-chat", "deepseek-reasoner", "stt-async-v5", "llama-3.1-8b-instant", "llama-3.3-70b-versatile"]);
+    for (const { id: provider, models } of PROVIDER_CATALOG) {
+      for (const [purpose, list] of Object.entries(models ?? {})) {
+        expect(new Set(list).size).toBe(list.length);
+        for (const model of list) {
+          const name = model.split("/").at(-1) ?? model;
+          expect(retired.has(name) || name.startsWith("gemini-2.5-"), model).toBe(false);
+          if (purpose === "art" || purpose === "stt") continue;
+          const info = modelMetadata({ provider, model });
+          expect(info.cost, model).toBeDefined();
+          expect(info.contextWindow, model).toBeGreaterThan(0);
+          expect(info.maxTokens, model).toBeGreaterThan(0);
+          if (purpose === "vision") expect(info.input, model).toContain("image");
+        }
+      }
+    }
+    const routes = defaultCityRoutes();
+    expect(routes.stt).toEqual({ provider: "soniox", model: "stt-async-v6" });
+    expect(resolveSttChain(routes, (id) => id === "soniox")).toEqual([routes.stt]);
+    expect(resolveAiChain(routes, "vision", (id) => id === "deepseek")).toEqual([routes.ai.main]);
+    expect(resolveAiChain(routes, "vision", (id) => id === "groq")).toEqual([]);
+    expect(resolveAiChain(routes, "fast", (id) => id === "openrouter")[0]?.model).toBe("google/gemini-4-hydrogen");
+    expect(modelMetadata({ provider: "openrouter", model: "google/gemini-2.5-pro" }).cost).toBeDefined();
+  });
+
+  test("long-context prices keep the provider's threshold", () => {
+    const haiku = { provider: "anthropic", model: "claude-haiku-5-5" };
+    const astra = { provider: "openai", model: "gpt-6.3-astra" };
+    expect(modelMetadata(haiku, undefined, 100000).cost?.input).toBe(0.1);
+    expect(modelMetadata(haiku, undefined, 100001).cost).toMatchObject({ input: 0.5, output: 2.5, cacheRead: 0.05 });
+    expect(modelMetadata(astra, undefined, 272000).cost?.output).toBe(40);
+    expect(modelMetadata(astra, undefined, 272001).cost).toMatchObject({ input: 16, output: 60, cacheRead: 0.8 });
   });
 
   test("image routing uses a supported OpenAI default and respects a saved choice", () => {
@@ -85,7 +120,12 @@ describe("Provider catalog & Hermes auto-chain routing", () => {
   test("vision slot skips text-only DeepSeek main target and falls through to multimodal provider", () => {
     const routes = defaultCityRoutes();
     const hasKey = (p: string) => p === "deepseek" || p === "gemini";
-    const visionChain = resolveAiChain(routes, "vision", hasKey);
+    const text = { provider: "deepseek", model: "deepseek-v4-pro" };
+    const visionChain = resolveAiChain(
+      { ...routes, ai: { main: text, fallbacks: [{ provider: "gemini", model: "gemini-4-neon" }] } },
+      "vision",
+      hasKey,
+    );
     expect(visionChain.every((t) => t.provider !== "deepseek")).toBe(true);
     expect(visionChain[0]?.provider).toBe("gemini");
   });
@@ -861,6 +901,60 @@ describe("automatic agent model selection", () => {
     );
     expect((await hub.chat({ messages, maxTokens: 512, turnRoutes: new Map() })).text).toBe("Done");
     expect(calls).toBe(2);
+  });
+
+  test("automatic agent work can change complexity without overriding a dedicated model or the fast lane", async () => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    const calls: string[] = [];
+    const hub = routed(async (_, init) => {
+      calls.push(JSON.parse(String(init?.body)).model);
+      return success();
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, assistant: neon, writing: neon, fallbacks: [neon] } });
+    const req = { messages, turnRoutes: new Map<AiSlot, ModelTarget>(), maxTokens: 1024, think: false };
+    const tools = [
+      { role: "tool", content: "one" },
+      { role: "tool", content: "two" },
+    ];
+    const simple = { ...req, slot: "operations" as const };
+    await hub.chat(simple);
+    await hub.chat({ ...simple, messages: [...messages, ...tools] });
+    await hub.chat({ ...simple, messages: [...messages, ...tools, ...messages] });
+    await hub.chat({ ...simple, messages: [{ role: "user", content: "a".repeat(40_000) }] });
+    await hub.chat({ ...req, slot: "curation", think: true });
+    await hub.chat({ ...req, slot: "assistant" });
+    await hub.chat({ ...req, slot: "writing" });
+    await hub.chat({ ...req, slot: "fast", think: true });
+    await hub.chat({ messages, slot: "operations", think: true });
+    expect(calls).toEqual([
+      primary.model,
+      neon.model,
+      primary.model,
+      neon.model,
+      neon.model,
+      neon.model,
+      neon.model,
+      primary.model,
+      primary.model,
+    ]);
+    expect(hub.aiChain("operations")).toEqual([primary, neon]);
+  });
+
+  test("an unavailable automatic upgrade is attempted only once per job and true pins keep their priority", async () => {
+    const neon = { provider: "openrouter", model: "google/gemini-4-neon", zdr: true };
+    const calls: string[] = [];
+    const hub = routed(async (_, init) => {
+      const model = JSON.parse(String(init?.body)).model;
+      calls.push(model);
+      return model === neon.model ? Response.json({ error: { message: "Busy" } }, { status: 429 }) : success();
+    });
+    hub.saveRoutes({ ...defaultCityRoutes(), ai: { main: primary, assistant: primary, fallbacks: [neon] } });
+    const req = { messages, turnRoutes: new Map<AiSlot, ModelTarget>(), slot: "curation" as const, think: true };
+    await hub.chat(req);
+    await hub.chat(req);
+    await hub.chat({ ...req, slot: "assistant" });
+    await hub.chat({ ...req, turnRoutes: new Map() });
+    expect(calls).toEqual([neon.model, primary.model, primary.model, primary.model, neon.model, primary.model]);
   });
 
   test("shared assistant, writing and vision routes retain Neon images and provider privacy settings", async () => {

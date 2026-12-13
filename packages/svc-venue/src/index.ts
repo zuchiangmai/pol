@@ -4,7 +4,7 @@ import type {} from "@pol/host/blobs";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/quota";
 import type {} from "@pol/host/records";
-import { CityServiceHub, cityKeys, isWho, readKey, type Who, whoField } from "@pol/svc-kit";
+import { CityServiceHub, cityKeys, isWho, readKey, SONIOX_ASYNC_MODEL, type Who, whoField } from "@pol/svc-kit";
 import { hasRole } from "@pol/zu";
 import type { Context } from "cordis";
 import {
@@ -48,7 +48,7 @@ export const Config = fields<VenueConfig>({
   langs: field.volatile(field.strings(["en", "zh"])),
   sonioxBase: field.string("https://api.soniox.com"),
   sonioxKeyEnv: field.string("SONIOX_API_KEY"),
-  sonioxModel: field.volatile(field.string("stt-async-v5")),
+  sonioxModel: field.volatile(field.string(SONIOX_ASYNC_MODEL)),
   microsPerSecond: field.volatile(field.optional(field.integer(0, 1_000_000))),
   microsPerMillionTokens: field.volatile(field.integer(0, 1_000_000_000, 0)),
   holdBreakMs: field.volatile(field.integer(100, 4 * 3_600_000, DEFAULT_HOLD_BREAK_MS)),
