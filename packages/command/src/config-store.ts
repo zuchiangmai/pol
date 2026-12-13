@@ -167,9 +167,9 @@ function validateReadTimeout(raw: string | number, label = "readTimeoutMs"): num
   return timeout;
 }
 
-export function resolveReadTimeoutMs(config: CliConfig, override?: number | string): number {
+export function resolveReadTimeoutMs(config: CliConfig, override?: number | string, warm = false): number {
   if (override !== undefined) return validateReadTimeout(override, "--read-timeout-ms");
-  const env = nonEmptyEnv(process.env.POL_READ_TIMEOUT_MS);
+  const env = warm ? undefined : nonEmptyEnv(process.env.POL_READ_TIMEOUT_MS);
   return env === undefined ? (config.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS) : validateReadTimeout(env, "POL_READ_TIMEOUT_MS");
 }
 

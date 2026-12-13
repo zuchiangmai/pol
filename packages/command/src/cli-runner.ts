@@ -250,10 +250,11 @@ function loadSavedConfigOrOutcome(
   jsonMode: boolean,
   io: CliIo,
   override: number | undefined,
+  warm?: boolean,
 ): { readonly ok: true; readonly config: CliConfig; readonly readTimeoutMs: number } | { readonly ok: false; readonly code: number } {
+  let config: CliConfig;
   try {
-    const config = readCliConfig(dataDir);
-    return { ok: true, config, readTimeoutMs: resolveReadTimeoutMs(config, override) };
+    config = readCliConfig(dataDir);
   } catch (err) {
     const isForbidden = err instanceof ConfigSecurityError;
     const code = emitOutcome(
@@ -272,6 +273,12 @@ function loadSavedConfigOrOutcome(
       io,
     );
     return { ok: false, code };
+  }
+  try {
+    return { ok: true, config, readTimeoutMs: resolveReadTimeoutMs(config, override, warm) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, code: emitUsageError(message, "Correct or unset POL_READ_TIMEOUT_MS and try again.", jsonMode, io) };
   }
 }
 
@@ -611,7 +618,7 @@ export async function runSchemaWithCatalog(
 export function parseResumePreflight(
   argv: readonly string[],
   io: CliIo = DEFAULT_CLI_IO,
-  overrides?: { readonly dataDir?: string },
+  overrides?: { readonly dataDir?: string; readonly warm?: boolean },
 ): ResumePreflightResult {
   let flags: GlobalCliFlags;
   try {
@@ -687,7 +694,7 @@ export function parseResumePreflight(
   }
 
   const dataDir = overrides?.dataDir ?? resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
-  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io, flags.readTimeoutMs);
+  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io, flags.readTimeoutMs, overrides?.warm);
   if (!loadedCfg.ok) return { kind: "done", code: loadedCfg.code };
   const savedConfig = loadedCfg.config;
   const flagCity = flags.city !== undefined && flags.city.trim() !== "" ? flags.city.trim() : undefined;
@@ -772,6 +779,7 @@ export async function prepareCliCommand(
   overrides?: {
     readonly dataDir?: string;
     readonly defaultLocal?: boolean;
+    readonly warm?: boolean;
     readonly brokerPass?: ScopedPass;
     readonly expectedDid?: string | null;
   },
@@ -1018,7 +1026,7 @@ export async function prepareCliCommand(
   }
 
   const dataDir = overrides?.dataDir ?? resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
-  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io, flags.readTimeoutMs);
+  const loadedCfg = loadSavedConfigOrOutcome(dataDir, flags.json, io, flags.readTimeoutMs, overrides?.warm);
   if (!loadedCfg.ok) return { kind: "done", code: loadedCfg.code };
   const savedConfig = loadedCfg.config;
 
@@ -1286,7 +1294,7 @@ export class CliRunnerService extends Service {
     io: CliIo = this.ctx.get("cliIo", false) ?? DEFAULT_CLI_IO,
     options?: { readonly signal?: AbortSignal; readonly warm?: boolean },
   ): Promise<number> {
-    const preflight = parseResumePreflight(argv, io, { dataDir: this.ctx.commands.dataDir });
+    const preflight = parseResumePreflight(argv, io, { dataDir: this.ctx.commands.dataDir, warm: options?.warm === true });
     if (preflight.kind === "done") return preflight.code;
     const prepared = await consumeResumePreflight(preflight, this.resolver(), io);
     if (prepared.kind === "done") return prepared.code;
@@ -1511,6 +1519,7 @@ export class CliRunnerService extends Service {
     const prepared = await prepareCliCommand(argv, this.resolver(), io, {
       dataDir: this.ctx.commands.dataDir,
       defaultLocal: this.ctx.commands.local,
+      warm: options?.warm === true,
       ...(options?.brokerPass ? { brokerPass: options.brokerPass } : {}),
       ...(options?.expectedDid !== undefined ? { expectedDid: options.expectedDid } : {}),
     });
