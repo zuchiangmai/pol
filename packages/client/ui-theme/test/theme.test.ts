@@ -238,6 +238,12 @@ test("updating default via PolLoader switches the unpicked theme in place withou
     expect(firstService?.themes().map((t) => t.id)).toEqual(["classic", "now"]);
     expect(firstService?.chosen()).toBe("now");
     expect(chosen).toEqual(["now"]);
+    expect(firstService?.choose("classic")).toBe(true);
+    expect(localStorage.getItem(theme.PICKED)).toBe("classic");
+    firstService?.resetChoice();
+    expect(firstService?.chosen()).toBe("now");
+    expect(localStorage.getItem(theme.PICKED)).toBeNull();
+    expect(chosen).toEqual(["now", "classic", "now"]);
   } finally {
     await root.fiber.dispose();
   }

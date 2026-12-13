@@ -1,5 +1,6 @@
 import { lstatSync, watch } from "node:fs";
 import { join } from "node:path";
+import { TERMINAL_PREFS } from "@pol/command/config-store";
 
 const SETTLE_MS = 160;
 
@@ -16,6 +17,7 @@ export function observeDevice(dir: string, busy: () => boolean, notify: (changes
     ["keys-pol-keys.sqlite-wal", "accounts"],
     ["cli-apps.json", "apps"],
     ["config.json", "defaults"],
+    [TERMINAL_PREFS, "defaults"],
   ]);
   const versions = new Map<string, string>();
   let timer: NodeJS.Timeout | undefined;

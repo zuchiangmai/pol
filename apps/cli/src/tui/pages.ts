@@ -35,39 +35,66 @@ function rows(value: unknown): Data[] {
   return Array.isArray(value) ? value.map(record) : [];
 }
 
-function stamp(value: unknown, clock = false): string {
-  if (typeof value !== "number" || !Number.isFinite(new Date(value).getTime())) return "";
-  return new Date(value).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(clock ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { year: "numeric" }),
-  });
+type Line = string | (() => string);
+const display = (line: Line): string => (typeof line === "string" ? line : line());
+
+function stamp(cli: Client, value: unknown, clock = false): () => string {
+  const date = typeof value === "number" ? new Date(value) : undefined;
+  if (!date || !Number.isFinite(date.getTime())) return () => "";
+  let formatted = "";
+  let previous: string | undefined;
+  return () => {
+    const language = cli.device?.appearance.language;
+    if (formatted && previous === language) return formatted;
+    previous = language;
+    formatted = date.toLocaleString(language === "auto" ? undefined : language, {
+      month: "short",
+      day: "numeric",
+      ...(clock ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { year: "numeric" }),
+    });
+    return formatted;
+  };
 }
 
-function detail(title: string, lines: string[], status: Reply["status"] = ""): Page {
-  return { kind: "detail", title, lines: lines.filter(Boolean), status };
+function detail(title: string, lines: Line[], status: Reply["status"] = ""): Page {
+  return {
+    kind: "detail",
+    title,
+    get lines() {
+      return lines.map(display).filter(Boolean);
+    },
+    status,
+  };
 }
 
-function item(title: string, meta: string, ...lines: string[]): Item {
-  return { title, meta, open: async () => detail(title, [meta, ...lines]) };
+function item(title: string, meta: Line, ...lines: Line[]): Item {
+  return {
+    title,
+    get meta() {
+      return display(meta);
+    },
+    open: async () => detail(title, [meta, ...lines]),
+  };
 }
 
 function event(cli: Client, e: Data): Item {
   const title = text(e.title) || "Untitled Event";
-  const meta = stamp(e.start, true);
+  const meta = stamp(cli, e.start, true);
   return {
     title,
-    meta,
+    get meta() {
+      return meta();
+    },
     async open(signal) {
       const { data, status } = await cli.call(["events", "show", `--event=${text(e.id)}`], signal);
       const view = record(data.view);
       const full = record(view.event);
-      const end = stamp(full.end ?? e.end, true);
+      const end = stamp(cli, full.end ?? e.end, true);
       const going = full.going ?? e.going;
       return detail(
         title,
         [
-          [meta, end].filter(Boolean).join(" – "),
+          () => [meta(), end()].filter(Boolean).join(" – "),
           text(full.place) || text(e.place),
           typeof going === "number" ? `${going} going` : "",
           text(full.about),
@@ -88,7 +115,13 @@ function material(cli: Client, block: Data): Item {
     async open(signal) {
       const { data, status } = await cli.call(["archive", "show", `--id=${text(block.id) || text(block.ref)}`], signal);
       const full = { ...block, ...record(data.block) };
-      const lines = [stamp(full.at), text(full.desc), text(full.body), text(full.url), ...rows(data.files).map((file) => text(file.name))];
+      const lines = [
+        stamp(cli, full.at),
+        text(full.desc),
+        text(full.body),
+        text(full.url),
+        ...rows(data.files).map((file) => text(file.name)),
+      ];
       if (meta === "deck" && text(block.ref)) {
         const chapters = await cli.call(["post", "loadDeckChapters", `--item-id=${text(block.ref)}`], signal);
         for (const chapter of rows(chapters.data.chapters)) {
@@ -211,9 +244,9 @@ function workshopItem(app: Data, installed: boolean, schemas: readonly AppSchema
   };
 }
 
-function notice(n: Data): Item {
+function notice(cli: Client, n: Data): Item {
   const body = text(n.text);
-  return item(body.split("\n")[0] || "Notice", stamp(n.at), body);
+  return item(body.split("\n")[0] || "Notice", stamp(cli, n.at), body);
 }
 
 export async function loadPage(
@@ -244,14 +277,17 @@ export async function loadPage(
     case "Today": {
       const reply = await get(["bulletin", "today"]);
       const { events, notices, residents, city, from } = reply.data;
+      const date = stamp(cli, from);
       const agenda = rows(events);
       const news = rows(notices);
       return {
         kind: "list",
         title: section,
         status: reply.status,
-        info: stamp(from),
-        items: [...agenda.map((e) => event(cli, e)), ...news.map(notice)],
+        get info() {
+          return date();
+        },
+        items: [...agenda.map((e) => event(cli, e)), ...news.map((n) => notice(cli, n))],
         stats: [
           text(record(city).name),
           typeof residents === "number" ? `${residents} residents` : "",
@@ -277,7 +313,10 @@ export async function loadPage(
     }
     case "Notices": {
       const reply = await get(["bulletin", "list", ...page]);
-      return list(reply, rows(reply.data.notices).map(notice));
+      return list(
+        reply,
+        rows(reply.data.notices).map((n) => notice(cli, n)),
+      );
     }
     case "Spaces": {
       const reply = await get(["spaces", "list", "--include-holds", "false", ...page]);
@@ -299,7 +338,7 @@ export async function loadPage(
       const reply = await get(["notes", "list", ...page]);
       return list(
         reply,
-        rows(reply.data.notes).map((n) => item(text(n.text).split("\n")[0] || "Note", stamp(n.at), text(n.text))),
+        rows(reply.data.notes).map((n) => item(text(n.text).split("\n")[0] || "Note", stamp(cli, n.at), text(n.text))),
       );
     }
     case "Passport": {
@@ -307,7 +346,7 @@ export async function loadPage(
       return list(
         reply,
         rows(reply.data.visas).map((v) =>
-          item(text(v.name), text(v.kind), text(v.handle), v.coordinator ? "Coordinator" : "", stamp(v.from)),
+          item(text(v.name), text(v.kind), text(v.handle), v.coordinator ? "Coordinator" : "", stamp(cli, v.from)),
         ),
         text(record(reply.data.holder).name),
       );

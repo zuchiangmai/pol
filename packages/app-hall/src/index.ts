@@ -474,6 +474,7 @@ export function apply(ctx: Context): void {
     await reload();
   };
   const ops = {
+    preferences: () => ctx.get("hallPreferences", false),
     recover,
     readSpace,
     quiet,

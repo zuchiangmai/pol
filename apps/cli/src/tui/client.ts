@@ -1,3 +1,4 @@
+import { terminalPreferences } from "@pol/bundle-cli/preferences";
 import { type CliConfig, resolveCliDefaults } from "@pol/command/config-store";
 import { readSavedCity } from "@pol/command/service";
 import { runCommandCli } from "../command.ts";
@@ -31,12 +32,20 @@ export type Client = {
   label: string;
   local: boolean;
   host: string | undefined;
-  device?: { dir: string; city?: string; config: CliConfig; readTimeoutMs: number; options: Options };
+  device?: {
+    dir: string;
+    city?: string;
+    config: CliConfig;
+    readTimeoutMs: number;
+    options: Options;
+    appearance: ReturnType<typeof terminalPreferences>;
+  };
   call(args: string[], signal?: AbortSignal, progress?: Progress, expectedDid?: string | null): Promise<Reply>;
 };
 
 export function client(options: Options): Client {
   const { dir, city: preferred, local, config, readTimeoutMs } = resolveCliDefaults(options);
+  const appearance = terminalPreferences(dir);
   const saved = readSavedCity(dir);
   const city = preferred ?? saved?.origin ?? saved?.did;
   const url = city && /^https?:\/\//.test(city) ? new URL(city) : undefined;
@@ -76,5 +85,5 @@ export function client(options: Options): Client {
   }
 
   const label = url?.host ?? (city === saved?.did ? saved?.label : city) ?? "This device";
-  return { call, local, host: url?.origin, label, device: { dir, config, readTimeoutMs, options, ...(city ? { city } : {}) } };
+  return { call, local, host: url?.origin, label, device: { dir, config, readTimeoutMs, options, appearance, ...(city ? { city } : {}) } };
 }

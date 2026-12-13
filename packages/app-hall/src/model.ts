@@ -1,10 +1,19 @@
 import type { Source } from "@pol/app-kit";
-import type { HallCommands } from "./commands.ts";
+import type { HallCommands, Preferences } from "./commands.ts";
 
 declare module "cordis" {
   interface Context {
     "model.hall": HallModel;
+    hallPreferences: HallPreferences;
   }
+}
+
+export interface HallPreferences {
+  read(): Preferences | Promise<Preferences>;
+  chooseLanguage(tag: string): boolean | Promise<boolean>;
+  chooseTheme(id: string): string | undefined;
+  setDeveloperMode?(on: boolean): void;
+  keepStorage?(): Promise<boolean>;
 }
 
 export interface HallData {

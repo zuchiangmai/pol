@@ -1,10 +1,11 @@
-import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, refused, s } from "@pol/app-kit";
+import { type ActionErrorCode, type ActionOutcome, actionErrorOf, defineCommands, type Infer, refused, s } from "@pol/app-kit";
 import { isAcceptedDid, isHandle } from "@pol/zu";
 import {
   type Hall,
   type HallCity,
   type HallData,
   type HallFiles,
+  type HallPreferences,
   type HallRecovered,
   type HallSpace,
   NO_POD,
@@ -21,7 +22,23 @@ export type HallAddCityInput = {
   readonly host?: string;
 };
 
+const preferenceFields = {
+  target: s.oneOf("browser", "terminal", "headless"),
+  languageUse: s.oneOf("interface", "dates", "none"),
+  language: s.string(),
+  effectiveLanguage: s.string(),
+  languages: s.optional(s.array(s.string())),
+  theme: s.string(),
+  themes: s.array(s.string()),
+  developerMode: s.optional(s.boolean()),
+  storage: s.oneOf("unavailable", "requestable", "persistent"),
+};
+const preferenceSchema = s.object(preferenceFields);
+
+export type Preferences = Infer<typeof preferenceSchema>;
+
 export interface HallCommandOps {
+  preferences?(): HallPreferences | undefined;
   snapshot(): Hall;
   ready?(): Promise<void>;
   recover(): Promise<HallRecovered>;
@@ -39,6 +56,11 @@ export interface HallCommandOps {
 }
 
 interface Args {
+  readonly preferences: { readonly limit?: number; readonly cursor?: string };
+  readonly setLanguage: { readonly language: string };
+  readonly setTheme: { readonly theme: string };
+  readonly setDeveloperMode: { readonly on: boolean };
+  readonly keepStorage: Readonly<Record<string, never>>;
   readonly cities: { readonly limit?: number; readonly cursor?: string };
   readonly current: { readonly limit?: number; readonly cursor?: string };
   readonly switch: { readonly city: string };
@@ -56,6 +78,11 @@ interface Args {
 }
 
 interface Ret {
+  readonly preferences: Preferences & { readonly nextCursor?: string };
+  readonly setLanguage: Preferences;
+  readonly setTheme: Preferences;
+  readonly setDeveloperMode: Preferences;
+  readonly keepStorage: { readonly persisted: boolean };
   readonly cities: { readonly cities: readonly HallCity[]; readonly syncCity?: string; readonly nextCursor?: string };
   readonly current: {
     readonly city: string;
@@ -190,6 +217,14 @@ const tryRun = async <TRes>(fn: () => Promise<TRes>, nextStep: string, field?: s
 };
 
 export function hallCommands(ops: HallCommandOps) {
+  const unavailable = () =>
+    refused("unavailable", "This setting isn’t available on this device.", undefined, "Open Settings in the browser you want to change.");
+  const readBack = async (controls: HallPreferences, saved?: (current: Preferences) => boolean): Promise<ActionOutcome<Preferences>> => {
+    const data = await controls.read();
+    if (saved && !saved(data))
+      return refused("conflict", "The setting didn’t change.", undefined, "Run hall.preferences to check the current value.");
+    return { ok: true, data };
+  };
   const prep = async (): Promise<Hall> => {
     await ops.ready?.();
     return ops.snapshot();
@@ -207,6 +242,109 @@ export function hallCommands(ops: HallCommandOps) {
   };
   const onId = <TRes>(fn: () => Promise<TRes>) => tryRun(fn, "Check ID.", "id");
   return defineCommands<Args, Ret>({
+    preferences: {
+      doc: "Show language, theme and storage settings for this browser or terminal. Page through themes first, then languages.",
+      effect: "read",
+      args: PAGE_ARGS,
+      ret: s.object({ ...preferenceFields, nextCursor: s.optional(s.string()) }),
+      async run(args) {
+        const controls = ops.preferences?.();
+        if (controls) {
+          if (args.limit === undefined && !args.cursor) return readBack(controls);
+          const data = await controls.read();
+          const choices = [
+            ...data.themes.map((id) => ({ kind: "theme", id })),
+            ...(data.languages ?? []).map((id) => ({ kind: "language", id })),
+          ];
+          const { items, nextCursor } = paginate(choices, args, ({ kind, id }) => `${kind}:${id}`);
+          return {
+            ok: true,
+            data: {
+              ...data,
+              themes: items.filter(({ kind }) => kind === "theme").map(({ id }) => id),
+              ...(data.languages ? { languages: items.filter(({ kind }) => kind === "language").map(({ id }) => id) } : {}),
+              ...(nextCursor ? { nextCursor } : {}),
+            },
+          };
+        }
+        return {
+          ok: true,
+          data: {
+            target: "headless",
+            languageUse: "none",
+            language: "",
+            effectiveLanguage: "",
+            theme: "",
+            themes: [],
+            storage: "unavailable",
+          },
+        };
+      },
+    },
+    setLanguage: {
+      doc: "Set the browser interface language or terminal date format on this device.",
+      effect: "write",
+      args: s.object({ language: s.doc(T, "Language tag, such as fr or zh-Hans, or auto to follow the device") }),
+      ret: preferenceSchema,
+      async run({ language }) {
+        const controls = ops.preferences?.();
+        if (!controls) return unavailable();
+        const tag = language.trim();
+        if (!(await controls.chooseLanguage(tag)))
+          return refused("invalid", "Choose a supported language.", "language", "Check hall.preferences or use auto.");
+        return readBack(controls, (current) => current.language === tag);
+      },
+    },
+    setTheme: {
+      doc: "Choose a theme offered by this browser or terminal.",
+      effect: "write",
+      args: s.object({ theme: s.doc(T, "Theme ID from hall.preferences or default to reset") }),
+      ret: preferenceSchema,
+      async run({ theme }) {
+        const controls = ops.preferences?.();
+        if (!controls) return unavailable();
+        const current = await controls.read();
+        const id = theme.trim();
+        if (current.themes.length === 0) return unavailable();
+        if (current.target === "browser" && id !== "default" && !current.developerMode) {
+          return refused("forbidden", "Turn on Developer mode to choose a theme.", "theme", "Open Settings in this browser.");
+        }
+        const chosen = controls.chooseTheme(id);
+        if (chosen === undefined) return refused("invalid", "Choose an available theme.", "theme", "Check hall.preferences for theme IDs.");
+        return readBack(controls, (value) => value.theme === chosen);
+      },
+    },
+    setDeveloperMode: {
+      doc: "Show or hide experimental themes in this browser. Turning this off restores the default theme.",
+      effect: "write",
+      args: s.object({ on: s.doc(B, "Turn Developer mode on or off") }),
+      ret: preferenceSchema,
+      async run({ on }) {
+        const controls = ops.preferences?.();
+        if (!controls?.setDeveloperMode) return unavailable();
+        controls.setDeveloperMode(on);
+        return readBack(controls, (current) => current.developerMode === on);
+      },
+    },
+    keepStorage: {
+      doc: "Ask this browser to keep local data after a user action in Settings.",
+      effect: "write",
+      args: E,
+      ret: s.object({ persisted: B }),
+      async run() {
+        const controls = ops.preferences?.();
+        if (!controls?.keepStorage) return unavailable();
+        const persisted = await controls.keepStorage();
+        if (!persisted)
+          return refused(
+            "forbidden",
+            "The browser didn’t allow this, so it may clear this data when space runs low.",
+            undefined,
+            "Request storage in this browser’s Data settings.",
+          );
+        return { ok: true, data: { persisted } };
+      },
+    },
     cities: {
       doc: "List known cities on this device and the active Sync city.",
       effect: "read",

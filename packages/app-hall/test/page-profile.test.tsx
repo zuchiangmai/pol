@@ -134,3 +134,70 @@ test("设置's addresses are its own: /settings, its sections, 身份 at /me, an
   expect(at("/settings").drawn).toEqual([missing]);
   expect(at("/me").drawn).toEqual([missing]);
 }, 30_000);
+
+test("Hall commands use the live language, theme gate and storage permission on this page", async () => {
+  const activation = { isActive: false };
+  let kept = false;
+  const persist = vi.fn(async () => {
+    kept = true;
+    return true;
+  });
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    userAgent: navigator.userAgent,
+    language: "en",
+    userActivation: activation,
+    storage: { persist, persisted: async () => kept },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+  );
+  page = await boot(profiles.page, [layer], {
+    modules: {
+      ...deviceModules,
+      ...pageModules,
+      "test-offline": async () => OFFLINE,
+      "@pol/app-hall": () => import("../src/index.ts"),
+    },
+  });
+  const app = page;
+  await vi.waitFor(() => expect(inMain(app)).toContain("app-hall"), { timeout: 5000 });
+  const cmds = app.ctx["model.hall"].commands;
+  const withdraw = app.ctx.theme.offer({ id: "pol.test", title: () => "Test", order: 30 });
+  try {
+    expect(await cmds.preferences.run({})).toMatchObject({
+      ok: true,
+      data: { target: "browser", languageUse: "interface", developerMode: false, storage: "requestable" },
+    });
+    expect(await cmds.setLanguage.run({ language: "fr" })).toMatchObject({ ok: true, data: { language: "fr" } });
+    expect(document.documentElement.lang).toBe("fr");
+    expect(await cmds.setLanguage.run({ language: "auto" })).toMatchObject({ ok: true, data: { language: "auto" } });
+    expect(document.documentElement.lang).toBe("en");
+    expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(await cmds.setDeveloperMode.run({ on: true })).toMatchObject({ ok: true, data: { developerMode: true } });
+    const choices = await cmds.preferences.run({});
+    if (!choices.ok) throw new Error(choices.error.messageKey);
+    const first = await cmds.preferences.run({ limit: choices.data.themes.length });
+    if (!first.ok) throw new Error(first.error.messageKey);
+    expect(first.data).toMatchObject({ themes: choices.data.themes, languages: [], nextCursor: expect.any(String) });
+    const rest = await cmds.preferences.run({ cursor: first.data.nextCursor ?? "" });
+    expect(rest).toMatchObject({ ok: true, data: { themes: [], languages: choices.data.languages } });
+    expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: true, data: { theme: "pol.test" } });
+    expect(app.ctx.theme.chosen()).toBe("pol.test");
+    expect(await cmds.setTheme.run({ theme: "default" })).toMatchObject({ ok: true, data: { developerMode: true } });
+    expect(app.ctx.theme.chosen()).not.toBe("pol.test");
+    expect(localStorage.getItem("pol.theme")).toBeNull();
+    expect(await cmds.setTheme.run({ theme: "pol.test" })).toMatchObject({ ok: true });
+    expect(await cmds.setDeveloperMode.run({ on: false })).toMatchObject({ ok: true, data: { developerMode: false } });
+    expect(app.ctx.theme.chosen()).not.toBe("pol.test");
+    expect(await cmds.keepStorage.run({})).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(persist).not.toHaveBeenCalled();
+    activation.isActive = true;
+    expect(await cmds.keepStorage.run({})).toMatchObject({ ok: true, data: { persisted: true } });
+    expect(await cmds.preferences.run({})).toMatchObject({ ok: true, data: { storage: "persistent" } });
+    expect(persist).toHaveBeenCalledTimes(1);
+  } finally {
+    withdraw();
+  }
+}, 30_000);
