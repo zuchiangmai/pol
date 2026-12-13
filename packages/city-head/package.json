@@ -9,6 +9,7 @@
     "./head": "./src/head.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "1.1.1",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/host": "*",

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { type App, audit, boot, type Layer, REQUIRED } from "@pol/boot";
 import { CITY_CARD_KEY, CITY_CARD_TYPE } from "@pol/host/cities";
 import { profiles } from "@pol/profiles";
@@ -12,6 +14,7 @@ const PAGE = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <title>城</title>
+    <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="icon" href="/icon-192.png" />
     <script type="module" crossorigin src="/assets/index-AbCdEf12.js"></script>
   </head>
@@ -170,6 +173,109 @@ test("a square PNG logo is the page's icon on every page, and follows the card; 
   expect(next).not.toContain(image);
   await card({ name: "测试城" });
   expect(await iconOf("/")).toBe('<link rel="icon" href="/icon-192.png" />');
+});
+
+function square(color: string, type: "png" | "jpeg" = "png"): string {
+  const tile = createCanvas(64, 64);
+  const ctx = tile.getContext("2d");
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 64, 64);
+  return type === "jpeg" ? tile.toDataURL("image/jpeg") : tile.toDataURL("image/png");
+}
+
+const asset = (file: string, init?: RequestInit) => fetch(`${origin}/.well-known/pol-head/${file}`, init);
+
+test("city icons follow the card through replacement and removal, preserving the installed app identity", async () => {
+  await start({ page: BUILT });
+  const manifest = {
+    name: "Polis",
+    id: "/",
+    start_url: "/",
+    icons: [
+      { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+  };
+  writeFileSync(join(dir, "manifest.webmanifest"), JSON.stringify(manifest));
+  expect((await asset("favicon.ico")).status).toBe(404);
+  await card({ name: "Zuzalu", logo: square("#00796b") });
+  const logo = await asset("logo");
+  const version = logo.headers.get("etag")?.replaceAll('"', "");
+  expect(version).toMatch(/^[a-f0-9]{16}$/);
+  const url = (src: string) => `${src}?v=${version}`;
+  const ico = await asset("favicon.ico");
+  expect(ico.status).toBe(200);
+  expect(ico.headers.get("content-type")).toBe("image/x-icon");
+  expect(ico.headers.get("cache-control")).toBe("no-cache");
+  const bytes = Buffer.from(await ico.arrayBuffer());
+  expect(bytes.subarray(0, 4)).toEqual(Buffer.from([0, 0, 1, 0]));
+  const sizes = [];
+  for (let i = 0; i < bytes.readUInt16LE(4); i++) {
+    const entry = 6 + i * 16;
+    const offset = bytes.readUInt32LE(entry + 12);
+    const size = bytes.readUInt32LE(entry + 8);
+    const img = await loadImage(bytes.subarray(offset, offset + size));
+    expect(img.width).toBe(bytes[entry]);
+    expect(img.height).toBe(bytes[entry + 1]);
+    sizes.push(img.width);
+  }
+  expect(sizes).toEqual(expect.arrayContaining([16, 32, 48]));
+  const etag = ico.headers.get("etag") ?? "";
+  expect((await asset("favicon.ico", { headers: { "if-none-match": etag } })).status).toBe(304);
+  for (const side of [180, 192, 512]) {
+    const path = `icon-${side}.png`;
+    const current = await asset(path);
+    expect(current.headers.get("cache-control")).toBe("no-cache");
+    expect(current.headers.get("content-type")).toBe("image/png");
+    const img = await loadImage(Buffer.from(await current.arrayBuffer()));
+    expect([img.width, img.height]).toEqual([side, side]);
+    const ctx = createCanvas(1, 1).getContext("2d");
+    ctx.drawImage(img, 0, 0, 1, 1);
+    expect(Array.from(ctx.getImageData(0, 0, 1, 1).data)).toEqual([0, 121, 107, 255]);
+    const head = await asset(url(path), { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("cache-control")).toContain("immutable");
+    expect(head.headers.get("etag")).toBe(current.headers.get("etag"));
+    expect(await head.text()).toBe("");
+  }
+  const manifestRes = await asset("manifest.webmanifest");
+  expect(manifestRes.headers.get("content-type")).toContain("application/manifest+json");
+  expect(manifestRes.headers.get("cache-control")).toBe("no-cache");
+  const manifestHash = createHash("sha256")
+    .update(await manifestRes.clone().text())
+    .digest("hex")
+    .slice(0, 16);
+  expect(manifestRes.headers.get("etag")).toBe(`"${manifestHash}"`);
+  expect(await manifestRes.json()).toEqual({ ...manifest, icons: manifest.icons.map((i) => ({ ...i, src: url(i.src) })) });
+  expect(await text(page("/archive"))).toContain(`href="${url("/icon-180.png")}"`);
+  await card({ name: "Zuzalu", logo: square("#852e17", "jpeg") });
+  const next = await asset("favicon.ico", { headers: { "if-none-match": etag } });
+  expect(next.status).toBe(200);
+  expect(next.headers.get("etag")).not.toBe(etag);
+  expect((await asset(url("icon-192.png"))).headers.get("cache-control")).toBe("no-cache");
+  expect(await text(asset("manifest.webmanifest"))).not.toContain(version);
+  expect(await text(page())).not.toContain(version);
+  await card({ name: "Zuzalu" });
+  for (const file of ["icon-192.png", "manifest.webmanifest", "favicon.ico"]) expect((await asset(file)).status).toBe(404);
+  expect(await text(page())).toContain('href="/icon-180.png"');
+});
+
+test("invalid or unsupported city logos leave the built icons available", async () => {
+  await start({ page: BUILT });
+  for (const logo of [
+    `data:image/png;base64,${PNG}`,
+    `data:image/png;base64,${pngOf(48, 32)}`,
+    `data:image/png;base64,${pngOf(192, 192)}`,
+    `data:image/png;base64,${pngOf(20000, 20000)}`,
+  ]) {
+    await card({ name: "Zuzalu", logo });
+    expect((await asset("favicon.ico")).status).toBe(404);
+    expect((await asset("icon-180.png")).status).toBe(404);
+  }
+  await card({ name: "Zuzalu", logo: square("#00796b") });
+  for (const file of ["health-icon-192.png", "health.webmanifest", "icon-4096.png", "manifest.webmanifest"])
+    expect((await asset(file)).status).toBe(404);
+  expect((await asset("icon-192.png")).status).toBe(200);
 });
 
 test("a deployment that says noindex is off search engines whatever the card says", async () => {

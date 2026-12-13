@@ -191,20 +191,34 @@ test("a logo is the picture its data: URL holds; anything else is none", () => {
 
 const ICON = { path: "/.well-known/pol-head/logo?v=0123456789abcdef", icon: "image/png" as const };
 
-test("a logo a search engine takes as a site's icon is the page's icon, on every page; nothing else of the page changes", () => {
+test("the page icon and the Apple icon share the city logo version on every page", () => {
   for (const path of ["/", "/@logan", undefined]) {
     const head = headOf({ name: "ZuChiangMai" }, { ...home, path, logo: ICON });
     expect(head.icon).toEqual({ href: ICON.path, type: "image/png" });
     const page = fillPage(PAGE, head);
     expect(page).toContain(`<link rel="icon" href="${ICON.path}" type="image/png" />`);
     expect(page).not.toContain('href="/icon-192.png"');
-    expect(page).toContain('<link rel="apple-touch-icon" href="/icon-180.png" />');
+    expect(page).toContain('<link rel="apple-touch-icon" href="/icon-180.png?v=0123456789abcdef" />');
     const without = fillPage(PAGE, { ...head, icon: undefined });
-    expect(page.replace(`href="${ICON.path}" type="image/png"`, 'href="/icon-192.png"')).toBe(without);
+    expect(
+      page
+        .replace(`href="${ICON.path}" type="image/png"`, 'href="/icon-192.png"')
+        .replace("/icon-180.png?v=0123456789abcdef", "/icon-180.png"),
+    ).toBe(without);
   }
   const nowhere = headOf({ name: "Z" }, { ...home, site: undefined, logo: ICON });
   expect(nowhere.icon?.href).toBe(ICON.path);
   expect(nowhere.tags.join("\n")).not.toContain("og:image");
+});
+
+test("only the Apple touch link receives the version, even when it follows the tab icon", () => {
+  const preload = '<link rel="preload" href="/icon-180.png">';
+  const legacy = '<link rel="apple-touch-icon" href="/health-icon-180.png">';
+  const markup = `<head>${preload}<link rel=icon href=/icon-192.png><LINK HREF='/icon-180.png' REL='apple-touch-icon'>${legacy}</head>`;
+  const page = fillPage(markup, headOf(undefined, { ...home, logo: ICON }));
+  expect(page).toContain(preload);
+  expect(page).toContain(legacy);
+  expect(page).toContain("/icon-180.png?v=0123456789abcdef");
 });
 
 test("no logo, or one a search engine does not take as an icon (WebP, not square): the icon link keeps every byte", () => {
