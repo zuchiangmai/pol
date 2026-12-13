@@ -463,11 +463,10 @@ export function apply(ctx: Context): void {
     ctx.slots.register(
       {
         name: "passport.garden",
-        children: { "garden.attend": { kind: "list", scope: "root" } },
         id: "garden",
         order: 0,
         locale: "garden",
-        inject: () => read,
+        inject: () => ({ ...read, canAttend: () => false }),
       },
       ReadPage,
     ),

@@ -173,6 +173,20 @@ test("its widget 大家的页面 goes into the home's desk.widget place, is draw
   expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });
 
+test("the invitation preview coexists with the public reader without declaring attendance twice", async () => {
+  const { model } = modelOf();
+  const { app } = await up(model);
+  if (!root) throw new Error("Missing host");
+  root.slots.register(
+    { name: "main", key: "passport", children: { "passport.garden": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    () => null,
+  );
+  await vi.waitFor(() => expect(keys("passport.garden")).toContain("garden"));
+  expect(keys("garden.reader")).toContain("garden");
+  await app.dispose();
+  await vi.waitFor(() => expect(keys("passport.garden")).toEqual([]));
+});
+
 test("direct visit to /@ada shows pure personal page with zero city chrome; entering from /garden shows the stroll pill", async () => {
   history.replaceState(null, "", "/");
   const { model } = modelOf();
