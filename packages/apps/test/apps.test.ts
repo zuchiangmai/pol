@@ -520,6 +520,34 @@ test("uninstall updates the roster immediately but waits for the interface's asy
   expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
 });
 
+test("stopping the apps service removes its interface, object and worker rows before the next account starts", async () => {
+  const { apps, running, seen } = await withInterface();
+  const worker = version("1.0.0");
+  await apps.install(board(), CITY, {});
+  await apps.install(worker, CITY, {});
+  const roster = apps.serializeRoster();
+  const { loader, ctx } = running;
+  const rows = [`app-${BOARD}`, `app-${BOARD}-ui`, `app-${worker.id}`];
+  expect(rows.every((row) => loader.store[row]?.innerFiber)).toBe(true);
+  expect(apps.workerCommandsOf(worker.id)).toBeDefined();
+  await loader.update("apps", { disabled: true });
+  await loader.await();
+  expect(rows.filter((row) => loader.store[row])).toEqual([]);
+  expect(seen.down).toBe(1);
+  expect(ctx.get("model.board", false)).toBeUndefined();
+  expect(ctx.get("commandBus", false)).toBeUndefined();
+  await loader.update("apps", { disabled: false });
+  await loader.await();
+  const next = ctx.get("apps") as AppsService;
+  expect(next).not.toBe(apps);
+  next.hydrateRoster(roster);
+  await next.activate(BOARD);
+  await next.activate(worker.id);
+  expect(next.workerCommandsOf(worker.id)).toBeDefined();
+  expect(seen.up).toBe(2);
+  expect(rows.every((row) => loader.store[row]?.innerFiber)).toBe(true);
+});
+
 test("an app another publisher put in the workshop gets no interface of pol's, nor does a tree without the interface's code", async () => {
   const { apps, running, seen } = await withInterface();
   await apps.install(board(PUBLISHER), CITY, {});

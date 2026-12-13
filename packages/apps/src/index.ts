@@ -456,12 +456,11 @@ export class AppsService extends Service {
     if (this.reconcileShipped()) this.write();
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
     yield this.ctx.provide("commandBus", this.commandBus);
-    yield () => {
+    yield async () => {
       this.disposed = true;
+      const mounted = [...this.mounts.keys()];
       this.mounts.clear();
       this.warmAgain = false;
-      for (const prepared of this.preparedWorkers.values()) void prepared.dispose();
-      this.preparedWorkers.clear();
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
       this.tileTimer = undefined;
       if (this.bundleTimer !== undefined) clearTimeout(this.bundleTimer);
@@ -470,6 +469,7 @@ export class AppsService extends Service {
       this.companionTimers.clear();
       this.idleCancel?.();
       this.idleCancel = undefined;
+      await Promise.all(mounted.map((id) => this.clearEntries(id)));
     };
     if (this.target !== "" || this.lazy) {
       if (this.target !== "") {
