@@ -1,4 +1,4 @@
 interface:
   display_name: "Garden Creator Site"
   short_description: "为 Pol 创作者调研、设计、搭建并验证独立的多语言个人站点"
-  default_prompt: "Use $garden-creator-site to research this creator’s own work, design a distinctive personal site in Pol Garden, and test the articles, events and locale switch in a browser."
+  default_prompt: "Use $garden-creator-site to study this creator’s own work and design an original personal website from a blank start. Keep each commission independent. Verify articles, events and language changes in the browser."
