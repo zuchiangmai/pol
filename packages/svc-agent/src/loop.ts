@@ -2679,7 +2679,7 @@ export class AgentRunner {
         if (approval) messages.push({ role: "user", content: prompt });
         for (const content of steers) messages.push({ role: "user", content });
         const nextPiPrompt = [prompt, ...steers].filter(Boolean).join("\n\n");
-        const greeting = input.greeting && !editorialRun && !run.routine;
+        const greeting = input.greeting === true && !editorialRun && !run.routine;
         this.store.inbox.assertCurrent();
         const botHead =
           currentPiJob.bot && !editorialRun
@@ -2707,6 +2707,7 @@ export class AgentRunner {
 
         const gateSession: GateRunSession = {
           routine: run.routine && !approval && steers.length === 0,
+          greeting,
           jobId,
           lease: run.lease,
           runKey: run.runKey,

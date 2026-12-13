@@ -222,6 +222,7 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     const seq = store.getJob(job)?.checkpoints.at(-1)?.seq;
     const workspace = vm.vmDirs.values().next().value?.workspace;
     if (!workspace || !seq) throw new Error("Expected a live bot workspace and checkpoint");
+    expect(existsSync(join(workspace, ".pi/session.jsonl"))).toBe(true);
     const present = () => files.map((file) => existsSync(join(workspace, file.path)));
     expect(present()).toEqual([true, true]);
     await expect(provider.call("memory-delete", { bot, id: "remove", owner }, { asker: other, to: city })).rejects.toMatchObject({

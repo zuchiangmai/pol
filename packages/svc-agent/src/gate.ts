@@ -67,6 +67,7 @@ const ALLOWED_GATE_RPC_TOOLS = new Set([
 export interface GateRunSession {
   onSubagents?: ToolRunContext["onSubagents"];
   readonly routine?: boolean;
+  readonly greeting?: boolean;
   readonly jobId: string;
   readonly runKey?: string;
   readonly lease?: RunLease;
@@ -545,7 +546,7 @@ export class AgentGate {
       if (req.method === "POST" && subpath === "inputs") {
         const ready =
           !session.routine &&
-          session.allowedTools?.size !== 0 &&
+          !session.greeting &&
           !session.parkedApproval &&
           !session.interruption &&
           session.stepsUsed < session.stepCap &&
@@ -1256,7 +1257,7 @@ export function buildPolPiBridgeSource(opts?: {
 }
 
 function isToolOfferedToSession(tool: unknown, session: GateRunSession): boolean {
-  if (session.allowedTools?.size === 0) return false;
+  if (session.greeting) return false;
   const name = asObject(asObject(tool)?.function)?.name;
   if (typeof name !== "string" || !name.startsWith("pol_") || !session.allowedTools) return true;
   return session.allowedTools.has(name.slice(4));
@@ -1495,10 +1496,9 @@ export async function runPiInSandbox(opts: RunPiInSandboxOptions): Promise<RunPi
   };
   const jobToken = opts.gate.issueToken(opts.session);
   try {
-    const sessionArgs =
-      opts.session.allowedTools?.size === 0
-        ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files"
-        : `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
+    const sessionArgs = opts.session.greeting
+      ? "--no-session --no-tools --no-skills --no-extensions --no-mcp --no-context-files"
+      : `--session ./.pi/session.jsonl -e ./.pol/pol-bridge.mjs --skill /opt/pol-agent/skills${hasBotSkills ? ` --skill ./${BOT_SKILL_DIR}` : ""}`;
     const execRes = await opts.sandbox.exec({
       language: "sh",
       code: [
