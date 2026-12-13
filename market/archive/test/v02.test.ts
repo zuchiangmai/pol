@@ -182,3 +182,26 @@ test("an archived recording plays from its take's record and the transcript file
   expect(now.tapes.get(mine)?.segs.map((s) => s.text)).toEqual(["开场"]);
   expect(now.tapes.get(mine)?.parts.map((p) => p.file)).toEqual([cid]);
 });
+
+test("an upgraded author who deletes a re-signed V0.2 item hides it even offline while the city reading is still held", async () => {
+  const device = start(archive, { me: AUTHOR, residents: [ME, AUTHOR] });
+  kept(device, "arc/item", "v02-n1", A, { kind: "note", title: "旧笔记", text: "旧的内容" }, "i1");
+  device.seed(CITY, { type: "v02/link", key: A, to: CITY, body: { id: A, did: AUTHOR } });
+  device.seed(AUTHOR, {
+    type: "arc/item",
+    key: "v02-n1",
+    to: CITY,
+    body: { kind: "note", title: "旧笔记", text: "旧的内容", v02: { id: "i1", at: 1000 } },
+  });
+  const api = driveArchive(device.model<ArchiveModel>("archive"));
+  const before = await read(device);
+  const block = [...before.blocks.values()].find((b) => b.title === "旧笔记");
+  expect(block).toMatchObject({ by: AUTHOR, state: "open" });
+  if (!block) return;
+
+  device.online(false);
+  await api.mark(block.id, "drop");
+  await device.settle();
+  const after = api.sources.archive.getSnapshot();
+  expect([...after.blocks.values()].filter((b) => b.may.see)).toEqual([]);
+});

@@ -202,17 +202,26 @@ export class UpgradeService extends Service {
   }
 
   private async put(type: string, key: string, to: string, body: ValueMap): Promise<boolean> {
-    const held = await this.own.query({ by: this.me(), type, key });
-    if (held.some((r) => r.header.to === to && r.header.body?.equals(bodyCid(body)))) return false;
+    const live = (await this.own.query({ by: this.me(), type, key })).filter((r) => r.header.to === to);
+    if (live.some((r) => r.header.body?.equals(bodyCid(body)) || (r.body !== undefined && r.body.v02 === undefined))) return false;
+    if (live.length === 0) {
+      const all = await this.own.query({ by: this.me(), type, key, all: true });
+      if (all.some((r) => r.header.to === to && r.header.body === null)) return false;
+    }
     await this.own.write({ type, key, to, body });
     return true;
   }
 
   private async atPath(type: string, key: string, to: string): Promise<AtPath[]> {
-    const held = await this.own.query({ type, key });
-    return held
-      .filter((r) => r.header.to === to)
-      .map((r) => ({ by: r.header.by, at: Number(r.header.at), v02: r.body?.v02 !== undefined }));
+    const held = (await this.own.query({ type, key })).filter((r) => r.header.to === to);
+    const out = held.map((r) => ({ by: r.header.by, at: Number(r.header.at), v02: r.body?.v02 !== undefined }));
+    const me = this.me();
+    if (!out.some((r) => r.by === me)) {
+      const all = await this.own.query({ by: me, type, key, all: true });
+      const removed = all.find((r) => r.header.to === to && r.header.body === null);
+      if (removed) out.push({ by: me, at: Number(removed.header.at), v02: false });
+    }
+    return out;
   }
 
   private async office(cityDid: string): Promise<Office | undefined> {
@@ -534,6 +543,10 @@ export class UpgradeService extends Service {
   async takeName(cityDid: string, name: string, from?: { readonly id: string; readonly at: number }): Promise<boolean> {
     const held = await this.own.query({ by: this.me(), type: NAME_TYPE, key: name });
     if (held.some((r) => r.header.to === cityDid && r.body !== undefined && !r.pending)) return false;
+    if (from && !held.some((r) => r.header.to === cityDid)) {
+      const all = await this.own.query({ by: this.me(), type: NAME_TYPE, key: name, all: true });
+      if (all.some((r) => r.header.to === cityDid && r.header.body === null)) return false;
+    }
     const body: ValueMap = from ? { v02: { id: from.id, at: from.at } } : {};
     await this.own.write({ type: NAME_TYPE, key: name, to: cityDid, body, confirmed: true });
     return true;
@@ -706,14 +719,26 @@ export class UpgradeService extends Service {
         turnedDown.push({ type: c.type, key: c.key, word });
       }
     }
-    const signedBefore = new Map<string, string>();
+    const liveBefore = new Map<string, { readonly bodyCid: string; readonly edited: boolean }>();
+    const removedBefore = new Set<string>();
     for (const type of new Set(plain.map((c) => c.type))) {
       for (const r of await this.own.query({ by: me, type })) {
-        if (r.header.body) signedBefore.set(`${type}\u0000${r.header.key}\u0000${r.header.to ?? ""}`, r.header.body.toString());
+        if (r.header.body) {
+          liveBefore.set(`${type}\u0000${r.header.key}\u0000${r.header.to ?? ""}`, {
+            bodyCid: r.header.body.toString(),
+            edited: r.body !== undefined && r.body.v02 === undefined,
+          });
+        }
+      }
+      for (const r of await this.own.query({ by: me, type, all: true })) {
+        const pathKey = `${type}\u0000${r.header.key}\u0000${r.header.to ?? ""}`;
+        if (r.header.body === null && !liveBefore.has(pathKey)) removedBefore.add(pathKey);
       }
     }
     const fresh = plain.filter((c) => {
-      const had = signedBefore.get(`${c.type}\u0000${c.key}\u0000${c.to}`) === bodyCid(c.body).toString();
+      const pathKey = `${c.type}\u0000${c.key}\u0000${c.to}`;
+      const live = liveBefore.get(pathKey);
+      const had = live ? live.edited || live.bodyCid === bodyCid(c.body).toString() : removedBefore.has(pathKey);
       if (had) same++;
       return !had;
     });

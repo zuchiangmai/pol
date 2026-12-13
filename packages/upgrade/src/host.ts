@@ -608,7 +608,16 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       }
     }
     known = said;
-    const ordered = [...reading.done].sort((x, y) => urgency(x.type) - urgency(y.type));
+    const authorRemoved = (oldId: string, type: string, key: string, linked: ReadonlyMap<string, string>): boolean => {
+      const did = linked.get(oldId);
+      if (!did) return false;
+      const held = storage.existing(did)?.atPath(type, key) ?? [];
+      return held.length > 0 && resolvePath(held, storage.lookup).refersTo === null;
+    };
+    const linkedBeforeReadings = successors();
+    const ordered = [...reading.done]
+      .filter((x) => !authorRemoved(x.author, x.type, x.key, linkedBeforeReadings))
+      .sort((x, y) => urgency(x.type) - urgency(y.type));
     const entries = ordered.map((x) => ({ type: x.type, key: asKey(x.author, x.type, x.key), body: asBody(x, roster.listed) }));
     const asWords = await whileBusy(entries, keepAsCity);
     const as: Report["as"] = {
@@ -649,6 +658,11 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       if (typeof v02.id === "string" && dropped.has(v02.id)) return true;
       return Array.isArray(v02.from) && v02.from.some((id) => typeof id === "string" && dropped.has(id));
     };
+    const readingAuthorRemoved = (type: string, body: ValueMap | undefined): boolean => {
+      if (!isReadingBody(body)) return false;
+      const v02 = body?.v02 as ValueMap;
+      return typeof v02.by === "string" && typeof v02.key === "string" && authorRemoved(v02.by, type, v02.key, linkedBeforeReadings);
+    };
     const stale = new Set<string>();
     const cityStore = storage.existing(cityDid);
     for (const { header } of cityStore?.select({}) ?? []) {
@@ -660,7 +674,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const [type = "", key = ""] = path.split("\n");
       const { refersTo } = resolvePath(storage.existing(cityDid)?.atPath(type, key) ?? [], storage.lookup);
       if (!refersTo) continue;
-      if (dropped.size > 0 && readingDropped(bodyAt(storage.existing(cityDid), refersTo.header))) {
+      const readingBody = bodyAt(storage.existing(cityDid), refersTo.header);
+      if ((dropped.size > 0 && readingDropped(readingBody)) || readingAuthorRemoved(type, readingBody)) {
         dropReadings.push({ type, key });
       } else {
         as.stale++;
@@ -885,6 +900,23 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (header.type === FROM_TYPE) links = undefined;
     if (BY_OFFICE.has(header.type)) paths.delete(`${header.type}\n${header.key}`);
     if (header.by === cityDid) return;
+    if (header.body === null) {
+      void queue(async () => {
+        const now = successors();
+        const toDrop: { type: string; key: string }[] = [];
+        for (const [oldId, did] of now) {
+          if (did !== header.by) continue;
+          const held = storage.existing(did)?.atPath(header.type, header.key) ?? [];
+          if (held.length === 0 || resolvePath(held, storage.lookup).refersTo !== null) continue;
+          const rKey = asKey(oldId, header.type, header.key);
+          const { refersTo } = resolvePath(storage.existing(cityDid)?.atPath(header.type, rKey) ?? [], storage.lookup);
+          if (refersTo && isReadingBody(bodyAt(storage.existing(cityDid), refersTo.header))) {
+            toDrop.push({ type: header.type, key: rKey });
+          }
+        }
+        if (toDrop.length > 0) await whileBusy(toDrop, removeAsCity);
+      });
+    }
     if (header.type === ROLE_TYPE) admitted.clear();
     const admits = header.type === FROM_TYPE || header.type === ROLE_TYPE;
     if (!admits && !BY_OFFICE.has(header.type)) return;
