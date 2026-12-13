@@ -4,10 +4,12 @@ import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CvdCardView } from "../src/client/board/cvd-card.tsx";
+import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
 import { viewOf } from "../src/client/board/cvd-data.ts";
-import { CvdPageView } from "../src/client/board/cvd-page.tsx";
+import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
+import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
+import { boardTiles, orderOf, sleepTile, Tracks } from "../src/client/board/tracks.tsx";
 import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
 import type { Profile } from "../src/client/profile.ts";
 
@@ -70,64 +72,133 @@ async function draw(node: React.ReactNode) {
   return host;
 }
 
+const SLEEP: SleepBoard = {
+  summary: {
+    duration: { asleep: 440, bed: 480, nap: null, n: 7, bedOnly: false },
+    goal: null,
+    deviation: null,
+    regularity: null,
+    jetlag: null,
+    trend: [{ day: "2026-12-12", asleep: 457, bed: 480, shifted: false, sourceId: 1, efficiency: 90 }],
+    score: {
+      day: "2026-12-12",
+      total: 84,
+      asleep: 457,
+      duration: { points: 50, max: 50 },
+      efficiency: { points: 24, max: 25, value: 92 },
+      bedtime: { points: 10, max: 25, shift: -84 },
+    },
+    recent: 7,
+  },
+  sources: [],
+};
+
+const noLpa = { tc: lab(6.3 * 38.67), hdl: lab(1.4 * 38.67), ldl: lab(4.2 * 38.6654) };
+const quiet = { add: null, lpa: null, bp: NOW, flag: null };
+
+function tileText(m: TileModel): string {
+  const host = document.createElement("div");
+  document.body.append(host);
+  act(() => {
+    createRoot(host).render(<Tracks tiles={[m]} go={vi.fn()} move={vi.fn()} />);
+  });
+  return host.querySelector(".h-tile")?.textContent ?? "";
+}
+
+describe("health tracking row", () => {
+  it("keeps the saved order, drops unknown keys and adds tiles the order misses", () => {
+    expect(orderOf(null)).toEqual(["sleep", "cvd"]);
+    expect(orderOf("cvd,bogus,cvd")).toEqual(["cvd", "sleep"]);
+  });
+
+  it("puts tracked tiles first in the saved order and the coming ones after, without a button", async () => {
+    const go = vi.fn();
+    const tiles = boardTiles(orderOf("cvd,sleep"), SLEEP, viewOf(record({ dismissed: quiet, labs: noLpa }), PROFILE, NOW));
+    const host = await draw(<Tracks tiles={tiles} go={go} move={vi.fn()} />);
+    const names = [...host.querySelectorAll(".h-tile-n")].map((n) => n.textContent);
+    expect(names).toEqual(["Cardiovascular", "Sleep", "Metabolic", "Cognition", "Cancer screening"]);
+    expect(host.querySelectorAll("button.h-tile")).toHaveLength(2);
+    expect(host.querySelectorAll("[data-soon]")).toHaveLength(3);
+    expect(host.querySelector("[data-soon]")?.textContent).toContain("Coming soon");
+    host.querySelectorAll<HTMLButtonElement>("button.h-tile")[1]?.click();
+    expect(go).toHaveBeenCalledWith("health/sleep");
+  });
+
+  it("moves tiles in edit mode and stops opening them", async () => {
+    const go = vi.fn();
+    const move = vi.fn();
+    const tiles = boardTiles(orderOf(null), SLEEP, viewOf(record(), PROFILE, NOW));
+    const host = await draw(<Tracks tiles={tiles} go={go} move={move} />);
+    const edit = [...host.querySelectorAll("button")].find((b) => b.textContent === "Edit");
+    await act(async () => edit?.click());
+    expect(edit?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector<HTMLButtonElement>("button.h-tile")?.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep earlier"]')?.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('[aria-label="Move Sleep later"]')?.click();
+    expect(move).toHaveBeenCalledWith("sleep", 1);
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("shows the sleep level, a missing-nights count or a way to connect", () => {
+    expect(sleepTile(undefined)).toMatchObject({ main: null, sub: null });
+    expect(tileText(sleepTile(SLEEP))).toBe("SleepGood7 hr 37 min");
+    const few = { ...SLEEP, summary: { ...SLEEP.summary, score: null, recent: 2 } };
+    expect(tileText(sleepTile(few))).toBe("SleepNeeds 3 more nights");
+    expect(tileText(sleepTile(null))).toBe("SleepNo recent nightsConnect a device");
+  });
+
+  it("walks the cardiovascular tile through its states", () => {
+    const at = (r: CvdRecord, p: Profile = PROFILE) => cvdTile(viewOf(r, p, NOW));
+    expect(at(record({ panel: false, labs: {}, bp: null }))).toMatchObject({ to: "health/cvd/survey", cta: "Start", dot: false });
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa })))).toBe("Cardiovascular8.1%High10-year risk");
+    const nudged = at(record());
+    expect(nudged).toMatchObject({ dot: true, sub: "Lp(a) at the guideline line" });
+    expect(tileText(at(record({ bp: null, labs: noLpa })))).toBe("Cardiovascular3 of 4 collectedAdd data");
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, known: "yes" } })))).toBe(
+      "CardiovascularHigher riskHas heart or blood vessel diseaseSee a doctor",
+    );
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa, answers: { ...record().answers, smoking: null, ckd: null } })))).toBe(
+      "Cardiovascular2 more questionsContinue",
+    );
+    const old = { tc: lab(6.3 * 38.67, "mg/dL", 400), hdl: lab(1.4 * 38.67, "mg/dL", 400) };
+    expect(at(record({ dismissed: quiet, labs: old }))).toMatchObject({ dim: true, sub: "A result is over a year old", cta: "Update" });
+    expect(tileText(at(record({ dismissed: quiet, labs: noLpa }), { birth: "2000-01", gender: "Male" }))).toBe(
+      "CardiovascularDoesn't applyFor ages 40–89",
+    );
+  });
+});
+
 describe("dashboard card", () => {
-  it("offers to add the card until the person says not now", async () => {
+  it("shows the estimate, its level on the guideline scale, the inputs and the reminder", async () => {
     const go = vi.fn();
-    const dismiss = vi.fn();
-    const host = await draw(
-      <CvdCardView view={viewOf(record({ panel: false, labs: {}, bp: null }), PROFILE, NOW)} go={go} dismiss={dismiss} showRisk />,
-    );
-    expect(host.textContent).toContain("Answer a few questions");
-    const [add, later] = [...host.querySelectorAll("button")];
-    add?.click();
-    later?.click();
-    expect(go).toHaveBeenCalledWith("health/cvd/survey");
-    expect(dismiss).toHaveBeenCalled();
-    const gone = await draw(
-      <CvdCardView
-        view={viewOf(record({ panel: false, labs: {}, bp: null, dismissed: { add: NOW, lpa: null, bp: null, flag: null } }), PROFILE, NOW)}
-        go={go}
-        dismiss={dismiss}
-        showRisk
-      />,
-    );
-    expect(gone.textContent).toBe("");
-  });
-
-  it("comes back with the reason when a new result is past a guideline line", async () => {
-    const r = record({ panel: false, dismissed: { add: NOW - 90 * DAY, lpa: NOW - 90 * DAY, bp: null, flag: null } });
-    const host = await draw(<CvdCardView view={viewOf(r, PROFILE, NOW)} go={vi.fn()} dismiss={vi.fn()} showRisk />);
-    expect(host.textContent).toContain("lipoprotein(a) result is in the range guidelines treat as raised");
-  });
-
-  it("shows the estimate, its level and the model", async () => {
-    const go = vi.fn();
-    const host = await draw(<CvdCardView view={viewOf(record(), PROFILE, NOW)} go={go} dismiss={vi.fn()} showRisk />);
+    const host = await draw(<CvdBoardCard view={viewOf(record(), PROFILE, NOW)} go={go} />);
     expect(host.querySelector(".h-cvd-num")?.textContent).toBe("8.1%High");
-    expect(host.textContent).toContain("10-year estimate · SCORE2");
-    expect(host.textContent).toContain("3 of 8 heart-related lab tests on file");
-    expect(host.textContent).toContain("At or past the guideline line: Lipoprotein(a)");
+    expect(host.querySelector(".h-cvd-band")?.getAttribute("data-tone")).toBe("warn");
+    expect(host.querySelector(".h-cvd-ticks")?.textContent).toBe("Low to moderate <5%High ≥5%Very high ≥10%");
+    const text = host.textContent ?? "";
+    expect(text).toContain("SCORE2");
+    expect(text).toContain("10-year estimate, not a diagnosis");
+    expect(text).toContain("Systolic blood pressure140 mmHg");
+    expect(text).toContain("lipoprotein(a) result is in the range guidelines treat as raised");
+    expect(text).toContain("3 of 8 heart-related lab tests on file");
     host.querySelector<HTMLButtonElement>(".h-sl-open")?.click();
     expect(go).toHaveBeenCalledWith("health/cvd");
   });
 
-  it("shows no percentage until risk estimates are released", async () => {
-    const host = await draw(<CvdCardView view={viewOf(record(), PROFILE, NOW)} go={vi.fn()} dismiss={vi.fn()} showRisk={false} />);
-    expect(host.textContent).not.toMatch(/\d%/);
-    expect(host.textContent).toContain("SCORE2 applies to you");
+  it("shows a higher-risk group with its reason and nothing until data is in", async () => {
+    const known = record({ answers: { ...record().answers, known: "yes" } });
+    const group = await draw(<CvdBoardCard view={viewOf(known, PROFILE, NOW)} go={vi.fn()} />);
+    expect(group.textContent).toContain("Higher risk group");
+    expect(group.textContent).toContain("Risk scores are for people without heart or blood vessel disease");
+    expect((await draw(<CvdBoardCard view={viewOf(record({ bp: null }), PROFILE, NOW)} go={vi.fn()} />)).textContent).toBe("");
   });
 
   it("explains why there is no number", async () => {
-    const known = record({ answers: { ...record().answers, known: "yes" } });
-    expect((await draw(<CvdCardView view={viewOf(known, PROFILE, NOW)} go={vi.fn()} dismiss={vi.fn()} showRisk />)).textContent).toContain(
-      "Risk scores are for people without heart or blood vessel disease",
-    );
     const blank = record({ answers: { ...record().answers, smoking: null, ckd: null } });
-    expect((await draw(<CvdCardView view={viewOf(blank, PROFILE, NOW)} go={vi.fn()} dismiss={vi.fn()} showRisk />)).textContent).toContain(
+    expect((await draw(<RiskLine result={viewOf(blank, PROFILE, NOW).result} />)).textContent).toBe(
       "Answer 2 more questions to see an estimate.",
     );
-    const noBp = record({ bp: null });
-    expect((await draw(<CvdCardView view={viewOf(noBp, PROFILE, NOW)} go={vi.fn()} dismiss={vi.fn()} showRisk />)).textContent).toContain(
+    expect((await draw(<RiskLine result={viewOf(record({ bp: null }), PROFILE, NOW).result} />)).textContent).toBe(
       "Needs a blood pressure reading from the past year to give an estimate.",
     );
   });
@@ -252,7 +323,7 @@ describe("questionnaire", () => {
 
 describe("detail page", () => {
   it("lists the inputs, lab lines, readings and answers", async () => {
-    const host = await draw(<CvdPageView view={viewOf(record(), PROFILE, NOW)} go={vi.fn()} remove={vi.fn()} showRisk preview={false} />);
+    const host = await draw(<CvdPageView view={viewOf(record(), PROFILE, NOW)} go={vi.fn()} />);
     const text = host.textContent ?? "";
     expect(text).toContain("Uses SCORE2 because you live in Germany.");
     expect(text).toContain("Systolic blood pressure140 mmHgaverage of 10 readings over 5 days");
@@ -264,27 +335,12 @@ describe("detail page", () => {
     );
     expect(text).toContain("Resting heart rate62 bpm30-day average");
     expect(text).toContain("SmokingYes, now");
-    expect(text).not.toContain("Preview for testing");
+    expect(text).not.toContain("Remove card");
   });
 
-  it("hides the number but keeps everything else until release", async () => {
-    const host = await draw(
-      <CvdPageView view={viewOf(record(), PROFILE, NOW)} go={vi.fn()} remove={vi.fn()} showRisk={false} preview={false} />,
-    );
-    expect(host.querySelector(".h-cvd-num")).toBeNull();
-    expect(host.textContent).toContain("Lab tests");
-  });
-
-  it("removes the card and offers a start when it is not added", async () => {
-    const remove = vi.fn();
-    const host = await draw(<CvdPageView view={viewOf(record(), PROFILE, NOW)} go={vi.fn()} remove={remove} showRisk preview />);
-    expect(host.textContent).toContain("Preview for testing. Not yet medically reviewed.");
-    [...host.querySelectorAll("button")].find((b) => b.textContent === "Remove card")?.click();
-    expect(remove).toHaveBeenCalled();
+  it("offers a start when the questions are not answered", async () => {
     const go = vi.fn();
-    const off = await draw(
-      <CvdPageView view={viewOf(record({ panel: false }), PROFILE, NOW)} go={go} remove={vi.fn()} showRisk preview={false} />,
-    );
+    const off = await draw(<CvdPageView view={viewOf(record({ panel: false }), PROFILE, NOW)} go={go} />);
     off.querySelector("button")?.click();
     expect(go).toHaveBeenCalledWith("health/cvd/survey");
   });

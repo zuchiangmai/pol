@@ -39,4 +39,4 @@ export const MODELS: Record<ModelId, ModelInfo> = {
   },
 };
 
-export const RELEASE = { risk: import.meta.env.DEV, preview: import.meta.env.DEV, older: false } as const;
+export const RELEASE = { older: true } as const;

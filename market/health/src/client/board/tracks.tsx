@@ -1,0 +1,206 @@
+import { domain } from "@pol/locale/words";
+import { Button } from "@pol/ui-kit/button";
+import { Brain, ChevronLeft, ChevronRight, Droplet, Microscope, Moon } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import type { Deps } from "../deps.ts";
+import { Duration } from "../home.tsx";
+import { cvdTile, type TileModel } from "./cvd-card.tsx";
+import { type CvdView, useCvd } from "./cvd-data.ts";
+import { CvdBoardCard } from "./cvd-page.tsx";
+import { NEED, type SleepBoard, SleepCardView, useSleepBoard } from "./sleep-card.tsx";
+import { scoreBand } from "./sleep-score.tsx";
+import { localToday } from "./sleep-today.ts";
+
+const t = domain("health");
+
+const ORDER_KEY = "board.order";
+const KEYS = ["sleep", "cvd"] as const;
+type Key = (typeof KEYS)[number];
+
+export function orderOf(saved: unknown): Key[] {
+  const listed = typeof saved === "string" ? saved.split(",").filter((k): k is Key => (KEYS as readonly string[]).includes(k)) : [];
+  const seen = [...new Set(listed)];
+  return [...seen, ...KEYS.filter((k) => !seen.includes(k))];
+}
+
+const R = 26;
+const C = 2 * Math.PI * R;
+
+function Ring({ value, tone, word }: { value: number; tone: string; word: string }) {
+  return (
+    <svg className="h-tile-ring" viewBox="0 0 64 64" aria-hidden="true" data-tone={tone}>
+      <circle className="h-tile-track" cx="32" cy="32" r={R} />
+      <circle
+        className="h-tile-arc"
+        cx="32"
+        cy="32"
+        r={R}
+        strokeDasharray={`${(Math.max(0, Math.min(100, value)) / 100) * C} ${C}`}
+        transform="rotate(-90 32 32)"
+      />
+      <text x="32" y="32">
+        {word}
+      </text>
+    </svg>
+  );
+}
+
+export function sleepTile(board: SleepBoard | null | undefined): TileModel {
+  const base = { key: "sleep", name: t("Sleep"), to: "health/sleep", dot: false, dim: false };
+  const s = board?.summary ?? null;
+  const icon = (
+    <span className="h-tile-ico" aria-hidden="true">
+      <Moon />
+    </span>
+  );
+  if (board === undefined) return { ...base, main: null, sub: null, cta: null };
+  if (s?.score) {
+    const word = scoreBand(s.score.total);
+    const tone = s.score.total >= 80 ? "ok" : s.score.total >= 60 ? "warn" : "bad";
+    const latest = s.trend?.at(-1) ?? null;
+    const mins = latest ? (latest.asleep ?? latest.bed) : null;
+    return {
+      ...base,
+      main: (
+        <span className="h-tile-score" role="img" aria-label={t("Sleep score: {band}", { band: word })}>
+          <Ring value={s.score.total} tone={tone} word={word} />
+        </span>
+      ),
+      sub: mins !== null ? <Duration ms={mins * 60_000} /> : null,
+      cta: null,
+    };
+  }
+  if (s && s.recent > 0)
+    return {
+      ...base,
+      main: icon,
+      sub: t("{n, plural, one {Needs # more night} other {Needs # more nights}}", { n: Math.max(1, NEED - s.recent) }),
+      cta: null,
+    };
+  return { ...base, main: icon, sub: t("No recent nights"), cta: t("Connect a device") };
+}
+
+function soon(key: string, name: string, icon: ReactNode) {
+  return { key, name, icon };
+}
+
+export function Tracks({ tiles, go, move }: { tiles: TileModel[]; go: (path: string) => void; move: (key: string, by: -1 | 1) => void }) {
+  const [editing, setEditing] = useState(false);
+  const later = [
+    soon("metabolic", t("Metabolic", { $ctx: "health tracking" }), <Droplet />),
+    soon("cognition", t("Cognition", { $ctx: "health tracking" }), <Brain />),
+    soon("cancer", t("Cancer screening", { $ctx: "health tracking" }), <Microscope />),
+  ];
+  return (
+    <section className="h-tracks" aria-labelledby="h-tracks-h">
+      <header className="h-tracks-h">
+        <h2 id="h-tracks-h">{t("Health tracking")}</h2>
+        <Button variant="ghost" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+          {editing ? t("Done") : t("Edit")}
+        </Button>
+      </header>
+      <ul className="h-tiles" data-editing={editing ? "" : undefined}>
+        {tiles.map((x, i) => (
+          <li key={x.key} className="h-tile-li">
+            <button type="button" className="h-tile" data-dim={x.dim ? "" : undefined} disabled={editing} onClick={() => go(x.to)}>
+              {x.dot ? <span className="h-tile-dot" aria-hidden="true" /> : null}
+              <span className="h-tile-n">{x.name}</span>
+              <span className="h-tile-m">{x.main}</span>
+              <span className="h-tile-f">
+                {x.sub ? <span className="h-tile-s">{x.sub}</span> : null}
+                {x.cta && !editing ? <span className="h-tile-c">{x.cta}</span> : null}
+              </span>
+            </button>
+            {editing ? (
+              <span className="h-tile-move">
+                <Button aria-label={t("Move {name} earlier", { name: x.name })} disabled={i === 0} onClick={() => move(x.key, -1)}>
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <Button
+                  aria-label={t("Move {name} later", { name: x.name })}
+                  disabled={i === tiles.length - 1}
+                  onClick={() => move(x.key, 1)}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </span>
+            ) : null}
+          </li>
+        ))}
+        {later.map((x) => (
+          <li key={x.key} className="h-tile-li">
+            <div className="h-tile" data-soon="">
+              <span className="h-tile-n">{x.name}</span>
+              <span className="h-tile-m">
+                <span className="h-tile-ico" aria-hidden="true">
+                  {x.icon}
+                </span>
+              </span>
+              <span className="h-tile-f">
+                <span className="h-tile-s">{t("Coming soon")}</span>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+interface BoardParts {
+  tracks?: ReactNode;
+  cards?: { key: Key; node: ReactNode }[];
+}
+
+export function boardTiles(order: readonly Key[], sleep: SleepBoard | null | undefined, cvd: CvdView | null): TileModel[] {
+  return order.flatMap((k) => (k === "sleep" ? [sleepTile(sleep)] : cvd ? [cvdTile(cvd)] : []));
+}
+
+export function Board({
+  deps,
+  go,
+  stamp,
+  on,
+  children,
+}: {
+  deps: Pick<Deps, "db" | "profile">;
+  go: (path: string) => void;
+  stamp: number;
+  on: boolean;
+  children: (parts: BoardParts) => ReactNode;
+}) {
+  const sleep = useSleepBoard(deps, stamp, on);
+  const { view } = useCvd(deps, stamp, on);
+  const [order, setOrder] = useState<Key[]>(() => orderOf(null));
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    void stamp;
+    void deps.db.rpc.getSettings({ keys: [ORDER_KEY] }).then(
+      (s) => live && setOrder(orderOf(s[ORDER_KEY])),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, stamp, on]);
+  if (!on) return children({});
+  const move = (key: string, by: -1 | 1) => {
+    const i = order.indexOf(key as Key);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    const next = [...order];
+    [next[i], next[j]] = [next[j] as Key, next[i] as Key];
+    setOrder(next);
+    void deps.db.rpc.setSettings({ values: { [ORDER_KEY]: next.join(",") } }).catch(() => undefined);
+  };
+  const today = localToday(sleep.now);
+  const big: Record<Key, ReactNode> = {
+    sleep: sleep.board === undefined ? null : <SleepCardView board={sleep.board} today={today} go={go} />,
+    cvd: view ? <CvdBoardCard view={view} go={go} /> : null,
+  };
+  return children({
+    tracks: <Tracks tiles={boardTiles(order, sleep.board, view)} go={go} move={move} />,
+    cards: order.map((key) => ({ key, node: big[key] })),
+  });
+}

@@ -6465,19 +6465,7 @@
       "s": "10-year estimate · {model}"
     },
     {
-      "s": "{model} applies to you. Risk estimates will be shown once they have been medically reviewed."
-    },
-    {
-      "s": "At or past the guideline line: {list}"
-    },
-    {
       "s": "Cardiovascular risk"
-    },
-    {
-      "s": "Answer a few questions to see which guideline applies where you live and what your results mean."
-    },
-    {
-      "s": "Add card"
     },
     {
       "s": "{n, number} of {total, number} heart-related lab tests on file"
@@ -6642,9 +6630,6 @@
       "s": "Your estimate"
     },
     {
-      "s": "Preview for testing. Not yet medically reviewed."
-    },
-    {
       "s": "Uses {model} because you live in {place}."
     },
     {
@@ -6702,9 +6687,6 @@
       "s": "Ages {min}–{max}"
     },
     {
-      "s": "Remove card"
-    },
-    {
       "s": "The cardiovascular risk card chooses its model, risk levels and lab lines from these studies and guidelines."
     },
     {
@@ -6751,6 +6733,139 @@
     },
     {
       "s": "If you take medicine to lower cholesterol, this estimate may be lower than your actual risk."
+    },
+    {
+      "s": "Cardiovascular",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "{n, number} of {total, number} collected"
+    },
+    {
+      "s": "Answer a few questions"
+    },
+    {
+      "s": "A result is over a year old"
+    },
+    {
+      "s": "10-year risk"
+    },
+    {
+      "s": "Update"
+    },
+    {
+      "s": "Doesn't apply"
+    },
+    {
+      "s": "Higher risk"
+    },
+    {
+      "s": "See a doctor"
+    },
+    {
+      "s": "{n, plural, one {# more question} other {# more questions}}"
+    },
+    {
+      "s": "Add data"
+    },
+    {
+      "s": "No estimate"
+    },
+    {
+      "s": "Some answers are “Not sure”"
+    },
+    {
+      "s": "Needs sex and birth month"
+    },
+    {
+      "s": "For ages {min}–{max}"
+    },
+    {
+      "s": "Not for people with diabetes"
+    },
+    {
+      "s": "A result is out of range"
+    },
+    {
+      "s": "Has heart or blood vessel disease"
+    },
+    {
+      "s": "During pregnancy"
+    },
+    {
+      "s": "High LDL cholesterol"
+    },
+    {
+      "s": "High total cholesterol"
+    },
+    {
+      "s": "Diabetes at 40 or over"
+    },
+    {
+      "s": "Chronic kidney disease"
+    },
+    {
+      "s": "eGFR below 60"
+    },
+    {
+      "s": "Lp(a) at the guideline line"
+    },
+    {
+      "s": "Recent blood pressure is raised"
+    },
+    {
+      "s": "A lab result was marked high"
+    },
+    {
+      "s": "<{n, number}%"
+    },
+    {
+      "s": "≥{n, number}%"
+    },
+    {
+      "s": "10-year estimate, not a diagnosis"
+    },
+    {
+      "s": "Higher risk group"
+    },
+    {
+      "s": "{n, plural, one {Needs # more night} other {Needs # more nights}}"
+    },
+    {
+      "s": "No recent nights"
+    },
+    {
+      "s": "Connect a device"
+    },
+    {
+      "s": "Metabolic",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "Cognition",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "Cancer screening",
+      "ctx": "health tracking"
+    },
+    {
+      "s": "Health tracking"
+    },
+    {
+      "s": "Edit"
+    },
+    {
+      "s": "Move {name} earlier"
+    },
+    {
+      "s": "Move {name} later"
+    },
+    {
+      "s": "Coming soon"
+    },
+    {
+      "s": "Heart and Circulation"
     }
   ],
   "hall": [

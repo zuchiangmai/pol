@@ -56,12 +56,17 @@ export function viewOf(record: CvdRecord, profile: Profile, now: number): CvdVie
   };
 }
 
-export function useCvd(deps: Pick<Deps, "db" | "profile">, stamp: number): { view: CvdView | null; failed: boolean; reload: () => void } {
+export function useCvd(
+  deps: Pick<Deps, "db" | "profile">,
+  stamp: number,
+  on = true,
+): { view: CvdView | null; failed: boolean; reload: () => void } {
   const now = useToday();
   const [view, setView] = useState<CvdView | null>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (!on) return;
     let live = true;
     void stamp;
     void tick;
@@ -76,6 +81,6 @@ export function useCvd(deps: Pick<Deps, "db" | "profile">, stamp: number): { vie
     return () => {
       live = false;
     };
-  }, [deps, now, stamp, tick]);
+  }, [deps, now, stamp, tick, on]);
   return { view, failed, reload: () => setTick((n) => n + 1) };
 }

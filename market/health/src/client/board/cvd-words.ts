@@ -203,3 +203,49 @@ export function countryName(code: string): string {
     return code;
   }
 }
+
+export function groupShort(why: GroupWhy): string {
+  switch (why) {
+    case "known":
+      return t("Has heart or blood vessel disease");
+    case "fh":
+      return t("Inherited high cholesterol");
+    case "pregnant":
+      return t("During pregnancy");
+    case "ldl":
+      return t("High LDL cholesterol");
+    case "tc":
+      return t("High total cholesterol");
+    case "cnDiabetes":
+      return t("Diabetes at 40 or over");
+    case "ckd":
+      return t("Chronic kidney disease");
+    default:
+      return t("eGFR below 60");
+  }
+}
+
+export function nudgeShort(n: Nudge): string {
+  switch (n) {
+    case "lpa":
+      return t("Lp(a) at the guideline line");
+    case "bp":
+      return t("Recent blood pressure is raised");
+    default:
+      return t("A lab result was marked high");
+  }
+}
+
+export type Tone = "ok" | "warn" | "bad";
+
+export function bandTone(model: ModelId, band: string): Tone {
+  if (band === "low" || band === "lowModerate") return "ok";
+  if (band === "veryHigh" || (band === "high" && model === "chinaPar")) return "bad";
+  return "warn";
+}
+
+export function bandLines(model: ModelId, age: number): { lines: [number, number]; bands: [string, string, string] } | null {
+  if (model === "chinaPar") return { lines: [5, 10], bands: ["low", "moderate", "high"] };
+  if (model === "prevent") return null;
+  return { lines: age < 50 ? [2.5, 7.5] : age < 70 ? [5, 10] : [7.5, 15], bands: ["lowModerate", "high", "veryHigh"] };
+}

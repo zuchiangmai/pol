@@ -1,17 +1,31 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import type { ReactNode } from "react";
+import { ChevronRight, HeartPulse } from "lucide-react";
+import { type ReactNode, useEffect } from "react";
 import type { Deps } from "../deps.ts";
 import { srcName } from "../home.tsx";
 import type { Assessment, Flag, Question, Used } from "../lib/health/score/cvd/assess.ts";
 import type { Measure } from "../lib/health/score/cvd/facts.ts";
 import type { LabRow } from "../lib/health/score/cvd/labs.ts";
-import { MODELS, RELEASE } from "../lib/health/score/cvd/registry.ts";
+import { MODELS } from "../lib/health/score/cvd/registry.ts";
 import { unitLabel } from "../model.ts";
 import { TopBar } from "../parts.tsx";
-import { RiskLine } from "./cvd-card.tsx";
+import { pctText, RiskLine } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
-import { bandNote, countryName, inputLabel, modelName, outcomeLabel, questionLabel, tileLabel } from "./cvd-words.ts";
+import {
+  bandLabel,
+  bandLines,
+  bandNote,
+  bandTone,
+  countryName,
+  groupText,
+  inputLabel,
+  modelName,
+  nudgeText,
+  outcomeLabel,
+  questionLabel,
+  tileLabel,
+} from "./cvd-words.ts";
 
 const t = domain("health");
 
@@ -120,19 +134,7 @@ function monitorRow(label: string, m: Measure | null, value: string, meta: strin
 
 const QUESTION_ORDER: readonly Question[] = ["known", "fh", "pregnant", "diabetes", "ckd", "bpMed", "lipidMed", "smoking", "family"];
 
-export function CvdPageView({
-  view,
-  go,
-  remove,
-  showRisk,
-  preview,
-}: {
-  view: CvdView;
-  go: (path: string) => void;
-  remove: () => void;
-  showRisk: boolean;
-  preview: boolean;
-}) {
+export function CvdPageView({ view, go }: { view: CvdView; go: (path: string) => void }) {
   const { record, result, labs, facts, now } = view;
   if (!record.panel)
     return (
@@ -166,11 +168,10 @@ export function CvdPageView({
   return (
     <>
       <Section title={t("Your estimate")}>
-        {preview && risk ? <p className="h-cvd-pre">{t("Preview for testing. Not yet medically reviewed.")}</p> : null}
-        <RiskLine result={result} showRisk={showRisk} />
-        {risk && showRisk ? <p className="h-help">{outcomeLabel(risk.model)}</p> : null}
-        {risk && showRisk && risk.band ? <p className="h-note">{bandNote(risk.model)}</p> : null}
-        {(showRisk ? (risk?.flags ?? []) : []).map((f) => (
+        <RiskLine result={result} />
+        {risk ? <p className="h-help">{outcomeLabel(risk.model)}</p> : null}
+        {risk?.band ? <p className="h-note">{bandNote(risk.model)}</p> : null}
+        {(risk?.flags ?? []).map((f) => (
           <p key={f} className="h-cvd-msg">
             {flagText(f)}
           </p>
@@ -180,7 +181,7 @@ export function CvdPageView({
             {t("Uses {model} because you live in {place}.", { model: modelName(model), place: countryName(record.region) })}
           </p>
         ) : null}
-        {risk && showRisk ? (
+        {risk ? (
           <ul className="h-cvd-list" aria-label={t("Used in the estimate")}>
             {risk.used.map((u) => (
               <li key={u.key} className="h-cvd-row">
@@ -300,9 +301,6 @@ export function CvdPageView({
         <Button variant="ghost" onClick={() => go("health/references")}>
           {t("References")}
         </Button>
-        <Button variant="ghost" onClick={remove}>
-          {t("Remove card")}
-        </Button>
       </Section>
     </>
   );
@@ -320,15 +318,115 @@ export function CvdPage({
   stamp: number;
 }) {
   const { view, failed } = useCvd(deps, stamp);
-  const remove = () => {
-    if (!view) return;
-    void deps.db.rpc.setSettings({ values: { "board.panel.cvd": "off", "cvd.nudge.add": view.now } }).then(back, () => undefined);
-  };
+  const seen = view?.nudges.join(",") ?? "";
+  useEffect(() => {
+    if (!view || !seen) return;
+    const at = Math.max(Date.now(), view.now);
+    const values: Record<string, number> = {};
+    for (const n of seen.split(",")) values[`cvd.nudge.${n}`] = at;
+    void deps.db.rpc.setSettings({ values }).catch(() => undefined);
+  }, [deps, seen, view]);
   return (
     <div className="h-page h-cvd-page">
       <TopBar title={t("Cardiovascular risk")} back="page" onBack={back} />
       {failed && !view ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
-      {view ? <CvdPageView view={view} go={go} remove={remove} showRisk={RELEASE.risk} preview={RELEASE.preview} /> : null}
+      {view ? <CvdPageView view={view} go={go} /> : null}
     </div>
+  );
+}
+
+function Scale({ model, age, pct }: { model: Extract<Assessment, { kind: "risk" }>["model"]; age: number; pct: number }) {
+  const scale = bandLines(model, age);
+  if (!scale) return null;
+  const [lo, hi] = scale.lines;
+  const at = Math.min(pct, 2 * hi) / (2 * hi);
+  const marks = [t("<{n, number}%", { n: lo }), t("≥{n, number}%", { n: lo }), t("≥{n, number}%", { n: hi })];
+  return (
+    <div className="h-cvd-scale" aria-hidden="true">
+      <div className="h-cvd-bar">
+        {scale.bands.map((b, i) => (
+          <span key={b} data-tone={bandTone(model, b)} style={{ flexGrow: i === 0 ? lo : i === 1 ? hi - lo : hi }} />
+        ))}
+        <i style={{ insetInlineStart: `${at * 100}%` }} />
+      </div>
+      <div className="h-cvd-ticks">
+        {scale.bands.map((b, i) => (
+          <span key={b} style={{ flexGrow: i === 0 ? lo : i === 1 ? hi - lo : hi }}>
+            {bandLabel(b)} {marks[i]}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) => void }) {
+  const { result, labs, facts, nudges } = view;
+  const risk = result.kind === "risk" ? result : null;
+  const group = result.kind === "group" && result.why !== "pregnant" ? result : null;
+  if (!risk && !group) return null;
+  return (
+    <section className="h-cat h-sl-tap h-cvd" data-cat="cardio" aria-label={t("Cardiovascular risk")}>
+      <header className="h-cat-h">
+        <span className="h-ico" aria-hidden="true">
+          <HeartPulse />
+        </span>
+        <h2>
+          <button type="button" className="h-sl-open" onClick={() => go("health/cvd")}>
+            {t("Cardiovascular risk")}
+          </button>
+        </h2>
+        {risk ? <span className="h-cat-d">{modelName(risk.model)}</span> : null}
+        <ChevronRight className="h-sl-go" aria-hidden="true" />
+      </header>
+      {risk ? (
+        <div className="h-cvd-risk">
+          <p className="h-cvd-num">
+            <b>
+              {pctText(risk.pct)}
+              <small>%</small>
+            </b>
+            {risk.band ? (
+              <span className="h-cvd-band" data-tone={bandTone(risk.model, risk.band)}>
+                {bandLabel(risk.band)}
+              </span>
+            ) : null}
+          </p>
+          <p className="h-cvd-sub">{t("10-year estimate, not a diagnosis")}</p>
+          {facts.age !== null ? <Scale model={risk.model} age={facts.age} pct={risk.pct} /> : null}
+        </div>
+      ) : null}
+      {risk ? (
+        <ul className="h-cvd-list" aria-label={t("Used in the estimate")}>
+          {risk.used.map((u) => (
+            <li key={u.key} className="h-cvd-row">
+              <span className="h-cvd-l">{inputLabel(u.key)}</span>
+              <span className="h-cvd-v">{usedValue(u)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {group ? (
+        <div className="h-cvd-risk">
+          <p className="h-cvd-num">
+            <span className="h-cvd-band" data-tone="bad">
+              {t("Higher risk group")}
+            </span>
+          </p>
+          <p className="h-cvd-msg">{groupText(group.why)}</p>
+        </div>
+      ) : null}
+      {nudges.map((n) => (
+        <p key={n} className="h-cvd-msg" data-tone="warn">
+          {nudgeText(n)}
+        </p>
+      ))}
+      <p className="h-cvd-sub">
+        {t("{n, number} of {total, number} heart-related lab tests on file", {
+          n: labs.rows.length,
+          total: labs.rows.length + labs.missing.length,
+        })}
+      </p>
+    </section>
   );
 }

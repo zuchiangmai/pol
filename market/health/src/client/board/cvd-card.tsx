@@ -1,23 +1,18 @@
 import { domain, fmt } from "@pol/locale/words";
-import { Button } from "@pol/ui-kit/button";
-import { ChevronRight, HeartPulse } from "lucide-react";
-import type { Deps } from "../deps.ts";
+import { ClipboardList, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
 import type { Assessment } from "../lib/health/score/cvd/assess.ts";
-import type { LabRow } from "../lib/health/score/cvd/labs.ts";
-import { MODELS, RELEASE } from "../lib/health/score/cvd/registry.ts";
-import { type CvdView, useCvd } from "./cvd-data.ts";
-import { bandLabel, groupText, modelName, noneText, nudgeText, tileLabel } from "./cvd-words.ts";
+import type { CvdView } from "./cvd-data.ts";
+import { bandLabel, bandTone, groupShort, groupText, modelName, noneText, nudgeShort, type Tone } from "./cvd-words.ts";
 
 const t = domain("health");
 
-const TILE_COUNT = 8;
-
-function pctText(pct: number): string {
+export function pctText(pct: number): string {
   return pct < 0.05 ? "<0.1" : fmt.number(pct, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-export function RiskLine({ result, showRisk }: { result: Assessment; showRisk: boolean }) {
-  if (result.kind === "risk" && showRisk)
+export function RiskLine({ result }: { result: Assessment }) {
+  if (result.kind === "risk")
     return (
       <div className="h-cvd-risk">
         <p className="h-cvd-num">
@@ -26,7 +21,7 @@ export function RiskLine({ result, showRisk }: { result: Assessment; showRisk: b
             <small>%</small>
           </b>
           {result.band ? (
-            <span className="h-cvd-band" data-band={result.band}>
+            <span className="h-cvd-band" data-tone={bandTone(result.model, result.band)}>
               {bandLabel(result.band)}
             </span>
           ) : null}
@@ -34,98 +29,125 @@ export function RiskLine({ result, showRisk }: { result: Assessment; showRisk: b
         <p className="h-cvd-sub">{t("10-year estimate · {model}", { model: modelName(result.model) })}</p>
       </div>
     );
-  if (result.kind === "risk")
-    return (
-      <p className="h-cat-none">
-        {t("{model} applies to you. Risk estimates will be shown once they have been medically reviewed.", {
-          model: MODELS[result.model].name,
-        })}
-      </p>
-    );
   if (result.kind === "group") return <p className="h-cvd-msg">{groupText(result.why)}</p>;
   return <p className="h-cat-none">{noneText(result)}</p>;
 }
 
-function labSummary(rows: readonly LabRow[]): string | null {
-  const over = rows.filter((r) => r.level === "over").map((r) => tileLabel(r.tile));
-  return over.length ? t("At or past the guideline line: {list}", { list: fmt.list(over) }) : null;
+export interface TileModel {
+  key: string;
+  name: string;
+  to: string;
+  main: ReactNode;
+  sub: ReactNode;
+  cta: string | null;
+  dot: boolean;
+  dim: boolean;
 }
 
-export function CvdCardView({
-  view,
-  go,
-  dismiss,
-  showRisk,
-}: {
-  view: CvdView;
-  go: (path: string) => void;
-  dismiss: () => void;
-  showRisk: boolean;
-}) {
-  const { record, result, labs } = view;
-  if (!record.panel) {
-    if (record.dismissed.add !== null && !view.nudges.length) return null;
-    return (
-      <section className="h-cat h-cvd-add" data-cat="cardio" aria-label={t("Cardiovascular risk")}>
-        <header className="h-cat-h">
-          <span className="h-ico" aria-hidden="true">
-            <HeartPulse />
-          </span>
-          <h2>{t("Cardiovascular risk")}</h2>
-        </header>
-        {view.nudges.length ? (
-          view.nudges.map((n) => (
-            <p key={n} className="h-cvd-msg">
-              {nudgeText(n)}
-            </p>
-          ))
-        ) : (
-          <p className="h-cat-none">
-            {t("Answer a few questions to see which guideline applies where you live and what your results mean.")}
-          </p>
-        )}
-        <div className="h-cvd-acts">
-          <Button variant="primary" onClick={() => go("health/cvd/survey")}>
-            {t("Add card")}
-          </Button>
-          <Button variant="ghost" onClick={dismiss}>
-            {t("Not now")}
-          </Button>
-        </div>
-      </section>
-    );
-  }
-  const summary = labSummary(labs.rows);
+function Dots({ have, total }: { have: number; total: number }) {
   return (
-    <section className="h-cat h-sl-tap h-cvd" data-cat="cardio" aria-label={t("Cardiovascular risk")}>
-      <header className="h-cat-h">
-        <span className="h-ico" aria-hidden="true">
-          <HeartPulse />
-        </span>
-        <h2>
-          <button type="button" className="h-sl-open" onClick={() => go("health/cvd")}>
-            {t("Cardiovascular risk")}
-          </button>
-        </h2>
-        <ChevronRight className="h-sl-go" aria-hidden="true" />
-      </header>
-      <RiskLine result={result} showRisk={showRisk} />
-      <p className="h-cvd-sub">
-        {t("{n, number} of {total, number} heart-related lab tests on file", { n: labs.rows.length, total: TILE_COUNT })}
-      </p>
-      {summary ? <p className="h-cvd-msg">{summary}</p> : null}
-    </section>
+    <span className="h-tile-dots" role="img" aria-label={t("{n, number} of {total, number} collected", { n: have, total })}>
+      {Array.from({ length: total }, (_, i) => ({ id: `d${i}`, on: i < have })).map((d) => (
+        <i key={d.id} data-on={d.on ? "" : undefined} />
+      ))}
+    </span>
   );
 }
 
-export function CvdCard({ deps, go, stamp }: { deps: Pick<Deps, "db" | "profile">; go: (path: string) => void; stamp: number }) {
-  const { view, reload } = useCvd(deps, stamp);
-  if (!view) return null;
-  const dismiss = () => {
-    const at = Math.max(Date.now(), view.now);
-    const values: Record<string, number> = { "cvd.nudge.add": at };
-    for (const n of view.nudges) values[`cvd.nudge.${n}`] = at;
-    void deps.db.rpc.setSettings({ values }).then(reload, reload);
-  };
-  return <CvdCardView view={view} go={go} dismiss={dismiss} showRisk={RELEASE.risk} />;
+function Word({ tone, children }: { tone?: Tone | "mute"; children: ReactNode }) {
+  return (
+    <span className="h-tile-word" data-tone={tone}>
+      {children}
+    </span>
+  );
+}
+
+export function cvdTile(view: CvdView): TileModel {
+  const { record, result, nudges } = view;
+  const base = { key: "cvd", name: t("Cardiovascular", { $ctx: "health tracking" }), to: "health/cvd", dot: nudges.length > 0, dim: false };
+  const note = nudges[0] ? nudgeShort(nudges[0]) : null;
+  const icon = (
+    <span className="h-tile-ico" aria-hidden="true">
+      <ClipboardList />
+    </span>
+  );
+  if (!record.panel) return { ...base, to: "health/cvd/survey", main: icon, sub: note ?? t("Answer a few questions"), cta: t("Start") };
+  if (result.kind === "risk") {
+    const stale = result.used.some((u) => u.stale);
+    return {
+      ...base,
+      dim: stale,
+      main: (
+        <span className="h-tile-risk">
+          <span className="h-tile-pct">
+            {pctText(result.pct)}
+            <small>%</small>
+          </span>
+          {result.band ? (
+            <span className="h-cvd-band" data-tone={bandTone(result.model, result.band)}>
+              {bandLabel(result.band)}
+            </span>
+          ) : null}
+        </span>
+      ),
+      sub: note ?? (stale ? t("A result is over a year old") : t("10-year risk")),
+      cta: stale && !note ? t("Update") : null,
+    };
+  }
+  if (result.kind === "group") {
+    if (result.why === "pregnant")
+      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: note ?? groupShort(result.why), cta: null };
+    return {
+      ...base,
+      main: (
+        <span className="h-tile-alert">
+          <TriangleAlert aria-hidden="true" />
+          <Word tone="bad">{t("Higher risk")}</Word>
+        </span>
+      ),
+      sub: note ?? groupShort(result.why),
+      cta: note ? null : t("See a doctor"),
+    };
+  }
+  switch (result.why) {
+    case "unanswered":
+      return {
+        ...base,
+        to: "health/cvd/survey",
+        main: icon,
+        sub: note ?? t("{n, plural, one {# more question} other {# more questions}}", { n: result.questions.length }),
+        cta: t("Continue"),
+      };
+    case "missing": {
+      const total = 4 + (result.model === "chinaPar" || result.model === "prevent" ? 1 : 0);
+      const have = total - result.inputs.length;
+      return {
+        ...base,
+        main: <Dots have={have} total={total} />,
+        sub: note ?? t("{n, number} of {total, number} collected", { n: have, total }),
+        cta: t("Add data"),
+      };
+    }
+    case "unsure":
+      return {
+        ...base,
+        to: "health/cvd/survey",
+        main: <Word tone="mute">{t("No estimate")}</Word>,
+        sub: note ?? t("Some answers are “Not sure”"),
+        cta: t("Edit answers"),
+      };
+    case "profile":
+      return { ...base, main: <Word tone="mute">{t("No estimate")}</Word>, sub: note ?? t("Needs sex and birth month"), cta: null };
+    case "age":
+      return {
+        ...base,
+        main: <Word tone="mute">{t("Doesn't apply")}</Word>,
+        sub: note ?? t("For ages {min}–{max}", { min: result.min, max: result.max }),
+        cta: null,
+      };
+    case "scoreDiabetes":
+      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: note ?? t("Not for people with diabetes"), cta: null };
+    default:
+      return { ...base, main: <Word tone="mute">{t("Doesn't apply")}</Word>, sub: note ?? t("A result is out of range"), cta: null };
+  }
 }

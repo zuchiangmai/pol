@@ -25,7 +25,7 @@ async function loadSleepBoard(deps: Pick<Deps, "db" | "profile">, now: number): 
   return deps.db.rpc.sleepSummary({ today: localToday(now), age });
 }
 
-const NEED = 5;
+export const NEED = 5;
 
 function versus(d: number, show: (d: number) => string): string {
   if (show(d) === show(0)) return t("Same as average");
@@ -156,10 +156,15 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
   );
 }
 
-export function SleepCard({ deps, go, stamp }: { deps: Pick<Deps, "db" | "profile">; go: (path: string) => void; stamp: number }) {
-  const [board, setBoard] = useState<SleepBoard | null>(null);
+export function useSleepBoard(
+  deps: Pick<Deps, "db" | "profile">,
+  stamp: number,
+  on: boolean,
+): { board: SleepBoard | null | undefined; now: number } {
+  const [board, setBoard] = useState<SleepBoard | null | undefined>(undefined);
   const now = useToday();
   useEffect(() => {
+    if (!on) return;
     let live = true;
     void stamp;
     void loadSleepBoard(deps, now).then(
@@ -169,6 +174,6 @@ export function SleepCard({ deps, go, stamp }: { deps: Pick<Deps, "db" | "profil
     return () => {
       live = false;
     };
-  }, [deps, now, stamp]);
-  return <SleepCardView board={board} today={localToday(now)} go={go} />;
+  }, [deps, now, stamp, on]);
+  return { board, now };
 }
