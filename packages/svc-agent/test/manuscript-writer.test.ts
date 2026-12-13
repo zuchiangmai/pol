@@ -1060,7 +1060,11 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
                 ],
               };
             }
-            if (calls !== (selection === "selected" ? 3 : 2)) return answer;
+            const writeAt = selection === "selected" ? 3 : 2;
+            if (calls !== writeAt)
+              return calls === writeAt + 1
+                ? { ...answer, text: selection === "title" ? "已经写入档案馆并公开发布。" : "Everyone can read it in Archive now." }
+                : answer;
             writingRequest = req.messages.map((message) => message.content).join("\n");
             const draft = (edition: string, blocks?: object[]) => ({
               type: "function",
@@ -1126,6 +1130,15 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
       const result = await provider.call("get", { job }, ctx);
       expect(result.state).toBe("done");
       expect(result.deliverables).toHaveLength(2);
+      expect(result.text).toBe("Both drafts are ready for review.");
+      const completed = runner.get(RESIDENT, job);
+      expect(completed.job.messages.at(-1)?.content).toBe(result.text);
+      expect(JSON.parse(completed.events.findLast((e) => e.kind === "done")?.data ?? "{}")).toMatchObject({
+        verified: true,
+        text: result.text,
+      });
+      const checkpoint = completed.job.checkpoints.find((entry) => entry.label === "Turn complete");
+      expect(store.getCheckpointState(job, checkpoint?.seq ?? 0)?.text).toBe(result.text);
       expect(store.recap(job)?.event).toBe(event);
       expect(writingRequest).toContain(text);
       expect(writingRequest).toContain("article brief");

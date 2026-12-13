@@ -2400,8 +2400,8 @@ export class AgentRunner {
   private async completeJobDone(
     jobId: string,
     run: ActiveRun,
-    text: string,
-    messages: readonly StoredMessage[],
+    reply: string,
+    messages: StoredMessage[],
     stepsUsed: number,
     tokensUsed: number,
     model: string | undefined,
@@ -2412,7 +2412,9 @@ export class AgentRunner {
     const saving = this.store.inbox.beginSave(run.lease);
     const current = this.requireAccessible(run.asker, jobId);
     const recap = this.store.recap(jobId);
-    let verdict = this.checkDelivery(current, run.lease.taskId, text);
+    let verdict = this.checkDelivery(current, run.lease.taskId, reply);
+    const text = recap && verdict.ok ? "Both drafts are ready for review." : reply;
+    messages.push({ role: "assistant", content: text });
     const complete = saving && verdict.ok;
     const finalCheckpoint = await this.saveJobCheckpoint(
       jobId,
@@ -2848,7 +2850,6 @@ export class AgentRunner {
         }
         if (approval && CITY_PUBLISH_TOOLS.has(approval.decision.tool) && steers.length === 0) {
           const text = this.store.receipts.evidence(run.lease).published.length ? "Published." : "Publication was not confirmed.";
-          messages.push({ role: "assistant", content: text });
           if (await this.completeJobDone(jobId, run, text, messages, stepsUsed, tokensUsed, model, run.controller.signal)) return;
           job = this.store.getJob(jobId) ?? currentPiJob;
           continue;
@@ -3016,7 +3017,6 @@ export class AgentRunner {
             continue;
           }
         }
-        messages.push({ role: "assistant", content: piRes.text });
         if (
           await this.completeJobDone(
             jobId,
