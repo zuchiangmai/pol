@@ -707,6 +707,9 @@
     },
     {
       "s": "Send excerpts from public files and links to this city’s AI after adding them."
+    },
+    {
+      "s": "Shared by"
     }
   ],
   "card": [
@@ -1987,6 +1990,15 @@
     },
     {
       "s": "Only this city’s curators and coordinators, and whoever runs the event or the Season, can do this."
+    },
+    {
+      "s": "Speakers"
+    },
+    {
+      "s": "Choose Speaker"
+    },
+    {
+      "s": "Remove Speaker"
     }
   ],
   "embassy": [
@@ -8102,6 +8114,24 @@
     },
     {
       "s": "Quota"
+    },
+    {
+      "s": "Add Creator"
+    },
+    {
+      "s": "Name or handle"
+    },
+    {
+      "s": "Name only"
+    },
+    {
+      "s": "Remove {name}"
+    },
+    {
+      "s": "Add Note"
+    },
+    {
+      "s": "Credit note"
     }
   ],
   "echo": [
@@ -10969,6 +10999,24 @@
     },
     {
       "s": "{n, plural, one {# file} other {# files}} · {size}"
+    },
+    {
+      "s": "Works"
+    },
+    {
+      "s": "Talks"
+    },
+    {
+      "s": "Related posts"
+    },
+    {
+      "s": "Show more"
+    },
+    {
+      "s": "View post"
+    },
+    {
+      "s": "Write-up"
     }
   ],
   "clock": [

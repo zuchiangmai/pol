@@ -411,7 +411,8 @@
   "237scz59abu": "目录",
   "0e7rsuvqx07": "AI 简介",
   "23hq7o4h57e": "简介语言",
-  "0dl4thmswmb": "添加后，将公开文件和链接的部分文字发给本城 AI。"
+  "0dl4thmswmb": "添加后，将公开文件和链接的部分文字发给本城 AI。",
+  "07fokn3j3d9": "分享者"
  },
  "curate": {
   "0vh88ypv7zp": "已复制",
@@ -4263,7 +4264,13 @@
   "1ems0wopk24": "无法连接到本城，请联网后再试。",
   "29ljx7ureqq": "本城尚未启用转写",
   "1xa38h4gcku": "该时段已有安排",
-  "09qmylyowcz": "额度"
+  "09qmylyowcz": "额度",
+  "2dt6zjg43zf": "添加创作者",
+  "1tx28a0v5us": "姓名或用户名",
+  "01eifql9y39": "仅填写姓名",
+  "0ygq5si8ner": "移除{name}",
+  "1wlktuxi0dm": "添加附注",
+  "0gf5w4vdxdt": "署名附注"
  },
  "pol-push": {
   "01586hzte0x": "AI",
@@ -7949,7 +7956,13 @@
   "0d5s3t007pq": "打开花园",
   "0zqecv2k695": "打开页面 ↗",
   "1ks9zgdycp4": "近期加入或更新了个人页面的居民",
-  "1xlex1yjcpq": "新面孔"
+  "1xlex1yjcpq": "新面孔",
+  "1qr0pa1j50a": "作品",
+  "12rm779iik4": "主讲活动",
+  "0off6q4x4vi": "相关推文",
+  "0ru9myd7zd2": "显示更多",
+  "0e882iuux4k": "查看推文",
+  "1dckj57hsb9": "整理稿"
  },
  "events": {
   "0w6ysoj0kj4": "状态",
@@ -8539,7 +8552,10 @@
   "048f6fzjnec": "今日暂无活动。",
   "17zo32yxauu": "打开主题季",
   "15a8tkzdvuk": "本主题季暂无活动。",
-  "25ak6o0fx56": "{n} 处场地进行中"
+  "25ak6o0fx56": "{n} 处场地进行中",
+  "2dqepz6rjkl": "讲者",
+  "1s50ty1tol0": "选择讲者",
+  "1qpjxez91ux": "移除讲者"
  },
  "pol-embassy": {
   "09zebugu6w5": "工坊里还没有应用。",
