@@ -63,7 +63,7 @@ function noteCountUnit(): Unit<Paths<string>, readonly string[]> {
   };
 }
 
-async function bootNodeKernel(dir: string, secret: Uint8Array): Promise<Context> {
+async function bootNodeKernel(dir: string, secret: Uint8Array, keep = "auto"): Promise<Context> {
   const root = new Context();
   root.on("link/fetch", () => Promise.reject(new TypeError("offline")));
   await root.use(NodeStorageService, { dir });
@@ -71,9 +71,9 @@ async function bootNodeKernel(dir: string, secret: Uint8Array): Promise<Context>
   root.keys.load(identityOf(ALICE, secret));
   await root.use(LinkService, { origin: "http://127.0.0.1:9" });
   await root.use(CityService, { city: CITY, label: "Test City" });
-  await root.use(RecordClient, { directory: "http://127.0.0.1:9", dev: true, name: `pol-records:${ALICE}` });
-  await root.use(DataService, { space: "personal", name: `pol-data:${ALICE}` });
-  await root.use(FileService, { name: `pol-files:${ALICE}` });
+  await root.use(RecordClient, { directory: "http://127.0.0.1:9", dev: true, keep, name: `pol-records:${ALICE}` });
+  await root.use(DataService, { space: "personal", keep, name: `pol-data:${ALICE}` });
+  await root.use(FileService, { keep, name: `pol-files:${ALICE}` });
   await root.use(ProjectionService, { settleMs: 0 });
   return root;
 }
@@ -371,5 +371,63 @@ test("opens an existing device SQLite database containing legacy cells tables cl
     expect((await recDb.open()).ids).toEqual([]);
   } finally {
     recDb.close();
+  }
+});
+
+test("the Node adapter honors memory-only data spaces while keeping explicit test or host injection available", async () => {
+  const dir = makeTempDir();
+  const ctx = new Context();
+  try {
+    await ctx.use(NodeStorageService, { dir });
+    await ctx.use(DataService, { name: "pol-data:visitor", space: "personal", keep: "memory" });
+    const data = ctx.intercept("data", { read: ["draft/item"], write: ["draft/item"] }).data;
+    await data.write("draft/item", "sample", { text: "only in memory" });
+    expect(await data.read("draft/item")).toMatchObject([{ value: { text: "only in memory" } }]);
+    expect(readdirSync(dir).filter((file) => file.startsWith("data-"))).toEqual([]);
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
+
+test("an explicitly memory-only Node host keeps records, app data and attached files off disk", async () => {
+  const dir = makeTempDir();
+  const secret = randomSecretKey();
+  const root = await bootNodeKernel(dir, secret, "memory");
+  try {
+    const app = root
+      .intercept("keys", { types: ["pol/note"] })
+      .intercept("data", { read: ["draft/item"], write: ["draft/item"] })
+      .intercept("files", { write: ["text/plain"] });
+    const file = await app.files.put(utf8("ephemeral file"), "text/plain");
+    await app.store.write({ type: "pol/note", key: "one", to: CITY, body: { text: "ephemeral record", file: file.ref } });
+    await app.data.write("draft/item", "sample", { text: "ephemeral draft" });
+    expect(await root.store.localQuery({ by: ALICE, type: "pol/note" })).toHaveLength(1);
+    expect(await root.files.bytesLocal(file.cid)).toEqual(utf8("ephemeral file"));
+    expect(await app.data.read("draft/item")).toHaveLength(1);
+    expect(readdirSync(dir).filter((name) => /^(records|files|data)-/.test(name))).toEqual([]);
+    expect(root.store.inspect().backend).toBe("memory");
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
+test("a Node Pod finishes its last encrypted write before disposal and cannot reopen through an old reference", async () => {
+  const dir = makeTempDir();
+  const open = async () => {
+    const ctx = new Context();
+    await ctx.use(NodeStorageService, { dir });
+    await ctx.use(DataService, { name: `pol-data:${ALICE}`, space: "personal" });
+    const data = ctx.intercept("data", { read: ["draft/item"], write: ["draft/item"] }).data;
+    return { ctx, data };
+  };
+  const active = await open();
+  const writing = active.data.write("draft/item", "saved", { text: "before switch" });
+  await Promise.all([active.ctx.fiber.dispose(), writing]);
+  await expect(active.data.write("draft/item", "stale", { text: "after switch" })).rejects.toThrow();
+  const reopened = await open();
+  try {
+    expect(await reopened.data.read("draft/item")).toEqual([{ key: "saved", value: { text: "before switch" } }]);
+  } finally {
+    await reopened.ctx.fiber.dispose();
   }
 });

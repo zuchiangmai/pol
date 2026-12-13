@@ -1,6 +1,7 @@
 import { type Cell, cell } from "@pol/app-kit/source";
 import type { AppsService, HomeLayout } from "@pol/apps";
 import { domain } from "@pol/locale/words";
+import { loadSlotPart } from "@pol/ui/lazy";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
@@ -64,7 +65,8 @@ export function apply(ctx: Context): void {
   const editFace: EditFace = { hooks: { looks: model.hooks.looks }, words: { os: face.words.os } };
   const withSheet = (home: () => () => void) => (): (() => void) => {
     const page = home();
-    const sheet = later(
+    const sheet = loadSlotPart(
+      ctx,
       import("./edit.tsx"),
       ({ WidgetSheet }) =>
         ctx.slots.inject("desk.edit", () =>
@@ -79,7 +81,8 @@ export function apply(ctx: Context): void {
   };
   const phone = withSheet(() => ctx.slots.register(paged, DeskPage));
   const computer = withSheet(() =>
-    later(
+    loadSlotPart(
+      ctx,
       import("./wide.tsx"),
       ({ WideDeskPage, listTurns }) => {
         const page = ctx.slots.register(paged, WideDeskPage);
@@ -196,16 +199,4 @@ function appOrderOf(ctx: Context): Cell<readonly string[]> {
   });
   read();
   return order;
-}
-
-function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {
-  let gone = false;
-  let stop = (): void => {};
-  void loading.then((loaded) => {
-    if (!gone) stop = start(loaded);
-  }, warn);
-  return () => {
-    gone = true;
-    stop();
-  };
 }

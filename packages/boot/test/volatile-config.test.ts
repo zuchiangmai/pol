@@ -69,6 +69,65 @@ afterEach(async () => {
 });
 
 describe("Volatile configuration (DSH P8 on @cordisjs/spec + @pol/boot/config)", () => {
+  test.each(["schemastery", "other"])("respects the schema vendor when PolLoader updates %s metadata", async (vendor) => {
+    type Config = { title: Volatile<string>; fixed: string };
+    const mounted: Config[] = [];
+    const notify = vi.fn();
+    const Config = {
+      type: "object",
+      dict: { title: { type: "string", meta: { volatile: true } }, fixed: { type: "string" } },
+      "~standard": {
+        version: 1 as const,
+        vendor,
+        validate(input: unknown) {
+          if (
+            !input ||
+            typeof input !== "object" ||
+            !("title" in input) ||
+            !("fixed" in input) ||
+            typeof input.title !== "string" ||
+            typeof input.fixed !== "string"
+          ) {
+            return { issues: [{ message: "expected title and fixed" }] };
+          }
+          return { value: { title: createVolatile(input.title), fixed: input.fixed } };
+        },
+      },
+    };
+    const app = await bootTestApp(
+      {
+        "mod-live": async () => ({
+          name: "live",
+          Config,
+          apply(owner: Context, config: Config) {
+            mounted.push(config);
+            owner.on("loader/volatile-update", notify);
+          },
+        }),
+      },
+      [{ op: "insert", row: { id: "live", name: "mod-live", config: { title: "before", fixed: "one" } } }],
+    );
+    const first = must(mounted[0]);
+    const ref = first.title;
+    await app.loader.update("live", { config: { title: "after", fixed: "one" } });
+    await app.loader.resolve("live").settle();
+    const recognized = vendor === "schemastery";
+    expect(mounted).toHaveLength(recognized ? 1 : 2);
+    expect(notify).toHaveBeenCalledTimes(recognized ? 1 : 0);
+    expect(ref.get()).toBe(recognized ? "after" : "before");
+    if (recognized) {
+      expect(app.loader.resolve("live").innerFiber?.effectiveConfig).toBe(first);
+      expect(first.title).toBe(ref);
+      expect(notify).toHaveBeenCalledWith([["title"]]);
+    }
+    await app.loader.update("live", { config: { title: "new", fixed: "two" } });
+    await app.loader.resolve("live").settle();
+    expect(mounted).toHaveLength(recognized ? 2 : 3);
+    expect(must(mounted.at(-1)).fixed).toBe("two");
+    expect(must(mounted.at(-1)).title).not.toBe(ref);
+    expect(ref.get()).toBe(recognized ? "after" : "before");
+  });
+
   test("1. volatile-only change updates references in place without remounting, bypasses internal/update, and emits loader/volatile-update (including root volatile & nested Group)", async () => {
     const seenConfigs: DemoCfg[] = [];
     const observed: Array<{ paths: string[][]; title: string; count: number }> = [];

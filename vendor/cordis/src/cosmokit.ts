@@ -59,25 +59,21 @@ export function hyphenate(source: string): string {
   return tokenize(source, [45, 95], 45)
 }
 
-// Volatile config reference protocol and volatile-aware deepEqual, adapted from
-// deepseek-ai/deepseek-harness (dsh-v0.2.3-alpha.4, packages/cosmokit/src/volatile.ts & types.ts).
-// pol patch (Volatile configuration, README.md).
+/** Shared config references used by schema validators and plugin runtimes. */
 
-const kVolatileWrite = Symbol.for('cosmokit.volatile.write')
+const write = Symbol.for('cosmokit.volatile.write')
 
+/** Recursively readonly data returned by a volatile config reference. */
 export type VolatileSnapshot<T> = T extends object ? { readonly [K in keyof T]: VolatileSnapshot<T[K]> } : T
 
+/** A stable reference; keep the reference, or capture its value for one operation only. */
 export interface Volatile<T> {
+  /** @returns the current immutable snapshot, including undefined for an absent value. */
   get(): VolatileSnapshot<T>
 }
 
 interface WritableVolatile extends Volatile<unknown> {
-  [kVolatileWrite](value: unknown): void
-}
-
-function isPlainRecord(value: object): boolean {
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
+  [write](value: unknown): void
 }
 
 function snapshot(value: unknown, ancestors = new Set<object>()): unknown {
@@ -87,88 +83,127 @@ function snapshot(value: unknown, ancestors = new Set<object>()): unknown {
   ancestors.add(value)
   try {
     if (Array.isArray(value)) return Object.freeze(value.map(item => snapshot(item, ancestors)))
-    if (!isPlainRecord(value)) throw new TypeError('volatile config objects must be plain objects or arrays')
-    return Object.freeze(Object.fromEntries(Object.entries(value).map(([k, v]) => [k, snapshot(v, ancestors)])))
+    if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+      throw new TypeError('volatile config objects must be plain objects or arrays')
+    }
+    return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshot(item, ancestors)])))
   } finally {
     ancestors.delete(value)
   }
 }
 
+/**
+ * Create a detached reference containing an immutable copy of the supplied data.
+ * @param value - validated config data; class instances and functions are unsupported.
+ * @returns a reference whose value is updated only by its owning runtime.
+ */
 export function createVolatile<T>(value: T): Volatile<T> {
   let current = snapshot(value)
   return Object.freeze({
     get: () => current,
-    [kVolatileWrite]: (next: unknown) => { current = next },
+    [write]: (value: unknown) => { current = value },
   }) as Volatile<T>
 }
 
+/**
+ * Identify references across ESM/CJS copies of the shared library.
+ * @param value - a parsed config value.
+ * @returns whether the value implements the shared reference protocol.
+ */
 export function isVolatile(value: unknown): value is Volatile<unknown> {
-  return typeof value === 'object' && value !== null && kVolatileWrite in value
+  return typeof value === 'object' && value !== null && write in value
 }
 
+/**
+ * Collect config references without descending into their snapshots or opaque objects.
+ * @internal
+ * @param value - parsed config; cyclic ordinary fields are visited once per path.
+ * @returns references and their object-key paths, including an empty path for a root reference.
+ */
 export function volatileEntries(value: unknown): { path: string[]; ref: Volatile<unknown> }[] {
   const ancestors = new Set<object>()
-  const visit = (cur: unknown, path: string[]): { path: string[]; ref: Volatile<unknown> }[] => {
-    if (isVolatile(cur)) return [{ path, ref: cur }]
-    if (!cur || typeof cur !== 'object' || ancestors.has(cur)) return []
-    if (!Array.isArray(cur) && !isPlainRecord(cur)) return []
-    ancestors.add(cur)
+  function visit(value: unknown, path: string[]): { path: string[]; ref: Volatile<unknown> }[] {
+    if (isVolatile(value)) return [{ path, ref: value }]
+    if (!value || typeof value !== 'object' || ancestors.has(value)) return []
+    if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return []
+    ancestors.add(value)
     try {
-      return Object.entries(cur).flatMap(([k, child]) => visit(child, [...path, k]))
+      return Object.entries(value).flatMap(([key, child]) => visit(child, [...path, key]))
     } finally {
-      ancestors.delete(cur)
+      ancestors.delete(value)
     }
   }
   return visit(value, [])
 }
 
+/**
+ * Commit an already validated immutable snapshot from another reference.
+ * @internal
+ * @param target - the owning plugin's stable reference.
+ * @param source - a newly parsed candidate reference.
+ */
 export function updateVolatile(target: Volatile<unknown>, source: Volatile<unknown>): void {
-  ;(target as WritableVolatile)[kVolatileWrite](source.get())
+  ;(target as WritableVolatile)[write](source.get())
 }
 
-const tagOf = (v: unknown) => Object.prototype.toString.call(v).slice(8, -1)
-const isDate = (v: unknown): v is Date => v instanceof Date || tagOf(v) === 'Date'
-const isRegExp = (v: unknown): v is RegExp => v instanceof RegExp || tagOf(v) === 'RegExp'
-const isUrl = (v: unknown): v is URL => v instanceof URL || tagOf(v) === 'URL'
-const isBuf = (v: unknown): v is ArrayBufferLike => {
-  const t = tagOf(v)
-  return t === 'ArrayBuffer' || t === 'SharedArrayBuffer'
+type GlobalConstructorNames = keyof {
+  [K in keyof typeof globalThis as typeof globalThis[K] extends abstract new (...args: any) => any ? K : never]: K
+}
+
+/** Create a predicate for a global constructor name. */
+function is<K extends GlobalConstructorNames>(type: K): (value: any) => value is InstanceType<typeof globalThis[K]>
+/** Test whether a value matches a global constructor name. */
+function is<K extends GlobalConstructorNames>(type: K, value: any): value is InstanceType<typeof globalThis[K]>
+/** Test values using `instanceof` with a `toStringTag` fallback. */
+function is<K extends GlobalConstructorNames>(type: K, value?: any): any {
+  if (arguments.length === 1) return (value: any) => is(type, value)
+  return type in globalThis && value instanceof (globalThis[type] as any)
+    || Object.prototype.toString.call(value).slice(8, -1) === type
+}
+
+function isArrayBufferLike(value: any): value is ArrayBufferLike {
+  return is('ArrayBuffer', value) || is('SharedArrayBuffer', value)
 }
 
 export function deepEqual(a: any, b: any, strict?: boolean): boolean {
-  return _eq(a, b, strict, new Set(), new Set())
-}
+  const ancestors = new Set<object>()
+  function compare(a: any, b: any): boolean {
+    if (a === b) return true
+    if (isVolatile(a) || isVolatile(b)) return isVolatile(a) && isVolatile(b)
+    if (!strict && isNullable(a) && isNullable(b)) return true
+    if (typeof a !== typeof b || typeof a !== 'object' || !a || !b) return false
+    if (ancestors.has(a)) return false
 
-function _eq(a: any, b: any, strict: boolean | undefined, seenA: Set<object>, seenB: Set<object>): boolean {
-  if (a === b) return true
-  if (!strict && isNullable(a) && isNullable(b)) return true
-  if (typeof a !== typeof b || typeof a !== 'object' || !a || !b) return false
-  if (seenA.has(a) || seenB.has(b)) return false
-  const pair = <U>(test: (v: unknown) => v is U, cmp: (x: U, y: U) => boolean) =>
-    test(a) ? (test(b) ? cmp(a, b) : false) : test(b) ? false : undefined
-  seenA.add(a)
-  seenB.add(b)
-  try {
-    return (
-      pair(isVolatile, () => true) ??
-      pair(Array.isArray, (x, y) => {
-        if (x.length !== y.length) return false
-        for (let i = 0; i < x.length; i++) if (!_eq(x[i], y[i], strict, seenA, seenB)) return false
+    function check<T>(test: (x: any) => x is T, then: (a: T, b: T) => boolean) {
+      return test(a) ? test(b) ? then(a, b) : false : test(b) ? false : undefined
+    }
+
+    ancestors.add(a)
+    try {
+      return check(Array.isArray, (a, b) => {
+        if (a.length !== b.length) return false
+        for (let index = 0; index < a.length; index++) {
+          if (!compare(a[index], b[index])) return false
+        }
         return true
-      }) ??
-      pair(isDate, (x, y) => x.valueOf() === y.valueOf()) ??
-      pair(isRegExp, (x, y) => x.source === y.source && x.flags === y.flags) ??
-      pair(isUrl, (x, y) => x.href === y.href) ??
-      pair(isBuf, (x, y) => {
-        if (x.byteLength !== y.byteLength) return false
-        const va = new Uint8Array(x), vb = new Uint8Array(y)
-        for (let i = 0; i < va.length; i++) if (va[i] !== vb[i]) return false
-        return true
-      }) ??
-      (isPlainRecord(a) && isPlainRecord(b) && Object.keys({ ...a, ...b }).every(k => _eq(a[k], b[k], strict, seenA, seenB)))
-    )
-  } finally {
-    seenA.delete(a)
-    seenB.delete(b)
+      })
+        ?? check(is('Date'), (a, b) => a.valueOf() === b.valueOf())
+        ?? check(is('URL'), (a, b) => a.href === b.href)
+        ?? check(is('RegExp'), (a, b) => a.source === b.source && a.flags === b.flags)
+        ?? check(isArrayBufferLike, (a, b) => {
+          if (a.byteLength !== b.byteLength) return false
+          const viewA = new Uint8Array(a)
+          const viewB = new Uint8Array(b)
+          for (let i = 0; i < viewA.length; i++) {
+            if (viewA[i] !== viewB[i]) return false
+          }
+          return true
+        })
+        ?? ((!strict || [a, b].every(value => Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null))
+          && Object.keys({ ...a, ...b }).every(key => compare(a[key], b[key])))
+    } finally {
+      ancestors.delete(a)
+    }
   }
+  return compare(a, b)
 }

@@ -21,6 +21,7 @@ import { parseArgs } from "node:util";
 import { decode } from "@pol/zu";
 import { DEFAULT_READ_TIMEOUT_MS, READ_TIMEOUT_HINT, readTimeoutValue } from "./flags.ts";
 import { formatHumanData } from "./format.ts";
+import type { ResolvedCityInfo } from "./service.ts";
 import { containsControlChar } from "./shaping.ts";
 import { suggestClosest } from "./suggest.ts";
 
@@ -204,7 +205,7 @@ function ensurePrivateDir(dir: string): void {
   }
 }
 
-type PreferenceFile = typeof CONFIG_FILE | typeof TERMINAL_PREFS;
+type PreferenceFile = typeof CONFIG_FILE | typeof TERMINAL_PREFS | `cli-city-${string}.json`;
 
 function readPrivateConfigText(dataDir: string, file: PreferenceFile = CONFIG_FILE): string | undefined {
   const dirStat = lstatSync(dataDir, { throwIfNoEntry: false });
@@ -264,7 +265,7 @@ interface ConfigFile {
   readonly accounts: Map<string, CliConfig>;
 }
 
-function accountKey(dir: string, expectedDid?: string | null): string | undefined {
+export function readActiveDid(dir: string): string | undefined {
   const file = join(dir, "keys-pol-keys.sqlite");
   const st = lstatSync(file, { throwIfNoEntry: false });
   let did: string | undefined;
@@ -281,9 +282,42 @@ function accountKey(dir: string, expectedDid?: string | null): string | undefine
       db.close();
     }
   }
+  return did;
+}
+
+function storageDigest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export function cacheCityResolution(dataDir: string, city: ResolvedCityInfo): ResolvedCityInfo {
+  const { origin } = city;
+  if (!origin) return city;
+  const file: PreferenceFile = `cli-city-${storageDigest(origin)}.json`;
+  const saved = readPrivateConfigText(dataDir, file);
+  if (city.did) {
+    const content = `${JSON.stringify(city)}\n`;
+    if (content !== saved) writePrivateConfigText(dataDir, content, file);
+    return city;
+  }
+  if (!saved) return city;
+  try {
+    const raw: unknown = JSON.parse(saved);
+    if (isConfigMap(raw) && raw.origin === origin && typeof raw.did === "string" && raw.did.startsWith("did:")) {
+      return { origin, did: raw.did, label: typeof raw.label === "string" ? raw.label : city.label };
+    }
+  } catch {}
+  return city;
+}
+
+export function cliAppsFile(appsKey: string): string {
+  return `cli-apps-${storageDigest(appsKey)}.json`;
+}
+
+function accountKey(dir: string, expectedDid?: string | null): string | undefined {
+  const did = readActiveDid(dir);
   if (expectedDid !== undefined && expectedDid !== (did ?? null))
     throw new ConfigAccountChanged("Account changed. Reopen Settings and try again.");
-  return did ? createHash("sha256").update(did).digest("hex") : undefined;
+  return did ? storageDigest(did) : undefined;
 }
 
 function currentAccount(dir: string, expectedDid?: string | null): string {

@@ -273,3 +273,34 @@ test("swapping domain.podcast studio before loaded unsubscribes the previous bar
   expect(firstRes.ok).toBe(true);
   dev.dispose();
 });
+
+test("closing a Pod while its settings load does not initialize a bucket in the next account", async () => {
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let saves = 0;
+  const dev = start({
+    ...r2App,
+    apply(ctx: Parameters<typeof r2App.apply>[0]) {
+      r2App.apply({
+        ...ctx,
+        data: {
+          ...ctx.data,
+          async read() {
+            await gate;
+            return [];
+          },
+          async write() {
+            saves++;
+          },
+        },
+      });
+    },
+  });
+  const status = dev.model<PodcastR2Model>("podcast-r2").commands.status.run({});
+  dev.dispose();
+  resume();
+  await status;
+  expect(saves).toBe(0);
+});

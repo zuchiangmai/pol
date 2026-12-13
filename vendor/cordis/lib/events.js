@@ -1,13 +1,13 @@
 import { defineProperty, isNullable } from './cosmokit.js';
 import { Context } from './context.js';
-import { resolveConfig } from './fiber.js';
-import { DisposableList, isObject, symbols } from './utils.js';
+import { DisposableList, isObject, resolveConfig, symbols } from './utils.js';
 function aggregate(name, errors) {
     if (!errors.length)
         return;
     const label = typeof name === 'symbol' ? String(name) : `"${name}"`;
     throw new AggregateError(errors, `one or more listeners of event ${label} failed`);
 }
+/** Event bus installed as `ctx.events`, whose dispatch and subscription methods are mixed onto `Context`. */
 export class EventsService {
     ctx;
     _hooks = Object.create(null);
@@ -34,7 +34,7 @@ export class EventsService {
             }
         });
         this.on('internal/update', function (config, next) {
-            const cbs = [...this._hooks['internal/update'] || []];
+            const cbs = [...this['_hooks']['internal/update'] || []];
             const _next = () => {
                 const cb = cbs.shift() ?? next;
                 return cb.call(this, config, _next);
@@ -42,7 +42,7 @@ export class EventsService {
             return _next();
         }, { global: true, prepend: true });
         this.on('internal/config', (fiber, next) => {
-            return resolveConfig(fiber.runtime, next());
+            return fiber.runtime ? resolveConfig(fiber.runtime, next()) : next();
         });
     }
     _resolve(type, args) {
@@ -56,6 +56,10 @@ export class EventsService {
             .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx));
         return [thisArg, hooks, name];
     }
+    /**
+     * Resolve bound listener callbacks for an event dispatch.
+     * @deprecated
+     */
     dispatch(type, args) {
         const [thisArg, hooks] = this._resolve(type, args);
         return hooks.map(hook => (...args) => {
@@ -67,6 +71,7 @@ export class EventsService {
             return Reflect.apply(hook.callback, thisArg, args);
         });
     }
+    /** @see Context.parallel */
     async parallel(...args) {
         const [thisArg, hooks, name] = this._resolve('parallel', args);
         const results = await Promise.allSettled(hooks.map(async (hook) => {
@@ -76,6 +81,7 @@ export class EventsService {
         const errors = results.filter((result) => result.status === 'rejected');
         aggregate(name, errors.map(error => error.reason));
     }
+    /** @see Context.emit */
     emit(...args) {
         const [thisArg, hooks, name] = this._resolve('emit', args);
         const errors = [];
@@ -94,6 +100,7 @@ export class EventsService {
         }
         aggregate(name, errors);
     }
+    /** @see Context.serial */
     async serial(...args) {
         const [thisArg, hooks] = this._resolve('serial', args);
         for (const hook of hooks) {
@@ -104,6 +111,7 @@ export class EventsService {
                 return result;
         }
     }
+    /** @see Context.bail */
     bail(...args) {
         const [thisArg, hooks] = this._resolve('bail', args);
         for (const hook of hooks) {
@@ -114,6 +122,7 @@ export class EventsService {
                 return result;
         }
     }
+    /** @see Context.waterfall */
     waterfall(...args) {
         const [thisArg, hooks] = this._resolve('waterfall', args);
         const inner = args.pop();
@@ -157,19 +166,21 @@ export class EventsService {
             return true;
         }
     }
+    /** @see Context.on */
     on(name, listener, options) {
         if (typeof options !== 'object') {
             options = { prepend: options };
         }
         // handle special events
         this.ctx.fiber.assertActive();
-        listener = this.ctx.reflect.bind(listener);
+        listener = this.ctx.reflect['bind'](listener);
         const result = this.bail(this.ctx, 'internal/listener', name, listener, options);
         if (result)
             return result;
         const label = `ctx.on(${typeof name === 'string' ? JSON.stringify(name) : name.toString()})`;
         return this.register(label, name, listener, options);
     }
+    /** @see Context.once */
     once(name, listener, options) {
         const dispose = this.on(name, function (...args) {
             dispose();

@@ -39,8 +39,9 @@ import {
   laterArranged,
   mergeChoices,
 } from "./choices.ts";
-import { DeviceCommandBus } from "./command-bus.ts";
-import { grantsBeyond, servicesBeyond } from "./covers.ts";
+import { clientPlugin } from "./client.ts";
+import { DeviceCommandBus, workerCommands } from "./command-bus.ts";
+import { grantsBeyond, grantsCover, servicesBeyond } from "./covers.ts";
 import { VERSION } from "./version.ts";
 
 export { type Arranged, arrangedOf, type Choice, type HomeLayout, type HomePage, inOrder, keepOrder, later, laterArranged, mergeChoices };
@@ -54,6 +55,7 @@ declare module "cordis" {
   }
   interface Events {
     "apps/changed"(): void;
+    "apps/model"(id: string): void;
     "apps/carried"(): void;
     "apps/chosen"(): void;
   }
@@ -82,6 +84,7 @@ export interface Installed {
 }
 
 export interface AppStatus extends Installed {
+  readonly uiKey?: string;
   /** What went wrong when it last loaded; undefined when it runs. */
   readonly error: string | undefined;
   /** A newer version that asks for more than the person agreed to; undefined when there is none. */
@@ -269,6 +272,12 @@ export type ThirdPartyResolution =
   | { readonly kind: "ambiguous"; readonly matches: readonly AppStatus[] }
   | { readonly kind: "not_found" };
 
+function classify(found: AppStatus): ThirdPartyResolution {
+  if (found.enabled === false) return { kind: "disabled", app: found };
+  if (found.waiting !== undefined) return { kind: "needs_approval", app: found };
+  return { kind: "ok", app: found };
+}
+
 const SYSTEM_APP_NAMES: ReadonlySet<string> = new Set([
   "hall",
   "identity",
@@ -285,7 +294,37 @@ const SYSTEM_APP_NAMES: ReadonlySet<string> = new Set([
 const PREFIX = "@app/";
 const POL = "pol";
 const objectOf = (name: string): string => `@pol-market/${name}`;
-const clientOf = (name: string): string => `@pol-market/${name}/client`;
+
+interface AppModules {
+  readonly object: string;
+  readonly client?: string;
+}
+
+function validIdentity(app: Pick<Installed, "id" | "publisher" | "name">): boolean {
+  return SHORT_NAME.test(app.name) && app.id === appId(app.publisher, app.name);
+}
+
+function checkPinnedModule(app: Installed, plugin: unknown, client: boolean): void {
+  if (
+    !plugin ||
+    typeof plugin !== "object" ||
+    !("name" in plugin) ||
+    !("version" in plugin) ||
+    plugin.name !== app.name ||
+    plugin.version !== app.version
+  ) {
+    throw new AppsError(`The module does not match ${app.name} ${app.version}`);
+  }
+  const declared = manifestFromExports(
+    client && "inject" in plugin && Array.isArray(plugin.inject)
+      ? { ...plugin, inject: plugin.inject.filter((key) => key !== "slots") }
+      : plugin,
+  );
+  if (!grantsCover(app.grants, declared.grants) || servicesBeyond(app.services ?? [], declared.services).length > 0) {
+    throw new AppsError(`${app.name} requests more access than its approved listing`);
+  }
+}
+
 const MARKET_MOD = /^@pol-market\/[a-z0-9-]+(?:\/client)?$/;
 
 const FILLS_MAX = 64;
@@ -380,6 +419,7 @@ export class AppsService extends Service {
   private holding: ReturnType<typeof setTimeout> | undefined;
   private readonly home: Context;
   private readonly commandBus: DeviceCommandBus;
+  private readonly modules = new WeakMap<Installed, AppModules | null>();
 
   constructor(ctx: Context, config: AppsConfig) {
     super(ctx, "apps");
@@ -456,12 +496,12 @@ export class AppsService extends Service {
     if (this.reconcileShipped()) this.write();
     yield loader.provideModules(PREFIX, async (id) => this.component(id));
     yield this.ctx.provide("commandBus", this.commandBus);
-    yield () => {
+    yield async () => {
       this.disposed = true;
+      this.commandBus.dispose();
+      const mounted = [...this.mounts.keys()];
       this.mounts.clear();
       this.warmAgain = false;
-      for (const prepared of this.preparedWorkers.values()) void prepared.dispose();
-      this.preparedWorkers.clear();
       if (this.tileTimer !== undefined) clearTimeout(this.tileTimer);
       this.tileTimer = undefined;
       if (this.bundleTimer !== undefined) clearTimeout(this.bundleTimer);
@@ -470,6 +510,7 @@ export class AppsService extends Service {
       this.companionTimers.clear();
       this.idleCancel?.();
       this.idleCancel = undefined;
+      await Promise.all(mounted.map((id) => this.clearEntries(id)));
     };
     if (this.target !== "" || this.lazy) {
       if (this.target !== "") {
@@ -538,12 +579,40 @@ export class AppsService extends Service {
   }
 
   list(): AppStatus[] {
-    return this.roster.apps.map((app) => ({
-      ...app,
-      error: this.errors.get(app.id),
-      waiting: this.waiting.get(app.id)?.more,
-      client: app.publisher === POL && (this.loader?.has(clientOf(app.name)) ?? false),
-    }));
+    return this.roster.apps.map((app) => this.statusOf(app));
+  }
+
+  private modulesOf(app: Installed): AppModules | undefined {
+    const cached = this.modules.get(app);
+    if (cached !== undefined) return cached ?? undefined;
+    const loader = this.loader;
+    if (!loader || !validIdentity(app)) return undefined;
+    const pinned = `@pol-market/${app.id}/${app.listing}`;
+    const bundled = objectOf(app.name);
+    let modules: AppModules | undefined;
+    const object = loader.has(pinned)
+      ? pinned
+      : app.id === appId(POL, app.name) && (!loader.hasModuleTable || loader.has(bundled))
+        ? bundled
+        : undefined;
+    if (object) {
+      const client = `${object}/client`;
+      modules = { object, ...(loader.has(client) ? { client } : {}) };
+    }
+    this.modules.set(app, modules ?? null);
+    return modules;
+  }
+
+  hasModuleFor(id: string): boolean {
+    const app = this.findApp(id);
+    return !!app && this.modulesOf(app) !== undefined;
+  }
+
+  modelOf(id: string): unknown {
+    const app = this.findApp(id);
+    if (!app?.enabled || !this.mounts.has(id)) return undefined;
+    const fiber = this.loader?.store[rowId(id)]?.innerFiber;
+    return fiber?.isReady ? fiber.ctx.get(`model.${app.name}`, false) : undefined;
   }
 
   /** The rows that came with pol, kernel services and boot-group apps, in the tree's order: to read, not to change. */
@@ -578,21 +647,23 @@ export class AppsService extends Service {
     return (
       RESERVED_NAMES.has(name) ||
       SYSTEM_APP_NAMES.has(name) ||
+      this.loader?.store[`app-${name}`]?.options.name === `@pol/app-${name}` ||
+      this.ctx.get(`model.${name}`, false) !== undefined ||
       this.shippedEntries.listings.some((l) => l.name === name) ||
       Boolean(this.loader?.has(objectOf(name))) ||
       this.roster.apps.some((a) => a.publisher === POL && a.name === name)
     );
   }
 
+  resolveCommandApp(idOrName: string): ThirdPartyResolution {
+    const bundled = this.roster.apps.find((app) => app.publisher === POL && (app.id === idOrName || app.name === idOrName));
+    return bundled ? classify(this.statusOf(bundled)) : this.resolveThirdPartyApp(idOrName);
+  }
+
   resolveThirdPartyApp(idOrName: string, handleResolver?: (handle: string) => string | undefined): ThirdPartyResolution {
     const q = idOrName.trim();
     if (q === "") return { kind: "not_found" };
     const thirdParty = this.installedThirdPartyApps();
-    const classify = (found: AppStatus): ThirdPartyResolution => {
-      if (found.enabled === false) return { kind: "disabled", app: found };
-      if (found.waiting !== undefined) return { kind: "needs_approval", app: found };
-      return { kind: "ok", app: found };
-    };
     const byId = thirdParty.find((a) => a.id === q);
     if (byId) return classify(byId);
     if (q.startsWith("@") && q.includes("/")) {
@@ -653,6 +724,7 @@ export class AppsService extends Service {
   }
 
   holdUpdate(listing: Listing): Waiting | undefined {
+    if (!validIdentity(listing)) throw new AppsError("Invalid app identity");
     if (listing.publisher === POL) return undefined;
     const app = this.roster.apps.find((a) => a.id === listing.id);
     if (!app) return undefined;
@@ -729,11 +801,10 @@ export class AppsService extends Service {
   warm(id: string): void {
     const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
     if (!app) return;
-    if (app.publisher === POL) {
-      const obj = objectOf(app.name);
-      if (this.loader?.has(obj)) void this.loader.import(obj).catch(() => undefined);
-      const client = clientOf(app.name);
-      if (this.loader?.has(client)) void this.loader.import(client).catch(() => undefined);
+    const modules = this.modulesOf(app);
+    if (!modules) return;
+    for (const name of [modules.object, modules.client]) {
+      if (name && this.loader?.has(name)) void this.loader.import(name).catch(() => undefined);
     }
   }
 
@@ -769,9 +840,10 @@ export class AppsService extends Service {
   private statusOf(app: Installed): AppStatus {
     return {
       ...app,
+      uiKey: this.modulesOf(app)?.object === objectOf(app.name) ? app.name : app.id,
       error: this.errors.get(app.id),
       waiting: this.waiting.get(app.id)?.more,
-      client: app.publisher === POL && (this.loader?.has(clientOf(app.name)) ?? false),
+      client: this.modulesOf(app)?.client !== undefined,
     };
   }
 
@@ -855,7 +927,8 @@ export class AppsService extends Service {
   }
 
   private async domainDepsOf(app: Installed, includeOptional: boolean): Promise<readonly string[]> {
-    if (app.publisher !== POL) {
+    const modName = this.modulesOf(app)?.object;
+    if (!modName) {
       if (app.code === "" || !app.code.includes("domain.")) return [];
       try {
         const inspected = await inspectBundleInWorker(app.code, this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {});
@@ -865,7 +938,6 @@ export class AppsService extends Service {
       }
     }
     if (!this.loader) return [];
-    const modName = objectOf(app.name);
     if (this.loader.hasModuleTable && !this.loader.has(modName)) return [];
     try {
       const raw = await this.loader.import(modName);
@@ -932,6 +1004,7 @@ export class AppsService extends Service {
     enabled: boolean,
     chosen = false,
   ): Promise<void> {
+    if (!validIdentity(listing)) throw new AppsError("Invalid app identity");
     const types = listing.types ? readDeclaredTypes({ types: listing.types }) : undefined;
     const app: Installed = {
       id: listing.id,
@@ -956,7 +1029,8 @@ export class AppsService extends Service {
     };
     const wasRow = Boolean(this.loader?.store[rowId(app.id)]);
     const wasClient = Boolean(this.loader?.store[clientRowId(app.id)]);
-    if (this.installed(app.id)) await this.unmount(app.id);
+    if (this.findApp(app.id)) await this.unmount(app.id);
+    this.scopedApps.delete(app.id);
     this.waiting.delete(app.id);
     const at = this.roster.apps.findIndex((a) => a.id === app.id);
     if (at >= 0) this.roster.apps = this.roster.apps.map((a, i) => (i === at ? app : a));
@@ -993,21 +1067,23 @@ export class AppsService extends Service {
   }
 
   async uninstall(id: string): Promise<void> {
-    if (!this.drop(id)) return;
+    const cleanup = this.drop(id);
+    if (!cleanup) return;
     this.mark(id);
     this.write();
     this.home.emit("apps/chosen");
+    await cleanup;
   }
 
-  private drop(id: string): boolean {
+  private drop(id: string): Promise<void> | undefined {
     const app = this.installed(id);
-    if (!app) return false;
-    void this.unmount(id);
+    if (!app) return;
+    const cleanup = this.unmount(id);
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
     if (app.byDefault && !this.roster.removed.includes(id)) this.roster.removed.push(id);
     this.errors.delete(id);
     this.waiting.delete(id);
-    return true;
+    return cleanup;
   }
 
   /** What the person chose, by app: what follows them to their other devices (roster.ts). */
@@ -1319,11 +1395,11 @@ export class AppsService extends Service {
   }
 
   private isLazyCatalogApp(app: Installed): boolean {
-    return app.publisher === POL && Boolean(this.loader?.has(objectOf(app.name))) && this.hasPageLayout();
+    return this.modulesOf(app) !== undefined && this.hasPageLayout();
   }
 
   private defersClientOnBoot(app: Installed): boolean {
-    return app.publisher === POL && this.hasPageLayout() && !this.routeNeeds(app);
+    return this.modulesOf(app)?.client !== undefined && this.hasPageLayout() && !this.routeNeeds(app);
   }
 
   private routeSnapshot(): LayoutSnapshot | undefined {
@@ -1395,7 +1471,7 @@ export class AppsService extends Service {
 
   private deskNeeds(app: Installed): "model" | "client" | undefined {
     if (app.enabled === false) return undefined;
-    const draws = app.publisher === POL && (app.fills?.includes(DESK_PLACES) ?? false) && (this.loader?.has(clientOf(app.name)) ?? false);
+    const draws = (app.fills?.includes(DESK_PLACES) ?? false) && this.modulesOf(app)?.client !== undefined;
     if (draws && !this.loader?.store[clientRowId(app.id)]) return "client";
     if ((draws || app.hasTile === true) && !this.loader?.store[rowId(app.id)]) return "model";
     return undefined;
@@ -1413,26 +1489,19 @@ export class AppsService extends Service {
   }
 
   private shouldPreMount(app: Installed): boolean {
-    return app.publisher === POL && app.enabled !== false && app.desk !== false && app.name !== "health";
+    return this.modulesOf(app) !== undefined && app.enabled !== false && app.desk !== false && app.name !== "health";
   }
 
   private needsWarm(app: Installed): boolean {
     if (app.enabled === false) return false;
     if (app.byDefault && !forPerson(app.for ?? [], this.standingHere())) return false;
-    if (app.publisher !== POL) return false;
-    if (!this.shouldWarmClients() || !this.hasPageLayout()) return false;
-    const obj = objectOf(app.name);
-    const hasObj = this.loader?.has(obj) ?? false;
+    const modules = this.modulesOf(app);
+    if (!modules || !this.shouldWarmClients() || !this.hasPageLayout()) return false;
     const rowMounted = Boolean(this.loader?.store[rowId(app.id)]);
-    const client = clientOf(app.name);
-    const hasClient = this.loader?.has(client) ?? false;
-    const clientMounted = !hasClient || Boolean(this.loader?.store[clientRowId(app.id)]);
-    if (hasObj && !this.warmedClients.has(obj) && !rowMounted) return true;
-    if (hasClient && !this.warmedClients.has(client) && !clientMounted) return true;
-    if (this.shouldPreMount(app) && !this.errors.has(app.id)) {
-      if ((hasObj && !rowMounted) || (hasClient && !clientMounted)) return true;
-    }
-    return false;
+    const clientMounted = !modules.client || Boolean(this.loader?.store[clientRowId(app.id)]);
+    if (!this.warmedClients.has(modules.object) && !rowMounted) return true;
+    if (modules.client && !this.warmedClients.has(modules.client) && !clientMounted) return true;
+    return this.shouldPreMount(app) && !this.errors.has(app.id) && (!rowMounted || !clientMounted);
   }
 
   private isPagePending(): boolean {
@@ -1481,9 +1550,10 @@ export class AppsService extends Service {
           const current = this.roster.apps.find((a) => a.id === app.id);
           if (!current || !this.needsWarm(current)) continue;
           if (this.disposed) return;
-          if (this.shouldWarmClients() && this.hasPageLayout() && current.publisher === POL) {
+          const modules = this.modulesOf(current);
+          if (this.shouldWarmClients() && this.hasPageLayout() && modules) {
             let imported = true;
-            const obj = objectOf(current.name);
+            const obj = modules.object;
             if (this.loader?.has(obj) && !this.warmedClients.has(obj) && !this.loader.store[rowId(current.id)]) {
               this.warmedClients.add(obj);
               await this.loader.import(obj).catch(() => {
@@ -1491,8 +1561,8 @@ export class AppsService extends Service {
                 this.warmedClients.delete(obj);
               });
             }
-            const client = clientOf(current.name);
-            if (this.loader?.has(client) && !this.warmedClients.has(client) && !this.loader.store[clientRowId(current.id)]) {
+            const client = modules.client;
+            if (client && this.loader && !this.warmedClients.has(client) && !this.loader.store[clientRowId(current.id)]) {
               this.warmedClients.add(client);
               await this.loader.import(client).catch(() => {
                 imported = false;
@@ -1519,14 +1589,20 @@ export class AppsService extends Service {
     }
   }
 
-  private async component(id: string): Promise<unknown> {
+  private async component(path: string): Promise<unknown> {
+    const client = path.endsWith("/client");
+    const id = client ? path.slice(0, -"/client".length) : path;
     const app = this.findApp(id);
     if (!app) throw new AppsError(`no app ${id} is installed`);
     const mount = this.mountFor(id);
     try {
       const print = (line: string): void => this.ctx.logger("apps").info(line);
-      if (app.publisher !== POL) {
-        if (app.code === "") throw new AppsError(`${app.name} has no bundle code`);
+      if (!validIdentity(app)) throw new AppsError("Invalid app identity");
+      const name = `${PREFIX}${id}/${app.name}`;
+      const modName = client ? this.modulesOf(app)?.client : this.modulesOf(app)?.object;
+      if (!modName) {
+        if (client) throw new AppsError(`no client for ${app.name}`);
+        if (app.code === "") throw new AppsError(`pol does not carry ${app.name}`);
         const previous = this.preparedWorkers.get(id);
         if (previous) {
           this.preparedWorkers.delete(id);
@@ -1549,19 +1625,30 @@ export class AppsService extends Service {
         const found = readDeclaredTypes(prepared);
         if (found.length > 0) this.declaredTypes.set(id, found);
         this.preparedWorkers.set(id, prepared);
-        return prepared.plugin;
-      }
-      const modName = objectOf(app.name);
-      if (this.loader?.hasModuleTable && !this.loader.has(modName)) {
-        throw new AppsError(`pol does not carry ${app.name}`);
+        const active = () => mount.current() && this.preparedWorkers.get(id) === prepared;
+        return {
+          ...prepared.plugin,
+          name,
+          apply: async (ctx: Context, config: unknown) => {
+            await prepared.plugin.apply(ctx, config);
+            if (!active()) return;
+            const commands = workerCommands(app.name, prepared, async () => {
+              if (active()) await this.unmount(id);
+            });
+            if (Object.keys(commands).length) ctx.provide(`model.${app.name}`, { sources: {}, commands });
+          },
+        };
       }
       const raw = await this.loader?.import(modName);
+      if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
       const exports = raw !== null && typeof raw === "object" && "default" in raw ? (raw as { default: unknown }).default : raw;
+      if (modName !== objectOf(app.name)) checkPinnedModule(app, exports, client);
+      if (client) return clientPlugin(exports, app.name, app.id);
       const old = outdated((exports as { inject?: unknown } | null)?.inject);
       if (old !== undefined) throw new AppsError(`${app.name} ${old}`);
       const found = readDeclaredTypes(exports);
-      if (mount.current() && found.length > 0) this.declaredTypes.set(id, found);
-      return guarded(exports, app.name);
+      if (found.length > 0) this.declaredTypes.set(id, found);
+      return { ...guarded(exports, app.name), name };
     } catch (err) {
       if (mount.current()) this.errors.set(id, err instanceof Error ? err.message : String(err));
       throw err;
@@ -1614,19 +1701,20 @@ export class AppsService extends Service {
     }
     const freshRow = this.loader?.store[rowId(current.id)];
     const hasRow = Boolean(freshRow);
-    const rowBroken = hasRow && (!freshRow?.innerFiber || this.errors.has(current.id));
-    const client = clientOf(current.name);
+    const rowBroken = hasRow && !freshRow?.innerFiber?.isReady;
+    const client = this.modulesOf(current)?.client;
     const freshClient = this.loader?.store[clientRowId(current.id)];
     const hasClient = Boolean(freshClient);
-    const modelReady = Boolean(this.ctx.get(`model.${current.name}`, false));
+    const modelReady = Boolean(this.modelOf(current.id));
     const clientBroken =
       withClient && hasClient && (!freshClient?.outerFiber || (modelReady && !freshClient?.innerFiber) || this.errors.has(current.id));
-    const needsClient = withClient && current.publisher === POL && (this.loader?.has(client) ?? false) && (!hasClient || clientBroken);
+    const needsClient = withClient && client !== undefined && (!hasClient || clientBroken);
     if (hasRow && !rowBroken && !needsClient) return;
     const run = (async () => {
       const prevError = this.errors.get(current.id);
       if (rowBroken || clientBroken) {
-        await this.clearEntries(current.id);
+        if (rowBroken) await this.clearEntries(current.id);
+        else await this.loader?.remove(clientRowId(current.id));
         if (!mount.current()) return;
       }
       const added = await this.add(current, withClient, mount);
@@ -1638,6 +1726,7 @@ export class AppsService extends Service {
       await this.awaitAppEntries(current, withClient);
       await this.collect(current, withClient, mount);
       if (!mount.current()) return;
+      if (!hasRow || rowBroken) this.home.emit("apps/model", current.id);
       if (added.cleared || this.errors.get(current.id) !== prevError) this.changed();
     })();
     mount.pending = run;
@@ -1659,18 +1748,23 @@ export class AppsService extends Service {
     const cleared = this.errors.delete(app.id);
     try {
       const tasks: Promise<unknown>[] = [];
+      const modules = this.modulesOf(app);
+      const isolate =
+        modules?.object === objectOf(app.name) ? undefined : { [`model.${app.name}`]: app.id, [`domain.${app.name}`]: app.id };
       if (!loader.store[rowId(app.id)]) {
-        const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants } };
+        const row = { id: rowId(app.id), name: `${PREFIX}${app.id}`, intercept: { ...app.grants }, ...(isolate ? { isolate } : {}) };
         tasks.push(loader.create(row));
       }
-      const client = clientOf(app.name);
-      if (withClient && app.publisher === POL && loader.has(client) && !loader.store[clientRowId(app.id)]) {
+      const client = modules?.client;
+      if (withClient && client && !loader.store[clientRowId(app.id)]) {
         const ui = { id: clientRowId(app.id), name: client, inject: [`model.${app.name}`] };
-        tasks.push(
-          loader.import(client).then(() => {
-            if (mount.current() && !loader.store[ui.id]) return loader.create(ui);
-          }),
-        );
+        if (isolate) tasks.push(loader.create({ ...ui, name: `${PREFIX}${app.id}/client`, isolate, intercept: { ...app.grants } }));
+        else
+          tasks.push(
+            loader.import(client).then(() => {
+              if (mount.current() && !loader.store[ui.id]) return loader.create(ui);
+            }),
+          );
       }
       if (tasks.length > 0) {
         const settled = await Promise.allSettled(tasks);
@@ -1687,7 +1781,7 @@ export class AppsService extends Service {
   private async collect(app: Installed, withClient: boolean, mount: AppMount): Promise<void> {
     if (!mount.current()) return;
     const entry = this.loader?.store[rowId(app.id)];
-    const failed: unknown = await entry?.innerFiber?.then(
+    const failed: unknown = await entry?.innerFiber?.await().then(
       () => undefined,
       (err: unknown) => err,
     );
@@ -1700,15 +1794,15 @@ export class AppsService extends Service {
       if (!this.errors.has(app.id)) this.errors.set(app.id, "did not load");
       return;
     }
-    if (!withClient || app.publisher !== POL || !this.loader?.has(clientOf(app.name))) return;
-    const clientEntry = this.loader.store[clientRowId(app.id)];
-    const outerFailed: unknown = await clientEntry?.outerFiber?.then(
+    if (!withClient || !this.modulesOf(app)?.client) return;
+    const clientEntry = this.loader?.store[clientRowId(app.id)];
+    const outerFailed: unknown = await clientEntry?.outerFiber?.await().then(
       () => undefined,
       (err: unknown) => err,
     );
     const innerFailed: unknown =
       outerFailed ??
-      (await clientEntry?.innerFiber?.then(
+      (await clientEntry?.innerFiber?.await().then(
         () => undefined,
         (err: unknown) => err,
       ));
@@ -1721,7 +1815,7 @@ export class AppsService extends Service {
   }
 
   private unmount(id: string): Promise<void> {
-    this.mounts.delete(id);
+    if (this.mounts.delete(id)) this.home.emit("apps/model", id);
     return this.clearEntries(id);
   }
 

@@ -5,6 +5,7 @@ import { isRawValue, RawValue, Spec, SpecConfig, validateSpecConfig } from '@cor
 
 declare module 'cordis' {
   interface Context {
+    /** @internal */
     [Group.key]?: Group
   }
 }
@@ -14,6 +15,7 @@ function validateGroupConfig(value: unknown): StandardSchemaV1.Issue[] {
   const issues: StandardSchemaV1.Issue[] = []
   const counts = new Map<unknown, number>()
   for (const decl of value) counts.set(decl?.id, (counts.get(decl?.id) ?? 0) + 1)
+  // indexed, so that the holes of a sparse array are reported
   for (let index = 0; index < value.length; index++) {
     const decl = value[index]
     for (const { message, path } of validateSpecConfig(decl)) {
@@ -34,8 +36,10 @@ function validateGroupConfig(value: unknown): StandardSchemaV1.Issue[] {
  * under the spec host provided by the context.
  */
 export class Group {
+  /** @internal */
   static readonly key: unique symbol = Symbol.for('cordis.group')
 
+  /** Standard Schema validator for a group's `SpecConfig[]` declarations. */
   static Config: StandardSchemaV1<SpecConfig[] | RawValue<SpecConfig[]>, SpecConfig[]> = {
     '~standard': {
       version: 1,
@@ -54,9 +58,14 @@ export class Group {
   /** Incremented on every reconciliation and write-back. */
   private _revision = 0
 
-  constructor(public ctx: Context, public config: SpecConfig[]) {
+  constructor(
+    public ctx: Context,
+    public config: SpecConfig[],
+  ) {
     if (!ctx[Spec.hostKey]) throw new TypeError('spec host is not available on the context')
+    // on the context of the group fiber, so that `fiber.ctx[Group.key]` reads it
     ctx[Group.key] = this
+    // the fiber of a removed child no longer belongs to the group fiber, which waits for it here
     ctx.effect(() => async () => {
       if (ctx[Group.key] === this) delete ctx[Group.key]
       await Promise.allSettled(this._dying)
@@ -79,6 +88,7 @@ export class Group {
       if (!fiber) {
         this._children.set(decl.id!, this._create(decl))
       } else if (!deepEqual(prev.get(decl.id!), decl, true)) {
+        // a top-down update is not written back
         fiber.update(decl, true)
       }
     }
@@ -86,7 +96,8 @@ export class Group {
       if (ids.has(id)) continue
       this._children.delete(id)
       fiber.dispose()
-      const task = fiber.then()
+      // a repeated `dispose()` returns nothing, while `settle()` waits for the unload in either case
+      const task = fiber.await()
       const remove = () => this._dying.delete(task)
       this._dying.add(task)
       task.then(remove, remove)
@@ -99,9 +110,12 @@ export class Group {
     return this.ctx.registry.use(Spec, decl, {
       getStack: this.ctx.fiber.options.getStack,
       commit(next: SpecConfig) {
+        // a child that has been removed or replaced is not written back
         if (group._children.get(id) !== this) return
         group.config = group.config.map(item => item.id === id ? next : item)
         group._revision++
+        // the raw config of the group fiber, read again when it restarts,
+        // keeps the form in which it was declared (see `SpecRuntime`)
         const fiber = group.ctx.fiber
         fiber.config = isRawValue(fiber.config) ? { __rawValue: group.config } : group.config
       },
@@ -126,9 +140,11 @@ export class Group {
       const revision = this._revision
       const children = [...this._children.values()]
       const results = await Promise.allSettled(children.map(async (fiber) => {
+        // the spec fiber constructs the `Spec` when it loads
         await fiber
         await fiber.ctx[Spec.key]!.settle()
       }))
+      // the group changed while waiting
       if (fiber.inertia || this._revision !== revision) continue
       const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
       if (errors.length) throw new AggregateError(errors, `${errors.length} of ${children.length} specs failed`)

@@ -235,7 +235,7 @@ test("uninstalling forgets the version that waits", async () => {
 
 test("what the person had on the desktop this one replaces is carried: installed when its listing is seen, and a default they took off stays off", async () => {
   const { apps } = await device();
-  const OTHER = "other-app-id";
+  const OTHER = appId(PUBLISHER, "live");
   const other: Listing = { ...version("1.0.0"), id: OTHER, name: "live", title: "现场", cid: "cid-live" };
   await apps.applyDefaults(CITY, [other], new Set([OTHER]));
   expect(apps.installed(OTHER)).toMatchObject({ byDefault: true });
@@ -338,7 +338,7 @@ test("an app built for an older pol does not run and says why, instead of waitin
 
 test("what the person does is kept as their choice, with when; what the city does is not", async () => {
   const { apps, chosen } = await device();
-  const OTHER = "other-app-id";
+  const OTHER = appId(PUBLISHER, "live");
   const other: Listing = { ...version("1.0.0"), id: OTHER, name: "live", title: "现场", cid: "cid-live" };
   await apps.applyDefaults(CITY, [other], new Set([OTHER]));
   expect(apps.choices()).toEqual({});
@@ -481,6 +481,71 @@ test("an app pol published comes with its interface: loaded only when installed,
 
   await apps.uninstall(BOARD);
   expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
+});
+
+test("uninstall updates the roster immediately but waits for the interface's asynchronous effect cleanup", async () => {
+  const { apps, running, seen } = await withInterface();
+  await apps.install(board(), CITY, {});
+  await running.loader.await();
+  const client = running.loader.store[`app-${BOARD}-ui`]?.innerFiber;
+  if (!client) throw new Error("missing interface");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let cleaned = false;
+  let returned = false;
+  const started = new Promise<void>((resolve) => {
+    client.ctx.effect(() => async () => {
+      resolve();
+      await gate;
+      cleaned = true;
+    });
+  });
+  const removal = apps.uninstall(BOARD).then(() => {
+    returned = true;
+  });
+  try {
+    expect(apps.installed(BOARD)).toBeUndefined();
+    await started;
+    await Promise.resolve();
+    expect(returned).toBe(false);
+  } finally {
+    release();
+    await removal;
+  }
+  expect(cleaned).toBe(true);
+  expect(seen.down).toBe(1);
+  expect(running.loader.store[`app-${BOARD}`]).toBeUndefined();
+  expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
+});
+
+test("stopping the apps service removes its interface, object and worker rows before the next account starts", async () => {
+  const { apps, running, seen } = await withInterface();
+  const worker = version("1.0.0");
+  await apps.install(board(), CITY, {});
+  await apps.install(worker, CITY, {});
+  const roster = apps.serializeRoster();
+  const { loader, ctx } = running;
+  const rows = [`app-${BOARD}`, `app-${BOARD}-ui`, `app-${worker.id}`];
+  expect(rows.every((row) => loader.store[row]?.innerFiber)).toBe(true);
+  expect(apps.workerCommandsOf(worker.id)).toBeDefined();
+  await loader.update("apps", { disabled: true });
+  await loader.await();
+  expect(rows.filter((row) => loader.store[row])).toEqual([]);
+  expect(seen.down).toBe(1);
+  expect(ctx.get("model.board", false)).toBeUndefined();
+  expect(ctx.get("commandBus", false)).toBeUndefined();
+  await loader.update("apps", { disabled: false });
+  await loader.await();
+  const next = ctx.get("apps") as AppsService;
+  expect(next).not.toBe(apps);
+  next.hydrateRoster(roster);
+  await next.activate(BOARD);
+  await next.activate(worker.id);
+  expect(next.workerCommandsOf(worker.id)).toBeDefined();
+  expect(seen.up).toBe(2);
+  expect(rows.every((row) => loader.store[row]?.innerFiber)).toBe(true);
 });
 
 test("an app another publisher put in the workshop gets no interface of pol's, nor does a tree without the interface's code", async () => {

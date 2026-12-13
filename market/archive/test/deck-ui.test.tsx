@@ -1014,6 +1014,37 @@ test("the event calendar opens on the month of the latest event with material, n
   }
 });
 
+test.each(["transcript", "questions"])("AddSheet keeps embedded URLs in a %s", async (kind) => {
+  const addItem = vi.fn(async () => "id");
+  const api: AddApi = {
+    dests: () => WORLD.dests,
+    have: () => [],
+    card: vi.fn(async () => null),
+    addItem,
+    me: WORLD.me,
+    people: () => [],
+    preview: () => "",
+    unpreview: () => undefined,
+  };
+  mount(<AddSheet api={api} dest="ev1" onClose={vi.fn()} onSee={vi.fn()} t={t} />);
+  const select = document.querySelector<HTMLSelectElement>(".aa-zone-a select");
+  const input = document.querySelector<HTMLTextAreaElement>(".aa-in");
+  if (!select || !input) throw new Error("Missing text controls");
+  await act(async () => {
+    select.value = kind;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const body = "\n  Full text\n  https://example.org/transcript\nFinal question?\n";
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, body);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => document.querySelector<HTMLButtonElement>(".aa-go")?.click());
+  expect(addItem).toHaveBeenCalledTimes(1);
+  expect(addItem).toHaveBeenCalledWith("ev1", expect.objectContaining({ kind, body }), false, null);
+  expect(api.card).not.toHaveBeenCalled();
+});
+
 test("AddSheet offers standalone Slide Transcript synthesis tab, auto-selects current event recording in finder, and allows switching to local WAV upload", async () => {
   const addDeck = vi.fn(async () => "deck-new");
   const api: AddApi = {

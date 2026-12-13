@@ -4,7 +4,17 @@ import { hasMarketplaceStateOnDisk } from "@pol/command/service";
 import { AccountChanged, type Client, catalogOf, client, record, text } from "./client.ts";
 import { type Field, type Form, formFor, inputFor, maskInput, outputLines, restoreProvider } from "./forms.ts";
 import { observeDevice } from "./observe.ts";
-import { type Action, builtinPages, type Item, installedPage, loadPage, orderPages, type Page, type Period } from "./pages.ts";
+import {
+  type Action,
+  builtinPages,
+  type Item,
+  installedPage,
+  installedRevision,
+  loadPage,
+  orderPages,
+  type Page,
+  type Period,
+} from "./pages.ts";
 import { clean } from "./screen.ts";
 
 type View = { page: Page; selection: number; filter: string };
@@ -207,8 +217,8 @@ export class Session {
           const id =
             this.definition?.appId ||
             [...this.history, this.current].map(({ page }) => (page.kind === "list" ? page.appId : page.command?.appId)).find(Boolean);
-          const version = (entries: readonly AppSchemaEntry[]) => entries.find((entry) => entry.installed?.id === id)?.installed?.version;
-          if (id && version(previous) !== version(this.plugins)) {
+          const revision = (entries: readonly AppSchemaEntry[]) => installedRevision(entries.find((entry) => entry.installed?.id === id));
+          if (id && revision(previous) !== revision(this.plugins)) {
             this.prompt = undefined;
             this.inMenu = true;
             this.history = [];
@@ -240,6 +250,7 @@ export class Session {
         }
         return true;
       },
+      () => this.cli.tree?.runtime?.app.ctx.get("activePod", false)?.appsKey,
     );
     return () => {
       controller.abort();
@@ -284,7 +295,8 @@ export class Session {
       if (this.cli.device) this.cli = client(this.cli.device.options, this.cli.tree);
       await this.identify(signal);
       if (signal.aborted) return;
-      if (this.cli.tree || (this.cli.device && hasMarketplaceStateOnDisk(this.cli.device.dir))) await this.refreshSchemas(signal);
+      if (this.cli.tree || (this.cli.device && hasMarketplaceStateOnDisk(this.cli.device.dir, this.cli.device.city)))
+        await this.refreshSchemas(signal);
       if (signal.aborted) return;
       this.loadingToday = signal;
       this.redraw();

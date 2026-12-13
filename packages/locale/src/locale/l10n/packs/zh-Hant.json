@@ -466,7 +466,13 @@
   "07rfpvyas82": "上傳素材",
   "2b9pyl5vosr": "末條字幕至 {time}",
   "0qec6fwqwid": "課件",
-  "1o5dki70hpf": "含圖文稿"
+  "1o5dki70hpf": "含圖文稿",
+  "0zna1e6vthd": "轉寫稿",
+  "0195qm9n4hb": "報名提問",
+  "0wp27exbnpf": "目前只能查看部分正文。",
+  "0yd352r67n4": "粘貼為",
+  "0yasjxqgy4l": "鏈接和文本",
+  "1d8k1wwcrye": "正文太長，請縮短後重試。"
  },
  "beam": {
   "22xr3gkaiqu": "兩臺設備當面直連，無法直連時改用中轉",
@@ -6394,7 +6400,9 @@
   "1x0z35xvgt8": "{n, plural, other {距上次更新 # 天}}",
   "1t371eavzrv": "第 {n} 幀",
   "1wppofz9oix": "置頂櫥窗活動與距上次更新天數",
-  "194i3ilfrks": "廣場櫥窗"
+  "194i3ilfrks": "廣場櫥窗",
+  "0azchfhqzf2": "轉寫稿",
+  "0195qm9n4hb": "報名提問"
  },
  "podcast": {
   "0ucrnaq8ot7": "發佈播客節目，生成可供訂閱的地址",

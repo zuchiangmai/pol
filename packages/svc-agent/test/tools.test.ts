@@ -2,15 +2,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { defineCommands, s } from "@pol/app-kit";
 import { readLive } from "@pol/boot/config";
 import { Services, Storage } from "@pol/host";
 import { asArray, asObject, KeyState, memoryQuota, provider, ward } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, signRecord, type ValueMap } from "@pol/zu";
+import { Context } from "cordis";
 import { expect, test, vi } from "vitest";
-import { agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
+import { AgentToolsService, agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
 import { BOT_SKILL_DIR, botSkill, botSkillFiles } from "../src/bot-skills.ts";
 import { editorialInstructions, editorialSkills } from "../src/editorial-skills.ts";
-import { buildPolPiBridgeSource } from "../src/gate.ts";
+import { buildPolPiBridgeSource, type GateRunSession } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { buildSystemPrompt, recapRoutineContext } from "../src/roles.ts";
 import type { ExeDevSandboxOptions } from "../src/sandbox.ts";
@@ -114,6 +116,7 @@ function makeFullHarness(
     store,
     cfg,
     tools,
+    gate,
     vm,
     provider: svcProvider,
     runner,
@@ -454,6 +457,289 @@ test("event schedules cannot widen a request or overwrite an existing routine th
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function mountCalendar(root: Context, record: (input: unknown) => void, effect: "read" | "write" = "read") {
+  return root.use({
+    name: "calendar",
+    inject: ["tools"],
+    apply(ctx) {
+      ctx.tools.register({
+        plugin: "calendar",
+        name: "calendar_count",
+        who: "resident",
+        capability: "records",
+        command: {
+          doc: "Count public calendar entries for a day.",
+          effect,
+          args: { type: "map", fields: { day: { type: "string" } }, req: ["day"] },
+          async run(input, env) {
+            record({ ...input, city: env.city, asker: env.asker });
+            return { ok: true, data: { count: 42 } };
+          },
+        },
+      });
+    },
+  });
+}
+
+const calendarCall = {
+  id: "calendar_call",
+  type: "function",
+  function: { name: "pol_calendar_count", arguments: JSON.stringify({ day: "Monday" }) },
+};
+const calendarJob = { ask: "Count the entries", plugins: ["calendar"], uses: ["records"] };
+const calendarCaller = { asker: ALICE, to: CITY };
+const complete = { text: "Done", model: "mock-model", tokens: 20, cut: false };
+
+test("registration accepts shared command contracts, rejects collisions and aborts in-flight work on disposal", async () => {
+  const root = new Context();
+  const registry = new ToolRegistry(createBuiltinTools({ getSandbox: () => undefined, sandboxTimeoutMs: 1000 }));
+  const service = new AgentToolsService(root, registry, CITY);
+  let signal: AbortSignal | undefined;
+  const commands = defineCommands({
+    count: {
+      doc: "Count calendar entries.",
+      effect: "read",
+      args: s.object({ day: s.string(12) }),
+      async run({ day }, env) {
+        signal = env?.signal;
+        await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+        return { ok: true, data: { day } };
+      },
+    },
+  });
+  const spec = { plugin: "calendar", name: "calendar_count", who: "resident", capability: "records", command: commands.count } as const;
+  try {
+    const remove = service.register(spec);
+    expect(() => service.register(spec)).toThrow("already registered");
+    expect(() => service.register({ ...spec, plugin: "update", name: "update_plan" })).toThrow("already registered");
+    expect(() => service.register({ ...spec, name: "calendar_'bad" })).toThrow("Agent tool names");
+    const tool = registry.get(spec.name);
+    if (!tool) throw new Error("Missing registered command");
+    const ctx = {
+      jobId: "test",
+      signal: new AbortController().signal,
+      city: CITY,
+      asker: ALICE,
+      owner: ALICE,
+      allowedTools: new Set([spec.name]),
+      allowedPlugins: ["calendar"],
+      is: () => true,
+    };
+    const pending = tool.execute({ day: "Monday" }, ctx);
+    expect(signal?.aborted).toBe(false);
+    remove();
+    expect(signal?.aborted).toBe(true);
+    await expect(pending).rejects.toThrow();
+    await expect(tool.execute({ day: "Monday" }, ctx)).rejects.toThrow("no longer available");
+    expect(registry.get(spec.name)).toBeUndefined();
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
+test("Cordis tools reach Pi with the command schema and disappear on unload without widening city grants", async () => {
+  const root = new Context();
+  const calls = vi.fn();
+  const requests: AgentChatRequest[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-tool-")), (req) => {
+    requests.push(req);
+    return requests.length === 1 ? { ...complete, calls: [calendarCall] } : complete;
+  });
+  try {
+    new AgentToolsService(root, h.tools, CITY);
+    const mounted = mountCalendar(root, calls);
+    await mounted;
+    await h.provider.call("start", calendarJob, calendarCaller);
+    await h.runner.drain();
+    expect(requests[0]?.tools).toContainEqual({
+      type: "function",
+      function: {
+        name: "pol_calendar_count",
+        description: "Count public calendar entries for a day.",
+        parameters: { type: "object", properties: { day: { type: "string" } }, required: ["day"] },
+      },
+    });
+    expect(calls).toHaveBeenCalledWith({ day: "Monday", city: CITY, asker: ALICE });
+    expect(requests[1]?.messages.some((m) => m.role === "tool" && m.content.includes('"count":42'))).toBe(true);
+    const hidden = async (grant: { plugins?: string[]; uses?: string[] }) => {
+      const before = requests.length;
+      await h.provider.call("start", { ...calendarJob, ...grant }, calendarCaller);
+      await h.runner.drain();
+      expect(requests).toHaveLength(before + 1);
+      expect(JSON.stringify(requests.at(-1)?.tools)).not.toContain("pol_calendar_count");
+    };
+    await hidden({ plugins: ["events"] });
+    await hidden({ uses: ["web"] });
+    await mounted.dispose();
+    expect(h.tools.get("calendar_count")).toBeUndefined();
+    await hidden({});
+    expect(calls).toHaveBeenCalledTimes(1);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
+test("new tools obey the city profile's plugin grants and cannot widen a private session", async () => {
+  const root = new Context();
+  const calls = vi.fn();
+  const seen: string[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-profile-")), (req) => {
+    seen.push(JSON.stringify(req.tools));
+    return seen.length === 2 ? { ...complete, calls: [calendarCall] } : complete;
+  });
+  try {
+    const service = new AgentToolsService(root, h.tools, CITY);
+    service.register({
+      plugin: "archive",
+      name: "archive_count",
+      capability: "records",
+      who: "resident",
+      command: {
+        doc: "Count public archive entries.",
+        args: { type: "map" },
+        effect: "read",
+        async run() {
+          calls();
+          return { ok: true, data: { count: 0 } };
+        },
+      },
+    });
+    await mountCalendar(root, calls);
+    const ask = { ...calendarJob, plugins: ["archive", "calendar"] };
+    await h.provider.call("start", { ...ask, profile: "operations" }, calendarCaller);
+    await h.runner.drain();
+    expect(seen[0]).not.toContain("pol_archive_count");
+    expect(seen[0]).toContain("pol_calendar_count");
+    const { job } = await h.provider.call("start", { ...ask, profile: "assistant", tainted: true }, calendarCaller);
+    await h.runner.drain();
+    expect(seen[1]).toContain("pol_archive_count");
+    expect(JSON.stringify(h.store.eventsAfter(String(job), 0))).toContain("destination_widens_readers");
+    expect(calls).not.toHaveBeenCalled();
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
+test("the Pi gate rechecks caller access and the staged tool instance on every step and RPC", async () => {
+  const root = new Context();
+  const calls = vi.fn();
+  const requests: AgentChatRequest[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-reload-")), (req) => {
+    requests.push(req);
+    return complete;
+  });
+  try {
+    new AgentToolsService(root, h.tools, CITY);
+    const first = mountCalendar(root, calls);
+    await first;
+    const { job } = await h.provider.call("start", calendarJob, calendarCaller);
+    await h.runner.drain();
+    let resident = true;
+    const session = (): GateRunSession => ({
+      jobId: String(job),
+      city: CITY,
+      asker: ALICE,
+      owner: ALICE,
+      plugins: ["calendar"],
+      allowedTools: new Set(["calendar_count"]),
+      is: (asker, who) => resident && asker === ALICE && who === "resident",
+      slot: "assistant",
+      stepCap: 8,
+      tokenCap: 20_000,
+      defaultStepTokens: 2_000,
+      think: false,
+      signal: new AbortController().signal,
+      stepsUsed: 0,
+      tokensUsed: 0,
+    });
+    const post = (token: string, endpoint: string, body: object) =>
+      h.gate.handle(
+        new Request(`https://agent.test/.well-known/pol-agent-gate/${endpoint}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify(body),
+        }),
+      );
+    const invoke = (token: string, day: unknown = "Monday") => post(token, "rpc", { tool: "pol_calendar_count", args: { day } });
+    for (const denied of [
+      { greeting: true },
+      { city: BOB },
+      { owner: BOB },
+      { asker: BOB, owner: BOB },
+      { plugins: [] },
+      { allowedTools: new Set<string>() },
+    ]) {
+      const scope = { ...session(), ...denied };
+      expect(h.gate.bridgeSource(scope)).not.toContain("pol_calendar_count");
+      expect((await invoke(h.gate.issueToken(scope))).status).toBe(403);
+    }
+    const greeting = await post(h.gate.issueToken({ ...session(), greeting: true }), "v1/chat/completions", {
+      messages: [{ role: "user", content: "Hello" }],
+      tools: [...(requests[0]?.tools ?? []), { type: "function", function: { name: "calendar" } }],
+    });
+    expect(greeting.status).toBe(200);
+    expect(requests.at(-1)?.tools).toBeUndefined();
+    const scope = session();
+    expect(h.gate.bridgeSource(scope)).toContain("pol_calendar_count");
+    const token = h.gate.issueToken(scope);
+    expect(await (await invoke(token, 5)).json()).toMatchObject({ ok: false });
+    resident = false;
+    expect((await invoke(token)).status).toBe(403);
+    resident = true;
+    await first.dispose();
+    expect((await invoke(token)).status).toBe(403);
+    const next = mountCalendar(root, calls);
+    await next;
+    expect((await invoke(token)).status).toBe(403);
+    expect(calls).not.toHaveBeenCalled();
+    const before = requests.length;
+    const result = await post(token, "v1/chat/completions", {
+      messages: [{ role: "user", content: "Check again." }],
+      tools: requests[0]?.tools,
+    });
+    expect(result.status).toBe(200);
+    expect(requests).toHaveLength(before + 1);
+    expect(requests.at(-1)?.tools?.some((t) => asObject(asObject(t)?.function)?.name === "pol_calendar_count")).not.toBe(true);
+    expect(await (await invoke(h.gate.issueToken(session()))).json()).toEqual({ ok: true, result: { count: 42 } });
+    expect(calls).toHaveBeenCalledTimes(1);
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
+  }
+});
+
+test.each([false, true])("approval authorizes only the original Cordis command (reload %s)", async (reload) => {
+  const root = new Context();
+  const calls = vi.fn();
+  let turn = 0;
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-agent-approval-")), () =>
+    turn++ === 0 ? { ...complete, calls: [calendarCall] } : complete,
+  );
+  try {
+    new AgentToolsService(root, h.tools, CITY);
+    const first = mountCalendar(root, calls, "write");
+    await first;
+    const { job } = await h.provider.call("start", calendarJob, calendarCaller);
+    await h.runner.drain();
+    const pending = h.store.getJob(String(job))?.pending;
+    expect(pending?.tool).toBe("calendar_count");
+    expect(calls).not.toHaveBeenCalled();
+    if (reload) {
+      await first.dispose();
+      await mountCalendar(root, calls, "write");
+    }
+    await h.provider.call("approve", { job: String(job), callId: pending?.callId ?? "", allow: true }, calendarCaller);
+    await h.runner.drain();
+    expect(calls).toHaveBeenCalledTimes(reload ? 0 : 1);
+    expect(h.store.getJob(String(job))?.state).toBe("done");
+  } finally {
+    await root.fiber.dispose();
+    await h.cleanup();
   }
 });
 

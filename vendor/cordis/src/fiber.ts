@@ -1,63 +1,17 @@
 import { Awaitable, defineProperty, Dict, isNullable } from './cosmokit.ts'
 import { Context } from './context.ts'
 import { Component } from './registry.ts'
-import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
+import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
 import { Impl } from './reflect.ts'
-import { StandardSchemaV1 } from './standard-schema.ts'
 
 declare module './context.ts' {
   export interface Context extends Pick<Fiber, 'effect'> {
+    /** The fiber associated with this context. */
     fiber: Fiber
   }
 }
 
-const kValidationError = Symbol.for('ValidationError')
-
-export class ValidationError extends TypeError {
-  name = 'ValidationError'
-
-  constructor(public issues: readonly StandardSchemaV1.Issue[]) {
-    super(`invalid config:\n` + issues.map(issue => {
-      if (issue.path?.length) {
-        return `  - ${issue.message} (at ${ValidationError.formatPath(issue.path)})`
-      } else {
-        return `  - ${issue.message}`
-      }
-    }).join('\n'))
-  }
-
-  static is(error: unknown): error is ValidationError {
-    return !!error?.[kValidationError]
-  }
-
-  static normalizePath(path: StandardSchemaV1.Issue['path'] = []) {
-    return path.map(segment => typeof segment === 'object' ? segment.key : segment)
-  }
-
-  static formatPath(path: StandardSchemaV1.Issue['path']) {
-    return ValidationError.normalizePath(path).map(String).join('.')
-  }
-}
-
-Object.defineProperty(ValidationError.prototype, kValidationError, {
-  value: true,
-})
-
-export function resolveConfig(runtime: Component.Runtime, config: any) {
-  if (!runtime.Config) return config
-  // TODO: async validation
-  const result = runtime.Config['~standard'].validate(config)
-  if ('then' in result) {
-    throw new TypeError('Async config validation is not supported')
-  }
-  if (result.issues) {
-    throw new ValidationError(result.issues)
-  } else {
-    return result.value
-  }
-}
-
-interface AsyncDisposable<T extends Awaitable<void> = Awaitable<void>> extends PromiseLike<() => T> {
+export interface AsyncDisposable<T extends Awaitable<void> = Awaitable<void>> extends PromiseLike<() => T> {
   (): T
 }
 
@@ -67,121 +21,182 @@ export type Effect<T = any> =
   | SyncEffect<T>
   | AsyncEffect<T>
 
-type SyncEffect<T = any> =
+export type SyncEffect<T = any> =
   | Disposable<T>
   | Iterable<Disposable<T>, void, void>
 
-type AsyncEffect<T = any> =
+export type AsyncEffect<T = any> =
   | Promise<Disposable<T>>
   | AsyncIterable<Disposable<T>, void, void>
+
+/** @experimental */
+export interface EffectMetadata {
+  /** Human-readable label identifying the effect (such as `ctx.on("event")`). */
+  label?: string
+  /** Metadata of nested effects collected while this effect executed. */
+  children: EffectMetadata[]
+}
 
 export interface EffectMeta {
   label: string
   children: EffectMeta[]
 }
 
+interface EffectNode {
+  dispose: Disposable
+  meta: EffectMeta
+  label?: string
+  children: DisposableList<Disposable>
+  remove: () => void
+  settled?: boolean
+}
+
 interface EffectRunner<T> {
   epoch: T
   execute: () => any
-  collect: (dispose: Disposable) => void
   getStack: () => string[]
 }
 
-export const enum FiberState {
+/** Lifecycle state of a `Fiber`. */
+export enum FiberState {
+  /** Waiting for required services to become available. */
   PENDING,
+  /** Executing the component callback or constructor and its initialization effect. */
   LOADING,
+  /** Loaded and providing its services. */
   ACTIVE,
+  /** Failed during configuration resolution or loading; recovers via `restart()`, `update()` or `registry.replace()`. */
   FAILED,
+  /** Permanently disposed; cannot be restarted or updated. */
   DISPOSED,
+  /** Waiting for dependent fibers to unload and running registered disposers. */
   UNLOADING,
-  UPDATING,
 }
 
-interface Update extends PromiseWithResolvers<void> {
-  config: any
-  commit: Fiber.Options['commit']
-}
-
-function createUpdate(config: any, commit: Fiber.Options['commit']): Update {
-  const update = { ...Promise.withResolvers<void>(), config, commit }
-  // a caller that drops the result cannot turn it into an unhandled rejection,
-  // while `await update()` still observes it
-  update.promise.catch(() => {})
-  return update
-}
-
-export class CordisError extends Error {
-  constructor(public code: CordisError.Code, message?: string) {
-    super(message ?? CordisError.Code[code])
+/**
+ * Error thrown when an operation is invalid for the fiber's current lifecycle state.
+ * @experimental
+ */
+export class FiberError extends Error {
+  /** @param message - optional message overriding `FiberError.Code[code]`. */
+  constructor(
+    /** Machine-readable error code. */
+    public code: FiberError.Code,
+    message?: string,
+  ) {
+    super(message ?? FiberError.Code[code])
   }
 }
 
-export namespace CordisError {
+/** @experimental */
+export namespace FiberError {
   export type Code = keyof typeof Code
 
+  /** Machine-readable error codes and their default messages. */
   export const Code = {
-    INACTIVE_EFFECT: 'cannot create effect on inactive context',
-    UPDATE_SUPERSEDED: 'update superseded before it was applied',
+    NOT_RUNNING: 'cannot create effect on a fiber that is not running',
+    DISPOSED: 'fiber has been disposed',
+    INACTIVE_EFFECT: 'cannot create effect on inactive context while its fiber is not running',
   } as const
 }
 
+export { FiberError as CordisError }
+
 const INACTIVE = '__INACTIVE__'
 
-/** Notify plugin teardown without allowing one observer to break ownership cleanup. */
-function emitPluginDisposed(context: Context, fiber: Fiber) {
-  const args: any[] = ['internal/plugin', fiber]
-  let callbacks: Function[]
-  try {
-    callbacks = context.events.dispatch('emit', args)
-  } catch (error) {
-    context.logger.error(error)
-    return
-  }
-  for (const callback of callbacks) {
-    try {
-      const returned = callback(...args)
-      if (isObject(returned)) Promise.resolve(returned).catch(error => context.logger.error(error))
-    } catch (error) {
-      context.logger.error(error)
-    }
-  }
-}
-
 export namespace Fiber {
+  /** @experimental */
   export interface Options {
+    /** Return outer call-site stack frames spliced into errors from this fiber. */
     getStack?: (this: void) => string[]
+    /** Custom configuration resolver wrapping the default resolution step. Must not change the fiber's state. */
     config?: (this: Fiber, config: any, resolve: (config: any) => any) => any
+    /** Callback invoked synchronously when a resolved update is applied. Must not change the fiber's state. */
     commit?: (this: Fiber, config: any) => void
+    /** Callback invoked synchronously during fiber disposal. Must not change the fiber's state. */
     dispose?: (this: Fiber) => void
   }
 }
 
-export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
+function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
+  let hasError = false
+  let error: unknown
+  const record = (reason: unknown) => {
+    if (hasError) {
+      error = new SuppressedError(reason, error, 'An error was suppressed during disposal')
+    } else {
+      hasError = true
+      error = reason
+    }
+  }
+
+  const items = disposables.drain().reverse()
+  const drainAsync = async (first: PromiseLike<unknown>, start: number) => {
+    try {
+      await first
+    } catch (reason) {
+      record(reason)
+    }
+    for (let i = start; i < items.length; i++) {
+      const dispose = items[i]
+      try {
+        await dispose()
+      } catch (reason) {
+        record(reason)
+      }
+    }
+    if (hasError) throw error
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const dispose = items[i]
+    try {
+      const result = dispose()
+      if (isObject(result) && 'then' in result) {
+        return drainAsync(result as PromiseLike<unknown>, i + 1)
+      }
+    } catch (reason) {
+      record(reason)
+    }
+  }
+  if (hasError) throw error
+}
+
+/**
+ * Runtime instantiation of a component created by `ctx.use()`, managing its
+ * dependency state, configuration, effects and lifecycle transitions.
+ */
+export class Fiber<T = unknown> {
+  /**
+   * Unique identifier within the registry; `0` for the root fiber and `null` once disposed.
+   * @experimental
+   */
   public uid: number | null
+  /** Context created for this fiber's component. */
   public readonly ctx: Context
-  public state = FiberState.PENDING
+  /** Dispose this fiber (or restart the root fiber) and resolve once teardown completes. */
   public readonly dispose: () => Promise<void>
-  public committed: Readonly<Dict<Impl>> | undefined
-  public readonly provisions = new Set<Impl>()
-  public inertia: Promise<void> | undefined
+
+  private _state = FiberState.PENDING
+  private _inertia: Promise<void> | undefined
+  private committed: Readonly<Dict<Impl>> | undefined
+  private readonly provisions = new Set<Impl>()
 
   private readonly _hooks: Dict<DisposableList<Function>> = Object.create(null)
-  private readonly _disposables = new DisposableList<Disposable>()
-
-  // Same as `this.ctx`, but with a more specific type.
-  protected context: Context
+  readonly _disposables = new DisposableList<Disposable>()
+  private readonly _effects = new WeakMap<Disposable, EffectNode>()
 
   private _failure: { error: unknown } | undefined
   private _instance: T | undefined
   private _revision = 0
-  private _configRevision = 0
-  private _effectiveConfig: unknown
   private _runner: EffectRunner<string>
   private _store: Dict<Impl> = Object.create(null)
   private _release: (() => void) | undefined
   private _remove: (() => void) | undefined
-  private _pendingUpdates: Update[] = []
+  private _configRevision = 0
+  private _effectiveConfig: unknown
 
+  /** @experimental */
   constructor(
     public parent: Context,
     public config: any,
@@ -190,21 +205,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     public readonly options: Fiber.Options = {},
   ) {
     const getStack = options.getStack ?? (() => [])
-    const collect = (dispose: Disposable) => {
-      this._disposables.push(dispose)
-    }
 
     if (runtime) {
-      this.uid = parent.registry.counter
-      this.ctx = this.context = parent.extend({ fiber: this })
+      this.uid = parent.registry['counter']
+      this.ctx = parent.extend({ fiber: this })
 
       this._runner = {
         epoch: INACTIVE,
         getStack,
         execute: function (this: Fiber) {
           const { callback } = this.runtime!
-          const resolved = this._resolveUpdate()
-          const config = resolved ? resolved.config : this._resolve(this.config)
+          const config = this.resolveConfig(this.config)
           this._effectiveConfig = config
           this._instance = undefined
           if (isConstructor(callback)) {
@@ -218,7 +229,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
             return callback(this.ctx, config)
           }
         },
-        collect,
       }
 
       this.dispose = parent.fiber.effect(() => {
@@ -226,87 +236,85 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         return async () => {
           this.uid = null
           this._failure = undefined
-          // a later update is rejected by `update()`, so the stack stays empty
-          for (const update of this._pendingUpdates.splice(0)) {
-            update.reject(new CordisError('UPDATE_SUPERSEDED'))
-          }
-          emitPluginDisposed(this.context, this)
+          this._callback(() => this.ctx.emit('internal/plugin', this))
           const runtime = this.runtime!
           this._remove!()
-          if (!runtime.fibers.length) {
-            this.ctx.registry['_unregister'](runtime)
-          }
+          if (!runtime.fibers.length) this.ctx.registry['_unregister'](runtime)
+          this._callback(() => this.ctx.emit('internal/fiber', this))
           this._setEpoch(INACTIVE)
-          // A PENDING fiber can already own effects registered by an
-          // internal/plugin observer. Its epoch is still INACTIVE, so
-          // _setEpoch() has no transition to drive; explicitly unload that
-          // pre-activation work before reporting disposal complete.
-          if (!this.inertia && this._disposables.length) {
+          if (!this._inertia) {
             this._updateState(() => {
-              this.inertia = this._unload()
+              this._inertia = this._unload()
               return FiberState.UNLOADING
             })
           }
           this._callback(this.options.dispose)
-          // `_reload`, `_updateActive` and `_unload` log their own work errors
-          // instead of rejecting `inertia`.
-          while (this.inertia) {
-            await this.inertia
-          }
-          // `_setEpoch()` above returns early for a fiber that was not ACTIVE,
-          // so the cached state is not refreshed. Re-derive it now that
-          // `uid` is null; the empty callback falls through to `_getState()`.
+          while (this._inertia) await this._inertia
           this._updateState(() => {})
         }
       }, 'ctx.use()')
 
       try {
-        // Publish only after the parent owns a fully assigned disposer. A
-        // synchronous observer may dispose either this fiber or its parent.
-        this.context.emit('internal/plugin', this)
+        this.ctx.emit('internal/plugin', this)
       } catch (error) {
-        void Promise.resolve(this.dispose()).catch(reason => this.ctx.logger.error(reason))
+        void this.dispose().catch(reason => this.ctx.logger.error(reason))
         throw error
       }
-
+      if (this.uid !== null) this._callback(() => this.ctx.emit('internal/fiber', this))
       if (this.uid !== null && parent.fiber.state !== FiberState.UNLOADING) {
-        for (const name of Object.keys(this.inject)) {
-          this._checkImpl(name)
-        }
-        try {
-          this._refresh()
-        } catch (error) {
-          this.ctx.logger.error(formatError(error, this._runner.getStack))
-          this._failure = { error }
-        }
+        for (const name of Object.keys(this.inject)) this._checkImpl(name)
+        this._refresh()
       }
     } else {
       this.uid = 0
-      this.ctx = this.context = parent
-      this.state = FiberState.ACTIVE
+      this.ctx = parent
+      this._state = FiberState.ACTIVE
       this.committed = Object.create(null)
       this._runner = {
         epoch: '0',
         getStack,
         execute: () => {},
-        collect,
       }
-      this.dispose = async () => {
-        this.restart()
-        await this
-      }
+      this.dispose = () => this.restart()
     }
   }
 
-  /**
-   * Stop disposing `dispose` with this fiber, so that the caller becomes
-   * responsible for calling it.
-   * @returns whether `dispose` was registered on this fiber
-   */
-  leak(dispose: Disposable) {
-    return this.ctx.fiber._disposables.delete(dispose)
+  /** Current lifecycle state of this fiber. */
+  get state() {
+    return this._state
   }
 
+  /** Whether this fiber is in a running lifecycle state (`LOADING` or `ACTIVE`) and has not been disposed. */
+  get isRunning() {
+    return this.uid !== null && (
+      this._state === FiberState.LOADING ||
+      this._state === FiberState.ACTIVE
+    )
+  }
+
+  /** Whether this fiber is in a lifecycle state that provides services (`ACTIVE`). */
+  get isReady() {
+    return this._state === FiberState.ACTIVE
+  }
+
+  /**
+   * Promise for the in-flight lifecycle phase (`LOADING` or `UNLOADING`), or `undefined` when settled.
+   * @experimental
+   */
+  get inertia() {
+    return this._inertia
+  }
+
+  /**
+   * Detach an effect disposer created by `effect()` from this fiber so that
+   * the caller becomes responsible for calling it.
+   * @experimental
+   */
+  leak(dispose: Disposable) {
+    this._effects.get(dispose)?.remove()
+  }
+
+  /** Display name inherited from the nearest named ancestor fiber, or `'root'`. */
   get name() {
     let fiber: Fiber = this
     do {
@@ -316,9 +324,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     return 'root'
   }
 
+  /**
+   * Throw a `FiberError` if this fiber is not running.
+   * @experimental
+   */
+  assertRunning() {
+    if (this.isRunning) return
+    throw new FiberError('NOT_RUNNING')
+  }
+
   assertActive() {
-    if (this.uid !== null) return
-    throw new CordisError('INACTIVE_EFFECT')
+    if (this.uid === null) throw new FiberError('INACTIVE_EFFECT')
   }
 
   /** Raw input retained for the next activation, without evaluating expressions or validating it. */
@@ -342,55 +358,19 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Evaluate and validate a candidate using this fiber's `options.config`, `internal/config` hooks, and runtime schema.
+   * Evaluate and validate a candidate using this fiber's `internal/config` hooks and runtime schema.
    * Does not publish the result, replace raw input, or commit running volatile references.
+   * Required injections must be available when a hook uses them.
+   * @param config Raw candidate input.
+   * @returns The candidate's resolved config, retaining the schema's result identity.
+   * @throws {ValidationError} when the runtime schema rejects the candidate; hook errors propagate.
    */
   resolveConfig(config: unknown): unknown {
-    return this.ctx.fiber._resolve(config)
+    const fiber = this.ctx.fiber
+    const resolve = (value: unknown) => fiber.ctx.waterfall('internal/config', fiber, () => value)
+    return fiber.options.config ? fiber.options.config.call(fiber, config, resolve) : resolve(config)
   }
 
-  private _resolve(config: any) {
-    const resolve = (config: any) => this.context.waterfall('internal/config', this, () => config)
-    return this.options.config ? this.options.config.call(this, config, resolve) : resolve(config)
-  }
-
-  /**
-   * Resolve the pending updates from the latest one. The first update that
-   * resolves is applied and supersedes the earlier ones; an update that fails
-   * to resolve is rejected. The result is that of applying the pending updates
-   * one by one in the order they were submitted.
-   * @returns the resolved config of the applied update, if any
-   */
-  private _resolveUpdate(): { config: any } | undefined {
-    let update: Update | undefined
-    while ((update = this._pendingUpdates.pop())) {
-      let config: any
-      try {
-        config = this._resolve(update.config)
-      } catch (error) {
-        update.reject(error)
-        continue
-      }
-      this._applyUpdate(update)
-      for (const earlier of this._pendingUpdates.splice(0)) {
-        earlier.reject(new CordisError('UPDATE_SUPERSEDED'))
-      }
-      return { config }
-    }
-  }
-
-  /**
-   * Apply a resolved update: store its config, commit it and fulfill it. A
-   * failed commit is only logged, since this runs inside a state transition.
-   */
-  private _applyUpdate(update: Update) {
-    this.config = update.config
-    this._configRevision++
-    this._callback(update.commit, update.config)
-    update.resolve()
-  }
-
-  /** Call a callback of the options whose failure is only logged. */
   private _callback<A extends any[]>(callback: ((this: Fiber, ...args: A) => void) | undefined, ...args: A) {
     try {
       const result: unknown = callback?.apply(this, args)
@@ -400,19 +380,19 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }
   }
 
-  private _execute<T>(runner: EffectRunner<T>) {
+  private _execute<T>(runner: EffectRunner<T>, collect: (dispose: Disposable) => void) {
     const oldEpoch = runner.epoch
     return composeError((info) => {
       const safeCollect = (dispose: void | Disposable) => {
         if (typeof dispose === 'function') {
-          runner.collect(dispose)
+          collect(dispose)
         } else if (!isNullable(dispose)) {
           throw new TypeError('Invalid effect')
         }
       }
       const effect: Effect = runner.execute.call(this)
       if (typeof effect === 'function') {
-        return runner.collect(effect)
+        return collect(effect)
       } else if (isNullable(effect)) {
         // return
       } else if (!isObject(effect)) {
@@ -452,63 +432,81 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }, runner.getStack)
   }
 
-  effect<T>(execute: () => Disposable<T>, label?: string): Disposable<T>
-  effect(execute: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
-  effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
-  effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
-  effect(execute: () => Effect, label = 'anonymous'): any {
+  private _registerEffect(dispose: Disposable, children: DisposableList<Disposable>, label?: string): EffectNode {
+    const meta: EffectMeta = { label: label ?? 'anonymous', children: [] }
+    defineProperty(dispose, symbols.effect, meta)
+    const node = { dispose, meta, label, children, remove: this._disposables.push(dispose) }
+    this._effects.set(dispose, node)
+    return node
+  }
+
+  private _collect(parent: EffectNode, dispose: Disposable) {
+    const node = this._effects.get(dispose)
+    if (node) {
+      if (node.settled) return
+      node.remove()
+      node.remove = parent.children.push(node.dispose)
+      parent.meta.children.push(node.meta)
+    } else {
+      parent.children.push(dispose)
+    }
+  }
+
+  /**
+   * Register a revertible effect on this fiber. Throws a `FiberError` if the fiber is not running.
+   *
+   * @param label - diagnostic label identifying the effect.
+   * @returns a callable, thenable handle whose invocation reverts the effect and whose `await` observes setup.
+   * @remarks
+   * ## Setup
+   *
+   * `execute` runs immediately and may return a disposer, `null`/`undefined`, a sync/async iterable yielding disposers, or a promise thereof.
+   *
+   * - Synchronous setup throws directly on error, draining already-collected disposers in reverse order without registering the effect (logging rollback failures via `ctx.logger.error` and waiting on any async rollback during fiber unload).
+   * - Asynchronous setup reports its outcome through `await dispose`, resolving to a disposer sharing the same teardown on fulfillment, or rejecting with the setup error and rolling back collected disposers on rejection.
+   *
+   * ## Teardown
+   *
+   * Calling the returned disposer (or unloading the fiber) starts a shared, idempotent teardown that drains collected disposers serially in LIFO order, folding multiple failures into a `SuppressedError` chain.
+   *
+   * - Sync cleanup runs immediately. The returned promise joins all outstanding setup and cleanup.
+   * - Reflects only teardown or rollback errors, never setup errors.
+   */
+  effect(execute: () => SyncEffect, label?: string): Disposable<Promise<void>>
+  effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
+  effect(execute: () => Effect, label?: string): any {
     this.assertActive()
-    if (this.state === FiberState.UNLOADING) {
-      throw new CordisError('INACTIVE_EFFECT')
-    }
+    if (this._state === FiberState.UNLOADING) throw new FiberError('INACTIVE_EFFECT')
 
-    const disposables: Disposable[] = []
-    const dispose = () => {
-      let task!: void | Promise<void>
-      for (const dispose of disposables.splice(0).reverse()) {
-        if (task) {
-          task = task.then(dispose)
-        } else {
-          const result = dispose()
-          if (isObject(result) && 'then' in result) {
-            task = result as any
-          }
-        }
-      }
-      return task
-    }
-
-    const meta: EffectMeta = { label, children: [] }
+    const disposables = new DisposableList<Disposable>()
+    const dispose = () => drain(disposables)
     const runner: EffectRunner<boolean> = {
       execute,
       epoch: true,
-      collect: (dispose) => {
-        disposables.push(dispose)
-        this._disposables.delete(dispose)
-        if (dispose[symbols.effect]) {
-          meta.children.push(dispose[symbols.effect])
-        }
-      },
       getStack: buildStack(),
     }
 
-    // The teardown starts on the first call. Every later call returns the
-    // same teardown, so that each caller can wait for it to settle. The effect
-    // stays in the fiber's disposables until the teardown settles, so that an
-    // unloading fiber also waits for a teardown started before or during setup.
     let task: void | Promise<void>
     let executing = true
-    let setupBarrier: PromiseWithResolvers<void> | undefined
-    let remove = () => {}
+    let setup: PromiseWithResolvers<void> | undefined
+
+    // The teardown starts on the first call. Every later call returns the
+    // same teardown, so that each caller can wait for it to settle. The effect
+    // stays in its owner's disposables until the teardown settles, so that an
+    // unloading fiber or outer effect also waits for a teardown started earlier.
     let teardown: void | Promise<void>
+    const finalize = () => {
+      node.settled = true
+      node.remove()
+    }
 
     const run = () => {
       try {
         const result = dispose()
-        if (result) return Promise.resolve(result).finally(remove)
-        remove()
+        if (result) return Promise.resolve(result).finally(finalize)
+        finalize()
       } catch (reason) {
-        remove()
+        finalize()
         throw reason
       }
     }
@@ -517,60 +515,64 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       if (!runner.epoch) return teardown
       runner.epoch = false
       if (executing) {
-        setupBarrier ??= Promise.withResolvers<void>()
-        return teardown = setupBarrier.promise.then(run, run)
+        setup = Promise.withResolvers<void>()
+        return teardown = setup.promise.then(run, run)
       }
       return teardown = task ? task.then(run, run) : run()
     }
 
-    const wrapper = defineProperty(() => settle(), symbols.effect, meta) as AsyncDisposable
-    remove = this._disposables.push(wrapper)
-
+    const node = this._registerEffect(settle, disposables, label)
     try {
-      task = this._execute(runner)
+      task = this._execute(runner, dispose => this._collect(node, dispose))
     } catch (reason) {
       executing = false
-      if (!runner.epoch) {
-        setupBarrier?.reject(reason)
-      } else {
-        runner.epoch = false
-        teardown = run()
-        if (teardown) teardown.catch((error) => this.ctx.logger.error(error))
+      this._effects.delete(settle)
+      setup?.resolve()
+      try {
+        teardown = settle()?.catch(error => this.ctx.logger.error(error))
+      } catch (error) {
+        this.ctx.logger.error(error)
       }
       throw reason
     }
     executing = false
-    if (setupBarrier) {
-      if (task) {
-        task.then(setupBarrier.resolve, setupBarrier.reject)
-      } else {
-        setupBarrier.resolve()
-      }
-    }
-
-    // If an async setup fails before disposal starts, roll back the collected
-    // disposers as the teardown of the effect.
+    setup?.resolve(task)
     task?.catch(() => {
       if (runner.epoch) return settle()
     }).catch((error) => this.ctx.logger.error(error))
 
+    const finish = () => Promise.resolve(settle())
+    const wrapper = (() => finish()) as AsyncDisposable<Promise<void>>
     wrapper.then = (onFulfilled, onRejected) => {
       return Promise.resolve(task)
-        .then(() => settle)
+        .then(() => finish)
         .then(onFulfilled, onRejected)
+    }
+    for (const handle of [wrapper, finish]) {
+      defineProperty(handle, symbols.effect, node.meta)
+      this._effects.set(handle, node)
     }
     return wrapper
   }
 
+  /**
+   * Return the diagnostic `EffectMetadata` trees of all effects currently registered on this fiber.
+   * @experimental
+   */
   getEffects() {
-    return [...this._disposables]
-      .map<EffectMeta>(dispose => dispose[symbols.effect])
-      .filter(Boolean)
-  }
-
-  /** Whether a fiber in the given state provides its services. */
-  private static _isAvailable(state: FiberState) {
-    return state === FiberState.ACTIVE || state === FiberState.UPDATING
+    const collect = (disposables: DisposableList<Disposable>): EffectMetadata[] => {
+      const result: EffectMetadata[] = []
+      for (const dispose of disposables) {
+        const node = this._effects.get(dispose)
+        if (!node) continue
+        result.push({
+          label: node.label,
+          children: collect(node.children),
+        })
+      }
+      return result
+    }
+    return collect(this._disposables)
   }
 
   private _getState() {
@@ -581,27 +583,23 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _updateState(callback: () => void | FiberState) {
-    const oldState = this.state
-    this.state = callback() ?? this._getState()
-    if (oldState === this.state) return
+    const oldState = this._state
+    const wasReady = this.isReady
+    this._state = callback() ?? this._getState()
+    if (oldState === this._state) return
     // FIXME internal/fiber-info
     // a listener cannot interrupt the transition that published the state
-    try {
-      this.context.emit('internal/status', this, oldState)
-    } catch (error) {
-      this.ctx.logger.error(error)
-    }
+    this._callback(() => this.ctx.emit('internal/status', this, oldState))
 
-    // only notify changes of availability
-    if (Fiber._isAvailable(oldState) === Fiber._isAvailable(this.state)) return
+    if (wasReady === this.isReady) return
     for (const impl of this.provisions) {
       if (this.ctx.reflect.store[impl.isolate] !== impl) continue
       this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name])
     }
   }
 
-  private _checkImpl(name: string) {
-    const impl = this.ctx.reflect._getImpl(name, true)
+  _checkImpl(name: string) {
+    const impl = this.ctx.reflect['_getImpl'](name, true)
     if (!impl) return delete this._store[name]
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) {
@@ -621,7 +619,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this.runtime = runtime
     }
     this.inject = inject
-    this.context.emit('internal/replace', this)
+    this._callback(() => this.ctx.emit('internal/replace', this))
     this._store = Object.create(null)
     for (const name of Object.keys(this.inject)) {
       this._checkImpl(name)
@@ -629,6 +627,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._failure = undefined
     this._revision++
     this._refresh()
+    if (!this._inertia) this._updateState(() => {})
   }
 
   private _refresh() {
@@ -648,16 +647,16 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch
     if (epoch === oldEpoch) return
-    // a failed fiber only recovers through update() or _replace(), which clear the failure
+    // a failed fiber only recovers through restart(), update() or _replace(), which clear the failure
     if (this._failure) return
     this._runner.epoch = epoch
-    if (this.inertia) return
+    if (this._inertia) return
     this._updateState(() => {
       if (epoch !== INACTIVE && oldEpoch === INACTIVE) {
-        this.inertia = this._reload()
+        this._inertia = this._reload()
         return FiberState.LOADING
       } else {
-        this.inertia = this._unload()
+        this._inertia = this._unload()
         return FiberState.UNLOADING
       }
     })
@@ -673,7 +672,14 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     try {
       await Promise.resolve()
       if (this._runner.epoch === oldEpoch) {
-        await this._execute(this._runner)
+        let node: EffectNode | undefined
+        await this._execute(this._runner, (dispose) => {
+          if (!node) {
+            const children = new DisposableList<Disposable>()
+            node = this._registerEffect(() => drain(children), children, 'apply')
+          }
+          this._collect(node, dispose)
+        })
       }
     } catch (reason) {
       this.ctx.logger.error(formatError(reason, this._runner.getStack))
@@ -683,80 +689,14 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         this._runner.epoch = INACTIVE
       }
     }
-    this._continue(oldEpoch)
-  }
-
-  /**
-   * Called when a load or an update of the execution of `epoch` ends. The
-   * execution is unloaded if it is no longer the target, and otherwise takes
-   * the pending updates, if any.
-   */
-  private _continue(epoch: string) {
-    if (this._runner.epoch !== epoch) {
-      this._updateState(() => {
-        this.inertia = this._unload()
+    this._updateState(() => {
+      if (this._runner.epoch === oldEpoch) {
+        this._inertia = undefined
+      } else {
+        this._inertia = this._unload()
         return FiberState.UNLOADING
-      })
-      return
-    }
-    if (this._pendingUpdates.length) {
-      this._updateActive()
-    } else {
-      this._updateState(() => {
-        this.inertia = undefined
-      })
-    }
-  }
-
-  /**
-   * Update the loaded execution with the pending updates. An update is
-   * resolved before the fiber enters UPDATING; if none resolves, the state is
-   * left as is.
-   */
-  private _updateActive() {
-    const epoch = this._runner.epoch
-    const phase = Promise.withResolvers<void>()
-    // set before resolving, so that a reentrant call is kept pending
-    this.inertia = phase.promise
-    const resolved = this._resolveUpdate()
-    if (!resolved) {
-      this._continue(epoch)
-      phase.resolve()
-      return
-    }
-    const { config } = resolved
-    const configRevision = this._configRevision
-    const committed = this.committed
-    let restarted = false
-    this._updateState(() => FiberState.UPDATING)
-    let task: Promise<void>
-    try {
-      // the default tail restarts the execution, which is then unloaded after the chain
-      task = Promise.resolve(this.context.waterfall(this, 'internal/update', config, () => {
-        restarted = true
-        return this._bump()
-      }))
-    } catch (error) {
-      task = Promise.reject(error)
-    }
-    task.then(() => {
-      if (!restarted && this.uid !== null && this._configRevision === configRevision
-        && this._runner.epoch === epoch && this.committed === committed) {
-        this._effectiveConfig = config
       }
-      this._continue(epoch)
-    }, (reason) => {
-      this.ctx.logger.error(formatError(reason, this._runner.getStack))
-      // a failure after the execution is superseded cannot fail the new target
-      if (this._runner.epoch === epoch) {
-        this._failure = { error: reason }
-        this._runner.epoch = INACTIVE
-      }
-      this._continue(epoch)
-    }).catch((error) => {
-      // keep `inertia` from rejecting
-      this.ctx.logger.error(error)
-    }).finally(phase.resolve)
+    })
   }
 
   private async _unload() {
@@ -771,9 +711,10 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     // Disposers are started in the reverse order of registration and run
     // concurrently; the order does not make one teardown wait for another.
     // Effects that depend on one another use an effect iterator or a service.
-    await Promise.all(this._disposables.clear().reverse().map(async (dispose) => {
+    await Promise.all(this._disposables.drain().reverse().map(async (dispose) => {
       try {
         await composeError(async (info) => {
+          // force async stack trace
           await Promise.resolve()
           info.error = new Error()
           await dispose()
@@ -792,25 +733,83 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     if (this._runner.epoch !== INACTIVE) {
       // the pending updates are taken by the next load
       this._updateState(() => {
-        this.inertia = this._reload()
+        this._inertia = this._reload()
         return FiberState.LOADING
       })
       return
     }
     // settle on the stable state first, then update the inactive execution
     this._updateState(() => {
-      this.inertia = undefined
+      this._inertia = undefined
     })
-    if (this._pendingUpdates.length) this._updateInactive()
   }
 
-  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
   async await(): Promise<T | undefined> {
-    while (this.inertia) {
-      await this.inertia
+    while (this._inertia) {
+      await this._inertia
     }
     if (this._failure) throw this._failure.error
-    if (this.state === FiberState.ACTIVE) return this._instance
+    return this._result()
+  }
+
+  protected _result(): T | undefined {
+    if (this._state === FiberState.ACTIVE) return this._instance
+  }
+
+  restart(): Promise<void> {
+    const fiber = this.ctx.fiber
+    if (fiber.uid === null) throw new FiberError('DISPOSED')
+    fiber._failure = undefined
+    fiber._revision++
+    fiber._refresh()
+    if (!fiber._inertia) fiber._updateState(() => {})
+    const task = fiber.await().then(() => {})
+    task.catch(() => {})
+    return task
+  }
+
+  update(config: any, noCommit = false): Promise<void> {
+    const fiber = this.ctx.fiber
+    if (fiber.uid === null) throw new FiberError('DISPOSED')
+    const loaded = fiber._runner.epoch !== INACTIVE
+    const resolved = loaded ? fiber.resolveConfig(config) : undefined
+    const task = fiber._commitUpdate(config, noCommit, loaded, resolved)
+    task.catch(() => {})
+    return task
+  }
+
+  private async _commitUpdate(config: any, noCommit: boolean, loaded: boolean, resolved: unknown) {
+    if (!noCommit) this.ctx.emit('internal/commit', this, config)
+    this.config = config
+    this._failure = undefined
+    const revision = ++this._configRevision
+    const epoch = this._runner.epoch
+    const committed = this.committed
+    if (!noCommit) this._callback(this.options.commit, config)
+    if (!loaded) return this.restart()
+    let restarted = false
+    const restart = () => {
+      restarted = true
+      return this.restart()
+    }
+    const result = this.ctx.waterfall(this, 'internal/update', resolved, restart)
+    if (result !== undefined) await result
+    if (!restarted && this.uid !== null && this._configRevision === revision
+      && this._runner.epoch === epoch && this.committed === committed) {
+      this._effectiveConfig = resolved
+    }
+  }
+}
+
+export class ComponentFiber<T = unknown> extends Fiber<T> implements PromiseLike<T | undefined> {
+  override update(config: any, noCommit = false): Promise<void> {
+    try {
+      return super.update(config, noCommit)
+    } catch (error) {
+      const task = Promise.reject(error)
+      task.catch(() => {})
+      return task
+    }
   }
 
   /**
@@ -825,55 +824,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   ): Promise<R1 | R2> {
     return this.await().then(onFulfilled, onRejected)
   }
+}
 
-  private _bump() {
-    this._revision++
-    this._refresh()
-  }
-
-  restart() {
-    const fiber = this.ctx.fiber
-    fiber.assertActive()
-    fiber._bump()
-  }
-
-  /**
-   * Update an execution that is not loaded and has no work in flight with the
-   * pending updates. A fiber that failed is loaded again once an update is
-   * applied.
-   */
-  private _updateInactive() {
-    // set while resolving, so that a reentrant call is kept pending and a
-    // change of the target does not start a load before the update is applied
-    this.inertia = Promise.resolve()
-    if (this._resolveUpdate() && this._failure) {
-      this._failure = undefined
-      this._bump()
-    }
-    const target = this._runner.epoch !== INACTIVE
-    this._updateState(() => {
-      this.inertia = target ? this._reload() : undefined
-      if (target) return FiberState.LOADING
-    })
-    if (target) return
-    if (this._pendingUpdates.length) this._updateInactive()
-  }
-
-  update(config: any, noCommit = false): Promise<void> {
-    const fiber = this.ctx.fiber
-    const update = createUpdate(config, noCommit ? undefined : fiber.options.commit)
-    if (fiber.uid === null) {
-      update.reject(new CordisError('INACTIVE_EFFECT'))
-      return update.promise
-    }
-    // kept pending during a phase, and taken when the phase ends
-    fiber._pendingUpdates.push(update)
-    if (fiber.inertia) return update.promise
-    if (fiber.state === FiberState.ACTIVE) {
-      fiber._updateActive()
-    } else {
-      fiber._updateInactive()
-    }
-    return update.promise
+export class PluginFiber extends Fiber<PluginFiber> {
+  protected override _result() {
+    return this
   }
 }
+
+export type PluginHandle = PluginFiber & PromiseLike<PluginFiber>

@@ -770,6 +770,24 @@
     },
     {
       "s": "Includes an article"
+    },
+    {
+      "s": "Transcripts"
+    },
+    {
+      "s": "Sign-Up Questions"
+    },
+    {
+      "s": "Only part of this text is available."
+    },
+    {
+      "s": "Paste as"
+    },
+    {
+      "s": "Links and Text"
+    },
+    {
+      "s": "This text is too long. Shorten it and try again."
     }
   ],
   "card": [
@@ -14806,6 +14824,12 @@
     },
     {
       "s": "Files"
+    },
+    {
+      "s": "Transcript"
+    },
+    {
+      "s": "Sign-Up Questions"
     }
   ],
   "pol-shell": [

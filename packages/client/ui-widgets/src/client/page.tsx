@@ -51,7 +51,7 @@ import {
 } from "../home.ts";
 import type { DeskEditApp, DeskWidgetOwner, WidgetOffer, WidgetOption, WidgetShape } from "../model.ts";
 import type { WidgetChoices } from "../offers.ts";
-import { type CardSize, PAGE_COLUMNS, PAGE_ROWS, pagesOf, spansOf, tiledIds, widgetsFrom } from "../tiles.ts";
+import { type CardSize, PAGE_COLUMNS, PAGE_ROWS, pagesOf, spansOf, tiledIds, widgetKey } from "../tiles.ts";
 import { AppTile, Library, usePager } from "./app-tiles.tsx";
 import { ChoiceSheet } from "./choice-sheet.tsx";
 import { PageSheet } from "./page-sheet.tsx";
@@ -138,9 +138,7 @@ export function DeskFrame({
   useEffect(() => {
     if (me !== undefined || !activateApp) return;
     for (const app of apps) {
-      const roles = (app as { readonly for?: readonly string[] }).for ?? [];
-      const onDesk = (app as { readonly desk?: boolean }).desk;
-      if (app.enabled && widgetsFrom(app) && roles.length === 0 && onDesk !== false) {
+      if (app.enabled && app.client !== false && !app.for?.length && app.desk !== false) {
         activateApp(app.id);
       }
     }
@@ -314,14 +312,14 @@ export function useShown(
   const viewer = signed ? here : undefined;
   const usable = useMemo(() => {
     const down = new Set(failed.split(" "));
-    const names = new Set([...builtIn.keys(), ...shown.filter((app) => widgetsFrom(app) && !down.has(app.id)).map((app) => app.name)]);
+    const names = new Set([...builtIn.keys(), ...shown.filter((app) => !down.has(app.id)).map(widgetKey)]);
     return offered.filter((offer) => names.has(offer.app) && (signed || forPerson(offer.for ?? [], undefined)));
   }, [offered, shown, signed, failed, builtIn]);
   const home = useMemo(() => homeOf(signed ? stored : undefined, usable), [signed, stored, usable]);
   const pages = useMemo(() => pagesFor(home, usable, viewer, editing), [home, usable, viewer, editing]);
   const offers = useMemo(() => usable.filter((offer) => forPerson(offer.for ?? [], viewer)), [usable, viewer]);
   const rows = useMemo(() => (signed ? pageRowsFor(home, usable, viewer) : []), [signed, home, usable, viewer]);
-  const byName = useMemo(() => new Map(shown.map((app) => [app.name, app])), [shown]);
+  const byName = useMemo(() => new Map(shown.map((app) => [widgetKey(app), app])), [shown]);
   return { shown, offers, home, pages, rows, byName, links, builtIn };
 }
 
@@ -384,7 +382,10 @@ export function useHomeEdit(
         const first = offers.find((offer) => offer.app === name);
         return first ? [{ id: name, name, title: first.name, look }] : [];
       }),
-      ...shown.filter((app) => offers.some((offer) => offer.app === app.name)),
+      ...shown.flatMap((app) => {
+        const name = widgetKey(app);
+        return offers.some((offer) => offer.app === name) ? [{ ...app, name }] : [];
+      }),
     ],
     [shown, offers, builtIn],
   );

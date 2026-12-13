@@ -20,6 +20,26 @@ import { seedContent } from "./legacy-bot.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 
+test("archive drafts preserve typed long texts and recognize older note drafts", () => {
+  const text = `  ${"a".repeat(66_836)}\n`;
+  const items = ["note", "text", "transcript", "questions"].map((kind) => ({ kind, title: kind, text }));
+  const draft: DemosDeliverable = {
+    id: "example",
+    kind: "archive_batch",
+    title: "Writing",
+    summary: "",
+    body: JSON.stringify({ items }),
+    createdAt: NOW,
+    blobs: [],
+  };
+  const preview = previewDeliverable(draft);
+  if (preview.kind !== "archive_batch") throw new Error("Missing archive batch");
+  expect(preview.items.map((item) => item.itemKind)).toEqual(["text", "text", "transcript", "questions"]);
+  expect(preview.items.every((item) => item.text === text)).toBe(true);
+  const fallback = previewDeliverable({ ...draft, body: text });
+  expect(fallback.kind === "archive_batch" && fallback.items[0]?.text === text).toBe(true);
+});
+
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };

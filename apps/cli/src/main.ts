@@ -54,43 +54,15 @@ function resolveFastDataDir(explicitDir?: string): string {
   return resolve(join(base, "pol"));
 }
 
-async function hasDynamicMarketplaceApps(dataDir: string): Promise<boolean> {
-  const cliAppsPath = join(dataDir, "cli-apps.json");
-  const appsSt = lstatSync(cliAppsPath, { throwIfNoEntry: false });
-  if (appsSt && !appsSt.isSymbolicLink() && appsSt.isFile()) {
-    try {
-      const parsed = JSON.parse(readFileSync(cliAppsPath, "utf8")) as { apps?: unknown };
-      if (
-        Array.isArray(parsed.apps) &&
-        parsed.apps.some(
-          (entry) =>
-            entry !== null &&
-            typeof entry === "object" &&
-            !Array.isArray(entry) &&
-            typeof (entry as { publisher?: unknown }).publisher === "string" &&
-            (entry as { publisher: string }).publisher !== "pol",
-        )
-      ) {
-        return true;
-      }
-    } catch {}
-  }
-  const recordsDbPath = join(dataDir, "records-pol-records.sqlite");
-  const recSt = lstatSync(recordsDbPath, { throwIfNoEntry: false });
-  if (!recSt || recSt.isSymbolicLink() || !recSt.isFile()) return false;
-  const { DatabaseSync } = await import("node:sqlite");
-  let db: InstanceType<typeof DatabaseSync> | undefined;
-  try {
-    db = new DatabaseSync(recordsDbPath, { readOnly: true });
-    const row = db.prepare("SELECT 1 AS ok FROM records WHERE type = 'app/listing' LIMIT 1").get();
-    return row !== undefined;
-  } catch {
-    return false;
-  } finally {
-    try {
-      db?.close();
-    } catch {}
-  }
+async function discoveryScope(dir: string | undefined, requested?: string) {
+  const dataDir = resolveFastDataDir(dir);
+  if (!lstatSync(dataDir, { throwIfNoEntry: false })?.isDirectory()) return { dataDir, city: requested, hasDynamic: false };
+  const [{ hasMarketplaceStateOnDisk }, { resolveCliDefaults }] = await Promise.all([
+    import("@pol/command/service"),
+    import("@pol/command/config-store"),
+  ]);
+  const { city } = resolveCliDefaults({ dir: dataDir, city: requested });
+  return { dataDir, city, hasDynamic: hasMarketplaceStateOnDisk(dataDir, city) };
 }
 
 async function loadDynamicSchemas(dataDir: string, city?: string): Promise<readonly AppSchemaEntry[]> {
@@ -132,7 +104,7 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
   const jsonMode = argv.includes("--json");
   let help = false;
   let dir: string | undefined;
-  let city: string | undefined;
+  let requested: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i] ?? "";
     if (token === "--help" || token === "-h") help = true;
@@ -155,22 +127,22 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
       const val = argv[i + 1];
       if (val === undefined || val.startsWith("--")) return emitFastUsageError("--city requires a value", jsonMode);
       if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", jsonMode);
-      city = val;
+      requested = val;
       i += 1;
       continue;
     }
     if (token.startsWith("--city=")) {
       const val = token.slice("--city=".length);
       if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", jsonMode);
-      city = val;
+      requested = val;
       continue;
     }
     return emitFastUsageError(`unknown option "${token}"`, jsonMode);
   }
 
-  const dataDir = resolveFastDataDir(dir);
+  const { dataDir, city, hasDynamic } = await discoveryScope(dir, requested);
   let apps: readonly AppCatalogMeta[] = APP_CATALOG;
-  if (await hasDynamicMarketplaceApps(dataDir)) {
+  if (hasDynamic) {
     const schemas = await loadDynamicSchemas(dataDir, city);
     const installed = schemas.filter((entry) => entry.installed).map(({ app, group, title, summary }) => ({ app, group, title, summary }));
     apps = [...APP_CATALOG, ...installed];
@@ -181,7 +153,7 @@ async function runFastCatalog(argv: readonly string[]): Promise<number> {
 
 async function runFastSchema(argv: readonly string[]): Promise<number> {
   let dir: string | undefined;
-  let city: string | undefined;
+  let requested: string | undefined;
   let local = true;
   const positionals: string[] = [];
 
@@ -209,14 +181,14 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
       const val = argv[i + 1];
       if (val === undefined || val.startsWith("--")) return emitFastUsageError("--city requires a value", true);
       if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", true);
-      city = val;
+      requested = val;
       i += 1;
       continue;
     }
     if (token.startsWith("--city=")) {
       const val = token.slice("--city=".length);
       if (hasControlChar(val)) return emitFastUsageError("--city contains invalid control characters", true);
-      city = val;
+      requested = val;
       continue;
     }
     if (token === "--no-local") {
@@ -237,8 +209,7 @@ async function runFastSchema(argv: readonly string[]): Promise<number> {
   }
 
   const appName = positionals[0];
-  const dataDir = resolveFastDataDir(dir);
-  const hasDynamic = await hasDynamicMarketplaceApps(dataDir);
+  const { dataDir, city, hasDynamic } = await discoveryScope(dir, requested);
 
   if (!appName) {
     let apps: readonly AppSchemaEntry[];
@@ -401,9 +372,9 @@ async function main(): Promise<number> {
       const candidates = await completionCandidates(words, {
         catalog: APP_CATALOG,
         loadAppSchema,
-        loadDynamicSchemas: async ({ dir, city }) => {
-          const dataDir = resolveFastDataDir(dir);
-          return (await hasDynamicMarketplaceApps(dataDir)) ? loadDynamicSchemas(dataDir, city) : [];
+        loadDynamicSchemas: async ({ dir, city: requested }) => {
+          const { dataDir, city, hasDynamic } = await discoveryScope(dir, requested);
+          return hasDynamic ? loadDynamicSchemas(dataDir, city) : [];
         },
       });
       if (candidates.length > 0) process.stdout.write(`${candidates.join("\n")}\n`);

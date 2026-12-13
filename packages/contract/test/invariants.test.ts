@@ -806,7 +806,7 @@ describe("a drawn tree is checked totally", () => {
 describe("an app in a city sees only that city", () => {
   const arbCity = fc.constantFrom("did:zu:c1", "did:zu:c2", "");
 
-  it("merging the places two devices chose is commutative and idempotent, and keeps the earliest since and the latest choice", () => {
+  it("merging place snapshots is associative, commutative and idempotent and keeps the earliest visit and latest choice", () => {
     const arbChoice: fc.Arbitrary<PodPlaceChoice> = fc.record(
       {
         at: fc.integer({ min: 1, max: 2 }),
@@ -820,10 +820,11 @@ describe("an app in a city sees only that city", () => {
     );
     const arbPlaces = fc.dictionary(fc.constantFrom("did:zu:c1", "did:zu:c2"), arbChoice, { maxKeys: 2, noNullPrototype: true });
     fc.assert(
-      fc.property(arbPlaces, arbPlaces, (a, b) => {
+      fc.property(arbPlaces, arbPlaces, arbPlaces, (a, b, c) => {
         expect(mergePodPlaceChoices(a, b)).toEqual(mergePodPlaceChoices(b, a));
         expect(mergePodPlaceChoices(a, a)).toEqual(a);
         const merged = mergePodPlaceChoices(a, b);
+        expect(mergePodPlaceChoices(merged, c)).toEqual(mergePodPlaceChoices(a, mergePodPlaceChoices(b, c)));
         for (const [did, choice] of Object.entries(merged)) {
           const sides = [a[did], b[did]].filter((side): side is PodPlaceChoice => side !== undefined);
           expect(choice.since).toBe(Math.min(...sides.map((side) => side.since)));
@@ -856,7 +857,7 @@ describe("an app in a city sees only that city", () => {
     );
   });
 
-  it("a personal data key that is not itself city-prefixed is read back whole in the city it was written in and in no other", () => {
+  it("a personal data key reads back whole only in the city that wrote it, including keys with reserved prefixes", () => {
     fc.assert(
       fc.property(
         fc.constantFrom("@app/notes", "kernel"),
@@ -864,7 +865,9 @@ describe("an app in a city sees only that city", () => {
         fc.constantFrom("did:zu:c1", "did:zu:c2"),
         fc.constantFrom("did:zu:c1", "did:zu:c2"),
         fc.constantFrom("did:zu:c1", "did:zu:c2"),
-        fc.string({ maxLength: 8 }).filter((key) => !key.startsWith("@city:")),
+        fc
+          .tuple(fc.constantFrom("", "@city:", "@city::", "@city:did:zu:c2:"), fc.string({ maxLength: 8 }))
+          .map(([prefix, k]) => prefix + k),
         (caller, space, city, own, elsewhere, key) => {
           const stored = encodePodDataKey(caller, space, city, own, key);
           const value = { v: 1 };

@@ -1,4 +1,5 @@
 import {
+  ARCHIVE_TEXT_LIMIT,
   archiveFromHeld,
   blobSchema,
   type Card,
@@ -18,6 +19,7 @@ import {
   Hidden,
   type Infer,
   type Item,
+  isArchiveText,
   isSource,
   LiveReports,
   type LiveReportViewSummary,
@@ -98,7 +100,7 @@ const PlazaConnects = record("arc/connect", ConnectBody);
 
 const ArcEditBody = s.object({
   title: s.optional(s.string(120)),
-  body: s.optional(s.string(20_000)),
+  body: s.optional(s.string(ARCHIVE_TEXT_LIMIT)),
   desc: s.optional(s.string(400)),
   site: s.optional(s.string(80)),
 });
@@ -257,7 +259,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
             pending: b.pending,
             ...archivedFlag,
             body: {
-              kind: "note",
+              kind: "audio",
               title: cleanTitle,
               ...(event !== undefined ? { event } : {}),
             },
@@ -382,7 +384,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
         pending: b.pending,
         ...archivedFlag,
         body: {
-          kind: "note",
+          kind: "text",
           title: b.title,
           ...(text !== "" ? { text } : {}),
           ...(event !== undefined ? { event } : {}),
@@ -400,7 +402,7 @@ export function projectDomainArchive(arc: ArchiveDomainSnap, city: CityView, lin
       pending: b.pending,
       ...archivedFlag,
       body: {
-        kind: "note",
+        kind: isArchiveText(b.kind) ? b.kind : "text",
         title: b.title,
         ...(b.body !== "" ? { text: b.body } : {}),
         ...(event !== undefined ? { event } : {}),
@@ -590,7 +592,7 @@ function itemsWithConnectsAndEdits(
       pending: rep.pending,
       ...(rep.archived === true ? { archived: true } : {}),
       body: {
-        kind: "note",
+        kind: "text",
         title: title.trim() || "现场讨论",
         text: formatLiveReportSummary({ ...rep.body, ...(about !== undefined ? { about } : {}) }),
         event: evRef,
@@ -606,7 +608,7 @@ function itemsWithConnectsAndEdits(
       const ed = edits.get(itemRef);
       const sameAuthor = ed !== undefined && v02.links.did(ed.by) === v02.links.did(it.by);
       const title = sameAuthor && ed.body.title !== undefined && ed.body.title.trim() !== "" ? ed.body.title : it.body.title;
-      const text = sameAuthor && it.body.kind === "note" && ed.body.body !== undefined ? ed.body.body : it.body.text;
+      const text = sameAuthor && it.body.kind !== "link" && ed.body.body !== undefined ? ed.body.body : it.body.text;
       const about = sameAuthor && it.body.kind === "link" && ed.body.body !== undefined ? ed.body.body : it.body.about;
       const desc = sameAuthor && ed.body.desc !== undefined ? ed.body.desc : it.body.desc;
       const site = sameAuthor && ed.body.site !== undefined ? ed.body.site : it.body.site;

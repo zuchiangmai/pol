@@ -26,6 +26,39 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a replacement listing can change commands without a version bump and closes stale forms", async () => {
+  const pages = tree.runtime?.app.ctx.tuiPages;
+  if (!pages) throw new Error("Missing terminal pages");
+  const entry = {
+    app: "ledger",
+    group: "market",
+    title: "Ledger",
+    summary: "Count",
+    commands: { add: { effect: "write", args: { type: "map" }, doc: "Add", confirm: true } },
+    installed: { id: "ledger-id", version: "1.0.0", listing: "first" },
+    tools: [],
+  } as const;
+  await pages.sync([entry]);
+  const page = () => tree.pages.find((item) => item.appId === entry.installed.id);
+  const original = page();
+  await pages.sync([structuredClone(entry)]);
+  expect(page()).toBe(original);
+  session.menu = session.menuLabels.indexOf("+ Ledger");
+  await session.key("return");
+  expect(session.items.map((item) => item.title)).toContain("pol ledger add");
+  await session.key("return");
+  expect(session.inMenu).toBe(false);
+  await pages.sync([{ ...entry, installed: { ...entry.installed, listing: "second" }, commands: { move: entry.commands.add } }]);
+  expect(page()).not.toBe(original);
+  expect(session.inMenu).toBe(true);
+  expect(session.prompt).toBeUndefined();
+  session.menu = session.menuLabels.indexOf("+ Ledger");
+  await session.key("return");
+  expect(session.items.map((item) => item.title)).toEqual(["pol ledger move"]);
+  await pages.sync([]);
+  expect(page()).toBeUndefined();
+});
+
 test("one live Cordis tree serves the terminal, plugins, commands and reloads", async () => {
   const runtime = tree.runtime;
   if (!runtime) throw new Error(session.message || "Missing terminal tree");

@@ -17,7 +17,7 @@ interface AppTileProps {
 
 export function AppTile({ app, useLooks, useTile, openApp, warmApp, activateApp, still }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
-  const said = useTile(app.name, (tile) => tile);
+  const said = useTile(app.uiKey ?? app.name, (tile) => tile);
   if (look === undefined) return null;
   return <Tile app={app} look={look} said={said} open={openApp} warm={warmApp} activate={activateApp} still={still} />;
 }

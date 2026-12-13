@@ -35,7 +35,9 @@ const SPANS: Readonly<Record<PlaceSize, readonly [columns: number, rows: number]
 
 export const spansOf = (size: PlaceSize): readonly [columns: number, rows: number] => SPANS[size];
 
-export const widgetsFrom = (app: { readonly publisher: string }): boolean => app.publisher === "pol";
+export function widgetKey(app: import("@pol/ui").AppEntry): string {
+  return app.uiKey ?? (app.publisher === "pol" ? app.name : app.id);
+}
 
 export function pagesOf<T>(tiles: readonly T[], perPage: number, cells: (tile: T) => number = () => 1): readonly (readonly T[])[] {
   const room = Math.max(1, Math.floor(perPage));

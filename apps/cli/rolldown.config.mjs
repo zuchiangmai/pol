@@ -1,4 +1,5 @@
 import { isAbsolute, relative, sep } from "node:path";
+import { viteImportGlobPlugin } from "rolldown/experimental";
 
 const TREE_SHAKEABLE = /[\\/](?:packages[\\/](?:app-kit|command|contract|zu|boot)|node_modules[\\/](?:@noble|@scure|age-encryption))[\\/]/;
 const ENTRY_MAIN = /[\\/](?:apps[\\/]cli[\\/]src[\\/](?:main|suppress-sqlite-warning)|packages[\\/]command[\\/]src[\\/]suggest)\.ts$/;
@@ -55,7 +56,8 @@ export default {
   input: { pol: "apps/cli/src/main.ts" },
   platform: "node",
   external: [/^node:/, "@aztec/sqlite3mc-wasm"],
-  plugins: [nodeOnlyBrowserStubs(), workspaceInputs()],
+  transform: { define: { POL_PACKED_CLI: "true" } },
+  plugins: [viteImportGlobPlugin({ root: process.cwd() }), nodeOnlyBrowserStubs(), workspaceInputs()],
   treeshake: {
     moduleSideEffects: (id) => !TREE_SHAKEABLE.test(id),
     propertyReadSideEffects: false,
@@ -98,6 +100,16 @@ export default {
     banner: "#!/usr/bin/env node",
     codeSplitting: {
       groups: [
+        {
+          debugName: "workshop",
+          name: (id) => {
+            const entry = /[\\/]packages[\\/]bundle-device[\\/]src[\\/]workshop[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/]/.exec(id);
+            return entry ? `workshop-${entry[1]}-${entry[2]}` : null;
+          },
+          priority: 45,
+          minSize: 0,
+          includeDependenciesRecursively: false,
+        },
         {
           name: "entry",
           test: (id) => ENTRY_MAIN.test(id),

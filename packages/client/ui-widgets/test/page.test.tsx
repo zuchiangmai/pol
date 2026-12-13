@@ -1252,3 +1252,9 @@ test("long-pressing an app tile on phone enters editing and drags to reorder in 
     Reflect.deleteProperty(document, "elementsFromPoint");
   }
 });
+
+test("a Workshop widget is shown only under its installed UI key", async () => {
+  const external: AppEntry = { ...entry("plaza", "Community"), publisher: "did:zu:someone", uiKey: "id-plaza" };
+  const box = await draw({ apps: [external], offers: [...OFFERS, offer("id-plaza/local", "Local", "small", "share")] });
+  expect(cards(box)).toEqual(["id-plaza/local:small"]);
+});

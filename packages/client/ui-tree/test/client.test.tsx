@@ -74,6 +74,13 @@ test("an app's data tree is its page, under the bar with its name, given where i
   await root.use({
     name: "notes",
     inject: ["views"],
+    apply(ctx: Context) {
+      ctx.views.register("app.page", () => "Another plugin");
+    },
+  });
+  await root.use({
+    name: `@app/${notes.id}/${notes.name}`,
+    inject: ["views"],
     apply: (ctx: Context) => {
       ctx.views.register("app.page", (props) => {
         const go = props.go as (path: string) => void;

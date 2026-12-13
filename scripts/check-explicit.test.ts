@@ -304,6 +304,19 @@ describe("check ratchet and plugin gates", () => {
     expect(problems.some((p) => p.includes("src/client/page.tsx"))).toBe(false);
   });
 
+  test("applies the same ambient access rules to reviewed device modules, including nested files", () => {
+    const root = fixture(
+      {
+        "packages/bundle-device/package.json": JSON.stringify({ name: "@pol/bundle-device" }),
+        "packages/bundle-device/src/workshop/app/record/index.ts": "export function apply() { void fetch('/api'); }",
+        "packages/bundle-device/src/workshop/app/record/nested.ts": "export function read() { return navigator.storage; }",
+      },
+      [],
+    );
+    const ambient = check(root, []).filter((problem) => problem.startsWith("[no-market-ambient]"));
+    expect(ambient).toHaveLength(2);
+  });
+
   test("enforces optional-svc-inject on market/*/src/index.ts while allowing inject.optional", () => {
     expect(findRequiredSvcInject('export const inject = [...PAGE_SERVICES, "svc.ai"] as const;').map((h) => h.service)).toEqual(["svc.ai"]);
     expect(

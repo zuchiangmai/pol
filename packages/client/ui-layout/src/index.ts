@@ -512,7 +512,7 @@ export class LayoutService extends Service {
     );
   }
 
-  private apps(): readonly (AppAt & { readonly enabled?: boolean })[] | undefined {
+  private apps(): readonly (AppAt & { readonly enabled?: boolean; readonly uiKey?: string })[] | undefined {
     return (this.ctx.get("apps") as AppsService | undefined)?.list();
   }
 
@@ -524,7 +524,7 @@ export class LayoutService extends Service {
     if (byExact) return { key: byExact.key, app: null, rest: "" };
     const apps = this.apps();
     const app = apps && appAt(path, apps, (name) => this.reserved(name));
-    if (app) return { key: app.app.name, app: app.app, rest: app.rest };
+    if (app) return { key: app.app.uiKey ?? app.app.name, app: app.app, rest: app.rest };
     const prefixed = m.pages.flatMap((page) => (page.prefixes ?? []).map((prefix) => [prefix, page] as const));
     const found = longestPrefix(path, prefixed);
     return found && { key: found[1].key, app: null, rest: path.slice(found[0].length) };

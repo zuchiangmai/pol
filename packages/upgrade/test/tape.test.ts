@@ -211,7 +211,7 @@ test("a take converts to one record and a few files holding what V0.2 displayed,
 
   const note = plan.done.find((x) => x.type === "arc/item" && x.key === `tape-${takeKey}`);
   expect(note?.body).toMatchObject({
-    kind: "note",
+    kind: "audio",
     title: "录音 · 开幕夜",
     text: "时长 07:01\n\n01:05 重点",
     event: `${standIn(host.id)}~v02-${ids.event}`,

@@ -153,8 +153,9 @@ export function compose(layers: readonly Layer[]): Composition {
     index.set(row.id, { row });
     if (!row.group || !Array.isArray(row.config)) return;
     for (const child of row.config as Mutable<Row>[]) {
+      if (!isObject(child)) throw new ConfigError(`invalid row in ${row.id}: entry must be an object`);
       if (index.has(child.id)) throw new ConfigError(`row ${child.id} is inserted twice`);
-      sources.set(child.id, sources.get(row.id) ?? []);
+      sources.set(child.id, [...(sources.get(row.id) ?? [])]);
       remember(child);
     }
   }

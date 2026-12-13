@@ -1,12 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { AppsPermissionError } from "@pol/apps";
 import { encodeHeld } from "@pol/contract/identity";
 import { appId, LISTING_TYPE, listingBody } from "@pol/contract/market";
-import { openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
+import { podScope } from "@pol/contract/pod";
+import { nodeRecordDbPath, openNodeKeyringKv, openNodeRecordDb } from "@pol/device/node-storage";
 import { bodyCid, checkSignature, decode, encode, type Header, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { runMcpCli } from "../src/mcp.ts";
@@ -254,7 +255,7 @@ async function seedCityAndThirdPartyChess(dataDir: string): Promise<SeededMarket
 }
 
 async function appendPublisherListing(
-  dataDir: string,
+  recordsPath: string,
   cityDid: string,
   publisherDid: string,
   publisherSecret: Uint8Array,
@@ -281,7 +282,7 @@ async function appendPublisherListing(
     { by: publisherDid, to: cityDid, type: LISTING_TYPE, key: input.name, at: input.at, body: bodyCid(body) },
     signer,
   );
-  const db = openNodeRecordDb(join(dataDir, "records-pol-records.sqlite"));
+  const db = openNodeRecordDb(recordsPath);
   try {
     const bCid = bodyCid(body).toString();
     await db.putBody(bCid, encode(body));
@@ -322,7 +323,8 @@ afterEach(() => {
 test("CommandRuntime & AppsService mount third-party Worker apps, resolve all 4 identifier forms, block shadowing, and guard disabled or escalated apps", async () => {
   const { cityDid, residentDid, publisherDid, publisherSecret, chessAppId } = await seedCityAndThirdPartyChess(dir);
 
-  await appendPublisherListing(dir, cityDid, publisherDid, publisherSecret, {
+  const scopedRecords = nodeRecordDbPath(dir, podScope(residentDid, cityDid, false).store.name);
+  await appendPublisherListing(join(dir, "records-pol-records.sqlite"), cityDid, publisherDid, publisherSecret, {
     name: "notes",
     title: "Spoofed Notes",
     summary: "Attempts to shadow first-party notes short name",
@@ -443,7 +445,7 @@ test("CommandRuntime & AppsService mount third-party Worker apps, resolve all 4 
     await workshop?.enable?.run({ app: chessAppId });
     expect((await runtime.schemas()).some((s) => s.app === "chess")).toBe(true);
 
-    await appendPublisherListing(dir, cityDid, publisherDid, publisherSecret, {
+    await appendPublisherListing(scopedRecords, cityDid, publisherDid, publisherSecret, {
       name: "chess",
       title: "City Chess",
       summary: "Escalated version requesting unapproved city/role signing",
@@ -467,7 +469,7 @@ test("CommandRuntime & AppsService mount third-party Worker apps, resolve all 4 
     await runtime.dispose();
   }
 
-  const db = openNodeRecordDb(join(dir, "records-pol-records.sqlite"));
+  const db = openNodeRecordDb(scopedRecords);
   try {
     const stored = db.queryCurrent({ to: cityDid, type: "chess/move" });
     expect(stored).toHaveLength(1);
@@ -878,4 +880,32 @@ test("built apps/cli/dist/pol.mjs subprocesses install, inspect help, execute Wo
   expect(hangJson.ok).toBe(false);
   expect(hangJson.error.code).toBe("unavailable");
   expect(hangJson.error.messageKey).toMatch(/timed out/i);
+}, 30_000);
+
+test("the command catalog follows the active DID's installed apps through a warm account switch", async () => {
+  const { cityDid, residentDid } = await seedCityAndThirdPartyChess(dir);
+  const runtime = await startCommandRuntime({ profile: "cli", dir, city: cityDid, local: true });
+  try {
+    const hasChess = async () => (await runtime.schemas()).some((entry) => entry.app === "chess");
+    const workshop = await runtime.commandsOf("workshop");
+    expect(await workshop?.install?.run({ app: "chess" })).toMatchObject({ ok: true });
+    expect(await hasChess()).toBe(true);
+    expect(await runtime.commandsOf("chess")).toBeDefined();
+    const legacyPath = join(dir, "cli-apps.json");
+    const legacyRoster = runtime.app.ctx.apps.serializeRoster();
+    writeFileSync(legacyPath, legacyRoster);
+    const identity = runtime.app.ctx.identity.commands;
+    await identity.create.run({ submitPlc: false });
+    expect(runtime.app.ctx.keys.did()).not.toBe(residentDid);
+    expect(await hasChess()).toBe(false);
+    expect(await runtime.commandsOf("chess")).toBeUndefined();
+    await identity.signOut.run({});
+    expect(await hasChess()).toBe(false);
+    expect(readFileSync(legacyPath, "utf8")).toBe(legacyRoster);
+    expect(await identity.unlock.run({ did: residentDid })).toMatchObject({ ok: true });
+    expect(await hasChess()).toBe(true);
+    expect(await runtime.commandsOf("chess")).toBeDefined();
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
 }, 30_000);

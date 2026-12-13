@@ -28,6 +28,11 @@ export interface ViewConfig {
   readonly open: readonly string[];
 }
 
+function owner(name: string): { plugin: string; appId?: string } {
+  const match = /^@app\/([a-z2-7]{26})\/([a-z][a-z0-9-]*)$/.exec(name);
+  return match?.[1] && match[2] ? { plugin: match[2], appId: match[1] } : { plugin: name };
+}
+
 export class ViewService extends Service implements AppFacing, AppViews {
   static readonly about = { title: "数据树插槽", summary: "第三方插件把受检声明式视图树放进页面的位置", version: VERSION };
 
@@ -35,7 +40,7 @@ export class ViewService extends Service implements AppFacing, AppViews {
 
   readonly [appSurface] = ["register", "fill", "refresh"];
   private readonly opened = new Set<string>();
-  private readonly entries = new Map<string, { plugin: string; component: SlotComponent }[]>();
+  private readonly entries = new Map<string, { plugin: string; appId?: string; component: SlotComponent }[]>();
   private readonly listeners = new Set<() => void>();
 
   constructor(ctx: Context, config: ViewConfig = { open: [] }) {
@@ -53,12 +58,12 @@ export class ViewService extends Service implements AppFacing, AppViews {
 
   /** Puts a component into an open or granted slot, for as long as the calling plugin stays loaded. */
   register(slot: string, component: SlotComponent): () => void {
-    const plugin = this.ctx.fiber.name;
+    const { plugin, appId } = owner(this.ctx.fiber.name);
     return this.ctx.effect(() => {
       if (!this.opened.has(slot) && !grantedSlots(this.ctx).includes(slot)) {
         throw new ViewError(`${plugin} fills ${slot}, which no one opened`);
       }
-      const entry = { plugin, component };
+      const entry = { plugin, ...(appId ? { appId } : {}), component };
       const list = this.entries.get(slot) ?? [];
       list.push(entry);
       this.entries.set(slot, list);
@@ -74,7 +79,7 @@ export class ViewService extends Service implements AppFacing, AppViews {
 
   /** Fills a granted slot (`app.page` or `intercept.slots`) with a checked declarative view or reactive view source until unload. */
   fill(slot: string, content: View | Source<View>): () => void {
-    const plugin = this.ctx.fiber.name;
+    const { plugin, appId } = owner(this.ctx.fiber.name);
     if (slot !== "app.page" && !grantedSlots(this.ctx).includes(slot)) {
       throw new ViewError(`${plugin} is not granted slot ${slot}`);
     }
@@ -82,7 +87,7 @@ export class ViewService extends Service implements AppFacing, AppViews {
     let current: View = reactive ? (content.getSnapshot() as View) : content;
     checkView(current, "https://pol.local/");
     return this.ctx.effect(() => {
-      const entry = { plugin, component: (): View => current };
+      const entry = { plugin, ...(appId ? { appId } : {}), component: (): View => current };
       const list = this.entries.get(slot) ?? [];
       list.push(entry);
       this.entries.set(slot, list);
@@ -126,8 +131,8 @@ export class ViewService extends Service implements AppFacing, AppViews {
   }
 
   /** Kernel only: what one plugin put into the slot, drawn with these props; undefined when it put nothing there. */
-  drawOne(slot: string, plugin: string, props: Readonly<Record<string, unknown>> = {}): View | undefined {
-    const entry = (this.entries.get(slot) ?? []).find((e) => e.plugin === plugin);
+  drawOne(slot: string, plugin: string, props: Readonly<Record<string, unknown>> = {}, appId?: string): View | undefined {
+    const entry = (this.entries.get(slot) ?? []).find((e) => e.plugin === plugin && (appId === undefined || e.appId === appId));
     if (!entry) return undefined;
     try {
       return entry.component(props);

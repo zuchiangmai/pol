@@ -6,11 +6,13 @@ import { deserializeActionOutcome, serializeActionOutcome } from "@pol/app-kit";
 import { field, fields } from "@pol/boot/config";
 import type { KeyringKv } from "@pol/contract/identity";
 import type { IdempotencyEntry, IdempotencyRecord, IdempotencyStore } from "@pol/contract/outcome";
+import { encodeSafeFileSegment, type PodScope, podRecordFileName } from "@pol/contract/pod";
 import type { DidStore, KeptDid } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import type { DataDb, Sealed } from "./data-db.ts";
 import { DID_DB } from "./did-cache.ts";
 import type { FileDb, StoredFile } from "./file-db.ts";
+import { restoreNodePod } from "./node-legacy.ts";
 import { importDataCryptoKey, KEYRING_DB, SqliteDataCore, SqliteDidCore, SqliteFilesCore, SqliteKeysCore } from "./sqlite-aux.ts";
 import type { SqlDriver, SqlStatement, SqlValue } from "./sqlite-core.ts";
 import { SqliteRecordDb } from "./sqlite-db.ts";
@@ -32,15 +34,12 @@ export function defaultPolDataDir(env: Readonly<Record<string, string | undefine
   return join(base, "pol");
 }
 
-function encodeSafeFileSegment(name: string): string {
-  let out = "";
-  for (let i = 0; i < name.length; i++) {
-    const code = name.charCodeAt(i);
-    const ch = name[i] ?? "";
-    const safe = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || ch === "-" || ch === ".";
-    out += safe ? ch : `_${code.toString(16).padStart(2, "0")}`;
-  }
-  return out === "" ? "default" : out;
+function nodeDataDbPath(dir: string, name: string): string {
+  return join(dir, `data-${encodeSafeFileSegment(name)}.sqlite`);
+}
+
+export function nodeRecordDbPath(dir: string, name: string): string {
+  return join(dir, podRecordFileName(name));
 }
 
 function ensurePrivateDir(dir: string): void {
@@ -157,6 +156,10 @@ export class NodeRecordDb extends SqliteRecordDb {
     if (path !== ":memory:") tightenSqliteFiles(path);
   }
 
+  restorePod(dir: string, scope: PodScope, city: string, restoreFile: (file: StoredFile, bytes: Uint8Array) => void): void {
+    restoreNodePod(dir, scope, city, this.core, restoreFile);
+  }
+
   override async recoverViews(): Promise<void> {
     if (this.basePath !== ":memory:") precreatePrivateFile(`${this.basePath}.views.db`);
     await super.recoverViews();
@@ -231,6 +234,10 @@ export class NodeFileDb implements FileDb {
 
   load(): Promise<StoredFile[]> {
     return Promise.resolve(this.core.load());
+  }
+
+  putMissing(file: StoredFile, bytes: Uint8Array): void {
+    this.core.putMissing(file, bytes);
   }
 
   put(file: StoredFile, bytes: Uint8Array): Promise<void> {
@@ -483,9 +490,9 @@ export class NodeStorageService extends Service {
     this.dir = resolve(rawDir !== "" ? rawDir : defaultPolDataDir());
     ensurePrivateDir(this.dir);
 
-    ctx.on("store/db", (name) => this.recordDb(name));
-    ctx.on("data/db", (name) => this.dataDb(name));
-    ctx.on("files/db", (name) => this.fileDb(name));
+    ctx.on("store/db", (name, keep) => (keep === "memory" ? undefined : this.recordDb(name)));
+    ctx.on("data/db", (name, keep) => (keep === "memory" ? undefined : openNodeDataDb(nodeDataDbPath(this.dir, name))));
+    ctx.on("files/db", (name, keep) => (keep === "memory" ? undefined : this.fileDb(name)));
     ctx.on("keys/keyring", () => this.keyring());
     ctx.on("identity/keyring", () => this.keyring());
     ctx.on("store/batch", () => this.scheduleProjectionFlush());
@@ -515,10 +522,16 @@ export class NodeStorageService extends Service {
     );
   }
 
+  restorePod(scope: PodScope, city: string) {
+    this.recordDb(scope.store.name).restorePod(this.dir, scope, city, (file, bytes) =>
+      this.fileDb(scope.files.name).putMissing(file, bytes),
+    );
+  }
+
   recordDb(name: string): NodeRecordDb {
     const existing = this.m.recordDbs.get(name);
     if (existing) return existing;
-    const path = join(this.dir, `records-${encodeSafeFileSegment(name)}.sqlite`);
+    const path = nodeRecordDbPath(this.dir, name);
     const db = new NodeRecordDb(path, () => {
       if (this.m.recordDbs.get(name) === db) this.m.recordDbs.delete(name);
     });
@@ -529,7 +542,7 @@ export class NodeStorageService extends Service {
   dataDb(name: string): NodeDataDb {
     const existing = this.m.dataDbs.get(name);
     if (existing) return existing;
-    const path = join(this.dir, `data-${encodeSafeFileSegment(name)}.sqlite`);
+    const path = nodeDataDbPath(this.dir, name);
     const db = new NodeDataDb(path, () => {
       if (this.m.dataDbs.get(name) === db) this.m.dataDbs.delete(name);
     });

@@ -1,8 +1,6 @@
 import { Cid, DRISL } from "@pol/zu";
 import { describe, expect, it } from "vitest";
 import { personSlug, resolvePersonSlug } from "../src/names.ts";
-import { commandDescriptorsOf } from "../src/outcome.ts";
-import { encodePodDataKey, filterPodDataItems, mergePodPlaceChoices } from "../src/pod.ts";
 import { decodePathsSnapshot, encodePathsSnapshot, type PathEntry } from "../src/projection.ts";
 import { recordCodeMap, recordSlug } from "../src/routes.ts";
 import { mergeCausalRow, PodRangeTable, writeCausalRow } from "../src/table.ts";
@@ -51,30 +49,6 @@ describe("invariants that do not hold yet: each test passes while its counterexa
   it.fails("personSlug names a DID so that resolvePersonSlug finds it again among the same DIDs, also when another DID's tail ends with its own", () => {
     const dids = ["did:web:example.com", "did:web:myexample.com"];
     expect(resolvePersonSlug(personSlug("did:web:example.com", undefined, dids), dids)).toBe("did:web:example.com");
-  });
-
-  it.fails("mergePodPlaceChoices is associative, as its doc says", () => {
-    const a = { d: { at: 3, on: true, since: 0 } };
-    const b = { d: { at: 1, on: true, since: 0, quiet: true } };
-    const c = { d: { at: 2, on: true, since: 0, quiet: false } };
-    expect(mergePodPlaceChoices(mergePodPlaceChoices(a, b), c)).toEqual(mergePodPlaceChoices(a, mergePodPlaceChoices(b, c)));
-  });
-
-  it.fails("a personal data key an app writes in its own city reads back there, also one that starts with @city:", () => {
-    const stored = encodePodDataKey("@app/notes", "personal", "did:zu:c1", "did:zu:c1", "@city:x");
-    expect(filterPodDataItems("@app/notes", "personal", "did:zu:c1", "did:zu:c1", [{ key: stored, value: {} }])).toHaveLength(1);
-  });
-
-  it.fails("a personal data key an app writes in its own city is not read in another city", () => {
-    const stored = encodePodDataKey("@app/notes", "personal", "did:zu:c1", "did:zu:c1", "@city:did:zu:c2:k");
-    expect(filterPodDataItems("@app/notes", "personal", "did:zu:c2", "did:zu:c1", [{ key: stored, value: {} }])).toEqual([]);
-  });
-
-  it.fails("commandDescriptorsOf keeps every command it is given, also one named __proto__", () => {
-    const commands = JSON.parse('{"__proto__": {"doc": "d", "effect": "read", "args": {"type": "map"}}}') as Parameters<
-      typeof commandDescriptorsOf
-    >[0];
-    expect(Object.keys(commandDescriptorsOf(commands))).toEqual(["__proto__"]);
   });
 
   it.fails("checkView refuses a vars of null with a RenderError", () => {

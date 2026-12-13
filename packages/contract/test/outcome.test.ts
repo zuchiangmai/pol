@@ -214,3 +214,10 @@ describe("CommandSpec, isModel, toJsonSchema, and commandToolsJsonSchema", () =>
     ]);
   });
 });
+
+test("commandDescriptorsOf keeps every command it is given, also one named __proto__", () => {
+  const commands = JSON.parse('{"__proto__": {"doc": "d", "effect": "read", "args": {"type": "map"}}}') as Parameters<
+    typeof commandDescriptorsOf
+  >[0];
+  expect(Object.keys(commandDescriptorsOf(commands))).toEqual(["__proto__"]);
+});

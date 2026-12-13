@@ -237,7 +237,7 @@ afterEach(async () => {
   stop = undefined;
 });
 
-async function setupHarness() {
+async function setupHarness(shipped: readonly ShippedEntry[] = SHIPPED) {
   const bookings: Array<{ readonly room: string; readonly hours: number }> = [];
   const notices: string[] = [];
   const modules = {
@@ -260,7 +260,7 @@ async function setupHarness() {
             row: {
               id: "apps",
               name: "@pol/apps",
-              config: { shipped: SHIPPED, lazy: true },
+              config: { shipped, lazy: true },
             },
           },
         ],
@@ -274,6 +274,31 @@ async function setupHarness() {
   const bus = running.ctx.get("commandBus") as AppCommandBus;
   return { apps, bus, bookings, notices, loader: running.loader };
 }
+
+test("a plugin starting up can wake a disabled sibling and inspect its commands before its own activation finishes", async () => {
+  const { bus, loader } = await setupHarness([]);
+  const { gate, release } = holdActivation();
+  let found: string | undefined;
+  const unregister = loader.provideModules("@probe/", async (name) => {
+    if (name === "spaces") return createSpacesPlugin([]);
+    return {
+      name: "reader",
+      async apply() {
+        const schema = await Promise.race([bus.describeApp("spaces"), gate]);
+        if (schema) found = schema.app;
+      },
+    };
+  });
+  await loader.create({ id: "app-spaces", name: "@probe/spaces", disabled: true });
+  const starting = loader.create({ id: "reader", name: "@probe/reader" });
+  try {
+    await vi.waitFor(() => expect(found).toBe("spaces"));
+  } finally {
+    release();
+    await starting;
+    unregister();
+  }
+});
 
 test("listApps and describeApp wake lazy first-party and third-party worker plugins in memory", async () => {
   const { apps, bus } = await setupHarness();
@@ -304,7 +329,7 @@ const oldWorkerListing = {
   })`,
 };
 
-function holdWorker() {
+function holdActivation() {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -314,7 +339,7 @@ function holdWorker() {
 
 test.each(["disable", "uninstall"])("after %s a late Worker cannot publish types or replace the active commands", async (operation) => {
   const { apps, bus } = await setupHarness();
-  const { gate, release } = holdWorker();
+  const { gate, release } = holdActivation();
   let obsolete: WorkerSandbox | undefined;
   const evaluate = WorkerSandbox.evaluate;
   const preparing = vi.spyOn(WorkerSandbox, "evaluate").mockImplementationOnce(async (...args) => {
@@ -352,7 +377,7 @@ test.each(["disable", "uninstall"])("after %s a late Worker cannot publish types
 test("a late Worker disposal cannot remove a replacement installed during reload", async () => {
   const { apps, bus, loader } = await setupHarness();
   await apps.install(oldWorkerListing, CITY, {});
-  const { gate, release } = holdWorker();
+  const { gate, release } = holdActivation();
   const terminate = WorkerSandbox.prototype.terminate;
   const disposing = vi.spyOn(WorkerSandbox.prototype, "terminate").mockImplementationOnce(async function (this: WorkerSandbox, reason) {
     await gate;

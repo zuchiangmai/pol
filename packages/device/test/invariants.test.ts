@@ -164,12 +164,12 @@ async function acceptPlanned(store: RecordClient, made: readonly Made[], plan: P
 const hexItems = (items: readonly { timestamp: number | bigint; id: Uint8Array }[]): string[] =>
   items.map((i) => `${i.timestamp}:${toHex(i.id)}`).sort();
 
-async function deviceState(store: RecordClient, bodies = true): Promise<unknown> {
+async function deviceState(store: RecordClient): Promise<unknown> {
   const out: unknown[] = [];
   for (const by of [ALICE, BOB]) {
     const all = await store.query({ by, all: true });
     out.push({
-      all: all.map((r) => [r.cid.toString(), r.body === undefined || !bodies ? null : JSON.stringify(r.body)]),
+      all: all.map((r) => [r.cid.toString(), r.body === undefined ? null : JSON.stringify(r.body)]),
       current: (await store.query({ by })).map((r) => r.cid.toString()),
       frontier: hexItems(await store.frontierItems({ by })),
       items: hexItems(await store.items({ by })),
@@ -179,7 +179,7 @@ async function deviceState(store: RecordClient, bodies = true): Promise<unknown>
 }
 
 describe("device record store", () => {
-  test("an in-memory device and a SQLite device given the same records in any order and batching, bodies with headers or later, hold the same records, current versions, frontier and items, and the same bodies when each path arrives in the order it was written with its bodies", async () => {
+  test("memory and SQLite agree on records, bodies, current versions, frontier and items across arrival orders and late bodies", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc
@@ -194,7 +194,7 @@ describe("device record store", () => {
           await acceptPlanned(r.device.store, made, first, inOrder);
           const other = await sqliteDevice();
           await acceptPlanned(other, made, second, inOrder);
-          expect(await deviceState(other, inOrder)).toEqual(await deviceState(r.device.store, inOrder));
+          expect(await deviceState(other)).toEqual(await deviceState(r.device.store));
           await stopRig(r);
         },
       ),
@@ -202,7 +202,7 @@ describe("device record store", () => {
     );
   });
 
-  test("a device and a host given the same records agree on what each path refers to, on the causal frontier and on the items to compare; when each path arrives in the order it was written with its bodies the device serves every body the host serves and beyond them only bodies of direct parents of current versions on paths that prune", async () => {
+  test("device and host agree across arrival orders on records, frontier and items, with direct parent bodies retained by the device", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc
@@ -234,7 +234,6 @@ describe("device record store", () => {
             );
             const deviceAll = await store.query({ by, all: true });
             expect(deviceAll.map((h) => h.cid.toString())).toEqual(hostAll.recs.map((h) => recordCid(h).toString()));
-            if (!inOrder) continue;
             for (const held of deviceAll) {
               const id = held.cid.toString();
               if (hostServes.has(id)) expect(held.body).toBeDefined();

@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cliAppsFile } from "@pol/command/config-store";
 import { expect, test, vi } from "vitest";
 import { observeDevice } from "../src/tui/observe.ts";
 
@@ -34,5 +35,38 @@ test("device changes survive a missing directory watcher, an active command and 
     stop();
     vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the terminal observes only the current account and city's roster", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-watch-pod-"));
+  const changed = vi.fn(async (_changes: Set<string>) => true);
+  const first = "pol.apps:did:zu:a";
+  const second = "pol.apps:did:zu:b";
+  let key = first;
+  vi.useFakeTimers();
+  const stop = observeDevice(
+    dir,
+    () => false,
+    changed,
+    () => key,
+  );
+  try {
+    writeFileSync(join(dir, cliAppsFile(second)), "{}");
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).not.toHaveBeenCalled();
+    writeFileSync(join(dir, cliAppsFile(first)), "{}");
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).toHaveBeenCalledExactlyOnceWith(new Set(["apps"]));
+    key = second;
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).toHaveBeenCalledTimes(2);
+    writeFileSync(join(dir, cliAppsFile(first)), '{ "version": 2 }');
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(changed).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+    vi.useRealTimers();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

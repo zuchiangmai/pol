@@ -1,6 +1,6 @@
 import { lstatSync, watch } from "node:fs";
 import { join } from "node:path";
-import { TERMINAL_PREFS } from "@pol/command/config-store";
+import { cliAppsFile, TERMINAL_PREFS } from "@pol/command/config-store";
 
 const SETTLE_MS = 160;
 const RECONCILE_MS = 2000;
@@ -12,7 +12,12 @@ function version(path: string) {
 
 type Change = "accounts" | "apps" | "defaults";
 
-export function observeDevice(dir: string, busy: () => boolean, notify: (changes: Set<Change>) => Promise<boolean>) {
+export function observeDevice(
+  dir: string,
+  busy: () => boolean,
+  notify: (changes: Set<Change>) => Promise<boolean>,
+  appsKey?: () => string | undefined,
+) {
   const files = new Map<string, Change>([
     ["keys-pol-keys.sqlite", "accounts"],
     ["keys-pol-keys.sqlite-wal", "accounts"],
@@ -28,7 +33,10 @@ export function observeDevice(dir: string, busy: () => boolean, notify: (changes
     if (!timer && !stopped) timer = setTimeout(check, SETTLE_MS);
   }
   function snapshot() {
-    return new Map([...files.keys()].map((name) => [name, version(join(dir, name))]));
+    const next = new Map([...files.keys()].map((name) => [name, version(join(dir, name))]));
+    const key = appsKey?.();
+    if (key) next.set("cli-apps.json", `${key}:${version(join(dir, cliAppsFile(key)))}`);
+    return next;
   }
   async function check() {
     timer = undefined;
@@ -55,7 +63,7 @@ export function observeDevice(dir: string, busy: () => boolean, notify: (changes
   try {
     versions = snapshot();
     watcher = watch(dir, { persistent: false }, (_, file) => {
-      if (!file || files.has(file)) schedule();
+      if (!file || file.startsWith("cli-apps-") || files.has(file)) schedule();
     });
     watcher.on("error", () => watcher?.close());
   } catch {

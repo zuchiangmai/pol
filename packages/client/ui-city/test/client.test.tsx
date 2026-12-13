@@ -40,14 +40,14 @@ function Page({ renderFactorySlot }: EntryProps<"main", object>): ReactNode {
   );
 }
 
-const mount = (box: HTMLElement): ReturnType<Context["plugin"]> =>
+const mount = (box: HTMLElement): ReturnType<Context["use"]> =>
   root.use((ctx: Context) => void ctx.effect(() => root.uiRenderer.mount(box), "test.mount"));
 
 async function start(page: (props: EntryProps<"main", object>) => ReactNode = Page): Promise<{
   box: HTMLElement;
   emit(status: SyncStatus): void;
-  city: ReturnType<Context["plugin"]>;
-  mounted: ReturnType<Context["plugin"]>;
+  city: ReturnType<Context["use"]>;
+  mounted: ReturnType<Context["use"]>;
 }> {
   root = new Context();
   await root.use(ViewService);

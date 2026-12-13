@@ -44,6 +44,7 @@ export interface VerifyPoolOptions {
   readonly dev: boolean;
   readonly createWorker?: (() => VerifyWorkerLike) | undefined;
   readonly cores?: number | undefined;
+  readonly now?: () => number;
 }
 
 const SMALL = 8;
@@ -61,6 +62,7 @@ interface Running {
 
 export class VerifyPool {
   private readonly size: number;
+  private readonly now: (() => number) | undefined;
   private readonly dev: boolean;
   private readonly createWorker: () => VerifyWorkerLike;
   private workers: Running[] | undefined;
@@ -72,6 +74,7 @@ export class VerifyPool {
     const cores = options.cores ?? (typeof navigator !== "undefined" ? navigator.hardwareConcurrency : undefined) ?? 1;
     this.size = Math.max(0, Math.min(options.size, cores - 1));
     this.dev = options.dev;
+    this.now = options.now;
     this.createWorker = options.createWorker ?? (() => new Worker(new URL("./verify.worker.ts", import.meta.url), { type: "module" }));
     this.inline = this.size === 0 || (options.createWorker === undefined && typeof Worker !== "function");
   }
@@ -171,7 +174,7 @@ export class VerifyPool {
 
   private async here(headers: readonly Header[]): Promise<PreVerdict[]> {
     const out: PreVerdict[] = [];
-    const work = stretch();
+    const work = stretch(this.now);
     for (const header of headers) {
       out.push(await preCheck(header, this.dev));
       const turn = work.rest();

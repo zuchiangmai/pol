@@ -1,9 +1,21 @@
 import type { Block, Chan } from "../../model.ts";
+import { type WallKind, wallKindOf } from "../../query.ts";
 import { itemsOf, niceTitle, type Shelf } from "./shelf.ts";
 import { type WallRole, wallRank } from "./wall-rank.ts";
 
-type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "post" | "link" | "text";
-const WALL_KINDS: readonly WallKind[] = ["deck", "minutes", "audio", "video", "image", "file", "post", "link", "text"];
+const WALL_KINDS: readonly WallKind[] = [
+  "deck",
+  "minutes",
+  "audio",
+  "video",
+  "image",
+  "file",
+  "post",
+  "link",
+  "transcript",
+  "questions",
+  "text",
+];
 export type WallView = "all" | WallKind;
 
 export interface WallCell {
@@ -18,7 +30,7 @@ export interface WallCount {
   readonly n: number;
 }
 
-export const kindOf = (b: Block): WallKind => (b.kind === "report" || (b.kind === "text" && b.from.length > 0) ? "minutes" : b.kind);
+export const kindOf = wallKindOf;
 
 export function roleOf(b: Block, c: Chan): WallRole {
   if (b.kind === "audio") return niceTitle(b.title, b.kind, c.title).whole ? "whole" : "rec";

@@ -4,6 +4,7 @@ import type { CommandRunContext } from "@pol/app-kit";
 import { type App, boot, compose, type Layer, type ModuleTable, type Patch, type Profile } from "@pol/boot";
 import { buildCliModules, readShippedEntries } from "@pol/bundle-cli/modules";
 import type { AppSchemaEntry } from "@pol/command";
+import { cacheCityResolution } from "@pol/command/config-store";
 import {
   type DispatchEnvOptions,
   defaultDataDir,
@@ -82,7 +83,8 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
   const target = options.target?.trim() ?? "";
   const marketDistDir = findMarketDistDir();
   const shipped = readShippedEntries(marketDistDir);
-  const cityInfo = await resolveCityOption(options.city, dataDir, local);
+  const resolved = await resolveCityOption(options.city, dataDir, local);
+  const cityInfo = local && resolved.did ? resolved : cacheCityResolution(dataDir, resolved);
   const hasKeyring = existsSync(join(dataDir, "keys-pol-keys.sqlite"));
   const profile = profiles[options.profile];
 
@@ -167,7 +169,9 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
       },
     });
   }
-  if (!excluded.has("app-identity")) {
+  if (excluded.has("app-identity")) {
+    patches.push({ op: "inject", id: "pod-session", inject: [] });
+  } else {
     patches.push({ op: "config", id: "app-identity", config: { city: cityInfo.did, local, registerUpgrade: true } });
   }
   if (hasKeyring && !excluded.has("app-services")) {
@@ -246,7 +250,7 @@ export async function loadInstalledAppSchema(
   const trimmed = appName.trim();
   if (trimmed === "") return undefined;
   const dataDir = resolve(options.dir && options.dir.trim() !== "" ? options.dir.trim() : defaultDataDir());
-  if (!hasMarketplaceStateOnDisk(dataDir)) return undefined;
+  if (!hasMarketplaceStateOnDisk(dataDir, options.city)) return undefined;
   const runtime = await startCommandRuntime({
     profile: "cli",
     dir: dataDir,

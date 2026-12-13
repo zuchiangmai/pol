@@ -120,6 +120,11 @@ beforeEach(async () => {
       prev: latest ? [latest] : [],
     });
   });
+  const sync = device.ctx.get("sync");
+  if (!sync) throw new Error("Missing device sync");
+  expect(await sync.flushOutbox()).toMatchObject({ flushed: true, pending: 0 });
+  await vi.waitFor(() => expect(host.ctx.get("cities")?.state(city).residents.has(me.did)).toBe(true));
+  await sync.now({ to: city, type: ROLE_TYPE, all: true });
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(me.did)).toBe(true));
 });
 
@@ -208,9 +213,8 @@ test.each(APPS)("%s comes up in its compartment with the grants it asks for, and
   await apps?.install(listing, city, listing.grants);
   expect(apps?.installed(listing.id)?.error).toBeUndefined();
   const views = device.ctx.get("views");
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(apps?.installed(listing.id)?.error).toBeUndefined();
   const model = device.ctx.get(`model.${built.name}`, false);
   const page = views?.drawOne("app.page", built.name, { path: "", go: () => {} });
   expect(model !== undefined || page !== undefined).toBe(true);
+  expect(apps?.installed(listing.id)?.error).toBeUndefined();
 });

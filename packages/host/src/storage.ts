@@ -15,7 +15,7 @@ import {
   toHex,
 } from "@pol/zu";
 import { discardBlobs, discardBodiesAndBlobs } from "./blobs.ts";
-import { Catalog, type CatalogFilter } from "./catalog.ts";
+import { Catalog, type CatalogFilter, removedAncestors } from "./catalog.ts";
 import type { LiveBus } from "./live.ts";
 import { PersonStore, type StoreRoom } from "./person.ts";
 
@@ -112,6 +112,7 @@ export class Storage {
   readonly now: () => number;
   readonly pruneReplaced: (type: string) => boolean;
   private readonly handles = new Map<string, PersonStore>();
+  private historyRevision = 0;
   private readonly newPeople: Allowance;
   private writing: Write | undefined;
   private closed = false;
@@ -229,8 +230,8 @@ export class Storage {
 
   private syncPaths(paths: Iterable<Path>, nowMs = this.now()): void {
     for (const { by, type, key } of paths) {
-      const replaced = this.catalog.syncCurrentPath(by, type, key, this.lookup, nowMs);
-      if (replaced.length > 0 && this.pruneReplaced(type)) {
+      const replaced = this.catalog.syncCurrentPath(by, type, key, this.lookup, nowMs, this.pruneReplaced(type));
+      if (replaced.length > 0) {
         const store = this.existing(by);
         if (store) discardBodiesAndBlobs(this, store, replaced);
       }
@@ -429,19 +430,11 @@ export class Storage {
   applyActiveRemoval(store: PersonStore, removal: Header, cid: Cid, nowMs = this.now()): void {
     const nowInt = Math.trunc(nowMs);
     const atPath: Held[] = store.atPath(removal.type, removal.key).filter((r) => !r.cid.equals(cid) && !isHeldBack(r.header.at, nowInt));
-    const want = new Map(atPath.map((r) => [r.cid.toString(), r.cid]));
-    const found: Cid[] = [];
-    const seen = new Set<string>();
-    const stack = [...removal.prev];
-    while (stack.length > 0 && found.length < want.size) {
-      const id = (stack.pop() as Cid).toString();
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const match = want.get(id);
-      if (match) found.push(match);
-      const rec = this.activeLookup(id, nowInt);
-      if (rec) stack.push(...rec.prev);
-    }
+    const found = removedAncestors(
+      [removal],
+      atPath.map((r) => r.cid),
+      (id) => this.activeLookup(id, nowInt),
+    );
     if (found.length > 0) discardBodiesAndBlobs(this, store, found);
   }
 
@@ -477,6 +470,10 @@ export class Storage {
     return this.catalog.recordBytes(did);
   }
 
+  get historyEpoch(): number {
+    return this.historyRevision;
+  }
+
   /** Atomically removes all records, owned unshared bodies, and unreferenced blobs of `did`, updating dependent paths. */
   forget(did: string): void {
     this.write(() => {
@@ -485,6 +482,9 @@ export class Storage {
         this.writing?.paths.set(pathKey(dep), dep);
       }
       this.handles.delete(did);
+      this.afterWrite(() => {
+        this.historyRevision++;
+      });
       if (blobs.length > 0) discardBlobs(this, blobs);
     });
   }

@@ -259,7 +259,13 @@
   "0dl4thmswmb": "Après l’ajout de fichiers et de liens publics, des extraits de leur contenu seront envoyés à l’IA de cette ville.",
   "22ez43l6k25": "Traduire la transcription révisée en {lang} ?",
   "0i4jysg3lt3": "La transcription révisée sera envoyée à l’IA de cette ville.",
-  "1g7dq3q07td": "Traduction interrompue."
+  "1g7dq3q07td": "Traduction interrompue.",
+  "0zna1e6vthd": "Transcriptions",
+  "0195qm9n4hb": "Questions à l’inscription",
+  "0wp27exbnpf": "Seule une partie de ce texte est disponible.",
+  "0yd352r67n4": "Coller en tant que",
+  "0yasjxqgy4l": "Liens et texte",
+  "1d8k1wwcrye": "Ce texte est trop long. Raccourcissez-le et réessayez."
  },
  "beam": {
   "0g6lw8imbol": "En main propre",
@@ -3462,7 +3468,9 @@
   "1na4ch2avlf": "À venir",
   "0978072cm89": "Place",
   "1j6l5yzzuvg": "Lien",
-  "1tiareauifx": "Fichier"
+  "1tiareauifx": "Fichier",
+  "0azchfhqzf2": "Transcription",
+  "0195qm9n4hb": "Questions à l’inscription"
  },
  "podcast": {
   "0ucrnaq8ot7": "Publiez des émissions de podcast avec un flux auquel tout le monde peut s’abonner.",

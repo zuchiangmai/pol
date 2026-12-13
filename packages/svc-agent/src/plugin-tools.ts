@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import {
+  type ActionOutcome,
+  type CommandEnv,
+  type CommandMeta,
+  commandDescriptorOf,
+  commandToolsJsonSchema,
+  isCommandSpec,
+} from "@pol/contract/outcome";
+import { AI_SUB_CAPABILITIES, type AiSubCapability, WHO, type Who } from "@pol/svc-kit";
+import { descriptionProblem, fromJson, isServiceName, isValue, isValueMap, toJson, valueProblem } from "@pol/zu";
+import { AgentInterruption, serviceInterruption } from "./interruption.ts";
+import type { AgentTool, ToolRunContext } from "./tools.ts";
+
+export interface AgentCommandEnv extends CommandEnv {
+  readonly city: string;
+  readonly asker: string;
+  readonly signal: AbortSignal;
+}
+
+export interface AgentToolRegistration {
+  readonly plugin: string;
+  readonly name: string;
+  readonly who: Who;
+  readonly capability: AiSubCapability;
+  readonly command: CommandMeta & {
+    run(input: Record<string, unknown>, env: AgentCommandEnv): Promise<ActionOutcome<unknown>>;
+  };
+}
+
+export type AgentToolAccess = Pick<ToolRunContext, "city" | "asker" | "owner" | "is" | "allowedPlugins" | "allowedTools">;
+
+export class PluginAgentTool implements AgentTool {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: Record<string, unknown>;
+  readonly destination = "public";
+  readonly needsApproval: boolean;
+  readonly capability: AiSubCapability;
+  readonly plugin: string;
+  private readonly city: string;
+  private readonly who: Who;
+  private readonly command: AgentToolRegistration["command"];
+  private readonly lifetime = new AbortController();
+  private readonly instance = randomUUID();
+
+  constructor(city: string, spec: AgentToolRegistration) {
+    const { name, plugin, command, capability, who } = spec;
+    if (!isServiceName(plugin) || !/^[a-z][a-z0-9_]{0,58}[a-z0-9]$/.test(name) || !name.startsWith(`${plugin.replaceAll("-", "_")}_`)) {
+      throw new Error("Agent tool names must start with their plugin name and contain only lowercase letters, digits and underscores.");
+    }
+    if (!WHO.includes(who) || !AI_SUB_CAPABILITIES.includes(capability)) throw new Error("Missing agent tool access policy.");
+    if (!isCommandSpec(command) || !command.doc.trim()) throw new Error("A documented command is required.");
+    const problem = descriptionProblem({ $type: "svc", v: 1, name: plugin, calls: { run: { args: command.args, ret: command.ret } } });
+    if (problem) throw new Error(problem);
+    this.command = { ...commandDescriptorOf(command), run: command.run.bind(command) };
+    const [schema] = commandToolsJsonSchema(plugin, { [name]: this.command });
+    if (!schema) throw new Error("Missing agent tool schema.");
+    this.city = city;
+    this.name = name;
+    this.plugin = plugin;
+    this.capability = capability;
+    this.who = who;
+    this.description = schema.description;
+    this.parameters = schema.inputSchema;
+    this.needsApproval = schema.effect === "write" || schema.confirm === true;
+  }
+
+  allows(access: AgentToolAccess): boolean {
+    return (
+      !this.lifetime.signal.aborted &&
+      access.city === this.city &&
+      access.owner === access.asker &&
+      access.allowedPlugins?.includes(this.plugin) === true &&
+      access.allowedTools?.has(this.name) === true &&
+      access.is?.(access.asker, this.who) === true
+    );
+  }
+
+  approvalId(): string {
+    return `${this.instance}.${randomUUID()}`;
+  }
+
+  accepts(callId: string): boolean {
+    return callId.startsWith(`${this.instance}.`);
+  }
+
+  dispose(): void {
+    this.lifetime.abort();
+  }
+
+  parseArguments(input: unknown) {
+    const args = fromJson(input);
+    if (!isValueMap(args)) throw new Error("Command arguments must be an object.");
+    const problem = valueProblem(this.command.args, args);
+    if (problem) throw new Error(problem);
+    return args;
+  }
+
+  async execute(input: Record<string, unknown>, ctx: ToolRunContext): Promise<unknown> {
+    if (!this.allows(ctx)) throw new Error("This agent tool is no longer available.");
+    if (this.needsApproval && (ctx.publication?.kind !== "approved" || !this.accepts(ctx.publication.callId))) {
+      throw new Error("The owner must approve this command.");
+    }
+    const args = this.parseArguments(input);
+    const signal = AbortSignal.any([ctx.signal, this.lifetime.signal]);
+    signal.throwIfAborted();
+    let outcome: ActionOutcome<unknown>;
+    try {
+      outcome = await this.command.run(args, { app: this.plugin, city: this.city, asker: ctx.asker, signal });
+    } catch (err) {
+      throw serviceInterruption(err) ?? new AgentInterruption("tool");
+    }
+    signal.throwIfAborted();
+    if (!outcome.ok) return { ...outcome.error, error: outcome.error.messageKey };
+    const result = outcome.data ?? null;
+    if (!isValue(result) || (this.command.ret && valueProblem(this.command.ret, result))) throw new Error("Invalid command output.");
+    return toJson(result);
+  }
+}

@@ -1,8 +1,8 @@
 {
   "name": "cordis",
-  "version": "4.0.0-rc.14",
+  "version": "4.0.0-rc.15",
   "private": true,
-  "description": "Upstream Cordis core at cordiverse/cordis commit baf91e4c6cd97c405963af592c033766dfe5956f, kept in pol (zumind 0109). See README.md.",
+  "description": "Vendored cordis from cordiverse/cordis v4.0.0-rc.15 with DeepSeek Harness Cordis 4.2.0 semantics. See README.md.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

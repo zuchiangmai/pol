@@ -1,3 +1,4 @@
+import { ARCHIVE_TEXT_LIMIT, isArchiveText } from "@pol/app-kit";
 import type { Storage } from "@pol/host";
 import { SvcFailure } from "@pol/svc-kit";
 import {
@@ -244,18 +245,20 @@ export function buildArchivePublishRecord(
 ): { readonly key: string; readonly body: ValueMap } {
   const title = input.title.trim();
   if (!title) throw new SvcFailure("bad", "archive item title is required");
-  const rawKind = input.kind?.trim().toLowerCase() ?? "note";
-  const kind = rawKind === "link" || rawKind === "quote" ? rawKind : "note";
-  const text = input.text?.trim();
+  const rawKind = input.kind?.trim().toLowerCase() || "text";
+  const kind = rawKind === "note" || rawKind === "quote" ? "text" : rawKind;
+  if (kind !== "link" && !isArchiveText(kind)) throw new SvcFailure("bad", "unknown archive item kind");
+  const text = input.text;
   const url = input.url?.trim();
   if (kind === "link" && !url) throw new SvcFailure("bad", "archive link item requires url");
-  if (kind !== "link" && !text) throw new SvcFailure("bad", "archive note or quote item requires text");
+  if (kind !== "link" && !text?.trim()) throw new SvcFailure("bad", "archive text is required");
+  if (text && text.length > ARCHIVE_TEXT_LIMIT) throw new SvcFailure("bad", "archive text is too long");
+  if (input.tags && input.tags.length > 12) throw new SvcFailure("bad", "too many archive tags");
   const key = input.key?.trim() ? input.key.trim() : `arc-${randomKey()}`;
   if (!isKey(key)) throw new SvcFailure("bad", `invalid archive record key: ${key}`);
   const tags = (input.tags ?? [])
     .map((t) => t.trim())
     .filter((t) => t.length > 0)
-    .slice(0, 20)
     .map((t) => t.slice(0, 40));
   const via: ValueMap = {
     agent: provenance.agent,
@@ -269,7 +272,7 @@ export function buildArchivePublishRecord(
       kind,
       title: title.slice(0, 120),
       ...(url ? { url: url.slice(0, 2000) } : {}),
-      ...(text ? { text: text.slice(0, 20_000) } : {}),
+      ...(text ? { text } : {}),
       ...(input.about?.trim() ? { about: input.about.trim().slice(0, 1000) } : {}),
       ...(input.desc?.trim() ? { desc: input.desc.trim().slice(0, 400) } : {}),
       ...(tags.length > 0 ? { tags } : {}),

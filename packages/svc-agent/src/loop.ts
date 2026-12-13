@@ -51,6 +51,7 @@ import { type AgentGate, agentChatPurpose, type GateRunSession, runPiInSandbox }
 import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { planMemoryReview } from "./memory-review.ts";
+import { PluginAgentTool } from "./plugin-tools.ts";
 import { stageRecapPreviews } from "./recap-previews.ts";
 import { eventMaterials, nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
 import { resumeSequence, typedContinuation } from "./resume.ts";
@@ -284,6 +285,7 @@ const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 const DECK_AUDIO_BLOB_TOOLS = new Set(["event_materials", "inspect_deck", "transcribe_audio", "synthesize_deck_article"]);
 
 function isToolAllowedForJob(tool: AgentTool, job: Pick<AgentJobRow, "uses" | "bot" | "holder" | "cap">): boolean {
+  if (tool instanceof PluginAgentTool) return job.uses?.includes(tool.capability) === true;
   if (tool.requiresBot === true && (!job.bot || job.bot.trim() === "")) {
     return false;
   }
@@ -2604,17 +2606,17 @@ export class AgentRunner {
       this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result: denied }, this.now());
       return `Owner rejected tool "${decision.tool}" (callId ${decision.callId}). Do not retry the rejected action; adjust or conclude cleanly.`;
     }
-    const tool = this.tools.get(decision.tool);
-    if (!tool || !this.offeredTools(job, run.lease).has(tool.name)) {
+    const toolCtx: ToolRunContext = {
+      ...this.buildToolContext(job, run, messages),
+      publication: { kind: "approved", callId: decision.callId },
+    };
+    const tool = this.tools.capture(toolCtx).get(decision.tool);
+    if (!tool || (tool instanceof PluginAgentTool && !tool.accepts(decision.callId))) {
       const errRes = { error: `unknown tool: ${decision.tool}` };
       this.store.appendEvent(job.id, "tool_result", { callId: decision.callId, tool: decision.tool, result: errRes }, this.now());
       return `Approved tool "${decision.tool}" could not be found. Proceed appropriately.`;
     }
     const parsedArgs = parseToolArgs(decision.input);
-    const toolCtx: ToolRunContext = {
-      ...this.buildToolContext(job, run, messages),
-      publication: { kind: "approved", callId: decision.callId },
-    };
     const flow = checkToolDestinationFlow(tool, parsedArgs, toolCtx, this.taint.current(job.id));
     if (!flow.ok) {
       const blocked = {
@@ -2650,13 +2652,19 @@ export class AgentRunner {
   }
 
   private offeredTools(job: AgentJobRow, lease?: RunLease): Set<string> {
-    const policy = job.profile ? this.hub?.routes().profiles?.[job.profile]?.capabilities : undefined;
-    const uses = policy ? narrowAiCapabilityUses({ capabilities: policy, plugins: [] }, job.uses).capabilities : job.uses;
-    const current = uses ? { ...job, uses } : job;
+    const profile = job.profile ? this.allowedProfile(job.payer, job.profile) : undefined;
+    const narrowed = profile && narrowAiCapabilityUses(profile, job.uses, job.plugins);
+    const current = narrowed ? { ...job, uses: narrowed.capabilities } : job;
     const allowedTools = new Set(
       this.tools
         .list(Boolean(job.bot))
-        .filter((t) => isToolAllowedForJob(t, current))
+        .filter((t) => {
+          if (t instanceof PluginAgentTool && narrowed) {
+            const governed = AI_QUERYABLE_PLUGINS.find((p) => p === t.plugin);
+            if (governed && !narrowed.plugins.includes(governed)) return false;
+          }
+          return isToolAllowedForJob(t, current);
+        })
         .map((t) => t.name),
     );
     if (job.plugins && !job.plugins.includes("archive")) allowedTools.delete("event_materials");
@@ -2876,6 +2884,7 @@ export class AgentRunner {
             : undefined;
         const citySite = this.getCitySite?.()?.trim();
 
+        const offeredTools = () => this.offeredTools(currentPiJob, run.lease);
         const gateSession: GateRunSession = {
           routine: run.routine && !approval && steers.length === 0,
           greeting,
@@ -2893,7 +2902,9 @@ export class AgentRunner {
           ...(currentPiJob.soul !== undefined || steers.length ? { soul: currentPiJob.soul ?? "" } : {}),
           ...(currentPiJob.plugins !== undefined ? { plugins: currentPiJob.plugins } : {}),
           ...(currentPiJob.pluginSchemas !== undefined ? { pluginSchemas: currentPiJob.pluginSchemas } : {}),
-          allowedTools: greeting ? new Set<string>() : this.offeredTools(currentPiJob, run.lease),
+          get allowedTools() {
+            return greeting ? new Set<string>() : offeredTools();
+          },
           ...(this.isFn ? { is: this.isFn } : {}),
           slot: parseSlot(currentPiJob.slot),
           think: currentPiJob.think,

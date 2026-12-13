@@ -3,6 +3,7 @@ import type { StandardSchemaV1 } from './standard-schema.ts';
 import { RawValue, SpecConfig } from '@cordisjs/spec';
 declare module 'cordis' {
     interface Context {
+        /** @internal */
         [Group.key]?: Group;
     }
 }
@@ -13,7 +14,9 @@ declare module 'cordis' {
 export declare class Group {
     ctx: Context;
     config: SpecConfig[];
+    /** @internal */
     static readonly key: unique symbol;
+    /** Standard Schema validator for a group's `SpecConfig[]` declarations. */
     static Config: StandardSchemaV1<SpecConfig[] | RawValue<SpecConfig[]>, SpecConfig[]>;
     /** The spec fiber of each child, by `id`. */
     private _children;

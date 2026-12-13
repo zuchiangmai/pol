@@ -3,7 +3,7 @@ import type { Layer, ModuleTable } from "@pol/boot";
 import type { AppSchemaEntry } from "@pol/command";
 import type { Context, Fiber } from "cordis";
 import { type CommandRuntime, startCommandRuntime } from "../runtime.ts";
-import { builtinPages, installedPage, orderPages, type TerminalPage } from "./pages.ts";
+import { builtinPages, installedPage, installedRevision, orderPages, type TerminalPage } from "./pages.ts";
 
 interface TerminalPages {
   readonly pages: Source<readonly TerminalPage[]>;
@@ -32,7 +32,7 @@ const provider = {
   inject: ["cliRunner"],
   apply(ctx: Context) {
     const pages = cell<readonly TerminalPage[]>([]);
-    const installed = new Map<string, { version: string; fiber: Fiber }>();
+    const installed = new Map<string, { revision: string; fiber: Fiber }>();
     ctx.provide("tuiPages", {
       pages,
       register(page) {
@@ -44,15 +44,17 @@ const provider = {
       async sync(entries) {
         const next = new Map(entries.flatMap((entry) => (entry.installed ? [[entry.installed.id, entry] as const] : [])));
         for (const [id, current] of installed) {
-          if (next.get(id)?.installed?.version === current.version) continue;
+          if (installedRevision(next.get(id)) === current.revision) continue;
           installed.delete(id);
           await current.fiber.dispose();
         }
         for (const [id, entry] of next) {
-          if (installed.has(id) || !entry.installed) continue;
+          if (installed.has(id)) continue;
+          const revision = installedRevision(entry);
+          if (!revision) continue;
           const fiber = ctx.use(terminalPage(installedPage(entry)));
           await fiber;
-          installed.set(id, { version: entry.installed.version, fiber });
+          installed.set(id, { revision, fiber });
         }
       },
     } satisfies TerminalPages);

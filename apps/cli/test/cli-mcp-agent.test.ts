@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { promisify } from "node:util";
 import { APP_CATALOG } from "@pol/bundle-cli/catalog";
 import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
 import { encodeHeld } from "@pol/contract/identity";
@@ -230,8 +232,8 @@ test("MCP tools expose meta-arguments and execute _dryRun without mutating state
     const init = await client.request<{ capabilities: { tools: unknown; resources: unknown } }>("initialize", {
       protocolVersion: "2025-03-26",
     });
-    expect(init.result?.capabilities.tools).toEqual({});
-    expect(init.result?.capabilities.resources).toEqual({});
+    expect(init.result?.capabilities.tools).toEqual({ listChanged: true });
+    expect(init.result?.capabilities.resources).toEqual({ listChanged: true });
 
     const list = await client.request<{
       tools: { name: string; inputSchema: { properties?: Record<string, { type?: string }> } }[];
@@ -583,5 +585,34 @@ test("MCP accepts its declared byte input and reports offline reads", async () =
   } finally {
     await client.close();
     fetchMock.mockRestore();
+  }
+}, 30_000);
+
+test("MCP follows external CLI switches and reads the first new note after observing an empty account", async () => {
+  const { cityDid, coordDid } = await seedCoordinator(dir);
+  const options = ["--local", "--dir", dir, "--city", cityDid];
+  const cli = (...args: string[]) =>
+    promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/main.ts"), ...args, ...options, "--no-daemon", "--json"]);
+  await cli("notes", "write", "--text", "first");
+  const client = startMcpHarness(options);
+  const list = async () =>
+    (await client.request<ToolCallRpcResult>("tools/call", { name: "notes.list", arguments: {} })).result?.structuredContent;
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26" });
+    await client.request("tools/list");
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [{ text: "first" }] } });
+    const created: { data: { did: string } } = JSON.parse((await cli("identity", "create", "--no-submit-plc")).stdout);
+    expect(created.data.did).not.toBe(coordDid);
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [] } });
+    const identity = await client.request<ToolCallRpcResult>("tools/call", { name: "identity.whoami", arguments: {} });
+    expect(identity.result?.structuredContent).toMatchObject({ ok: true, data: { active: { did: created.data.did } } });
+    await cli("notes", "write", "--text", "second");
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [{ text: "second" }] } });
+    await cli("identity", "signOut");
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [] } });
+    await cli("identity", "unlock", "--did", coordDid);
+    expect(await list()).toMatchObject({ ok: true, data: { notes: [{ text: "first" }] } });
+  } finally {
+    await client.close();
   }
 }, 30_000);

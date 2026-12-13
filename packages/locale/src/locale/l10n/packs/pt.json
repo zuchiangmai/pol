@@ -259,7 +259,13 @@
   "0dl4thmswmb": "Após a adição de arquivos e links públicos, trechos do conteúdo serão enviados à IA desta cidade.",
   "22ez43l6k25": "Traduzir a transcrição editada para {lang}?",
   "0i4jysg3lt3": "A transcrição editada será enviada à IA desta cidade.",
-  "1g7dq3q07td": "Tradução interrompida."
+  "1g7dq3q07td": "Tradução interrompida.",
+  "0zna1e6vthd": "Transcrições",
+  "0195qm9n4hb": "Perguntas na inscrição",
+  "0wp27exbnpf": "Apenas parte deste texto está disponível.",
+  "0yd352r67n4": "Colar como",
+  "0yasjxqgy4l": "Links e texto",
+  "1d8k1wwcrye": "O texto é muito longo. Encurte-o e tente novamente."
  },
  "beam": {
   "0g6lw8imbol": "Entrega em mãos",
@@ -3462,7 +3468,9 @@
   "1na4ch2avlf": "Em breve",
   "0978072cm89": "Praça",
   "1j6l5yzzuvg": "Link",
-  "1tiareauifx": "Arquivo"
+  "1tiareauifx": "Arquivo",
+  "0azchfhqzf2": "Transcrição",
+  "0195qm9n4hb": "Perguntas na inscrição"
  },
  "podcast": {
   "0ucrnaq8ot7": "Publique programas de podcast com um feed que qualquer pessoa pode assinar.",

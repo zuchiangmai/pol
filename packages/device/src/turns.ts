@@ -1,3 +1,5 @@
+import { wallClockNow } from "./now.ts";
+
 const STRETCH_MS = 12;
 
 const breathe = (): Promise<void> =>
@@ -10,7 +12,7 @@ const breathe = (): Promise<void> =>
     port2.postMessage(undefined);
   });
 
-export function stretch(ms: number = STRETCH_MS, now: () => number = () => Date.now()): { rest(): Promise<void> | undefined } {
+export function stretch(now: () => number = wallClockNow, ms: number = STRETCH_MS): { rest(): Promise<void> | undefined } {
   let since = now();
   return {
     rest() {

@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Cid, DRISL, encode, fromHex, type Header, recordCid, type Signer } from "@pol/zu";
+import { fromHex, type Header, recordCid, type Signer } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, it } from "vitest";
-import { KeyService, LinkService, type RecordClient, RecordClient as Records, reconcile, selfKey } from "../src/index.ts";
+import { KeyService, LinkService, type RecordClient, RecordClient as Records, selfKey } from "../src/index.ts";
 import { openNodeRecordDb } from "../src/node-storage.ts";
 import { ALICE, alice, BOB, bob, CITY, LINK, type Made, make, type Rig, rig, STORE, T } from "./rig.ts";
 
@@ -59,39 +59,73 @@ async function servedBodies(store: RecordClient): Promise<string[]> {
   return (await store.query({ by: ALICE, all: true })).filter((h) => h.body !== undefined).map((h) => h.cid.toString());
 }
 
-describe("invariants that do not hold yet: each test passes while its counterexample stands and fails once it is fixed", () => {
-  it.fails("a removal discards the body of every version it follows also when the version between them arrives after the removal", async () => {
+describe.each([
+  ["memory", memoryDevice],
+  ["SQLite", sqliteDevice],
+] as const)("%s body retention", (_name, open) => {
+  it("discards every ancestor when the missing version arrives after the removal", async () => {
     const [v1, v2, rm] = (await chain("ev/event", [{ val: 1 }, { val: 2 }, null])) as [Made, Made, Made];
-    const store = await memoryDevice();
+    const store = await open();
     for (const m of [v1, rm, v2]) await store.acceptAll([arrival(m)]);
     expect(await servedBodies(store)).toEqual([]);
   });
 
-  it.fails("a removal discards a body that two versions it follows share when they arrive one by one, as the paged store does", async () => {
+  it("discards a body shared by two removed versions delivered separately", async () => {
     const [v1, v2, rm] = (await chain("ev/event", [{ val: 0 }, { val: 0 }, null])) as [Made, Made, Made];
-    const store = await memoryDevice();
+    const store = await open();
     for (const m of [v1, v2, rm]) await store.acceptAll([arrival(m)]);
     expect(await servedBodies(store)).toEqual([]);
   });
 
-  it.fails("on a path that prunes, the body of a version two steps behind the current one is discarded also when the version between them arrives last", async () => {
+  it("keeps just the latest version and its parent on a pruned path when the parent arrives last", async () => {
     const [r0, r1, r2, r3] = (await chain("app/listing", [{ n: 0 }, { n: 1 }, { n: 2 }, { n: 3 }])) as [Made, Made, Made, Made];
-    const store = await memoryDevice();
+    const store = await open();
     for (const m of [r0, r1, r3, r2]) await store.acceptAll([arrival(m)]);
     expect(await servedBodies(store)).toEqual([r3.id, r2.id]);
   });
 
-  it.fails("on a path that prunes, a SQLite device discards a replaced body when the newest version arrives before its body, as the in-memory device does", async () => {
+  it("prunes when the latest version arrives before its body", async () => {
     const [r0, r1, r2] = (await chain("app/listing", [{ n: 0 }, { n: 1 }, { n: 2 }])) as [Made, Made, Made];
-    const store = await sqliteDevice();
+    const store = await open();
     for (const m of [r0, r1]) await store.acceptAll([arrival(m)]);
     await store.acceptAll([arrival(r2, false)]);
     await store.keepBodies([arrival(r2)]);
     expect(await servedBodies(store)).toEqual([r2.id, r1.id]);
   });
 
-  it.fails("reconcile drops a bridged service the host no longer lists whatever its name", () => {
-    const spec = Cid.of(DRISL, encode({ any: 1 }));
-    expect(reconcile(new Map([["constructor", spec]]), {}).drop).toEqual(["constructor"]);
+  it("keeps both direct parents of a merge and prunes their ancestors", async () => {
+    const [first, left] = (await chain("app/listing", [{ n: 0 }, { n: 1 }])) as [Made, Made];
+    const path = { by: ALICE, to: CITY, type: "app/listing", key: "k" };
+    const right = await make(alice, { ...path, at: T + 2, prev: [recordCid(first.header)] }, { n: 2 });
+    const prev = [recordCid(left.header), recordCid(right.header)].sort((a, b) => a.compare(b));
+    const merge = await make(alice, { ...path, at: T + 3, prev }, { n: 3 });
+    const store = await open();
+    for (const entry of [first, merge, left, right]) await store.acceptAll([arrival(entry)]);
+    expect(await servedBodies(store)).toEqual([merge.id, right.id, left.id]);
+  });
+
+  it("does not restore obsolete bodies on late delivery and leaves concurrent edits intact", async () => {
+    const [v1, v2, rm] = (await chain("ev/event", [{ val: 1 }, { val: 2 }, null])) as [Made, Made, Made];
+    const other = await make(alice, { by: ALICE, to: CITY, type: "ev/event", key: "k", at: T + 3 }, { val: 3 });
+    const store = await open();
+    await store.acceptAll([arrival(v1), arrival(other), arrival(rm)]);
+    await store.acceptAll([arrival(v2, false)]);
+    expect(await servedBodies(store)).toEqual([other.id]);
+    await store.keepBodies([arrival(v1), arrival(v2)]);
+    expect(await servedBodies(store)).toEqual([other.id]);
+    expect(await store.query({ by: ALICE, all: true })).toHaveLength(4);
+  });
+
+  it("drops a body only after every path that names it has lost its last live reference", async () => {
+    const [v1, rm] = (await chain("ev/event", [{ val: 1 }, null])) as [Made, Made];
+    const path = { by: ALICE, to: CITY, type: "ev/event", key: "other" };
+    const other = await make(alice, { ...path, at: T + 2 }, { val: 1 });
+    const last = await make(alice, { ...path, at: T + 3, prev: [recordCid(other.header)] }, null);
+    const store = await open();
+    await store.acceptAll([arrival(v1), arrival(other)]);
+    await store.acceptAll([arrival(rm)]);
+    expect(await store.hasBody(other.id)).toBe(true);
+    await store.acceptAll([arrival(last)]);
+    expect(await servedBodies(store)).toEqual([]);
   });
 });

@@ -1,6 +1,14 @@
 import { defineProperty, hyphenate } from './cosmokit.js';
 import { Service } from './service.js';
 import { createCallable, isObject, joinPrototype, symbols } from './utils.js';
+/** Numeric severity thresholds for log filtering. */
+export var LoggerLevel;
+(function (LoggerLevel) {
+    LoggerLevel[LoggerLevel["ERROR"] = 0] = "ERROR";
+    LoggerLevel[LoggerLevel["WARN"] = 1] = "WARN";
+    LoggerLevel[LoggerLevel["INFO"] = 2] = "INFO";
+    LoggerLevel[LoggerLevel["DEBUG"] = 3] = "DEBUG";
+})(LoggerLevel || (LoggerLevel = {}));
 // Serialize circular references and bigints, which `JSON.stringify()` rejects.
 function stringify(value) {
     const ancestors = [];
@@ -33,7 +41,8 @@ function safeFormat(value, format, reveal) {
     }
     return '[unformattable]';
 }
-export const defaultFormatters = {
+/** Built-in printf-style placeholder formatters used by `Logger.format()`. */
+const defaultFormatters = {
     s: (value) => String(value),
     d: (value) => Math.trunc(Number(value)),
     i: (value) => Math.trunc(Number(value)),
@@ -45,49 +54,64 @@ export const defaultFormatters = {
         return Logger.color(exporter, Logger.code(message.name, exporter.colors), value);
     },
 };
-function expandError(value, visited = new Set(), result = []) {
-    let cause, errors;
+function* expandError(value, visited = new Set()) {
     try {
         if (!(value instanceof Error)) {
-            result.push(value);
-            return result;
+            yield value;
+            return;
         }
         // each error is logged once, which also terminates a cyclic chain
         if (visited.has(value))
-            return result;
+            return;
         visited.add(value);
-        cause = value.cause;
-        if (!cause) {
-            const members = value['errors'];
-            // copy the members, so that a failed iteration does not leave a partial result
-            if (Array.isArray(members) && members.length)
-                errors = [...members];
+        const { cause } = value;
+        if (cause) {
+            yield* expandError(cause, visited);
+            yield value;
+            return;
+        }
+        for (let proto = Object.getPrototypeOf(value); proto; proto = Object.getPrototypeOf(proto)) {
+            const name = Object.getOwnPropertyDescriptor(proto, 'name')?.value;
+            if (name === 'AggregateError') {
+                const members = value['errors'];
+                if (Array.isArray(members) && members.length) {
+                    for (const error of members) {
+                        yield* expandError(error, visited);
+                    }
+                    return;
+                }
+                break;
+            }
+            else if (name === 'SuppressedError') {
+                if ('error' in value && 'suppressed' in value) {
+                    const { suppressed, error } = value;
+                    yield* expandError(suppressed, visited);
+                    yield* expandError(error, visited);
+                    return;
+                }
+                break;
+            }
         }
     }
-    catch {
-        result.push(value);
-        return result;
-    }
-    if (cause) {
-        expandError(cause, visited, result);
-        result.push(value);
-    }
-    else if (errors) {
-        for (const error of errors)
-            expandError(error, visited, result);
-    }
-    else {
-        result.push(value);
-    }
-    return result;
+    catch { }
+    yield value;
 }
+/** Named logging facade exposing `error`, `warn`, `info` and `debug` methods. */
 export class Logger {
     service;
+    /**
+     * Wrap `value` in ANSI color escape sequences according to `exporter.colors`, or stringify it when color output is disabled.
+     * @experimental
+     */
     static color(exporter, code, value, decoration = '') {
         if (!exporter.colors)
             return '' + value;
         return `\u001b[3${code < 8 ? code : '8;5;' + code}${exporter.colors >= 2 ? decoration : ''}m${value}\u001b[0m`;
     }
+    /**
+     * Compute a deterministic ANSI palette index for `name` based on color depth `level`.
+     * @experimental
+     */
     static code(name, level) {
         let hash = 0;
         for (let i = 0; i < name.length; i++) {
@@ -97,6 +121,12 @@ export class Logger {
         const colors = !level ? [] : level >= 2 ? c256 : c16;
         return colors[Math.abs(hash) % colors.length];
     }
+    /**
+     * Format `message` into text using `exporter.formatters` (falling back to
+     * built-in formatters) and truncating each line to `exporter.maxLength`
+     * (default `10240`).
+     * @experimental
+     */
     static format(exporter, message) {
         const args = message.args.slice();
         if (args[0] instanceof Error) {
@@ -136,10 +166,10 @@ export class Logger {
     constructor(options, service) {
         this.service = service;
         Object.assign(this, options);
-        this.error = this._method('error', 0 /* LoggerLevel.ERROR */);
-        this.info = this._method('info', 2 /* LoggerLevel.INFO */);
-        this.warn = this._method('warn', 1 /* LoggerLevel.WARN */);
-        this.debug = this._method('debug', 3 /* LoggerLevel.DEBUG */);
+        this.error = this._method('error', LoggerLevel.ERROR);
+        this.info = this._method('info', LoggerLevel.INFO);
+        this.warn = this._method('warn', LoggerLevel.WARN);
+        this.debug = this._method('debug', LoggerLevel.DEBUG);
     }
     _method(type, level) {
         return (...args) => {
@@ -187,9 +217,9 @@ export class Logger {
             return true;
         };
         const errors = [];
-        for (const exporter of service.exporters.values()) {
+        for (const exporter of service['exporters'].values()) {
             try {
-                const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? 2 /* LoggerLevel.INFO */;
+                const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO;
                 if (targetLevel < level)
                     continue;
                 const message = { sn, ts, type, level, name: this.name, ...this.meta, args };
@@ -216,18 +246,26 @@ export class Logger {
     _report(error) {
         const logger = this.service('logger');
         for (const value of expandError(error)) {
-            logger._dispatch('error', 0 /* LoggerLevel.ERROR */, [value], true);
+            logger._dispatch('error', LoggerLevel.ERROR, [value], true);
         }
     }
 }
-export const c16 = [6, 2, 3, 4, 5, 1];
-export const c256 = [
+/** ANSI 16-color palette indices used for logger name coloring. */
+const c16 = [6, 2, 3, 4, 5, 1];
+/** ANSI 256-color palette indices used for logger name coloring. */
+const c256 = [
     20, 21, 26, 27, 32, 33, 38, 39, 40, 41, 42, 43, 44, 45, 56, 57, 62,
     63, 68, 69, 74, 75, 76, 77, 78, 79, 80, 81, 92, 93, 98, 99, 112, 113,
     129, 134, 135, 148, 149, 160, 161, 162, 163, 164, 165, 166, 167, 168,
     169, 170, 171, 172, 173, 178, 179, 184, 185, 196, 197, 198, 199, 200,
     201, 202, 203, 204, 205, 206, 207, 208, 209, 214, 215, 220, 221,
 ];
+/**
+ * Built-in logging service installed as `ctx.logger`.
+ *
+ * Callable to create a named `Logger`, and exposes `error`, `warn`, `info` and
+ * `debug` directly using the caller fiber's derived name.
+ */
 export class LoggerService {
     bufferSize = 1000;
     buffer = [];
@@ -262,6 +300,10 @@ export class LoggerService {
         });
         return self;
     }
+    /**
+     * Register a log exporter that is removed on unload.
+     * @returns a disposer that removes the exporter.
+     */
     exporter(exporter) {
         return this.ctx.effect(() => {
             const id = ++this._snExporter;

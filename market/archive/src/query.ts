@@ -1,8 +1,8 @@
-import { stillTranslates } from "@pol/app-kit";
+import { type ArchiveTextKind, stillTranslates } from "@pol/app-kit";
 import type { ArcBlock, ArcChan, Archive, ArcTape, Block, Chan } from "./model.ts";
 
 export type WallRole = "whole" | "rec" | "minutes" | "plain";
-type WallKind = "deck" | "minutes" | "audio" | "video" | "image" | "file" | "post" | "link" | "text";
+export type WallKind = Exclude<ArcBlock["kind"], "report"> | "minutes";
 
 const WALL_RANK: Readonly<Record<WallRole, number>> = {
   whole: 0,
@@ -100,14 +100,23 @@ const isWebUrl = (u: string): boolean => {
 const MARKS = /^[\s\d.\-*•·、:：,，;；()（）[\]#>|+]*$/;
 
 interface ParsedIntakeEntry {
-  readonly kind: "link" | "text";
+  readonly kind: "link" | ArchiveTextKind;
   readonly title: string;
   readonly url?: string;
   readonly body?: string;
   readonly duplicate: boolean;
 }
 
-export function parseIntakeText(text: string, existingUrls: Iterable<string> = []): readonly ParsedIntakeEntry[] {
+export function pastedText(text: string, kind: ArchiveTextKind) {
+  const title = text.trimStart().split("\n", 1)[0]?.trim().slice(0, 60);
+  return title ? { kind, title, body: text } : undefined;
+}
+
+export function parseIntakeText(text: string, existingUrls: Iterable<string> = [], kind?: ArchiveTextKind): readonly ParsedIntakeEntry[] {
+  if (kind) {
+    const entry = pastedText(text, kind);
+    return entry ? [{ ...entry, duplicate: false }] : [];
+  }
   const existing = new Set([...existingUrls].map(urlKey));
   const seen = new Set<string>();
   const entries: ParsedIntakeEntry[] = [];

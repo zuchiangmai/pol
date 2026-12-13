@@ -1,4 +1,5 @@
 import { cell } from "@pol/app-kit/source";
+import { loadSlotPart } from "@pol/ui/lazy";
 import type {} from "@pol/ui-layout";
 import type {} from "@pol/ui-theme";
 import type { Context } from "cordis";
@@ -24,7 +25,7 @@ export function showHome<T>(ctx: Context, id: string, load: () => Promise<T>, st
       stop?.();
       stop = undefined;
     } else if (!stop) {
-      stop = ctx.slots.inject("main", () => later(load(), start, (error) => ctx.logger(id).warn(error)));
+      stop = ctx.slots.inject("main", () => loadSlotPart(ctx, load(), start, (error) => ctx.logger(id).warn(error)));
     }
   };
   ctx.on("theme/chosen", draw);
@@ -32,16 +33,4 @@ export function showHome<T>(ctx: Context, id: string, load: () => Promise<T>, st
     draw();
     return () => stop?.();
   }, "ui-desk.home");
-}
-
-function later<T>(loading: Promise<T>, start: (loaded: T) => () => void, warn: (err: unknown) => void): () => void {
-  let gone = false;
-  let stop = (): void => {};
-  void loading.then((loaded) => {
-    if (!gone) stop = start(loaded);
-  }, warn);
-  return () => {
-    gone = true;
-    stop();
-  };
 }

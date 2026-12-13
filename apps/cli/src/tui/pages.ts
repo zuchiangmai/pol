@@ -103,6 +103,7 @@ function material(cli: Client, block: Data): Item {
       const full = { ...block, ...record(data.block) };
       const lines = [
         stamp(cli, full.at),
+        full.incomplete ? "Only part of this text is available." : "",
         text(full.desc),
         text(full.body),
         text(full.url),
@@ -346,6 +347,11 @@ export async function loadPage(
       next: text(data.nextCursor),
     }),
   });
+}
+
+export function installedRevision(entry?: AppSchemaEntry): string | undefined {
+  if (!entry?.installed) return;
+  return JSON.stringify([entry.installed, entry.app, entry.title, entry.summary, entry.commands]);
 }
 
 export function installedPage(entry: AppSchemaEntry): TerminalPage {

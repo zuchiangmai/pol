@@ -1087,7 +1087,7 @@ export class SqliteCore {
     };
   }
 
-  putAll(batch: StoredBatch, nowMs = this.now()): void {
+  putAll(batch: StoredBatch, nowMs = this.now(), missingOnly = false): void {
     this.lastReceipt = undefined;
     const paths = new Map<string, { by: string; type: string; key: string }>();
     const putBody = this.stmt("insert into bodies (cid, bytes) values (?, ?) on conflict (cid) do update set bytes = excluded.bytes");
@@ -1097,8 +1097,9 @@ export class SqliteCore {
     let extraRecords: StoredRecord[] | undefined;
     let seqSpan: { readonly seqFrom: number; readonly seqTo: number } | undefined;
     let truncated = false;
-    this.driver.exec("begin");
+    this.driver.exec(missingOnly ? "begin immediate" : "begin");
     try {
+      if (missingOnly) batch = { ...batch, records: batch.records.filter((record) => !this.hasSync(record.cid)) };
       for (const [cid, bytes] of batch.bodies) putBody.run(cid, bytes);
       for (const cid of batch.dropped) delBody.run(cid);
       for (const rec of batch.records) {

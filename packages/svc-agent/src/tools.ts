@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { RECAP_BOT, RECAP_DEFAULT_DELAY, readTranscript, recapDelay } from "@pol/app-kit";
+import { ARCHIVE_TEXT_KINDS, ARCHIVE_TEXT_LIMIT, RECAP_BOT, RECAP_DEFAULT_DELAY, readTranscript, recapDelay } from "@pol/app-kit";
 import { type Live, readLive } from "@pol/boot/config";
 import type { AgentRoleId } from "@pol/contract/svc/agent";
 import type { Storage } from "@pol/host";
@@ -42,6 +42,7 @@ import {
 import { eventRequest } from "./event-request.ts";
 import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
+import { type AgentToolAccess, PluginAgentTool } from "./plugin-tools.ts";
 import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials } from "./recap-sources.ts";
 import type { PublicationAuthority } from "./receipts.ts";
@@ -136,6 +137,7 @@ export interface AgentTool {
   readonly name: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
+  readonly order?: number;
   readonly requiresBot?: boolean;
   readonly needsApproval?: boolean | ((input: Record<string, unknown>, ctx: ToolRunContext) => boolean);
   readonly destination?: ToolDestination;
@@ -411,8 +413,7 @@ export function proposeActionsDestination(input: Record<string, unknown>, ctx: T
   return new Set([ownerDid]);
 }
 
-const boundTaints = new WeakMap<AgentTool, SessionTaintTracker>();
-const boundAttachmentStores = new WeakMap<AgentTool, HostAttachmentStore>();
+const builtinBindings = new WeakMap<AgentTool, { taint: SessionTaintTracker; attachments: HostAttachmentStore }>();
 
 export interface BuiltinToolOptions {
   readonly imageTimeoutMs?: Live<number>;
@@ -703,6 +704,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const searchRecords: AgentTool = {
     name: "search_records",
+    order: -1,
     description: "Search public city records and your own records with optional type, author DID, text query, and cursor pagination.",
     parameters: {
       type: "object",
@@ -887,6 +889,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const updatePlan: AgentTool = {
     name: "update_plan",
+    order: -2,
     description: "Update the live checklist of workflow steps shown on the task card.",
     parameters: {
       type: "object",
@@ -936,6 +939,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const askOwner: AgentTool = {
     name: "ask_owner",
+    order: 1,
     description: "Pause the task and ask the owner a concise multiple-choice clarifying question.",
     parameters: {
       type: "object",
@@ -1684,6 +1688,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const subagents: AgentTool = {
     name: "subagents",
+    order: 2,
     description:
       "Delegate up to three analyses in parallel, or chain reviews with {previous}. Supply self-contained briefs. Children use this task's budget without tools or chat history. After an interruption, use recover without tasks to inspect the last batch before retrying. Verify results before delivery.",
     parameters: {
@@ -2163,8 +2168,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       required: ["title"],
       properties: {
         title: { type: "string", description: "Archive item title (max 120 chars)." },
-        kind: { type: "string", enum: ["note", "link", "quote"], description: "Item kind (defaults to note)." },
-        text: { type: "string", description: "Text body for note/quote items." },
+        kind: { type: "string", enum: [...ARCHIVE_TEXT_KINDS, "link"], description: "Item kind (defaults to text)." },
+        text: { type: "string", maxLength: ARCHIVE_TEXT_LIMIT, description: "Body of the text, transcript, or sign-up questions." },
         url: { type: "string", description: "URL for link items." },
         about: { type: "string", description: "Optional summary." },
         desc: { type: "string", description: "Optional short description." },
@@ -2191,11 +2196,11 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const key = typeof input.key === "string" ? input.key : undefined;
       if (
         title.trim().length > 120 ||
-        (text?.trim().length ?? 0) > 20_000 ||
+        (text?.length ?? 0) > ARCHIVE_TEXT_LIMIT ||
         (url?.trim().length ?? 0) > 2000 ||
         (about?.trim().length ?? 0) > 1000 ||
         (desc?.trim().length ?? 0) > 400 ||
-        (tags?.length ?? 0) > 20 ||
+        (tags?.length ?? 0) > 12 ||
         tags?.some((tag) => tag.trim().length > 40)
       ) {
         return { published: false, error: "This item is too long. Review it before publishing." };
@@ -2247,8 +2252,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   ];
 
   for (const tool of builtinTools) {
-    boundTaints.set(tool, taint);
-    boundAttachmentStores.set(tool, attachments);
+    builtinBindings.set(tool, { taint, attachments });
   }
 
   return builtinTools;
@@ -2256,6 +2260,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
 export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
+  private readonly builtins = new Set<string>();
   readonly taint: SessionTaintTracker;
   readonly attachments: HostAttachmentStore;
 
@@ -2263,21 +2268,37 @@ export class ToolRegistry {
     let discovered = taint;
     let discoveredAttachments = attachments;
     for (const tool of initial) {
-      if (!discovered) discovered = boundTaints.get(tool);
-      if (!discoveredAttachments) discoveredAttachments = boundAttachmentStores.get(tool);
+      const binding = builtinBindings.get(tool);
+      if (binding) {
+        discovered ??= binding.taint;
+        discoveredAttachments ??= binding.attachments;
+      }
+      this.register(tool);
     }
     this.taint = discovered ?? new SessionTaintTracker();
     this.attachments = discoveredAttachments ?? new HostAttachmentStore();
-    for (const tool of initial) {
-      this.tools.set(tool.name, tool);
-    }
   }
 
   register(tool: AgentTool): () => void {
+    const previous = this.tools.get(tool.name);
+    if (previous instanceof PluginAgentTool || (tool instanceof PluginAgentTool && (previous || this.builtins.has(tool.name)))) {
+      throw new Error(`Agent tool "${tool.name}" is already registered.`);
+    }
+    if (builtinBindings.has(tool)) this.builtins.add(tool.name);
     this.tools.set(tool.name, tool);
     return () => {
       if (this.tools.get(tool.name) === tool) this.tools.delete(tool.name);
+      if (tool instanceof PluginAgentTool) tool.dispose();
     };
+  }
+
+  capture(access?: AgentToolAccess): ReadonlyMap<string, AgentTool> {
+    const snapshot = new Map<string, AgentTool>();
+    for (const [name, tool] of this.tools) {
+      if (access?.allowedTools && !access.allowedTools.has(name)) continue;
+      if (tool instanceof PluginAgentTool ? access && tool.allows(access) : this.builtins.has(name)) snapshot.set(name, tool);
+    }
+    return snapshot;
   }
 
   get(name: string): AgentTool | undefined {

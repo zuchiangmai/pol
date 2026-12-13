@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cell } from "@pol/app-kit";
+import { ARCHIVE_TEXT_LIMIT, cell } from "@pol/app-kit";
 import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
@@ -485,6 +485,51 @@ const rowOf = (box: HTMLElement, name: string): Element | undefined =>
   [...box.querySelectorAll(".ar-kv > div")].find((r) => r.querySelector("dt")?.textContent === name);
 const topicsOn = (box: HTMLElement) => [...box.querySelectorAll(".ar-ins .ar-in")].map((x) => x.getAttribute("href"));
 const headings = (box: HTMLElement) => [...box.querySelectorAll(".ar-bside .ar-side-h")].map((x) => x.textContent);
+
+test("editing a transcript keeps whitespace and rejects an oversized paste without losing the draft", async () => {
+  const asked: unknown[][] = [];
+  const box = await drawWith(`c/${data.EVENT}/b/${data.TEXT}`, data.TEXT, { by: data.ME, kind: "transcript" }, asked);
+  const editor = box.querySelector<HTMLElement>('.ar-text[data-edit="body"]');
+  if (!editor) throw new Error("Missing transcript editor");
+  const change = async (text: string) => {
+    await act(async () => {
+      editor.textContent = text;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      editor.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+  };
+  const long = "a".repeat(ARCHIVE_TEXT_LIMIT + 1);
+  await change(long);
+  expect(editor.textContent === long).toBe(true);
+  expect(editor.dataset.flag).toBe("正文太长，请缩短后重试。");
+  expect(asked.some((entry) => entry[0] === "edit")).toBe(false);
+  const revised = `\n  ${"a".repeat(200_001)}\nLast line\n`;
+  await change(revised);
+  const writes = asked.filter((entry) => entry[0] === "edit");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.[4] === revised).toBe(true);
+});
+
+test.each([
+  ["transcript", "转写稿"],
+  ["questions", "报名提问"],
+] as const)("shows a %s once, with a label and a partial-copy warning only when needed", async (kind, label) => {
+  const body = `Start\n${"长文".repeat(12_000)}Last line`;
+  const show = (incomplete: boolean) =>
+    drawWith(`c/${data.EVENT}/b/${data.TEXT}`, data.TEXT, {
+      kind,
+      body,
+      ...(incomplete ? { incomplete: true as const } : {}),
+    });
+  const partial = await show(true);
+  expect(partial.querySelector(".ar-bside [role=status]")?.textContent).toBe("目前只能查看部分正文。");
+  await unmount();
+  const box = await show(false);
+  expect(box.querySelector(".ar-bside .ar-who")?.textContent).toBe(label);
+  expect(box.querySelector(".ar-bside [role=status]")).toBeNull();
+  expect(box.querySelector(".ar-bview .ar-text")?.textContent === body).toBe(true);
+  expect(box.querySelector(".ar-bside")?.textContent).not.toContain("Last line");
+});
 
 test("a visitor's material waiting to be taken in: 待收录 on its card and page, and the host takes it in or turns it away", async () => {
   const VISITOR = "did:zu:visitorvisitorvisit";

@@ -120,7 +120,7 @@ interface AppTileProps {
 
 function AppTile({ app, here, useLooks, useTile, openApp, warmApp, activateApp }: AppTileProps): ReactNode {
   const look = useLooks((looks): Look | undefined => looks[app.id]);
-  const said = useTile(app.name, (tile) => tile);
+  const said = useTile(app.uiKey ?? app.name, (tile) => tile);
   if (look === undefined || !hasTile(look) || !tileFor(look, here)) return null;
   const marks = tileMarks(app.title, look.error, said, app.name);
   const colors = markColors(look);

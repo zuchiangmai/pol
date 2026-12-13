@@ -553,7 +553,7 @@ export async function resolveAllSchemas(
   flags: { readonly dir?: string; readonly city?: string },
 ): Promise<readonly AppSchemaEntry[]> {
   const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
-  if (resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir)) {
+  if (resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir, flags.city)) {
     return resolver.loadDynamicSchemas({
       dir: dataDir,
       ...(flags.city !== undefined && flags.city.trim() !== "" ? { city: flags.city.trim() } : {}),
@@ -647,7 +647,7 @@ async function emitSchema(flags: GlobalCliFlags, resolver: CliSchemaResolver, io
     const outcome = missingAppOutcome(appName);
     const dataDir = resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
     const candidates =
-      resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir)
+      resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir, flags.city)
         ? (await resolveAllSchemas(resolver, flags)).map((item) => item.app)
         : resolver.catalog.map((item) => item.app);
     const suggestion = suggestClosest(appName, candidates);
@@ -869,7 +869,7 @@ export async function prepareCliCommand(
   if (flags.list && !appName) {
     const dataDir = overrides?.dataDir ?? resolve(flags.dir && flags.dir.trim() !== "" ? flags.dir.trim() : defaultDataDir());
     let catalog: readonly AppCatalogMeta[] = resolver.catalog;
-    if (resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir)) {
+    if (resolver.loadDynamicSchemas && hasMarketplaceStateOnDisk(dataDir, flags.city)) {
       const schemas = await resolveAllSchemas(resolver, flags);
       catalog = schemas
         .filter((entry) => entry.installed || resolver.findAppMeta(entry.app))

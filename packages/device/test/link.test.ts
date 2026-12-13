@@ -48,6 +48,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await device.fiber.dispose();
+  vi.useRealTimers();
 });
 
 test("each word has one next step, and a word that is not known is refused like deny", () => {
@@ -123,6 +124,113 @@ test("after failing for long enough the link is down: requests fail at once, one
   await vi.waitFor(() => expect(device.link.state).toBe("up"));
   expect(states).toEqual(["retrying", "down", "up"]);
   expect((await failure(device.link.request("/.well-known/zu-recs?by=x"))).word).toBe("none");
+});
+
+test("a successful request cancels a scheduled probe without disabling recovery on a later outage", async () => {
+  vi.useFakeTimers();
+  probe = text(503, "unavailable");
+  device.link.lost();
+  await device.link.request("/.well-known/zu-recs");
+  await vi.advanceTimersByTimeAsync(CONFIG.downAfterMs + CONFIG.retryMaxMs);
+  expect(asked).toEqual(["GET /.well-known/zu-recs"]);
+  expect(states).toEqual(["retrying", "up"]);
+
+  probe = text(200, "back");
+  device.link.lost();
+  await vi.advanceTimersByTimeAsync(CONFIG.retryBaseMs);
+  expect(states).toEqual(["retrying", "up", "retrying", "up"]);
+  expect(asked).toEqual(["GET /.well-known/zu-recs", "GET /.well-known/zu-svc"]);
+});
+
+test("an outstanding probe cannot mark a recovered host offline when its deadline expires", async () => {
+  vi.useFakeTimers();
+  probe = () => new Promise<Response>(() => {});
+  device.link.lost();
+  await vi.advanceTimersByTimeAsync(CONFIG.retryBaseMs);
+  expect(asked).toEqual(["GET /.well-known/zu-svc"]);
+  await device.link.request("/.well-known/zu-recs");
+  await vi.advanceTimersByTimeAsync(CONFIG.deadlineMs + CONFIG.downAfterMs);
+  expect(states).toEqual(["retrying", "up"]);
+  expect(device.link.state).toBe("up");
+});
+
+test("a caller can still cancel its live response after the headers restored the link", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const cancelled = vi.fn();
+  device.on(
+    "link/fetch",
+    (request) => {
+      request.signal.addEventListener("abort", cancelled);
+      return undefined;
+    },
+    true,
+  );
+  device.link.lost();
+  await device.link.fetch("http://host.test/.well-known/zu-live", { signal: controller.signal });
+  expect(cancelled).not.toHaveBeenCalled();
+  controller.abort();
+  expect(cancelled).toHaveBeenCalledOnce();
+  expect(device.link.state).toBe("up");
+});
+
+test("live reads keep a transport signal independent of the temporary request, until cancellation or plugin unload", async () => {
+  const ctx = new Context();
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (_request, init) => {
+    signals.push(init?.signal);
+    return new Response();
+  });
+  try {
+    const owner = ctx.use(LinkService, CONFIG);
+    await owner;
+    const url = new URL("/.well-known/zu-live", CONFIG.origin);
+    const controller = new AbortController();
+    await ctx.link.fetch(url, { signal: controller.signal });
+    await ctx.link.fetch(url);
+    expect(signals.map((s) => s?.aborted)).toEqual([false, false]);
+    controller.abort();
+    expect(signals.map((s) => s?.aborted)).toEqual([true, false]);
+    await owner.dispose();
+    expect(signals.map((s) => s?.aborted)).toEqual([true, true]);
+  } finally {
+    transport.mockRestore();
+    await ctx.fiber.dispose();
+  }
+});
+
+test("an input request retains its own cancellation signal", async () => {
+  const controller = new AbortController();
+  const request = new Request(new URL("/.well-known/zu-recs", CONFIG.origin), { signal: controller.signal });
+  controller.abort();
+  await expect(device.link.fetch(request)).rejects.toMatchObject({ name: "AbortError" });
+  expect(asked).toEqual([]);
+  expect(states).toEqual([]);
+});
+
+test("stopping the link cancels pending reads without scheduling a retry or declaring an outage", async () => {
+  vi.useFakeTimers();
+  answers = [() => new Promise<Response>(() => {})];
+  const link = device.link;
+  const read = failure(link.request("/.well-known/zu-recs"));
+  await device.fiber.dispose();
+  await vi.advanceTimersByTimeAsync(CONFIG.deadlineMs * 2);
+  expect(await read).toMatchObject({ name: "AbortError" });
+  expect(asked).toEqual(["GET /.well-known/zu-recs"]);
+  expect(states).toEqual([]);
+});
+
+test("aborting a request during backoff cancels its retry without another network call", async () => {
+  vi.useFakeTimers();
+  answers = [text(429, "busy")];
+  const controller = new AbortController();
+  const outcome = failure(device.link.request("/.well-known/zu-recs", { signal: controller.signal }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(asked).toHaveLength(1);
+  controller.abort();
+  expect(await outcome).toMatchObject({ name: "AbortError" });
+  await vi.advanceTimersByTimeAsync(CONFIG.deadlineMs);
+  expect(asked).toHaveLength(1);
 });
 
 test("the link says it is down when the time is up, even while its probe is waiting to ask again", async () => {

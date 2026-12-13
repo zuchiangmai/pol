@@ -106,7 +106,7 @@ export function fields<T extends object>(shape: { [K in keyof T]-?: Field<T[K]> 
     }
     for (const [key, child] of Object.entries(shape) as [string, Field<unknown>][]) {
       try {
-        const value = child((raw as Record<string, unknown>)[key]);
+        const value = child(Object.hasOwn(raw, key) ? (raw as Record<string, unknown>)[key] : undefined);
         if (!getMeta(child) && volatileEntries(value).length > 0) {
           issues.push({ message: FIXED_PATH_ERR, path: [key] });
           continue;

@@ -67,6 +67,10 @@ export class Services {
   }
 }
 
+function guardOf({ wards }: Provider, call: string) {
+  return wards && Object.hasOwn(wards, call) ? wards[call] : undefined;
+}
+
 function authOf(opts: Pick<HandlerOptions, "keys" | "nonces" | "origins" | "dev">): AuthOptions {
   return {
     isCurrentKey: (by, pub) => opts.keys.isCurrentKey(by, pub),
@@ -140,7 +144,7 @@ export const svcList: Endpoint<
         let count = 0;
         for (const [callName, callDesc] of Object.entries(p.description.calls)) {
           if (!passAllowsCall(resolved.grant, p.description.name, callName)) continue;
-          const guard = p.wards?.[callName];
+          const guard = guardOf(p, callName);
           if (guard && !guard.allows(resolved.giver)) continue;
           calls[callName] = callDesc;
           count++;
@@ -185,7 +189,7 @@ export const svcCall: Endpoint<
       return failure("bad", COMMON_ERRORS.bad, to === null ? "give to: this host runs several cities" : "no such city here");
     const provider = services.get(city, service);
     const d = provider?.description;
-    if (!provider || !d || !(call in d.calls)) return failure("none", COMMON_ERRORS.none);
+    if (!provider || !d || !Object.hasOwn(d.calls, call)) return failure("none", COMMON_ERRORS.none);
 
     const caller = await askingAuth(req, authOf(opts), { allowPass: true });
     let effectiveAsker: string | undefined;
@@ -209,7 +213,7 @@ export const svcCall: Endpoint<
         });
       return failure("deny", COMMON_ERRORS.deny);
     }
-    const callWard = provider.wards?.[call];
+    const callWard = guardOf(provider, call);
     if (callWard && !callWard.allows(effectiveAsker)) {
       return failure("deny", COMMON_ERRORS.deny, callWard.reason);
     }

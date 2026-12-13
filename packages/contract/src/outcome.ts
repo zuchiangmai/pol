@@ -176,11 +176,7 @@ export function commandDescriptorOf(spec: CommandMeta): CommandDescriptor {
 
 /** Extracts a pure JSON-serializable `CommandDescriptorMap` from a command map. */
 export function commandDescriptorsOf(commands: Readonly<Record<string, CommandMeta>>): CommandDescriptorMap {
-  const out: Record<string, CommandDescriptor> = {};
-  for (const [name, spec] of Object.entries(commands)) {
-    out[name] = commandDescriptorOf(spec);
-  }
-  return out;
+  return Object.fromEntries(Object.entries(commands).map(([name, spec]) => [name, commandDescriptorOf(spec)]));
 }
 
 /** Converts an app's commands (runtime `CommandMap` or precompiled `CommandDescriptorMap`) into MCP/AI JSON Schema tool specs. */

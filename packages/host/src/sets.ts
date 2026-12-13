@@ -27,6 +27,7 @@ export class DiffSets {
   private readonly kept = new Map<string, Kept>();
   private applied: number;
   private appliedFrontier: number;
+  private historyEpoch: number;
   private items = 0;
 
   /**
@@ -40,6 +41,7 @@ export class DiffSets {
     this.catchUpRows = catchUpRows;
     this.applied = storage.catalog.lastAdded();
     this.appliedFrontier = storage.catalog.lastFrontierSeq();
+    this.historyEpoch = storage.historyEpoch;
   }
 
   /** How many sets, and how many items of them, are kept now. */
@@ -104,8 +106,10 @@ export class DiffSets {
     const catalog = this.storage.catalog;
     const last = catalog.lastAdded();
     const lastFrontier = catalog.lastFrontierSeq();
-    if (last <= this.applied && lastFrontier <= this.appliedFrontier) return;
-    if (last - this.applied > this.catchUpRows || this.kept.size === 0) {
+    const forgotten = this.historyEpoch !== this.storage.historyEpoch;
+    if (!forgotten && last <= this.applied && lastFrontier <= this.appliedFrontier) return;
+    if (forgotten || last - this.applied > this.catchUpRows || this.kept.size === 0) {
+      this.historyEpoch = this.storage.historyEpoch;
       this.kept.clear();
       this.items = 0;
       this.applied = last;

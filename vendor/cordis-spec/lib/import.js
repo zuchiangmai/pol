@@ -34,11 +34,38 @@ export function unwrapExports(exports) {
         return exports;
     return exports.default ?? exports;
 }
+function defaultBase() {
+    const runtime = globalThis.process;
+    if (!runtime?.cwd)
+        return import.meta.url;
+    const base = new URL('file:///');
+    base.pathname = runtime.cwd().replace(/\\/g, '/').replace(/%/g, '%25') + '/';
+    return base.href;
+}
+function asPath(path) {
+    if (!path.startsWith('file:'))
+        return path.replace(/\\/g, '/');
+    return decodeURIComponent(new URL(path).pathname).replace(/^\/(?=[a-z]:\/)/i, '');
+}
 export function importModule(name, baseUrl, getStack) {
+    const anchor = baseUrl ?? defaultBase();
+    const parent = importer ? anchor : import.meta.url;
     return composeError(async (info) => {
         info.offset += 3;
         if (importer)
             return await importer(name, baseUrl, {});
-        return await import(__rewriteRelativeImportExtension(/* @vite-ignore */ name.startsWith('.') && baseUrl ? new URL(name, baseUrl).href : name));
-    }, getStack);
+        return await import(__rewriteRelativeImportExtension(/* @vite-ignore */ name.startsWith('.') ? new URL(name, anchor).href : name));
+    }, getStack).catch((error) => {
+        if (!(error instanceof Error) || Reflect.get(error, 'code') !== 'ERR_MODULE_NOT_FOUND')
+            throw error;
+        const [first, ...hints] = error.message.split('\n');
+        const match = first.match(/^(Cannot find (?:module|package) '.*') imported from (.*)$/);
+        if (!match || asPath(match[2]) !== asPath(parent))
+            throw error;
+        const result = new ModuleNotFoundError(name, [match[1], ...hints].join('\n'));
+        const frames = getStack?.() ?? [];
+        if (frames.length)
+            result.stack = [`${result.name}: ${result.message}`, ...frames].join('\n');
+        throw result;
+    });
 }

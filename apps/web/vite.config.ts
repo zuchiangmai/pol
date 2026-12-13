@@ -299,6 +299,16 @@ export default defineConfig({
               minSize: 0,
             },
             {
+              debugName: "workshop",
+              name: (id) => {
+                const entry = /[\\/]packages[\\/]bundle-device[\\/]src[\\/]workshop[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/]/.exec(id);
+                return entry ? `workshop-${entry[1]}-${entry[2]}` : null;
+              },
+              priority: 27,
+              minSize: 0,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: "boot-device",
               test: (id) => !L10N_DYNAMIC.test(id) && !CITY_KERNEL_PKG.test(id) && BOOT_DEVICE_PKG.test(id),
               priority: 26,

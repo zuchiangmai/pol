@@ -51,6 +51,7 @@ import { AgentGate, agentBilling } from "./gate.ts";
 import { describeStop } from "./interruption.ts";
 import { type AgentChatRequest, type AgentCompleter, AgentRunner, type StartAttachmentInput } from "./loop.ts";
 import { ManuscriptWriterScheduler } from "./manuscript-writer.ts";
+import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { recapStillPublic } from "./recap-sources.ts";
 import { resolveJobOwner } from "./roles.ts";
 import { RoutineScheduler } from "./routines.ts";
@@ -80,6 +81,7 @@ import {
 declare module "cordis" {
   interface Context {
     agent: AgentHostService;
+    tools: AgentToolsService;
   }
 }
 
@@ -1053,6 +1055,21 @@ export function summarizeCityServices(services: Services | undefined, city: stri
   return out;
 }
 
+export class AgentToolsService extends Service {
+  private readonly registry: ToolRegistry;
+  private readonly city: string;
+
+  constructor(ctx: Context, registry: ToolRegistry, city: string) {
+    super(ctx, "tools");
+    this.registry = registry;
+    this.city = city;
+  }
+
+  register(spec: AgentToolRegistration) {
+    return this.ctx.effect(() => this.registry.register(new PluginAgentTool(this.city, spec)), `tools.register(${spec.name})`);
+  }
+}
+
 export class AgentHostService extends Service {
   private readonly tools: ToolRegistry;
 
@@ -1231,6 +1248,7 @@ export function apply(ctx: Context, config: Config): void {
   );
 
   hostSvc = new AgentHostService(ctx, tools);
+  new AgentToolsService(ctx, tools, city);
 
   const {
     provider: svc,

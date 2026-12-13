@@ -21,6 +21,8 @@ const ALLOWED_NODE_FILES = new Set([
   "scripts/check-commits.ts",
   "scripts/check-words.ts",
   "scripts/test-affected.ts",
+  "scripts/test-cordis-plugins.ts",
+  "scripts/test-cordis.ts",
   "scripts/test-local.ts",
   "scripts/verify-static.ts",
   "scripts/pack-cli.ts",

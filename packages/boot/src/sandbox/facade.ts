@@ -1,5 +1,5 @@
 import { Cid } from "@pol/zu";
-import { type Component, Context, Fiber, Service } from "cordis";
+import { type Component, Context, Fiber, getTraceable, locate, Service } from "cordis";
 
 /** The members of a service that app plugins may use. */
 export const appSurface: unique symbol = Symbol.for("pol.appSurface");
@@ -70,7 +70,8 @@ export function facade(
               const cleanup: unknown = Reflect.apply(fn as () => unknown, undefined, []);
               if (typeof cleanup !== "function") return () => {};
               return () => {
-                Reflect.apply(cleanup as () => unknown, undefined, []);
+                const result: unknown = Reflect.apply(cleanup as () => unknown, undefined, []);
+                if (result instanceof Promise) return result.then(() => undefined);
               };
             },
             typeof name === "string" ? name : undefined,
@@ -85,7 +86,7 @@ export function facade(
         return (name: unknown, surface: unknown) => {
           if (typeof name === "string" && name.startsWith("model.")) {
             if (!modelName) {
-              throw new SandboxError("only pol's own apps hand a model to the page");
+              throw new SandboxError("this plugin cannot provide a page model");
             }
             const expected = `model.${modelName}`;
             if (name !== expected) {
@@ -114,6 +115,9 @@ export function facade(
           if (typeof name !== "string" || !DOMAIN_NAME.test(name)) {
             throw new SandboxError(`apps may only provide model.<ownName> or domain.<name> services (got ${String(name)})`);
           }
+          if (modelName && name !== `domain.${modelName}`) {
+            throw new SandboxError(`${modelName} may only provide domain.${modelName} (got ${name})`);
+          }
           const dispose = ctx.provide(name, domainSurface(name, surface));
           return () => {
             dispose();
@@ -121,7 +125,8 @@ export function facade(
         };
       }
       if (!declared.has(prop)) throw new SandboxError(`${ctx.fiber.name} did not inject ${prop}`);
-      return surfaceOf(ctx.get(prop), prop);
+      const service = Object.hasOwn(ctx.fiber.inject, prop) ? getTraceable(ctx, locate(ctx, prop)?.impl?.value) : ctx.get(prop);
+      return surfaceOf(service, prop);
     },
     set(_target, prop) {
       throw new SandboxError(`ctx is read-only; cannot set ${String(prop)}`);
@@ -148,21 +153,23 @@ export function facade(
   return view as Context;
 }
 
+function serviceMember(value: unknown, receiver: unknown, name: string): unknown {
+  if (typeof value !== "function") return checked(value, name);
+  return (...args: unknown[]) => {
+    const out: unknown = Reflect.apply(value, receiver, args);
+    return out instanceof Promise ? out.then((v: unknown) => checked(v, name)) : checked(out, name);
+  };
+}
+
 function surfaceOf(service: unknown, name: string): unknown {
-  if (service === undefined) return undefined;
-  if (service === null || typeof service !== "object") return service;
+  if (service === null || typeof service !== "object") return serviceMember(service, undefined, name);
   const allowed = new Set(isAppFacing(service) ? service[appSurface] : []);
   return new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       if (typeof prop !== "string" || !allowed.has(prop)) {
         throw new SandboxError(`service ${name} does not offer ${String(prop)} to apps`);
       }
-      const value: unknown = Reflect.get(service, prop, service);
-      if (typeof value !== "function") return checked(value, name);
-      return (...args: unknown[]) => {
-        const out: unknown = Reflect.apply(value, service, args);
-        return out instanceof Promise ? out.then((v: unknown) => checked(v, name)) : checked(out, name);
-      };
+      return serviceMember(Reflect.get(service, prop, service), service, name);
     },
     set(_target, prop) {
       throw new SandboxError(`service ${name} is read-only; cannot set ${String(prop)}`);

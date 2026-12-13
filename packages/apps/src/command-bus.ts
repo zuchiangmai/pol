@@ -1,5 +1,5 @@
 import type { PolLoader } from "@pol/boot";
-import { type AppFacing, appSurface, SandboxError, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
+import { type AppFacing, appSurface, type PreparedWorkerPlugin, SandboxError } from "@pol/boot/sandbox";
 import type { AppCommandBus, AppCommandInvokeOptions, AppCommandSummary } from "@pol/contract/app";
 import { SHORT_NAME } from "@pol/contract/market";
 import {
@@ -8,9 +8,10 @@ import {
   type ActionOutcome,
   actionErrorOf,
   type CommandDescriptor,
-  type CommandDescriptorMap,
   type CommandEnv,
   type CommandMap,
+  type CommandSpec,
+  commandDescriptorOf,
   commandDescriptorsOf,
   commandToolsJsonSchema,
   type IdempotencyEntry,
@@ -20,20 +21,15 @@ import {
 } from "@pol/contract/outcome";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import type { Context } from "cordis";
-import type { AppStatus, AppsService } from "./index.ts";
+import type { AppsService } from "./index.ts";
 
-const SYSTEM_COMMAND_APPS: readonly string[] = [
-  "hall",
-  "identity",
-  "log",
-  "notes",
-  "passport",
-  "push",
-  "services",
-  "upgrade",
-  "vault",
-  "workshop",
-];
+interface ResolvedCommands {
+  readonly key: string;
+  readonly app: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly commands: CommandMap;
+}
 
 const VALID_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set([
   "invalid",
@@ -120,9 +116,9 @@ function toMapField(raw: unknown): MapFieldDescription {
   return { type: "map" };
 }
 
-function workerDescriptorsToCommandDescriptors(raw: Readonly<Record<string, WorkerCommandDescriptor>>): CommandDescriptorMap {
-  const out: Record<string, CommandDescriptor> = {};
-  for (const [name, desc] of Object.entries(raw)) {
+export function workerCommands(app: string, prepared: PreparedWorkerPlugin, retire: () => Promise<void>): CommandMap {
+  const out: Record<string, CommandSpec> = {};
+  for (const [name, desc] of Object.entries(prepared.commands())) {
     const retField = desc.ret !== undefined && isPlainRecord(desc.ret) && desc.ret.type === "map" ? toMapField(desc.ret) : undefined;
     out[name] = {
       doc: desc.doc,
@@ -131,6 +127,14 @@ function workerDescriptorsToCommandDescriptors(raw: Readonly<Record<string, Work
       ...(retField ? { ret: retField } : {}),
       ...(desc.errs && Object.keys(desc.errs).length > 0 ? { errs: { ...desc.errs } } : {}),
       ...(desc.confirm ? { confirm: true } : {}),
+      run: async (args) => {
+        try {
+          return normalizeWorkerOutcome(await prepared.invokeCommand(name, args), app, name);
+        } catch (err) {
+          if (err instanceof SandboxError && /timed out|terminated/i.test(err.message)) await retire().catch(ignore);
+          return normalizeExecutionError(err, app, name);
+        }
+      },
     };
   }
   return out;
@@ -270,9 +274,22 @@ function normalizeExecutionError(err: unknown, appLabel: string, cmdName: string
   };
 }
 
+function inactiveApp(app: string): ActionOutcome<never> {
+  return {
+    ok: false,
+    error: {
+      code: "unavailable",
+      retryable: false,
+      messageKey: `App "${app}" changed before this command ran.`,
+      nextStep: `Check describeApp("${app}") and try again.`,
+    },
+  };
+}
+
 export class DeviceCommandBus implements AppCommandBus, AppFacing {
   readonly [appSurface] = Object.freeze(["listApps", "describeApp", "invoke"] as const);
 
+  private disposed = false;
   private readonly ctx: Context;
   private readonly apps: AppsService;
   private readonly idemStore = createMemoryIdempotencyStore();
@@ -283,6 +300,10 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     this.apps = apps;
   }
 
+  dispose(): void {
+    this.disposed = true;
+  }
+
   private loader(): PolLoader | undefined {
     return getUntyped<PolLoader>(this.ctx, "loader");
   }
@@ -291,194 +312,80 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     return getUntyped<ClockMirror>(this.ctx, "clock")?.now() ?? Date.now();
   }
 
-  private metaForFirstParty(appName: string): { readonly title: string; readonly summary: string } {
-    const catalogListing = this.apps.catalog().listings.find((l) => l.name === appName);
-    if (catalogListing) {
-      return { title: catalogListing.title, summary: catalogListing.summary };
-    }
-    const installed = this.apps.list().find((a) => a.publisher === "pol" && a.name === appName);
-    if (installed) {
-      return { title: installed.title, summary: "" };
-    }
-    const loader = this.loader();
-    const row = loader?.store[`app-${appName}`] ?? loader?.store[appName];
-    if (row && loader) {
-      const said = loader.describe(row.options.name);
+  private async resolveCommands(
+    name: string,
+    wake: boolean,
+    installed = this.apps.resolveCommandApp(name),
+  ): Promise<ResolvedCommands | undefined> {
+    if (this.disposed) return;
+    if (installed.kind === "ok") {
+      const app = installed.app;
+      if (!this.apps.modelOf(app.id)) await this.apps.activateTarget(app.id, { withClient: false });
+      const current = this.apps.resolveCommandApp(name);
+      if (current.kind !== "ok" || current.app.id !== app.id || current.app.listing !== app.listing) return;
+      const commands = modelCommandsOf(this.apps.modelOf(app.id));
+      if (!commands || !Object.keys(commands).length) return;
+      const catalog = this.apps.catalog().listings.find((entry) => entry.id === app.id);
       return {
-        title: said?.about?.title ?? appName,
-        summary: said?.about?.summary ?? "",
+        key: catalog?.name ?? app.id,
+        app: catalog?.name ?? name,
+        title: app.title || app.name,
+        summary: catalog?.summary ?? "",
+        commands,
       };
     }
-    return { title: appName, summary: "" };
-  }
-
-  private isDisabledFirstParty(appName: string): boolean {
-    return this.apps.list().some((a) => a.publisher === "pol" && (a.name === appName || a.id === appName) && a.enabled === false);
-  }
-
-  private async awaitLoaderSettled(): Promise<void> {
+    if (installed.kind !== "not_found") return;
     const loader = this.loader();
-    if (!loader) return;
-    for (let pass = 0; pass < 4; pass++) {
-      let waited = false;
-      for (const entry of loader.entries()) {
-        if (entry.inertia) {
-          waited = true;
-          await entry.inertia.then(ignore, ignore);
-        }
-      }
-      if (!waited) break;
+    const row = loader?.store[`app-${name}`] ?? loader?.store[name];
+    if (row?.options.disabled && loader && wake) {
+      await loader.update(row.options.id, { disabled: false });
+    } else if (row?.inertia) {
+      await row.inertia.then(ignore, ignore);
     }
-  }
-
-  private async resolveFirstPartyCommands(
-    appName: string,
-    wakeDisabledSystemRow: boolean,
-  ): Promise<{ readonly name: string; readonly commands: CommandMap } | undefined> {
-    if (this.isDisabledFirstParty(appName)) return undefined;
-
-    const existing = modelCommandsOf(getUntyped(this.ctx, `model.${appName}`));
-    if (existing && Object.keys(existing).length > 0) {
-      return { name: appName, commands: existing };
+    let commands = modelCommandsOf(getUntyped(this.ctx, `model.${name}`));
+    const catalog = this.apps.catalog().listings.find((entry) => entry.name === name || entry.id === name);
+    if (!commands) {
+      const app = await this.apps.activateTarget(name, { withClient: false });
+      if (!app) return;
+      commands = modelCommandsOf(this.apps.modelOf(app.id));
     }
-
-    const loader = this.loader();
-    const rowId = loader?.store[`app-${appName}`] ? `app-${appName}` : loader?.store[appName] ? appName : undefined;
-    if (loader && rowId !== undefined) {
-      const entry = loader.store[rowId];
-      if (entry?.options.disabled === true && wakeDisabledSystemRow) {
-        await loader.update(rowId, { disabled: false });
-        await this.awaitLoaderSettled();
-      } else if (entry?.inertia) {
-        await entry.inertia.then(ignore, ignore);
-      }
-      const cmds = modelCommandsOf(getUntyped(this.ctx, `model.${appName}`));
-      if (cmds && Object.keys(cmds).length > 0) {
-        return { name: appName, commands: cmds };
-      }
-    }
-
-    const status = await this.apps.activateTarget(appName, { withClient: false });
-    if (status && status.publisher === "pol" && status.error === undefined) {
-      const cmds = modelCommandsOf(getUntyped(this.ctx, `model.${status.name}`));
-      if (cmds && Object.keys(cmds).length > 0) {
-        return { name: status.name, commands: cmds };
-      }
-    }
-    return undefined;
-  }
-
-  private async resolveThirdPartyWorker(appStatus: AppStatus): Promise<CommandDescriptorMap | undefined> {
-    let mounted = this.apps.workerCommandsOf(appStatus.id);
-    if (!mounted) {
-      const status = await this.apps.activateTarget(appStatus.id, { withClient: false });
-      if (!status || status.error !== undefined) return undefined;
-      mounted = this.apps.workerCommandsOf(appStatus.id);
-    }
-    if (!mounted) return undefined;
-    const descriptors = workerDescriptorsToCommandDescriptors(mounted.commands());
-    return Object.keys(descriptors).length > 0 ? descriptors : undefined;
+    if (!commands || !Object.keys(commands).length) return;
+    const about = row && loader?.describe(row.options.name)?.about;
+    const app = catalog?.name ?? name;
+    return { key: app, app, title: catalog?.title ?? about?.title ?? app, summary: catalog?.summary ?? about?.summary ?? "", commands };
   }
 
   async listApps(): Promise<readonly AppCommandSummary[]> {
-    const byApp = new Map<string, AppCommandSummary>();
-    const installedList = this.apps.list();
-    const disabledPol = new Set(installedList.filter((a) => a.publisher === "pol" && a.enabled === false).map((a) => a.name));
+    if (this.disposed) return [];
+    const names = new Set(this.apps.catalog().listings.map((listing) => listing.name));
+    for (const { options } of this.loader()?.entries() ?? []) {
+      if (options.disabled) continue;
+      const name = /^(?:@pol\/app-|@pol-market\/)([^/]+)$/.exec(options.name)?.[1];
+      if (name && SHORT_NAME.test(name)) names.add(name);
+      else if (SHORT_NAME.test(options.id) && modelCommandsOf(getUntyped(this.ctx, `model.${options.id}`))) names.add(options.id);
+    }
+    for (const app of this.apps.list()) {
+      if (!app.enabled || app.waiting) continue;
+      const byName = this.apps.resolveCommandApp(app.name);
+      names.add(byName.kind === "ok" && byName.app.id === app.id ? app.name : app.id);
+    }
+    const listed: AppCommandSummary[] = [];
+    for (const name of names) {
+      const resolved = await this.resolveCommands(name, false);
+      if (resolved) listed.push(this.describe(resolved));
+    }
+    return this.disposed ? [] : listed.sort((a, b) => a.app.localeCompare(b.app));
+  }
 
-    const firstPartyCandidates = new Set<string>();
-    const loader = this.loader();
-    for (const sysName of SYSTEM_COMMAND_APPS) {
-      if (modelCommandsOf(getUntyped(this.ctx, `model.${sysName}`))) {
-        firstPartyCandidates.add(sysName);
-        continue;
-      }
-      const row = loader?.store[`app-${sysName}`] ?? loader?.store[sysName];
-      if (row && row.options.disabled !== true) {
-        firstPartyCandidates.add(sysName);
-      }
-    }
-
-    for (const installed of installedList) {
-      if (installed.publisher === "pol" && installed.enabled !== false) {
-        firstPartyCandidates.add(installed.name);
-      }
-    }
-    for (const listing of this.apps.catalog().listings) {
-      if (!disabledPol.has(listing.name)) {
-        firstPartyCandidates.add(listing.name);
-      }
-    }
-    if (loader) {
-      for (const entry of Object.values(loader.store)) {
-        const modName = entry.options.name;
-        if (modName.startsWith("@pol-market/") && !modName.endsWith("/client")) {
-          const short = modName.slice("@pol-market/".length);
-          if (SHORT_NAME.test(short) && !disabledPol.has(short)) {
-            firstPartyCandidates.add(short);
-          }
-        }
-      }
-    }
-
-    for (const name of firstPartyCandidates) {
-      const resolved = await this.resolveFirstPartyCommands(name, false);
-      if (!resolved) continue;
-      const meta = this.metaForFirstParty(resolved.name);
-      byApp.set(resolved.name, {
-        app: resolved.name,
-        title: meta.title,
-        summary: meta.summary,
-        commands: commandDescriptorsOf(resolved.commands),
-      });
-    }
-
-    const thirdParty = this.apps.installedThirdPartyApps().filter((a) => a.enabled !== false && a.waiting === undefined);
-    const shortCounts = new Map<string, number>();
-    for (const tp of thirdParty) {
-      shortCounts.set(tp.name, (shortCounts.get(tp.name) ?? 0) + 1);
-    }
-
-    for (const tp of thirdParty) {
-      const descriptors = await this.resolveThirdPartyWorker(tp);
-      if (!descriptors) continue;
-      const useShort = !this.apps.isReservedAppName(tp.name) && (shortCounts.get(tp.name) ?? 0) === 1;
-      const key = useShort ? tp.name : tp.id;
-      byApp.set(key, {
-        app: key,
-        title: tp.title || tp.name,
-        summary: "",
-        commands: descriptors,
-      });
-    }
-
-    return [...byApp.values()].sort((a, b) => a.app.localeCompare(b.app));
+  private describe({ app, title, summary, commands }: ResolvedCommands): AppCommandSummary {
+    return { app, title, summary, commands: commandDescriptorsOf(commands) };
   }
 
   async describeApp(app: string): Promise<AppCommandSummary | undefined> {
-    const trimmed = app.trim();
-    if (trimmed === "") return undefined;
-
-    const firstParty = await this.resolveFirstPartyCommands(trimmed, true);
-    if (firstParty) {
-      const meta = this.metaForFirstParty(firstParty.name);
-      return {
-        app: firstParty.name,
-        title: meta.title,
-        summary: meta.summary,
-        commands: commandDescriptorsOf(firstParty.commands),
-      };
-    }
-
-    const tp = this.apps.resolveThirdPartyApp(trimmed);
-    if (tp.kind !== "ok") return undefined;
-    const descriptors = await this.resolveThirdPartyWorker(tp.app);
-    if (!descriptors) return undefined;
-    return {
-      app: trimmed,
-      title: tp.app.title || tp.app.name,
-      summary: "",
-      commands: descriptors,
-    };
+    const name = app.trim();
+    if (!name || this.disposed) return;
+    const resolved = await this.resolveCommands(name, true);
+    return !this.disposed && resolved ? this.describe(resolved) : undefined;
   }
 
   async invoke(
@@ -488,6 +395,7 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     options?: AppCommandInvokeOptions,
   ): Promise<ActionOutcome<unknown>> {
     const appName = app.trim();
+    if (this.disposed) return inactiveApp(appName);
     const cmdName = command.trim();
     if (appName === "" || cmdName === "") {
       return {
@@ -514,66 +422,30 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
       };
     }
 
-    if (this.isDisabledFirstParty(appName)) {
+    const target = this.apps.resolveCommandApp(appName);
+    if (target.kind === "disabled") {
       return {
         ok: false,
         error: {
           code: "forbidden",
           retryable: false,
-          messageKey: `App "${appName}" is disabled.`,
-          nextStep: `Enable "${appName}" in Workshop before running commands.`,
+          messageKey: `App "${target.app.name}" is disabled.`,
+          nextStep: `Enable "${target.app.name}" in Workshop first.`,
         },
       };
     }
-
-    const firstParty = await this.resolveFirstPartyCommands(appName, true);
-    if (firstParty) {
-      const spec = Object.hasOwn(firstParty.commands, cmdName) ? firstParty.commands[cmdName] : undefined;
-      if (!spec) {
-        return {
-          ok: false,
-          error: {
-            code: "not_found",
-            retryable: false,
-            messageKey: `Unknown command "${firstParty.name}.${cmdName}".`,
-            nextStep: `Inspect describeApp("${firstParty.name}") for valid command names.`,
-          },
-        };
-      }
-      return this.executeValidated(
-        firstParty.name,
-        cmdName,
-        commandDescriptorsOf({ [cmdName]: spec })[cmdName] as CommandDescriptor,
-        candidate,
-        options,
-        (env) => spec.run(candidate, env),
-      );
-    }
-
-    const tp = this.apps.resolveThirdPartyApp(appName);
-    if (tp.kind === "disabled") {
-      return {
-        ok: false,
-        error: {
-          code: "forbidden",
-          retryable: false,
-          messageKey: `App "${tp.app.name}" is disabled.`,
-          nextStep: `Enable "${tp.app.name}" in Workshop first.`,
-        },
-      };
-    }
-    if (tp.kind === "needs_approval") {
+    if (target.kind === "needs_approval") {
       return {
         ok: false,
         error: {
           code: "needs_approval",
           retryable: true,
-          messageKey: `App "${tp.app.name}" has unapproved permission changes waiting.`,
-          nextStep: `Review and approve "${tp.app.name}" permissions in Workshop.`,
+          messageKey: `App "${target.app.name}" has unapproved permission changes waiting.`,
+          nextStep: `Review and approve "${target.app.name}" permissions in Workshop.`,
         },
       };
     }
-    if (tp.kind === "ambiguous") {
+    if (target.kind === "ambiguous") {
       return {
         ok: false,
         error: {
@@ -584,54 +456,45 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
         },
       };
     }
-    if (tp.kind === "ok") {
-      const descriptors = await this.resolveThirdPartyWorker(tp.app);
-      if (!descriptors) {
-        return {
-          ok: false,
-          error: {
-            code: "unavailable",
-            retryable: false,
-            messageKey: `App "${tp.app.name}" failed to expose commands.`,
-            nextStep: `Inspect "${tp.app.name}" in Workshop.`,
-          },
-        };
-      }
-      const descriptor = Object.hasOwn(descriptors, cmdName) ? descriptors[cmdName] : undefined;
-      if (!descriptor) {
+    const resolved = await this.resolveCommands(appName, true, target);
+    if (resolved) {
+      const spec = Object.hasOwn(resolved.commands, cmdName) ? resolved.commands[cmdName] : undefined;
+      if (!spec) {
         return {
           ok: false,
           error: {
             code: "not_found",
             retryable: false,
-            messageKey: `Unknown command "${tp.app.name}.${cmdName}".`,
+            messageKey: `Unknown command "${appName}.${cmdName}".`,
             nextStep: `Inspect describeApp("${appName}") for valid command names.`,
           },
         };
       }
-      return this.executeValidated(tp.app.id, cmdName, descriptor, candidate, options, async () => {
-        const mounted = this.apps.workerCommandsOf(tp.app.id);
-        if (!mounted) {
-          return {
-            ok: false,
-            error: {
-              code: "unavailable",
-              retryable: false,
-              messageKey: `App "${tp.app.name}" is not mounted.`,
-              nextStep: `Inspect "${tp.app.name}" in Workshop.`,
-            },
-          };
-        }
-        try {
-          const raw = await mounted.invokeCommand(cmdName, candidate);
-          return normalizeWorkerOutcome(raw, tp.app.name, cmdName);
-        } catch (err) {
-          if (err instanceof SandboxError && /timed out|terminated/i.test(err.message)) {
-            await this.apps.unmountWorker(tp.app.id).catch(ignore);
+      return this.executeValidated(resolved.key, cmdName, commandDescriptorOf(spec), candidate, options, async (env) => {
+        if (this.disposed) return inactiveApp(appName);
+        if (target.kind === "ok") {
+          const current = this.apps.resolveCommandApp(appName);
+          if (
+            current.kind !== "ok" ||
+            current.app.id !== target.app.id ||
+            modelCommandsOf(this.apps.modelOf(target.app.id))?.[cmdName] !== spec
+          ) {
+            return inactiveApp(appName);
           }
-          return normalizeExecutionError(err, tp.app.name, cmdName);
         }
+        return spec.run(candidate, env);
       });
+    }
+    if (target.kind === "ok") {
+      return {
+        ok: false,
+        error: {
+          code: "unavailable",
+          retryable: false,
+          messageKey: `App "${target.app.name}" failed to expose commands.`,
+          nextStep: `Inspect "${target.app.name}" in Workshop.`,
+        },
+      };
     }
 
     return {
@@ -727,6 +590,7 @@ export class DeviceCommandBus implements AppCommandBus, AppFacing {
     try {
       const requestHash = hashInput(candidate);
       const existing = await this.idemStore.get(resolvedAppKey, cmdName, idemKey);
+      if (this.disposed) return inactiveApp(resolvedAppKey);
       if (existing) {
         if (existing.requestHash === requestHash) return existing.outcome;
         return {

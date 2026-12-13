@@ -2,6 +2,9 @@ import {
   type ActionError,
   type ActionErrorCode,
   type ActionOutcome,
+  ARCHIVE_RECORD_TEXT_LIMIT,
+  ARCHIVE_TEXT_KINDS,
+  ARCHIVE_TEXT_LIMIT,
   actionErrorOf,
   archiveCreditsOf,
   type CommandConfirm,
@@ -14,6 +17,7 @@ import {
   defineCommands,
   hashCommandInput,
   type Infer,
+  isArchiveText,
   isManuscript,
   type Manuscript,
   manuscriptMarkdown,
@@ -189,10 +193,11 @@ const blockSummarySchema = s.object({
   id: s.string(),
   code: s.string(),
   ref: s.string(),
-  kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post"),
+  kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
   wallKind: s.string(),
   title: s.string(),
-  body: s.string(),
+  body: s.string(ARCHIVE_RECORD_TEXT_LIMIT),
+  incomplete: s.optional(s.boolean()),
   url: s.string(),
   pic: s.optional(s.string()),
   desc: s.string(),
@@ -381,6 +386,7 @@ function serializeBlock(b: Block, codes: ReadonlyMap<string, string>, snap: Arch
     wallKind: wallKindOf(b),
     title: b.title,
     body: b.body,
+    ...(b.incomplete ? { incomplete: true } : {}),
     url: b.url,
     ...(b.pic !== "" ? { pic: b.pic } : {}),
     desc: b.desc,
@@ -405,7 +411,10 @@ const MAX_RANGE_CHARS = 2_000;
 const materialFilters = {
   channel: s.optional(s.doc(s.string(), "Channel ID, short code, slug, or title")),
   kind: s.optional(
-    s.doc(s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"), "Filter by material kind"),
+    s.doc(
+      s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post", "minutes"),
+      "Filter by item kind. Text includes transcripts and sign-up questions.",
+    ),
   ),
   by: s.optional(s.doc(s.string(), "Filter by the DID that published the record")),
   creator: s.optional(s.doc(s.text(512), "Filter by an explicitly credited creator DID, including reserved identities")),
@@ -423,7 +432,7 @@ const indexItem = s.object({
   id: s.text(),
   ref: s.text(),
   version: s.text(),
-  kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post"),
+  kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
   title: s.string(),
   by: s.string(),
   at: s.int(),
@@ -433,13 +442,14 @@ const indexItem = s.object({
   summary: s.optional(s.string()),
   pages: s.optional(s.int()),
   durationMs: s.optional(s.int()),
+  incomplete: s.optional(s.boolean()),
 });
 
 const rangePart = s.oneOf("body", "article", "transcript", "link");
 const rangeArgs = s.object({
   ref: s.doc(s.text(), "Full archive reference or ID returned by archive.index"),
   version: s.optional(s.doc(s.text(), "Expected source version from archive.index or the previous range")),
-  part: s.optional(s.doc(rangePart, "Read body by default, a deck article, a recording transcript, or cached link text")),
+  part: s.optional(s.doc(rangePart, "Read the body by default, a deck article, a standalone or recorded transcript, or cached link text")),
   chapter: s.optional(s.doc(s.int(), "One-based chapter of a deck article")),
   page: s.optional(s.doc(s.int(), "One-based slide number in a deck article")),
   lang: s.optional(
@@ -469,7 +479,11 @@ function matchingBlocks(snap: Archive, args: Infer<typeof indexArgs>) {
   const articleCreator = args.articleCreator?.trim();
   const needle = args.query?.trim().toLowerCase();
   const items = blocks.filter((b) => {
-    if (args.kind && (args.kind === "minutes" ? wallKindOf(b) !== "minutes" : b.kind !== args.kind)) return false;
+    if (args.kind === "text") {
+      if (!isArchiveText(b.kind)) return false;
+    } else if (args.kind === "minutes") {
+      if (wallKindOf(b) !== "minutes") return false;
+    } else if (args.kind && b.kind !== args.kind) return false;
     if (who && b.by !== who) return false;
     if (creator && !creatorMatches(b.creator, creator, snap)) return false;
     if (articleCreator && ![...(b.articleCredits?.values() ?? [])].some((article) => creatorMatches(article.creator, articleCreator, snap)))
@@ -539,6 +553,7 @@ function indexPage(snap: Archive, args: Infer<typeof indexArgs>) {
       state,
       pending,
       version: versionOf(b, snap, denied),
+      ...(b.incomplete ? { incomplete: true } : {}),
       private: b.private,
       ...(summary ? { summary } : {}),
       ...(b.pages !== undefined ? { pages: b.pages } : {}),
@@ -599,8 +614,10 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   if (args.version !== undefined && args.version !== version) return changed();
   const missing = () =>
     errOutcome("unavailable", "The selected text is unavailable.", "Check the language and sync this item before retrying.", "part");
-  let text: string | undefined = part === "body" ? b.body : undefined;
-  if (part !== "body") {
+  const standalone = part === "transcript" && b.kind === "transcript";
+  if (standalone && (timed || lang)) return invalid("part", "Standalone transcripts support only text offsets.", retry);
+  let text: string | undefined = part === "body" || standalone ? b.body : undefined;
+  if (part !== "body" && !standalone) {
     if (part === "article" && b.kind !== "deck") return invalid("part", "Select a deck for an article.", retry);
     if (part === "transcript" && !b.take) return notFound("part", "Select an item with a recording.", "Recording not found.");
     if (part === "link" && !b.linkCache) return notFound("part", "Select a link with saved text.", "Saved text not found.");
@@ -660,6 +677,7 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
       version,
       part,
       ...range,
+      ...((part === "body" || standalone) && b.incomplete ? { incomplete: true } : {}),
       ...(chapter !== undefined ? { chapter } : {}),
       ...(page !== undefined ? { page } : {}),
       ...(lang ? { lang } : {}),
@@ -830,6 +848,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         ref: s.text(),
         version: s.text(),
         part: rangePart,
+        incomplete: s.optional(s.doc(s.boolean(), "The available body is a partial copy, even at the last page.")),
         content: s.string(MAX_RANGE_CHARS * 2),
         offset: s.int(),
         end: s.int(),
@@ -902,7 +921,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           s.object({
             id: s.string(),
             code: s.string(),
-            kind: s.oneOf("text", "link", "image", "video", "file", "audio", "deck", "report", "post"),
+            kind: s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio", "deck", "report", "post"),
             title: s.string(),
             channelId: s.optional(s.string()),
             channelTitle: s.optional(s.string()),
@@ -1108,10 +1127,11 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     parseIntake: cmd({
-      doc: "Parse pasted text into deduplicated links and notes, checking duplicates against a channel.",
+      doc: "Parse pasted text into deduplicated links and text items, checking duplicates against a channel.",
       effect: "read",
       args: s.object({
-        text: s.doc(s.string(100_000), "Raw pasted text containing URLs and/or notes"),
+        text: s.doc(s.string(ARCHIVE_TEXT_LIMIT), "Raw pasted text containing URLs or text"),
+        kind: s.optional(s.doc(s.oneOf(...ARCHIVE_TEXT_KINDS), "Keep the paste together, including inline URLs and line breaks.")),
         channel: s.optional(s.doc(s.string(256), "Optional channel ID or short code to check existing URLs against")),
         limit: s.optional(s.doc(s.int(), "Maximum number of parsed items to return")),
         cursor: s.optional(s.doc(s.string(256), "Pagination cursor from a previous call")),
@@ -1119,10 +1139,10 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       ret: s.object({
         items: s.array(
           s.object({
-            kind: s.oneOf("link", "text"),
+            kind: s.oneOf("link", ...ARCHIVE_TEXT_KINDS),
             title: s.string(),
             url: s.optional(s.string()),
-            body: s.optional(s.string()),
+            body: s.optional(s.string(ARCHIVE_TEXT_LIMIT)),
             duplicate: s.boolean(),
           }),
         ),
@@ -1131,7 +1151,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       errs: {
         not_found: "Channel not found.",
       },
-      run: ({ text, channel, limit, cursor }) =>
+      run: ({ text, kind, channel, limit, cursor }) =>
         guard("Pass text to parse and retry archive.parseIntake.", async () => {
           const snap = await ops.readArchive();
           const existingUrls: string[] = [];
@@ -1142,7 +1162,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
           } else {
             for (const b of snap.blocks.values()) if (b.may.see && b.url) existingUrls.push(b.url);
           }
-          const page = paginateItems(parseIntakeText(text, existingUrls), limit, cursor);
+          const page = paginateItems(parseIntakeText(text, existingUrls, kind), limit, cursor);
           return {
             ok: true,
             data: {
@@ -1188,13 +1208,13 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     addItem: cmd({
-      doc: "Add a text note, link, image, video, audio recording, or presentation (PDF, PPTX, PPT, or Keynote) to an archive channel. Use a link for Google Slides, Gamma, or iCloud Keynote.",
+      doc: "Add text, a transcript, sign-up questions, a link, an image, a video, an audio recording, or a presentation (PDF, PPTX, PPT, or Keynote) to an archive channel. Use a link for Google Slides, Gamma, or iCloud Keynote.",
       effect: "write",
       args: s.object({
         channel: s.doc(s.text(256), "Destination channel ID, short code, slug, or title"),
-        kind: s.doc(s.oneOf("text", "link", "image", "video", "file", "audio"), "Material kind"),
+        kind: s.doc(s.oneOf(...ARCHIVE_TEXT_KINDS, "link", "image", "video", "file", "audio"), "Material kind"),
         title: s.optional(s.doc(s.string(120), "Optional title")),
-        body: s.optional(s.doc(s.string(20_000), "Body text for note items")),
+        body: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "Text, transcript, or sign-up questions")),
         url: s.optional(s.doc(s.string(2000), "HTTP(S) URL for link items")),
         desc: s.optional(s.doc(s.string(400), "Optional link description")),
         site: s.optional(s.doc(s.string(80), "Optional link site name")),
@@ -1525,7 +1545,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         kind: s.doc(s.oneOf("b", "c"), "Target kind: 'b' for block, 'c' for channel"),
         id: s.doc(s.text(256), "Target ID, ref, short code, or slug"),
         key: s.doc(s.oneOf("title", "body", "about", "status", "sharer"), "Field to update"),
-        value: s.optional(s.doc(s.string(20_000), "New string value for title, body, about, or status")),
+        value: s.optional(s.doc(s.string(ARCHIVE_TEXT_LIMIT), "New string value for title, body, about, or status")),
         sharerBy: s.optional(s.doc(s.string(128), "Resident sharer DID when key='sharer'")),
         sharerWho: s.optional(s.doc(s.string(80), "External sharer name when key='sharer'")),
         sharerUrl: s.optional(s.doc(s.string(2000), "External sharer URL when key='sharer'")),

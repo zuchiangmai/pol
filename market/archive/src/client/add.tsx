@@ -1,4 +1,13 @@
-import { CAMERA_IMAGE_ACCEPT, type CreatorCredits, isCameraPhotoFileLike, PRESENTATION_ACCEPT, SLIDE_FILE_ACCEPT } from "@pol/app-kit";
+import {
+  ARCHIVE_TEXT_LIMIT,
+  type ArchiveTextKind,
+  CAMERA_IMAGE_ACCEPT,
+  type CreatorCredits,
+  isArchiveText,
+  isCameraPhotoFileLike,
+  PRESENTATION_ACCEPT,
+  SLIDE_FILE_ACCEPT,
+} from "@pol/app-kit";
 import { fmt, prepareCameraImageBlob } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { CreatorEditor, type CreatorEditorProps } from "@pol/ui-kit/creator-editor";
@@ -109,6 +118,8 @@ const groupName = (k: GroupKey, t: T): string =>
     audio: t("Recordings", { $ctx: "Add items: group title in the tray" }),
     file: t("Files", { $ctx: "Add items: group title in the tray" }),
     link: t("Links", { $ctx: "Add items: group title in the tray" }),
+    transcript: t("Transcripts"),
+    questions: t("Sign-Up Questions"),
     text: t("Text", { $ctx: "Add items: group title in the tray" }),
     dup: t("Already in the Archive", {
       $ctx: "Add items: group title in the tray",
@@ -139,6 +150,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const [run, setRun] = useState<Run | null>(null);
   const [quit, setQuit] = useState(false);
   const [mode, setMode] = useState<"items" | "deck">("items");
+  const [pasteKind, setPasteKind] = useState<ArchiveTextKind>();
   const [deckDoc, setDeckDoc] = useState<File | null>(null);
   const [pickedSlideId, setPickedSlideId] = useState("");
   const [slideTerms, setSlideTerms] = useState<readonly string[]>([]);
@@ -277,7 +289,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   };
 
   const take = (text: string): void => {
-    if (text.trim()) setRaw((xs) => addPaste(xs, text, newId));
+    if (text.trim()) setRaw((xs) => addPaste(xs, text, newId, pasteKind));
   };
   const takeFiles = (files: FileList | File[] | null | undefined): void => {
     const list = Array.from(files || []);
@@ -297,7 +309,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       return;
     }
     const text = e.clipboardData?.getData("text") || "";
-    if (!/https?:\/\//i.test(text)) return;
+    if (pasteKind || !/https?:\/\//i.test(text)) return;
     e.preventDefault();
     take(text);
   };
@@ -332,7 +344,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const start = async (list?: IntakeItem[]): Promise<void> => {
     let tray = items;
     if (!list && draft.trim()) {
-      const next = addPaste(raw, draft, newId);
+      const next = addPaste(raw, draft, newId, pasteKind);
       setRaw(next);
       setDraft("");
       tray = refit(next, ctx);
@@ -352,6 +364,8 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     for (let k = 0; k < todo.length; k++) {
       const item = todo[k] as IntakeItem;
       try {
+        if (isArchiveText(item.kind) && (item.body?.length ?? 0) > ARCHIVE_TEXT_LIMIT)
+          throw new Error(t("This text is too long. Shorten it and try again."));
         const organize = tidyOn && !priv && tidy?.able(dest) && canTidy(item);
         await api.addItem(dest, organize ? { ...item, tidy: true } : item, priv, credits);
         added++;
@@ -444,7 +458,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const empty = !raw.length;
   const typed = draft.trim()
     ? refit(
-        addPaste(raw, draft, () => ""),
+        addPaste(raw, draft, () => "", pasteKind),
         ctx,
       )
     : null;
@@ -473,7 +487,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ? Mic
             : it.kind === "file"
               ? FileText
-              : it.kind === "text"
+              : isArchiveText(it.kind)
                 ? Type
                 : ImageIcon;
     const why = whyNot(verdict(it, ctx.files), target, t);
@@ -482,7 +496,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         ? it.site || siteOf(it.url || "")
         : it.kind === "file" || it.kind === "video" || it.kind === "audio"
           ? fileLine(it.file)
-          : it.kind === "text"
+          : isArchiveText(it.kind)
             ? t("{n, plural, one {# character} other {# characters}}", {
                 n: (it.body || "").length,
               })
@@ -832,7 +846,9 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                     ref={input}
                     className="aa-in"
                     rows={empty ? 3 : 1}
-                    placeholder={empty ? t("You can paste several links at once.") : t("Paste more links or text")}
+                    placeholder={
+                      pasteKind ? t("Write something") : empty ? t("You can paste several links at once.") : t("Paste more links or text")
+                    }
                     aria-label={t("Paste links or text")}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
@@ -840,6 +856,19 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                     onPaste={onPaste}
                   />
                   <div className="aa-zone-a">
+                    <select
+                      aria-label={t("Paste as")}
+                      value={pasteKind ?? ""}
+                      onChange={(e) => {
+                        const kind = e.currentTarget.value;
+                        setPasteKind(isArchiveText(kind) ? kind : undefined);
+                      }}
+                    >
+                      <option value="">{t("Links and Text")}</option>
+                      <option value="text">{t("Text")}</option>
+                      <option value="transcript">{t("Transcript")}</option>
+                      <option value="questions">{t("Sign-Up Questions")}</option>
+                    </select>
                     <Button onClick={() => picker.current?.click()}>
                       <Paperclip aria-hidden />
                       {t("Choose Files")}

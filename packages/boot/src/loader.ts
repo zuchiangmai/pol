@@ -1,6 +1,6 @@
 import { Group } from "@cordisjs/group";
 import { isRawValue, Spec, type SpecConfig, type SpecHost, validateSpecConfig } from "@cordisjs/spec";
-import { Context, CordisError, type Fiber, Service } from "cordis";
+import { Context, type Fiber, Service } from "cordis";
 import { ConfigError, type Row, validateRow } from "./rows.ts";
 
 declare module "cordis" {
@@ -301,7 +301,7 @@ export class PolLoader implements SpecHost {
     await this.pushGroupUpdate(group, specs);
   }
 
-  /** Appends a row to `parent` (or the root group) and starts realizing it. */
+  /** Append a row and wait for that declaration's initial import and activation. */
   async create(input: CreateRowInput, parent: string | null = null): Promise<string> {
     const group = parent ? this.resolveGroup(parent) : this.requireRootGroup();
     const id = input.id && input.id !== "" ? input.id : this.nextId();
@@ -319,8 +319,8 @@ export class PolLoader implements SpecHost {
     await this.pushGroupUpdate(group, next);
     const created = this.entryAt(id);
     if (created) {
-      await created.spec.ctx.fiber;
-      if (candidate.group === true || isGroupName(candidate.name)) await drainSpec(created.spec);
+      await created.spec.ctx.fiber.await();
+      await drainSpec(created.spec);
     }
     return id;
   }
@@ -366,22 +366,30 @@ export class PolLoader implements SpecHost {
     const next = this.rowsOfGroup(parentGroup).filter((item) => item.id !== id);
     this.groupRows.set(parentGroup, next);
     const unload = this.pushGroupUpdate(parentGroup, next)
-      .then(() => parentGroup.ctx.fiber.then(ignore, ignore))
+      .then(() => parentGroup.ctx.fiber.await().then(ignore, ignore))
       .then(() => drainSpec(entry.spec))
-      .then(() => Promise.all([entry.spec.ctx.fiber.then(ignore, ignore), outer?.then(ignore, ignore), inner?.then(ignore, ignore)]))
+      .then(() =>
+        Promise.all([
+          entry.spec.ctx.fiber.await().then(ignore, ignore),
+          outer?.await().then(ignore, ignore),
+          inner?.await().then(ignore, ignore),
+        ]),
+      )
       .then(ignore, ignore);
     this.detaching.add(unload);
     void unload.finally(() => this.detaching.delete(unload));
     return unload;
   }
 
-  /** Waits until all pending group reconciliations, spec imports, transitions, and unloads have settled. */
-  async await(): Promise<void> {
+  /** Wait for pending tree work. A component starting inside the tree can exclude its own activation. */
+  async await(starting?: Fiber): Promise<void> {
     while (true) {
       const tasks: Promise<unknown>[] = [...this.pendingOps, ...this.detaching];
       if (this.rootFiber.inertia) tasks.push(this.rootFiber.inertia);
       for (const spec of this.specs) {
-        if (spec.inertia) tasks.push(spec.inertia);
+        if (starting && spec.innerFiber === starting) continue;
+        const task = spec.inertia;
+        if (task) tasks.push(task);
       }
       if (tasks.length === 0) return;
       await Promise.allSettled(tasks);
@@ -402,8 +410,8 @@ export class PolLoader implements SpecHost {
 
   private async load(name: string): Promise<unknown> {
     if (this.modules) {
-      const load = this.modules[name];
-      if (!load) throw new ConfigError(`${name} is not in this tree's module table`);
+      const load = this.has(name) && this.modules[name];
+      if (typeof load !== "function") throw new ConfigError(`${name} is not in this tree's module table`);
       return await load();
     }
     return await import(name);
@@ -428,12 +436,10 @@ export class PolLoader implements SpecHost {
 
   private pushGroupUpdate(group: Group, next: SpecConfig[]): Promise<void> {
     const payload = isRawValue(group.ctx.fiber.config) ? { __rawValue: next } : next;
-    const task = group.ctx.fiber.update(payload, true).catch((err: unknown) => {
-      if (err instanceof CordisError && err.code === "UPDATE_SUPERSEDED") return;
-      throw err;
-    });
+    const task = group.ctx.fiber.update(payload, true);
     this.pendingOps.add(task);
-    void task.finally(() => this.pendingOps.delete(task));
+    const remove = () => this.pendingOps.delete(task);
+    void task.then(remove, remove);
     return task;
   }
 

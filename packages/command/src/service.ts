@@ -2,12 +2,13 @@ import {
   chmodSync,
   closeSync,
   constants,
-  existsSync,
   fchmodSync,
   lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
+  unwatchFile,
+  watchFile,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -17,12 +18,11 @@ import type { CommandProgressEvent, CommandRunContext } from "@pol/app-kit";
 import type { AppStatus, AppsService } from "@pol/apps";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
-import { appSurface, inspectBundleInWorker, SandboxError, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
+import { appSurface, inspectBundleInWorker, type WorkerCommandDescriptor } from "@pol/boot/sandbox";
 import { readCityLocal } from "@pol/contract/city";
 import { codeCid, marketOf } from "@pol/contract/market";
 import {
   type ActionError,
-  type ActionErrorCode,
   type ActionOutcome,
   actionErrorOf,
   type CommandDescriptor,
@@ -36,6 +36,7 @@ import {
   isCommandMap,
   type MapFieldDescription,
 } from "@pol/contract/outcome";
+import { podRecordFileName, podScope } from "@pol/contract/pod";
 import type { RecordQuery } from "@pol/contract/records";
 import type {} from "@pol/device";
 import type {} from "@pol/device/node-storage";
@@ -44,6 +45,7 @@ import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
 import { settingsMetadata } from "./catalog-format.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
+import { cacheCityResolution, cliAppsFile, readActiveDid } from "./config-store.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
 
@@ -102,31 +104,7 @@ export interface ResolvedCityInfo {
 }
 
 const CITY_CONFIGURED_ROWS = ["app-passport", "app-workshop", "app-push"] as const;
-const CLI_APPS_FILE = "cli-apps.json";
-const VALID_ERROR_CODES: ReadonlySet<ActionErrorCode> = new Set([
-  "invalid",
-  "forbidden",
-  "not_found",
-  "conflict",
-  "offline",
-  "unavailable",
-  "external_failed",
-  "outcome_unknown",
-  "needs_approval",
-]);
-const DEFAULT_NEXT_STEPS: Readonly<Record<ActionErrorCode, string>> = {
-  invalid: "Fix the input arguments and retry.",
-  forbidden: "Review permissions or sign in with a resident account and retry.",
-  not_found: "Check the ID or command name and retry.",
-  conflict: "Refresh state and retry.",
-  offline: "Reconnect to the city host and retry.",
-  unavailable: "Inspect the app in Workshop and retry.",
-  external_failed: "Check the external service and retry.",
-  outcome_unknown: "Check state before retrying.",
-  needs_approval: "Approve the pending action or permission update and retry.",
-};
 const INSPECTED_COMMANDS_CACHE = new Map<string, CommandDescriptorMap>();
-const ignore = (): undefined => undefined;
 
 /** Resolves the default XDG data directory for `pol`. */
 export function defaultDataDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
@@ -168,6 +146,15 @@ export function readSavedCity(dataDir: string): ResolvedCityInfo | undefined {
   }
 }
 
+function localCity(candidate: string, dataDir: string): ResolvedCityInfo {
+  if (!candidate) return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
+  if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) return { did: candidate, label: candidate };
+  const origin = new URL(candidate).origin;
+  const saved = readSavedCity(dataDir);
+  if (saved?.origin === origin) return saved;
+  return cacheCityResolution(dataDir, { did: "", label: origin, origin });
+}
+
 /** Resolves `--city`, `POL_CITY`, or `cli-city.json` into a `{ did, label, origin }` descriptor. */
 export async function resolveCityOption(
   rawCity: string | undefined,
@@ -177,34 +164,23 @@ export async function resolveCityOption(
 ): Promise<ResolvedCityInfo> {
   const envCity = options.useEnv === false ? "" : (process.env.POL_CITY?.trim() ?? "");
   const candidate = rawCity?.trim() || envCity || "";
-  if (candidate === "") {
-    return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
-  }
-  if (candidate.startsWith("did:")) {
-    return { did: candidate, label: candidate };
-  }
-  if (candidate.startsWith("http://") || candidate.startsWith("https://")) {
+  if (!local && (candidate.startsWith("http://") || candidate.startsWith("https://"))) {
     const origin = new URL(candidate).origin;
-    if (!local) {
-      try {
-        const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3_000) });
-        if (res.ok) {
-          const info = (await res.json()) as { did?: unknown; name?: unknown };
-          if (typeof info.did === "string" && info.did !== "") {
-            return {
-              did: info.did,
-              label: typeof info.name === "string" && info.name !== "" ? info.name : origin,
-              origin,
-            };
-          }
+    try {
+      const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3_000) });
+      if (res.ok) {
+        const info = (await res.json()) as { did?: unknown; name?: unknown };
+        if (typeof info.did === "string" && info.did !== "") {
+          return {
+            did: info.did,
+            label: typeof info.name === "string" && info.name !== "" ? info.name : origin,
+            origin,
+          };
         }
-      } catch {}
-    }
-    const saved = readSavedCity(dataDir);
-    if (saved && saved.origin === origin) return saved;
-    return { did: "", label: origin, origin };
+      }
+    } catch {}
   }
-  return { did: candidate, label: candidate };
+  return localCity(candidate, dataDir);
 }
 
 function schemaOfCliTool(entry: CliToolEntry): AppSchemaEntry | undefined {
@@ -287,7 +263,7 @@ function canonicalInputString(value: unknown): string {
   return "null";
 }
 
-function hashWorkerInput(input: Readonly<Record<string, unknown>>): string {
+function hashInstalledInput(input: Readonly<Record<string, unknown>>): string {
   return toHex(sha256(utf8(canonicalInputString(input))));
 }
 
@@ -310,7 +286,7 @@ function createMemoryIdempotencyStore(): IdempotencyStore {
   };
 }
 
-function isFinalizedWorkerOutcome(outcome: ActionOutcome<unknown>): boolean {
+function isFinalizedOutcome(outcome: ActionOutcome<unknown>): boolean {
   return outcome.ok;
 }
 
@@ -357,100 +333,6 @@ async function inspectStaticWorkerDescriptors(code: string): Promise<CommandDesc
   } catch {
     return {};
   }
-}
-
-function normalizeWorkerOutcome(raw: unknown, appLabel: string, cmdName: string): ActionOutcome<unknown> {
-  if (isPlainRecord(raw) && typeof raw.ok === "boolean") {
-    if (raw.ok) {
-      return { ok: true, data: raw.data };
-    }
-    const rawErr = isPlainRecord(raw.error) ? raw.error : {};
-    const rawCode =
-      typeof rawErr.code === "string" && VALID_ERROR_CODES.has(rawErr.code as ActionErrorCode)
-        ? (rawErr.code as ActionErrorCode)
-        : "unavailable";
-    const messageKey = typeof rawErr.messageKey === "string" && rawErr.messageKey !== "" ? rawErr.messageKey : "Something went wrong here.";
-    const nextStep = typeof rawErr.nextStep === "string" && rawErr.nextStep !== "" ? rawErr.nextStep : DEFAULT_NEXT_STEPS[rawCode];
-    const field = typeof rawErr.field === "string" && rawErr.field !== "" ? rawErr.field : undefined;
-    return {
-      ok: false,
-      error: {
-        code: rawCode,
-        retryable: Boolean(rawErr.retryable),
-        messageKey,
-        nextStep,
-        ...(field !== undefined ? { field } : {}),
-      },
-    };
-  }
-  if (raw === undefined) return { ok: true, data: { app: appLabel, command: cmdName } };
-  return { ok: true, data: raw };
-}
-
-function normalizeWorkerError(err: unknown, appLabel: string, cmdName: string): ActionOutcome<never> {
-  if (err instanceof SandboxError) {
-    if (/timed out/i.test(err.message)) {
-      return {
-        ok: false,
-        error: {
-          code: "unavailable",
-          retryable: false,
-          messageKey: err.message,
-          nextStep: `Inspect or disable "${appLabel}" in Workshop before retrying.`,
-        },
-      };
-    }
-    if (/not granted|may not/i.test(err.message)) {
-      return {
-        ok: false,
-        error: {
-          code: "forbidden",
-          retryable: false,
-          messageKey: err.message,
-          nextStep: `Review granted permissions for "${appLabel}" in Workshop.`,
-        },
-      };
-    }
-    if (/arguments/i.test(err.message)) {
-      return {
-        ok: false,
-        error: {
-          code: "invalid",
-          retryable: false,
-          messageKey: err.message,
-          nextStep: `Pass plain JSON/DRISL arguments matching "${appLabel}.${cmdName}".`,
-        },
-      };
-    }
-    return {
-      ok: false,
-      error: {
-        code: "unavailable",
-        retryable: false,
-        messageKey: err.message,
-        nextStep: `Inspect "${appLabel}" in Workshop and retry.`,
-      },
-    };
-  }
-  if (
-    err instanceof Error &&
-    (err.name === "KeyError" || err.name === "DataError" || /may not (?:sign|read|write|remove)/i.test(err.message))
-  ) {
-    return {
-      ok: false,
-      error: {
-        code: "forbidden",
-        retryable: false,
-        messageKey: err.message,
-        nextStep: `Review granted permissions for "${appLabel}" in Workshop.`,
-      },
-    };
-  }
-  const base: ActionError = actionErrorOf(err);
-  return {
-    ok: false,
-    error: base.nextStep ? base : { ...base, nextStep: DEFAULT_NEXT_STEPS[base.code] },
-  };
 }
 
 function buildBlockedCommandMap(descriptors: CommandDescriptorMap, error: ActionError): CommandMap {
@@ -514,9 +396,13 @@ export function missingAppOutcome(appName: string): ActionOutcome<never> {
 }
 
 /** Checks whether `dataDir` contains persisted third-party apps or `app/listing` records on disk. */
-export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
-  const cliAppsPath = join(dataDir, CLI_APPS_FILE);
-  if (isRegularFile(cliAppsPath)) {
+export function hasMarketplaceStateOnDisk(dataDir: string, rawCity?: string): boolean {
+  const city = localCity(rawCity?.trim() || process.env.POL_CITY?.trim() || "", dataDir).did;
+  const scope = podScope(readActiveDid(dataDir), city, false);
+  for (const key of new Set([scope.appsKey, podScope(scope.did, city, true).appsKey])) {
+    if (!key) continue;
+    const cliAppsPath = join(dataDir, cliAppsFile(key));
+    if (!isRegularFile(cliAppsPath)) continue;
     try {
       const parsed = JSON.parse(readFileSync(cliAppsPath, "utf8")) as { apps?: unknown };
       if (
@@ -527,7 +413,10 @@ export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
       }
     } catch {}
   }
-  const recordsDbPath = join(dataDir, "records-pol-records.sqlite");
+  return hasListing(join(dataDir, podRecordFileName(scope.store.name))) || hasListing(join(dataDir, podRecordFileName("pol-records")));
+}
+
+function hasListing(recordsDbPath: string): boolean {
   if (!isRegularFile(recordsDbPath)) return false;
   let db: DatabaseSync | undefined;
   try {
@@ -544,7 +433,7 @@ export function hasMarketplaceStateOnDisk(dataDir: string): boolean {
 }
 
 export class CommandService extends Service {
-  static readonly inject = ["store", "loader"];
+  static readonly inject = ["loader"];
   static readonly about = {
     title: "Commands",
     summary: "Headless command discovery, marketplace worker bridge, and sync barriers",
@@ -568,7 +457,7 @@ export class CommandService extends Service {
   private readonly activated = new Map<string, CommandMap>();
   private readonly lastKnownDescriptors = new Map<string, CommandDescriptorMap>();
   private readonly resolvedHandles = new Map<string, string>();
-  private readonly fallbackIdemStore = createMemoryIdempotencyStore();
+  private fallbackIdemStore = createMemoryIdempotencyStore();
   private readonly inFlightIdem = new Map<string, Promise<void>>();
   private readonly listingSummaries = new Map<string, string>();
   private persistedRoster: string | undefined;
@@ -596,6 +485,16 @@ export class CommandService extends Service {
       ctx.effect(() => ctx.on("link/fetch", () => Promise.reject(new Error("offline (--local mode)"))), "commands.local-fetch");
     }
 
+    ctx.on("internal/service", (service) => {
+      if (service !== "activePod") return;
+      this.fallbackIdemStore = createMemoryIdempotencyStore();
+      this.activated.clear();
+      this.lastKnownDescriptors.clear();
+      this.resolvedHandles.clear();
+      this.listingSummaries.clear();
+      this.persistedRoster = undefined;
+      this.rosterStamp = "";
+    });
     ctx.on("apps/changed", () => {
       this.activated.clear();
       this.persistCliApps();
@@ -615,6 +514,12 @@ export class CommandService extends Service {
     );
   }
 
+  private get activeStore() {
+    const store = this.ctx.get("store", false);
+    if (!store) throw new Error("The active account's record store is unavailable.");
+    return store;
+  }
+
   get cityDid(): string {
     return this.resolvedCityDid;
   }
@@ -623,12 +528,7 @@ export class CommandService extends Service {
     this.initializing = true;
     try {
       const loader = this.ctx.loader as PolLoader;
-      for (const depId of ["command-catalog", "cli-tools", "apps", "city"] as const) {
-        const dep = loader.store[depId];
-        if (dep && !dep.options.disabled && dep.inertia) {
-          await dep.inertia.then(ignore, ignore);
-        }
-      }
+      await this.awaitLoader();
       if (this.disposed) return;
 
       const appsService = this.ctx.get("apps", false) as AppsService | undefined;
@@ -640,8 +540,8 @@ export class CommandService extends Service {
       this.resolvedCityDid = cityInfo.did || bootCityDid;
 
       let inferredFromDisk = false;
-      if (this.resolvedCityDid === "" && existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-        const store = this.ctx.store;
+      if (this.resolvedCityDid === "") {
+        const store = this.activeStore;
         if (typeof store.localQuery === "function") {
           const roles = await store.localQuery({ type: "city/role", limit: 1 }).catch(() => []);
           const found = roles[0]?.header.to;
@@ -665,9 +565,7 @@ export class CommandService extends Service {
           .catch(() => undefined);
       }
 
-      if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-        await this.syncLocalMarketplaceApps();
-      }
+      await this.syncLocalMarketplaceApps();
 
       const target = this.config.target.trim();
       if (target !== "") {
@@ -767,23 +665,9 @@ export class CommandService extends Service {
     await this.awaitLoader();
   }
 
-  private async awaitLoader(): Promise<void> {
+  private awaitLoader(): Promise<void> {
     const loader = this.ctx.loader as PolLoader;
-    if (!this.initializing) {
-      await loader.await();
-      return;
-    }
-    for (let pass = 0; pass < 4; pass++) {
-      let waited = false;
-      for (const entry of loader.entries()) {
-        if (entry.options.id === "commands") continue;
-        if (entry.inertia) {
-          waited = true;
-          await entry.inertia.then(ignore, ignore);
-        }
-      }
-      if (!waited) break;
-    }
+    return loader.await(this.initializing ? this.ctx.fiber : undefined);
   }
 
   private hasRemoteHost(): boolean {
@@ -793,10 +677,46 @@ export class CommandService extends Service {
     return isPlainRecord(linkCfg) && typeof linkCfg.origin === "string" && linkCfg.origin.trim() !== "";
   }
 
+  private get rosterPath(): string | undefined {
+    const appsKey = this.ctx.get("activePod", false)?.appsKey;
+    return appsKey ? join(this.dataDir, cliAppsFile(appsKey)) : undefined;
+  }
+
+  watchCatalog(notify: () => void): () => void {
+    let watched: string | undefined;
+    const changeFile = (path: string | undefined) => {
+      if (path === watched) return;
+      if (watched) unwatchFile(watched, notify);
+      watched = path;
+      if (path) watchFile(path, { persistent: false, interval: 750 }, notify);
+    };
+    changeFile(this.rosterPath);
+    const stopPod = this.ctx.on("internal/service", (key) => {
+      if (key !== "activePod") return;
+      changeFile(this.rosterPath);
+      notify();
+    });
+    const stopChanges = this.ctx.on("apps/changed", notify);
+    const stopChoices = this.ctx.on("apps/chosen", notify);
+    return () => {
+      changeFile(undefined);
+      stopPod();
+      stopChanges();
+      stopChoices();
+    };
+  }
+
+  private get retryStore(): IdempotencyStore {
+    const scope = this.ctx.get("activePod", false);
+    if (!scope?.did) return this.fallbackIdemStore;
+    return this.ctx.get("nodeStorage", false)?.idempotencyStore(scope.appsKey) ?? this.fallbackIdemStore;
+  }
+
   private async refreshCliApps(): Promise<void> {
     const apps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!apps) return;
-    const path = join(this.dataDir, CLI_APPS_FILE);
+    const path = this.rosterPath;
+    if (!path) return;
     const stamp = rosterStamp(path);
     if (stamp === this.rosterStamp) return;
     const text = stamp ? readFileSync(path, "utf8") : undefined;
@@ -826,7 +746,8 @@ export class CommandService extends Service {
   private persistCliApps(): void {
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!currentApps) return;
-    const cliAppsPath = join(this.dataDir, CLI_APPS_FILE);
+    const cliAppsPath = this.rosterPath;
+    if (!cliAppsPath) return;
     const hasThirdParty = currentApps.installedThirdPartyApps().length > 0;
     const hasChoices = Object.keys(currentApps.choices()).length > 0;
     if (!hasThirdParty && !hasChoices && !isRegularFile(cliAppsPath)) return;
@@ -841,7 +762,7 @@ export class CommandService extends Service {
 
   private async syncLocalMarketplaceApps(): Promise<void> {
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
-    const store = this.ctx.store;
+    const store = this.activeStore;
     if (!currentApps || typeof store.localQuery !== "function") return;
     let targetCity = this.resolvedCityDid;
     if (targetCity === "") {
@@ -905,7 +826,7 @@ export class CommandService extends Service {
       this.resolvedHandles.set(handle, fromNames);
       return;
     }
-    const store = this.ctx.store;
+    const store = this.activeStore;
     if (typeof store.localQuery === "function") {
       const records = await store
         .localQuery({ ...(this.resolvedCityDid !== "" ? { to: this.resolvedCityDid } : {}), type: "garden/name", key: handle })
@@ -925,18 +846,25 @@ export class CommandService extends Service {
     }
   }
 
-  private wrapWorkerCommands(workerApp: AppStatus, descriptors: CommandDescriptorMap): CommandMap {
-    this.lastKnownDescriptors.set(workerApp.id, descriptors);
+  private wrapInstalledCommands(installed: AppStatus, commands: CommandMap): CommandMap {
+    this.lastKnownDescriptors.set(installed.id, commandDescriptorsOf(commands));
+    const scope = this.ctx.get("activePod", false)?.appsKey;
     const out: Record<string, CommandSpec> = {};
-    for (const [cmdName, desc] of Object.entries(descriptors)) {
+    for (const [cmdName, desc] of Object.entries(commands)) {
+      const current = () => {
+        if (this.disposed || this.ctx.get("activePod", false)?.appsKey !== scope) return false;
+        const apps = this.ctx.get("apps", false) as AppsService | undefined;
+        const selected = apps?.resolveThirdPartyApp(installed.id);
+        return (
+          selected?.kind === "ok" &&
+          selected.app.listing === installed.listing &&
+          modelCommandsOf(apps?.modelOf(installed.id))?.[cmdName] === desc
+        );
+      };
       const spec: CommandSpec = Object.freeze({
-        doc: desc.doc,
-        effect: desc.effect,
-        args: desc.args,
-        ...(desc.ret ? { ret: desc.ret } : {}),
-        ...(desc.errs ? { errs: desc.errs } : {}),
-        ...(desc.confirm ? { confirm: true } : {}),
+        ...desc,
         run: async (rawArgs: Record<string, unknown>, env?: CommandEnv): Promise<ActionOutcome<unknown>> => {
+          if (!current()) return missingAppOutcome(installed.name);
           const candidate: unknown = rawArgs === undefined ? {} : rawArgs;
           if (!isPlainRecord(candidate)) {
             return {
@@ -968,38 +896,11 @@ export class CommandService extends Service {
           }
 
           const executeOnce = async (): Promise<ActionOutcome<unknown>> => {
-            const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
-            if (!currentApps) return missingAppOutcome(workerApp.name);
-            let mounted = currentApps.workerCommandsOf(workerApp.id, this.handleResolver);
-            if (!mounted) {
-              const status = await currentApps.activateTarget(workerApp.id, {
-                withClient: false,
-                city: this.resolvedCityDid,
-                handleResolver: this.handleResolver,
-              });
-              if (!status || status.error !== undefined) {
-                return {
-                  ok: false,
-                  error: {
-                    code: "unavailable",
-                    retryable: false,
-                    messageKey: status?.error ?? `App "${workerApp.name}" failed to start.`,
-                    nextStep: `Inspect "${workerApp.name}" in Workshop.`,
-                  },
-                };
-              }
-              mounted = currentApps.workerCommandsOf(workerApp.id, this.handleResolver);
-            }
-            if (!mounted) return missingAppOutcome(workerApp.name);
+            if (!current()) return missingAppOutcome(installed.name);
             try {
-              const raw = await mounted.invokeCommand(cmdName, candidate);
-              return normalizeWorkerOutcome(raw, workerApp.name, cmdName);
-            } catch (err) {
-              if (err instanceof SandboxError && /timed out|terminated/i.test(err.message)) {
-                this.activated.clear();
-                await currentApps.unmountWorker(workerApp.id).catch(() => undefined);
-              }
-              return normalizeWorkerError(err, workerApp.name, cmdName);
+              return await desc.run(candidate, { app: installed.id, signal: env?.signal, now: env?.now });
+            } catch (error) {
+              return { ok: false, error: actionErrorOf(error) };
             }
           };
 
@@ -1008,9 +909,9 @@ export class CommandService extends Service {
           if (!idemKey) {
             return executeOnce();
           }
-          const idemStore = env?.idempotencyStore ?? this.ctx.get("nodeStorage", false)?.idempotencyStore() ?? this.fallbackIdemStore;
-          const idemAppKey = workerApp.id;
-          const flightKey = `${idemAppKey}\0${cmdName}\0${idemKey}`;
+          const idemStore = env?.idempotencyStore ?? this.retryStore;
+          const idemAppKey = installed.id;
+          const flightKey = `${this.ctx.get("activePod", false)?.appsKey ?? ""}\0${idemAppKey}\0${cmdName}\0${idemKey}`;
           while (this.inFlightIdem.has(flightKey)) {
             await this.inFlightIdem.get(flightKey);
           }
@@ -1020,8 +921,9 @@ export class CommandService extends Service {
           });
           this.inFlightIdem.set(flightKey, gate);
           try {
-            const requestHash = hashWorkerInput(candidate);
+            const requestHash = hashInstalledInput(candidate);
             const existing = await idemStore.get(idemAppKey, cmdName, idemKey);
+            if (!current()) return missingAppOutcome(installed.name);
             if (existing) {
               if (existing.requestHash === requestHash) return existing.outcome;
               return {
@@ -1035,7 +937,7 @@ export class CommandService extends Service {
               };
             }
             const outcome = await executeOnce();
-            if (isFinalizedWorkerOutcome(outcome)) {
+            if (current() && isFinalizedOutcome(outcome)) {
               const createdAt = (env?.now ?? (() => Date.now()))();
               await idemStore.set({
                 app: idemAppKey,
@@ -1098,9 +1000,7 @@ export class CommandService extends Service {
     const apps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!apps) return undefined;
     await this.warmHandleIfNeeded(appName);
-    if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-      await this.syncLocalMarketplaceApps();
-    }
+    await this.syncLocalMarketplaceApps();
     const status = await apps.activateTarget(appName, {
       withClient: false,
       city: this.resolvedCityDid,
@@ -1143,13 +1043,9 @@ export class CommandService extends Service {
       );
     }
     if (!status || status.error !== undefined) return undefined;
-    const mounted = apps.workerCommandsOf(status.id, this.handleResolver);
-    if (!mounted) return undefined;
-    const descriptors = workerDescriptorsToCommandDescriptors(mounted.commands());
-    if (Object.keys(descriptors).length === 0) return undefined;
-    const wrapped = this.wrapWorkerCommands(status, descriptors);
-    this.activated.set(appName, wrapped);
-    return wrapped;
+    const commands = modelCommandsOf(apps.modelOf(status.id));
+    if (!commands || Object.keys(commands).length === 0) return undefined;
+    return this.wrapInstalledCommands(status, commands);
   }
 
   dispatchEnv(appName: string, idempotencyKeyOrOptions?: string | DispatchEnvOptions): CommandRunContext {
@@ -1157,7 +1053,7 @@ export class CommandService extends Service {
       typeof idempotencyKeyOrOptions === "string" ? { idempotencyKey: idempotencyKeyOrOptions } : (idempotencyKeyOrOptions ?? {});
     const trimmed = opts.idempotencyKey?.trim();
     const hasKey = trimmed !== undefined && trimmed !== "";
-    const idempotencyStore = hasKey ? this.ctx.get("nodeStorage", false)?.idempotencyStore() : undefined;
+    const idempotencyStore = hasKey ? this.retryStore : undefined;
     const clock = this.ctx.get("clock", false);
     const env: CommandRunContext & { readonly pass?: ScopedPass } = {
       app: appName,
@@ -1172,10 +1068,11 @@ export class CommandService extends Service {
   }
 
   async catchUp(): Promise<number> {
-    const store = this.ctx.store;
-    const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal().catch(() => 0) : 0;
     const identity = getUntyped<IdentityMirror>(this.ctx, "identity");
-    await identity?.syncFromDisk?.().catch(() => undefined);
+    await identity?.syncFromDisk?.();
+    await this.ctx.get("podSession", false)?.settle();
+    const store = this.activeStore;
+    const caughtUp = typeof store.catchUpExternal === "function" ? await store.catchUpExternal() : 0;
     await this.ctx
       .get("env", false)
       ?.syncFromDisk()
@@ -1226,12 +1123,12 @@ export class CommandService extends Service {
 
   async flushOutbox(flushOptions?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<RuntimeFlushResult> {
     if (this.local || !this.hasRemoteHost()) {
-      const pending = this.ctx.store.pending().length;
+      const pending = this.activeStore.pending().length;
       return { pending, flushed: pending === 0, offline: this.local };
     }
     const sync = this.ctx.get("sync", false);
     if (!sync || typeof sync.flushOutbox !== "function") {
-      const pending = this.ctx.store.pending().length;
+      const pending = this.activeStore.pending().length;
       return { pending, flushed: pending === 0, offline: false };
     }
     return sync
@@ -1240,7 +1137,7 @@ export class CommandService extends Service {
         ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
       })
       .catch(() => {
-        const pending = this.ctx.store.pending().length;
+        const pending = this.activeStore.pending().length;
         return { pending, flushed: pending === 0, offline: true };
       });
   }
@@ -1265,12 +1162,10 @@ export class CommandService extends Service {
     const base = cliToolSchemas.length > 0 ? [...catalogBase, ...cliToolSchemas] : catalogBase;
     const currentApps = this.ctx.get("apps", false) as AppsService | undefined;
     if (!currentApps) return base;
-    if (existsSync(join(this.dataDir, "records-pol-records.sqlite"))) {
-      await this.syncLocalMarketplaceApps();
-    }
+    await this.syncLocalMarketplaceApps();
     const thirdParty = currentApps
       .installedThirdPartyApps()
-      .filter((item) => item.enabled !== false && item.waiting === undefined && item.code !== "");
+      .filter((item) => item.enabled !== false && item.waiting === undefined && (item.code !== "" || currentApps.hasModuleFor(item.id)));
     if (thirdParty.length === 0) return base;
     const dynamicEntries: AppSchemaEntry[] = [];
     const firstPartyNames = new Set(base.map((entry) => entry.app));
@@ -1278,28 +1173,27 @@ export class CommandService extends Service {
       const sameNameCount = thirdParty.filter((x) => x.name === tp.name).length;
       const exposedApp = !firstPartyNames.has(tp.name) && !currentApps.isReservedAppName(tp.name) && sameNameCount === 1 ? tp.name : tp.id;
       let descriptors: CommandDescriptorMap = {};
-      const alreadyMounted = currentApps.workerCommandsOf(tp.id, this.handleResolver);
-      if (alreadyMounted) {
-        descriptors = workerDescriptorsToCommandDescriptors(alreadyMounted.commands());
+      const mounted = modelCommandsOf(currentApps.modelOf(tp.id));
+      if (mounted) {
+        descriptors = commandDescriptorsOf(mounted);
       } else {
-        descriptors = await inspectStaticWorkerDescriptors(tp.code);
-        if (Object.keys(descriptors).length === 0 && tp.code.includes("commands")) {
-          const activatedStatus = await currentApps.activateTarget(tp.id, {
+        const pinned = currentApps.hasModuleFor(tp.id);
+        if (!pinned) descriptors = await inspectStaticWorkerDescriptors(tp.code);
+        if (pinned || (Object.keys(descriptors).length === 0 && tp.code.includes("commands"))) {
+          const status = await currentApps.activateTarget(tp.id, {
             withClient: false,
             city: this.resolvedCityDid,
             handleResolver: this.handleResolver,
           });
-          if (activatedStatus && activatedStatus.error === undefined) {
-            const mounted = currentApps.workerCommandsOf(tp.id, this.handleResolver);
-            if (mounted) descriptors = workerDescriptorsToCommandDescriptors(mounted.commands());
-          }
+          const commands = status && !status.error && modelCommandsOf(currentApps.modelOf(tp.id));
+          if (commands) descriptors = commandDescriptorsOf(commands);
         }
       }
       if (Object.keys(descriptors).length === 0) continue;
       this.lastKnownDescriptors.set(tp.id, descriptors);
       dynamicEntries.push({
         app: exposedApp,
-        installed: { id: tp.id, version: tp.version },
+        installed: { id: tp.id, version: tp.version, listing: tp.listing },
         group: "market",
         title: tp.title,
         summary: this.listingSummaries.get(tp.id) ?? `${tp.title} (${tp.version})`,
@@ -1339,6 +1233,7 @@ export class CommandService extends Service {
         : descriptors;
     return {
       app: trimmed,
+      ...(metaApp ? { installed: { id: metaApp.id, version: metaApp.version, listing: metaApp.listing } } : {}),
       group: "market",
       title: metaApp?.title ?? trimmed,
       summary: metaApp ? `${metaApp.title} (${metaApp.version})` : trimmed,
