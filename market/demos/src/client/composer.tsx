@@ -2,6 +2,7 @@ import { googleSlidesShortcut, PRESENTATION_ACCEPT, presentationBinary, presenta
 import { Button } from "@pol/ui-kit/button";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import type { projectChat } from "../chat.ts";
 import { agentToneOf, botPreviewText, type DemosAttachment, type DemosBot, type DemosSnapshot, type DemosTaskDetail } from "../model.ts";
 import { recoveryFor } from "../recovery.ts";
 import { attachmentMediaBadge, botTitleOf, type DemosFace, type DemosProps, type DemosTranslator, outcomeErrorMessage } from "./shared.ts";
@@ -79,6 +80,7 @@ export async function readBrowserFileAttachment(
 }
 
 interface HomeComposerProps {
+  readonly rows: ReturnType<typeof projectChat>["rows"];
   readonly snap: DemosSnapshot;
   readonly activeForCurrentBot?: DemosTaskDetail;
   readonly ui: ChatUiState;
@@ -93,11 +95,11 @@ interface HomeComposerProps {
   readonly stop: DemosFace["stop"];
   readonly toast: DemosProps["toast"];
   readonly t: DemosTranslator;
-  readonly externalFileInputRef?: RefObject<HTMLInputElement | null>;
   readonly externalTextareaRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 export function HomeComposer({
+  rows,
   snap,
   activeForCurrentBot,
   ui,
@@ -112,12 +114,10 @@ export function HomeComposer({
   stop,
   toast,
   t,
-  externalFileInputRef,
   externalTextareaRef,
 }: HomeComposerProps): ReactNode {
-  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = externalFileInputRef ?? localFileInputRef;
   const textareaRef = externalTextareaRef ?? localTextareaRef;
 
   const botId = snap.activeBot.id;
@@ -280,11 +280,23 @@ export function HomeComposer({
   };
 
   const onComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === "Escape" && ui.replyQuote && !composing.current && !e.nativeEvent.isComposing && !ui.plusOpen) {
+    if (e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.key === "Process" || e.keyCode === 229) return;
+    if (e.key === "ArrowUp") {
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.currentTarget.value || ui.draft) return;
+      if (ui.plusOpen || ui.handoffJob || ui.replyQuote || ui.attachments.length || ui.readingFiles || ui.includeLocalContext) return;
+      if (!activeForCurrentBot || activeForCurrentBot.bot !== botId || activeForCurrentBot.state === "waiting_approval" || sending.current)
+        return;
+      const previous = rows.findLast(({ turn }) => turn.kind === "user" && !turn.resumed && turn.text)?.turn;
+      if (previous?.kind !== "user") return;
+      e.preventDefault();
+      uiActions.setDraft(botId, previous.text);
+      return;
+    }
+    if (e.key === "Escape" && ui.replyQuote && !ui.plusOpen) {
       uiActions.setReplyQuote(botId, "");
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submitComposer();
     }

@@ -142,9 +142,19 @@ export function DemosPage({
     ) ?? plain;
   const line = renderFactorySlot("city.line", {});
 
+  const copySource = ui.botEditor?.copySource;
+  const original =
+    copySource?.context === source
+      ? snap.bots.find((bot) => bot.id === copySource.id && bot.updatedAt === copySource.updatedAt)
+      : undefined;
   const onSaveBotEditor = async (removeBot = false): Promise<void> => {
     const ed = ui.botEditor;
     if (!ed) return;
+    if (ed.copySource && !original) {
+      uiActions.closeBotEditor();
+      toast(t("This Bot has changed. Reopen it and try again."), true);
+      return;
+    }
     if (removeBot && ed.id) return lifecycle.requestDelete(ed.id);
     const nextPrompt = ed.custom ? ed.description.trim() : ed.prompt;
     const res = await saveBot({
@@ -224,6 +234,7 @@ export function DemosPage({
                 uiActions.syncDraftBot(botId);
                 void configure({ bot: botId });
               }}
+              onDuplicateBot={(bot, name) => uiActions.openDuplicateBot(bot, name, source)}
               onCreateBot={(replaceSourceBotId) => uiActions.openCreateBot(replaceSourceBotId)}
               onSetAllAgentsOpen={(openFlag) => uiActions.setAllAgentsOpen(openFlag)}
               onSetConnectorsOpen={(openFlag) => uiActions.setConnectorsOpen(openFlag)}
@@ -332,6 +343,7 @@ export function DemosPage({
                 return (
                   <BotEditorSheet
                     editor={ui.botEditor}
+                    sourcePrompt={original?.prompt ?? ""}
                     availablePlugins={snap.plugins}
                     disabledPlugins={snap.disabledPlugins}
                     {...(matchedPass !== undefined ? { cityPass: matchedPass } : {})}

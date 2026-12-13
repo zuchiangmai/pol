@@ -35,6 +35,14 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+async function typeRequest(box: HTMLElement, text: string): Promise<void> {
+  await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
+  const input = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, text);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector<HTMLButtonElement>(".dm-send-btn")?.disabled).toBe(false));
+}
+
 function expectNoModelControls(box: HTMLElement): void {
   const labels = [...box.querySelectorAll("button, input, select, option, [role=combobox], [role=switch], [role=menuitem]")].map((el) =>
     [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("name")].join(" "),
@@ -431,7 +439,8 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
   expect(box.textContent).not.toContain("Personal Agents");
   expect(box.textContent).toContain("What city task should I handle first?");
   expectNoModelControls(box);
-  expect(box.textContent).toContain("Check today’s events, room conflicts, and pending notices");
+  expect(box.textContent).not.toContain("Sample Tasks");
+  expect(box.querySelector(".dm-starter-chip")).toBeNull();
 
   const newBotBtn = box.querySelector('.dm-dock [aria-label="New Bot"]') as HTMLButtonElement;
   newBotBtn.click();
@@ -446,7 +455,8 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
 
   contentTile.click();
   await vi.waitFor(() => expect(box.querySelector('[data-bot-id="content"]')?.getAttribute("aria-current")).toBe("true"));
-  await vi.waitFor(() => expect(box.textContent).toContain("Attach Recording & PPT"));
+  expect(box.textContent).not.toContain("Sample Tasks");
+  expect(box.textContent).not.toContain("Attach Recording & PPT");
   expectNoModelControls(box);
 
   await model.commands.saveBot.run({
@@ -457,16 +467,9 @@ test("coordinator sees Pol (emerald, default) and Content (terracotta) on the 60
     plugins: ["post", "archive", "events", "bulletin", "who", "spaces"],
   });
 
-  const synthStarter = [...box.querySelectorAll(".dm-starter-chip")].find((b) =>
-    b.textContent?.includes("Synthesize recording and PPT into an illustrated article"),
-  ) as HTMLButtonElement;
-  expect(synthStarter).toBeDefined();
-  synthStarter.click();
-
-  await vi.waitFor(() =>
-    expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe(
-      "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
-    ),
+  await typeRequest(
+    box,
+    "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
   );
 
   const fileInput = box.querySelector("input.dm-file-input") as HTMLInputElement;
@@ -1765,10 +1768,9 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
 
   frame.open("demos");
   const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
-
   taintedSession = true;
-  (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
+  await typeRequest(box, "Summarize the microgrid talk.");
+  box.querySelector<HTMLButtonElement>(".dm-send-btn")?.click();
 
   await vi.waitFor(() => expect(box.textContent).toContain("Microgrid Synthesis"));
   expect(box.querySelector(".dm-source-card")?.textContent).toContain("Solar Notes");
@@ -1825,16 +1827,11 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("Recent Work");
   expect(box.querySelector(".dm-drawer")?.textContent).not.toContain("New Chat");
 
-  const createRoutineSuggestion = [...box.querySelectorAll(".dm-drawer button")].find((b) =>
-    b.textContent?.includes("Create Routine"),
-  ) as HTMLButtonElement;
-  expect(createRoutineSuggestion).toBeDefined();
-  createRoutineSuggestion.click();
-  await vi.waitFor(() =>
-    expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe(
-      "Help me set up a routine. Ask me what it should do, when it should run, and suggest a few ideas.",
-    ),
+  expect(box.querySelector(".dm-drawer")?.textContent).not.toMatch(
+    /Suggestions|Create Routine|Connect to Events|Synthesize Recording & Slides/,
   );
+  const unsentRequest = "Check solar output every Friday morning.";
+  await typeRequest(box, unsentRequest);
 
   await model.commands.saveRoutine.run({
     bot: "pol",
@@ -1938,13 +1935,13 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   expect(box.querySelectorAll("[data-handoff-output]")).toHaveLength(2);
   expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
   expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
-  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine.");
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(unsentRequest);
   box.querySelector<HTMLButtonElement>("[data-handoff-output]")?.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Returned draft"));
   expect(box.querySelector(".dm-canvas-pane")?.textContent).not.toContain("Profile");
   expect(box.querySelector(".dm-paper-doc")?.textContent?.match(/Returned draft/g)).toHaveLength(1);
   expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1");
-  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine.");
+  expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(unsentRequest);
   box.querySelector<HTMLButtonElement>('.dm-canvas-pane button[aria-label="Close"]')?.click();
   await vi.waitFor(() => expect(box.querySelector(".dm-paper-doc")).toBeNull());
   expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
@@ -1954,7 +1951,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   expect(box.textContent).toContain("Prepared illustrated talk outline.");
   box.querySelector<HTMLButtonElement>("[data-handoff-open]")?.click();
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.job).toBe("job_brain_1"));
-  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toContain("Help me set up a routine."));
+  await vi.waitFor(() => expect(box.querySelector<HTMLTextAreaElement>(".dm-capsule-input")?.value).toBe(unsentRequest));
   expect(box.querySelector(".dm-files")?.textContent).toContain("unsent.md");
   box.querySelectorAll<HTMLButtonElement>("[data-handoff-output]")[1]?.click();
   await vi.waitFor(() => expect(box.querySelector('[data-control="actions"][data-deliverable-id="booking"]')).not.toBeNull());
@@ -2139,6 +2136,7 @@ test("renders all 5 in-stream interactive controls (committed ask_card, connecto
                     widget: "skill",
                     skill: {
                       id: "sk_mem_1",
+                      tainted: false,
                       bot: "pol",
                       name: "Morning Conflict Brief",
                       summary: "Check today’s events and rooms",
@@ -2173,8 +2171,8 @@ test("renders all 5 in-stream interactive controls (committed ask_card, connecto
 
   frame.open("demos");
   const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
-  (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
+  await typeRequest(box, "Set up a daily briefing using Events.");
+  (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
   await vi.waitFor(() => expect(box.querySelector('[data-control="ask"][data-committed="true"]')).not.toBeNull());
   expect(box.querySelector('[data-control="ask"] [data-chosen="true"]')?.textContent).toContain("08:00 Daily");
@@ -2199,6 +2197,13 @@ test("renders all 5 in-stream interactive controls (committed ask_card, connecto
   const skillCard = box.querySelector('[data-control="skill"]') as HTMLElement;
   expect(skillCard).not.toBeNull();
   expect(skillCard.textContent).toContain("Morning Conflict Brief");
+  const preview = skillCard.querySelector("details");
+  expect(preview?.open).toBe(false);
+  preview?.querySelector("summary")?.click();
+  const source = preview?.querySelector("pre")?.textContent;
+  expect(source).toContain('name: "morning-conflict-brief"');
+  expect(source).toContain("1. Query events");
+  expect(source).not.toContain("sk_mem_1");
   const useSkillBtn = [...skillCard.querySelectorAll("button")].find((b) => b.textContent === "Use Skill") as HTMLButtonElement;
   useSkillBtn.click();
   await vi.waitFor(() =>
@@ -2543,8 +2548,8 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
 
   frame.open("demos");
   const { box } = frame;
-  await vi.waitFor(() => expect(box.querySelector(".dm-starter-chip")).not.toBeNull());
-  (box.querySelector(".dm-starter-chip") as HTMLButtonElement).click();
+  await typeRequest(box, "Check this week’s room bookings.");
+  (box.querySelector(".dm-send-btn") as HTMLButtonElement).click();
 
   const progress = () => box.querySelector(".dm-thinking-row .dm-shimmer-text")?.textContent;
   await vi.waitFor(() => expect(progress()).toBe(waiting));
@@ -2595,9 +2600,19 @@ test("waiting status hides raw in-flight tool trace pills and shows shimmering p
   activity?.click();
   await vi.waitFor(() => expect(box.querySelector("details.dm-trace-details")).toBeNull());
 
+  const history = box.querySelector(".dm-chat-scroll") as HTMLElement;
+  Object.defineProperties(history, { clientHeight: { value: 300 }, scrollHeight: { value: 900 } });
+  history.scrollTop = 100;
+  history.dispatchEvent(new Event("scroll"));
+  await vi.waitFor(() => expect(box.querySelector(".dm-jump")).not.toBeNull());
+  expect(box.querySelector(".dm-jump-count")).toBeNull();
   phase = "done";
   await model.commands.open.run({ job: "dm_shimmer_1" });
   await vi.waitFor(() => expect(box.textContent).toContain("All clear."));
+  expect(box.querySelector(".dm-jump-count")?.textContent).toBe("1");
+  expect(history.scrollTop).toBe(100);
+  box.querySelector<HTMLButtonElement>(".dm-jump")?.click();
+  await vi.waitFor(() => expect(box.querySelector(".dm-jump")).toBeNull());
   expect(box.querySelector(".dm-thinking-row")).toBeNull();
 
   phase = "retrying";

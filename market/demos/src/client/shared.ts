@@ -135,46 +135,6 @@ export function botDirectQuestionOf(bot: DemosBot, t: DemosTranslator): string {
   return t("What would you like me to handle first?");
 }
 
-export function starterPromptLabel(promptText: string, t: DemosTranslator): string {
-  if (promptText === "Check today’s events, room conflicts, and pending notices") {
-    return t("Check today’s events, room conflicts, and pending notices");
-  }
-  if (promptText === "Prepare a weekly city operations briefing for Notices") {
-    return t("Prepare a weekly city operations briefing for Notices");
-  }
-  if (promptText === "Hand off latest Archive recording and deck to Content") {
-    return t("Hand off latest Archive recording and deck to Content");
-  }
-  if (promptText === "Summarize recent residents, roles, and active city services") {
-    return t("Summarize recent residents, roles, and active city services");
-  }
-  if (promptText === "Synthesize recording and PPT into an illustrated article") {
-    return t("Synthesize recording and PPT into an illustrated article");
-  }
-  if (promptText === "Turn an Archive talk recording and deck into a publishable article") {
-    return t("Turn an Archive talk recording and deck into a publishable article");
-  }
-  if (promptText === "Polish talk transcript into a clean publishable article") {
-    return t("Polish talk transcript into a clean publishable article");
-  }
-  if (promptText === "Organize raw seminar links and notes into tagged Archive items") {
-    return t("Organize raw seminar links and notes into tagged Archive items");
-  }
-  if (promptText === "Extract key references and takeaways from attached notes") {
-    return t("Extract key references and takeaways from attached notes");
-  }
-  if (promptText === "Watch for new Archive transcripts and prepare clean summaries") {
-    return t("Watch for new Archive transcripts and prepare clean summaries");
-  }
-  if (promptText === "Check room availability and draft a Friday venue notice") {
-    return t("Check room availability and draft a Friday venue notice");
-  }
-  if (promptText === "Resolve schedule overlaps across upcoming sessions") {
-    return t("Resolve schedule overlaps across upcoming sessions");
-  }
-  return promptText;
-}
-
 export function attachmentMediaBadge(att: Pick<DemosAttachment, "name" | "mime">, t: DemosTranslator): string | undefined {
   const mime = att.mime.trim().toLowerCase();
   const name = att.name.trim().toLowerCase();

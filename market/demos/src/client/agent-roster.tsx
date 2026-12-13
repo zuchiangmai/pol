@@ -34,6 +34,7 @@ interface AgentRosterProps {
   readonly connectorsOpen: boolean;
   readonly configure: DemosFace["configure"];
   readonly onSelectBot: (botId: string) => void;
+  readonly onDuplicateBot: (bot: DemosBot, name: string) => void;
   readonly onCreateBot: (replaceSourceBotId?: string) => void;
   readonly onSetAllAgentsOpen: (open: boolean) => void;
   readonly onSetConnectorsOpen: (open: boolean) => void;
@@ -218,6 +219,7 @@ export function AgentRosterDock({
   connectorsOpen,
   configure,
   onSelectBot,
+  onDuplicateBot,
   onCreateBot,
   onSetAllAgentsOpen,
   onSetConnectorsOpen,
@@ -282,7 +284,7 @@ export function AgentRosterDock({
     setHovered(null);
     setContextMenu({
       botId,
-      top: clampPopoverTop(rect.top + 2, 338),
+      top: clampPopoverTop(rect.top + 2, 378),
       left: Math.max(0, Math.round(rect.right + 3)),
       mode: "actions",
     });
@@ -688,6 +690,24 @@ export function AgentRosterDock({
                 >
                   <CopyLinkMenuIcon />
                   <span>{t("Copy Bot Link")}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="dm-dock-menu-item"
+                  role="menuitem"
+                  data-menu-action="duplicate"
+                  disabled={locked}
+                  onClick={() => {
+                    setContextMenu(null);
+                    onDuplicateBot(menuBot, t("Copy of {name}", { name: botTitleOf(menuBot, t) }));
+                  }}
+                >
+                  <svg className="dm-ctx-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                    <rect x="2" y="2" width="9" height="9" rx="2" />
+                    <path d="M5 6.5h3M6.5 5v3M6 14h6a2 2 0 0 0 2-2V6" strokeLinecap="round" />
+                  </svg>
+                  <span>{t("Duplicate Bot")}</span>
                 </button>
 
                 <hr className="dm-dock-menu-sep" />

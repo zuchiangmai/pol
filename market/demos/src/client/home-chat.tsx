@@ -3,7 +3,6 @@ import { Button } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import type { FieldDescription } from "@pol/zu";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CONTENT_RECORDING_PPT_STARTER, starterPromptsForBot } from "../bots.ts";
 import { projectChat } from "../chat.ts";
 import {
   type AdoptTarget,
@@ -32,6 +31,7 @@ import { HomeComposer } from "./composer.tsx";
 import { Handoff, type HandoffTarget } from "./handoff.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Message, UserText } from "./message-actions.tsx";
+import { downloadMessageFile, skillMarkdown } from "./message-export.ts";
 import { RecoveryCard } from "./recovery-card.tsx";
 import {
   adoptNavButtonOf,
@@ -48,7 +48,6 @@ import {
   outcomeErrorMessage,
   pluginTitleOf,
   recapPath,
-  starterPromptLabel,
 } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
 
@@ -594,7 +593,7 @@ export function HomeChatStage({
   const feed = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const share = useRef<HTMLFieldSetElement>(null);
-  const [away, setAway] = useState(false);
+  const [seenReplies, setSeenReplies] = useState<number>();
   const following = useRef(true);
   const lastSent = activeForCurrentBot?.events.findLast(
     (event) =>
@@ -604,14 +603,13 @@ export function HomeChatStage({
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string>();
   const [activityNowMs, setActivityNowMs] = useState<number>(() => Date.now());
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const el = feed.current;
     const list = content.current;
-    if (!el || !list || !followKey) return;
     following.current = true;
-    setAway(false);
+    setSeenReplies(undefined);
+    if (!el || !list || !followKey) return;
     const follow = () => {
       if (!following.current || !el.clientHeight || list.querySelector(".dm-activity-toggle[aria-expanded=true]:focus")) return;
       const selection = globalThis.getSelection?.();
@@ -630,7 +628,6 @@ export function HomeChatStage({
   const activeTone = agentToneOf(snap.activeBot);
 
   const isWebLocked = Boolean(activeForCurrentBot?.tainted || snap.botStatuses[snap.activeBot.id]?.tainted) || ui.includeLocalContext;
-  const effectiveWebEnabled = snap.webEnabled && !isWebLocked;
 
   const activeErrorText =
     activeForCurrentBot?.state === "failed" ? activeForCurrentBot.error || extractErrorEventText(activeForCurrentBot.events) : undefined;
@@ -669,6 +666,8 @@ export function HomeChatStage({
   const pendingReview = activeForCurrentBot?.pending && parseEventJson(activeForCurrentBot.pending.input);
   const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
+  const replies = rows.reduce((count, { turn }) => count + Number(turn.kind === "assistant" && !turn.streaming), 0);
+  const unread = seenReplies === undefined ? 0 : replies - seenReplies;
   const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
   const latestPair = recapPath(activeForCurrentBot);
   const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
@@ -694,44 +693,6 @@ export function HomeChatStage({
       ...(latestCheckpoint ? { fromJob: activeForCurrentBot.job, fromCheckpoint: latestCheckpoint.seq, continueBot: false } : {}),
     });
     if (!res.ok) {
-      toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
-    }
-  };
-
-  const onStarterPrompt = async (promptText: string): Promise<void> => {
-    if (ui.readingFiles) return;
-    if (ui.draft.trim() || ui.replyQuote) {
-      const draft = [ui.draft.trimEnd(), starterPromptLabel(promptText, t)].filter(Boolean).join("\n");
-      uiActions.setDraft(snap.activeBot.id, draft);
-      composerInputRef.current?.focus();
-      return;
-    }
-    if (promptText === CONTENT_RECORDING_PPT_STARTER && ui.attachments.length === 0) {
-      uiActions.setDraft(
-        snap.activeBot.id,
-        t("Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first."),
-      );
-      fileInputRef.current?.click();
-      composerInputRef.current?.focus();
-      return;
-    }
-    const translated = starterPromptLabel(promptText, t);
-    if (snap.busy || snap.mode === "none") {
-      uiActions.setDraft(snap.activeBot.id, translated);
-      return;
-    }
-    const res = await dispatch({
-      ask: translated,
-      bot: snap.activeBot.id,
-      web: effectiveWebEnabled,
-      continueBot: true,
-      keepSelection: true,
-      ...(ui.includeLocalContext ? { includeLocalPluginContext: true } : {}),
-      ...(ui.attachments.length > 0 ? { attachments: ui.attachments } : {}),
-    });
-    if (res.ok) {
-      uiActions.markSent(snap.activeBot.id, ui);
-    } else {
       toast(taskErrorText(outcomeErrorMessage(res, t("Couldn’t dispatch task. Try again."))), true);
     }
   };
@@ -774,7 +735,6 @@ export function HomeChatStage({
   };
 
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
-  const starterPrompts = starterPromptsForBot(snap.activeBot);
   const liveActivity =
     isRunning && (activeForCurrentBot.state === "queued" || !activeForCurrentBot.draftText)
       ? resolveLiveActivityStatus(activeForCurrentBot, turns, activityNowMs)
@@ -915,7 +875,7 @@ export function HomeChatStage({
           const el = e.currentTarget;
           if (!el.clientHeight) return;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-          setAway(!following.current);
+          setSeenReplies(following.current ? undefined : (previous) => previous ?? replies);
         }}
       >
         <div className="dm-chat-track" ref={content}>
@@ -948,32 +908,6 @@ export function HomeChatStage({
               <p className="dm-greeting" dir="auto">
                 {botDirectQuestionOf(snap.activeBot, t)}
               </p>
-              <details className="dm-samples" key={snap.activeBot.id}>
-                <summary>{t("Sample Tasks")}</summary>
-                {(snap.activeBot.id === "content" || snap.activeBot.role === "editor") && !snap.cityClosed ? (
-                  <button type="button" className="dm-option-row" onClick={() => fileInputRef.current?.click()}>
-                    {t("Attach Recording & PPT")}
-                  </button>
-                ) : null}
-                <div className="dm-option-list">
-                  {starterPrompts.map((promptText, idx) => (
-                    <button
-                      key={promptText}
-                      type="button"
-                      className="dm-option-row dm-starter-chip"
-                      disabled={ui.readingFiles}
-                      onClick={() => void onStarterPrompt(promptText)}
-                    >
-                      <span className="dm-option-key" aria-hidden="true">
-                        {OPTION_LETTERS[idx] ?? String(idx + 1)}
-                      </span>
-                      <span className="dm-option-label" dir="auto">
-                        {starterPromptLabel(promptText, t)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </details>
             </div>
           ) : (
             <>
@@ -1220,6 +1154,8 @@ export function HomeChatStage({
                 }
 
                 if (turn.kind === "skill_card") {
+                  const source =
+                    turn.exportable && !snap.botStatuses[snap.activeBot.id]?.tainted && turn.steps.length ? skillMarkdown(turn) : undefined;
                   return (
                     <section key={messageKey} className="dm-control-card" data-control="skill" data-skill-card-id={turn.skillId}>
                       <div className="dm-control-row">
@@ -1255,6 +1191,21 @@ export function HomeChatStage({
                             </li>
                           ))}
                         </ol>
+                      ) : null}
+                      {source ? (
+                        <details className="dm-skill-source">
+                          <summary>{t("View Skill")}</summary>
+                          <pre dir="auto">{source}</pre>
+                          <button
+                            type="button"
+                            className="dm-mini-link"
+                            onClick={() => {
+                              if (!downloadMessageFile("SKILL.md", source, "md")) toast(t("Couldn’t download."), true);
+                            }}
+                          >
+                            {t("Download Skill")}
+                          </button>
+                        </details>
                       ) : null}
                     </section>
                   );
@@ -1503,17 +1454,17 @@ export function HomeChatStage({
         </div>
       </div>
 
-      {away ? (
+      {seenReplies !== undefined ? (
         <button
           type="button"
-          aria-label={t("Jump to Latest")}
+          aria-label={unread > 0 ? t("Jump to Latest ({count})", { count: String(unread) }) : t("Jump to Latest")}
           className="dm-jump"
           onClick={() => {
             const el = feed.current;
             if (!el) return;
             following.current = true;
             el.scrollTop = el.scrollHeight;
-            setAway(false);
+            setSeenReplies(undefined);
           }}
         >
           <svg
@@ -1529,10 +1480,12 @@ export function HomeChatStage({
           >
             <path d="M10 4v12m-5-5 5 5 5-5" />
           </svg>
+          {unread > 0 ? <span className="dm-jump-count">{unread}</span> : null}
         </button>
       ) : null}
       {!snap.cityClosed ? (
         <HomeComposer
+          rows={rows}
           skipQuestion={skipQuestion}
           snap={snap}
           {...(activeForCurrentBot ? { activeForCurrentBot } : {})}
@@ -1547,7 +1500,6 @@ export function HomeChatStage({
           stop={stop}
           toast={toast}
           t={t}
-          externalFileInputRef={fileInputRef}
           externalTextareaRef={composerInputRef}
         />
       ) : null}

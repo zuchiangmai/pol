@@ -1,6 +1,6 @@
 import type { SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { AgentRoleId, DemosAttachment, DemosBot, DemosScope } from "../model.ts";
+import { type AgentRoleId, type DemosAttachment, type DemosBot, type DemosScope, encodeBotIconSpec, parseBotIconSpec } from "../model.ts";
 
 type DrawerTab = "activity" | "library" | "canvas";
 export type LibraryFilter = "all" | "pages" | "files";
@@ -18,6 +18,8 @@ export interface BotEditorDraft {
   readonly plugins: readonly string[];
   readonly custom?: boolean;
   readonly replaceSourceBotId?: string;
+  readonly copySource?: { readonly id: string; readonly updatedAt: number; readonly context: string };
+  readonly includeInstructions?: boolean;
 }
 
 interface RoutineEditorDraft {
@@ -68,7 +70,6 @@ export interface DemosUiState {
   memoryText: string;
   routineFormOpen: boolean;
   routineDraft: RoutineEditorDraft;
-  suggestionsHidden: boolean;
   libraryQuery: string;
   libraryFilter: LibraryFilter;
 }
@@ -102,7 +103,6 @@ function createInitialDemosUiState(): DemosUiState {
     memoryText: "",
     routineFormOpen: false,
     routineDraft: DEFAULT_ROUTINE_DRAFT,
-    suggestionsHidden: false,
     libraryQuery: "",
     libraryFilter: "all",
   };
@@ -293,6 +293,19 @@ export const demosUiStore = () =>
         state.allAgentsOpen = false;
         state.connectorsOpen = false;
       },
+      openDuplicateBot(state, bot: DemosBot, name: string, context: string) {
+        const { shape, tone } = parseBotIconSpec(bot);
+        state.botEditor = {
+          ...makeBotEditorCreate(),
+          copySource: { id: bot.id, updatedAt: bot.updatedAt, context },
+          name: name.slice(0, 120),
+          icon: encodeBotIconSpec(shape, tone),
+          role: bot.role,
+          plugins: [...bot.plugins],
+        };
+        state.allAgentsOpen = false;
+        state.connectorsOpen = false;
+      },
       openEditBot(state, bot: DemosBot, localizedName: string, localizedSummary?: string) {
         state.botEditor = makeBotEditorEdit(bot, localizedName, localizedSummary);
         state.connectorsOpen = false;
@@ -324,9 +337,6 @@ export const demosUiStore = () =>
       resetRoutineDraft(state) {
         state.routineDraft = DEFAULT_ROUTINE_DRAFT;
         state.routineFormOpen = false;
-      },
-      setSuggestionsHidden(state, hidden: boolean) {
-        state.suggestionsHidden = hidden;
       },
       setLibraryQuery(state, query: string) {
         state.libraryQuery = query;

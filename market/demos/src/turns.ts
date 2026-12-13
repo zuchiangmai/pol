@@ -130,6 +130,7 @@ interface DemosSkillCardTurn {
   readonly seq: number;
   readonly at: number;
   readonly skillId: string;
+  readonly exportable: boolean;
   readonly bot: string;
   readonly name: string;
   readonly summary: string;
@@ -596,6 +597,7 @@ export function projectHomeTurns(detail: DemosTaskDetail | undefined): readonly 
           seq: ev.seq,
           at: ev.at,
           skillId: skId,
+          exportable: tool === "skill_save" && resRec.ok === true && sk.tainted === false && sk.bot === detail.bot && !detail.tainted,
           bot: skBot,
           name: skName,
           summary: skSummary,

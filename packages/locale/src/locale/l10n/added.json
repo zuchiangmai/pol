@@ -19951,6 +19951,24 @@
     },
     {
       "s": "Destination"
+    },
+    {
+      "s": "Duplicate Bot"
+    },
+    {
+      "s": "Copy of {name}"
+    },
+    {
+      "s": "Include instructions"
+    },
+    {
+      "s": "View Skill"
+    },
+    {
+      "s": "Download Skill"
+    },
+    {
+      "s": "Jump to Latest ({count})"
     }
   ]
 }

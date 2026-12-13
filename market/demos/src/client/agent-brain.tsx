@@ -34,6 +34,7 @@ import {
   formatRoutineSubtitle,
   outcomeErrorMessage,
   pluginTitleOf,
+  roleLabel,
 } from "./shared.ts";
 import type { BotEditorDraft, DemosUiActions, DemosUiState } from "./store.ts";
 import { Versions } from "./versions.tsx";
@@ -47,6 +48,7 @@ const TONE_ROWS: readonly (readonly DemosAgentTone[])[] = [DEMOS_AGENT_TONES.sli
 
 export function BotEditorSheet({
   editor,
+  sourcePrompt,
   availablePlugins,
   disabledPlugins,
   cityPass,
@@ -60,6 +62,7 @@ export function BotEditorSheet({
   t,
 }: {
   readonly editor: BotEditorDraft;
+  readonly sourcePrompt: string;
   readonly availablePlugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];
   readonly cityPass?: DemosCityPass;
@@ -109,7 +112,7 @@ export function BotEditorSheet({
     onPatch({ icon: encodeBotIconSpec(selectedShape, nextTone) });
   };
 
-  const sheetTitle = editor.mode === "create" ? t("New Bot") : t("Bot Settings");
+  const sheetTitle = editor.copySource ? t("Duplicate Bot") : editor.mode === "create" ? t("New Bot") : t("Bot Settings");
 
   return (
     <div className="dm-modal-backdrop">
@@ -154,6 +157,32 @@ export function BotEditorSheet({
               }
             }}
           />
+
+          {editor.copySource ? (
+            <div className="dm-bot-meta-block">
+              <span>{roleLabel(editor.role, t)}</span>
+              {sourcePrompt || editor.includeInstructions ? (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={editor.includeInstructions ?? false}
+                    onChange={(e) => onPatch({ includeInstructions: e.target.checked, prompt: e.target.checked ? sourcePrompt : "" })}
+                  />
+                  {t("Include instructions")}
+                </label>
+              ) : null}
+              {editor.includeInstructions ? (
+                <textarea
+                  aria-label={t("Instructions")}
+                  className="dm-creator-desc-input dm-copy-instructions"
+                  rows={4}
+                  maxLength={4000}
+                  value={editor.prompt}
+                  onChange={(e) => onPatch({ prompt: e.target.value })}
+                />
+              ) : null}
+            </div>
+          ) : null}
 
           {editor.mode === "edit" ? (
             <div className="dm-bot-meta-block">
@@ -562,10 +591,6 @@ export function AgentBrainDrawer({
     }
   };
 
-  const prefillSuggestion = (promptText: string): void => {
-    uiActions.setDraft(activeBot.id, promptText);
-  };
-
   const taskStatus = () => {
     if (mode === "none") return t("Unavailable");
     switch (activeTask?.state) {
@@ -598,15 +623,15 @@ export function AgentBrainDrawer({
         >
           <DrawerIcon icon="settings" />
         </button>
+        <span className="dm-hero-avatar" data-tone={tone}>
+          <BotAvatar bot={activeBot} className="dm-drawer-bot-svg" />
+        </span>
         <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={() => uiActions.setDrawerOpen(false)}>
           <DrawerIcon icon="close" />
         </button>
       </div>
 
       <div className="dm-brain-hero">
-        <span className="dm-hero-avatar" data-tone={tone}>
-          <BotAvatar bot={activeBot} className="dm-drawer-bot-svg" />
-        </span>
         <div className="dm-acts">
           <strong className="dm-hero-name">{botTitle}</strong>
           {activeBot.pending ? <Unsent pending={true} /> : null}
@@ -721,67 +746,6 @@ export function AgentBrainDrawer({
                       t={t}
                     />
                   ) : null}
-                </div>
-              </section>
-            ) : null}
-
-            {!ui.suggestionsHidden ? (
-              <section className="dm-brain-section">
-                <div className="dm-brain-head">
-                  <span>{t("Suggestions")}</span>
-                  <button type="button" className="dm-drawer-hide-btn" onClick={() => uiActions.setSuggestionsHidden(true)}>
-                    {t("Hide")}
-                  </button>
-                </div>
-                <div className="dm-drawer-card">
-                  {botRoutines.length === 0 ? (
-                    <button
-                      type="button"
-                      className="dm-drawer-item"
-                      onClick={() =>
-                        prefillSuggestion(
-                          t("Help me set up a routine. Ask me what it should do, when it should run, and suggest a few ideas."),
-                        )
-                      }
-                    >
-                      <span className="dm-drawer-glyph" aria-hidden="true">
-                        <DrawerIcon icon="routine" />
-                      </span>
-                      <span className="dm-work-title">{t("Create Routine")}</span>
-                    </button>
-                  ) : null}
-
-                  {activeBot.id === "content" || activeBot.role === "editor" ? (
-                    <button
-                      type="button"
-                      className="dm-drawer-item"
-                      onClick={() =>
-                        prefillSuggestion(
-                          t(
-                            "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
-                          ),
-                        )
-                      }
-                    >
-                      <span className="dm-drawer-glyph" aria-hidden="true">
-                        <DrawerIcon icon="page" />
-                      </span>
-                      <span className="dm-work-title">{t("Synthesize Recording & Slides")}</span>
-                    </button>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    className="dm-drawer-item"
-                    onClick={() =>
-                      prefillSuggestion(t("Check upcoming city events and ask me which session needs notices, room checks, or materials."))
-                    }
-                  >
-                    <span className="dm-drawer-glyph" aria-hidden="true">
-                      <DrawerIcon icon="calendar" />
-                    </span>
-                    <span className="dm-work-title">{t("Connect to Events")}</span>
-                  </button>
                 </div>
               </section>
             ) : null}

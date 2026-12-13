@@ -49,3 +49,21 @@
 .dm-deleted-row .dm-pill-btn {
   margin-left: auto;
 }
+
+.dm-creator-desc-input.dm-copy-instructions {
+  height: auto;
+  min-height: 6em;
+  padding: var(--ui-space-2);
+  color: var(--ui-ink);
+  resize: vertical;
+  text-align: start;
+}
+
+.dm-creator-body:has(.dm-copy-instructions) {
+  gap: 12px;
+}
+.dm-creator-body:has(.dm-copy-instructions) .dm-creator-preview,
+.dm-creator-body:has(.dm-copy-instructions) .dm-creator-preview-svg {
+  width: 52px;
+  height: 52px;
+}
