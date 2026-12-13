@@ -1,16 +1,6 @@
-import {
-  type CityView,
-  cell,
-  creatorCatalogueUnit,
-  derive,
-  isCreatorDid,
-  localReady,
-  resolveCityDid,
-  resolvePersonSlug,
-  type Source,
-} from "@pol/app-kit";
+import { type CityView, cell, derive, isCreatorDid, localReady, resolveCityDid, resolvePersonSlug, type Source } from "@pol/app-kit";
 import type { Ctx } from "./site-helpers.ts";
-import type { GardenSlice } from "./units.ts";
+import { type GardenSlice, gardenCreditsUnit } from "./units.ts";
 
 function profileOwner(target: string, names: ReadonlyMap<string, string>, city: CityView, people: readonly string[]): string | undefined {
   const name = target.trim().replace(/^@/, "").toLowerCase();
@@ -26,7 +16,7 @@ function profileOwner(target: string, names: ReadonlyMap<string, string>, city: 
 export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>) {
   const revision = cell(0);
   const start = () => {
-    const records = ctx.projections.register(creatorCatalogueUnit(city, "garden.credits"));
+    const records = ctx.projections.register(gardenCreditsUnit(city));
     const refresh = () => revision.set(revision.getSnapshot() + 1);
     ctx.effect(() => {
       const stop = [records.subscribe(refresh), sites.subscribe(refresh), ctx.city.source.subscribe(refresh)];

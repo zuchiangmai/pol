@@ -1,6 +1,7 @@
 import {
   type ArchiveMaterialsFolded,
   archiveMaterialsUnit,
+  creatorCatalogueUnit,
   draftMap,
   EMPTY_PATHS,
   entriesOf,
@@ -210,6 +211,10 @@ export function gardenSlice({ held, every }: GardenHeld, city: string, office: S
 
 export function gardenEventsUnit(city: string): Unit<Paths<HeldRecord>, readonly HeldRecord[]> {
   return eventHeldUnit(city, "garden.events");
+}
+
+export function gardenCreditsUnit(city: string) {
+  return creatorCatalogueUnit(city, "garden.credits");
 }
 
 export function gardenMaterialsUnit(city: string): Unit<Paths<HeldRecord>, ArchiveMaterialsFolded> {

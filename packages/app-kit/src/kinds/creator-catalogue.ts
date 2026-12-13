@@ -1,12 +1,11 @@
 import { type CityView, resolveCityDid } from "@pol/contract/city";
-import { compareCid, latest, type Paths, type Unit } from "@pol/contract/projection";
+import { latest, type Paths, type Unit } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug } from "@pol/contract/routes";
 import { formatZuUri, isAcceptedDid, isKey, isType, sha256, toHex, utf8 } from "@pol/zu";
-import { Hidden, Marks } from "./archive.ts";
 import { type Creator, type CreatorCredits, isCreditUrl } from "./creator.ts";
 import { calendarFromHeld, type Happening, heldInCidOrder, ref, SourceAccounts } from "./events.ts";
-import { type ArchiveMaterialItem, archiveMaterialsUnit } from "./materials.ts";
+import { type ArchiveMaterialItem, archiveMaterialsUnit, archivePublicAccess } from "./materials.ts";
 import { type PostNoteItem, PostNotes, postNoteArchiveKey, postNoteTitle } from "./post.ts";
 import { parseHeld, v02FromHeld } from "./v02.ts";
 
@@ -72,40 +71,6 @@ function credits(value: CreatorCredits): CreatorCredits {
   return { ...(value.creator ? { creator: value.creator } : {}), ...(value.creditText ? { creditText: value.creditText } : {}) };
 }
 
-export function publicArchiveGate(held: readonly HeldRecord[], city: CityView, happenings: readonly Happening[]) {
-  const events = new Map(happenings.filter((e) => e.standing === "on" && !e.binned).map((e) => [e.ref, e]));
-  const residents = new Set(city.residents);
-  const coordinators = new Set(city.holders.coordinator);
-  const reviewers = new Set([...coordinators, ...city.holders.curator]);
-  const byRef = new Map<string, { by: string; at: number; cid: string; to: string; hide: boolean }[]>();
-  const marks = [
-    ...parseHeld(held, Marks, city.did).map((m) => ({ ...m, to: m.body.to, hide: false })),
-    ...parseHeld(held, Hidden, city.did).map((m) => ({ ...m, to: "hide", hide: true })),
-  ].sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
-  for (const m of marks) {
-    const list = byRef.get(m.key);
-    if (list) list.push(m);
-    else byRef.set(m.key, [m]);
-  }
-  return (by: string, refs: readonly string[], event?: string): boolean => {
-    const ev = event && events.get(event);
-    const hosts = ev ? (ev.hosts ?? [ev.host]) : [];
-    let approved = by === city.did || residents.has(by) || coordinators.has(by) || hosts.includes(by);
-    let open = true;
-    let personal = false;
-    const changes = [...new Set(refs)].flatMap((r) => byRef.get(r) ?? []).sort((a, b) => a.at - b.at || compareCid(a.cid, b.cid));
-    for (const m of changes) {
-      if (by === m.by && (m.to === "mine" || m.to === "open")) personal = m.to === "mine";
-      if (m.to === "mine") continue;
-      const mayReview = coordinators.has(m.by) || (m.to !== "drop" && hosts.includes(m.by)) || (m.hide && reviewers.has(m.by));
-      if (m.by !== by && !mayReview) continue;
-      if (mayReview) approved = true;
-      open = m.to === "open";
-    }
-    return open && approved && !personal;
-  };
-}
-
 function catalogue(
   city: CityView,
   held: readonly HeldRecord[],
@@ -119,7 +84,7 @@ function catalogue(
       .filter((e) => e.standing === "on" && !e.binned && e.body.scope !== "link" && (e.body.scope !== "polis" || city.resident))
       .map((e) => [e.ref, e]),
   );
-  const accepts = publicArchiveGate(held, city, events);
+  const accepts = archivePublicAccess(held, city, events, here);
   const publishers = new Set([city.did, ...city.residents, ...city.holders.coordinator]);
   const eventIds = new Map<string, string>();
   const direct = new Map<string, Set<string>>();
@@ -165,7 +130,7 @@ function catalogue(
     const { by, type, key, blockRef: block } = m.origin;
     const id = workPath(by, type, key);
     const aliases = [block, m.ref, ref(by, key)];
-    if (!id || !accepts(by, aliases, m.sourceEvent)) continue;
+    if (!id) continue;
     const event = eventIds.get(m.sourceEvent ?? "");
     add(
       { id, block, kind: "work", name: m.title, at: m.at, ...credits(m), ...(event ? { event } : {}), ...(m.from ? { from: m.from } : {}) },
@@ -183,11 +148,11 @@ function catalogue(
   for (const note of posts) {
     const id = workPath(note.by, PostNotes.type, note.key);
     const url = note.body.receipts?.find((r) => isCreditUrl(r.url))?.url;
-    if (!id || !url || !publishers.has(note.by)) continue;
+    if (!id || !url || note.pending || !publishers.has(note.by)) continue;
     const block = ref(note.by, postNoteArchiveKey(note.key));
     const aliases = [block, ref(note.by, note.key)];
     const origin = note.body.event && here(note.body.event);
-    if (blockIds.has(block) || !accepts(note.by, aliases, origin)) continue;
+    if (blockIds.has(block) || !accepts(note.by, aliases, origin, PostNotes.type)) continue;
     const event = eventIds.get(origin ?? "");
     add(
       {
@@ -257,7 +222,7 @@ export function creatorCatalogueUnit(city: string, key: string): Unit<Paths<Held
         resolve(view) {
           if (view.did !== city) return { people: [], profile: () => [] };
           const happenings = calendarFromHeld(held, view, v02);
-          const { archiveMaterials } = sources.resolve(view, { ready: true, happenings });
+          const { archiveMaterials } = sources.resolve(view, { ready: true, happenings }, { publicOnly: true });
           return catalogue(view, held, happenings, archiveMaterials, posts, v02.here);
         },
       };

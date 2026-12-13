@@ -9,9 +9,11 @@ import {
   seatKey,
   seatLock,
 } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, INVITE_TYPE, recordCid, sha256, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
-import { gardenEventsUnit, gardenMaterialsUnit, gardenSlice, gardenUnit } from "../src/units.ts";
+import * as garden from "../src/index.ts";
+import { gardenCreditsUnit, gardenEventsUnit, gardenMaterialsUnit, gardenSlice, gardenUnit } from "../src/units.ts";
 
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
@@ -32,6 +34,25 @@ function held(opts: { by?: string; to?: string; type: string; key: string; at: n
   };
   return { cid: recordCid(header), header, body: opts.body };
 }
+
+test("gardenCreditsUnit replays public notes and corrections without cross-city attributions", () => {
+  const by = "did:web:host.example";
+  const writer = "did:web:writer.example";
+  const device = start(garden, { city: CITY, me: by, residents: [by] });
+  const note = { kind: "note", title: "Reader", creator: [{ did: writer }] };
+  const first = held({ by, type: "arc/item", key: "one", to: CITY, at: 100, body: note });
+  const changed = held({ by, type: "arc/item", key: "one", to: CITY, at: 200, body: { ...note, title: "Revision" } });
+  const unrelated = held({ by, type: "arc/item", key: "two", to: "did:web:other.example", at: 150, body: note });
+  const unit = gardenCreditsUnit(CITY);
+  const view = device.ctx.city.now();
+  const catalogue = checkUnit(unit, [first, changed], [unrelated]).resolve(view);
+  expect(catalogue.profile(writer)).toMatchObject([{ name: "Revision", role: "creator" }]);
+  expect(catalogue.profile(by)).toHaveLength(0);
+  expect(checkUnit({ ...unit, view: (s) => unit.view(s).resolve(view).profile(writer) }, [first, changed], [unrelated])).toEqual(
+    catalogue.profile(writer),
+  );
+  device.dispose();
+});
 
 test("gardenUnit folds cards, versions, and names order-invariantly and ignores unrelated records", () => {
   const unit = gardenUnit(CITY);
