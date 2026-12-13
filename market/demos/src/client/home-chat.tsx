@@ -87,6 +87,44 @@ function extractEnumChoices(fieldDesc: FieldDescription | undefined): readonly s
   return [];
 }
 
+function ArticleCard({
+  draft,
+  preview = previewDeliverable(draft),
+  useFile,
+  open,
+  label,
+  pair,
+  children,
+}: {
+  readonly draft: DemosDeliverable;
+  readonly preview?: ReturnType<typeof previewDeliverable>;
+  readonly useFile: DemosProps["useFile"];
+  readonly open: () => void;
+  readonly label: string;
+  readonly pair?: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
+  const cover =
+    (preview.kind === "post_article" ? preview.blocks.find((b) => b.kind === "image" && b.blob)?.blob : undefined) ??
+    draft.blobs.find((b) => b.mime.startsWith("image/"));
+  return (
+    <button
+      type="button"
+      className={pair ? "dm-paper-card dm-pair" : "dm-paper-card dm-article-card"}
+      aria-label={`${label} · ${draft.title}`}
+      data-deliverable-id={draft.id}
+      onClick={open}
+    >
+      {cover ? <ArticleImage className="dm-pair-cover" useFile={useFile} blob={cover} alt={cover.alt ?? draft.title} /> : null}
+      <span className="dm-pair-copy">
+        <strong dir="auto">{draft.title}</strong>
+        <span>{children}</span>
+      </span>
+      <DrawerIcon icon="open" />
+    </button>
+  );
+}
+
 function DeliverableAttachmentCard({
   useFile,
   job,
@@ -125,32 +163,24 @@ function DeliverableAttachmentCard({
     }
   };
 
-  const firstImage =
-    preview.kind === "post_article"
-      ? (preview.blocks.find((b) => b.kind === "image" && b.blob)?.blob ?? deliverable.blobs.find((b) => b.mime.startsWith("image/")))
-      : deliverable.blobs.find((b) => b.mime.startsWith("image/"));
-
-  const headings =
-    preview.kind === "post_article" ? preview.blocks.filter((b) => b.kind === "heading" && b.text).map((b) => b.text ?? "") : [];
-  const slideCount = preview.kind === "post_article" ? preview.blocks.filter((b) => b.kind === "image" && b.blob).length : 0;
-  const sectionCount =
-    preview.kind === "post_article"
-      ? headings.length > 0
-        ? headings.length
-        : Math.max(1, preview.blocks.filter((b) => b.kind === "paragraph").length)
-      : 0;
-
-  const subtitle =
-    preview.kind === "post_article"
-      ? preview.lead
-      : preview.kind === "bulletin_notice"
-        ? preview.text.slice(0, 140)
-        : preview.kind === "report"
-          ? preview.text.slice(0, 140)
-          : deliverable.summary;
+  if (preview.kind === "post_article") {
+    return (
+      <ArticleCard draft={deliverable} preview={preview} useFile={useFile} open={onOpenCanvas} label={t("Open Article")}>
+        {deliverableKindLabel(deliverable.kind, t)}
+        {latestReceipt ? (
+          <>
+            {" "}
+            · {t("Signed Off")} <Unsent pending={latestReceipt.pending} />
+          </>
+        ) : null}
+      </ArticleCard>
+    );
+  }
+  const firstImage = deliverable.blobs.find((b) => b.mime.startsWith("image/"));
+  const subtitle = preview.kind === "bulletin_notice" || preview.kind === "report" ? preview.text.slice(0, 140) : deliverable.summary;
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
-  const openLabel = preview.kind === "post_article" ? t("Open Article") : t("Open Canvas");
+  const openLabel = t("Open Canvas");
 
   return (
     <article className="dm-att-card" data-deliverable-id={deliverable.id}>
@@ -170,18 +200,6 @@ function DeliverableAttachmentCard({
           </span>
           <span className="dm-att-meta">
             <span>{deliverableKindLabel(deliverable.kind, t)}</span>
-            {sectionCount > 0 ? (
-              <>
-                <span>·</span>
-                <span>{t("{count} sections", { count: sectionCount })}</span>
-              </>
-            ) : null}
-            {slideCount > 0 ? (
-              <>
-                <span>·</span>
-                <span>{t("{count} slides", { count: slideCount })}</span>
-              </>
-            ) : null}
             {latestReceipt ? (
               <>
                 <span>·</span>
@@ -192,11 +210,6 @@ function DeliverableAttachmentCard({
           {subtitle ? (
             <span className="dm-att-sub" dir="auto">
               {subtitle}
-            </span>
-          ) : null}
-          {headings.length > 0 ? (
-            <span className="dm-att-sub" dir="auto">
-              {headings.slice(0, 3).join(" · ")}
             </span>
           ) : null}
         </span>
@@ -1157,24 +1170,17 @@ export function HomeChatStage({
                     const original = task.deliverables.find((entry) => entry.id !== article.id);
                     const sourceLabel =
                       original && parseBodyJson(original.body)?.verbatim === true ? t("Slides + Transcript") : t("Edited Transcript");
-                    const cover = article.blobs.find((b) => b.mime.startsWith("image/"));
                     return (
                       <Message kind="file" key={messageKey} fileName={article.title} text={deliverableToMarkdown(article)} {...actions}>
-                        <button
-                          type="button"
-                          className="dm-pair"
-                          data-deliverable-id={article.id}
-                          onClick={() => uiActions.openCanvas({ job: task.job, deliverableId: article.id })}
+                        <ArticleCard
+                          draft={article}
+                          useFile={useFile}
+                          pair
+                          label={t("Open Article")}
+                          open={() => uiActions.openCanvas({ job: task.job, deliverableId: article.id })}
                         >
-                          {cover ? <ArticleImage className="dm-pair-cover" useFile={useFile} blob={cover} alt="" /> : null}
-                          <span className="dm-pair-copy">
-                            <strong dir="auto">{article.title}</strong>
-                            <span>
-                              {sourceLabel} · {t("Edited Article")} · {t("Draft")}
-                            </span>
-                          </span>
-                          <DrawerIcon icon="open" />
-                        </button>
+                          {sourceLabel} · {t("Edited Article")} · {t("Draft")}
+                        </ArticleCard>
                       </Message>
                     );
                   }

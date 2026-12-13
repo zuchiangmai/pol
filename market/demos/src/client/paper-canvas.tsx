@@ -107,25 +107,31 @@ export function PaperCanvasPane({
     if (!(await copyToClipboardSafe(text))) {
       setCopied(undefined);
       toast(t("Couldn’t copy."), true);
-    } else if (pair) toast(t("Copied"));
+    } else if (pair || (preview.kind === "post_article" && format === "markdown")) toast(t("Copied"));
     else setCopied({ id: deliverable.id, format });
   };
 
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
-  const slides = preview.kind === "post_article" ? preview.transcriptSlides : undefined;
+  const article = preview.kind === "post_article";
+  const slides = article ? preview.transcriptSlides : undefined;
   const deck = slides ? source?.pictures.find((p) => p.slide)?.ref : undefined;
   const partial = slides && preview.kind === "post_article" && preview.blocks.filter((b) => b.kind === "image").length < slides;
 
   return (
-    <aside className="dm-canvas-pane" aria-label={t("Canvas")} data-recap={editions ? "" : undefined}>
+    <aside
+      className="dm-canvas-pane"
+      aria-label={t("Canvas")}
+      data-recap={editions ? "" : undefined}
+      data-reader={article ? "" : undefined}
+    >
       <div className="dm-drawer-top">
         <div className="dm-acts">
           {onBackToProfile ? (
-            <button type="button" className={editions ? "dm-icon-pill" : "dm-pill-btn"} aria-label={t("Profile")} onClick={onBackToProfile}>
-              ← {editions ? null : t("Profile")}
+            <button type="button" className={article ? "dm-icon-pill" : "dm-pill-btn"} aria-label={t("Profile")} onClick={onBackToProfile}>
+              ← {article ? null : t("Profile")}
             </button>
           ) : null}
-          {editions ? null : <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>}
+          {article ? null : <span className="dm-badge">{deliverableKindLabel(deliverable.kind, t)}</span>}
           {latestReceipt ? (
             <>
               <span className="dm-badge" data-tone="ok">
@@ -157,6 +163,8 @@ export function PaperCanvasPane({
               {t("Edited Article")}
             </button>
           </nav>
+        ) : article ? (
+          <span className="dm-paper-kind">{deliverableKindLabel(deliverable.kind, t)}</span>
         ) : null}
         <div className="dm-acts">
           <button type="button" className="dm-icon-pill" aria-label={t("Close")} onClick={onClose}>
@@ -354,15 +362,39 @@ export function PaperCanvasPane({
                   {copied?.id === deliverable.id && copied.format === "text" ? t("Copied") : t("Copy Text")}
                 </Button>
               ) : null}
-              <Button type="button" variant="ghost" onClick={() => void copy("markdown")}>
-                {copied?.id === deliverable.id && copied.format === "markdown" ? t("Copied") : t("Copy Markdown")}
-              </Button>
+              {article ? (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button type="button" variant="ghost" aria-label={t("More")}>
+                      <Icon name="i-more" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" aria-label={t("More")}>
+                    <PopoverClose asChild>
+                      <button type="button" className="dm-dock-menu-item" onClick={() => void copy("markdown")}>
+                        {t("Copy Markdown")}
+                      </button>
+                    </PopoverClose>
+                    {!cityClosed ? (
+                      <PopoverClose asChild>
+                        <button type="button" className="dm-dock-menu-item" disabled={busy} onClick={() => void handleAdopt("post_note")}>
+                          {t("Publish Note")}
+                        </button>
+                      </PopoverClose>
+                    ) : null}
+                  </PopoverContent>
+                </Popover>
+              ) : (
+                <Button type="button" variant="ghost" onClick={() => void copy("markdown")}>
+                  {copied?.id === deliverable.id && copied.format === "markdown" ? t("Copied") : t("Copy Markdown")}
+                </Button>
+              )}
             </div>
           )}
 
           <div className="dm-acts">
-            {navSpec ? (
-              <Button type="button" variant="ghost" onClick={() => go(navSpec.route)}>
+            {navSpec && !pair ? (
+              <Button type="button" variant={article ? "primary" : "ghost"} onClick={() => go(navSpec.route)}>
                 {navSpec.label}
               </Button>
             ) : null}
@@ -371,15 +403,9 @@ export function PaperCanvasPane({
               <Button type="button" variant="primary" onClick={() => go(edition ? `${pair}/${edition}` : pair)}>
                 {t("Open in Post")}
               </Button>
-            ) : (
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
+            ) : !article || !navSpec ? (
+              <Button type="button" variant={article ? "primary" : "ghost"} disabled={busy} onClick={() => void handleAdopt("post_draft")}>
                 {t("Save Draft")}
-              </Button>
-            )}
-
-            {!pair && deliverable.kind === "post_article" && !cityClosed ? (
-              <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("post_note")}>
-                {t("Publish Note")}
               </Button>
             ) : null}
 

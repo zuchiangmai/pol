@@ -1,22 +1,28 @@
-.dm-canvas-pane[data-recap] {
+.dm-canvas-pane[data-reader] {
   container-type: inline-size;
   background: var(--ui-raised);
 }
 
-.dm-canvas-pane[data-recap] .dm-drawer-top {
+.dm-canvas-pane[data-reader] .dm-drawer-top {
   display: grid;
   grid-template-columns: 1fr minmax(0, auto) 1fr;
   gap: 4px;
   padding-inline: 10px;
 }
 
-.dm-canvas-pane[data-recap] .dm-icon-pill {
+.dm-canvas-pane[data-reader] .dm-icon-pill {
   border: 0;
   color: var(--ui-muted);
   font-size: 20px;
 }
 
-.dm-canvas-pane[data-recap] .dm-canvas-editions {
+.dm-paper-kind {
+  color: var(--ui-muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.dm-canvas-pane[data-reader] .dm-canvas-editions {
   margin: 0;
   padding: 3px;
   gap: 0;
@@ -35,12 +41,12 @@
   box-shadow: var(--ui-shadow-1);
 }
 
-.dm-canvas-pane[data-recap] .dm-paper-scroll {
+.dm-canvas-pane[data-reader] .dm-paper-scroll {
   padding: 10px clamp(18px, 7cqw, 64px) 48px;
   overscroll-behavior: contain;
 }
 
-.dm-canvas-pane[data-recap] .dm-paper-doc {
+.dm-canvas-pane[data-reader] .dm-paper-doc {
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -48,29 +54,29 @@
   max-width: 680px;
 }
 
-.dm-canvas-pane[data-recap] .dm-article-title {
+.dm-canvas-pane[data-reader] .dm-article-title {
   font-size: clamp(24px, 4cqw, 32px);
   text-wrap: balance;
 }
 
-.dm-canvas-pane[data-recap] .dm-article-h {
+.dm-canvas-pane[data-reader] .dm-article-h {
   margin-block-start: 18px;
   font-size: 19px;
 }
 
-.dm-canvas-pane[data-recap] .dm-md-p,
-.dm-canvas-pane[data-recap] .dm-article-lead {
+.dm-canvas-pane[data-reader] .dm-md-p,
+.dm-canvas-pane[data-reader] .dm-article-lead {
   font-size: 16px;
   line-height: 1.85;
 }
 
-.dm-paper-doc[data-article-edition="story"] .dm-article-title + .dm-figure,
-.dm-paper-doc[data-article-edition="story"] .dm-article-title + .dm-article-lead + .dm-figure {
+.dm-canvas-pane[data-reader] .dm-paper-doc:not([data-article-edition="manuscript"]) .dm-article-title + .dm-figure,
+.dm-canvas-pane[data-reader] .dm-paper-doc:not([data-article-edition="manuscript"]) .dm-article-title + .dm-article-lead + .dm-figure {
   order: -1;
   margin-block: 0 12px;
 }
 
-.dm-paper-doc[data-article-edition="story"] .dm-slide-img {
+.dm-canvas-pane[data-reader] .dm-paper-doc:not([data-article-edition="manuscript"]) .dm-slide-img {
   aspect-ratio: auto;
   max-height: 52dvh;
 }
@@ -113,48 +119,48 @@
   white-space: pre-wrap;
 }
 
-.dm-canvas-pane[data-recap] .dm-canvas-foot {
+.dm-canvas-pane[data-reader] .dm-canvas-foot {
   padding-block: 6px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 
-.dm-canvas-pane[data-recap] .dm-canvas-foot .ui-button {
+.dm-canvas-pane[data-reader] .dm-canvas-foot .ui-button {
   height: 38px;
   font-size: 14px;
   border-radius: var(--ui-radius-full);
 }
 
-.dm-canvas-pane[data-recap] .dm-canvas-foot svg {
+.dm-canvas-pane[data-reader] .dm-canvas-foot svg {
   width: 14px;
   height: 14px;
 }
 
-.dm-canvas-pane[data-recap] .dm-canvas-foot [data-variant="primary"] {
+.dm-canvas-pane[data-reader] .dm-canvas-foot [data-variant="primary"] {
   color: var(--ui-raised);
   background: var(--ui-ink);
 }
 
-.dm-canvas-pane[data-recap] .dm-canvas-foot [data-variant="primary"]:hover {
+.dm-canvas-pane[data-reader] .dm-canvas-foot [data-variant="primary"]:hover {
   background: color-mix(in srgb, var(--ui-ink) 90%, var(--ui-raised));
 }
 
 @media (pointer: coarse) {
-  .dm-canvas-pane[data-recap] .dm-canvas-foot .ui-button {
+  .dm-canvas-pane[data-reader] .dm-canvas-foot .ui-button {
     height: var(--ui-control-h);
   }
 }
 
 @container (max-width: 440px) {
-  .dm-canvas-pane[data-recap] .dm-drawer-top {
+  .dm-canvas-pane[data-reader] .dm-drawer-top {
     padding-inline: 4px;
     grid-template-columns: minmax(40px, 1fr) minmax(0, auto) minmax(40px, 1fr);
   }
 
-  .dm-canvas-pane[data-recap] .dm-canvas-foot {
+  .dm-canvas-pane[data-reader] .dm-canvas-foot {
     padding-inline: 8px;
     gap: 4px;
   }
 
-  .dm-canvas-pane[data-recap] .dm-canvas-foot button {
+  .dm-canvas-pane[data-reader] .dm-canvas-foot button {
     font-size: 13px;
     padding-inline: 8px;
   }

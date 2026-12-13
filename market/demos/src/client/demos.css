@@ -1211,11 +1211,11 @@
   color: var(--ui-ink);
 }
 
-.dm-message[data-kind="file"]:has(.dm-pair) {
+.dm-message[data-kind="file"]:has(.dm-paper-card) {
   width: min(100%, 442px);
 }
 
-.dm-pair {
+.dm-paper-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -1234,7 +1234,7 @@
   cursor: pointer;
 }
 
-.dm-pair:hover {
+.dm-paper-card:hover {
   border-color: var(--ui-muted);
 }
 
@@ -1267,13 +1267,13 @@
   color: var(--ui-muted);
 }
 
-.dm-pair > svg:last-child {
+.dm-paper-card > svg:last-child {
   margin-inline-end: 17px;
   color: var(--ui-muted);
 }
 
 @media (min-width: 761px) {
-  .dm-shell[data-drawer="canvas"] .dm-pair:has(.dm-pair-cover) {
+  .dm-shell[data-drawer="canvas"] .dm-paper-card:has(.dm-pair-cover) {
     grid-template-columns: 68px minmax(0, 1fr) auto;
   }
   .dm-shell[data-drawer="canvas"] .dm-pair-cover {

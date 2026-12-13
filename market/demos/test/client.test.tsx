@@ -530,25 +530,29 @@ test("coordinator opens one illustrated article without a fabricated second edit
   angleOption.click();
 
   await vi.waitFor(() => expect(box.textContent).toContain("Autonomous City Workflows in Zuzalu"));
-  expect(box.textContent).toContain("Editorial angle: Deep-Dive Civic Essay");
-  expect(box.textContent).toContain("2 sections");
-  expect(box.textContent).toContain("2 slides");
-  expect(box.querySelector(".dm-att-card img.dm-img")).toBeNull();
-  expect(box.querySelector('.dm-att-card [role="img"]')?.getAttribute("aria-label")).toBe("Autonomous City Workflows in Zuzalu");
+  const articleCard = box.querySelector("button.dm-article-card");
+  expect(articleCard?.textContent).toContain("Autonomous City Workflows in Zuzalu");
+  expect(articleCard?.textContent).not.toMatch(/Publish Note|Save Draft|2 slides|2 sections/);
+  expect(articleCard?.getAttribute("aria-label")).toContain("Open Article");
+  expect(box.querySelector(".dm-article-card img.dm-pair-cover")).toBeNull();
+  expect(box.querySelector('.dm-article-card [role="img"]')?.getAttribute("aria-label")).toBe("Autonomous City Workflows in Zuzalu");
   available = true;
   activeRoot.emit("files/changed", "bafkreislide01svgcid");
   const svgUrl = "blob:bafkreislide01svgcid:image/svg+xml";
-  await vi.waitFor(() => expect(box.querySelector(".dm-att-card img.dm-img")?.getAttribute("src")).toBe(svgUrl));
+  await vi.waitFor(() => expect(box.querySelector(".dm-article-card img.dm-pair-cover")?.getAttribute("src")).toBe(svgUrl));
 
-  const openArticleBtn = [...box.querySelectorAll(".dm-att-card button")].find(
-    (b) => b.textContent === "Open Article",
-  ) as HTMLButtonElement;
+  const openArticleBtn = box.querySelector("button.dm-article-card") as HTMLButtonElement;
   expect(openArticleBtn).toBeDefined();
   openArticleBtn.click();
 
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
   expect(box.querySelector(".dm-canvas-pane [data-edition]")).toBeNull();
   expect(box.querySelectorAll(".dm-paper-doc figure.dm-slide-figure")).toHaveLength(2);
+  expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("Editorial angle: Deep-Dive Civic Essay");
+  expect(box.querySelectorAll(".dm-paper-doc .dm-article-h")).toHaveLength(2);
+  expect(box.querySelector(".dm-canvas-foot")?.textContent).not.toContain("Publish Note");
+  expect(box.querySelector(".dm-canvas-foot [data-variant=primary]")?.textContent).toBe("Save Draft");
+  expect(box.querySelector(".dm-canvas-foot [aria-label=More]")).not.toBeNull();
   const slides = () => [...box.querySelectorAll(".dm-paper-doc img.dm-img")];
   await vi.waitFor(() => expect(slides().map((el) => el.getAttribute("src"))).toEqual([svgUrl, "blob:bafkreislide02pngcid:image/png"]));
   slides()[1]?.dispatchEvent(new Event("error"));
@@ -569,6 +573,8 @@ test("coordinator opens one illustrated article without a fabricated second edit
   saveDraftBtn.click();
   await vi.waitFor(() => expect(box.textContent).toContain("Signed Off"));
   expect(box.textContent).toContain("Open in Post");
+  expect(box.querySelector(".dm-canvas-foot [data-variant=primary]")?.textContent).toBe("Open in Post");
+  expect(box.querySelector(".dm-canvas-foot")?.textContent).not.toContain("Save Draft");
 
   const savedDrafts = await device.ctx.data.read("post/draft");
   expect(savedDrafts).toHaveLength(1);
@@ -594,8 +600,8 @@ test("coordinator opens one illustrated article without a fabricated second edit
   await vi.waitFor(() => expect(box.textContent).toContain("长文草稿"));
   expect(box.textContent).not.toContain("文字稿");
   expect(box.textContent).toContain("助手");
-  expect(box.textContent).toContain("打开文章");
-  expect(box.textContent).toContain("存入发布草稿");
+  expect(box.querySelector(".dm-article-card")?.getAttribute("aria-label")).toContain("打开文章");
+  expect(box.querySelector(".dm-canvas-foot")?.textContent).not.toContain("存入发布草稿");
   expect(box.textContent).toContain("在发布中打开");
   expect(box.querySelector(".dm-stage .dm-cp-strip")).toBeNull();
   expect(box.querySelector(".dm-stage")?.textContent).not.toMatch(/checkpoint|#1 ·|8 KB|branch/i);
@@ -1799,7 +1805,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   ) as HTMLButtonElement;
   expect(webMenuBtn.disabled).toBe(true);
 
-  const openCanvasBtn = [...box.querySelectorAll(".dm-att-card button")].find((b) => b.textContent === "Open Article") as HTMLButtonElement;
+  const openCanvasBtn = box.querySelector("button.dm-article-card") as HTMLButtonElement;
   openCanvasBtn.click();
   await vi.waitFor(() => expect(box.querySelector('[data-drawer="canvas"]')).not.toBeNull());
   expect(box.querySelector(".dm-paper-doc")?.textContent).toContain("42 kW");
