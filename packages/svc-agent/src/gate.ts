@@ -714,6 +714,11 @@ export class AgentGate {
       const answer = await this.opts.callModel(session.jobId, initial);
       const usage = answer.usage;
       if (!answer.cut || !usage || usage.estimated || usage.outputTokens < limit) return answer;
+      const effortOnly =
+        target.model === answer.model && metadata.thinkingLevelMap && !answer.calls?.length && usage.reasoningTokens === usage.outputTokens;
+      const hint =
+        "The previous response reached the output limit. Its tools did not run. Give one short answer or one small tool call. Split long writes into sections.";
+      const extraInput = effortOnly ? 0 : Buffer.byteLength(JSON.stringify({ role: "system", content: hint }));
       const retry =
         !session.outputRecovery &&
         !sentRoleFrame &&
@@ -721,7 +726,7 @@ export class AgentGate {
         !compression &&
         ((think && !!usage.reasoningTokens) || !!answer.calls?.length) &&
         session.stepsUsed + 1 < session.stepCap &&
-        session.tokensUsed + 2 * (usage.inputTokens + usage.outputTokens) <= session.tokenCap &&
+        session.tokensUsed + 2 * (usage.inputTokens + usage.outputTokens) + extraInput <= session.tokenCap &&
         !session.signal.aborted &&
         !req.signal.aborted;
       if (!retry) {
@@ -732,10 +737,6 @@ export class AgentGate {
       this.opts.store.inbox.assertCurrent(session.lease);
       this.checkBudget(session.asker);
       session.outputRecovery = "reduced";
-      const effortOnly =
-        target.model === answer.model && metadata.thinkingLevelMap && !answer.calls?.length && usage.reasoningTokens === usage.outputTokens;
-      const hint =
-        "The previous response reached the output limit. Its tools did not run. Give one short answer or one small tool call. Split long writes into sections.";
       const recovered = await this.opts.callModel(session.jobId, {
         ...initial,
         messages: effortOnly ? request.messages : withHint([...hints, hint].join("\n")),

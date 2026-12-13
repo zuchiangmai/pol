@@ -827,6 +827,17 @@ test("an unsuccessful recovery terminates before Pi can pay for a summary or sub
   expect(await run(end("Summary", "stop"))).toMatchObject({ text: "", interruption: { kind: "output" } });
 });
 
+test("a recovery instruction needs extra input headroom even if the original request fits twice", async () => {
+  const { session, request } = fixture(
+    async () => ({ ...exhausted, calls: [{ id: "cut", function: { name: "write", arguments: '{"text":' } }] }),
+    {},
+    { think: true, tokenCap: 2 * exhausted.tokens },
+  );
+  expect(await (await request()).text()).toContain('"finish_reason":"length"');
+  expect(session.stepsUsed).toBe(1);
+  expect(session.tokensUsed).toBe(exhausted.tokens);
+});
+
 test("the gate checks the daily service balance again before paying for recovery", async () => {
   const { meter } = memoryQuota(() => 0).register({ ...agentMeter(Config({})), perPerson: exhausted.tokens });
   let sent = 0;
