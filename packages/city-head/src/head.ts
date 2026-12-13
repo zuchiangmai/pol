@@ -13,6 +13,21 @@ export interface Logo {
   readonly icon: IconType | undefined;
 }
 
+export interface PagePreview {
+  readonly author: string;
+  readonly title: string;
+  readonly description: string;
+  readonly article: boolean;
+  readonly image?: { readonly path: string; readonly wide: boolean };
+  readonly icon?: { readonly href: string; readonly type: IconType };
+}
+
+declare module "cordis" {
+  interface Events {
+    "head/preview"(path: string): Promise<PagePreview | undefined>;
+  }
+}
+
 export interface Place {
   readonly site: string | undefined;
   readonly path: string | undefined;
@@ -25,6 +40,7 @@ export interface Head {
   readonly tags: readonly string[];
   readonly icon: { readonly href: string; readonly type: IconType } | undefined;
   readonly indexed: boolean;
+  readonly personal?: boolean;
 }
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -64,7 +80,7 @@ export function pathOf(uri: string | null): string | undefined {
   return end === -1 ? uri : uri.slice(0, end);
 }
 
-export function headOf(card: Card | undefined, place: Place): Head {
+export function headOf(card: Card | undefined, place: Place, preview?: PagePreview): Head {
   const name = card?.name.trim() ?? "";
   const tagline = name === "" ? "" : (card?.tagline?.trim() ?? "");
   const about = card?.about?.trim() ?? "";
@@ -73,6 +89,31 @@ export function headOf(card: Card | undefined, place: Place): Head {
   const tags: string[] = [];
   const meta = (attr: "name" | "property", key: string, content: string) =>
     tags.push(`<meta ${attr}="${key}" content="${escapeHtml(content)}">`);
+  if (preview) {
+    const { author, title, description, article, image, icon } = preview;
+    meta("name", "author", author);
+    if (!indexed) meta("name", "robots", "noindex");
+    meta("property", "og:site_name", author);
+    meta("property", "og:type", article ? "article" : "profile");
+    meta("property", "og:title", title);
+    meta("name", "twitter:title", title);
+    if (description) {
+      meta("name", "description", description);
+      meta("property", "og:description", description);
+      meta("name", "twitter:description", description);
+    }
+    if (place.site && place.path) {
+      const url = place.site + place.path;
+      meta("property", "og:url", url);
+      tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
+      if (image) {
+        meta("property", "og:image", place.site + image.path);
+        meta("name", "twitter:image", place.site + image.path);
+      }
+    }
+    meta("name", "twitter:card", image?.wide && place.site ? "summary_large_image" : "summary");
+    return { title, tags, icon, indexed, personal: true };
+  }
   if (about !== "") meta("name", "description", about);
   if (!indexed) meta("name", "robots", "noindex");
   if (name !== "") {
@@ -132,7 +173,21 @@ export function hasHead(page: string): boolean {
 }
 
 export function fillPage(built: string, head: Head): string {
-  const page = head.icon === undefined ? built : withIcon(built, head.icon);
+  const page = head.personal
+    ? built
+        .replace(LINK, (tag) => {
+          if (!isIconLink(tag) && !/\srel\s*=\s*["']apple-touch-icon["']/i.test(tag)) return tag;
+          if (!head.icon) return "";
+          const rel = isIconLink(tag) ? "icon" : "apple-touch-icon";
+          return `<link rel="${rel}" href="${escapeHtml(head.icon.href)}" type="${head.icon.type}">`;
+        })
+        .replace(
+          /<meta\s+name=["']apple-mobile-web-app-title["'][^>]*>/i,
+          () => `<meta name="apple-mobile-web-app-title" content="${escapeHtml(head.title ?? "")}">`,
+        )
+    : head.icon === undefined
+      ? built
+      : withIcon(built, head.icon);
   const end = HEAD_END.exec(page);
   if (end === null) return page;
   const found = TITLE.exec(page);

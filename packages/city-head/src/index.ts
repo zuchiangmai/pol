@@ -91,7 +91,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         case "page": {
           const logo = body?.logo === undefined ? undefined : look(body.logo).at;
           const reqPath = pathOf(req.headers.get("x-original-uri"));
-          const head = headOf(card, { site, path: reqPath, logo, noindex });
+          const preview = reqPath?.startsWith("/@") ? await ctx.bail("head/preview", reqPath) : undefined;
+          const head = headOf(card, { site, path: reqPath, logo, noindex }, preview);
           return text(fillPage(page, head), "text/html; charset=utf-8", {
             ...(allowsFraming(reqPath)
               ? {}
