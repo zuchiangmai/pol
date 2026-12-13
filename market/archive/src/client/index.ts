@@ -14,9 +14,9 @@ import { bindUnwrappedCommands, createObjectUrlPool, namesCell, sayError, senten
 import type {} from "@pol/ui-layout";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
-import type { ArcNewItem, ArcSharer, ArcTapePart } from "../model.ts";
+import { type ArcNewItem, type ArcSharer, type ArcTapePart, PREVIEW_PAGES } from "../model.ts";
 import { ArchiveCard, type ArchiveCardFace, ArchiveRecapsCard, ArchiveRecordingsCard, topicOptions } from "./card.tsx";
-import { openDeck } from "./lib/deck.ts";
+import { openDeck, recentPresentation } from "./lib/deck.ts";
 import { draftFlips } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
 import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./lib/intake.ts";
@@ -128,6 +128,8 @@ export function apply(ctx: Context): void {
   const cmds = bindUnwrappedCommands(model.commands, "archive");
   const archive = model.sources.archive;
   const names = namesCell(ctx);
+  const recent = recentPresentation();
+  ctx.effect(() => recent.dispose, "archive.recent-presentation");
   const shownUrls = createObjectUrlPool(ctx, "archive.shown-urls");
 
   const fileUrl = async (cid: string, type = "application/octet-stream"): Promise<Shown | undefined> => {
@@ -165,10 +167,20 @@ export function apply(ctx: Context): void {
     let pages = 0;
     let excerpt = "";
     let cover: ArcNewItem["picture"];
+    const previewPages: NonNullable<ArcNewItem["picture"]>[] = [];
     if (d) {
       try {
         pages = d.count;
         if (tidy && !priv) excerpt = await documentExcerpt(d).catch(() => "");
+        if (!priv && d.kind === "pptx") {
+          for (let page = 0; page < Math.min(pages, PREVIEW_PAGES); page++) {
+            const blob = await d.cover(1280, page).catch(() => null);
+            if (!blob) break;
+            const image = await picture(blob, { max: 1280, bytes: 320000, type: "image/webp" }).catch(() => null);
+            if (!image) break;
+            previewPages.push(image);
+          }
+        }
         const blob = await d.cover(640);
         if (blob) cover = await picture(blob, { max: 640, bytes: 90000, type: "image/webp" });
       } catch {
@@ -187,6 +199,7 @@ export function apply(ctx: Context): void {
       name: file.name.slice(0, 120),
       ...(pages ? { pages } : {}),
       ...(cover ? { picture: cover } : {}),
+      ...(previewPages.length ? { previewPages } : {}),
       ...(priv ? { private: true } : {}),
       ...credits,
     });
@@ -531,9 +544,13 @@ export function apply(ctx: Context): void {
       try {
         const f = b.files?.[0];
         if (!f) throw new Error("Can’t preview this file.");
-        const res = await model.commands.readFile.run({ cid: f.file });
-        if (!res.ok) throw new Error("Can’t preview this file.");
-        return await openDeck(res.data.bytes, f.type);
+        const read = async () => {
+          const res = await model.commands.readFile.run({ cid: f.file });
+          if (!res.ok) throw new Error("Can’t preview this file.");
+          return res.data.bytes;
+        };
+        if (b.kind === "file" && presentationFile(f) === "pptx") return await recent.open(f.file, read);
+        return await openDeck(await read(), f.type);
       } catch (err) {
         return throwLocalized(err);
       }

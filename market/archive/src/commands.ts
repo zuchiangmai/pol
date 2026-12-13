@@ -29,6 +29,7 @@ import {
 } from "@pol/app-kit";
 import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
+import { PREVIEW_PAGES } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
 import { sha256 } from "./sha.ts";
 import { visibleSources } from "./sources.ts";
@@ -1188,6 +1189,9 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         dur: s.optional(s.doc(s.int(), "Duration in milliseconds")),
         pages: s.optional(s.doc(s.int(), "Presentation page count")),
         picture: s.optional(s.doc(pictureSchema, "Preview image bytes, MIME type and pixel dimensions")),
+        previewPages: s.optional(
+          s.doc(s.array(pictureSchema, PREVIEW_PAGES), "Leading slide images for a public PPTX, starting at page one"),
+        ),
         from: s.optional(s.doc(s.array(s.string(600), 60), "Source block IDs, short codes or manuscript references (by~key)")),
         private: s.optional(s.doc(s.boolean(), "Mark item private to its author")),
         sharer: s.optional(s.doc(sharerSchema, "Legacy sharing attribution, independent of creator credits")),
@@ -1229,6 +1233,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               ...(args.dur !== undefined ? { dur: args.dur } : {}),
               ...(args.pages !== undefined ? { pages: args.pages } : {}),
               ...(args.picture !== undefined ? { picture: args.picture } : {}),
+              ...(args.previewPages !== undefined ? { previewPages: args.previewPages } : {}),
               ...(resolvedFrom !== undefined ? { from: resolvedFrom } : {}),
             };
             const id = await ops.addItem(chan.id, item, args.private === true, normalizeSharer(args.sharer));
@@ -2071,7 +2076,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       },
       run: ({ cid }) =>
         guard("Verify the file CID and retry archive.readFile.", async () => {
-          await ops.readArchive();
+          await ops.readArchive("index");
           const bytes = await ops.readFile(cid);
           if (!bytes) return notFound("cid", "Verify the CID is cached locally or reachable on the city host.", "File not found.");
           return {

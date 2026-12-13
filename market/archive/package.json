@@ -32,10 +32,12 @@
     "@pol/ui-layout": "*",
     "@pol/zu": "*",
     "cordis": "*",
+    "fflate": "0.8.3",
     "lucide-react": "1.50.0",
     "pdfjs-dist": "6.4.299",
     "pptxtojson": "2.2.0",
     "react": "19.3.0",
-    "react-day-picker": "9.14.0"
+    "react-day-picker": "9.14.0",
+    "txml": "5.2.1"
   }
 }

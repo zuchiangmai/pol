@@ -20,6 +20,7 @@ import {
   postNoteArchiveKey,
   postNoteTitle,
   postPlatformLabel,
+  presentationFile,
   type Reel,
   resolveArchiveChannels,
   type SpaceItemBody,
@@ -53,7 +54,7 @@ import type {
   ArcTapeSeg,
   ArcWorld,
 } from "./model.ts";
-import { isCommunityCollection } from "./model.ts";
+import { isCommunityCollection, isSlidePreview, PREVIEW_PAGES } from "./model.ts";
 import type { ArtRecord, AutoRecord, DeckRecord, Edit, FlipRecord, OrderRecord, TrRecord } from "./records.ts";
 import { sha256 } from "./sha.ts";
 import { manuscriptSources } from "./sources.ts";
@@ -915,6 +916,13 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
     if (!own) continue;
     if (e.body.body !== undefined) b.body = e.body.body;
     if (e.body.catalog && (b.kind === "file" || b.kind === "link")) b.catalog = e.body.catalog;
+    if (b.kind === "file" && b.files?.[0] && presentationFile(b.files[0]) === "pptx" && e.body.pics?.length) {
+      const pages = e.body.pics.slice(0, Math.min(PREVIEW_PAGES, b.pages ?? 0));
+      if (pages.length && pages.every(isSlidePreview)) {
+        b.previewPages = pages.map(({ cid, type, size, w, h }) => ({ cid, type, size, w, h }));
+        b.pending ||= e.pending || pages.some((p) => how.waiting(p.cid));
+      }
+    }
     if (b.kind === "link") {
       if (e.body.desc !== undefined) b.desc = e.body.desc.slice(0, 400);
       if (e.body.site !== undefined) b.site = e.body.site.slice(0, 80);
@@ -1225,7 +1233,10 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       if (m.by !== b.by) taken.add(b.id);
     }
   }
-  for (const b of blocks.values()) if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
+  for (const b of blocks.values()) {
+    if (!taken.has(b.id) && submits(w, b)) b.waiting = true;
+    if (b.private || b.state !== "open") delete b.previewPages;
+  }
 
   for (const c of [...r.comments].sort(byTime)) {
     const id = byRef.get(here(c.body.item));

@@ -3,8 +3,8 @@ import { fmt } from "@pol/ui/helpers";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Menu, type MenuItem } from "@pol/ui-kit/menu";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { Check, Ellipsis } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Ellipsis, Maximize2, Minimize2 } from "lucide-react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
 import { visibleSources } from "../sources.ts";
@@ -143,6 +143,7 @@ interface BlockProps {
     | "keys"
     | "missing"
     | "openDeck"
+    | "fileUrl"
     | "saveFlips"
     | "translateTake"
     | "transcribeTake"
@@ -275,7 +276,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
     ) : b.kind === "video" ? (
       <VideoRead b={b} face={face} useFile={useFile} t={t} />
     ) : b.kind === "file" ? (
-      <FileRead b={b} face={face} useFile={useFile} t={t} />
+      <FileRead key={b.files?.[0]?.file ?? b.id} b={b} face={face} useFile={useFile} t={t} />
     ) : mine ? (
       <Editable
         as="div"
@@ -895,56 +896,153 @@ function Player({
 }
 
 const pageName = (n: number, t: T): string => (n ? t("Page {n}", { n }) : t("No slide"));
-function Slide({ d, i, label, t }: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }): ReactNode {
+function Slide({
+  d,
+  i,
+  label,
+  t,
+  active,
+  poster,
+  preview,
+  failed,
+  placeholder,
+  retry,
+}: {
+  readonly d: Deck | null;
+  readonly i: number;
+  readonly label: string;
+  readonly t: T;
+  readonly active?: boolean;
+  readonly poster?: string | undefined;
+  readonly failed?: boolean;
+  readonly placeholder?: string | undefined;
+  readonly preview?: { pic: NonNullable<Block["previewPages"]>[number]; get: ArchiveFace["fileUrl"]; fallback: () => void } | undefined;
+  readonly retry?: () => void;
+}): ReactNode {
   const box = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const frame = useRef<HTMLIFrameElement | null>(null);
-  const [bad, setBad] = useState(false);
+  const [status, setStatus] = useState<"pending" | "loaded" | "error">("pending");
+  const [missing, setMissing] = useState("");
+  const [image, setImage] = useState("");
+  const [decoded, setDecoded] = useState(false);
+  const { pic, get, fallback } = preview ?? {};
+  const cid = pic?.cid;
+  const type = pic?.type;
+  const showPreview = active && cid && cid !== missing;
+  const mounted = d && active !== false && !showPreview;
+  const failPreview = useCallback(() => {
+    if (cid) setMissing(cid);
+    fallback?.();
+  }, [cid, fallback]);
+  useEffect(() => {
+    if (!cid || !type || !get || !showPreview) return;
+    let off = false;
+    let release: (() => void) | undefined;
+    setImage("");
+    setDecoded(false);
+    void get(cid, type)
+      .catch(() => undefined)
+      .then((shown) => {
+        if (off) {
+          shown?.release();
+          return;
+        }
+        if (!shown) {
+          failPreview();
+          return;
+        }
+        release = () => shown.release();
+        setImage(shown.url);
+      });
+    return () => {
+      off = true;
+      release?.();
+    };
+  }, [cid, type, get, failPreview, showPreview]);
+
   useEffect(() => {
     const el = box.current;
-    if (!el || !d) return undefined;
+    setStatus("pending");
+    if (!el || !d || active === false || showPreview) return;
     let last = 0;
-    let near = false;
-    const draw = (): void => {
+    let near = active === true;
+    let revision = 0;
+    const draw = async (): Promise<void> => {
       const width = Math.floor(el.clientWidth);
       if (!near || !width || Math.abs(width - last) < 2) return;
+      const into = d.kind === "pdf" ? canvas.current : frame.current;
+      if (!into) return;
       last = width;
+      const version = ++revision;
       if (frame.current) {
         frame.current.style.width = `${width}px`;
         frame.current.style.height = `${Math.floor(width * d.ratio(i))}px`;
       }
-      const into = d.kind === "pdf" ? canvas.current : frame.current;
-      if (into) Promise.resolve(d.draw(i, into, width)).catch(() => setBad(true));
+      try {
+        await d.draw(i, into, width);
+        if (version === revision && d.kind === "pdf") setStatus("loaded");
+      } catch {
+        if (version === revision) setStatus("error");
+      }
     };
-    const ahead = nearWatch("900px 0px");
-    ahead.track(el, () => {
-      near = true;
-      draw();
-    });
+    const ahead = near ? null : nearWatch("900px 0px");
+    if (ahead)
+      ahead.track(el, () => {
+        near = true;
+        void draw();
+      });
+    else void draw();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(draw) : null;
     ro?.observe(el);
     return () => {
-      ahead.stop();
+      revision++;
+      ahead?.stop();
       ro?.disconnect();
     };
-  }, [d, i]);
-  const inner = !d ? null : bad ? (
-    <span className="ar-dbad">{t("Can’t preview this file.")}</span>
-  ) : d.kind === "pdf" ? (
-    <canvas ref={canvas} />
-  ) : (
-    <iframe ref={frame} sandbox="" referrerPolicy="no-referrer" title={label} tabIndex={-1} />
-  );
+  }, [d, i, active, showPreview]);
+  const busy = active === undefined ? !d : mounted ? status === "pending" : !decoded;
+  const style = { aspectRatio: d ? `1 / ${d.ratio(i)}` : (placeholder ?? "16 / 9") };
+  if ((mounted && status === "error") || (failed && active && !showPreview))
+    return (
+      <div ref={box} className="ar-dslide" style={style}>
+        <div className="ar-dbad">
+          <span role="alert">
+            {label} · {t("Can’t preview this file.")}
+          </span>
+          {retry ? (
+            <button className="btn" type="button" onClick={retry}>
+              {t("Try Again")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
   return (
-    <div
-      ref={box}
-      className={`ar-dslide${d ? "" : " wait"}`}
-      style={{ aspectRatio: d ? `1 / ${d.ratio(i)}` : "16 / 9" }}
-      role="img"
-      aria-label={label}
-      aria-busy={!d}
-    >
-      {inner}
+    <div ref={box} className={`ar-dslide${busy ? " wait" : ""}`} style={style} role="img" aria-label={label} aria-busy={busy}>
+      {!mounted ? null : d.kind === "pdf" ? (
+        <canvas ref={canvas} />
+      ) : (
+        <iframe
+          ref={frame}
+          sandbox=""
+          referrerPolicy="no-referrer"
+          title={label}
+          tabIndex={-1}
+          onLoad={(event) => {
+            if (event.currentTarget.hasAttribute("srcdoc")) setStatus("loaded");
+          }}
+        />
+      )}
+      {showPreview && image ? (
+        <img className="ar-fposter" src={image} alt="" onLoad={() => setDecoded(true)} onError={failPreview} />
+      ) : null}
+      {busy && active ? (
+        <>
+          {poster ? <img className="ar-fposter" src={poster} alt="" /> : null}
+          <span className="ar-fstatus">{t("Loading…")}</span>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -1013,6 +1111,65 @@ function VideoRead({
     </div>
   );
 }
+function useSlideWindow(count: number, failed: boolean) {
+  const reader = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState({ first: 0, last: 0, current: 0 });
+  const selected = useRef<number | null>(null);
+  const [full, setFull] = useState(false);
+  const jump = (index: number) => {
+    selected.current = index;
+    setRange({ first: index, last: index, current: index });
+    reader.current?.querySelectorAll(".ar-dslide")[index]?.scrollIntoView({ block: "start" });
+  };
+  useEffect(() => {
+    const el = reader.current;
+    if (!el || failed || count < 2 || typeof IntersectionObserver === "undefined") return;
+    const slides = new Map<Element, number>();
+    el.querySelectorAll(".ar-dslide").forEach((slide, i) => {
+      slides.set(slide, i);
+    });
+    const visible = new Map<number, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const index = slides.get(entry.target);
+          if (index === undefined) continue;
+          if (entry.isIntersecting) visible.set(index, entry.intersectionRatio);
+          else visible.delete(index);
+        }
+        if (!visible.size) return;
+        const indices = [...visible.keys()].sort((a, b) => a - b);
+        const first = indices.find((i) => (visible.get(i) ?? 0) >= 0.5) ?? indices[0] ?? 0;
+        const last = indices.findLast((i) => (visible.get(i) ?? 0) >= 0.5) ?? indices.at(-1) ?? first;
+        if (selected.current !== null && (visible.get(selected.current) ?? 0) < 0.5) selected.current = null;
+        const current = selected.current ?? first;
+        setRange((old) => (old.first === first && old.last === last && old.current === current ? old : { first, last, current }));
+      },
+      { threshold: [0, 0.5] },
+    );
+    for (const slide of slides.keys()) observer.observe(slide);
+    return () => observer.disconnect();
+  }, [count, failed]);
+  useEffect(() => {
+    const el = reader.current;
+    if (!el || !document.fullscreenEnabled || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setFull(document.fullscreenElement === el));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const toggle = () => {
+    const el = reader.current;
+    if (!el) return;
+    const request = document.fullscreenElement === el ? document.exitFullscreen() : el.requestFullscreen();
+    void request.then(
+      () => jump(range.current),
+      () => {},
+    );
+  };
+  const active = (i: number) => typeof IntersectionObserver === "undefined" || (i >= range.first - 1 && i <= range.last + 2);
+  return { reader, full, toggle, active, jump, current: range.current, last: range.last };
+}
+
 function FileRead({
   b,
   face,
@@ -1027,15 +1184,28 @@ function FileRead({
   const f = b.files?.[0];
   const [d, setD] = useState<Deck | null>(null);
   const [bad, setBad] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
   const fileId = f?.file ?? "";
+  const previews = b.previewPages;
+  const [requested, setRequested] = useState(false);
+  const request = useCallback(() => setRequested(true), []);
+  const n = d?.count ?? b.pages;
+  const count = Math.max(1, n || 1);
+  const view = useSlideWindow(count, bad && !previews?.length);
+  const visibleEnd = typeof IntersectionObserver === "undefined" ? count - 1 : view.last;
+  const needOriginal = requested || !previews?.length || visibleEnd >= previews.length;
+  useEffect(() => {
+    if (previews?.length && needOriginal) request();
+  }, [needOriginal, previews?.length, request]);
   const blockRef = useRef(b);
   blockRef.current = b;
   useEffect(() => {
     let off = false;
     let opened: Deck | null = null;
     setD(null);
-    setBad(false);
-    if (fileId)
+    if (attempt) setBad(false);
+    if (fileId && needOriginal)
       face.openDeck(blockRef.current).then(
         (dd) => {
           if (off) {
@@ -1053,28 +1223,91 @@ function FileRead({
       off = true;
       opened?.close();
     };
-  }, [fileId, face]);
-  const href = useFile(f?.file ?? "", f?.type || "application/octet-stream");
+  }, [fileId, face.openDeck, attempt, needOriginal]);
+  const [download, setDownload] = useState<"idle" | "loading" | "failed">("idle");
+
+  const href = useFile(docLabel(b) === "PPTX" || previews?.length ? "" : fileId, f?.type || "application/octet-stream");
+  const placeholder = previews?.[0] ? `${previews[0].w} / ${previews[0].h}` : undefined;
+  const poster = useFile(previews?.length ? "" : b.pic, b.picType || "application/octet-stream");
   if (!f) return null;
-  const n = d ? d.count : b.pages;
-  const slideNums = Array.from({ length: Math.max(1, n || 1) }, (_, idx) => idx);
+  const save = async () => {
+    setDownload("loading");
+    const shown = await face.fileUrl(f.file, f.type).catch(() => undefined);
+    if (!shown) {
+      setDownload("failed");
+      return;
+    }
+    const a = document.createElement("a");
+    a.download = f.name || b.title || docLabel(b).toLowerCase();
+    a.href = shown.url;
+    a.click();
+    setTimeout(() => shown.release(), 0);
+    setDownload("idle");
+  };
+  const slideNums = Array.from({ length: count }, (_, idx) => idx);
   return (
-    <div className="ar-fread">
+    <div className="ar-fread ar-doc" ref={view.reader}>
       <div className="ar-ftop">
         <span className="ar-fmeta">
           {[docLabel(b), sizeOf(f.size), n ? t("{n, plural, one {# page} other {# pages}}", { n: fmt.number(n) }) : ""]
             .filter(Boolean)
             .join(" · ")}
         </span>
-        <a className="btn" download={f.name || b.title || docLabel(b).toLowerCase()} href={href || undefined}>
-          {t("Download", { $ctx: "Button: download the original file" })}
-        </a>
+        <span className="ar-fbtns">
+          {(!bad || previews?.length) && count > 1 ? (
+            <select aria-label={t("Current page")} value={view.current} onChange={(e) => view.jump(Number(e.target.value))}>
+              {slideNums.map((num) => (
+                <option key={num} value={num}>
+                  {pageName(num + 1, t)}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {!bad && typeof document !== "undefined" && document.fullscreenEnabled ? (
+            <button type="button" className="btn" aria-label={view.full ? t("Exit full screen") : t("Full screen")} onClick={view.toggle}>
+              {view.full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          ) : null}
+          {href ? (
+            <a className="btn" download={f.name || b.title || docLabel(b).toLowerCase()} href={href}>
+              {t("Download", { $ctx: "Button: download the original file" })}
+            </a>
+          ) : (
+            <button type="button" className="btn" onClick={save} disabled={download === "loading"}>
+              {download === "loading"
+                ? t("Loading…")
+                : download === "failed"
+                  ? t("Try Again")
+                  : t("Download", { $ctx: "Button: download the original file" })}
+            </button>
+          )}
+        </span>
       </div>
-      {bad ? (
-        <p className="ar-fill-why">{t("Can’t preview this file.")}</p>
-      ) : (
-        slideNums.map((num) => <Slide key={num} d={d} i={num} label={pageName(num + 1, t)} t={t} />)
-      )}
+      {bad && !previews?.length ? (
+        <div className="ar-fill-why">
+          {t("Can’t preview this file.")}
+          <button className="btn" type="button" onClick={retry}>
+            {t("Try Again")}
+          </button>
+        </div>
+      ) : null}
+      {!bad || previews?.length
+        ? slideNums.map((num) => (
+            <Slide
+              key={num}
+              d={d}
+              i={num}
+              active={view.active(num)}
+              failed={bad}
+              placeholder={placeholder}
+              poster={num === 0 ? poster : undefined}
+              preview={previews?.[num] ? { pic: previews[num], get: face.fileUrl, fallback: request } : undefined}
+              retry={retry}
+              label={pageName(num + 1, t)}
+              t={t}
+            />
+          ))
+        : null}
     </div>
   );
 }
