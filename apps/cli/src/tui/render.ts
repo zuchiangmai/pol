@@ -76,7 +76,7 @@ function content(session: Session, cols: number, rows: number): string[] {
   const start = Math.max(0, Math.min(index - Math.floor(visible / 2), items.length - visible));
   for (const [i, row] of items.slice(start, start + visible).entries()) {
     const selected = !inMenu && i + start === index;
-    const hasState = "action" in row || session.section === "Workshop" || session.section === "Settings";
+    const hasState = "action" in row || session.definition?.stateColumn;
     const meta = hasState
       ? fit(row.meta, Math.max(9, Math.floor(size * 0.56)))
       : size >= 31
@@ -87,7 +87,7 @@ function content(session: Session, cols: number, rows: number): string[] {
     lines.push(highlighted(pad(name, filler) + (selected ? meta : paint("muted", meta)), selected, size));
   }
   if (!items.length) {
-    const empty = filter ? "No matches." : page.title === "Today" ? "Nothing scheduled today." : `No ${title} yet.`;
+    const empty = filter ? "No matches." : (session.definition?.empty ?? `No ${title} yet.`);
     lines.push(paint("muted", fit(pending ? "Loading…" : session.message ? "" : empty, size)));
   }
   const count = items.length ? ` · ${inMenu ? "" : `${index + 1}/`}${items.length}${page.next ? "+" : ""}` : "";
@@ -116,9 +116,7 @@ function dialog(s: Session, cols: number, rows: number): string[] {
         "/             Search",
         "PgUp   PgDn   Scroll",
         "[   ]         Previous or next page",
-        "t             Upcoming, past, all",
-        "n             New note",
-        "i             Available or installed apps",
+        ...s.pages.flatMap(({ shortcut }) => (shortcut ? [`${shortcut.key.padEnd(14)}${shortcut.help}`] : [])),
         "x             Run or review a command",
         "Backspace     Clear a field or reset a default",
         "r             Refresh",
@@ -196,10 +194,9 @@ function shortcuts(s: Session): string[] {
     return [...(open ? [open] : []), "↑↓ scroll", "esc back", "? keys", "q quit"];
   }
   const result = ["↑↓ move", "enter open", "esc back"];
-  if (s.section === "Notes") result.push("n new");
-  if (s.section === "Events") result.push("t period");
-  if (!s.history.length && s.section === "Workshop") result.push(s.installed ? "i available" : "i installed");
-  if (!s.history.length && s.section === "Settings") {
+  const shortcut = s.definition?.shortcut;
+  if (!s.history.length && shortcut) result.push(`${shortcut.key} ${shortcut.hint(s.installed)}`);
+  if (!s.history.length && s.definition?.catalog) {
     const selected = s.items[s.current.selection];
     if (selected && "action" in selected && selected.action.kind === "setting") {
       const { key } = selected.action;
