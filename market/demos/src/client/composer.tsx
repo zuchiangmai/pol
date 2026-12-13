@@ -279,7 +279,7 @@ export function HomeComposer({
       if (res.ok) {
         uiActions.closeHandoff(ui);
       } else {
-        toast(outcomeErrorMessage(res, t("Couldn’t hand off context. Try again.")), true);
+        toast(t("Couldn’t hand off context. Try again."), true);
       }
     } finally {
       sending.current = false;

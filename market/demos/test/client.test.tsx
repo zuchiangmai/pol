@@ -1424,6 +1424,7 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
         }
         if (call === "handoff") {
           handoffCount++;
+          if (handoffCount === 1) throw new Error("Internal session link failed");
           handoffPayload = input;
           return { job: "job_handoff_ui", state: "done", toBot: String(input.toBot) };
         }
@@ -1732,8 +1733,18 @@ test("Agent Brain manages Memory and Routines under cityDid, executes Pol -> Con
   sendHandoffBtn.click();
   sendHandoffBtn.click();
 
-  await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
+  await vi.waitFor(() => {
+    expect(handoffCount).toBeGreaterThan(0);
+    expect(sendHandoffBtn.disabled).toBe(false);
+    expect(model.sources.state.getSnapshot().busy).toBe(false);
+  });
   expect(handoffCount).toBe(1);
+  expect(model.sources.state.getSnapshot().error).toBeUndefined();
+  expect(box.textContent).not.toContain("Internal session link failed");
+  expect(handoffTextarea.value).toBe("Synthesize talk article");
+  sendHandoffBtn.click();
+  await vi.waitFor(() => expect(handoffPayload?.toBot).toBe("content"));
+  expect(handoffCount).toBe(2);
   expect(handoffPayload?.owner).toBe("did:zu:city");
   expect(handoffPayload?.fromJob).toBe("job_brain_1");
   expect(handoffPayload?.ask).toBe("Synthesize talk article");

@@ -453,9 +453,7 @@ export function createBrainOperations(deps: {
           },
         };
       } catch (err) {
-        const msg = errorMessage(err);
-        if (!isDisposed() && revision === deps.selectionRevision()) updateLocal({ error: msg });
-        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: msg } };
+        return { ok: false, error: { code: "external_failed", retryable: true, messageKey: errorMessage(err) } };
       } finally {
         if (!isDisposed()) updateLocal({ busy: false });
       }
