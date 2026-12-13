@@ -27,13 +27,15 @@ export function CreatorEditor({ value, onChange, people, disabled }: CreatorEdit
   const words = needle.toLowerCase().replace(/^@/, "");
   const selected = new Set(creators.flatMap((p) => p.did ?? []));
   const matches: ComboboxGroup["items"] = [];
-  for (const p of options.values()) {
-    if (selected.has(p.did) || !isCreatorDid(p.did)) continue;
-    const handle = p.handle?.replace(/^@/, "");
-    if (words && ![p.name, handle, p.did].some((s) => s?.toLowerCase().includes(words))) continue;
-    matches.push({ value: p.did, label: p.name || handle || p.did, hint: handle ? `@${handle}` : p.did });
-    if (matches.length === 30) break;
-  }
+  if (open)
+    for (const p of options.values()) {
+      if (selected.has(p.did)) continue;
+      const handle = p.handle?.replace(/^@/, "");
+      if (words && ![p.name, handle, p.did].some((s) => s?.toLowerCase().includes(words))) continue;
+      if (!isCreatorDid(p.did)) continue;
+      matches.push({ value: p.did, label: p.name || handle || p.did, hint: handle ? `@${handle}` : p.did });
+      if (matches.length === 30) break;
+    }
   const groups: ComboboxGroup[] = [{ items: matches }];
   if (needle && !/^(@|did:)/i.test(needle) && !creators.some((p) => !p.did && p.name === needle)) {
     groups.push({ heading: t("Name only"), items: [{ value: "external", label: needle }] });

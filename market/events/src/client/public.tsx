@@ -12,7 +12,23 @@ import { CAL, Raw } from "./icons.tsx";
 import { cityOf, coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import { ics, phase, SCOPES, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
-import { Agenda, Box, FaceIcon, faceKey, faceName, facesOf, kickerOf, Mark, Poster, reviewOf, Unheld, WhenWhere } from "./parts.tsx";
+import {
+  Agenda,
+  Box,
+  FaceIcon,
+  faceKey,
+  faceName,
+  facesOf,
+  kickerOf,
+  Mark,
+  Poster,
+  personHref,
+  reviewOf,
+  SpeakerLine,
+  speakersOf,
+  Unheld,
+  WhenWhere,
+} from "./parts.tsx";
 import { SeasonLink } from "./season.tsx";
 
 export function PublicPage(props: PageProps): ReactNode {
@@ -27,15 +43,11 @@ export function PublicPage(props: PageProps): ReactNode {
   const nh = unheld(e, k.closed);
   const kicker = nh ? "" : kickerOf(t, p, m, e);
   const long = [...e.title].length > 16 ? "long" : undefined;
-  const hosts = e.hosts.length ? e.hosts : [e.host];
-  const seen = new Set<string>(hosts);
-  const speakers: { by?: string; who: string; title: string }[] = [];
-  for (const x of e.agenda) {
-    const key = x.by || (x.who ? `n:${x.who}` : "");
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    speakers.push({ ...(x.by ? { by: x.by } : {}), who: x.who, title: x.title });
-  }
+  const speakers = speakersOf(e);
+  const speaking = new Set(speakers.flatMap((p) => p.did ?? []));
+  const hosts = (e.src ? facesOf(e) : (e.hosts.length ? e.hosts : [e.host]).map((who) => ({ who }))).filter(
+    (face) => !("who" in face && speaking.has(face.who)),
+  );
   const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
   const hosting = hostsEvent(view.role);
   const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
@@ -73,6 +85,7 @@ export function PublicPage(props: PageProps): ReactNode {
       <h2 className="ev-title" data-len={long}>
         {e.title || t("No name")}
       </h2>
+      {speakers.length > 0 && <SpeakerLine k={k} people={speakers} />}
       <WhenWhere k={k} e={e} />
       <SeasonLink k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
@@ -105,15 +118,15 @@ export function PublicPage(props: PageProps): ReactNode {
         </>
       ) : null}
       {e.agenda.length ? <Agenda k={k} e={e} host={false} run={run} /> : null}
-      <h4 className="ev-sec">{speakers.length ? t("Hosts and Speakers") : t("Hosts")}</h4>
-      <div className="ev-people">
-        {e.src
-          ? facesOf(e).map((f) => {
+      {hosts.length > 0 && (
+        <>
+          <h4 className="ev-sec">{t("Hosts")}</h4>
+          <div className="ev-people">
+            {hosts.map((f) => {
               if ("who" in f && isAccountHost(f.who) && !isStandIn(f.who)) {
                 const handle = handleOf(k, f.who);
-                const addr = handle ? `/@${handle}` : `/@${f.who}`;
                 const fallback = (
-                  <a className="ev-who ev-who-link" href={addr}>
+                  <a className="ev-who ev-who-link" href={personHref(k, f.who)}>
                     <Mark who={f.who} size={28} />
                     <span>{k.nameOf(f.who)}</span>
                     <span className="ev-handle">@{handle ?? shortName(f.who)}</span>
@@ -137,49 +150,10 @@ export function PublicPage(props: PageProps): ReactNode {
                   )}
                 </div>
               );
-            })
-          : hosts.map((h) => {
-              if (isAccountHost(h) && !isStandIn(h)) {
-                const handle = handleOf(k, h);
-                const addr = handle ? `/@${handle}` : `/@${h}`;
-                const fallback = (
-                  <a className="ev-who ev-who-link" href={addr}>
-                    <Mark who={h} size={28} />
-                    <span>{k.nameOf(h)}</span>
-                    <span className="ev-handle">@{handle ?? shortName(h)}</span>
-                  </a>
-                );
-                return <Fragment key={h}>{k.renderSlot("events.person", { did: h, variant: "host" }, { fallback }) ?? fallback}</Fragment>;
-              }
-              return (
-                <div key={h} className="ev-who">
-                  <Mark who={h} size={28} />
-                  <span>{k.nameOf(h)}</span>
-                </div>
-              );
             })}
-        {speakers.map((x) => {
-          const fallback = (
-            <div className="ev-who">
-              {x.by ? <Mark who={x.by} size={28} /> : <span className="ev-who-ph" aria-hidden="true" />}
-              <span>{x.by ? k.nameOf(x.by, x.who) : x.who}</span>
-              <span className="m">{x.title}</span>
-            </div>
-          );
-          if (x.by && isAccountHost(x.by) && !isStandIn(x.by)) {
-            return (
-              <Fragment key={x.by}>
-                {k.renderSlot(
-                  "events.person",
-                  { did: x.by, variant: "speaker", ...(x.title ? { subtitle: x.title } : {}) },
-                  { fallback },
-                ) ?? fallback}
-              </Fragment>
-            );
-          }
-          return <Fragment key={x.by || x.who}>{fallback}</Fragment>;
-        })}
-      </div>
+          </div>
+        </>
+      )}
       <div className="ev-foot">
         {city ? (
           <a className="ev-foot-c" href="/passport">

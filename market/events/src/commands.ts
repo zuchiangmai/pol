@@ -7,7 +7,9 @@ import {
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
+  creatorMatches,
   defineCommands,
+  eventCredits,
   FORM_FIELD_KINDS,
   FORM_SCOPES,
   type NextStepResolver,
@@ -147,7 +149,15 @@ const eventFieldSchemas = {
   season: s.optional(s.doc(s.string(256), "Parent season ID. Pass an empty string to detach the event.")),
 };
 
+const credit = s.object({ did: s.optional(s.string(512)), name: s.optional(s.string(512)) });
+const eventCreditFields = { performer: s.optional(s.array(credit, 50)), organizer: s.optional(s.array(credit, 100)) };
+
+function eventByline(e: Ev) {
+  return eventCredits(e.agenda, e.src ? hostFaces(e).map((f) => ("who" in f ? f.who : f.name)) : e.hosts);
+}
+
 const summarySchema = s.object({
+  ...eventCreditFields,
   id: s.string(),
   code: s.string(),
   slug: s.string(),
@@ -333,8 +343,9 @@ function serializeCounts(counts: AttendanceCounts) {
   };
 }
 
-function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number) {
+function serializeSummary(e: Ev, codes: ReadonlyMap<string, string>, now: number, snap: EventsSnap) {
   return {
+    ...(snap.city && ofCity(e, snap.city) ? eventByline(e) : {}),
     id: e.id,
     code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
     slug: recordSlug(e.id, e.title, codes),
@@ -644,7 +655,8 @@ export function eventsCommands(ops: EventsCommandOps) {
         until: s.optional(s.doc(s.int(), "Range end timestamp in milliseconds (exclusive)")),
         tab: s.optional(s.doc(s.oneOf("city", "mine", "all"), "Filter to city calendar, personal events, or all (default all)")),
         when: s.optional(s.doc(s.oneOf("upcoming", "past", "all"), "Filter by upcoming or past (default all)")),
-        query: s.optional(s.doc(s.string(200), "Filter events by title or place")),
+        query: s.optional(s.doc(s.string(200), "Filter events by title, place or credited speaker name")),
+        performer: s.optional(s.doc(s.text(512), "Find events by the speaker’s handle or DID, including a reserved seat")),
         tag: s.optional(s.doc(s.string(40), "Filter events by tag")),
         season: s.optional(s.doc(s.string(256), "Filter events belonging to this Season short code, slug, or ID")),
         includeSeasons: s.optional(s.doc(s.boolean(), "Include Season container records (default false)")),
@@ -665,13 +677,14 @@ export function eventsCommands(ops: EventsCommandOps) {
             args.tab === undefined &&
             args.when === undefined &&
             args.query === undefined &&
+            args.performer === undefined &&
             args.tag === undefined &&
             args.season === undefined &&
             args.includeSeasons === true;
           const trimmedCursor = args.cursor?.trim() ?? "";
           if (simpleRange && args.limit === undefined && trimmedCursor === "") {
             const ranged = await ops.queryRange(args.from as number, args.until as number);
-            return { ok: true, data: { total: ranged.length, items: ranged.map((e) => serializeSummary(e, codes, now)) } };
+            return { ok: true, data: { total: ranged.length, items: ranged.map((e) => serializeSummary(e, codes, now, snap)) } };
           }
           let list: readonly Ev[] = hasRange
             ? await ops.queryRange(args.from as number, args.until as number)
@@ -696,9 +709,20 @@ export function eventsCommands(ops: EventsCommandOps) {
             const seasonId = resolveEventTarget(snap, codes, args.season)?.id ?? args.season.trim();
             list = list.filter((e) => e.season === seasonId);
           }
+          if (args.performer) {
+            const handles = args.performer.startsWith("did:") ? new Map<string, string>() : await ops.handles();
+            const did = resolvePersonRef(args.performer, snap, handles);
+            const city = snap.city;
+            list = did && city ? list.filter((e) => ofCity(e, city) && creatorMatches(eventByline(e).performer, did, city)) : [];
+          }
           if (args.query && args.query.trim() !== "") {
             const needle = args.query.trim().toLowerCase();
-            list = list.filter((e) => e.title.toLowerCase().includes(needle) || e.place.toLowerCase().includes(needle));
+            list = list.filter(
+              (e) =>
+                e.title.toLowerCase().includes(needle) ||
+                e.place.toLowerCase().includes(needle) ||
+                (snap.city && ofCity(e, snap.city) && e.agenda.some((x) => x.who.toLowerCase().includes(needle))),
+            );
           }
           const total = list.length;
           const page = paginateEventItems(list, args.limit, args.cursor, (e) => e.id);
@@ -706,7 +730,7 @@ export function eventsCommands(ops: EventsCommandOps) {
             ok: true,
             data: {
               total,
-              items: page.items.map((e) => serializeSummary(e, codes, now)),
+              items: page.items.map((e) => serializeSummary(e, codes, now, snap)),
               ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
             },
           };
@@ -729,6 +753,7 @@ export function eventsCommands(ops: EventsCommandOps) {
           phase: s.string(),
           capabilities: s.array(s.string()),
         }),
+        ...eventCreditFields,
         hostFaces: s.array(s.object({})),
         space: s.optional(s.object({ id: s.string(), name: s.string(), state: s.string() })),
         counts: s.optional(
@@ -757,6 +782,7 @@ export function eventsCommands(ops: EventsCommandOps) {
               code: codes.get(e.id) ?? shortCodeOfId(e.id, codes),
               slug: recordSlug(e.id, e.title, codes),
               view,
+              ...(view.access.canView ? eventByline(e) : {}),
               hostFaces: facePage.items,
               ...(sp ? { space: { id: sp.spaceId, name: sp.spaceName, state: sp.standing } } : {}),
               ...(view.access.canManageGuests ? { counts: serializeCounts(attendanceCounts(e)) } : {}),
@@ -810,7 +836,7 @@ export function eventsCommands(ops: EventsCommandOps) {
                   ...(season.end !== null ? { end: season.end } : {}),
                   tz: season.tz,
                   eventCount: members.length,
-                  ...(args.includeEvents === true ? { events: members.map((m) => serializeSummary(m, codes, now)) } : {}),
+                  ...(args.includeEvents === true ? { events: members.map((m) => serializeSummary(m, codes, now, snap)) } : {}),
                 };
               }),
               ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),

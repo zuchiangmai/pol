@@ -1999,6 +1999,9 @@
     },
     {
       "s": "Remove Speaker"
+    },
+    {
+      "s": "{n, plural, one {Spoke at # event in this city} other {Spoke at # events in this city}}"
     }
   ],
   "embassy": [
@@ -9483,6 +9486,15 @@
     },
     {
       "s": "Published Posts"
+    },
+    {
+      "s": "Creator’s city identity"
+    },
+    {
+      "s": "No linked identity"
+    },
+    {
+      "s": "Source posts"
     }
   ],
   "health-desk": [
@@ -13785,6 +13797,9 @@
     {
       "s": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key.",
       "en": "This city’s AI allowance for this period is used up. Turn on personal AI in Settings to use your own key."
+    },
+    {
+      "s": "Edit Credits"
     }
   ],
   "spaces": [

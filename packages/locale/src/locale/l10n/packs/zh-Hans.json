@@ -1134,7 +1134,10 @@
   "200v44kleab": "找到 {found} 条 · 采纳 {kept} 条 · 待确认 {unsure} 条",
   "1kj0j1fx5qv": "请求 {calls} / {max}",
   "2g0jyob02q5": "没有找到新内容。",
-  "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}"
+  "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}",
+  "0eoav2oadkr": "创作者在城邦的身份",
+  "095ufcoog0b": "未关联身份",
+  "04fopz0z501": "来源推文"
  },
  "embassy": {
   "2c0xmgjqv9i": "{i} / {n}",
@@ -4727,7 +4730,8 @@
   "2cknufxpuuk": "未能完成，请重试。",
   "13nsss1wf12": "本城本期的 AI 额度已经用完。可在设置里打开个人 AI，改用自己的密钥。",
   "22lcfqpi08r": "图文稿",
-  "0m7whalyxxo": "整理稿"
+  "0m7whalyxxo": "整理稿",
+  "006l8r7t8x4": "编辑署名"
  },
  "sola": {
   "1xu1om2fkis": "Social Layer",
@@ -8555,7 +8559,8 @@
   "25ak6o0fx56": "{n} 处场地进行中",
   "2dqepz6rjkl": "讲者",
   "1s50ty1tol0": "选择讲者",
-  "1qpjxez91ux": "移除讲者"
+  "1qpjxez91ux": "移除讲者",
+  "1perpaxq275": "在本城主讲过 {n} 场活动"
  },
  "pol-embassy": {
   "09zebugu6w5": "工坊里还没有应用。",

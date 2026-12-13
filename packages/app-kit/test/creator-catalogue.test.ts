@@ -90,6 +90,7 @@ test("a post can credit one person and cover someone else's talk or work without
   expect(index.people).toEqual([speaker, seat, editor].sort());
   expect(folded.resolve({ ...claimed, did: "did:web:other.example" }).people).toEqual([]);
   const rows = index.profile(speaker);
+  expect(checkUnit({ ...unit, view: (s) => unit.view(s).resolve(claimed).profile(speaker) }, device.records())).toEqual(rows);
   expect(rows).toEqual(index.profile(seat));
   expect(rows.map((r) => [r.name, r.role])).toEqual(
     expect.arrayContaining([
@@ -128,6 +129,37 @@ test("a post can credit one person and cover someone else's talk or work without
       .profile(seat)
       .some((r) => r.name === "Slides"),
   ).toBe(true);
+});
+
+test.each(["link", "polis"] as const)("keeps nonpublic %s events out of a visitor's related posts", (scope) => {
+  const { device, unit, claimed, post } = example();
+  device.seed(host, {
+    type: "ev/event",
+    key: "private",
+    to: city,
+    at,
+    body: {
+      title: "Restricted",
+      start: at,
+      end: at + 300_000,
+      place: "Hall",
+      about: "",
+      scope,
+      agenda: [{ at, title: "Questions", who: "B", by: editor }],
+    },
+  });
+  post("note-public", { creator: [{ did: speaker }], event: `${host}~private` });
+  const read = checkUnit(unit, device.records());
+  const guest = read.resolve({ ...claimed, resident: false });
+  expect(guest.profile(editor).map((r) => r.name)).not.toContain("note-public");
+  expect(guest.profile(editor).map((r) => r.name)).not.toContain("Restricted");
+  expect(guest.profile(speaker).find((r) => r.name === "note-public")).not.toHaveProperty("event");
+  expect(
+    read
+      .resolve(claimed)
+      .profile(editor)
+      .some((r) => r.name === "Restricted"),
+  ).toBe(scope === "polis");
 });
 
 test("hidden works, draft receipts and hidden posts leave no direct or reverse link", () => {

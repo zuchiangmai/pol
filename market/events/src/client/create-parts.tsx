@@ -1,6 +1,7 @@
 import type { CitySpace } from "@pol/app-kit";
 import { CAMERA_IMAGE_ACCEPT } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
+import { Combobox } from "@pol/ui-kit/combobox";
 import { DatePicker } from "@pol/ui-kit/date-picker";
 import { Input } from "@pol/ui-kit/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@pol/ui-kit/select";
@@ -578,17 +579,87 @@ export function InlinePlace({
   );
 }
 
+function SpeakerField({
+  k,
+  row,
+  people,
+  change,
+}: {
+  readonly k: Kit;
+  readonly row: DraftAgendaRow;
+  readonly people: readonly string[];
+  readonly change: (speaker: { readonly who: string; readonly by?: string }) => void;
+}) {
+  const { t } = k;
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const matches = open ? shortlist(people, { want: query, nameOf: k.nameOf, handleOf: (did) => handleOf(k, did) }) : undefined;
+  const items =
+    matches?.list.map((did) => {
+      const handle = handleOf(k, did);
+      return { value: did, label: k.nameOf(did), hint: handle ? `@${handle}` : did.slice(-SHORT_ID) };
+    }) ?? [];
+  return (
+    <div className="ev-ag-field">
+      {row.by ? (
+        <div className="ev-ag-picked">
+          <span dir="auto">{k.nameOf(row.by, row.who)}</span>
+          <Button variant="ghost" aria-label={t("Remove Speaker")} onClick={() => change({ who: "" })}>
+            <X aria-hidden />
+          </Button>
+        </div>
+      ) : (
+        <Input
+          className="ev-create-ag-who"
+          aria-label={t("Speaker (optional)")}
+          placeholder={t("Speaker (optional)")}
+          maxLength={80}
+          value={row.who}
+          onChange={(e) => change({ who: e.target.value })}
+        />
+      )}
+      {people.length > 0 && (
+        <Combobox
+          tone="warm"
+          label={t("Choose Speaker")}
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            setQuery("");
+          }}
+          trigger={
+            <Button variant="ghost" aria-label={t("Choose Speaker")}>
+              <UserRound aria-hidden />
+            </Button>
+          }
+          text={query}
+          onTextChange={setQuery}
+          placeholder={t("Name or handle")}
+          groups={[{ items }]}
+          onPick={(by) => {
+            change({ by, who: k.nameOf(by).trim().slice(0, 80) });
+            setOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export function InlineAgenda({
-  t,
+  k,
+  people,
   rows,
   defaultTime,
   onChange,
 }: {
-  readonly t: T;
+  readonly k: Kit;
+  readonly people: readonly string[];
   readonly rows: readonly DraftAgendaRow[];
   readonly defaultTime: string;
   readonly onChange: (next: readonly DraftAgendaRow[]) => void;
 }): ReactNode {
+  const { t } = k;
   const lang = localeNow();
   const seq = useRef(rows.length);
 
@@ -648,21 +719,13 @@ export function InlineAgenda({
                 value={row.title}
                 onChange={(x) => update(row.id, { title: x.target.value })}
               />
-              <Input
-                className="ev-create-ag-who"
-                aria-label={t("Speaker (optional)")}
-                placeholder={t("Speaker (optional)")}
-                maxLength={80}
-                value={row.who}
-                onChange={(x) => {
-                  const next = x.target.value;
-                  onChange(
-                    rows.map((r) => {
-                      if (r.id !== row.id) return r;
-                      const { by: _by, ...rest } = r;
-                      return { ...rest, who: next };
-                    }),
-                  );
+              <SpeakerField
+                k={k}
+                row={row}
+                people={people}
+                change={(speaker) => {
+                  const { by: _, ...rest } = row;
+                  onChange(rows.map((r) => (r.id === row.id ? { ...rest, ...speaker } : r)));
                 }}
               />
               <Button variant="ghost" className="ev-create-ag-del" aria-label={t("Delete This Item")} onClick={() => remove(row.id)}>

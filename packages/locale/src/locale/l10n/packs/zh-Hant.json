@@ -1327,7 +1327,10 @@
   "200v44kleab": "找到 {found} 條 · 採納 {kept} 條 · 待確認 {unsure} 條",
   "1kj0j1fx5qv": "請求 {calls} / {max}",
   "2g0jyob02q5": "沒有找到新內容。",
-  "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}"
+  "0s1ym79v1lb": "{n, plural, other {已更新 # 篇}}",
+  "0eoav2oadkr": "創作者在城邦的身份",
+  "095ufcoog0b": "未關聯身份",
+  "04fopz0z501": "來源推文"
  },
  "embassy": {
   "0xloqerr5le": "介紹",
@@ -2830,7 +2833,8 @@
   "25ak6o0fx56": "{n} 處場地進行中",
   "2dqepz6rjkl": "講者",
   "1s50ty1tol0": "選擇講者",
-  "1qpjxez91ux": "移除講者"
+  "1qpjxez91ux": "移除講者",
+  "1perpaxq275": "在本城主講過 {n} 場活動"
  },
  "files": {
   "0qslg7bgm8p": "在當前服務器存儲錄音等大文件",
@@ -7362,7 +7366,8 @@
   "00aoakuo6li": "這篇帖子的發佈回執已達上限。",
   "0gnp2s420oi": "賬號或城邦已切換。請重新打開「發佈」後重試。",
   "0m7whalyxxo": "整理稿",
-  "22lcfqpi08r": "圖文稿"
+  "22lcfqpi08r": "圖文稿",
+  "006l8r7t8x4": "編輯署名"
  },
  "spaces": {
   "13ifropim7h": "空間",

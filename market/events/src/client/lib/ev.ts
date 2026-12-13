@@ -335,6 +335,7 @@ export function findEvents(
     (e) =>
       has(e.title) ||
       has(e.place) ||
+      e.agenda.some((part) => has(part.who) || (!!part.by && (has(name(part.by)) || has(name.handle?.(part.by) ?? "")))) ||
       (e.src
         ? has(e.src.host) || has(e.src.group) || e.srcHosts.some((x) => has(x.name))
         : (e.hosts.length ? e.hosts : [e.host]).some((id) => has(name(id)) || has(name.handle?.(id) ?? ""))),
