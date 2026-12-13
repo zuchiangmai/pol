@@ -121,7 +121,7 @@ export class DecodeError extends Error {
 
 /** Decodes exactly one DRISL value that fills `bytes`, rejecting every non-canonical spelling. */
 export function decode(bytes: Uint8Array): Value {
-  const reader = new Reader(bytes);
+  const reader = new Reader(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   const value = reader.value(0);
   if (reader.pos !== bytes.length) throw new DecodeError("bytes left over after the value");
   return value;
