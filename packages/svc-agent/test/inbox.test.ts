@@ -1641,8 +1641,12 @@ test("a handoff returns only its own draft IDs even on the same target Bot", asy
     { state: "done", deliverableIds: [drafts?.[1]?.id] },
   ]);
   expect(results[0].handoffSeq).not.toBe(results[1].handoffSeq);
+  const before = h.prompts.length;
   h.runner.say(asker, job, "Compare the returned drafts");
   await h.runner.drain();
+  const compared = h.store.getJob(job);
+  expect(compared?.state, compared?.error || compared?.stopReason).toBe("done");
+  expect(h.prompts).toHaveLength(before + 1);
   expect(h.prompts.at(-1)).toContain("We are organizing a workshop.");
   expect(h.prompts.at(-1)).toContain("We are hosting a reading group.");
 });
