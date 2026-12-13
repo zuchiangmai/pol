@@ -3680,6 +3680,322 @@
     },
     {
       "s": "The credit exceeds the supported amount."
+    },
+    {
+      "s": "Models"
+    },
+    {
+      "s": "API Services"
+    },
+    {
+      "s": "Service Switches"
+    },
+    {
+      "s": "Models & Services"
+    },
+    {
+      "s": "Set up app credentials in API Services before connecting accounts or enabling resident posting. Bluesky needs no credentials."
+    },
+    {
+      "s": "Default Model"
+    },
+    {
+      "s": "Fallback Models"
+    },
+    {
+      "s": "Translation & Batch Tasks"
+    },
+    {
+      "s": "Image Recognition"
+    },
+    {
+      "s": "Key Required"
+    },
+    {
+      "s": "No fallback models"
+    },
+    {
+      "s": "Needs Attention"
+    },
+    {
+      "s": "No model available"
+    },
+    {
+      "s": "Selected"
+    },
+    {
+      "s": "Automatic"
+    },
+    {
+      "s": "In use now · {model}"
+    },
+    {
+      "s": "Model settings are unavailable."
+    },
+    {
+      "s": "City Defaults"
+    },
+    {
+      "s": "By Task"
+    },
+    {
+      "s": "Translation, Images & Audio"
+    },
+    {
+      "s": "Access & Tools"
+    },
+    {
+      "s": "Who Can Use It"
+    },
+    {
+      "s": "Tools"
+    },
+    {
+      "s": "Data Sources"
+    },
+    {
+      "s": "API Service"
+    },
+    {
+      "s": "Choose a service"
+    },
+    {
+      "s": "Add API Key"
+    },
+    {
+      "s": "Manage Key"
+    },
+    {
+      "s": "Model"
+    },
+    {
+      "s": "Other Model…"
+    },
+    {
+      "s": "Model ID"
+    },
+    {
+      "s": "Model settings saved."
+    },
+    {
+      "s": "Settings changed. Reopen to see the latest values."
+    },
+    {
+      "s": "Couldn’t save model settings. Try again."
+    },
+    {
+      "s": "Model Selection"
+    },
+    {
+      "s": "Choose Model"
+    },
+    {
+      "s": "Saving removes this selection and restores automatic routing."
+    },
+    {
+      "s": "Current Order"
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "This model is already in the list."
+    },
+    {
+      "s": "Tried in order after {model}."
+    },
+    {
+      "s": "Move {model} up"
+    },
+    {
+      "s": "Move Up"
+    },
+    {
+      "s": "Move {model} down"
+    },
+    {
+      "s": "Move Down"
+    },
+    {
+      "s": "Remove {model}"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Add Fallback Model"
+    },
+    {
+      "s": "API Key"
+    },
+    {
+      "s": "App ID"
+    },
+    {
+      "s": "App Secret"
+    },
+    {
+      "s": "Client ID"
+    },
+    {
+      "s": "Client Secret"
+    },
+    {
+      "s": "Config ID"
+    },
+    {
+      "s": "Couldn’t check {name}. Try again."
+    },
+    {
+      "s": "Check {name}"
+    },
+    {
+      "s": "Edit Service"
+    },
+    {
+      "s": "Added Services"
+    },
+    {
+      "s": "Other Services"
+    },
+    {
+      "s": "Search services, tasks, or models"
+    },
+    {
+      "s": "Search API Services"
+    },
+    {
+      "s": "Custom API"
+    },
+    {
+      "s": "No matching services."
+    },
+    {
+      "s": "Clear Filters"
+    },
+    {
+      "s": "City key removed."
+    },
+    {
+      "s": "Credentials saved."
+    },
+    {
+      "s": "Couldn’t save credentials. Try again."
+    },
+    {
+      "s": "Keys can’t contain spaces or exceed 500 characters."
+    },
+    {
+      "s": "Remove {name} credentials?"
+    },
+    {
+      "s": "Services using this key may stop working. A server key will take over if available."
+    },
+    {
+      "s": "Leave App ID and App Secret blank to keep the current credentials or use Facebook’s."
+    },
+    {
+      "s": "Remove City Key"
+    },
+    {
+      "s": "Enter a service name."
+    },
+    {
+      "s": "Enter an HTTP or HTTPS base URL without credentials, a query, or a fragment."
+    },
+    {
+      "s": "Use up to 24 model IDs, each at most 120 characters."
+    },
+    {
+      "s": "Service removed."
+    },
+    {
+      "s": "Service saved."
+    },
+    {
+      "s": "Couldn’t update the service. Try again."
+    },
+    {
+      "s": "Delete {name}?"
+    },
+    {
+      "s": "Add Custom API"
+    },
+    {
+      "s": "This deletes the city key and removes this service from model settings and fallbacks."
+    },
+    {
+      "s": "The default model will revert to DeepSeek · deepseek-flash."
+    },
+    {
+      "s": "Service Name"
+    },
+    {
+      "s": "Add a new service to use a different address."
+    },
+    {
+      "s": "Model IDs"
+    },
+    {
+      "s": "Separate model IDs with commas"
+    },
+    {
+      "s": "Add now or before use"
+    },
+    {
+      "s": "Delete Service"
+    },
+    {
+      "s": "Writing",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "Assistant",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "Curation",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "Operations",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "No default model is available."
+    },
+    {
+      "s": "Set Up API Service"
+    },
+    {
+      "s": "Linked to {tasks}"
+    },
+    {
+      "s": "All Services"
+    },
+    {
+      "s": "API services · {list}"
+    },
+    {
+      "s": "Public sources work without a key."
+    },
+    {
+      "s": "No API key needed"
+    },
+    {
+      "s": "Choose a different name for this service."
+    },
+    {
+      "s": "Social Publishing"
+    },
+    {
+      "s": "Edit {name}"
+    },
+    {
+      "s": "Manage {name} key"
+    },
+    {
+      "s": "Set Up {name}"
     }
   ],
   "health": [

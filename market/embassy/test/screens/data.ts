@@ -1,9 +1,12 @@
 import { SOCIAL_PLATFORMS } from "@pol/contract/svc/social";
+import { defaultCityRoutes } from "@pol/svc-kit/catalog";
 import type {
   Embassy,
   EmbassyCity,
+  EmbassyConfigState,
   EmbassyInvite,
   EmbassyKey,
+  EmbassyProvider,
   EmbassyRecord,
   EmbassySocialAccount,
   EmbassySocialEntity,
@@ -344,3 +347,39 @@ export const QUOTA: EmbassyQuota = {
     ],
   },
 };
+
+export function modelConfig(): EmbassyConfigState {
+  const base = defaultCityRoutes();
+  const provider = (id: string, label: string): EmbassyProvider => ({
+    id,
+    label,
+    status: "ok",
+    category: "ai",
+    summary: "",
+    custom: false,
+    from: "city",
+    at: 0,
+    fields: [{ name: "key", label: "API Key", envName: "", set: true, from: "city" }],
+    powers: id === "exe" ? ["agent"] : ["ai"],
+  });
+  const main = base.ai.main;
+  const fallbacks = [
+    { provider: "openrouter", model: "alpha", zdr: false },
+    { provider: "deepseek", model: "beta" },
+  ];
+  return {
+    providers: [provider("exe", "exe.xyz"), provider("deepseek", "DeepSeek"), provider("openrouter", "OpenRouter")],
+    routes: { ...base, ai: { ...base.ai, fallbacks, assistant: { provider: "openrouter", model: "alpha", zdr: true } } },
+    resolved: {
+      aiFast: [main, ...fallbacks],
+      aiCuration: [main, ...fallbacks],
+      aiOperations: [main, ...fallbacks],
+      aiVision: [fallbacks[0] ?? main],
+      art: [],
+      stt: [],
+      aiWriting: [main, ...fallbacks],
+      aiMain: [main, ...fallbacks],
+      aiAssistant: [{ provider: "openrouter", model: "alpha", zdr: true }, main],
+    },
+  };
+}
