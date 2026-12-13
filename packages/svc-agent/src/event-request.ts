@@ -9,6 +9,8 @@ const request =
   /(?:请(?:你)?|帮我|直接|开始|给我|替我|帮忙|然后|可以|就|再|并)(?:把|将)?[^。？!\n]{0,36}(?:整理|生成|起草|写|处理|制作|做|两(?:份|篇)?稿|两篇草稿)|(?:写成|做成|整理成|生成|制作|起草|撰写|写|做).{0,10}(?:图文|整理稿|文章|双稿|两稿)|\b(?:write|draft|prepare|produce|create|make|turn|generate|go ahead)\b/iu;
 const readOnly =
   /(?:只(?:要|列|看|问|查|检查)|不要|不用|不必|暂不|别|先不)(?:.{0,12})(?:写|做|整理|生成|处理|制作|列|候选|清单|盘点|起草)|不(?:写|做|整理|生成|处理|起草)|为什么|怎么|如何|研究一下|请问.*(?:能否|可以)|是否可以|先讨论|先分析|先不要|别急|(?:有没有|是否|有人|已经|谁).{0,16}(?:写过|做过|生成过|整理过|完成了)|(?:素材|材料|资料|活动|课件|录音)?(?:清单|列表|目录)|(?:只|仅)(?:要|做|写|生成)(?:一篇|一份)?(?:图文|整理稿)|\b(?:only list|(?:do not|don['’]t|never)\s+(?!publish|post|send|share)|no drafts?|how to|why|list of|only (?:a |the )?(?:story|manuscript))\b/iu;
+const statusQuestion =
+  /(?:有没有|是否|有无|有没|已经|谁)(?:人|为这场活动|帮忙|已经|在|给它|[ \t]){0,6}(?:写|出|做|生成|产出|整理|起草|完成|发布)[^。？！，,\n]{0,14}(?:图文|稿|文章)|(?:图文稿?|整理稿|文章)(?:写好|完成|生成|有|做完|整理好)了?[吗么没？?]|\b(?:has|have|was|were|is there|did)\b[^.?!\n]{0,50}\b(?:articles?|recaps?|drafts?|manuscripts?)\b/iu;
 const reference =
   /这(?:个|场|次|份)|就它|这一个|该(?:场|活动|讲座)|刚才|上面|前面|刚刚|那一?场|\b(?:it|this(?: one)?|that (?:one|event|talk)|the selected (?:event|talk))\b/iu;
 const shortRequest = /^(?:好[，, ]*|可以[，, ]*)?(?:请你?)?(?:(?:帮我|给我|直接|开始|替我)?(?:整理|处理)(?:一下)?|go ahead)[。！! .]*$/iu;
@@ -29,8 +31,10 @@ export function recentEvent(events: readonly { kind: string; data: string }[]) {
     }
     if (data?.tool !== "event_materials") continue;
     const result = asObject(data.result);
-    if (result?.total !== 1) return;
-    const row = asObject(asArray(result.items)?.[0]);
+    if (!result || typeof result.total !== "number") return;
+    const checks = typeof result.accessCheckCount === "number" ? result.accessCheckCount : 0;
+    if (result.total + checks !== 1) return;
+    const row = asObject(asArray(checks ? result.accessChecks : result.items)?.[0]);
     if (
       !row ||
       typeof row.path !== "string" ||
@@ -51,19 +55,24 @@ export function eventRequest(ask: string) {
   const text = ask.replace(/^>.*$/gm, "").trim();
   const links = new Set([...text.matchAll(linkPattern)].map((m) => m[1]));
   const slug = links.size === 1 ? [...links][0] : undefined;
-  const intent = text.replace(/https?:\/\/\S+|\/archive\/e\/[a-zA-Z0-9_-]+/giu, " ").trim();
+  const intent = text
+    .replace(/https?:\/\/[^\s，。！？、；：）】」》,;)]+|\/archive\/e\/[a-zA-Z0-9_-]+(?:[?#][^\s，。！？、；：）】」》,;)]+)?/giu, " ")
+    .replace(/^[\s，。！？、；：,;:]+|[\s，。！？、；：,;:]+$/gu, "")
+    .trim();
   const both =
     (/(?:图文|illustrated|story)/iu.test(intent) && /整理稿|manuscript|edited (?:talk|transcript)/iu.test(intent)) ||
     /双稿|两(?:份|篇)?(?:草)?稿|\b(?:both|two drafts?)\b/iu.test(intent);
   const followup = reference.test(intent) || shortRequest.test(intent) || both;
   const missingOnly = noStory.test(intent) && (!!slug || eventNoun.test(intent) || materialNoun.test(intent));
   const inventory = missingOnly || ((!!slug || eventNoun.test(intent)) && materialNoun.test(intent));
+  const organize = intent.split(/[，。；！,;!\n]/u).some((part) => shortRequest.test(part.trim()));
   const action =
-    shortRequest.test(intent) ||
+    (organize && (shortRequest.test(intent) || materialNoun.test(intent) || reference.test(intent))) ||
     /^(?:整理|做|写)(?:这|那|成|一下)|(?:就这场|就这个|这场|这个|该活动)[^。？！?\n]{0,8}(?:整理|处理)(?:一下)?[。！! ]*$/iu.test(intent);
   const draft =
     links.size <= 1 &&
     !readOnly.test(intent) &&
+    !statusQuestion.test(intent) &&
     (action || (story.test(intent) && request.test(intent))) &&
     (!!slug || followup || (inventory && (missingOnly || /录音|音频|recording|audio/iu.test(intent))));
   const period = /这周|本周|这个星期|\bthis week\b/iu.test(text)

@@ -529,7 +529,10 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     const session = page.items[0]?.session;
     expect(page.items[0]).toMatchObject({ ready: false, status: "check_access", links: ["google-slides"] });
     expect(session).toBeTruthy();
-    expect((await eventMaterials(opts, { missingOnly: true })).total).toBe(0);
+    const unconfirmed = await eventMaterials(opts, { missingOnly: true });
+    expect(unconfirmed.total).toBe(0);
+    expect(unconfirmed.items).toHaveLength(0);
+    expect(unconfirmed.accessChecks).toMatchObject([{ status: "check_access", ready: false, session }]);
     expect(await nextRecap({ ...opts, selection: session })).toBeUndefined();
     const seen: string[] = [];
     const chosen = await nextRecap({
@@ -543,6 +546,12 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(seen).toEqual(["https://docs.google.com/presentation/d/fixture/export/pptx"]);
     expect(chosen?.source.from).toContain(`${RESIDENT}~slides`);
     expect(chosen?.source.pictures.length).toBeGreaterThan(0);
+    const packet = JSON.parse(chosen?.material ?? "{}");
+    const graph = chosen?.attachments.find((a) => a.mime === "image/png");
+    expect(graph?.cid).toBe(writeRawBlob(dir, SAMPLE_PNG).cid);
+    expect(graph?.name).toMatch(/^slide-\d+-\d+\.png$/);
+    expect(packet.pictures).toContainEqual(expect.objectContaining({ embeddedImages: [`/workspace/inputs/${graph?.name}`] }));
+    expect(chosen?.attachments.some((a) => a.mime === "image/svg+xml")).toBe(false);
     await put("arc/item", "slides", { ...item, private: true });
     expect((await eventMaterials({ ...opts, now: now() })).items[0]?.session).toBeUndefined();
   });

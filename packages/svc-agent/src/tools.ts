@@ -671,7 +671,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const eventMaterialsTool: AgentTool = {
     name: "event_materials",
     description:
-      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates. Use nextCursor until the page is complete. Show the event path and title, never internal IDs. Only ready rows have confirmed material and no article. Access and pairing issues need attention first.",
+      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates. Use nextCursor until the page is complete. Show the event path and title, never internal IDs. Only ready rows have confirmed material and no article. Report accessChecks separately as links awaiting a check. Never count them as ready.",
     needsApproval: false,
     parameters: {
       type: "object",

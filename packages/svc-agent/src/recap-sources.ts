@@ -118,6 +118,19 @@ function photo(storage: Storage, file: FileEntry, ref: string, slide?: number): 
   return { cid: file.cid, mime: file.type, size: bytes.byteLength, ref, ...(slide !== undefined ? { slide } : {}) };
 }
 
+function rasterExtension(mime: string) {
+  switch (mime) {
+    case "image/jpeg":
+      return "jpg";
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    default:
+      return;
+  }
+}
+
 async function preparePictures(opts: RecapOptions, candidate: Candidate) {
   const { deck, deckRef, photos } = candidate;
   const pictures: RecapPicture[] = [];
@@ -127,7 +140,7 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
   const add = (pic: RecapPicture, info: object) => {
     if (pictures.length >= 200 || pictures.some((p) => p.cid === pic.cid)) return;
     pictures.push(pic);
-    const extension = pic.mime === "image/jpeg" ? "jpg" : pic.mime === "image/png" ? "png" : pic.mime === "image/webp" ? "webp" : undefined;
+    const extension = rasterExtension(pic.mime);
     if (extension && pic.size <= remaining && attachments.length < 12) {
       const name = `visual-${pictures.length}.${extension}`;
       attachments.push({ name, cid: pic.cid, mime: pic.mime });
@@ -141,8 +154,19 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
   }
   const first = deck.body.files[0];
   if (candidate.url || (first && isSlides(first))) {
-    if (!opts.keepBlob) return;
-    const options = { title: deck.body.title, keepBlob: opts.keepBlob };
+    const keep = opts.keepBlob;
+    if (!keep) return;
+    const rasters = new Map<string, { mime: string; ext: string; size: number }>();
+    const options = {
+      title: deck.body.title,
+      async keepBlob(bytes: Uint8Array, mime: string) {
+        const kept = await keep(bytes, mime);
+        const ext = rasterExtension(mime);
+        if (ext && bytes.byteLength <= 1_500_000 && detectMediaMime(bytes) === mime)
+          rasters.set(kept.cid, { mime, ext, size: bytes.byteLength });
+        return kept;
+      },
+    };
     const bytes = first && !candidate.url ? readStoredBlob(opts.storage, first.cid) : undefined;
     const result =
       candidate.url && opts.read
@@ -151,10 +175,35 @@ async function preparePictures(opts: RecapOptions, candidate: Candidate) {
           ? await inspectDeckFile({ ...options, bytes, mime: first.type, ...(first.name ? { fileName: first.name } : {}) })
           : undefined;
     if (!result) return;
-    for (const p of result.slides) {
+    const slides = result.slides.slice(0, 200 - pictures.length).map((page) => ({
+      page,
+      media: page.mediaCids.filter((cid) => rasters.has(cid)).slice(0, 8),
+      paths: new Set<string>(),
+    }));
+    const paths = new Map<string, string>();
+    for (let index = 0; index < 8; index++) {
+      for (const slide of slides) {
+        const cid = slide.media[index];
+        if (!cid) continue;
+        const existing = paths.get(cid);
+        if (existing) {
+          slide.paths.add(existing);
+          continue;
+        }
+        const file = rasters.get(cid);
+        if (!file || file.size > remaining || attachments.length >= 64) continue;
+        const name = `slide-${slide.page.slide}-${index + 1}.${file.ext}`;
+        const path = `/workspace/inputs/${name}`;
+        attachments.push({ name, cid, mime: file.mime });
+        paths.set(cid, path);
+        slide.paths.add(path);
+        remaining -= file.size;
+      }
+    }
+    for (const { page: p, paths } of slides) {
       add(
         { cid: p.slideCid, mime: p.slideMime, size: p.slideSize, slide: p.slide, ref: deckRef },
-        { slide: p.slide, title: p.title, text: p.text, notes: p.notes },
+        { slide: p.slide, title: p.title, text: p.text, notes: p.notes, ...(paths.size ? { embeddedImages: [...paths] } : {}) },
       );
     }
   } else {
@@ -517,6 +566,10 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
 const PAGE_SIZE = 12;
 export async function eventMaterials(opts: Pick<RecapOptions, "city" | "storage" | "now" | "is">, filter: Search = {}) {
   const snapshot = await recapCandidates({ ...opts, since: 0, delay: 0, manual: true, review: true }, filter);
+  const checks =
+    filter.missingOnly && !(filter.includeLinked && filter.slug)
+      ? (snapshot?.items.filter((row) => row.status === "check_access" && row.session && row.article === "missing") ?? [])
+      : [];
   const all = (snapshot?.items ?? []).filter(
     (row) => !filter.missingOnly || row.ready || (filter.includeLinked && filter.slug && row.status === "check_access" && row.session),
   );
@@ -539,6 +592,7 @@ export async function eventMaterials(opts: Pick<RecapOptions, "city" | "storage"
     items,
     total: all.length,
     missingOnly: filter.missingOnly === true,
+    ...(checks.length && !offset ? { accessChecks: checks.slice(0, PAGE_SIZE), accessCheckCount: checks.length } : {}),
     ...(next < all.length ? { nextCursor: `${version}.${next}` } : {}),
   };
 }

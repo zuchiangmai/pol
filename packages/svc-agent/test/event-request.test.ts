@@ -5,6 +5,13 @@ const path = "/archive/e/talk-0123456789";
 test("inventory and questions do not start a writing job", () => {
   for (const text of [
     "这场讲座有没有写过图文稿？",
+    "请检查这场活动有没有写图文稿？",
+    "看看这场是否生成了整理稿",
+    "请问已经出图文稿了吗？",
+    "帮我整理一下，先别写任何稿件",
+    "这个活动，帮我整理一下录音的文件名",
+    "请帮我整理资料目录，别生成图文",
+    "Has someone already prepared an article for this talk?",
     "请帮我整理这场活动的素材清单",
     "帮我看看这场活动的录音和课件，别写稿",
     "能不能重新转录这场活动的录音",
@@ -32,6 +39,8 @@ test("an explicit pair or a clear reference can use the immediately preceding se
     "就这场，给我两篇草稿",
     "可以，生成图文稿和整理稿，不要发布",
     "就这个，帮我整理",
+    "这个活动，帮我整理，现在有了PPT资料，也有录音。",
+    "就这场，帮我整理一下，课件和录音都有了。",
     "帮我处理",
     "帮我整理",
     "go ahead",
@@ -40,6 +49,14 @@ test("an explicit pair or a clear reference can use the immediately preceding se
     "Do this one, draft the illustrated story and the manuscript",
   ]) {
     expect(eventRequest(ask), ask).toMatchObject({ draft: true, followup: true });
+  }
+  for (const text of [
+    `https://example.org${path}，帮我做图文稿和整理稿`,
+    `https://example.org${path}，帮我整理，现在 PPT 资料和录音都有了。`,
+    `https://example.org${path}?view=talk。请帮我整理一下`,
+    `帮我整理一下，课件和录音都有了。 ${path}`,
+  ]) {
+    expect(eventRequest(text), text).toMatchObject({ draft: true, slug: "talk-0123456789" });
   }
   expect(eventRequest(`请帮我整理 ${path}`)).toMatchObject({ draft: true, slug: "talk-0123456789" });
   expect(eventRequest(`${path} 帮我做图文稿和整理稿，不要发出去`).draft).toBe(true);
@@ -59,6 +76,21 @@ test("only a unique, actionable host lookup in the last turn can bind a referenc
     }),
   });
   expect(recentEvent([result()])).toEqual({ session: "abc", slug: "talk-0123456789" });
+  const links = (accessCheckCount: number, total = 0) => ({
+    kind: "tool_result",
+    data: JSON.stringify({
+      tool: "event_materials",
+      result: {
+        total,
+        accessCheckCount,
+        items: [],
+        accessChecks: [{ session: "linked", path, ready: false, status: "check_access", article: "missing" }],
+      },
+    }),
+  });
+  expect(recentEvent([links(1)])).toEqual({ session: "linked", slug: "talk-0123456789" });
+  expect(recentEvent([links(2)])).toBeUndefined();
+  expect(recentEvent([links(1, 1)])).toBeUndefined();
   for (const values of [
     [result({ article: "published" })],
     [result({}, 2)],

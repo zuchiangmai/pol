@@ -125,6 +125,18 @@ describe("scheduled event draft evidence", () => {
   ])("rejects ungrounded quote $text at $timeLabel", (block) => {
     expect(() => submit(manuscript([intro, { kind: "quote", ...block }, final]))).toThrow(/quote|quotation|verbatim|recording/i);
   });
+  test("accepts the transcript's bracketed labels without skipping time or quote checks", () => {
+    const accepted = submit(
+      manuscript([
+        { ...intro, timeLabel: " [0:01] " },
+        { ...final, timeLabel: "[1:10]" },
+      ]),
+    );
+    expect(accepted.blocks).toMatchObject([{ timeLabel: "0:01" }, { timeLabel: "1:10" }]);
+    for (const timeLabel of ["[1:10", "1:10]", "[1:02]", "[0:39]"]) {
+      expect(() => submit(manuscript([intro, { ...final, timeLabel }]))).toThrow(/time|quot|recording/i);
+    }
+  });
   test("requires a real closing anchor and a real image, with no invented slide", () => {
     expect(() => submit(manuscript([intro, middle]))).toThrow(/closing/);
     expect(() => submit(manuscript([intro, { ...middle, timeLabel: "1:02" }]))).toThrow(/recording|timestamp/);

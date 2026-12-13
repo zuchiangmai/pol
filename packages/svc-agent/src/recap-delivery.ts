@@ -143,8 +143,9 @@ export function bindRecapEdition(
   const blocks = (asArray(body.blocks) ?? []).map((rawBlock) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
-    if (b.timeLabel !== undefined || b.kind === "quote") {
-      const time = seconds(b.timeLabel);
+    const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;
+    if (timeLabel !== undefined || b.kind === "quote") {
+      const time = seconds(timeLabel);
       if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
         throw new Error("Use a timestamp from an actual spoken segment of this recording.");
       if (b.kind === "paragraph" || b.kind === "quote") anchors.push(time);
@@ -163,10 +164,10 @@ export function bindRecapEdition(
         size: p.size,
         ...(p.slide ? { slide: p.slide } : {}),
         ...(typeof b.caption === "string" ? { caption: b.caption } : {}),
-        ...(typeof b.timeLabel === "string" ? { timeLabel: b.timeLabel } : {}),
+        ...(typeof timeLabel === "string" ? { timeLabel } : {}),
       };
     }
-    return { kind: b.kind, text: b.text, level: b.level, timeLabel: b.timeLabel, cite: b.cite, slide: b.slide };
+    return { kind: b.kind, text: b.text, level: b.level, timeLabel, cite: b.cite, slide: b.slide };
   });
   const result = { edition: body.edition, title: body.title, lead: body.lead, blocks };
   const draft = readRecapEdition(JSON.stringify(result), source);
