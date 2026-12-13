@@ -115,12 +115,29 @@ your identity. Press Esc to cancel a pending sign-in.
 **Add Account** when connected to a city URL. Switching clears the previous
 account’s views and drafts. **Sign Out** keeps the account on this device.
 
-**Settings** edits the defaults shared by the accounts in this `--dir`.
-Enter edits City, Host or Read Timeout and toggles Local Mode or Daemon. Backspace resets
-a default. City selects a city, while Host supplies the endpoint for service
-and host-agent commands. Command flags take precedence over environment
-variables, then saved defaults. Use `--no-local` to override offline mode.
-Restart the MCP session after changing these defaults.
+**Settings** lists terminal defaults followed by the settings of enabled apps.
+Open an app to inspect its settings commands. Each uses the same form, review
+step and account as in **Commands**. Installing or disabling an app updates
+the list. Press `r` to reload it.
+
+**Save For** switches between **This Device** and **This Account** when
+signed in. Device settings apply to everyone using this `--dir`. Account
+settings stay in the same directory and follow the active account. Enter
+edits City, Host or Read Timeout and toggles Local Mode or Daemon. Backspace
+clears the selected override. City selects a city, while Host supplies the
+endpoint for service and host-agent commands.
+
+Flags take precedence over environment variables, then account settings,
+then device defaults. Use `--no-local` to override offline mode. By default,
+`pol config list` and `get` read the combined saved values, while `set`
+and `unset` change device settings. Pass `--scope account` or `--scope device`
+to select one layer. Restart the MCP session to apply new launch defaults.
+
+```sh
+pol config set readTimeoutMs 15000 --scope account
+pol config list --scope account --json
+pol config unset readTimeoutMs --scope account
+```
 
 **Read Timeout** controls how long an online read waits for city data. It
 returns as soon as sync finishes. The default is 10,000 milliseconds, and
@@ -136,6 +153,11 @@ pol config unset readTimeoutMs
 The flag also works with `pol tui` and `pol mcp`. Use `POL_READ_TIMEOUT_MS`
 to override the saved value for a shell session. Offline reads skip this wait.
 Write and outbox timeouts stay unchanged.
+
+**Settings → Hall** includes `preferences`, `setLanguage` and `setTheme`.
+Terminal preferences live in this device directory. Language controls date
+formatting. Use `auto` to follow the system and `default` or `mono` for
+the terminal palette. Use the browser for developer mode and storage consent.
 
 **Settings → Services** opens provider commands. Sign in to save choices,
 personal AI settings and keys for that account. They stay encrypted on this
@@ -163,7 +185,21 @@ that override beside the saved preference. A running daemon exits after
 
 Regular commands run directly when no daemon matches. Use `--no-daemon`
 for a single direct call or `pol config unset daemon` to reset the preference.
-Interactive prompts and account-specific checks can also run directly.
+
+### Plugin settings
+
+Workshop plugins can expose a read named `settings` and writes named
+`setSettings` or `resetSettings` through `defineCommands`. The terminal
+discovers these names from the enabled app's schema. It also recognizes
+`getSettings`, `updateSettings`, `preferences`, `getPreferences`,
+`setPreferences`, `resetPreferences`, `setPref` and `configure`.
+Bundled apps can instead export a typed `settingsCommands` array from
+their command module to select and order existing commands.
+
+Inspect `settings` in `pol <app> --schema`, MCP `pol.describe` or
+`pol://schema/<app>`. The names are relative to that app and respect the
+caller's scope. Listing settings runs no command. Each plugin validates
+and saves its own values.
 
 ### Use a command in a script
 

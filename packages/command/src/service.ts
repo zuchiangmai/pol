@@ -42,6 +42,7 @@ import type {} from "@pol/device/node-storage";
 import { Cid, sha256, toHex, utf8, type Value, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { buildToolSchemas } from "./args.ts";
+import { settingsMetadata } from "./catalog-format.ts";
 import type { CliToolEntry } from "./cli-tools.ts";
 import type { ScopedPass } from "./pass.ts";
 import type { AppSchemaEntry, CommandCatalog } from "./types.ts";
@@ -1303,6 +1304,7 @@ export class CommandService extends Service {
         title: tp.title,
         summary: this.listingSummaries.get(tp.id) ?? `${tp.title} (${tp.version})`,
         commands: descriptors,
+        ...settingsMetadata(descriptors),
         tools: buildToolSchemas(exposedApp, descriptors),
       });
     }
@@ -1341,6 +1343,7 @@ export class CommandService extends Service {
       title: metaApp?.title ?? trimmed,
       summary: metaApp ? `${metaApp.title} (${metaApp.version})` : trimmed,
       commands: resolvedDescriptors,
+      ...settingsMetadata(resolvedDescriptors),
       tools: buildToolSchemas(trimmed, descriptors),
     };
   }

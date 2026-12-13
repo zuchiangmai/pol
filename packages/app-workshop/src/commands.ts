@@ -170,6 +170,10 @@ const findBy = <TItem extends { readonly id: string; readonly name: string; read
   return all.find((x) => x.id === q) ?? named.find((x) => x.publisher === POL) ?? (unique && named.length !== 1 ? undefined : named[0]);
 };
 
+export const settingsCommands = ["installed", "enable", "disable", "setDefault", "setDesk"] as const satisfies readonly (keyof ReturnType<
+  typeof workshopCommands
+>)[];
+
 export function workshopCommands(ops: WorkshopCommandOps) {
   const step = "workshop.installed";
   const onInst = async <TRes>(

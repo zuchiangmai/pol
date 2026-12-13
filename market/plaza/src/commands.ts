@@ -250,6 +250,8 @@ function multiPageWindow(
   };
 }
 
+export const settingsCommands = ["rules", "configure", "setCover"] as const satisfies readonly (keyof ReturnType<typeof plazaCommands>)[];
+
 export function plazaCommands(ops: PlazaCommandOps) {
   const defs = {
     list: cmd({

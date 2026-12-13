@@ -603,6 +603,11 @@ drive the help, fields and confirmation in the terminal. No separate TUI
 registration is needed. After installation, inspect \`pol ${id} --schema\`
 or start \`pol mcp --apps ${id}\` and request \`tools/list\`.
 
+For a settings page, expose a read command named \`settings\` and write
+commands such as \`setSettings\` or \`resetSettings\`. **Settings** lists the
+available commands for this app. Opening the page runs no plugin actions.
+The plugin owns its values and must save them before returning success.
+
 ## Commands
 
 - \`pol ${id} status\` — Return plugin metadata and local item count (read, offline-ready)

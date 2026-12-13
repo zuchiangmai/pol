@@ -162,6 +162,10 @@ function paginateAccounts(
   return { accounts, nextCursor };
 }
 
+export const settingsCommands = ["whoami", "accounts", "setProfile"] as const satisfies readonly (keyof ReturnType<
+  typeof identityCommands
+>)[];
+
 export function identityCommands(ops: IdentityCommandOps) {
   return defineCommands<Args, Ret>({
     whoami: {

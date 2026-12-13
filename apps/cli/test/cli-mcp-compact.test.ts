@@ -622,6 +622,21 @@ test("--apps filters tools/list, resources/list, resources/read, meta-tools, and
   }
 });
 
+test("plugin settings follow the command scope in MCP discovery", async () => {
+  const pass = JSON.stringify({ type: "cap/grant", allow: ["services.status"] });
+  const client = startMcpHarness(["--local", "--dir", dir, "--compact", "--pass", pass]);
+  try {
+    const catalog = await client.request<ToolCallRpcResult>("tools/call", { name: "pol.apps", arguments: {} });
+    expect(catalog.result?.structuredContent.data).toMatchObject({ apps: [{ app: "services", settings: ["status"] }] });
+    const detail = await client.request<ToolCallRpcResult>("tools/call", { name: "pol.describe", arguments: { app: "services" } });
+    expect(detail.result?.structuredContent.data).toMatchObject({ settings: ["status"], tools: [{ name: "services.status" }] });
+    const resource = await client.request<{ contents: { text: string }[] }>("resources/read", { uri: "pol://schema/services" });
+    expect(JSON.parse(resource.result?.contents[0]?.text ?? "{}")).toMatchObject({ settings: ["status"] });
+  } finally {
+    expect(await client.close()).toBe(0);
+  }
+});
+
 test("--apps strictly intersects with --pass in both directions without widening permissions", async () => {
   const { cityDid } = await seedCoordinator(dir);
   const notesOnlyPass = JSON.stringify({ type: "cap/grant", allow: ["notes.*"] });
