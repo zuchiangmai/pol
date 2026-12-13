@@ -11,6 +11,12 @@ import {
 } from "./sqlite-aux.ts";
 import { isPermanentOpfsError } from "./wasm-sqlite.ts";
 
+export interface BlobRetry {
+  readonly origin: string;
+  readonly tries: number;
+  readonly retryAtMs: number;
+}
+
 export interface StoredFile {
   readonly cid: string;
   readonly size: number;
@@ -19,6 +25,7 @@ export interface StoredFile {
   readonly queued?: number;
   readonly sentOrigins?: readonly string[];
   readonly targetOrigins?: readonly string[];
+  readonly unreferenced?: readonly BlobRetry[];
   readonly kept?: "copy";
   readonly usedAt?: number;
 }

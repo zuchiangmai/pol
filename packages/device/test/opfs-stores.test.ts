@@ -116,6 +116,7 @@ test("OpfsFileDb persists metadata and bytes, broadcasts cross-tab changes, fail
       delivery: "pending",
       queued: 101,
       targetOrigins: ["https://city.one"],
+      unreferenced: [{ origin: "https://city.one", tries: 3, retryAtMs: 100_000 }],
       usedAt: 1_000,
     });
     const legacyFileB = makeStoredFile(legacyBytesB, "application/octet-stream", {
@@ -136,14 +137,18 @@ test("OpfsFileDb persists metadata and bytes, broadcasts cross-tab changes, fail
 
     const loadedInA = await tabA.load();
     expect(loadedInA.map((f) => f.cid).sort()).toEqual([legacyFileA.cid, legacyFileB.cid].sort());
+    expect(await tabB.file(legacyFileA.cid)).toEqual(legacyFileA);
     expect(await tabA.bytes(legacyFileA.cid)).toEqual(legacyBytesA);
     expect(await tabB.bytes(legacyFileB.cid)).toEqual(legacyBytesB);
     expect(world.auxOpen(dbName)).toBe(1);
 
     const sqlFiles = world.auxStore(dbName);
     expect(sqlFiles?.kind).toBe("files");
+    const backedOff = { ...legacyFileA, unreferenced: [{ origin: "https://city.one", tries: 4, retryAtMs: 200_000 }] };
     if (sqlFiles?.kind === "files") {
       expect(sqlFiles.core.getMeta("idb_moved")).toBe("1");
+      expect(sqlFiles.core.reconcileBatch([{ file: backedOff }])).toEqual([legacyFileA.cid]);
+      expect(sqlFiles.core.reconcileBatch([{ file: legacyFileA }])).toEqual([]);
     }
 
     const heardInB: string[] = [];
@@ -175,6 +180,7 @@ test("OpfsFileDb persists metadata and bytes, broadcasts cross-tab changes, fail
     const reopened = new OpfsFileDb(dbName, world.auxEnv(new Page()));
     await reopened.ready();
     expect((await reopened.load()).map((f) => f.cid).sort()).toEqual([legacyFileA.cid, freshFile.cid].sort());
+    expect(await reopened.file(legacyFileA.cid)).toEqual(backedOff);
     expect(await reopened.bytes(freshFile.cid)).toEqual(freshBytes);
     await reopened.closeAsync();
 
