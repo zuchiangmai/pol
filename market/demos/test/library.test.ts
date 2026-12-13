@@ -182,7 +182,9 @@ test("Library filters files, shows source messages and opens a previous page wit
     await click(".dm-canvas-pane .dm-drawer-top button");
     await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(6));
     await click(".dm-file-bar button");
-    await click(".dm-lib-filters button:last-child");
+    const files = [...box.querySelectorAll<HTMLButtonElement>(".dm-lib-filters button")].find((item) => item.textContent === "Files");
+    expect(files).toBeDefined();
+    files?.click();
     await vi.waitFor(() => expect(box.querySelectorAll(".dm-library-entry")).toHaveLength(4));
     const source = [...box.querySelectorAll<HTMLButtonElement>(".dm-library-source button")].at(-1);
     source?.click();

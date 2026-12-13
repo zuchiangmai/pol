@@ -427,7 +427,6 @@ export function createBrainOperations(deps: {
     const dispatched = await dispatch({
       ask: existing.prompt,
       bot: existing.bot,
-      role: existing.role,
       scope: "city",
     });
     if (!dispatched.ok) return dispatched;
@@ -507,7 +506,6 @@ export function createBrainOperations(deps: {
     const dispatched = await dispatch({
       ask: `[Handoff from ${srcResolved.bot.name}]\nSummary: ${input.summary}\n\nTask: ${input.ask}`,
       bot: dstResolved.bot.id,
-      role: dstResolved.bot.role,
       ...(input.uiLang && { uiLang: input.uiLang }),
       scope: "city",
     });

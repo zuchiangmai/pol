@@ -1764,7 +1764,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ask: input.ask,
       ...(input.uiLang && { uiLang: input.uiLang }),
       bot: input.bot?.trim() || target.bot,
-      role: target.role,
       scope: "city",
       fromJob: target.job,
       fromCheckpoint: input.seq,
