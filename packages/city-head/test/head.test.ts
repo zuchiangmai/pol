@@ -274,3 +274,44 @@ test("a tagline follows the name on the home page's title and og:title only; the
     "<title>Z · &lt;b&gt;&amp;</title>",
   );
 });
+
+test("a personal page uses the author's own image, icon and title while retaining the city's indexing choice", () => {
+  const place = { ...home, path: "/@river", logo: { path: "/city.png", icon: "image/png" as const } };
+  const card = { name: "City", about: "The city", listed: false as const };
+  const author = { author: "River", title: "River & Reed", description: 'Our "notes"', article: false };
+  const bare = fillPage(PAGE, headOf(card, place, author));
+  expect(bare).not.toMatch(/city|icon-180|icon-192|og:image|WebSite/i);
+  expect(bare).toContain('<meta name="robots" content="noindex">');
+  expect(bare).toContain('<meta property="og:title" content="River &amp; Reed">');
+  expect(bare).toContain('<meta name="twitter:description" content="Our &quot;notes&quot;">');
+  expect(bare).toContain(`<link rel="canonical" href="${SITE}/@river">`);
+  const page = fillPage(
+    PAGE,
+    headOf(card, place, {
+      ...author,
+      image: { path: "/photo.jpg", wide: true },
+      icon: { href: "/portrait.png", type: "image/png" },
+    }),
+  );
+  expect(page).toContain('name="twitter:card" content="summary_large_image"');
+  expect(page).toContain(`name="twitter:image" content="${SITE}/photo.jpg"`);
+  expect(page).toContain(`property="og:image" content="${SITE}/photo.jpg"`);
+  expect(page).toContain('<link rel="icon" href="/portrait.png" type="image/png">');
+  expect(page).toContain('<link rel="apple-touch-icon" href="/portrait.png" type="image/png">');
+  expect(page).toContain("<svg><title>not the page's</title></svg>");
+});
+
+test("the community manifest stays on the city page and out of personal pages", () => {
+  const manifest = '<LINK rel=manifest href="/manifest.webmanifest">';
+  const body = '<body><link rel=icon href="/example.png"></body>';
+  const built = `<head>${manifest}<link rel="shortcut icon" href="/city.png"><link rel=APPLE-TOUCH-ICON href="/touch.png"><meta name="apple-mobile-web-app-title" content="City"></head>${body}`;
+  const card = { name: "City" };
+  expect(fillPage(built, headOf(card, home))).toContain(manifest);
+  const page = fillPage(
+    built,
+    headOf(card, { ...home, path: "/@river" }, { author: "River", title: "Reeds & Water", description: "Marshes", article: false }),
+  );
+  expect(page).not.toMatch(/manifest|city|touch.png/i);
+  expect(page).toContain('name="apple-mobile-web-app-title" content="Reeds &amp; Water"');
+  expect(page).toContain(body);
+});

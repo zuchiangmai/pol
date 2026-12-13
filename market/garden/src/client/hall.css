@@ -508,7 +508,6 @@
   pointer-events: none;
 }
 
-.gh-inspire-btn,
 .gh-curate-btn {
   flex: none;
   display: inline-flex;
@@ -526,7 +525,6 @@
   white-space: nowrap;
 }
 
-.gh-inspire-btn:hover,
 .gh-curate-btn:hover {
   color: var(--ui-ink);
   border-color: color-mix(in srgb, var(--ui-ink) 32%, transparent);

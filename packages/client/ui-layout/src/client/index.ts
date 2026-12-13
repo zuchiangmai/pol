@@ -18,9 +18,12 @@ function ready(): void {
   } catch {}
 }
 
-function siteOf(prefix: string, siteName?: string): { readonly name: string | undefined; readonly tagline: string | undefined } {
+function siteOf(prefix: string, siteName?: string): FrameFace["site"] {
   const read = (selector: string): string | undefined => document.querySelector(selector)?.getAttribute("content")?.trim() || undefined;
   const fallback = siteName?.trim() || undefined;
+  if (prefix === "" && location.pathname.startsWith("/@") && read('meta[name="author"]')) {
+    return { name: fallback, tagline: undefined, author: { path: location.pathname, title: document.title } };
+  }
   const name = prefix === "" ? (read('meta[property="og:site_name"]') ?? fallback) : undefined;
   return { name, tagline: name === undefined ? undefined : (read('meta[name="pol:tagline"]') ?? "") };
 }

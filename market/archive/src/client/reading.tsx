@@ -34,7 +34,7 @@ export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block, 
     return entries;
   }, [deck?.articles, legacy]);
   const request = deck ? face.articleLanguage?.() : undefined;
-  const requested = request === "" ? legacy : request;
+  const requested = request === "" || (request === "orig" && !manuscripts.has(request)) ? legacy : request;
   const target = requested != null && manuscripts.has(requested) ? requested : undefined;
   const timed =
     active?.mode === "sync" && (!active.code || versions.has(active.code))

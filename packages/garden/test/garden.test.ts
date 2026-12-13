@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,11 +108,13 @@ async function signIn(who: Person, join = true): Promise<void> {
   await vi.waitFor(async () => expect((await readCity(store(), city)).state.residents.has(who.did)).toBe(true));
 }
 
-async function start(garden: Record<string, number | string> = {}): Promise<void> {
+async function start(garden: Record<string, number | string> = {}, page?: string): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "pol-garden-"));
   const [hostPort, dirPort] = [await freePort(), await freePort()];
   origin = `http://127.0.0.1:${hostPort}`;
   directory = `http://127.0.0.1:${dirPort}`;
+  const html = join(dir, "index.html");
+  if (page) writeFileSync(html, page);
   host = await boot(profiles.dev, [
     {
       source: "test",
@@ -124,6 +126,7 @@ async function start(garden: Record<string, number | string> = {}): Promise<void
         { op: "config", id: "records", config: { data: dir } },
         { op: "config", id: "cities", config: { keyFile: join(dir, "city.json"), create: true, endpoint: origin, admit: "open" } },
         { op: "config", id: "garden", config: garden },
+        { op: "config", id: "head", config: page ? { page: html } : {} },
       ],
     },
   ]);
@@ -756,4 +759,77 @@ test("a second coordinator can add a seat-link for an open reserved visa, non-co
   await signIn(guest, false);
   await granted([SEAT_CLAIM_TYPE], (s) => s.write({ type: SEAT_CLAIM_TYPE, key: cid, to: city, body: { code: claimCode(secondSecret) } }));
   expect(await garden?.find("erin")).toBe(guest.did);
+});
+
+test("an uploaded reserved site controls previews before and after claim, down to its articles", async () => {
+  await start({}, '<html><head><title>Default</title><link rel="icon" href="/icon.png"></head><body></body></html>');
+  const issuer = await person();
+  await signIn(issuer);
+  await appoint(issuer.did);
+  const seat = await visa("reader");
+  const photo = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const image = Uint8Array.from(Buffer.from(photo, "base64"));
+  const files: Record<string, ValueMap> = {};
+  const parts: Uint8Array[] = [];
+  const add = (path: string, bytes: Uint8Array, mime = "text/html") => {
+    const ref = blobCid(bytes);
+    const size = bytes.length;
+    files[path] = { hash: ref.toString(), mime, size, blob: { $type: "blob", ref, mime, size } };
+    parts.push(bytes);
+  };
+  add(
+    "/index.html",
+    utf8(`<title>River · Workshop · City</title>
+    <meta name="description" content="Trees &amp; rivers.">
+    <div class="portrait"><img src="data:image/png;base64,${photo}"></div><h1>River</h1>`),
+  );
+  add(
+    "/writing/index.html",
+    utf8(`<title>Essay</title><meta property="og:title" content="Rain &amp; roots">
+     <meta property="og:type" content="article"><meta property="og:description" content="&lt;Water&gt;">
+     <meta property="og:site_name" content="River">
+     <meta property="og:image" content="../art/cover.png">`),
+  );
+  add("/art/cover.png", image, "image/png");
+  await granted(SEAT_TYPES, (s) => s.write({ type: "site/index", key: seatKey(seat, "site"), to: city, body: { kind: "static", files } }));
+  const opts = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+    maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+  };
+  for (const bytes of parts) {
+    await vi.waitFor(async () =>
+      expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"),
+    );
+  }
+  const page = async (path: string) => (await fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } })).text();
+  const home = await page("/@reader?ref=source");
+  expect(home).toContain("<title>River</title>");
+  expect(home).toContain('property="og:site_name" content="River"');
+  expect(home).toContain('property="og:description" content="Trees &amp; rivers."');
+  expect(home).toContain(`property="og:url" content="${origin}/@reader"`);
+  expect(home).toContain('name="twitter:title" content="River"');
+  expect(home).not.toContain("data:image/");
+  const picture = /property="og:image" content="([^"]+)"/.exec(home)?.[1] ?? "";
+  expect(picture).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
+  const response = await fetch(picture);
+  expect(response.headers.get("content-type")).toBe("image/png");
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(image);
+  expect((await fetch(picture, { method: "HEAD" })).headers.get("content-length")).toBe(String(image.length));
+  expect((await fetch(`${picture}old`)).status).toBe(404);
+  expect(await page("/@reader/missing")).not.toContain("River");
+  const sub = await page("/@reader/writing");
+  expect(sub).toContain('property="og:type" content="article"');
+  expect(sub).toContain('property="og:title" content="Rain &amp; roots"');
+  expect(sub).toContain('property="og:description" content="&lt;Water&gt;"');
+  expect(sub).toContain(`property="og:url" content="${origin}/@reader/writing"`);
+  expect(sub).toContain('name="twitter:image"');
+  const author = await person();
+  await signIn(author);
+  await claim(seat);
+  await vi.waitFor(async () => expect(await page("/@reader")).toContain("<title>River</title>"));
+  await granted(SEAT_TYPES, (s) => s.write({ type: "site/index", key: "site", to: city, body: { off: true } }));
+  await vi.waitFor(async () => expect(await page("/@reader")).not.toContain("<title>River</title>"));
+  expect((await fetch(picture)).status).toBe(404);
+  expect(await page("/")).not.toContain("River");
 });

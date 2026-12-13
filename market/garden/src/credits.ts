@@ -1,4 +1,5 @@
 import { type CityView, cell, derive, isCreatorDid, localReady, resolveCityDid, resolvePersonSlug, type Source } from "@pol/app-kit";
+import { publicReader, type WatchPortfolio } from "./portfolio.ts";
 import type { Ctx } from "./site-helpers.ts";
 import { type GardenSlice, gardenCreditsUnit } from "./units.ts";
 
@@ -25,7 +26,8 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
       };
     }, "garden.credits");
     const index = derive([records, ctx.city.source], (folded, view) => folded.resolve(view));
-    return { records, index };
+    const publicIndex = derive([records, ctx.city.source], (folded, view) => folded.publicIndex(view));
+    return { records, index, publicIndex };
   };
   let catalogue: ReturnType<typeof start> | undefined;
   const index = async () => {
@@ -35,8 +37,31 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
   };
   const find = (target: string, people: readonly string[]) =>
     profileOwner(target, sites.getSnapshot().names, ctx.city.source.getSnapshot(), people);
+  const watchPortfolio: WatchPortfolio = (owner, update) => {
+    catalogue ??= start();
+    const { records, publicIndex } = catalogue;
+    const reader = publicReader(ctx, owner, update);
+    const send = () => {
+      const { ready, error } = records.status.getSnapshot();
+      if (!ready && error === undefined) return;
+      void reader.refresh(error === undefined ? publicIndex.getSnapshot() : undefined);
+    };
+    const stop = [
+      publicIndex.subscribe(send),
+      records.status.subscribe(send),
+      ctx.files.watch((cid) => {
+        if (reader.fileArrived(cid)) send();
+      }),
+    ];
+    send();
+    return () => {
+      reader.close();
+      for (const off of stop) off();
+    };
+  };
   return {
     revision,
+    watchPortfolio,
     async owner(target: string) {
       return find(target, target.startsWith("u-") || isCreatorDid(target) ? (await index()).people : []);
     },

@@ -27,6 +27,7 @@ import type { PersonStore } from "@pol/host";
 import type {} from "@pol/host/quota";
 import { Cid, decode, type Header, hasRole, heldAt, INVITE_TYPE, isDid, ROLE_TYPE, resolvePath } from "@pol/zu";
 import type { Context } from "cordis";
+import { gardenPreview, type Preview, sitePath } from "./preview.ts";
 
 export const name = "garden";
 export const inject = ["http", "records", "cities", "did", "quota"];
@@ -385,14 +386,14 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     if (h) ctx.did.handles.set(h, header.by);
   });
 
-  const seatIndexOf = (cid: string, c: string): Record<string, unknown> | undefined => {
+  const seatRecord = (cid: string, c: string, type: string, field: string): Record<string, unknown> | undefined => {
     const s = seats().seat(cid);
     if (!s) return undefined;
-    const key = seatKey(cid, "site");
+    const key = seatKey(cid, field);
     const counts = officeAt(c);
     let best: { store: PersonStore; header: Header; cid: Cid } | undefined;
-    for (const store of storage.holders({ type: SITE_TYPE, to: c, key })) {
-      for (const r of store.atPath(SITE_TYPE, key)) {
+    for (const store of storage.holders({ type, to: c, key })) {
+      for (const r of store.atPath(type, key)) {
         const at = Number(r.header.at);
         if (r.header.to !== c || (r.header.by !== s.by && !counts(r.header.by, at)) || (s.claim && at > s.claim.at)) continue;
         const was = best && Number(best.header.at);
@@ -403,44 +404,86 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return best ? (bodyOf(best.store, best.header) ?? {}) : undefined;
   };
 
-  const indexOf = (did: string): Record<string, unknown> | undefined => {
+  const siteRecord = (did: string, field: "site" | "card"): Record<string, unknown> | undefined => {
+    const type = field === "site" ? SITE_TYPE : "site/card";
     const c = city();
     if (c === undefined) return undefined;
     const seat = seatOfDid(did);
-    if (seat !== undefined) return seatIndexOf(seat, c);
+    if (seat !== undefined) return seatRecord(seat, c, type, field);
     if (!did.startsWith(STAND_IN)) {
       const store = storage.existing(did);
       const rev = revokedAt(did);
       const own = store
-        ?.atPath("site/index", "site")
+        ?.atPath(type, field)
         .find((r) => r.header.to === c && r.header.by === did && (rev === undefined || Number(r.header.at) > rev));
       if (store && own) return bodyOf(store, own.header) ?? {};
       for (const s of seats().list) {
         if (s.claim?.by !== did) continue;
-        const got = seatIndexOf(s.cid, c);
+        const got = seatRecord(s.cid, c, type, field);
         if (got) return got;
       }
     }
+    if (field === "card") return undefined;
     const old = oldIdOf(did);
     return old === undefined ? undefined : read().sites.get(old);
   };
 
+  const cidOf = (file: unknown) => {
+    if (!isMap(file)) return undefined;
+    const ref = isMap(file.blob) ? file.blob.ref : undefined;
+    return ref instanceof Cid ? ref : typeof file.hash === "string" && file.hash.startsWith("b") ? Cid.parse(file.hash) : undefined;
+  };
+  const readPreviewFile = async (file: unknown, limit: number, prefix = false) => {
+    const cid = cidOf(file);
+    if (!cid) return undefined;
+    const blob = await ctx.records.openBlob(cid);
+    if (!blob) return undefined;
+    try {
+      if (blob.size <= limit) return await blob.file.readFile();
+      if (!prefix) return undefined;
+      const bytes = new Uint8Array(limit);
+      const { bytesRead } = await blob.file.read(bytes, 0, limit, 0);
+      return bytes.subarray(0, bytesRead);
+    } finally {
+      await blob.file.close();
+    }
+  };
+  const preview = async (path: string): Promise<Preview | undefined> => {
+    try {
+      const [name = "", ...parts] = path.slice(2).split("/");
+      const who = name.toLowerCase();
+      if (!NAME.test(who) || parts.length > 24 || path.length > 2048 || /%(?:2e|2f|5c)|\\|\/\.\.?(?:\/|$)/i.test(path)) return undefined;
+      const did = holder(who);
+      if (!did) return undefined;
+      const index = siteRecord(did, "site");
+      if (!index) return undefined;
+      return await gardenPreview(
+        who,
+        `/${parts.map(decodeURIComponent).join("/")}`,
+        index,
+        siteRecord(did, "card"),
+        ctx.cities.site(),
+        readPreviewFile,
+      );
+    } catch {
+      return undefined;
+    }
+  };
+  ctx.on("head/preview", async (path) => (await preview(path))?.page);
   const site = async ([name = "", ...path]: string[]): Promise<Response> => {
     const did = holder(name.toLowerCase());
-    const index = did === undefined ? undefined : indexOf(did);
+    const index = did === undefined ? undefined : siteRecord(did, "site");
     if (index?.kind !== "static" || index.off === true || !isMap(index.files)) return problem(404, "no uploaded site here");
     const files = index.files;
     const want = `/${path.join("/")}`;
-    const tries = want.endsWith("/") ? [`${want}index.html`] : [want, `${want}.html`, `${want}/index.html`];
-    let at = tries.find((p) => isMap(files[p]));
+    let at = sitePath(files, want);
     let status = 200;
     if (at === undefined && isMap(files["/404.html"])) {
       at = "/404.html";
       status = 404;
     }
     const file = at === undefined ? undefined : (files[at] as Record<string, unknown>);
-    const ref = isMap(file?.blob) ? file.blob.ref : undefined;
-    const cid = ref instanceof Cid ? ref : typeof file?.hash === "string" && file.hash.startsWith("b") ? Cid.parse(file.hash) : undefined;
+    const cid = cidOf(file);
     const held = cid === undefined ? undefined : await ctx.records.openBlob(cid);
     if (!file || !held) return problem(404, "no such file in this site");
     const body = Readable.toWeb(held.file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>;
@@ -458,8 +501,23 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
   ctx.http.mount({
     path: "pol-garden/",
-    methods: ["GET"],
-    async handle(_req, rest) {
+    methods: ["GET", "HEAD"],
+    async handle(req, rest) {
+      if (rest.startsWith("preview/") || rest.startsWith("icon/")) {
+        const data = await preview(`/@${rest.slice(rest.indexOf("/") + 1)}`);
+        const image = rest.startsWith("icon/") ? data?.icon : data?.image;
+        if (!image || new URL(req.url).searchParams.get("v") !== image.version) return problem(404, "Picture not found");
+        return new Response(req.method === "HEAD" ? null : image.bytes.slice(), {
+          headers: {
+            "content-type": image.type,
+            "content-length": String(image.bytes.length),
+            "x-content-type-options": "nosniff",
+            "cache-control": "no-cache",
+            etag: `"${image.version}"`,
+          },
+        });
+      }
+      if (req.method !== "GET") return problem(405, "Method not allowed");
       const [what, arg = ""] = rest.split("/").map(decodeURIComponent);
       if (what === "name") {
         const did = holder(arg.toLowerCase());

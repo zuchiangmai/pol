@@ -450,7 +450,7 @@
   border-color: var(--ui-danger);
 }
 
-.gs-inspire-banner {
+.gs-import-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -1,12 +1,15 @@
 import { type Source, shortName } from "@pol/app-kit";
 import type { RenderSlotOf } from "@pol/ui";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
+import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Garden, Opened, Published } from "../model.ts";
+import type { WatchPortfolio } from "../portfolio.ts";
 import { Credits, type LoadCredits, usePublicCredits } from "./credits.tsx";
 import { pageOf } from "./lib/blocks.ts";
 import { useDocument } from "./lib/dom.ts";
+import { usePortfolioFrame } from "./portfolio-frame.ts";
 import { Crumbs, Sign, type SiteCtx, SitePage, styleProps } from "./site.tsx";
 import type { T } from "./store.ts";
 import { PLOT_SANDBOX } from "./studio.tsx";
@@ -14,12 +17,14 @@ import "./read.css";
 import "./themes.css";
 
 export interface ReadFace {
+  readonly canAttend: () => boolean;
   readonly hooks?: {
     readonly garden: Source<Garden>;
     readonly stroll: Source<boolean>;
     readonly creditRevision: Source<number>;
   };
   readonly credits: LoadCredits;
+  readonly watchPortfolio: WatchPortfolio;
   open(name: string, versionId?: string): Promise<Opened>;
   readonly leaveStroll?: () => void;
   readonly versionParam?: () => string;
@@ -36,20 +41,20 @@ function leadOf(did: string, g: ReadGarden): string | null | undefined {
 }
 
 interface ReadProps {
+  readonly canAttend?: (() => boolean) | undefined;
   readonly sub: string;
   readonly credits?: LoadCredits;
+  readonly watchPortfolio?: WatchPortfolio;
   readonly useCreditRevision?: <R>(selector: (n: number) => R) => R;
   open(name: string, versionId?: string): Promise<Opened>;
   readonly useFile: (cid: string, type: string) => string | undefined;
   readonly useGarden?: <R>(selector: (g: ReadGarden) => R) => R;
   readonly useStroll?: <R>(selector: (on: boolean) => R) => R;
-  readonly usePanelInfo?: <R>(selector: (info: { readonly from?: string | undefined }) => R) => R;
   readonly leaveStroll?: () => void;
   readonly versionParam?: () => string;
   readonly replace?: (address: string) => void;
   readonly go?: (path: string) => void;
-  readonly up?: (fallback?: string) => void;
-  readonly renderSlot?: RenderSlotOf<"garden.card"> | (() => ReactNode) | object;
+  readonly renderSlot?: RenderSlotOf<"garden.card" | "garden.attend"> | (() => ReactNode) | object;
   readonly t: T;
 }
 
@@ -57,22 +62,21 @@ const NO_PEOPLE: Garden["people"] = new Map();
 const useNoGarden = <R,>(selector: (g: ReadGarden) => R): R => selector({ exhibits: [], me: "", read: true, people: NO_PEOPLE });
 const useNoStroll = <R,>(selector: (on: boolean) => R): R => selector(false);
 const useNoRevision = <R,>(selector: (revision: number) => R): R => selector(0);
-const useNoPanelInfo = <R,>(selector: (info: { readonly from?: string | undefined }) => R): R => selector({ from: undefined });
 
 export function ReadPage({
+  canAttend,
   sub,
   credits,
+  watchPortfolio,
   useCreditRevision = useNoRevision,
   open,
   useFile,
   useGarden = useNoGarden,
   useStroll = useNoStroll,
-  usePanelInfo = useNoPanelInfo,
   leaveStroll,
   versionParam,
   replace,
   go,
-  up,
   renderSlot,
   t,
 }: ReadProps): ReactNode {
@@ -80,24 +84,12 @@ export function ReadPage({
     .replace(/^@/, "")
     .split("/");
   const versionId = versionParam ? versionParam() : "";
-  const strolling = useStroll((on) => on);
+  const fromHall = useStroll((on) => on);
   const exhibits = useGarden((g) => g.exhibits ?? []);
   const byDid = name.startsWith("did:") ? name : "";
   const revision = useCreditRevision((n) => n);
-  const profile = usePublicCredits(page || versionId ? "" : name, revision, credits);
-  const suggested = useGarden((g) => (byDid ? leadOf(byDid, g) : null));
-  const canonical = profile.page?.handle;
-  const lead =
-    canonical && canonical !== name && (byDid || name.startsWith("u-"))
-      ? `/@${canonical}`
-      : suggested === "/garden" && (profile.page === undefined || profile.page?.items.length)
-        ? null
-        : suggested;
-  useLayoutEffect(() => {
-    if (lead) (replace ?? go)?.(lead);
-  }, [lead, replace, go]);
-
-  const reqKey = `${name}\0${versionId}\0${revision}`;
+  const alias = !!byDid || name.startsWith("u-");
+  const reqKey = `${name}\0${versionId}\0${alias ? revision : 0}`;
   const immediate = useMemo((): Opened | null => {
     if (versionId || byDid || !name) return null;
     const lower = name.toLowerCase();
@@ -134,6 +126,21 @@ export function ReadPage({
   }, [open, name, versionId, reqKey, people]);
   const shown: (Opened & { readonly error?: string }) | null =
     (got?.key === reqKey && got.people === people ? got.data : null) ?? immediate;
+
+  const strolling = fromHall && shown !== null && !shown.upload;
+  const fallbackOwner = shown?.owner && !shown.upload && !shown.site;
+  const profile = usePublicCredits(!page && !versionId && (alias || fallbackOwner) ? name : "", revision, credits);
+  const suggested = useGarden((g) => (byDid ? leadOf(byDid, g) : null));
+  const canonical = profile.page?.handle;
+  const lead =
+    canonical && canonical !== name && (byDid || name.startsWith("u-"))
+      ? `/@${canonical}`
+      : suggested === "/garden" && (profile.page === undefined || profile.page?.items.length)
+        ? null
+        : suggested;
+  useLayoutEffect(() => {
+    if (lead) (replace ?? go)?.(lead);
+  }, [lead, replace, go]);
 
   const idx = useMemo(() => {
     const lower = name.toLowerCase();
@@ -253,62 +260,6 @@ export function ReadPage({
       </nav>
     ) : null;
 
-  const from = usePanelInfo((i) => i.from);
-  const showCallerBack = from !== undefined && from !== "/" && !from.startsWith("/garden") && !from.startsWith("/@");
-  const cornerPill =
-    !strolling && go ? (
-      <nav className="dr-corner" aria-label={t("Gallery navigation")}>
-        {showCallerBack ? (
-          <>
-            <a
-              className="dr-corner-home"
-              href={from}
-              data-corner-back=""
-              data-up="/garden"
-              aria-label={t("Back")}
-              title={t("Back")}
-              onClick={(e) => {
-                if (e.defaultPrevented || e.metaKey || e.ctrlKey) return;
-                e.preventDefault();
-                if (up) up("/garden");
-                else go(from);
-              }}
-            >
-              <ChevronLeft size={15} aria-hidden="true" />
-            </a>
-            <i className="dr-corner-sep" aria-hidden="true" />
-          </>
-        ) : null}
-        <a
-          className="dr-corner-home"
-          href="/"
-          aria-label={t("Back to Home")}
-          title={t("Back to Home")}
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey) return;
-            e.preventDefault();
-            go("/");
-          }}
-        >
-          {homeGlyph}
-        </a>
-        <i className="dr-corner-sep" aria-hidden="true" />
-        <a
-          className="dr-corner-garden"
-          href="/garden"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey) return;
-            e.preventDefault();
-            go("/garden");
-          }}
-        >
-          <span>{t("Garden", { $ctx: "App name: Garden, a person's own website" })}</span>
-        </a>
-      </nav>
-    ) : null;
-
-  const floatingNav = strollPill ?? cornerPill;
-
   const fallback = (text: string): ReactNode => (
     <div className="dr-read-page dr-read-frame">
       <div className="dr-read dr-read-empty">
@@ -340,7 +291,7 @@ export function ReadPage({
           </a>
         </div>
       </div>
-      {floatingNav}
+      {strollPill}
     </div>
   );
 
@@ -350,7 +301,7 @@ export function ReadPage({
         <div className="dr-read">
           <SectionSkeleton variant="reader" label={`@${name}`} />
         </div>
-        {floatingNav}
+        {strollPill}
       </div>
     );
   if (shown.error !== undefined) return fallback(t("Couldn’t connect."));
@@ -368,15 +319,19 @@ export function ReadPage({
       .join("/");
     return (
       <div className="dr-read-page dr-plot">
-        {links && <div className="dr-read dr-profile-links">{links}</div>}
-        <iframe
-          className="dr-plot-frame"
+        <AuthorFrame
+          key={JSON.stringify([shown.owner, shown.upload.src, rest])}
+          owner={shown.owner}
+          here={`/@${name}${rest ? `/${rest}` : ""}`}
+          go={go}
+          canAttend={canAttend}
+          renderSlot={renderSlot}
+          t={t}
           src={shown.upload.src + rest}
-          title={`/@${name}`}
-          sandbox={PLOT_SANDBOX}
-          referrerPolicy="no-referrer"
+          title={shown.upload.name || name}
+          watch={versionId ? undefined : watchPortfolio}
         />
-        {floatingNav}
+        {strollPill}
       </div>
     );
   }
@@ -389,7 +344,7 @@ export function ReadPage({
           <h1>{title}</h1>
           {links}
         </div>
-        {floatingNav}
+        {strollPill}
       </div>
     );
   }
@@ -397,14 +352,67 @@ export function ReadPage({
   if (site.off) return fallback(t("Unpublished", { $ctx: "Read page: the owner has taken this site offline" }));
   return (
     <>
-      <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} links={links} />
-      {floatingNav}
+      <Site site={site} name={name} page={page} useFile={useFile} renderSlot={renderSlot} t={t} />
+      {strollPill}
+    </>
+  );
+}
+
+function AuthorFrame({
+  here,
+  canAttend,
+  renderSlot,
+  t,
+  go,
+  owner,
+  src,
+  title,
+  watch,
+}: {
+  readonly here: string;
+  readonly go: ReadProps["go"];
+  readonly canAttend: ReadProps["canAttend"];
+  readonly renderSlot: ReadProps["renderSlot"];
+  readonly t: T;
+  readonly owner: string;
+  readonly src: string;
+  readonly title: string;
+  readonly watch: WatchPortfolio | undefined;
+}) {
+  const [event, setEvent] = useState<string>();
+  const slot = typeof renderSlot === "function" ? (renderSlot as RenderSlotOf<"garden.attend">) : undefined;
+  const home = useCallback(() => {
+    const base = here.split("/").slice(0, 2).join("/");
+    if (here !== base) go?.(base);
+  }, [here, go]);
+  const loaded = usePortfolioFrame(owner, watch, src, slot ? setEvent : undefined, canAttend, home);
+  return (
+    <>
+      <iframe
+        className="dr-plot-frame"
+        src={src}
+        title={title}
+        sandbox={PLOT_SANDBOX}
+        referrerPolicy="no-referrer"
+        onLoad={(e) => loaded(e.currentTarget)}
+      />
+      {slot && event ? (
+        <Sheet
+          open
+          title={title}
+          closeLabel={t("Close")}
+          onOpenChange={(open) => {
+            if (!open) setEvent(undefined);
+          }}
+        >
+          {slot("garden.attend", { event, here })}
+        </Sheet>
+      ) : null}
     </>
   );
 }
 
 function Site({
-  links,
   site,
   name,
   page,
@@ -412,7 +420,6 @@ function Site({
   renderSlot,
   t,
 }: {
-  readonly links: ReactNode;
   readonly site: Published;
   readonly name: string;
   readonly page: string;
@@ -439,7 +446,6 @@ function Site({
         <article className="dr-article">
           <SitePage pageId={id} ctx={ctx} />
         </article>
-        {links}
         <Sign site={site} sigil={site.by} t={t} />
       </div>
     </div>

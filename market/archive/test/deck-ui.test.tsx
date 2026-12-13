@@ -352,6 +352,7 @@ const openEdited = async (box: HTMLElement): Promise<void> => {
 
 test.each([
   ["", "Original writer"],
+  ["orig", "Original writer"],
   ["zh-Hans", "Translator"],
   ["missing", null],
 ])("a Garden manuscript link selects only a published language (%s) and its own credit", async (lang, author) => {
@@ -371,7 +372,7 @@ test.each([
   await act(async () => {});
   expect(box.querySelector(".ar-ms-text .ar-credits")?.textContent ?? null).toBe(author);
   if (author) {
-    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(lang ? "译稿" : EDITED.title);
+    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(lang === "zh-Hans" ? "译稿" : EDITED.title);
     expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Slide designer");
   }
 });

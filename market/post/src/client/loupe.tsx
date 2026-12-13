@@ -1,4 +1,5 @@
 import { buildDeckChapters, type DeckChapter, formatMaterialClock, isDeckMaterial } from "@pol/app-kit";
+import { type OpenedDeckSlides, openDeckSlides } from "@pol/ui-kit/deck-slides";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DeckSlideAttachment,
@@ -11,7 +12,7 @@ import type {
   TapeQuote,
 } from "../model.ts";
 import { formatVideoDuration } from "../video.ts";
-import { extractDeckAssetsForDraft, type OpenedDeckSlides, openDeckSlides } from "./deck-slides.ts";
+import { extractDeckAssetsForDraft } from "./deck-slides.ts";
 import { useManuscript } from "./manuscript.tsx";
 
 export type PostTranslate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
@@ -197,7 +198,7 @@ export function SourceLoupe(props: SourceLoupeProps): ReactNode {
       }
       const bytes = await readMaterialFileRef.current(firstFile.cid).catch(() => undefined);
       if (!bytes || cancelled) return;
-      activeSlides = await openDeckSlides(bytes, firstFile.type);
+      activeSlides = await openDeckSlides(bytes, firstFile.type, { extractText: true });
       if (cancelled) {
         activeSlides?.close();
         return;

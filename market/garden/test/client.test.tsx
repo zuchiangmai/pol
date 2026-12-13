@@ -14,12 +14,14 @@ import { Context } from "cordis";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { previewSource } from "../src/client/hall.tsx";
 import * as client from "../src/client/index.ts";
 import { ReadPage } from "../src/client/read.tsx";
 import { SitePage } from "../src/client/site.tsx";
 import { gardenCommands } from "../src/commands.ts";
 import * as garden from "../src/index.ts";
 import type { Draft, Garden, GardenModel, Opened, Published } from "../src/model.ts";
+import type { WatchPortfolio } from "../src/portfolio.ts";
 import * as data from "./screens/data.ts";
 import { faceOf } from "./screens/draw.tsx";
 
@@ -171,6 +173,21 @@ test("its widget 大家的页面 goes into the home's desk.widget place, is draw
   expect(frame.box.querySelector(".desk-test .dc")).toBeNull();
 });
 
+test("the invitation preview coexists with the public reader without declaring attendance twice", async () => {
+  const { model } = modelOf();
+  const { app } = await up(model);
+  if (!root) throw new Error("Missing host");
+  root.slots.register(
+    { name: "main", key: "passport", children: { "passport.garden": { kind: "list", scope: "root" } }, inject: () => ({}) },
+    ({ renderSlot }: { readonly renderSlot: (name: "passport.garden", owner: { readonly sub: string }) => ReactNode }) =>
+      createElement("div", null, renderSlot("passport.garden", { sub: "ada" })),
+  );
+  await vi.waitFor(() => expect(keys("passport.garden")).toContain("garden"));
+  expect(keys("garden.reader")).toContain("garden");
+  await app.dispose();
+  await vi.waitFor(() => expect(keys("passport.garden")).toEqual([]));
+});
+
 test("direct visit to /@ada shows pure personal page with zero city chrome; entering from /garden shows the stroll pill", async () => {
   history.replaceState(null, "", "/");
   const { model } = modelOf();
@@ -183,18 +200,12 @@ test("direct visit to /@ada shows pure personal page with zero city chrome; ente
   expect(frame.box.querySelector(".dr-read-page .dr-rhead")).toBeNull();
   expect(frame.box.querySelector(".dr-stroll")).toBeNull();
   expect(frame.box.querySelector('.dr-read-page a[href="/"]')).toBeNull();
-  expect(frame.box.querySelector('.dr-corner a[href="/"]')).not.toBeNull();
-  expect(frame.box.querySelector('.dr-corner a[href="/garden"]')).not.toBeNull();
-  expect(frame.box.querySelector(".dr-corner [data-corner-back]")).toBeNull();
+  expect(frame.box.querySelector(".dr-corner")).toBeNull();
 
-  const backSpy = vi.spyOn(history, "back");
   act(() => root?.layout.go("/events/run"));
   act(() => root?.layout.go("/@ada"));
-  await vi.waitFor(() => expect(frame.box.querySelector(".dr-corner [data-corner-back]")).not.toBeNull());
-  expect(frame.box.querySelector(".dr-corner [data-corner-back]")?.getAttribute("href")).toBe("/events/run");
-  (frame.box.querySelector(".dr-corner [data-corner-back]") as HTMLElement).click();
-  expect(backSpy).toHaveBeenCalledTimes(1);
-  backSpy.mockRestore();
+  await vi.waitFor(() => expect(frame.box.querySelector(".dr-article")).not.toBeNull());
+  expect(frame.box.querySelector(".dr-corner")).toBeNull();
 
   act(() => root?.layout.go("/@nobody"));
   await vi.waitFor(() => expect(frame.box.querySelector(".dr-read-page .dr-none")?.textContent).toBe("未找到花园"));
@@ -437,7 +448,7 @@ test("ReadPage opens the garden again once the city's records arrive, instead of
   act(() => reactRoot.unmount());
 });
 
-test("public work links remain outside hosted sites, separate related posts and disappear on withdrawal", async () => {
+test("only a person without a site gets the fallback, with related posts separate and pagination", async () => {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const reactRoot = createRoot(host);
@@ -473,7 +484,7 @@ test("public work links remain outside hosted sites, separate related posts and 
         ],
     nextCursor: cursor ? null : first,
   }));
-  const open = vi.fn(async (): Promise<Opened> => ({ owner, site: null, upload: { src: "/site/", name: "Reader" } }));
+  const open = vi.fn(async (): Promise<Opened> => ({ owner, site: null }));
   const draw = (sub: string, revision: number) =>
     act(async () =>
       reactRoot.render(
@@ -489,7 +500,7 @@ test("public work links remain outside hosted sites, separate related posts and 
       ),
     );
   await draw("speaker", 0);
-  expect(host.querySelector("iframe")).not.toBeNull();
+  expect(host.querySelector("iframe")).toBeNull();
   expect(host.querySelector('[aria-label="Works"] a')?.textContent).toContain("Notebook");
   act(() => host.querySelector<HTMLAnchorElement>('[aria-label="Works"] a')?.click());
   expect(go).toHaveBeenCalledWith("/archive/item/note");
@@ -502,15 +513,55 @@ test("public work links remain outside hosted sites, separate related posts and 
   await draw("speaker/about", 0);
   expect(host.querySelector(".dr-credits")).toBeNull();
   expect(credits).toHaveBeenCalledTimes(2);
-  open.mockImplementation(async () => ({ owner, site: { ...data.SITE, by: owner } }));
+  act(() => reactRoot.unmount());
+});
+
+test("the author owns the full page, including subpages, without opening the fallback catalogue", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const reactRoot = createRoot(host);
+  const owner = "did:web:speaker.example";
+  const { garden: listing } = faceOf({ exhibits: [{ ...EXHIBIT, owner, handle: "speaker" }] }, []);
+  const credits = vi.fn(async () => ({ owner, handle: "speaker", items: [], nextCursor: null }));
+  const open = vi.fn(
+    async (name: string): Promise<Opened> =>
+      name === "native"
+        ? { owner, site: { ...data.SITE, by: owner } }
+        : name === "hidden"
+          ? { owner, site: { by: owner, id: "hidden", off: true, at: 200, pending: false } }
+          : { owner, site: null, upload: { src: "/site/", name: "Reader" } },
+  );
+  const draw = (sub: string, revision: number) =>
+    act(async () =>
+      reactRoot.render(
+        <ReadPage
+          sub={sub}
+          open={open}
+          credits={credits}
+          useStroll={(select) => select(true)}
+          useGarden={(select) => select(listing.getSnapshot())}
+          useCreditRevision={(select) => select(revision)}
+          useFile={() => undefined}
+          t={(s) => s}
+          go={vi.fn()}
+        />,
+      ),
+    );
+  await draw("speaker", 0);
+  const frame = host.querySelector("iframe");
+  expect(frame?.getAttribute("src")).toBe("/site/");
+  expect(host.querySelector(".dr-plot")?.childElementCount).toBe(1);
+  expect(host.querySelector(".dr-credits, .dr-corner, .dr-stroll")).toBeNull();
   await draw("speaker", 1);
+  expect(host.querySelector("iframe")).toBe(frame);
+  await draw("speaker/notes/index.html", 1);
+  expect(host.querySelector("iframe")?.getAttribute("src")).toBe("/site/notes/index.html");
+  await draw("native", 1);
   expect(host.querySelector(".dr-article")).not.toBeNull();
-  expect(host.querySelector(".dr-credits")?.textContent).toContain("Notebook");
-  open.mockImplementation(async () => ({ owner, site: { by: owner, id: "hidden", off: true, at: 200, pending: false } }));
-  await draw("speaker", 2);
-  expect(host.querySelector(".dr-credits")).toBeNull();
-  expect(host.querySelector(".dr-article")).toBeNull();
-  expect(host.textContent).not.toContain("Notebook");
+  expect(host.querySelector(".dr-credits, .dr-corner")).toBeNull();
+  await draw("hidden", 2);
+  expect(host.querySelector(".dr-article, .dr-credits")).toBeNull();
+  expect(credits).not.toHaveBeenCalled();
   act(() => reactRoot.unmount());
 });
 
@@ -528,4 +579,88 @@ test("garden face reads the canonical site origin dynamically from sibian:site",
   expect(document.body.querySelector(".dr-url-text")?.textContent).toBe("zuchiangmai.com/@ada");
   expect(document.body.querySelector('a[aria-label="打开页面"]')?.getAttribute("href")).toBe("https://zuchiangmai.com/@ada");
   localStorage.removeItem("sibian:site");
+});
+
+test("the owner header returns to the same author's root and attendance stays in a trusted sheet", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const owner = "did:web:author.example";
+  const open = async () => ({ owner, site: null, upload: { src: "/site/", name: "A Reader" } });
+  const go = vi.fn();
+  const renderSlot = vi.fn((_: string, props: { event: string; here: string }) => <div data-attending>{props.event}</div>);
+  const unsubscribe = vi.fn();
+  const watch: WatchPortfolio = (who, send) => {
+    expect(who).toBe(owner);
+    send(
+      { events: [], articles: [] },
+      { attend: (id) => (id === "event/today" ? "trusted~today" : undefined), read: async () => undefined },
+    );
+    return unsubscribe;
+  };
+  await act(async () =>
+    root.render(
+      <ReadPage
+        sub="author/journal/"
+        open={open}
+        t={(s) => s}
+        go={go}
+        useFile={() => undefined}
+        renderSlot={renderSlot}
+        watchPortfolio={watch}
+        canAttend={() => true}
+      />,
+    ),
+  );
+  const frame = host.querySelector("iframe");
+  if (!frame) throw new Error("Missing personal page");
+  let client: MessagePort | undefined;
+  Object.defineProperty(frame, "contentWindow", {
+    configurable: true,
+    value: {
+      postMessage(_type: string, _origin: string, ports: MessagePort[]) {
+        client = ports[0];
+      },
+    },
+  });
+  await act(async () => {
+    frame.dispatchEvent(new Event("load"));
+  });
+  if (!client) throw new Error("Missing portfolio channel");
+  const done = new Promise<void>((resolve) => {
+    if (client) client.onmessage = () => resolve();
+  });
+  client.postMessage("subscribe");
+  await done;
+  client.postMessage({ type: "attend", ref: "other" });
+  client.postMessage({ type: "home", target: "/outside" });
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith("/@author"));
+  expect(renderSlot).not.toHaveBeenCalled();
+  await act(async () => {
+    client?.postMessage({ type: "attend", ref: "event/today", here: "/outside" });
+    await new Promise<void>((resolve) => {
+      if (client) client.onmessage = () => resolve();
+      client?.postMessage({ type: "read", ref: "probe", id: 1 });
+    });
+  });
+  expect(renderSlot).toHaveBeenCalledWith("garden.attend", { event: "trusted~today", here: "/@author/journal/" });
+  expect(document.querySelector("[data-attending]")?.textContent).toBe("trusted~today");
+  expect(host.querySelector("iframe")).toBe(frame);
+  await act(async () => root.unmount());
+  expect(unsubscribe).toHaveBeenCalledOnce();
+  client.close();
+  host.remove();
+});
+
+test("the hall sends only the display language to its thumbnail", () => {
+  const home = "/.well-known/pol-garden/site/test/";
+  for (const [locale, tag] of [
+    ["en-GB", "en"],
+    ["zh-Hant", "zh"],
+    ["th-TH", "th"],
+    ["fr", "en"],
+    ["", "en"],
+  ] as const) {
+    expect(previewSource(home, locale)).toBe(`${home}?garden-lang=${tag}`);
+  }
 });

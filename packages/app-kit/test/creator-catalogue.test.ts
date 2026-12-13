@@ -204,3 +204,37 @@ test("hidden works, draft receipts and hidden posts leave no direct or reverse l
   expect(rows.profile(editor).map((r) => r.name)).toEqual(["Summary"]);
   expect(rows.profile(editor)[0]).not.toHaveProperty("isBasedOn");
 });
+
+test("creator links open the original manuscript and each translation at the requested language", () => {
+  const { device, unit, view } = example();
+  device.seed(publisher, {
+    type: "arc/deck",
+    key: "talk",
+    to: city,
+    at: at - 3000,
+    body: {
+      event,
+      title: "Talk",
+      pages: 1,
+      files: [{ cid: "bafy-deck", type: "application/pdf", size: 320, name: "talk.pdf" }],
+    },
+  });
+  for (const lang of ["", "zh-Hans"]) {
+    device.seed(publisher, {
+      type: "arc/article",
+      key: `text-${lang || "original"}`,
+      to: city,
+      at: at - 2000,
+      body: { deck: `${publisher}~talk`, lang, file: "bafy-manuscript", size: 100, creator: [{ did: seat }] },
+    });
+  }
+  const articles = checkUnit(unit, device.records())
+    .resolve(view)
+    .profile(seat)
+    .filter((row) => row.kind === "article");
+  expect(articles).toHaveLength(2);
+  for (const row of articles) {
+    const url = new URL(row.href, "https://example.org");
+    expect(url.searchParams.get("article")).toBe(row.lang);
+  }
+});

@@ -23,7 +23,11 @@ export interface FrameFace {
   readonly entriesAt: (info: PanelInfo) => readonly Drawn[];
   readonly wideAt: (info: PanelInfo) => boolean;
   readonly landed: () => void;
-  readonly site: { readonly name: string | undefined; readonly tagline: string | undefined };
+  readonly site: {
+    readonly name: string | undefined;
+    readonly tagline: string | undefined;
+    readonly author?: { readonly path: string; readonly title: string };
+  };
   readonly named: (title: string) => void;
   readonly arrived: (y: number, pageEl: HTMLElement | null) => void;
   readonly embedded?: EmbeddedGate;
@@ -126,6 +130,11 @@ interface ArrivalProps {
   readonly t: FrameProps["t"];
 }
 
+function tabTitle(path: string, page: string | undefined, site: FrameFace["site"], name: string, tagline?: string) {
+  if (path.startsWith("/@")) return site.author?.path === path ? site.author.title : page || path.split("/")[1] || name;
+  return path === "/" ? homeTitle(name, tagline ?? site.tagline) : documentTitle(page, name);
+}
+
 function CityArrival({
   useCity,
   path,
@@ -144,7 +153,7 @@ function CityArrival({
   const city = useCity((value) => value.name);
   const tagline = useCity((value) => value.tagline);
   const name = city || site.name || t("This city");
-  const title = path === "/" ? homeTitle(name, tagline ?? site.tagline) : documentTitle(pageTitle, name);
+  const title = tabTitle(path, pageTitle, site, name, tagline);
   useEffect(() => onTitle(title), [onTitle, title]);
   return null;
 }
@@ -153,7 +162,7 @@ function Arrival({ usePanelInfo, useLanding, useCity, pageTitle, site, named, ar
   const info = usePanelInfo((value) => value);
   const landing = useLanding((value) => value);
   const fallbackName = site.name || t("This city");
-  const standaloneTitle = info.path === "/" ? homeTitle(fallbackName, site.tagline) : documentTitle(pageTitle, fallbackName);
+  const standaloneTitle = tabTitle(info.path, pageTitle, site, fallbackName);
   const titleNow = useRef(standaloneTitle);
   titleNow.current = standaloneTitle;
   const [said, setSaid] = useState("");
