@@ -790,6 +790,7 @@ test("reload navigation fetches fresh HTML on first reload while background refr
   });
   const stored = new Map<string, ReturnType<typeof makeRes>>([
     ["/", makeRes('<!doctype html><title>Old Shell</title><main id="app"></main>', "text/html; charset=utf-8")],
+    [`${origin}/favicon.ico`, makeRes("city", "image/x-icon")],
     [`${origin}/assets/routes/old-route-AbCd1234.js`, makeRes("export const oldRoute = 1;")],
   ]);
   const cache = {
@@ -899,6 +900,7 @@ test("reload navigation fetches fresh HTML on first reload while background refr
 
   expect(stored.get("/")?.body).toContain("New Shell");
   expect(stored.has(`${origin}/assets/routes/old-route-AbCd1234.js`)).toBe(true);
+  expect(stored.get(`${origin}/favicon.ico`)?.body).toBe("city");
   expect(posted).toContainEqual({ type: "pol:stale" });
 
   stored.set("/", makeRes('<!doctype html><title>Stale Again</title><main id="app"></main>', "text/html; charset=utf-8"));
@@ -1226,4 +1228,74 @@ test("host 502 and 503 during pol:refresh and reload preserve and serve the cach
     waitUntil: (w: Promise<unknown>) => waits.push(w),
   });
   expect((await reloadFileOffline).body).toBe(keptManifest);
+});
+
+test("site icons and the install manifest refresh immediately, including direct navigations, and keep the last good copy offline", async () => {
+  const origin = "https://city.test";
+  const listeners = new Map<string, (event: unknown) => void>();
+  const response = (body: string, type: string) => new Response(body, { headers: { "content-type": type } });
+  const shell = response('<main id="app"></main>', "text/html");
+  const stored = new Map([[`${origin}/`, shell]]);
+  const href = (key: Request | string) => new URL(typeof key === "string" ? key : key.url, origin).href;
+  const cache = {
+    match: async (key: Request | string) => stored.get(href(key))?.clone(),
+    put: async (key: Request | string, value: Response) => void stored.set(href(key), value),
+  };
+  let mode: "online" | "offline" | "portal" | "stalled" = "online";
+  runInNewContext(SOURCE, {
+    self: { location: { origin }, addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener) },
+    caches: { open: async () => cache },
+    fetch: async (req: Request) => {
+      if (mode === "offline") throw new TypeError("offline");
+      if (mode === "portal") return shell.clone();
+      if (mode === "stalled") return new Promise(() => {});
+      return response(new URL(req.url).search || "updated", req.url.includes("webmanifest") ? "application/manifest+json" : "image/png");
+    },
+    Response,
+    URL,
+    Promise,
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, mode === "stalled" ? 0 : ms),
+    clearTimeout,
+  });
+  const read = async (path: string, navigation = false) => {
+    const waits: Promise<unknown>[] = [];
+    let result: Promise<Response> = Promise.resolve(Response.error());
+    listeners.get("fetch")?.({
+      request: { url: origin + path, method: "GET", mode: navigation ? "navigate" : "cors" },
+      respondWith: (value: Promise<Response>) => (result = value),
+      waitUntil: (work: Promise<unknown>) => waits.push(work),
+    });
+    const res = await result;
+    await Promise.all(waits);
+    return res;
+  };
+  const paths = [
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png",
+    "/icon-180.png",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/manifest.webmanifest",
+  ];
+  for (const path of paths) {
+    stored.set(origin + path, response("previous", path.includes("webmanifest") ? "application/manifest+json" : "image/png"));
+    mode = "online";
+    expect(await (await read(path, true)).text(), path).toBe("updated");
+    expect(await (await read(`${path}?v=new`)).text(), path).toBe("?v=new");
+    expect(stored.has(`${origin + path}?v=new`)).toBe(false);
+    for (const failure of ["offline", "portal", "stalled"] as const) {
+      mode = failure;
+      expect(await (await read(`${path}?v=next`, true)).text(), path).toBe("?v=new");
+    }
+  }
+  expect(stored.get(`${origin}/`)).toBe(shell);
+  mode = "offline";
+  expect(await (await read("/apple-touch-icon.png")).text()).toBe("?v=new");
+  stored.set(`${origin}/health-icon-192.png`, response("health", "image/png"));
+  mode = "online";
+  expect(await (await read("/health-icon-192.png")).text()).toBe("health");
+  mode = "portal";
+  stored.clear();
+  expect((await read("/favicon.ico", true)).ok).toBe(false);
 });
