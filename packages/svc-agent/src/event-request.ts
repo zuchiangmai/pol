@@ -129,7 +129,7 @@ export function eventRequest(ask: string) {
           ?.replace(/整理[成为]逐页原文.*$/u, "")
           .trim()
       : undefined;
-  return { slug, missingOnly, inventory, draft, period, followup, title };
+  return { slug, missingOnly, inventory, draft, period, followup, title, withoutTitle };
 }
 
 export function inPeriod(start: number, now: number, period: string | undefined, tz?: string) {
