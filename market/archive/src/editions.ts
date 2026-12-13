@@ -8,6 +8,7 @@ import {
   translationLang,
 } from "@pol/app-kit";
 import { articleFields } from "./article.ts";
+import { manuscriptKeys, manuscriptStatus } from "./article-languages.ts";
 import type { Archive, TranslateProgress } from "./model.ts";
 import type { ArchiveServices } from "./services.ts";
 
@@ -139,11 +140,13 @@ export function recordingEditions(options: EditionOptions) {
     if (part === "article") {
       const block = current().blocks.get(id);
       if (!block) throw new Error(MISSING);
-      if (block.articleCredits?.has(lang)) return { done: 0, total: 0 };
+      const status = manuscriptStatus(block, lang, city);
+      if (status === "published") return { done: 0, total: 0 };
+      if (status === "pending") throw new Error(MISSING);
       const articles = block.articles;
       const source =
         articles &&
-        ["", "en", "zh-Hans", ...articles.keys()].find((code) => {
+        manuscriptKeys(block, city).find((code) => {
           const article = articles.get(code);
           return article && isManuscript(article);
         });
@@ -151,7 +154,7 @@ export function recordingEditions(options: EditionOptions) {
       if (!article || source === undefined) throw new Error(MISSING);
       const check = () => {
         const live = current().blocks.get(id);
-        if (!live || live.revision !== block.revision || live.articleCredits?.has(lang)) throw new Error(CHANGED);
+        if (!live || live.revision !== block.revision || manuscriptStatus(live, lang, city) !== "missing") throw new Error(CHANGED);
       };
       const key = JSON.stringify([actor, id, block.revision, source, lang]);
       const fields = articleFields(article);

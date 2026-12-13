@@ -1,0 +1,162 @@
+import { type FakeService, start } from "@pol/app-kit/testing";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { articleBytes } from "../src/article.ts";
+import { idOf } from "../src/fold.ts";
+import * as archive from "../src/index.ts";
+import type { ArchiveModel } from "../src/model.ts";
+
+const CITY = "did:zu:city";
+const ME = "did:zu:reader";
+const ref = `${ME}~deck`;
+const id = idOf(ref);
+
+function reader() {
+  const requests: string[] = [];
+  const translate: FakeService = async (_, input) => {
+    const message = JSON.stringify(input);
+    requests.push(message);
+    const segs = [...message.matchAll(/\[(\d+)\] /g)].map((match) => ({ t: Number(match[1]), text: "Translation." }));
+    return { text: JSON.stringify({ segs }), cut: false };
+  };
+  const device = start(archive, { me: ME, city: CITY, residents: [ME], services: { ai: translate } });
+  device.seed(ME, { type: "arc/channel", key: "notes", to: CITY, body: { title: "Notes", about: "", status: "open" } });
+  device.seed(ME, {
+    type: "arc/deck",
+    key: "deck",
+    to: CITY,
+    body: { title: "Talk", pages: 1, files: [{ cid: "slides", type: "application/pdf", size: 20 }] },
+  });
+  device.seed(ME, { type: "arc/connect", key: "filed", to: CITY, body: { chan: `${ME}~notes`, to: ref } });
+  const files = new Map<string, Uint8Array>();
+  const reads: string[] = [];
+  const local = device.ctx.files.read;
+  const remote = vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+    if (!cid.startsWith("edition-")) return local(cid);
+    reads.push(cid);
+    return files.get(cid);
+  });
+  const publish = (lang: string, text: string, by = CITY, missing = false) => {
+    const key = `${id.slice(0, 32)}-${lang || "orig"}`;
+    const file = `edition-${lang || "orig"}`;
+    const bytes = articleBytes(lang, {
+      title: "Title",
+      lead: "Lead",
+      sections: [{ title: "Chapter", slide: 1, t: 0, paragraphs: [{ t: 0, text }] }],
+    });
+    if (!missing) files.set(file, bytes);
+    device.seed(by, {
+      type: "arc/article",
+      key,
+      to: CITY,
+      body: { deck: ref, lang, file, size: bytes.length, creator: [{ name: lang ? "Editor" : "Speaker" }] },
+    });
+  };
+  const model = device.model<ArchiveModel>("archive");
+  onTestFinished(() => {
+    remote.mockRestore();
+    device.dispose();
+  });
+  return { requests, reads, publish, commands: model.commands, device, model };
+}
+
+test("a cold English article request follows the legacy city key without reading other languages", async () => {
+  const { publish, commands, reads, requests } = reader();
+  publish("", "Old city English.");
+  publish("zh-Hans", "中文。");
+  expect(await commands.readRange.run({ ref, chapter: 1, lang: "en" })).toMatchObject({
+    ok: true,
+    data: { lang: "en", content: expect.stringContaining("Old city English.") },
+  });
+  expect(await commands.readRange.run({ ref, part: "article" })).toMatchObject({ ok: true, data: { lang: "en" } });
+  expect(reads).toEqual(["edition-orig"]);
+  expect(requests).toEqual([]);
+});
+
+test("English generation recognizes an old city edition even when only the paired record headers have arrived", async () => {
+  const { publish, commands, reads, requests, device } = reader();
+  publish("", "Old city English.");
+  publish("zh-Hans", "中文。");
+  expect(await commands.translate.run({ takeId: id, part: "article", lang: "en" })).toMatchObject({
+    ok: true,
+    data: { lang: "en", done: 0, total: 0 },
+  });
+  expect(requests).toEqual([]);
+  expect(reads).toEqual(["edition-orig"]);
+  expect(device.records("arc/article")).toHaveLength(2);
+});
+
+test("the city pair is never read or billed as missing English while the legacy file is offline", async () => {
+  const { publish, commands, requests } = reader();
+  publish("", "Old city English.", CITY, true);
+  publish("zh-Hans", "中文。");
+  expect(await commands.translate.run({ takeId: id, part: "article", lang: "en" })).toMatchObject({ ok: false });
+  expect(requests).toEqual([]);
+  expect(await commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+});
+
+test.each([
+  [CITY, "Um, 我们 talk."],
+  [ME, "An unlabelled edition."],
+])("a mixed or unsigned edition is available by its own key only (%s)", async (by, text) => {
+  const { publish, commands, requests } = reader();
+  publish("", text, by);
+  publish("zh-Hans", "中文。");
+  expect(await commands.readRange.run({ ref, part: "article", lang: "en" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  expect(await commands.readRange.run({ ref, part: "article" })).toMatchObject({
+    ok: true,
+    data: { lang: "zh-Hans", content: expect.stringContaining("中文。") },
+  });
+  expect(await commands.readRange.run({ ref, part: "article", lang: "" })).toMatchObject({
+    ok: true,
+    data: { content: expect.stringContaining(text) },
+  });
+  expect(requests).toEqual([]);
+});
+
+test("the explicit English edition wins over a historical original when reading or translating a third language", async () => {
+  const { publish, commands, reads, requests } = reader();
+  publish("", "Old city English.");
+  publish("zh-Hans", "中文。");
+  publish("en", "Revised English.");
+  expect(await commands.readRange.run({ ref, page: 1 })).toMatchObject({
+    ok: true,
+    data: { lang: "en", content: expect.stringContaining("Revised English.") },
+  });
+  expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr" })).toMatchObject({ ok: true });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("Revised English.");
+  expect(reads).toEqual(["edition-en"]);
+});
+
+test("when all sources are loaded, translation uses the labelled manuscript and its credits", async () => {
+  const { publish, commands, requests, model } = reader();
+  publish("", "Um, 我们 talk.");
+  publish("zh-Hans", "中文。");
+  await model.loadTapes?.([id]);
+  expect(await commands.translate.run({ takeId: id, part: "article", lang: "fr" })).toMatchObject({ ok: true });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("中文。");
+  expect(model.sources.archive.getSnapshot().blocks.get(id)?.articleCredits?.get("fr")?.creator).toEqual([{ name: "Editor" }]);
+});
+
+test("a mixed old manuscript can still get one English edition from the existing Chinese text", async () => {
+  const { publish, commands, requests } = reader();
+  publish("", "Um, 我们 talk.");
+  publish("zh-Hans", "中文。");
+  const request = { takeId: id, part: "article", lang: "en" } as const;
+  expect(await commands.translate.run(request)).toMatchObject({ ok: true });
+  expect(await commands.translate.run(request)).toMatchObject({ ok: true, data: { done: 0, total: 0 } });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("中文。");
+});
+
+test("an unlabelled manuscript without a paired city publication needs an explicit original selection", async () => {
+  const { publish, commands, requests } = reader();
+  publish("", "An old manuscript.");
+  expect(await commands.readRange.run({ ref, part: "article" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  expect(await commands.readRange.run({ ref, part: "article", lang: "" })).toMatchObject({
+    ok: true,
+    data: { content: expect.stringContaining("An old manuscript.") },
+  });
+  expect(requests).toEqual([]);
+});
