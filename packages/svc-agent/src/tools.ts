@@ -26,7 +26,7 @@ import {
   type Who,
 } from "@pol/svc-kit";
 import { Cid, DRISL, decode, RAW, resolvePath, toHex } from "@pol/zu";
-import { botSkill, skillCard } from "./bot-skills.ts";
+import { botSkill, skillCard, skillSaveParameters } from "./bot-skills.ts";
 import { buildArchivePublishRecord, buildNoticePublishRecord, type CityRecordSigner, verifyLivePassCall } from "./city-pass.ts";
 import {
   HostAttachmentStore,
@@ -42,7 +42,7 @@ import {
 import { eventRequest } from "./event-request.ts";
 import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
-import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "./recap-delivery.ts";
+import { bindRecapEdition, prepareRecapRecording, recapArchiveUrl, recapCaptions, recordingFile } from "./recap-delivery.ts";
 import { eventMaterials } from "./recap-sources.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
@@ -1119,7 +1119,15 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
         const raw = !source.audio && source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
-        parsedBody = bindRecapEdition(source, parsedBody, ctx.store?.getJob(ctx.jobId)?.deliverables ?? [], segs);
+        const archiveUrl = recapArchiveUrl(ctx.citySite, (ctx.attachments ?? attachments).readFile(ctx.jobId, "inputs/session.json"));
+        parsedBody = bindRecapEdition(
+          source,
+          parsedBody,
+          ctx.store?.getJob(ctx.jobId)?.deliverables ?? [],
+          segs,
+          () => ctx.store?.eventsAfter(ctx.jobId, 0) ?? [],
+          archiveUrl,
+        );
       }
       const blobs: DeliverableBlobItem[] = [];
       if (rawFiles.length > 0) {
@@ -1495,22 +1503,10 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const skillSaveTool: AgentTool = {
     name: "skill_save",
-    description: "Ask the owner to approve a reusable pi skill taught in this conversation. Use its memory ID to revise it.",
+    description:
+      "Ask the owner to save a reusable skill for this bot. Supply name, summary and steps for a custom skill. Use its memory ID to revise it.",
     requiresBot: true,
-    parameters: {
-      type: "object",
-      required: ["name", "summary", "steps"],
-      properties: {
-        name: { type: "string", description: "Short, clear Skill name (for example `Weekly Venue Conflict Brief`)." },
-        summary: { type: "string", description: "One-line summary of what this Skill produces." },
-        steps: {
-          type: "array",
-          items: { type: "string" },
-          description: "Ordered list of 2 to 8 concrete workflow rules or steps.",
-        },
-        id: { type: "string", description: "Optional existing Skill memory identifier to update." },
-      },
-    },
+    parameters: skillSaveParameters(),
     needsApproval: true,
     async execute(input, ctx) {
       const bot = ctx.bot?.trim();

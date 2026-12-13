@@ -1,3 +1,4 @@
+import { stillTranslates } from "@pol/app-kit";
 import type { ArcBlock, ArcChan, Archive, ArcTape, Block, Chan } from "./model.ts";
 
 export type WallRole = "whole" | "rec" | "minutes" | "plain";
@@ -187,17 +188,26 @@ export function formatTranscriptExport(
   title: string,
   format: "txt" | "srt" | "vtt",
   lang?: string,
-): {
-  readonly filename: string;
-  readonly mime: string;
-  readonly content: string;
-} {
+):
+  | {
+      readonly filename: string;
+      readonly mime: string;
+      readonly content: string;
+    }
+  | undefined {
   const stem = cleanStem(title, "transcript");
   const trMap = lang ? tape.langs.get(lang) : undefined;
-  const textOf = (t: number, fallback: string): string => {
-    const hit = trMap?.get(t);
-    return hit && hit.text.trim() !== "" ? hit.text : fallback;
-  };
+  if (
+    lang &&
+    (!trMap ||
+      !tape.segs.length ||
+      !tape.segs.every((seg) => {
+        const hit = trMap.get(seg.t);
+        return hit?.text.trim() && stillTranslates(hit.of, seg.text);
+      }))
+  )
+    return;
+  const textOf = (t: number, original: string): string => (trMap ? (trMap.get(t)?.text ?? "") : original);
   const speakerOf = (sp: string): string => (sp ? (tape.names.get(sp) ?? `Speaker ${sp}`) : "");
 
   if (format === "srt" || format === "vtt") {
@@ -517,7 +527,7 @@ export function queryRecordingOptions(archive: Archive, opts: RecordingQueryOpti
     if (tape) {
       for (const seg of tape.segs) {
         const trHit = trMap?.get(seg.t);
-        const shownText = trHit && trHit.text.trim() !== "" ? trHit.text : seg.text;
+        const shownText = trHit?.text.trim() && stillTranslates(trHit.of, seg.text) ? trHit.text : seg.text;
         const chatter = isOpeningChatter(seg);
         const spName = seg.sp ? (tape.names.get(seg.sp) ?? "") : "";
         segs.push({
@@ -537,7 +547,8 @@ export function queryRecordingOptions(archive: Archive, opts: RecordingQueryOpti
             hitText = seg.text;
           } else {
             for (const map of tape.langs.values()) {
-              const other = map.get(seg.t)?.text;
+              const hit = map.get(seg.t);
+              const other = hit && stillTranslates(hit.of, seg.text) ? hit.text : undefined;
               if (other?.toLowerCase().includes(needle)) {
                 hitText = other;
                 break;

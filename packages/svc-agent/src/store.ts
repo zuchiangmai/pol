@@ -1164,20 +1164,56 @@ export class AgentStore {
     });
   }
 
-  recapHistory(city: string, owner = city): { id: string; job: string; state: string }[] {
+  recapHistory(city: string, owner = city): { id: string; job: string; state: string; from: string[] }[] {
     return this.db
       .prepare(
-        "select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state from agent_jobs j join agent_events e on e.job_id = j.id where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null order by j.created_at desc",
+        `select json_extract(e.payload_json, '$.recap.id') as id, j.id as job, j.state as state,
+         case when json_type(e.payload_json, '$.recap.from') = 'array' then json_extract(e.payload_json, '$.recap.from') else '[]' end as refs
+         from agent_jobs j join agent_events e on e.job_id = j.id
+         where j.city = ? and j.owner_did = ? and e.kind = 'routine' and json_extract(e.payload_json, '$.recap.id') is not null
+         order by j.created_at desc`,
       )
       .all(city, owner)
-      .map((row) => ({ id: String(row.id), job: String(row.job), state: String(row.state) }));
+      .map((row) => ({
+        id: String(row.id),
+        job: String(row.job),
+        state: String(row.state),
+        from: (asArray(JSON.parse(String(row.refs))) ?? []).filter((ref): ref is string => typeof ref === "string"),
+      }));
+  }
+
+  recapTrigger(jobId: string) {
+    const row = this.db
+      .prepare(`select payload_json from agent_events where job_id = ? and kind = 'routine'
+        and json_extract(payload_json, '$.recap.id') is not null order by seq desc limit 1`)
+      .get(jobId);
+    return typeof row?.payload_json === "string" ? row.payload_json : undefined;
   }
 
   recap(jobId: string) {
-    const row = this.db
-      .prepare("select payload_json from agent_events where job_id = ? and kind = 'routine' order by seq asc limit 1")
-      .get(jobId);
-    return typeof row?.payload_json === "string" ? recapSource(row.payload_json) : undefined;
+    const trigger = this.recapTrigger(jobId);
+    return trigger ? recapSource(trigger) : undefined;
+  }
+
+  supersededRecapCheckpoint(jobId: string, seq: number) {
+    return !!this.db
+      .prepare(`select 1 from agent_events where job_id = ? and kind = 'routine' and json_extract(payload_json, '$.recap.id') is not null
+        and seq > (select seq from agent_events where job_id = ? and kind = 'checkpoint' and json_extract(payload_json, '$.seq') = ? limit 1)
+        limit 1`)
+      .get(jobId, jobId, seq);
+  }
+
+  recapPrompt(job: AgentJobRow) {
+    const edits = this.db
+      .prepare(`select case when kind = 'resume' then goal_prompt else prompt end as prompt from agent_inputs
+        where job_id = ? and (kind in ('say','steer') or (kind = 'resume' and goal_prompt is not null))
+        and state in ('consumed','delivering','interrupted') order by seq desc limit 16`)
+      .all(job.id)
+      .reverse()
+      .map((row) => row.prompt)
+      .join("\n")
+      .slice(-32_000);
+    return [job.ask, edits].filter(Boolean).join("\n\n");
   }
 
   eventsAfter(jobId: string, after: number): AgentEventRow[] {

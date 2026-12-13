@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +8,8 @@ import { asArray, asObject, KeyState, memoryQuota, provider, ward } from "@pol/s
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, service, signRecord, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config, summarizeCityServices } from "../src/agent.ts";
+import { BOT_SKILL_DIR, botSkill, botSkillFiles } from "../src/bot-skills.ts";
+import { editorialSkills } from "../src/editorial-skills.ts";
 import { buildPolPiBridgeSource } from "../src/gate.ts";
 import type { AgentChatAnswer, AgentChatRequest, AgentCompleter } from "../src/loop.ts";
 import { recapRoutineContext } from "../src/roles.ts";
@@ -147,6 +149,116 @@ const HOST_TOOLS = [
   "subagents",
 ];
 const BOT_TOOLS = ["memory_save", "memory_remove", "skill_save", "routine_save", "handoff_to_bot"];
+
+function skillHarness(...inputs: Record<string, unknown>[]) {
+  const requests: AgentChatRequest[] = [];
+  const h = makeFullHarness(mkdtempSync(join(tmpdir(), "pol-city-skills-")), (req) => {
+    const input = inputs[requests.length];
+    requests.push(req);
+    const result = { model: "mock-model", tokens: 20, cut: false };
+    if (!input) return { ...result, text: "Done." };
+    return {
+      ...result,
+      text: "",
+      calls: [{ id: `copy-${requests.length}`, type: "function", function: { name: "pol_skill_save", arguments: JSON.stringify(input) } }],
+    };
+  });
+  return { ...h, requests };
+}
+
+test("an eligible custom city bot can read the shared editorial skills and request its own complete, editable copy", async () => {
+  const template = editorialSkills.find((skill) => skill.name === "event-recap");
+  if (!template) throw new Error("Expected event-recap");
+  const bot = "community-editor";
+  const user = { asker: ALICE, to: CITY };
+  const h = skillHarness({ template: template.name });
+  try {
+    const started = await h.provider.call("start", { ask: "Keep the event recap method.", bot, owner: CITY, plugins: ["archive"] }, user);
+    const job = String(started.job);
+    await h.runner.drain();
+    const workspace = h.vm.vmDirs.values().next().value?.workspace;
+    if (!workspace) throw new Error("Expected a bot workspace");
+    const source = (name: string) => readFileSync(join(workspace, BOT_SKILL_DIR, name, "SKILL.md"), "utf8");
+    for (const skill of editorialSkills) {
+      expect(source(skill.name)).toContain(skill.summary);
+      expect(JSON.stringify(h.requests[0]?.tools)).toContain(skill.name);
+      expect(JSON.stringify(h.requests[0])).not.toContain(skill.steps[0]);
+      expect(botSkill({ ...skill })).toEqual(skill);
+    }
+    expect(h.store.listMemories(CITY, CITY, bot)).toEqual([]);
+    const pending = h.store.getJob(job)?.pending;
+    expect(pending?.tool).toBe("skill_save");
+    expect(JSON.parse(pending?.input ?? "{}")).toEqual(template);
+    await h.provider.call("approve", { job, callId: "copy-1", allow: true }, user);
+    await h.runner.drain();
+    const saved = h.store.listMemories(CITY, CITY, bot);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.skill).toEqual(template);
+    const [copy] = botSkillFiles(saved);
+    if (!copy) throw new Error("Expected an approved skill file");
+    const copyText = readFileSync(join(workspace, copy.path), "utf8");
+    for (const step of template.steps) expect(copyText).toContain(step);
+    await h.provider.call("start", { ask: "Check this talk.", bot, owner: CITY, plugins: ["archive"] }, user);
+    await h.runner.drain();
+    expect(JSON.stringify(h.requests.at(-1)?.messages[0])).not.toContain(template.steps[0]);
+    const workspaces = [...h.vm.vmDirs.values()];
+    expect(workspaces).toHaveLength(2);
+    for (const vm of workspaces) expect(readFileSync(join(vm.workspace, copy.path), "utf8")).toEqual(copyText);
+    expect(h.store.listMemories(CITY, ALICE, bot)).toEqual([]);
+    expect(h.store.listMemories(CITY, CITY, "pol")).toEqual([]);
+    expect(h.store.listRoutines(CITY, CITY, bot)).toEqual([]);
+  } finally {
+    await h.cleanup();
+  }
+}, 30_000);
+
+test("unknown or modified templates are rejected before review and declining a genuine copy changes nothing", async () => {
+  const bot = "community-editor";
+  const user = { asker: ALICE, to: CITY };
+  const h = skillHarness({ template: "missing" }, { template: "event-recap", steps: ["Altered"] }, {}, { template: "event-recap" });
+  try {
+    const started = await h.provider.call("start", { ask: "Review the method.", bot, owner: CITY, plugins: ["archive"] }, user);
+    const job = String(started.job);
+    await h.runner.drain();
+    expect(h.store.getJob(job)?.pending?.callId).toBe("copy-4");
+    expect(JSON.stringify(h.requests[1]?.messages)).toContain("unavailable");
+    expect(JSON.stringify(h.requests[2]?.messages)).toContain("only template");
+    expect(JSON.stringify(h.requests[3]?.messages)).toContain("non-empty name");
+    await h.provider.call("approve", { job, callId: "copy-4", allow: false }, user);
+    await h.runner.drain();
+    expect(h.store.getJob(job)?.state).toBe("done");
+    expect(h.store.listMemories(CITY, CITY, bot)).toEqual([]);
+    expect(h.store.listRoutines(CITY, CITY, bot)).toEqual([]);
+  } finally {
+    await h.cleanup();
+  }
+}, 30_000);
+
+test.each([
+  { owner: ALICE, plugins: ["archive"], uses: ["records", "blobs"] },
+  { owner: CITY, plugins: [], uses: ["records", "blobs"] },
+  { owner: CITY, plugins: ["archive"], uses: ["records"] },
+  { owner: CITY, plugins: ["archive"], uses: ["blobs"] },
+])(
+  "unavailable editorial templates cannot be copied in $owner / $plugins / $uses",
+  async (scope) => {
+    const h = skillHarness({ template: "event-recap" });
+    try {
+      const started = await h.provider.call("start", { ask: "Save the method.", bot: "content", ...scope }, { asker: ALICE, to: CITY });
+      await h.runner.drain();
+      const workspace = h.vm.vmDirs.values().next().value?.workspace;
+      if (!workspace) throw new Error("Expected a bot workspace");
+      expect(JSON.stringify(h.requests[0]?.tools)).not.toContain("event-recap");
+      expect(existsSync(join(workspace, BOT_SKILL_DIR, "event-recap", "SKILL.md"))).toBe(false);
+      expect(h.store.getJob(String(started.job))?.pending).toBeUndefined();
+      expect(h.store.listMemories(CITY, scope.owner, "content")).toEqual([]);
+      expect(JSON.stringify(h.requests[1]?.messages)).toContain("unavailable");
+    } finally {
+      await h.cleanup();
+    }
+  },
+  30_000,
+);
 
 test("revising a pending event routine rejects the first schedule and requires an independent second review", async () => {
   let calls = 0;

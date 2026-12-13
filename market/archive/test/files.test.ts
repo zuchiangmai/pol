@@ -126,7 +126,7 @@ const gateOf = () => {
   return { wait, release };
 };
 
-test.each(["local", "missing"])("only two %s articles read in the background while opened files bypass the queue", async (source) => {
+test.each(["local", "missing"])("queue at most two local articles and prioritize opened files with %s notes", async (source) => {
   const { device, api } = open();
   const gate = gateOf();
   const slides = new Uint8Array([80, 75, 3, 4]);
@@ -134,34 +134,52 @@ test.each(["local", "missing"])("only two %s articles read in the background whi
   const notes: string[] = [];
   const read = device.ctx.files.read.bind(device.ctx.files);
   const started: string[] = [];
-  const stop = source === "missing" ? api.sources.archive.subscribe(() => {}) : undefined;
+  const stop = api.sources.archive.subscribe(() => {});
+  const remote = new Map<string, Uint8Array>();
+  const local = source === "local";
+  const selected = `${HOST}~notes1`;
   try {
+    device.seed(HOST, { type: "arc/channel", key: "notes", to: CITY, body: { title: "Notes", about: "", status: "open" } });
+    device.seed(HOST, {
+      type: "arc/deck",
+      key: "notes1",
+      to: CITY,
+      body: { title: "Talk", pages: 1, files: [{ cid, type: "application/pdf", size: slides.length }] },
+    });
+    device.seed(HOST, { type: "arc/connect", key: "filed", to: CITY, body: { chan: `${HOST}~notes`, to: selected } });
     vi.spyOn(device.ctx.files, "read").mockImplementation(async (file) => {
       started.push(file);
+      if (remote.has(file)) return remote.get(file);
       if (notes.includes(file)) await gate.wait;
       return read(file);
     });
     for (const key of ["notes1", "notes2", "notes3", "notes4"]) {
       const bytes = articleBytes("en", { sections: [{ t: 0, slide: 1, paragraphs: [{ t: 0, text: key }] }] });
-      const file = source === "local" ? (await device.ctx.files.put(bytes, "application/json")).cid : key;
+      const file = local ? (await device.ctx.files.put(bytes, "application/json")).cid : key;
+      if (!local) remote.set(file, bytes);
       notes.push(file);
-      device.seed(HOST, { type: "arc/article", key, to: CITY, body: { deck: key, file, size: bytes.length, lang: "en" } });
+      device.seed(HOST, { type: "arc/article", key, to: CITY, body: { deck: `${HOST}~${key}`, file, size: bytes.length, lang: "en" } });
     }
     await device.settle();
-    expect(started).toHaveLength(2);
-    expect(new Set(started).size).toBe(2);
+    expect(started).toHaveLength(local ? 2 : 0);
+    expect(new Set(started).size).toBe(local ? 2 : 0);
     const opened = api.readFile(cid);
-    const targeted = device.model<ArchiveModel>("archive").loadLinkCaches?.(["link"]);
+    const model = device.model<ArchiveModel>("archive");
+    const targeted = model.loadLinkCaches?.(["link"]);
     await device.settle();
     expect(started).toEqual(expect.arrayContaining([cid, "link"]));
     expect(await opened).toEqual(slides);
     await targeted;
     gate.release();
     await device.settle();
-    expect(started.filter((file) => notes.includes(file)).sort()).toEqual([...notes].sort());
+    const requests = () => started.filter((file) => notes.includes(file)).sort();
+    expect(requests()).toEqual(local ? [...notes].sort() : []);
+    await model.loadTapes?.([idOf(selected)]);
+    await device.settle();
+    expect(requests()).toEqual(local ? [...notes].sort() : ["notes1"]);
   } finally {
     gate.release();
-    stop?.();
+    stop();
     device.dispose();
   }
 });

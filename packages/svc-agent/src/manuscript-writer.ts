@@ -1,7 +1,11 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  archiveCreditsOf,
   archiveDecksFromHeld,
+  archiveFromHeld,
+  archivePublicAccess,
+  calendarFromHeld,
   cleanManuscript,
   DeckArticles,
   type DeckFlipPoint,
@@ -10,9 +14,11 @@ import {
   isManuscript,
   type Manuscript,
   type ManuscriptBounds,
+  Materials,
   parseHeld,
   presentationFile,
   readTranscript,
+  resolveCityRef,
   Takes,
   type TranscriptSeg,
   transcriptGaps,
@@ -20,8 +26,9 @@ import {
   utf8,
   v02FromHeld,
 } from "@pol/app-kit";
-import { resolveCityDid } from "@pol/contract/city";
+import { type CityView, resolveCityDid } from "@pol/contract/city";
 import { compareCid } from "@pol/contract/projection";
+import type { HeldRecord } from "@pol/contract/records";
 import type { Storage } from "@pol/host";
 import { SvcFailure, type Who } from "@pol/svc-kit";
 import { type BlobRef, Cid, DRISL, toHex } from "@pol/zu";
@@ -41,10 +48,20 @@ const MANUSCRIPT_INITIAL_DELAY_MS = 180_000;
 const MANUSCRIPT_EVENT_DEBOUNCE_MS = 5_000;
 const MANUSCRIPT_CHUNK_CHARS = 12_000;
 const WATCHED_RECORD_TYPES: ReadonlySet<string> = new Set([
+  "arc/item",
   "arc/deck",
   "arc/flip",
   "arc/mark",
   "arc/hide",
+  "arc/connect",
+  "ev/event",
+  "ev/edit",
+  "ev/hosts",
+  "ev/review",
+  "ev/trash",
+  "ev/places",
+  "sola/auto",
+  "sola/account",
   "tape/take",
   "v02/link",
   "city/role",
@@ -156,6 +173,24 @@ export function readStoredBlob(storage: Storage, rawCid: string | undefined): Ui
   } catch {
     return undefined;
   }
+}
+
+export function publicRecordings(held: readonly HeldRecord[], view: CityView, v02: ReturnType<typeof v02FromHeld>) {
+  const publicItems = new Set(archiveFromHeld(held, view, v02).map((item) => item.cid));
+  const accepts = archivePublicAccess(held, view, calendarFromHeld(held, view, v02), (key) => resolveCityRef(view, v02.here(key)));
+  const restrictedTakes = new Set(
+    parseHeld(held, Materials, view.did)
+      .filter((item) => item.key.startsWith("tape-") && !publicItems.has(item.cid))
+      .map((item) => `${item.by}~${item.key.slice(5)}`),
+  );
+  return v02.with(Takes, parseHeld(held, Takes, view.did)).filter((take) => {
+    const ref = `${take.by}~${take.key}`;
+    return (
+      !take.archived &&
+      !restrictedTakes.has(ref) &&
+      accepts(resolveCityDid(view, take.by), [ref, `${take.by}~tape-${take.key}`], take.body.event, Takes.type)
+    );
+  });
 }
 
 export class ManuscriptWriterScheduler {
@@ -287,6 +322,9 @@ export class ManuscriptWriterScheduler {
     if (this.disposed || view.closed) return 0;
     const held = await queryMany([
       { to: this.city, type: "arc/*" },
+      { to: this.city, type: "ev/*" },
+      { to: this.city, type: "sola/auto" },
+      { to: this.city, type: "sola/account" },
       { to: this.city, type: "tape/take" },
       { to: this.city, by: this.city, type: "v02/link" },
     ]);
@@ -296,7 +334,9 @@ export class ManuscriptWriterScheduler {
     const byChrono = <T extends { readonly at: number; readonly cid: string }>(a: T, b: T): number =>
       a.at - b.at || compareCid(a.cid, b.cid);
     const chronoFlips = [...parseHeld(held, DeckFlips, this.city)].sort(byChrono);
-    const articles = [...parseHeld(held, DeckArticles, this.city)].filter((a) => a.by === this.city).sort(byChrono);
+    const articles = [...parseHeld(held, DeckArticles, this.city)]
+      .filter((a) => a.by === this.city || (a.body.lang.trim() !== "" && view.residents.includes(resolveCityDid(view, a.by))))
+      .sort(byChrono);
     const published = new Map<string, Map<string, (typeof articles)[number]>>();
     for (const article of articles) {
       const key = v02.here(article.body.deck);
@@ -304,11 +344,13 @@ export class ManuscriptWriterScheduler {
       byLang.set(translationLang(article.body.lang.trim()), article);
       published.set(key, byLang);
     }
-    const takes = v02.with(Takes, parseHeld(held, Takes, this.city));
+    const takes = publicRecordings(held, view, v02);
     const takesByRef = new Map<string, (typeof takes)[number]>();
     for (const tk of takes) {
-      takesByRef.set(`${tk.by}~${tk.key}`, tk);
-      takesByRef.set(`${resolveCityDid(view, tk.by)}~${tk.key}`, tk);
+      const ref = `${tk.by}~${tk.key}`;
+      const owner = resolveCityDid(view, tk.by);
+      takesByRef.set(ref, tk);
+      takesByRef.set(`${owner}~${tk.key}`, tk);
     }
     let processed = 0;
     for (const deck of visibleDecks) {
@@ -332,10 +374,10 @@ export class ManuscriptWriterScheduler {
       if (!transcript?.segs.length) continue;
       const duration = matchedTake.body.parts?.reduce((end, part) => Math.max(end, part.t0 + part.dur), 0);
       if (duration && transcriptGaps(transcript.segs, duration).some((gap) => gap.endMs === duration)) continue;
-      const primaryLang = detectPrimaryLanguage(transcript.segs);
+      const primaryLang = existing.has("en") ? "en" : existing.has("zh-Hans") ? "zh-Hans" : detectPrimaryLanguage(transcript.segs);
       const secondaryLang = primaryLang === "zh-Hans" ? "en" : "zh-Hans";
-      const required = primaryLang === "zh-Hans" ? ["", "zh-Hans", "en"] : ["", "zh-Hans"];
-      if (required.every((lang) => existing.has(lang))) continue;
+      const required = [primaryLang, secondaryLang];
+      if (existing.has("") || required.every((lang) => existing.has(lang))) continue;
       if (
         required.some((lang) => !existing.has(lang) && storage.existing(this.city)?.atPath("arc/article", articleKey(deckRef, lang)).length)
       )
@@ -444,7 +486,16 @@ export class ManuscriptWriterScheduler {
           const key = articleKey(deckRef, lang);
           if (storage.existing(this.city)?.atPath("arc/article", key).length) throw new ManuscriptStopped();
           claim.beginWrite(lang, kept.cid);
-          const receipt = await citySigner.putRecord("arc/article", key, { deck: deckRef, lang, file: kept.cid, size: kept.size, blob });
+          const credits = archiveCreditsOf(existing.get(primaryLang)?.body);
+          const receipt = await citySigner.putRecord("arc/article", key, {
+            deck: deckRef,
+            lang,
+            ...(credits.creator ? { creator: [...credits.creator] } : {}),
+            ...(credits.creditText ? { creditText: credits.creditText } : {}),
+            file: kept.cid,
+            size: kept.size,
+            blob,
+          });
           if (this.disposed || !claim.renew()) throw new ManuscriptStopped();
           if (receipt.stat !== "ok") {
             claim.rejectWrite(lang);

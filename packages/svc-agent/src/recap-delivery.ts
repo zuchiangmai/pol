@@ -3,6 +3,7 @@ import {
   type RecapSource,
   readRecapEdition,
   readTranscript,
+  recapProse,
   type TranscriptSeg,
   transcriptBytes,
   transcriptGaps,
@@ -10,8 +11,9 @@ import {
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { formatClock } from "./manuscript-compose.ts";
+import { readRanges } from "./recap-reading.ts";
 import { sourceTranscript } from "./recap-transcript.ts";
-import type { DeliverableItem } from "./store.ts";
+import type { AgentEventRow, DeliverableItem } from "./store.ts";
 
 const captionPath = "inputs/recap-captions.json";
 
@@ -58,10 +60,36 @@ export function recapCaptions(store: HostAttachmentStore, job: string) {
   return readTranscript(bytes)?.segs;
 }
 
+function readingLines(segs: readonly TranscriptSeg[]) {
+  const turns: { t: number; end: number; speaker: string; text: string }[] = [];
+  for (const seg of segs) {
+    const text = normalize(seg.text);
+    if (!text) continue;
+    const speaker = seg.sp ?? "";
+    const last = turns.at(-1);
+    if (
+      last &&
+      last.speaker === speaker &&
+      seg.t - last.end <= 1500 &&
+      seg.t - last.t < 15_000 &&
+      last.text.length + text.length < 320 &&
+      !/[.?!。！？][”’"」』)]?$/u.test(last.text)
+    ) {
+      const separator =
+        /[\p{Script=Han}\p{Script=Katakana}]$/u.test(last.text) && /^[\p{Script=Han}\p{Script=Katakana}]/u.test(text) ? "" : " ";
+      last.text += separator + text;
+      last.end = seg.t + seg.d;
+    } else {
+      turns.push({ t: seg.t, end: seg.t + seg.d, speaker, text });
+    }
+  }
+  return turns.map((s) => `[${formatClock(s.t)}] ${s.speaker ? `${s.speaker} · ` : ""}${s.text}`);
+}
+
 export function recordingFile(store: HostAttachmentStore, job: string) {
   const segs = recapCaptions(store, job);
   if (!segs?.length) return;
-  const lines = segs.map((s) => `[${formatClock(s.t)}] ${s.sp ? `${s.sp} · ` : ""}${s.text.replace(/\s+/gu, " ").trim()}`);
+  const lines = readingLines(segs);
   const file = { path: "inputs/recording.txt", bytes: new TextEncoder().encode(lines.join("\n")) };
   store.stageFiles(job, [file]);
   return {
@@ -71,6 +99,7 @@ export function recordingFile(store: HostAttachmentStore, job: string) {
       segmentCount: segs.length,
       path: `/workspace/${file.path}`,
       readThrough: formatClock(segs.at(-1)?.t ?? 0),
+      readRanges: readRanges(lines),
       ...(file.bytes.length <= 8000 ? { lines } : {}),
     },
   };
@@ -107,38 +136,106 @@ function matchesQuote(spoken: readonly TranscriptSeg[], time: number, text: stri
   });
 }
 
+function checkArticleText(value: unknown) {
+  if (typeof value !== "string") return;
+  if (/^\s*(?:\[|【|<|（|\()\s*(?:插图占位|待补图|待插图|图片占位|insert (?:image|photo|figure)|image placeholder|todo:)/iu.test(value))
+    throw new Error("Replace the placeholder with a supplied image block or finish the paragraph.");
+}
+
+export function recapArchiveUrl(site: string | undefined, material: Uint8Array | undefined) {
+  if (!site || !material || !URL.canParse(site)) return;
+  const host = new URL(site);
+  if (host.protocol !== "https:" || host.username || host.password) return;
+  const path = asObject(JSON.parse(new TextDecoder().decode(material)))?.archivePath;
+  if (typeof path !== "string" || !/^\/archive\/e\/[a-z0-9-]+$/i.test(path)) return;
+  return new URL(path, host.origin).href;
+}
+
+type ReadAttempts = () => readonly Pick<AgentEventRow, "seq" | "kind" | "data">[];
+
+function submittedDraft(read: ReadAttempts, edition: unknown, seq?: number) {
+  const events = read();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (!event || event.kind === "routine") return;
+    if (event.kind !== "tool_call" || (seq !== undefined && seq !== event.seq)) continue;
+    const call = asObject(JSON.parse(event.data));
+    const input = asObject(call?.input);
+    if (call?.tool !== "deliver_draft" || input?.kind !== "post_article") continue;
+    const body = asObject(input.body);
+    if (body?.edition === edition && Array.isArray(body?.blocks)) return { seq: event.seq, body };
+  }
+}
+
+function correctedDraft(request: Record<string, unknown>, read: ReadAttempts): Record<string, unknown> {
+  const { edition, revise } = request;
+  const attempt = typeof revise === "number" && Number.isSafeInteger(revise) && submittedDraft(read, edition, revise);
+  if (!attempt) throw new Error("That draft version is unavailable for this edition and the current event materials.");
+  const fixes = asArray(request.corrections);
+  if (!fixes?.length || fixes.length > 360 || request.blocks !== undefined) throw new Error("Send corrections for specific blocks only.");
+  const blocks = [...(asArray(attempt.body.blocks) ?? [])];
+  const changed = new Set<number>();
+  for (const item of fixes) {
+    const fix = asObject(item);
+    const index = typeof fix?.block === "number" ? fix.block - 1 : -1;
+    const old = asObject(blocks[index]);
+    if (!fix || !old || changed.has(index)) throw new Error("Use an existing block number once per correction.");
+    changed.add(index);
+    const { block, ...fields } = fix;
+    blocks[index] = { ...old, ...fields };
+  }
+  return { ...attempt.body, blocks };
+}
+
 export function bindRecapEdition(
   source: RecapSource,
   raw: unknown,
   previous: readonly DeliverableItem[],
   segs: readonly TranscriptSeg[] | undefined,
+  read: ReadAttempts = () => [],
+  archiveUrl?: string,
 ) {
-  const body = asObject(raw);
+  const request = asObject(raw);
+  const body = request && request.revise !== undefined ? correctedDraft(request, read) : request;
   if (!segs?.length || !body) throw new Error("Read the session transcript before delivering either edition.");
   const spoken = segs.filter((s) => s.text.trim()).sort((a, b) => a.t - b.t);
   if (!spoken.length) throw new Error("This recording contains no speech.");
   if (previous.some((item) => readRecapEdition(item.body, source)?.edition === body.edition))
     throw new Error("That edition has already been submitted. Deliver the other edition.");
   if (body.edition === "manuscript") return sourceTranscript(source, spoken);
-  const blocks = (asArray(body.blocks) ?? []).map((rawBlock) => {
+  checkArticleText(body.lead);
+  const issues: string[] = [];
+  const inputBlocks = asArray(body.blocks) ?? [];
+  if (inputBlocks.length > 360) throw new Error("Use up to 360 blocks per article.");
+  const blocks = inputBlocks.map((rawBlock, index) => {
     const b = asObject(rawBlock);
     if (!b) throw new Error("Use a structured content block.");
+    checkArticleText(b.text);
+    checkArticleText(b.caption);
+    if (b.cover !== undefined && (typeof b.cover !== "boolean" || (b.kind !== "image" && b.kind !== "figure")))
+      throw new Error("Use cover only on an image from this event.");
     const timeLabel = typeof b.timeLabel === "string" ? b.timeLabel.trim().replace(/^\[([\d:]+)\]$/, "$1") : b.timeLabel;
     if (timeLabel !== undefined || b.kind === "quote") {
-      const time = seconds(timeLabel);
-      if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
-        throw new Error("Use a timestamp from an actual spoken segment of this recording.");
-      if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text)))
-        throw new Error("Use an exact quotation at its actual recording time or convert it to a paraphrased paragraph.");
+      try {
+        const time = seconds(timeLabel);
+        if (!Number.isSafeInteger(time) || !spoken.some((cue) => covers(cue, time)))
+          throw new Error("Use a timestamp from an actual spoken segment of this recording.");
+        if (b.kind === "quote" && (typeof b.text !== "string" || !matchesQuote(spoken, time, b.text)))
+          throw new Error("Use an exact quotation at its actual recording time or convert it to a paraphrased paragraph.");
+      } catch (error) {
+        issues.push(`block ${index + 1}: ${error instanceof Error ? error.message : "Check this time."}`);
+      }
     }
     if (b.slide !== undefined && !source.pictures.some((p) => p.slide === b.slide))
       throw new Error("Use the slide number of a supplied picture.");
     if (b.kind === "image" || b.kind === "figure") {
       const p = typeof b.asset === "number" ? source.pictures[b.asset - 1] : source.pictures.find((p) => p.cid === b.cid);
       if (!p) throw new Error("Choose the asset number of a picture listed in session.json.");
+      if (b.slide !== undefined && b.slide !== p.slide) throw new Error("Match the slide number to the selected image.");
       return {
         kind: "image",
         cid: p.cid,
+        ...(typeof b.cover === "boolean" ? { cover: b.cover } : {}),
         mime: p.mime,
         size: p.size,
         ...(p.slide ? { slide: p.slide } : {}),
@@ -148,17 +245,32 @@ export function bindRecapEdition(
     }
     return { kind: b.kind, text: b.text, level: b.level, timeLabel, cite: b.cite, slide: b.slide };
   });
-  const result = { edition: body.edition, title: body.title, lead: body.lead, blocks };
+  if (issues.length) {
+    const base = submittedDraft(read, body.edition, typeof request?.revise === "number" ? request.revise : undefined);
+    const hint = base
+      ? ` Resubmit this edition with body {edition:"${body.edition}",revise:${base.seq},corrections:[{block:NUMBER,timeLabel:"m:ss"}]}. Use original 1-based block numbers. Include all fixes against that version. Copy exact times from the recording. Change translated quotes to attributed paragraphs using kind and text.`
+      : "";
+    throw new Error(issues.slice(0, 24).join(" ") + hint);
+  }
+  const includeSource = archiveUrl && !blocks.some((b) => typeof b.text === "string" && b.text.includes(archiveUrl));
+  if (includeSource && blocks.length >= 360) throw new Error("Leave one block for the event source link.");
+  const result = {
+    edition: body.edition,
+    title: body.title,
+    lead: body.lead,
+    blocks,
+  };
   const draft = readRecapEdition(JSON.stringify(result), source);
   if (!draft)
     throw new Error(
-      "Use edition manuscript for Slides + Transcript, or story for an Edited Article with paragraphs, at least one supplied image and timestamps on quotes.",
+      "Use manuscript for the slide transcript. For story, include prose, an inline picture and accurate quote times. Choose at most one separate cover.",
     );
   const prose = draft.blocks
     .filter((b) => b.kind === "paragraph" || b.kind === "quote")
-    .map((b) => b.text)
+    .map((b) => recapProse(b.text))
     .join(" ");
-  if (normalize(prose) === normalize(spoken.map((s) => s.text).join(" ")))
+  if (normalize(prose) === normalize(spoken.map((s) => recapProse(s.text)).join(" ")))
     throw new Error("Write a distinct Edited Article using the talk as evidence.");
+  if (includeSource && archiveUrl) return { ...draft, blocks: [...draft.blocks, { kind: "paragraph" as const, text: archiveUrl }] };
   return draft;
 }

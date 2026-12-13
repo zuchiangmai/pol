@@ -24,7 +24,6 @@ import {
   resolveCityRef,
   resolveRecordSlug,
   type Take,
-  Takes,
   transcriptGaps,
   v02FromHeld,
 } from "@pol/app-kit";
@@ -34,7 +33,7 @@ import { createStorageCityReader, loadFoldedCityView } from "./city-reader.ts";
 import { type InspectDeckOptions, inspectDeckFile, inspectPresentationLink, pdfPurpose } from "./deck-audio.ts";
 import { inPeriod } from "./event-request.ts";
 import { sha256Hex } from "./manuscript-compose.ts";
-import { buildTranscriptPromptLines, hasStoredBlob, readStoredBlob } from "./manuscript-writer.ts";
+import { buildTranscriptPromptLines, hasStoredBlob, publicRecordings, readStoredBlob } from "./manuscript-writer.ts";
 import { slideSample } from "./recap-transcript.ts";
 import { SessionTaintTracker } from "./taint.ts";
 import { detectMediaMime } from "./tools.ts";
@@ -56,6 +55,7 @@ interface Candidate {
   readonly id: string;
   readonly event: string;
   readonly eventTitle: string;
+  readonly path: string;
   readonly recording: Recording;
   readonly deck: Item<Slides>;
   readonly deckRef: string;
@@ -81,7 +81,7 @@ export interface RecapOptions {
   readonly manual: boolean;
   readonly review?: boolean;
   readonly selection?: string | undefined;
-  readonly history: readonly { id: string; state: string }[];
+  readonly history: readonly { id: string; state: string; from?: readonly string[] }[];
   readonly keepBlob?: InspectDeckOptions["keepBlob"];
   readonly read?: InspectDeckOptions["read"];
   readonly event?: string | undefined;
@@ -102,6 +102,7 @@ const watchedTypes = [
   "arc/flip",
   "arc/article",
   "arc/mark",
+  "arc/connect",
   "arc/hide",
   "tape/take",
   "v02/link",
@@ -239,7 +240,8 @@ interface EventEntry {
   readonly recording?: string;
   readonly slides?: string;
 }
-type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review">;
+type ScanOptions = Pick<RecapOptions, "storage" | "city" | "now" | "delay" | "manual" | "since" | "is" | "review"> &
+  Partial<Pick<RecapOptions, "history">>;
 interface Search {
   readonly slug?: string | undefined;
   readonly period?: string | undefined;
@@ -248,7 +250,8 @@ interface Search {
   readonly event?: string | undefined;
   readonly includeLinked?: boolean;
 }
-async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
+const MAX_SESSION_PHOTOS = 12;
+async function recapCandidates(opts: ScanOptions, filter: Search = {}, photosFor: "current" | "schedule" | RecapSource = "current") {
   const { storage, city, now, delay, manual, since } = opts;
   const version = recapVersion(storage, city);
   const { reader, queryMany } = createStorageCityReader(storage, city, "event-recap", new SessionTaintTracker(), now);
@@ -302,9 +305,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
     )
       blocked.add(here(mark.key));
   }
-  const takes = old
-    .with(Takes, parseHeld(held, Takes, city))
-    .filter((t) => !t.archived && !blocked.has(ref(t)) && (!t.body.end || t.body.end <= now));
+  const takes = publicRecordings(held, view, old).filter((t) => !blocked.has(ref(t)) && (!t.body.end || t.body.end <= now));
   const files = archiveFilesFromHeld(held, view, old).filter((f) => !f.body.private && !f.archived);
   const decks = archiveDecksFromHeld(held, view, old).filter((d) => !d.body.private && !d.archived);
   function byLink<T>(rows: readonly T[], link: (item: T) => string | undefined) {
@@ -477,28 +478,37 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
       if (!recording || (!deck.body.files.length && !url)) continue;
       const transcript = recording.transcript;
       if (!transcript && !recording.audio) continue;
-      const attached = photos
-        .filter(
-          (p) =>
-            ((recordings.length === 1 && eventDecks.length === 1) ||
-              p.body.from?.some((r) => here(r) === recording.ref || here(r) === deckRef)) &&
-            !deck.body.files.some((f) => f.cid === p.body.file.cid),
-        )
-        .slice(0, 12);
+      const eligible = photos.filter(
+        (p) =>
+          ((recordings.length === 1 && eventDecks.length === 1) ||
+            p.body.from?.some((r) => here(r) === recording.ref || here(r) === deckRef)) &&
+          !deck.body.files.some((f) => f.cid === p.body.file.cid),
+      );
+      let attached = photosFor === "schedule" ? eligible.slice(0, MAX_SESSION_PHOTOS) : eligible.slice(-MAX_SESSION_PHOTOS);
       if (!manual && Math.max(ev.body.end, recording.at, deck.at, ...attached.map((f) => f.at)) < since) continue;
-      const id = sha256Hex(
-        JSON.stringify([
-          city,
-          event,
-          recording.ref,
-          transcript ?? recording.parts ?? recording.audio?.cid,
-          ...(transcript && recording.parts ? [recording.parts, recording.durationMs] : []),
-          deckRef,
-          ...(url ? [deck.cid] : []),
-          deck.body.files.map((f) => f.cid),
-          attached.map((f) => f.body.file.cid),
-        ]),
-      ).slice(0, 32);
+      const sessionId = (selectedPhotos: typeof eligible) =>
+        sha256Hex(
+          JSON.stringify([
+            city,
+            event,
+            recording.ref,
+            transcript ?? recording.parts ?? recording.audio?.cid,
+            ...(transcript && recording.parts ? [recording.parts, recording.durationMs] : []),
+            deckRef,
+            ...(url ? [deck.cid] : []),
+            deck.body.files.map((f) => f.cid),
+            selectedPhotos.map((f) => f.body.file.cid),
+          ]),
+        ).slice(0, 32);
+      const priorPhotos = (refs: readonly string[]) => eligible.filter((p) => refs.includes(`${p.by}~${p.key}`));
+      if (typeof photosFor === "object" && sessionId(attached) !== photosFor.id) attached = priorPhotos(photosFor.from);
+      if (
+        photosFor === "schedule" &&
+        !manual &&
+        opts.history?.some(({ from, id }) => from?.[0] === recording.ref && from[1] === deckRef && sessionId(priorPhotos(from)) === id)
+      )
+        continue;
+      const id = sessionId(attached);
       const article = articleState(deck, speakers, explicit ? recording.take?.by : undefined);
       const missingMedia =
         deck.body.files.some((f) => !hasStoredBlob(storage, f.cid, f.size)) ||
@@ -536,6 +546,7 @@ async function recapCandidates(opts: ScanOptions, filter: Search = {}) {
           id,
           event,
           eventTitle: ev.body.title,
+          path: basics.path,
           recording,
           deck,
           deckRef,
@@ -617,26 +628,38 @@ export async function recapStillPublic(
   const snapshot = await recapCandidates(
     { ...opts, delay: 0, since: 0, manual: false, review: source.reviewOnly === true },
     { event: source.event },
+    phase === "delivery" ? "current" : source,
   );
   return (
     !!snapshot &&
     snapshot.version === recapVersion(opts.storage, opts.city) &&
     snapshot.candidates.some(
-      (item) => item.event === source.event && item.id === source.id && (phase === "history" || item.article === "missing"),
+      (item) =>
+        item.event === source.event &&
+        item.id === source.id &&
+        (phase === "history" || item.article === "missing") &&
+        source.pictures.every(
+          (p) => p.slide !== undefined || item.photos.some((f) => f.body.file.cid === p.cid && `${f.by}~${f.key}` === p.ref),
+        ),
     )
   );
 }
 
-export async function nextRecap(opts: RecapOptions): Promise<RecapInput | undefined> {
+export async function nextRecap(opts: RecapOptions, previous?: RecapSource): Promise<RecapInput | undefined> {
   const { storage, city, manual } = opts;
-  const snapshot = await recapCandidates(opts, { event: opts.event });
+  const snapshot = await recapCandidates(
+    opts,
+    { event: previous?.event ?? opts.event },
+    previous || opts.selection || opts.review ? "current" : "schedule",
+  );
   if (!snapshot) return;
   const { version, candidates, held, office, here } = snapshot;
   let deckFailure: Error | undefined;
   for (const candidate of candidates) {
     const { id, recording, deckRef, event } = candidate;
-    if ((opts.selection && id !== opts.selection) || candidate.article !== "missing" || (candidate.url && (!opts.read || !opts.selection)))
-      continue;
+    if (previous && id !== previous.id && (recording.ref !== previous.from[0] || deckRef !== previous.from[1])) continue;
+    if (opts.selection && id !== opts.selection) continue;
+    if (candidate.article !== "missing" || (candidate.url && (!opts.read || id !== (previous?.id ?? opts.selection)))) continue;
     const past = opts.history.filter((h) => h.id === id);
     if (past.length && (!manual || past.some((h) => h.state !== "failed" && h.state !== "stopped"))) continue;
     const take = recording.take;
@@ -686,6 +709,7 @@ export async function nextRecap(opts: RecapOptions): Promise<RecapInput | undefi
     const material = JSON.stringify(
       {
         eventTitle: candidate.eventTitle,
+        archivePath: candidate.path,
         session: recording.title,
         slides: candidate.deck.body.title,
         pictures: media.visuals,

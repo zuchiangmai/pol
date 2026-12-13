@@ -10,7 +10,6 @@ import {
   recapSource,
   s,
 } from "@pol/app-kit";
-import { articleToThreadSegments } from "./article.ts";
 import type { ArticleBlock, PostDraft } from "./model.ts";
 import { cleanDraft, DraftStore, hydrateDraft, storedDraft } from "./pod-store.ts";
 import type { PostCtx } from "./studio.ts";
@@ -79,6 +78,7 @@ function recapDraft(source: RecapSource, edition: RecapEdition & { title: string
     return {
       id: `block-${i}`,
       kind: b.kind,
+      ...(b.kind === "image" && b.cover !== undefined ? { cover: b.cover } : {}),
       ...(b.text ? { text: b.text } : {}),
       ...(b.caption ? { caption: b.caption } : {}),
       ...(b.timeLabel ? { timeLabel: b.timeLabel } : {}),
@@ -100,10 +100,11 @@ function recapDraft(source: RecapSource, edition: RecapEdition & { title: string
     blocks,
     event: source.event,
     from: source.from,
+    segments: [],
     targets: [],
     updatedAt: at,
   };
-  return cleanDraft({ ...draft, segments: articleToThreadSegments(draft, at) }, at);
+  return cleanDraft(draft, at);
 }
 
 export function recapInbox(
@@ -208,7 +209,10 @@ export function recapInbox(
         result.profile !== "writing"
       )
         continue;
-      const source = manualSource(result.events.find((e) => e.kind === "routine")?.data ?? "", owner === city && result.bot === RECAP_BOT);
+      const source = manualSource(
+        result.events.findLast((e) => e.kind === "routine")?.data ?? "",
+        owner === city && result.bot === RECAP_BOT,
+      );
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;
       const pair = recapEditions(result.deliverables ?? [], source);
@@ -273,8 +277,7 @@ export function recapInbox(
     start(match ? undefined : job);
     if (!match) return {};
     const draft = (kind: RecapEdition["edition"]) => opts.drafts().find((d) => d.id === `recap-${match.recap}-${kind}` && !d.withdrawn);
-    const manuscript = draft("manuscript");
-    const draftId = (edition ? draft(edition) : manuscript?.transcriptSlides ? manuscript : (draft("story") ?? manuscript))?.id;
+    const draftId = (edition ? draft(edition) : (draft("story") ?? draft("manuscript")))?.id;
     return draftId ? { draftId } : {};
   };
 }

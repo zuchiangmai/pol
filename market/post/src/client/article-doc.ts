@@ -1,7 +1,7 @@
 import { newKey } from "@pol/app-kit";
 import type { JSONContent } from "@tiptap/react";
 import { createElement, Fragment, type ReactNode } from "react";
-import type { ArticleBlock, ArticleFigureWidth, MediaAttachment } from "../model.ts";
+import { ARTICLE_BLOCK_LIMIT, type ArticleBlock, type ArticleFigureWidth, articleParts, type MediaAttachment } from "../model.ts";
 
 function escHtml(raw: string): string {
   return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -186,7 +186,9 @@ export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): 
 
   const content: JSONContent[] = [];
 
-  for (const b of blocks) {
+  const { body } = articleParts(blocks);
+  let extraParagraphs = ARTICLE_BLOCK_LIMIT - blocks.length;
+  for (const b of body) {
     if (b.kind === "divider") {
       content.push({
         type: "horizontalRule",
@@ -251,7 +253,10 @@ export function blocksToTiptapDoc(blocks: readonly ArticleBlock[] | undefined): 
       continue;
     }
 
-    const subParas = (b.text ?? "").split(/\n{2,}/);
+    const text = b.text ?? "";
+    const parts = text.split(/\n{2,}/);
+    const subParas = b.timeLabel || parts.length - 1 > extraParagraphs ? [text] : parts;
+    extraParagraphs -= subParas.length - 1;
     for (const sp of subParas) {
       const inline = plainTextToInlineNodes(sp);
       content.push({
@@ -322,18 +327,20 @@ function serializeInlineNodes(nodes: readonly JSONContent[] | undefined): {
 
 export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: readonly ArticleBlock[]): ArticleBlock[] {
   const topNodes = doc.content ?? [];
-  const out: ArticleBlock[] = [];
-  const prevById = new Map((prevBlocks ?? []).map((b) => [b.id, b]));
+  const { cover, body } = articleParts(prevBlocks);
+  const out: ArticleBlock[] = cover ? [cover] : [];
+  const prevById = new Map(body.map((b) => [b.id, b]));
+  const used = new Set(out.map((b) => b.id));
   let seq = 1;
-  const nextId = (prefix: string, idx: number): string => {
-    const candidate = prevBlocks?.[idx];
-    if (candidate && !out.some((x) => x.id === candidate.id)) {
-      return candidate.id;
-    }
-    return newKey(now + seq++, prefix);
+  const nextId = (prefix: string, idx: number, figureId?: string): string => {
+    const candidate = body[idx];
+    let id = figureId || (candidate?.kind === "image" ? undefined : candidate?.id);
+    while (!id || used.has(id)) id = newKey(now + seq++, prefix);
+    used.add(id);
+    return id;
   };
 
-  for (let i = 0; i < topNodes.length && out.length < 120; i++) {
+  for (let i = 0; i < topNodes.length; i++) {
     const node = topNodes[i];
     if (!node) continue;
 
@@ -350,7 +357,7 @@ export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: re
       const media = parseFigureMedia(attrs.mediaJson);
       if (!media) continue;
       const gallery = parseFigureGallery(attrs.galleryJson);
-      const rawId = typeof attrs.blockId === "string" && attrs.blockId.trim() ? attrs.blockId.trim() : nextId("bi", i);
+      const rawId = nextId("bi", i, typeof attrs.blockId === "string" ? attrs.blockId.trim() : undefined);
       const prev = prevById.get(rawId);
       const width: ArticleFigureWidth = attrs.width === "wide" ? "wide" : "column";
       const caption = typeof attrs.caption === "string" ? attrs.caption : "";
@@ -360,6 +367,7 @@ export function tiptapDocToBlocks(doc: JSONContent, now: number, prevBlocks?: re
         id: rawId,
         kind: "image",
         media,
+        ...(prev?.cover === false ? { cover: false } : {}),
         ...(gallery.length > 0 ? { gallery } : {}),
         width,
         ...(caption ? { caption } : {}),

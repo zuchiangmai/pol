@@ -1,5 +1,11 @@
 import { parseRef, ref } from "@pol/app-kit";
-import { type MaterialItem, materialEvent, type PostDraft } from "./model.ts";
+import { type MaterialItem, materialEvent, type PostDraft, type SocialPlatform } from "./model.ts";
+
+export const ARTICLE_TARGET_ERROR = "Choose a platform that supports articles.";
+
+export function supportsDraft(draft: PostDraft, platform: SocialPlatform): boolean {
+  return platform === "x" || !recapEdition(draft).edition;
+}
 
 export interface RecapEdition {
   readonly edition?: "story" | "manuscript";

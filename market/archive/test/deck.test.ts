@@ -634,17 +634,20 @@ describe("slide transcript (arc/deck), collaborative flips (arc/flip), and AI tr
   });
 });
 
-test("a transcript opens on the reader's last choice, else on a kept translation in the interface language, else on the original", () => {
+test("a transcript opens on an available language even after a legacy preference for the raw transcript", () => {
   const kept = new Map([
     ["zh-Hans", 1],
     ["en", 1],
   ]);
-  expect(firstLang(kept, "", "zh-Hans")).toBe("");
+  expect(firstLang(kept, "", "zh-Hans")).toBe("zh-Hans");
   expect(firstLang(kept, "en", "zh-Hans")).toBe("en");
   expect(firstLang(kept, "zh", "en")).toBe("zh-Hans");
   expect(firstLang(kept, "fr", "zh-Hans")).toBe("zh-Hans");
   expect(firstLang(kept, undefined, "zh")).toBe("zh-Hans");
-  expect(firstLang(kept, undefined, "fr")).toBe("");
+  expect(firstLang(kept, undefined, "fr")).toBe("en");
+  expect(firstLang(new Set(["ja", "th"]), "", "de")).toBe("ja");
+  expect(firstLang(new Set(["en", "zh-Hant"]), undefined, "zh-Hant-HK")).toBe("zh-Hant");
+  expect(firstLang(new Set(["en", "zh-Hans"]), undefined, "zh-Hant")).toBe("zh-Hans");
   expect(firstLang(new Map(), undefined, "zh-Hans")).toBe("");
 });
 

@@ -16,7 +16,7 @@ import {
 } from "./card.tsx";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHrefById } from "./lib/routes.ts";
-import { clock } from "./lib/tape.ts";
+import { clock, useRecordingFiles } from "./lib/tape.ts";
 
 type QuickProps = EntryProps<"desk.quick", ArchiveCardFace, never, "archive">;
 
@@ -44,11 +44,7 @@ export function ArchiveRecordingsQuick({ item, go, useArchive, useFile, loadTape
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
 
-  useEffect(() => {
-    if (!loadTapes) return;
-    const missing = recordings.map((r) => r.b.take).filter((id) => id !== "" && !w.tapes.has(id));
-    if (missing.length > 0) void loadTapes(missing);
-  }, [recordings, w.tapes, loadTapes]);
+  useRecordingFiles(w, cur?.b, loadTapes);
 
   const tracks = cur?.tracks ?? [];
   const activeTrack = tracks.find((tr) => tr.code === langCode) ?? tracks[0];

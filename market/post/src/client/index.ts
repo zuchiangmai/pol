@@ -3,6 +3,7 @@ import { domain } from "@pol/locale/words";
 import { bindUnwrappedCommands, namesCell } from "@pol/ui/helpers";
 import type { Context } from "cordis";
 import { articleToThreadSegments } from "../article.ts";
+import { supportsDraft } from "../bridge-pairs.ts";
 import type {
   CreateDeckDraftInput,
   InsTheme,
@@ -66,7 +67,7 @@ export function apply(ctx: Context): void {
     footer: string,
     resolveUrl?: (cid: string, mime: string) => string | undefined,
   ): Promise<MediaAttachment[] | undefined> => {
-    if (!draft.targets.some((tg) => tg.platform === "ins")) return undefined;
+    if (!supportsDraft(draft, "ins") || !draft.targets.some((tg) => tg.platform === "ins")) return undefined;
     if (draftHasVideo(draft)) return undefined;
     const carouselSegments = draft.format === "article" ? articleToThreadSegments(draft, draft.updatedAt || Date.now()) : draft.segments;
     const allAttached = carouselSegments.flatMap((s) => s.media);

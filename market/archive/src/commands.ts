@@ -14,6 +14,7 @@ import {
   defineCommands,
   hashCommandInput,
   type Infer,
+  isManuscript,
   type Manuscript,
   manuscriptMarkdown,
   manuscriptProblems,
@@ -27,6 +28,7 @@ import {
   translationLang,
   utf8,
 } from "@pol/app-kit";
+import { legacyCityPair, manuscriptKeys, manuscriptLang, manuscriptStatus } from "./article-languages.ts";
 import { CatalogBody, catalogFields, TidyInput } from "./catalog.ts";
 import type { ArcCard, ArcFlip, Archive, ArcKind, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { PREVIEW_PAGES } from "./model.ts";
@@ -89,7 +91,12 @@ interface ArchiveCommandOps {
   saveFlips(blockId: string, flips: readonly ArcFlip[], end: number): Promise<void>;
   setCredits(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
   saveArticle(blockId: string, lang: string, article: Manuscript, credits?: CreatorCredits): Promise<void>;
-  translateTake(takeId: string, lang: string, stop?: AbortSignal): Promise<{ readonly done: number; readonly total: number }>;
+  translateTake(
+    takeId: string,
+    lang: string,
+    stop?: AbortSignal,
+    part?: "transcript" | "article",
+  ): Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake(takeId: string, mode?: TranscriptMode): Promise<void>;
   transcriptVersions(takeId: string): Promise<{ previous: TranscriptFile; current: TranscriptFile }>;
   importTranscript(takeId: string, captions: string): Promise<number>;
@@ -435,7 +442,12 @@ const rangeArgs = s.object({
   part: s.optional(s.doc(rangePart, "Read body by default, a deck article, a recording transcript, or cached link text")),
   chapter: s.optional(s.doc(s.int(), "One-based chapter of a deck article")),
   page: s.optional(s.doc(s.int(), "One-based slide number in a deck article")),
-  lang: s.optional(s.doc(s.string(40), "Article or transcript language, omitted for the original")),
+  lang: s.optional(
+    s.doc(
+      s.string(40),
+      "Article or transcript language. Omit for a published article or the original timed transcript. An empty string selects the original.",
+    ),
+  ),
   fromMs: s.optional(s.doc(s.int(), "Include transcript segments starting at or after this millisecond")),
   toMs: s.optional(s.doc(s.int(), "Exclude transcript segments starting at or after this millisecond")),
   offset: s.optional(s.doc(s.int(), "Zero-based Unicode code point offset within the selected text")),
@@ -564,7 +576,7 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   const article = chapter !== undefined || page !== undefined;
   const timed = fromMs !== undefined || toMs !== undefined;
   const part = args.part ?? (article ? "article" : timed ? "transcript" : "body");
-  const lang = translationLang(args.lang ?? "");
+  let lang = translationLang(args.lang ?? "");
   const retry = "Check the selected part and range in archive.readRange.";
   if (offset < 0) return invalid("offset", "Choose a nonnegative offset.", retry);
   if (limit < 1) return invalid("limit", "Choose a positive limit.", retry);
@@ -585,42 +597,59 @@ async function readRange(ops: ArchiveCommandOps, args: Infer<typeof rangeArgs>) 
   if (part === "transcript" && denied.has(b.take)) return cannotRead("ref");
   const version = versionOf(b, snap, denied);
   if (args.version !== undefined && args.version !== version) return changed();
-  let text = b.body;
+  const missing = () =>
+    errOutcome("unavailable", "The selected text is unavailable.", "Check the language and sync this item before retrying.", "part");
+  let text: string | undefined = part === "body" ? b.body : undefined;
   if (part !== "body") {
     if (part === "article" && b.kind !== "deck") return invalid("part", "Select a deck for an article.", retry);
     if (part === "transcript" && !b.take) return notFound("part", "Select an item with a recording.", "Recording not found.");
     if (part === "link" && !b.linkCache) return notFound("part", "Select a link with saved text.", "Saved text not found.");
-    const source =
-      part === "article" ? { deck: b.ref, lang } : part === "transcript" ? { take: b.take, lang } : { link: b.linkCache?.file ?? "" };
-    const fresh = await ops.readArchive(source);
-    const current = fresh.blocks.get(b.id);
-    if (!current?.may.see || fresh.me !== snap.me || fresh.here?.id !== snap.here?.id) return cannotRead("ref");
-    const currentDenied = restrictedRecordings(fresh);
-    if (part === "transcript" && currentDenied.has(current.take)) return cannotRead("ref");
-    if (versionOf(current, fresh, currentDenied) !== version) return changed();
-    const missing = () =>
-      errOutcome("unavailable", "The selected text is unavailable.", "Check the language and sync this item before retrying.", "part");
-    if (part === "article") {
-      const manuscript = current.articles?.get(lang);
-      if (!manuscript) return missing();
-      if (article) {
-        const sections = manuscript.sections.filter((section, i) => (chapter !== undefined ? i + 1 === chapter : section.slide === page));
-        if (!sections.length) return notFound(chapter !== undefined ? "chapter" : "page", retry, "No article text for this selection.");
-        text = manuscriptMarkdown({ sections });
+    const codes = part === "article" ? manuscriptKeys(b, snap.here?.id, args.lang === undefined ? undefined : lang) : [lang];
+    for (const key of codes) {
+      if (part === "article" && args.lang === undefined && !key && !legacyCityPair(b, snap.here?.id)) continue;
+      const source =
+        part === "article"
+          ? { deck: b.ref, lang: key }
+          : part === "transcript"
+            ? { take: b.take, lang }
+            : { link: b.linkCache?.file ?? "" };
+      const fresh = await ops.readArchive(source);
+      const current = fresh.blocks.get(b.id);
+      if (!current?.may.see || fresh.me !== snap.me || fresh.here?.id !== snap.here?.id) return cannotRead("ref");
+      const currentDenied = restrictedRecordings(fresh);
+      if (part === "transcript" && currentDenied.has(current.take)) return cannotRead("ref");
+      if (versionOf(current, fresh, currentDenied) !== version) return changed();
+      if (part === "article") {
+        const manuscript = current.articles?.get(key);
+        if (!manuscript) continue;
+        if (args.lang === undefined || key !== lang) {
+          const edition = manuscriptLang(current, key, fresh.here?.id);
+          if (!edition || !isManuscript(manuscript) || (args.lang !== undefined && edition !== lang)) continue;
+          lang = edition;
+        }
+        if (article) {
+          const sections = manuscript.sections.filter((section, i) => (chapter !== undefined ? i + 1 === chapter : section.slide === page));
+          if (!sections.length) return notFound(chapter !== undefined ? "chapter" : "page", retry, "No article text for this selection.");
+          text = manuscriptMarkdown({ sections });
+        } else {
+          text = manuscriptMarkdown(manuscript);
+        }
+      } else if (part === "transcript") {
+        const tape = fresh.tapes.get(current.take);
+        if (!tape?.segs.length || (lang && !tape.langs.has(lang))) return missing();
+        const segs = tape.segs.filter((seg) => seg.t >= (fromMs ?? 0) && (toMs === undefined || seg.t < toMs));
+        if (!segs.length) return notFound("fromMs", retry, "No transcript segments in this interval.");
+        const exported = formatTranscriptExport({ ...tape, segs }, "", "txt", lang);
+        if (!exported) return missing();
+        text = exported.content;
       } else {
-        text = manuscriptMarkdown(manuscript);
+        if (!current.cachedText) return missing();
+        text = current.cachedText;
       }
-    } else if (part === "transcript") {
-      const tape = fresh.tapes.get(current.take);
-      if (!tape?.segs.length || (lang && !tape.langs.has(lang))) return missing();
-      const segs = tape.segs.filter((seg) => seg.t >= (fromMs ?? 0) && (toMs === undefined || seg.t < toMs));
-      if (!segs.length) return notFound("fromMs", retry, "No transcript segments in this interval.");
-      text = formatTranscriptExport({ ...tape, segs }, "", "txt", lang).content;
-    } else {
-      if (!current.cachedText) return missing();
-      text = current.cachedText;
+      break;
     }
   }
+  if (text === undefined) return missing();
   const range = textRange(text, offset, Math.min(limit, MAX_RANGE_CHARS));
   if (!range) return invalid("offset", "The offset is beyond the selected text.", "Restart at offset 0 or follow nextOffset.");
   return {
@@ -702,7 +731,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     fn: (chan: Chan, snap: Archive) => Promise<ActionOutcome<T>>,
   ): Promise<ActionOutcome<T>> =>
     guard(failNextStep, async () => {
-      const snap = await ops.readArchive();
+      const snap = await ops.readArchive("index");
       const chan = resolveChannel(raw, snap);
       if (!chan) return notFound("channel", missingNextStep);
       return fn(chan, snap);
@@ -1237,7 +1266,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               ...(resolvedFrom !== undefined ? { from: resolvedFrom } : {}),
             };
             const id = await ops.addItem(chan.id, item, args.private === true, normalizeSharer(args.sharer));
-            const after = await ops.readArchive();
+            const after = await ops.readArchive("index");
             const codes = blockCodeMap(after);
             return {
               ok: true,
@@ -1333,7 +1362,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
               args.private === true,
               normalizeSharer(args.sharer),
             );
-            const after = await ops.readArchive();
+            const after = await ops.readArchive("index");
             const codes = blockCodeMap(after);
             return {
               ok: true,
@@ -1860,23 +1889,41 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         format: s.oneOf("txt", "srt", "vtt"),
         filename: s.string(),
         mime: s.string(),
-        content: s.string(),
+        content: s.string(MAX_FILE_BYTES),
         segments: s.int(),
       }),
       errs: {
         not_found: "Recording or transcript not found.",
         forbidden: "You can’t read this item.",
+        unavailable: "The selected language is missing or incomplete.",
       },
       run: ({ id, format, lang }) =>
         guard("Verify the recording ID and retry archive.exportTranscript.", async () => {
-          const snap = await ops.readArchive();
+          const snap = await ops.readArchive("index");
           const block = resolveBlock(id, snap);
           const takeId = block?.take || id.trim();
           if (block?.may.see === false || restrictedRecordings(snap).has(takeId)) return cannotRead("id");
-          const tape = snap.tapes.get(takeId);
+          const language = translationLang(lang?.trim() ?? "");
+          const fresh = await ops.readArchive({ take: takeId, lang: language });
+          const current = block && fresh.blocks.get(block.id);
+          if (
+            fresh.me !== snap.me ||
+            fresh.here?.id !== snap.here?.id ||
+            restrictedRecordings(fresh).has(takeId) ||
+            (block && (!current?.may.see || current.take !== block.take))
+          )
+            return cannotRead("id");
+          const tape = fresh.tapes.get(takeId);
           if (!tape) return notFound("id", "Run archive.list --kind audio to inspect recordings with transcripts.");
           const fmt = format ?? "txt";
-          const exported = formatTranscriptExport(tape, block?.title || "transcript", fmt, lang);
+          const exported = formatTranscriptExport(tape, current?.title || "transcript", fmt, language);
+          if (!exported)
+            return errOutcome(
+              "unavailable",
+              "The selected language is missing or incomplete.",
+              "Complete this translation in Archive and try again.",
+              "lang",
+            );
           return {
             ok: true,
             data: {
@@ -1970,11 +2017,14 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         }),
     }),
     translate: cmd({
-      doc: "Translate a recording transcript into the requested language using the city AI service.",
+      doc: "Generate a timed recording transcript or edited deck article in the requested language using the city AI service.",
       effect: "write",
       args: s.object({
         takeId: s.doc(s.text(256), "Recording take ID or audio/deck block ID"),
         lang: s.doc(s.text(35), "Target BCP-47 language code"),
+        part: s.optional(
+          s.doc(s.oneOf("transcript", "article"), "Translate the timed transcript by default, or the edited article for a deck block ID."),
+        ),
       }),
       ret: s.object({
         takeId: s.string(),
@@ -1984,12 +2034,39 @@ export function archiveCommands(ops: ArchiveCommandOps) {
       }),
       errs: {
         not_found: "Item not found",
+        unavailable: "Sync this item before retrying.",
       },
-      run: ({ takeId, lang }, env) =>
+      run: ({ takeId, lang, part }, env) =>
         guard("Check city AI service availability and retry archive.translate.", async () => {
-          const snap = await ops.readArchive();
-          const resolvedTake = resolveBlock(takeId, snap)?.take || takeId.trim();
-          const res = await ops.translateTake(resolvedTake, lang, env?.signal);
+          const snap = await ops.readArchive("index");
+          const block = resolveBlock(takeId, snap);
+          if (block && (!block.may.see || block.private || block.waiting || block.state !== "open")) return cannotRead("takeId");
+          if (part === "article" && block?.kind !== "deck")
+            return invalid("takeId", "Select a deck for an article.", "Run archive.list --kind deck.");
+          const target = translationLang(lang);
+          if (part === "article" && block && manuscriptStatus(block, target, snap.here?.id) !== "published") {
+            if (block.archived) return cannotRead("takeId");
+            for (const code of manuscriptKeys(block, snap.here?.id)) {
+              const fresh = await ops.readArchive({ deck: block.ref, lang: code });
+              const live = fresh.blocks.get(block.id);
+              if (
+                fresh.me !== snap.me ||
+                fresh.here?.id !== snap.here?.id ||
+                !live?.may.see ||
+                live.private ||
+                live.waiting ||
+                live.state !== "open"
+              )
+                return cannotRead("takeId");
+              if (live.revision !== block.revision) return errOutcome("conflict", "The item changed.", "Reopen the deck and try again.");
+              const article = live.articles?.get(code);
+              if (manuscriptStatus(live, target, fresh.here?.id) === "pending")
+                return errOutcome("unavailable", "The selected text is unavailable.", "Sync this item before retrying.", "lang");
+              if (article && isManuscript(article) && manuscriptLang(live, code, fresh.here?.id)) break;
+            }
+          }
+          const resolvedTake = part === "article" && block ? block.id : block?.take || takeId.trim();
+          const res = await ops.translateTake(resolvedTake, lang, env?.signal, part);
           return {
             ok: true,
             data: {

@@ -3,10 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Storage } from "@pol/host";
 import { asObject, KeyState, memoryLimits, memoryQuota, ProviderError, Quota, QuotaLedger, type Who } from "@pol/svc-kit";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import { LocalDiskCheckpointStore } from "../src/checkpoints.ts";
 import type { AgentChatAnswer } from "../src/loop.ts";
+import * as materials from "../src/recap-sources.ts";
 import { SandboxCapacityError } from "../src/sandbox-capacity.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
@@ -104,6 +105,19 @@ test.each([
     reviewOnly: true,
     audio: "recording",
   };
+  const available = vi.spyOn(materials, "nextRecap").mockImplementation(
+    async ({ storage }, previous) =>
+      previous && {
+        source: previous,
+        material: JSON.stringify(recap),
+        attachments: [],
+        version: materials.recapVersion(storage, city),
+        attempt: 1,
+      },
+  );
+  onTestFinished(() => {
+    available.mockRestore();
+  });
   const { job } = h.runner.start(
     asker,
     {
@@ -142,6 +156,7 @@ test.each([
   expect(h.prompts.at(-1)).toContain("Resume the interrupted task");
   expect(h.systems.at(-1)).toContain("two-edition delivery goal");
   expect(h.vm.piRuns.at(-1)?.tools).toContain("pol_transcribe_audio");
+  expect(available).toHaveBeenCalled();
 });
 
 test("a presence check uses Pi without tools for only that turn, even with an old recording", async () => {

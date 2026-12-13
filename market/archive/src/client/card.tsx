@@ -1,15 +1,16 @@
-import type { Source } from "@pol/app-kit";
+import { isManuscript, type Source } from "@pol/app-kit";
+import { lang as uiLang } from "@pol/locale/words";
 import type { EntryProps } from "@pol/ui";
 import { DeskCard, DeskHead } from "@pol/ui-kit/desk-card";
 import type { WidgetOption } from "@pol/ui-widgets/model";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, ArcTape, Block, Chan } from "../model.ts";
 import { hourOf, listed, mdLabel, wall } from "./lib/ev.ts";
-import { endonym, trLines } from "./lib/flip.ts";
+import { endonym, firstLang, manuscriptLang, trLines } from "./lib/flip.ts";
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHrefById } from "./lib/routes.ts";
 import { cityBlocks, cityRows, itemsOf, niceTitle, onShelf, subsOf, whoOf } from "./lib/shelf.ts";
-import { bars, clock } from "./lib/tape.ts";
+import { bars, clock, useRecordingFiles } from "./lib/tape.ts";
 import type { Names } from "./store.ts";
 import "./card.css";
 
@@ -180,28 +181,17 @@ export function shortTitle(b: Block, c: Chan | undefined, t: T): string {
 
 export { whoOf } from "./lib/shelf.ts";
 
-const SCRIPT_KANA = /[\u3040-\u30ff]/;
-const SCRIPT_THAI = /[\u0e00-\u0e7f]/;
-const SCRIPT_HAN = /[\u3400-\u9fff]/;
-
-function detectScriptLang(text: string): string {
-  if (SCRIPT_KANA.test(text)) return "ja";
-  if (SCRIPT_THAI.test(text)) return "th";
-  if (SCRIPT_HAN.test(text)) return "zh";
-  return "en";
-}
-
 function normLangCode(raw: string): string {
   const low = raw.trim().toLowerCase();
   if (low.startsWith("zh-hant") || low === "zh-tw" || low === "zh-hk") return "zh-Hant";
-  if (low.startsWith("zh")) return "zh";
+  if (low.startsWith("zh")) return "zh-Hans";
   return low.split("-")[0] || "en";
 }
 
 function pillLabel(code: string): string {
   const norm = normLangCode(code);
   if (norm === "en") return "EN";
-  const display = endonym(norm === "zh" ? "zh-Hans" : norm);
+  const display = endonym(norm);
   return display.length <= 6 ? display : norm.slice(0, 2).toUpperCase();
 }
 
@@ -231,10 +221,11 @@ export function waveformBars(seed: string, count = 30, tape?: ArcTape): readonly
   return out;
 }
 
-export function tracksOf(b: Block, tape: ArcTape | undefined): readonly TapeTrack[] {
+export function tracksOf(b: Block, tape: ArcTape | undefined, city?: string): readonly TapeTrack[] {
   const tracks: TapeTrack[] = [];
   const seen = new Set<string>();
   const push = (rawCode: string, lines: readonly TapeLine[]): void => {
+    if (!rawCode.trim()) return;
     const clean = lines.filter((l) => l.text.trim() !== "");
     if (clean.length === 0) return;
     const code = normLangCode(rawCode);
@@ -244,22 +235,13 @@ export function tracksOf(b: Block, tape: ArcTape | undefined): readonly TapeTrac
   };
 
   if (tape && tape.segs.length > 0) {
-    const sample = tape.segs
-      .slice(0, 4)
-      .map((s) => s.text)
-      .join(" ");
-    const origCode = detectScriptLang(sample);
-    push(
-      origCode,
-      tape.segs.map((s) => ({ t: s.t, sp: s.sp, text: s.text.trim() })),
-    );
     for (const [langKey] of tape.langs) {
       const translated = trLines(tape, langKey)
         .filter((l) => l.state === "ok" && l.tr.trim() !== "")
         .map((l) => ({ t: l.t, sp: l.sp, text: l.tr.trim() }));
       push(langKey, translated);
     }
-    if (tape.tr && tape.trText.length > 0) {
+    if (tape.tr && tape.trText.length > 0 && !tape.langs.has(tape.tr)) {
       push(
         tape.tr,
         tape.trText.map((x) => ({ t: x.t, sp: "", text: x.text.trim() })),
@@ -269,24 +251,15 @@ export function tracksOf(b: Block, tape: ArcTape | undefined): readonly TapeTrac
 
   if (b.articles) {
     for (const [langKey, art] of b.articles) {
+      if (!isManuscript(art)) continue;
       const paras = art.sections.flatMap((sec) => sec.paragraphs.map((p) => ({ t: p.t, sp: "", text: p.text.trim() })));
-      push(langKey, paras);
+      push(manuscriptLang(b, langKey, city), paras);
     }
   }
 
-  if (tracks.length === 0) {
-    const raw = (b.body || b.desc).trim();
-    if (raw) {
-      const code = detectScriptLang(raw);
-      const lines = raw
-        .split(/\n+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((text, idx) => ({ t: idx * 8000, sp: "", text }));
-      push(code, lines);
-    }
-  }
-
+  const preferred = firstLang(seen, undefined, uiLang());
+  const index = tracks.findIndex((track) => track.code === preferred);
+  if (index > 0) tracks.unshift(...tracks.splice(index, 1));
   return tracks;
 }
 
@@ -297,7 +270,9 @@ function recordingTitleOf(b: Block, chan: Chan | undefined): string {
 }
 
 export function recentRecordings(w: Archive, n = 6): readonly RecordingItem[] {
-  const candidates = openShared(w).filter((b) => b.kind === "audio" || b.take !== "" || (b.articles?.size ?? 0) > 0);
+  const candidates = openShared(w).filter(
+    (b) => b.kind === "audio" || b.take !== "" || (b.articleCredits?.size ?? b.articles?.size ?? 0) > 0,
+  );
   return candidates.slice(0, n).map((b): RecordingItem => {
     const chan = fromOf(w, b);
     const tape = b.take ? w.tapes.get(b.take) : undefined;
@@ -306,7 +281,7 @@ export function recentRecordings(w: Archive, n = 6): readonly RecordingItem[] {
     const audioCid = firstPart?.file ?? audioFile?.file ?? "";
     const audioMime = firstPart?.mime ?? audioFile?.type ?? "audio/webm";
     const durMs = tape?.dur || b.dur || 0;
-    const tracks = tracksOf(b, tape);
+    const tracks = tracksOf(b, tape, w.here?.id);
     const quote =
       tracks[0]?.lines[0]?.text || b.desc.replace(/\s+/g, " ").trim() || b.body.replace(/\s+/g, " ").trim() || chan?.title.trim() || "";
     return {
@@ -529,10 +504,7 @@ export function ArchiveRecordingsCard({ size, mark, name, useArchive, useFile, l
   const [phase, setPhase] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
-    if (!loadTapes || !lead?.b.take || w.tapes.has(lead.b.take)) return;
-    void loadTapes([lead.b.take]);
-  }, [lead?.b.take, w.tapes, loadTapes]);
+  useRecordingFiles(w, lead?.b, loadTapes);
 
   const tracks = lead?.tracks ?? [];
   const activeTrack = tracks.find((tr) => tr.code === langCode) ?? tracks[0];

@@ -37,6 +37,7 @@ export function faceOf(shape: Shape & { readonly pref?: ArchivePref }, asked: un
   return {
     useArchive: hookOf(cell(archiveOf(shape))),
     usePref: hookOf(cell(shape.pref ?? {})),
+    useTranslateProgress: hookOf(cell(new Map())),
     useNames: hookOf(cell({ of: data.nameOf })),
     useStore: hookOf(store),
     actions: store.actions,

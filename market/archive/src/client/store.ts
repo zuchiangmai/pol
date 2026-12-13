@@ -1,7 +1,17 @@
 import type { CreatorCredits } from "@pol/app-kit";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
-import type { ArcFlip, Archive, ArchivePref, ArcMarkTo, ArcTapePart, Block, TranscriptComparison, TranscriptMode } from "../model.ts";
+import type {
+  ArcFlip,
+  Archive,
+  ArchivePref,
+  ArcMarkTo,
+  ArcTapePart,
+  Block,
+  TranscriptComparison,
+  TranscriptMode,
+  TranslateProgress,
+} from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { openingPages } from "./lib/opening-pages.ts";
@@ -91,6 +101,7 @@ export interface ArchiveFace {
   readonly hooks: {
     readonly archive: Source<Archive>;
     readonly pref: Source<ArchivePref>;
+    readonly translateProgress: Source<ReadonlyMap<string, TranslateProgress>>;
     readonly names: Source<Names>;
   };
 
@@ -118,6 +129,7 @@ export interface ArchiveFace {
     lang: string,
     onProgress?: (done: number, total: number) => void,
     stop?: AbortSignal,
+    part?: "article",
   ) => Promise<{ readonly done: number; readonly total: number }>;
   transcribeTake?: (takeId: string, mode?: TranscriptMode) => Promise<void>;
   compareTranscript?: (takeId: string, cursor: string) => Promise<TranscriptComparison>;

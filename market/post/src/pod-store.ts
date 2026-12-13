@@ -1,8 +1,11 @@
 import { creatorFields, type Infer, local, newKey, s } from "@pol/app-kit";
+import { recapEdition } from "./bridge-pairs.ts";
 import {
+  ARTICLE_BLOCK_LIMIT,
   type ArticleBlock,
   type ArticleBlockKind,
   type ArticleFigureWidth,
+  articleParts,
   creditsOf,
   DEFAULT_MATERIAL_PREFS,
   type DraftFormat,
@@ -82,6 +85,7 @@ const ArticleBlockLocal = s.object({
   html: s.optional(s.string(12000)),
   level: s.optional(s.int()),
   media: s.optional(MediaLocal),
+  cover: s.optional(s.boolean()),
   gallery: s.optional(s.array(MediaLocal, 4)),
   width: s.optional(s.oneOf("column", "wide")),
   caption: s.optional(s.string(400)),
@@ -97,7 +101,7 @@ export const DraftSchema = s.object({
   title: s.optional(s.string(300)),
   lead: s.optional(s.string(1000)),
   transcriptSlides: s.optional(s.int()),
-  blocks: s.optional(s.array(ArticleBlockLocal, 120)),
+  blocks: s.optional(s.array(ArticleBlockLocal, ARTICLE_BLOCK_LIMIT)),
   segments: s.array(SegmentLocal, 25),
   targets: s.array(s.oneOf("bsky", "farcaster", "x", "ins", "fb", "threads", "garden"), 7),
   to: s.optional(s.array(TargetLocal, 20)),
@@ -331,11 +335,12 @@ function isFigureWidth(x: unknown): x is ArticleFigureWidth {
   return x === "column" || x === "wide";
 }
 
-function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: number): ArticleBlock[] | undefined {
+function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: number, draftId: string): ArticleBlock[] | undefined {
   if (!list || list.length === 0) return undefined;
   const out: ArticleBlock[] = [];
-  for (let i = 0; i < list.length && out.length < 120; i++) {
-    const b = list[i];
+  const { ordered } = articleParts(list);
+  for (let i = 0; i < ordered.length && out.length < ARTICLE_BLOCK_LIMIT; i++) {
+    const b = ordered[i];
     if (!b || !isBlockKind(b.kind)) continue;
     const text = b.text !== undefined ? b.text.slice(0, 5000) : undefined;
     const html = b.html?.trim() ? b.html.trim().slice(0, 12000) : undefined;
@@ -354,6 +359,7 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
       ...(html ? { html } : {}),
       ...(level ? { level } : {}),
       ...(media ? { media } : {}),
+      ...(b.kind === "image" && media && typeof b.cover === "boolean" ? { cover: b.cover } : {}),
       ...(gallery ? { gallery } : {}),
       ...(width ? { width } : {}),
       ...(caption ? { caption } : {}),
@@ -362,6 +368,19 @@ function cleanArticleBlocks(list: readonly ArticleBlock[] | undefined, now: numb
       ...(timeLabel ? { timeLabel } : {}),
     });
   }
+  const first = out[0];
+  if (
+    /^recap-[a-f0-9]{32}-(story|manuscript)$/.test(draftId) &&
+    first?.id === "block-0" &&
+    first.kind === "image" &&
+    first.media?.origin === "archive" &&
+    first.slide === undefined &&
+    !first.gallery?.length &&
+    !out.some((b) => b.cover !== undefined) &&
+    out.slice(1).some((b) => b.kind === "image" && b.media) &&
+    !out.slice(1).some((b) => b.media?.cid === first.media?.cid || b.gallery?.some((img) => img.cid === first.media?.cid))
+  )
+    out[0] = { ...first, cover: true };
   return out.length > 0 ? out : undefined;
 }
 
@@ -398,7 +417,7 @@ export function hydrateDraft(raw: Infer<typeof DraftSchema>): PostDraft {
     text: seg.text,
     media: seg.media.map(cleanMediaItem),
   }));
-  const blocks = cleanArticleBlocks(raw.blocks as readonly ArticleBlock[] | undefined, raw.updatedAt);
+  const blocks = cleanArticleBlocks(raw.blocks as readonly ArticleBlock[] | undefined, raw.updatedAt, raw.id);
   const format: DraftFormat | undefined = raw.format === "article" ? "article" : raw.format === "short" ? "short" : undefined;
   const targets = storedTargets(raw);
   const outcomes = cleanOutcomes(raw.outcomes, targets);
@@ -439,8 +458,10 @@ export function cleanDraft(draft: PostDraft, now: number): PostDraft {
           text: seg.text.slice(0, 5000),
           media: seg.media.slice(0, 10).map(cleanMediaItem),
         }))
-      : [{ id: newKey(now, "seg0"), text: "", media: [] }];
-  const blocks = cleanArticleBlocks(draft.blocks, now);
+      : recapEdition(draft).edition
+        ? []
+        : [{ id: newKey(now, "seg0"), text: "", media: [] }];
+  const blocks = cleanArticleBlocks(draft.blocks, now, draft.id);
   const format: DraftFormat | undefined = draft.format === "article" ? "article" : draft.format === "short" ? "short" : undefined;
   const targets = cleanTargets(draft.targets);
   const outcomes = cleanOutcomes(draft.outcomes, targets);
