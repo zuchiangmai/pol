@@ -483,6 +483,43 @@ test("an app pol published comes with its interface: loaded only when installed,
   expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
 });
 
+test("uninstall updates the roster immediately but waits for the interface's asynchronous effect cleanup", async () => {
+  const { apps, running, seen } = await withInterface();
+  await apps.install(board(), CITY, {});
+  await running.loader.await();
+  const client = running.loader.store[`app-${BOARD}-ui`]?.innerFiber;
+  if (!client) throw new Error("missing interface");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let cleaned = false;
+  let returned = false;
+  const started = new Promise<void>((resolve) => {
+    client.ctx.effect(() => async () => {
+      resolve();
+      await gate;
+      cleaned = true;
+    });
+  });
+  const removal = apps.uninstall(BOARD).then(() => {
+    returned = true;
+  });
+  try {
+    expect(apps.installed(BOARD)).toBeUndefined();
+    await started;
+    await Promise.resolve();
+    expect(returned).toBe(false);
+  } finally {
+    release();
+    await removal;
+  }
+  expect(cleaned).toBe(true);
+  expect(seen.down).toBe(1);
+  expect(running.loader.store[`app-${BOARD}`]).toBeUndefined();
+  expect(running.loader.store[`app-${BOARD}-ui`]).toBeUndefined();
+});
+
 test("an app another publisher put in the workshop gets no interface of pol's, nor does a tree without the interface's code", async () => {
   const { apps, running, seen } = await withInterface();
   await apps.install(board(PUBLISHER), CITY, {});

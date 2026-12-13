@@ -993,21 +993,23 @@ export class AppsService extends Service {
   }
 
   async uninstall(id: string): Promise<void> {
-    if (!this.drop(id)) return;
+    const cleanup = this.drop(id);
+    if (!cleanup) return;
     this.mark(id);
     this.write();
     this.home.emit("apps/chosen");
+    await cleanup;
   }
 
-  private drop(id: string): boolean {
+  private drop(id: string): Promise<void> | undefined {
     const app = this.installed(id);
-    if (!app) return false;
-    void this.unmount(id);
+    if (!app) return;
+    const cleanup = this.unmount(id);
     this.roster.apps = this.roster.apps.filter((a) => a.id !== id);
     if (app.byDefault && !this.roster.removed.includes(id)) this.roster.removed.push(id);
     this.errors.delete(id);
     this.waiting.delete(id);
-    return true;
+    return cleanup;
   }
 
   /** What the person chose, by app: what follows them to their other devices (roster.ts). */
