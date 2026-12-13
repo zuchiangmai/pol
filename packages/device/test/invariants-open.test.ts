@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Cid, DRISL, encode, fromHex, type Header, recordCid, type Signer } from "@pol/zu";
+import { fromHex, type Header, recordCid, type Signer } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, it } from "vitest";
-import { KeyService, LinkService, type RecordClient, RecordClient as Records, reconcile, selfKey } from "../src/index.ts";
+import { KeyService, LinkService, type RecordClient, RecordClient as Records, selfKey } from "../src/index.ts";
 import { openNodeRecordDb } from "../src/node-storage.ts";
 import { ALICE, alice, BOB, bob, CITY, LINK, type Made, make, type Rig, rig, STORE, T } from "./rig.ts";
 
@@ -88,10 +88,5 @@ describe("invariants that do not hold yet: each test passes while its counterexa
     await store.acceptAll([arrival(r2, false)]);
     await store.keepBodies([arrival(r2)]);
     expect(await servedBodies(store)).toEqual([r2.id, r1.id]);
-  });
-
-  it.fails("reconcile drops a bridged service the host no longer lists whatever its name", () => {
-    const spec = Cid.of(DRISL, encode({ any: 1 }));
-    expect(reconcile(new Map([["constructor", spec]]), {}).drop).toEqual(["constructor"]);
   });
 });

@@ -260,8 +260,13 @@ export interface PodPlacesState {
   readonly cities: Readonly<Record<string, PodPlaceChoice>>;
 }
 
+function choiceOrder(c: PodPlaceChoice): string {
+  // The earliest visit merges independently and cannot break a tie between two snapshots.
+  return JSON.stringify([c.on, c.standing, c.quiet, c.host, c.handle, c.name, c.about]);
+}
+
 export function laterPlaceChoice(a: PodPlaceChoice, b: PodPlaceChoice): boolean {
-  return a.at !== b.at ? a.at > b.at : JSON.stringify(a) > JSON.stringify(b);
+  return a.at !== b.at ? a.at > b.at : choiceOrder(a) > choiceOrder(b);
 }
 
 /** Deterministic associative, commutative, idempotent merge of two `places` maps. */
@@ -277,9 +282,7 @@ export function mergePodPlaceChoices(
       continue;
     }
     const winner = laterPlaceChoice(choice, held) ? choice : held;
-    const loser = winner === choice ? held : choice;
     out[did] = {
-      ...loser,
       ...winner,
       since: Math.min(held.since, choice.since),
     };
@@ -321,6 +324,7 @@ export interface PodFolderController {
 }
 
 const CITY_DATA_PREFIX = "@city:";
+const ESCAPED_LOCAL_KEY = "@city::";
 
 export function isCompartmentApp(caller: string | undefined): boolean {
   return typeof caller === "string" && caller.startsWith("@app/");
@@ -398,8 +402,9 @@ export function scopePodUnitId(caller: string, activeCity: string, unitKey: stri
 
 /** Encodes a `ctx.data` item key with per-city isolation for `@app/*` in `personal` space. */
 export function encodePodDataKey(caller: string | undefined, space: string, activeCity: string, ownCity: string, key: string): string {
-  if (!isCompartmentApp(caller) || space !== "personal" || activeCity === "" || ownCity === "" || activeCity === ownCity) {
-    return key;
+  if (!isCompartmentApp(caller) || space !== "personal") return key;
+  if (activeCity === "" || ownCity === "" || activeCity === ownCity) {
+    return key.startsWith(CITY_DATA_PREFIX) ? ESCAPED_LOCAL_KEY + key : key;
   }
   return `${CITY_DATA_PREFIX}${activeCity}:${key}`;
 }
@@ -412,16 +417,16 @@ export function filterPodDataItems(
   ownCity: string,
   items: readonly { readonly key: string; readonly value: ValueMap }[],
 ): { key: string; value: ValueMap }[] {
-  if (!isCompartmentApp(caller) || space !== "personal" || activeCity === "" || ownCity === "") {
+  if (!isCompartmentApp(caller) || space !== "personal") {
     return items.map((item) => ({ key: item.key, value: item.value }));
   }
-  if (activeCity === ownCity) {
-    return items.filter((item) => !item.key.startsWith(CITY_DATA_PREFIX)).map((item) => ({ key: item.key, value: item.value }));
-  }
-  const prefix = `${CITY_DATA_PREFIX}${activeCity}:`;
+  const local = activeCity === "" || ownCity === "" || activeCity === ownCity;
+  const prefix = local ? ESCAPED_LOCAL_KEY : `${CITY_DATA_PREFIX}${activeCity}:`;
   const out: { key: string; value: ValueMap }[] = [];
   for (const item of items) {
-    if (item.key.startsWith(prefix)) {
+    if (local && !item.key.startsWith(CITY_DATA_PREFIX)) {
+      out.push({ key: item.key, value: item.value });
+    } else if (item.key.startsWith(prefix)) {
       out.push({ key: item.key.slice(prefix.length), value: item.value });
     }
   }

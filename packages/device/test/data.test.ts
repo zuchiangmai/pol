@@ -92,6 +92,41 @@ test("a type the app may not read looks empty, as in HealthKit", async () => {
   expect(seen.heart).toEqual([]);
 });
 
+test("encrypted app settings with city-like keys remain independently readable and removable in each city", async () => {
+  const root = new Context();
+  try {
+    const places = { own: "did:zu:home", shown: "did:zu:home" };
+    root.provide("places", places);
+    await root.use(DataService, { space: "personal", keep: "memory", name: "pol-data" });
+    let appCtx!: Context;
+    await root.intercept("data", { read: ["notes/item"], write: ["notes/item"] }).use(
+      guarded(
+        {
+          inject: ["data"],
+          apply(ctx: Context) {
+            appCtx = ctx;
+          },
+        },
+        "@app/notes",
+      ),
+    );
+    const type = "notes/item";
+    const key = "@city:did:zu:away:draft";
+    await appCtx.data.write(type, key, { text: "home" });
+    places.shown = "did:zu:away";
+    expect(await appCtx.data.read(type)).toEqual([]);
+    await appCtx.data.write(type, "draft", { text: "away" });
+    places.shown = places.own;
+    expect(await appCtx.data.read(type)).toEqual([{ key, value: { text: "home" } }]);
+    await appCtx.data.remove(type, key);
+    expect(await appCtx.data.read(type)).toEqual([]);
+    places.shown = "did:zu:away";
+    expect(await appCtx.data.read(type)).toEqual([{ key: "draft", value: { text: "away" } }]);
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
 test("DataService opens IndexedDB lazily on first operation rather than during boot", async () => {
   const fakeIdb = new FakeIndexedDb();
   vi.stubGlobal("indexedDB", fakeIdb);

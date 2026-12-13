@@ -21,3 +21,7 @@ test("a service listed under a new description is left as it is", () => {
   expect(changed.equals(spec("stt"))).toBe(false);
   expect(reconcile(bridged, { stt: changed })).toEqual({ add: [], drop: [] });
 });
+
+test("reconcile drops a bridged service the host no longer lists whatever its name", () => {
+  expect(reconcile(new Map([["constructor", spec("constructor")]]), {}).drop).toEqual(["constructor"]);
+});
