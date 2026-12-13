@@ -405,7 +405,9 @@ span.ar-sheet-meta { margin: 0; }
 .ar-dslide.wait { background: var(--soft); }
 .ar-doc .ar-dslide.wait { background: var(--ar-raised); }
 .ar-doc .ar-dslide.wait > :is(iframe, canvas) { visibility: hidden; }
-.ar-doc .ar-dslide { scroll-margin-top: 72px; }
+.ar-doc .ar-dslide { scroll-margin-top: 72px; min-width: 0; }
+.ar-doc .ar-dslide > :is(iframe, canvas) { position: absolute; inset: 0; }
+@container app (max-width: 699px) { .ar-doc .ar-dslide { scroll-margin-top: 92px; } }
 .ar-doc .ar-fposter { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ar-doc .ar-fstatus { position: absolute; bottom: 10px; inset-inline-end: 10px; border-radius: 8px; padding: 4px 8px; font-size: 13px; color: var(--muted); background: var(--ar-raised); }
 .ar-doc .ar-ftop { position: sticky; top: 0; z-index: 1; margin: -8px 0; padding: 8px 0; background: var(--soft); }
