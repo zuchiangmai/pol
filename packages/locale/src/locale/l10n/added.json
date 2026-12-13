@@ -2206,80 +2206,22 @@
       "s": "Pinned"
     },
     {
-      "s": "Auto-Chain"
-    },
-    {
-      "s": "Not ready · "
-    },
-    {
-      "s": "Configure provider key"
-    },
-    {
-      "s": "Fallback: {list}"
-    },
-    {
-      "s": "Capabilities & Routing",
-      "ctx": "Embassy settings page one: switches for this city's services and multi-model routing policy"
-    },
-    {
       "s": "{on} / {total} capabilities enabled"
-    },
-    {
-      "s": "Edit Routing"
-    },
-    {
-      "s": "Model Routing Policy"
-    },
-    {
-      "s": "Manage Providers"
-    },
-    {
-      "s": "Main Model"
-    },
-    {
-      "s": "Opinion summaries, topic synthesis, and primary reasoning"
-    },
-    {
-      "s": "Fast & Batch"
-    },
-    {
-      "s": "ZuTalk translation, title extraction, and Echo verification"
     },
     {
       "s": "Vision"
     },
     {
-      "s": "Poster recognition and multimodal understanding"
-    },
-    {
       "s": "Image Generation"
-    },
-    {
-      "s": "Event badge and illustration generation"
     },
     {
       "s": "Speech to text"
     },
     {
-      "s": "Async recording transcription and speaker diarization"
-    },
-    {
       "s": "Filter by capability domain"
     },
     {
-      "s": "Powered by: {list}"
-    },
-    {
-      "s": "Open sources work without a key; add providers to unlock more channels"
-    },
-    {
-      "s": "No provider key configured · "
-    },
-    {
       "s": "Configure"
-    },
-    {
-      "s": "Built into host · No external key needed"
     },
     {
       "s": "Set by the server’s operator",
@@ -2292,29 +2234,10 @@
       "s": "Off"
     },
     {
-      "s": "Third-Party Providers",
-      "ctx": "Embassy settings page two: all third-party provider keys and custom endpoints, managed by category"
-    },
-    {
-      "s": "{ready} / {total} providers configured"
-    },
-    {
-      "s": "Add Custom Endpoint"
-    },
-    {
-      "s": "Search providers, capabilities, or env vars…"
-    },
-    {
-      "s": "Search third-party providers"
-    },
-    {
       "s": "Filter by provider category"
     },
     {
       "s": "Configured"
-    },
-    {
-      "s": "No matching third-party providers. Clear your filters or add a custom OpenAI-compatible endpoint."
     },
     {
       "s": "City key"
@@ -2324,9 +2247,6 @@
     },
     {
       "s": "Custom"
-    },
-    {
-      "s": "Powers"
     },
     {
       "s": "Delete"
@@ -2343,16 +2263,10 @@
       "ctx": "providers link"
     },
     {
-      "s": "Configure platform developer credentials in Third-Party Providers before connecting org accounts or enabling resident posting. Bluesky needs no app credentials."
-    },
-    {
       "s": "Not configured"
     },
     {
       "s": "External Event Sync"
-    },
-    {
-      "s": "Capabilities"
     },
     {
       "s": "Sync public events with Social Layer (no key required)"
@@ -2361,122 +2275,25 @@
       "s": "{name} Credentials"
     },
     {
-      "s": "Powers: {list}"
-    },
-    {
       "s": "Paste new key to replace"
     },
     {
       "s": "Credentials are sent to {host} for residents of this city and are never returned to browsers"
     },
     {
-      "s": "Enter a main model name"
-    },
-    {
       "s": "No key"
-    },
-    {
-      "s": "Edit Model Routing"
-    },
-    {
-      "s": "Main Model",
-      "ctx": "route form label"
-    },
-    {
-      "s": "Main Provider"
-    },
-    {
-      "s": "Main Model Name"
-    },
-    {
-      "s": "Primary Fallback"
-    },
-    {
-      "s": "Fallback Provider"
-    },
-    {
-      "s": "Auto-chain remaining configured providers"
-    },
-    {
-      "s": "Fallback Model Name"
-    },
-    {
-      "s": "Pin a dedicated fast/batch model (auto-chains from main by default)"
-    },
-    {
-      "s": "Fast Slot Provider"
-    },
-    {
-      "s": "Fast Slot Model Name"
-    },
-    {
-      "s": "Pin a dedicated vision model (skips text-only models by default)"
-    },
-    {
-      "s": "Vision Slot Provider"
-    },
-    {
-      "s": "Vision Slot Model Name"
-    },
-    {
-      "s": "Image Generation (Art)"
-    },
-    {
-      "s": "Image Provider"
-    },
-    {
-      "s": "Image Model"
-    },
-    {
-      "s": "Speech-to-Text (STT)"
-    },
-    {
-      "s": "STT Provider"
-    },
-    {
-      "s": "STT Model"
-    },
-    {
-      "s": "Save Routing"
-    },
-    {
-      "s": "Endpoint ID must use lowercase letters, digits, or hyphens (e.g. ollama-lan)"
-    },
-    {
-      "s": "Base URL must start with http:// or https://"
     },
     {
       "s": "Enter at least one model name"
     },
     {
-      "s": "Add Custom OpenAI-Compatible Endpoint"
-    },
-    {
-      "s": "Supports self-hosted Ollama, vLLM, LiteLLM, or private API gateways. Selectable in Capabilities & Routing once saved."
-    },
-    {
-      "s": "Endpoint ID"
-    },
-    {
       "s": "Display Name"
-    },
-    {
-      "s": "City LAN Ollama"
     },
     {
       "s": "OpenAI-Compatible Base URL"
     },
     {
-      "s": "Models (comma-separated)"
-    },
-    {
-      "s": "API Key (optional for unauthenticated local endpoints)"
-    },
-    {
       "s": "Optional"
-    },
-    {
-      "s": "Add Endpoint"
     },
     {
       "s": "Appointing or removing a coordinator requires half of the current coordinators plus one (rounded down). With {n, plural, one {# coordinator} other {# coordinators}}, {k, plural, one {# vote is} other {# votes are}} required."
@@ -2537,14 +2354,6 @@
     {
       "s": "Configuration",
       "ctx": "Embassy navigation group: this city's capability switches, multi-model routing, third-party provider credentials, and external channels"
-    },
-    {
-      "s": "Capabilities & Routing",
-      "ctx": "Embassy settings: capability switches and multi-model routing policy"
-    },
-    {
-      "s": "Third-Party Providers",
-      "ctx": "Embassy settings: third-party provider credentials and custom endpoints, managed by category"
     },
     {
       "s": "Records",
@@ -3607,30 +3416,6 @@
       "en": "Operations"
     },
     {
-      "s": "Pin a dedicated model",
-      "en": "Pin a dedicated model"
-    },
-    {
-      "s": "{profile} provider",
-      "en": "{profile} provider"
-    },
-    {
-      "s": "{profile} model",
-      "en": "{profile} model"
-    },
-    {
-      "s": "{profile} access",
-      "en": "{profile} access"
-    },
-    {
-      "s": "{profile} capabilities",
-      "en": "{profile} capabilities"
-    },
-    {
-      "s": "{profile} data access",
-      "en": "{profile} data access"
-    },
-    {
       "s": "Each assistant task runs on its own cloud computer."
     },
     {
@@ -3680,6 +3465,322 @@
     },
     {
       "s": "The credit exceeds the supported amount."
+    },
+    {
+      "s": "Models"
+    },
+    {
+      "s": "API Services"
+    },
+    {
+      "s": "Service Switches"
+    },
+    {
+      "s": "Models & Services"
+    },
+    {
+      "s": "Set up app credentials in API Services before connecting accounts or enabling resident posting. Bluesky needs no credentials."
+    },
+    {
+      "s": "Default Model"
+    },
+    {
+      "s": "Fallback Models"
+    },
+    {
+      "s": "Translation & Batch Tasks"
+    },
+    {
+      "s": "Image Recognition"
+    },
+    {
+      "s": "Key Required"
+    },
+    {
+      "s": "No fallback models"
+    },
+    {
+      "s": "Needs Attention"
+    },
+    {
+      "s": "No model available"
+    },
+    {
+      "s": "Selected"
+    },
+    {
+      "s": "Automatic"
+    },
+    {
+      "s": "In use now · {model}"
+    },
+    {
+      "s": "Model settings are unavailable."
+    },
+    {
+      "s": "City Defaults"
+    },
+    {
+      "s": "By Task"
+    },
+    {
+      "s": "Translation, Images & Audio"
+    },
+    {
+      "s": "Access & Tools"
+    },
+    {
+      "s": "Who Can Use It"
+    },
+    {
+      "s": "Tools"
+    },
+    {
+      "s": "Data Sources"
+    },
+    {
+      "s": "API Service"
+    },
+    {
+      "s": "Choose a service"
+    },
+    {
+      "s": "Add API Key"
+    },
+    {
+      "s": "Manage Key"
+    },
+    {
+      "s": "Model"
+    },
+    {
+      "s": "Other Model…"
+    },
+    {
+      "s": "Model ID"
+    },
+    {
+      "s": "Model settings saved."
+    },
+    {
+      "s": "Settings changed. Reopen to see the latest values."
+    },
+    {
+      "s": "Couldn’t save model settings. Try again."
+    },
+    {
+      "s": "Model Selection"
+    },
+    {
+      "s": "Choose Model"
+    },
+    {
+      "s": "Saving removes this selection and restores automatic routing."
+    },
+    {
+      "s": "Current Order"
+    },
+    {
+      "s": "Done"
+    },
+    {
+      "s": "This model is already in the list."
+    },
+    {
+      "s": "Tried in order after {model}."
+    },
+    {
+      "s": "Move {model} up"
+    },
+    {
+      "s": "Move Up"
+    },
+    {
+      "s": "Move {model} down"
+    },
+    {
+      "s": "Move Down"
+    },
+    {
+      "s": "Remove {model}"
+    },
+    {
+      "s": "Remove"
+    },
+    {
+      "s": "Add Fallback Model"
+    },
+    {
+      "s": "API Key"
+    },
+    {
+      "s": "App ID"
+    },
+    {
+      "s": "App Secret"
+    },
+    {
+      "s": "Client ID"
+    },
+    {
+      "s": "Client Secret"
+    },
+    {
+      "s": "Config ID"
+    },
+    {
+      "s": "Couldn’t check {name}. Try again."
+    },
+    {
+      "s": "Check {name}"
+    },
+    {
+      "s": "Edit Service"
+    },
+    {
+      "s": "Added Services"
+    },
+    {
+      "s": "Other Services"
+    },
+    {
+      "s": "Search services, tasks, or models"
+    },
+    {
+      "s": "Search API Services"
+    },
+    {
+      "s": "Custom API"
+    },
+    {
+      "s": "No matching services."
+    },
+    {
+      "s": "Clear Filters"
+    },
+    {
+      "s": "City key removed."
+    },
+    {
+      "s": "Credentials saved."
+    },
+    {
+      "s": "Couldn’t save credentials. Try again."
+    },
+    {
+      "s": "Keys can’t contain spaces or exceed 500 characters."
+    },
+    {
+      "s": "Remove {name} credentials?"
+    },
+    {
+      "s": "Services using this key may stop working. A server key will take over if available."
+    },
+    {
+      "s": "Leave App ID and App Secret blank to keep the current credentials or use Facebook’s."
+    },
+    {
+      "s": "Remove City Key"
+    },
+    {
+      "s": "Enter a service name."
+    },
+    {
+      "s": "Enter an HTTP or HTTPS base URL without credentials, a query, or a fragment."
+    },
+    {
+      "s": "Use up to 24 model IDs, each at most 120 characters."
+    },
+    {
+      "s": "Service removed."
+    },
+    {
+      "s": "Service saved."
+    },
+    {
+      "s": "Couldn’t update the service. Try again."
+    },
+    {
+      "s": "Delete {name}?"
+    },
+    {
+      "s": "Add Custom API"
+    },
+    {
+      "s": "This deletes the city key and removes this service from model settings and fallbacks."
+    },
+    {
+      "s": "The default model will revert to DeepSeek · deepseek-flash."
+    },
+    {
+      "s": "Service Name"
+    },
+    {
+      "s": "Add a new service to use a different address."
+    },
+    {
+      "s": "Model IDs"
+    },
+    {
+      "s": "Separate model IDs with commas"
+    },
+    {
+      "s": "Add now or before use"
+    },
+    {
+      "s": "Delete Service"
+    },
+    {
+      "s": "Writing",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "Assistant",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "Curation",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "Operations",
+      "ctx": "Embassy model task"
+    },
+    {
+      "s": "No default model is available."
+    },
+    {
+      "s": "Set Up API Service"
+    },
+    {
+      "s": "Linked to {tasks}"
+    },
+    {
+      "s": "All Services"
+    },
+    {
+      "s": "API services · {list}"
+    },
+    {
+      "s": "Public sources work without a key."
+    },
+    {
+      "s": "No API key needed"
+    },
+    {
+      "s": "Choose a different name for this service."
+    },
+    {
+      "s": "Social Publishing"
+    },
+    {
+      "s": "Edit {name}"
+    },
+    {
+      "s": "Manage {name} key"
+    },
+    {
+      "s": "Set Up {name}"
     }
   ],
   "health": [

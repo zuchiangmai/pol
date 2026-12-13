@@ -5,7 +5,7 @@ import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EmbassyCity } from "../model.ts";
 import { isSteward } from "../polis.ts";
-import { CapabilitiesPage, ChannelsPage, ProvidersPage } from "./config-hub.tsx";
+import { ChannelsPage, ConfigPage } from "./config-hub.tsx";
 import { Charter, Coords, Motions } from "./council.tsx";
 import { InviterHome } from "./inviter.tsx";
 import { Card, CityMark, Head, Ico, type IconName, SOCIAL_NAMES } from "./parts.tsx";
@@ -83,18 +83,7 @@ const GROUPS = (t: T): readonly Group[] => [
       $ctx: "Embassy navigation group: this city's capability switches, multi-model routing, third-party provider credentials, and external channels",
     }),
     items: [
-      {
-        key: "capabilities",
-        icon: "sliders",
-        label: t("Capabilities & Routing", { $ctx: "Embassy settings: capability switches and multi-model routing policy" }),
-      },
-      {
-        key: "providers",
-        icon: "key",
-        label: t("Third-Party Providers", {
-          $ctx: "Embassy settings: third-party provider credentials and custom endpoints, managed by category",
-        }),
-      },
+      { key: "models", icon: "sliders", label: t("Models & Services") },
       {
         key: "quota",
         icon: "gauge",
@@ -116,6 +105,7 @@ const SIDE = new Set([
   "council",
   "coords",
   "social",
+  "models",
   "capabilities",
   "providers",
   "quota",
@@ -277,7 +267,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
     body = <AllSections groups={groups} href={href} badge={badgeOf} people={c.members.size} />;
   } else if (side) {
     groups = GROUPS(t);
-    nav =
+    const panel =
       section === "foundations" || section === "settings"
         ? item === "keys"
           ? "providers"
@@ -285,6 +275,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         : section === "allies"
           ? "capabilities"
           : section;
+    nav = panel === "capabilities" || panel === "providers" ? "models" : panel;
     body =
       nav === "council" ? (
         <Motions desk={desk} />
@@ -292,8 +283,6 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
         <Coords desk={desk} />
       ) : nav === "charter" ? (
         <Charter c={c} t={t} />
-      ) : nav === "providers" ? (
-        <ProvidersPage desk={desk} />
       ) : nav === "social" ? (
         <SocialPage desk={desk} />
       ) : nav === "quota" ? (
@@ -301,7 +290,7 @@ export function EmbassyPage(props: EmbassyProps): ReactNode {
       ) : nav === "channels" ? (
         <ChannelsPage desk={desk} />
       ) : (
-        <CapabilitiesPage desk={desk} />
+        <ConfigPage section={panel} desk={desk} />
       );
   } else {
     groups = GROUPS(t);

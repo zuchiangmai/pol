@@ -175,7 +175,7 @@
 </div>
 <div class="em-group">
 <p class="em-group-t">配置</p>
-<a class="" data-replace="" href="/embassy/capabilities">
+<a aria-current="page" class="on" data-replace="" href="/embassy/models">
 <span style="display: contents;">
 <svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="20">
 <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h8M16 17h4">
@@ -188,18 +188,7 @@
 </circle>
 </svg>
 </span>
-<span class="grow">能力与路由</span>
-</a>
-<a aria-current="page" class="on" data-replace="" href="/embassy/providers">
-<span style="display: contents;">
-<svg aria-hidden="true" fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="20">
-<circle cx="8" cy="15" r="4">
-</circle>
-<path d="m11 12 8-8M16 7l2 2M14 9l2 2">
-</path>
-</svg>
-</span>
-<span class="grow">第三方服务</span>
+<span class="grow">模型与服务</span>
 </a>
 <a class="" data-replace="" href="/embassy/quota">
 <span style="display: contents;">
@@ -246,492 +235,336 @@
 </aside>
 <main class="em-scroll">
 <div class="em-body">
-<header class="em-head">
-<h2>第三方服务</h2>
-<span class="em-sub">已配置 0 / 25 家服务商</span>
-<span class="grow">
-</span>
-<button class="em-b primary" data-add-custom="" type="button">
-<span style="display: contents;">
-<svg aria-hidden="true" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="17">
-<path d="M12 5v14M5 12h14">
-</path>
-</svg>
-</span>添加自定义端点</button>
-</header>
-<div class="em-tools">
+<nav aria-label="模型与服务" class="em-setup-tabs">
+<a href="/embassy/models">模型</a>
+<a aria-current="page" href="/embassy/providers">API 服务</a>
+<a href="/embassy/capabilities">服务开关</a>
+</nav>
+<div class="em-api-tools">
 <label class="em-search">
 <span style="display: contents;">
-<svg aria-hidden="true" fill="none" height="17" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="17">
+<svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;" viewBox="0 0 24 24" width="18">
 <circle cx="11" cy="11" r="6.5">
 </circle>
 <path d="m20 20-4.2-4.2">
 </path>
 </svg>
 </span>
-<input aria-label="搜索第三方服务商" placeholder="搜索服务商、能力或环境变量…" type="search" value="">
+<input aria-label="搜索 API 服务" placeholder="搜索服务、用途或模型" type="search" value="">
 </label>
-<div aria-label="按服务商类别筛选" class="em-chips" role="tablist">
-<button class="em-chip on" type="button">全部<i>25</i>
-</button>
-<button class="em-chip" type="button">已配置<i>0</i>
-</button>
-<button class="em-chip" type="button">AI 与推理<i>7</i>
-</button>
-<button class="em-chip" type="button">语音与音频<i>3</i>
-</button>
-<button class="em-chip" type="button">搜索与网页<i>10</i>
-</button>
-<button class="em-chip" type="button">社交与外部通道<i>5</i>
-</button>
+<select aria-label="按服务商类别筛选" class="em-sheet-in" data-provider-filter="">
+<option value="">全部</option>
+<option value="configured">已配置</option>
+<option value="attention">需要处理</option>
+<option value="custom">自定义</option>
+<option value="ai">AI 与推理</option>
+<option value="voice">语音与音频</option>
+<option value="web">搜索与网页</option>
+<option value="channels">社交与外部通道</option>
+</select>
 </div>
-</div>
-<section class="em-card ">
-<ul class="em-rows em-keys em-providers">
-<li data-key="openrouter" data-provider="openrouter">
-<span class="grow">
-<span class="em-prov-title">
+<section class="em-api-group">
+<h2 class="em-setup-label">其他服务 <span>25</span>
+</h2>
+<ul class="em-setup-list">
+<li class="em-api-row" data-key="openrouter" data-provider="openrouter">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>OpenRouter</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">多模型聚合网关，一把密钥同时支撑 AI 对话、视觉理解、纪念章生图与回声核验</span>
-<span class="em-powers">
-<span>供能</span>
-<i>AI</i>
-<i>云端行政助手</i>
-<i>纪念章绘制</i>
-<i>回声多渠道检索</i>
-<i>ZuTalk 实时字幕与额度</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="openrouter" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>关联用途 · 图像创作</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 OpenRouter" class="em-b" data-config-provider="openrouter" type="button">配置</button>
+</div>
 </li>
-<li data-key="deepseek" data-provider="deepseek">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="deepseek" data-provider="deepseek">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>DeepSeek</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">高性价比中英推理与快速批处理模型，支撑观点归纳、机翻补全、回声判定与 ZuTalk 翻译</span>
-<span class="em-powers">
-<span>供能</span>
-<i>AI</i>
-<i>云端行政助手</i>
-<i>回声多渠道检索</i>
-<i>ZuTalk 实时字幕与额度</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="deepseek" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>关联用途 · 默认模型</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 DeepSeek" class="em-b" data-config-provider="deepseek" type="button">配置</button>
+</div>
 </li>
-<li data-key="openai" data-provider="openai">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="openai" data-provider="openai">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>OpenAI</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">官方 GPT 对话视觉模型、GPT-Image 生图与 Whisper 录音转写</span>
-<span class="em-powers">
-<span>供能</span>
-<i>AI</i>
-<i>云端行政助手</i>
-<i>纪念章绘制</i>
-<i>语音转写</i>
-<i>回声多渠道检索</i>
-<i>ZuTalk 实时字幕与额度</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="openai" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>AI · 云端行政助手 · 纪念章绘制 · 语音转写 · 回声多渠道检索 · ZuTalk 实时字幕与额度</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 OpenAI" class="em-b" data-config-provider="openai" type="button">配置</button>
+</div>
 </li>
-<li data-key="anthropic" data-provider="anthropic">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="anthropic" data-provider="anthropic">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Anthropic</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">Claude 原生接口，适合深度文本总结、议题分析与多模态理解</span>
-<span class="em-powers">
-<span>供能</span>
-<i>AI</i>
-<i>云端行政助手</i>
-<i>回声多渠道检索</i>
-<i>ZuTalk 实时字幕与额度</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="anthropic" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>AI · 云端行政助手 · 回声多渠道检索 · ZuTalk 实时字幕与额度</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Anthropic" class="em-b" data-config-provider="anthropic" type="button">配置</button>
+</div>
 </li>
-<li data-key="gemini" data-provider="gemini">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="gemini" data-provider="gemini">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Google Gemini</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">Gemini 长上下文、多模态视觉与低延迟批处理接口</span>
-<span class="em-powers">
-<span>供能</span>
-<i>AI</i>
-<i>云端行政助手</i>
-<i>回声多渠道检索</i>
-<i>ZuTalk 实时字幕与额度</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="gemini" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>AI · 云端行政助手 · 回声多渠道检索 · ZuTalk 实时字幕与额度</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Google Gemini" class="em-b" data-config-provider="gemini" type="button">配置</button>
+</div>
 </li>
-<li data-key="groq" data-provider="groq">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="groq" data-provider="groq">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Groq</b>
-<span class="em-cat-badge">语音与音频</span>
-</span>
-<span class="m em-prov-desc">超低延迟 Whisper 录音转写与高速开源模型推理</span>
-<span class="em-powers">
-<span>供能</span>
-<i>语音转写</i>
-<i>AI</i>
-<i>云端行政助手</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="groq" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>语音转写 · AI · 云端行政助手</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Groq" class="em-b" data-config-provider="groq" type="button">配置</button>
+</div>
 </li>
-<li data-key="zhipu" data-provider="zhipu">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="zhipu" data-provider="zhipu">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>智谱 BigModel</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">GLM 对话模型与搜狗微信/知乎网页检索源</span>
-<span class="em-powers">
-<span>供能</span>
-<i>AI</i>
-<i>云端行政助手</i>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="zhipu" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>AI · 云端行政助手 · 回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 智谱 BigModel" class="em-b" data-config-provider="zhipu" type="button">配置</button>
+</div>
 </li>
-<li data-key="exe" data-provider="exe">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="exe" data-provider="exe">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>exe.xyz</b>
-<span class="em-cat-badge">AI 与推理</span>
-</span>
-<span class="m em-prov-desc">为每个助手任务提供独立的云电脑。</span>
-<span class="em-powers">
-<span>供能</span>
-<i>云端行政助手</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="exe" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>云端行政助手</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 exe.xyz" class="em-b" data-config-provider="exe" type="button">配置</button>
+</div>
 </li>
-<li data-key="soniox" data-provider="soniox">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="soniox" data-provider="soniox">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Soniox</b>
-<span class="em-cat-badge">语音与音频</span>
-</span>
-<span class="m em-prov-desc">高精度多语种混合录音转写、说话人分离与 ZuTalk 实时字幕临时令牌签发</span>
-<span class="em-powers">
-<span>供能</span>
-<i>语音转写</i>
-<i>ZuTalk 实时字幕与额度</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="soniox" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>关联用途 · 语音转写</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Soniox" class="em-b" data-config-provider="soniox" type="button">配置</button>
+</div>
 </li>
-<li data-key="elevenlabs" data-provider="elevenlabs">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="elevenlabs" data-provider="elevenlabs">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>ElevenLabs</b>
-<span class="em-cat-badge">语音与音频</span>
-</span>
-<span class="m em-prov-desc">多语种自然语音合成与播客配音储备凭据</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="elevenlabs" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 ElevenLabs" class="em-b" data-config-provider="elevenlabs" type="button">配置</button>
+</div>
 </li>
-<li data-key="brave" data-provider="brave">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="brave" data-provider="brave">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Brave Search</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">独立网页搜索索引，支撑回声海外网页提及与资讯检索</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="brave" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Brave Search" class="em-b" data-config-provider="brave" type="button">配置</button>
+</div>
 </li>
-<li data-key="tavily" data-provider="tavily">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="tavily" data-provider="tavily">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Tavily</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">面向 AI 的网页检索与正文摘要提取</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="tavily" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Tavily" class="em-b" data-config-provider="tavily" type="button">配置</button>
+</div>
 </li>
-<li data-key="exa" data-provider="exa">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="exa" data-provider="exa">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Exa</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">语义化长文、博客与技术文章检索</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="exa" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Exa" class="em-b" data-config-provider="exa" type="button">配置</button>
+</div>
 </li>
-<li data-key="bocha" data-provider="bocha">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="bocha" data-provider="bocha">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>博查 Bocha</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">中文全网与资讯时间窗网页检索</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="bocha" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 博查 Bocha" class="em-b" data-config-provider="bocha" type="button">配置</button>
+</div>
 </li>
-<li data-key="twitterapi" data-provider="twitterapi">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="twitterapi" data-provider="twitterapi">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>TwitterAPI.io</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">X / Twitter 时间窗检索与推文互动快照首选源</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="twitterapi" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 TwitterAPI.io" class="em-b" data-config-provider="twitterapi" type="button">配置</button>
+</div>
 </li>
-<li data-key="socialdata" data-provider="socialdata">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="socialdata" data-provider="socialdata">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>SocialData</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">X / Twitter 检索与推文互动备用源</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="socialdata" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 SocialData" class="em-b" data-config-provider="socialdata" type="button">配置</button>
+</div>
 </li>
-<li data-key="justoneapi" data-provider="justoneapi">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="justoneapi" data-provider="justoneapi">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>JustOneAPI</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">小红书、微信公众号、微博、B 站、抖音、知乎聚合检索源</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="justoneapi" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 JustOneAPI" class="em-b" data-config-provider="justoneapi" type="button">配置</button>
+</div>
 </li>
-<li data-key="tikhub" data-provider="tikhub">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="tikhub" data-provider="tikhub">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>TikHub</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">国内多社媒与 X 跨平台检索备用聚合源</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="tikhub" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 TikHub" class="em-b" data-config-provider="tikhub" type="button">配置</button>
+</div>
 </li>
-<li data-key="youtube" data-provider="youtube">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="youtube" data-provider="youtube">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>YouTube Data</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">YouTube 视频提及检索与播放互动快照</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="youtube" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 YouTube Data" class="em-b" data-config-provider="youtube" type="button">配置</button>
+</div>
 </li>
-<li data-key="github" data-provider="github">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="github" data-provider="github">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>GitHub Token</b>
-<span class="em-cat-badge">搜索与网页</span>
-</span>
-<span class="m em-prov-desc">提升 GitHub 仓库、Issue 与讨论检索速率上限</span>
-<span class="em-powers">
-<span>供能</span>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="github" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 GitHub Token" class="em-b" data-config-provider="github" type="button">配置</button>
+</div>
 </li>
-<li data-key="x" data-provider="x">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="x" data-provider="x">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>X</b>
-<span class="em-cat-badge">社交与外部通道</span>
-</span>
-<span class="m em-prov-desc">居民与城邦绑定 X 账号、发连帖与定时排期所需的开发者应用凭据</span>
-<span class="em-powers">
-<span>供能</span>
-<i>社交发布</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="x" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>社交发布</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 X" class="em-b" data-config-provider="x" type="button">配置</button>
+</div>
 </li>
-<li data-key="ins" data-provider="ins">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="ins" data-provider="ins">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Instagram</b>
-<span class="em-cat-badge">社交与外部通道</span>
-</span>
-<span class="m em-prov-desc">居民与城邦绑定 Instagram 专业号并发布图文所需的 Meta 应用凭据</span>
-<span class="em-powers">
-<span>供能</span>
-<i>社交发布</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="ins" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>社交发布</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Instagram" class="em-b" data-config-provider="ins" type="button">配置</button>
+</div>
 </li>
-<li data-key="fb" data-provider="fb">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="fb" data-provider="fb">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Facebook</b>
-<span class="em-cat-badge">社交与外部通道</span>
-</span>
-<span class="m em-prov-desc">居民与城邦绑定 Facebook 公共主页并发布帖子所需的 Meta 应用凭据</span>
-<span class="em-powers">
-<span>供能</span>
-<i>社交发布</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="fb" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>社交发布</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Facebook" class="em-b" data-config-provider="fb" type="button">配置</button>
+</div>
 </li>
-<li data-key="threads" data-provider="threads">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="threads" data-provider="threads">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Threads</b>
-<span class="em-cat-badge">社交与外部通道</span>
-</span>
-<span class="m em-prov-desc">居民与城邦绑定 Threads 账号并发布帖子所需的 Threads 应用凭据</span>
-<span class="em-powers">
-<span>供能</span>
-<i>社交发布</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="threads" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>社交发布</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Threads" class="em-b" data-config-provider="threads" type="button">配置</button>
+</div>
 </li>
-<li data-key="neynar" data-provider="neynar">
-<span class="grow">
-<span class="em-prov-title">
+<li class="em-api-row" data-key="neynar" data-provider="neynar">
+<div class="em-api-about">
+<div class="em-api-name">
 <b>Farcaster (Neynar)</b>
-<span class="em-cat-badge">社交与外部通道</span>
-</span>
-<span class="m em-prov-desc">一份 Neynar 密钥同时支撑 Farcaster 账号发帖与回声 Farcaster 频道检索</span>
-<span class="em-powers">
-<span>供能</span>
-<i>社交发布</i>
-<i>回声多渠道检索</i>
-</span>
-</span>
-<span class="em-prov-acts">
-<span class="em-tag" data-state="off">未配置</span>
-<button class="em-b sm" data-config-provider="neynar" type="button">配置</button>
-</span>
+<span aria-live="polite" class="em-tag" data-state="missing">未配置</span>
+</div>
+<span>社交发布 · 回声多渠道检索</span>
+</div>
+<div class="em-api-actions">
+<button aria-label="配置 Farcaster (Neynar)" class="em-b" data-config-provider="neynar" type="button">配置</button>
+</div>
 </li>
 </ul>
 </section>
