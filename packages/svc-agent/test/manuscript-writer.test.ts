@@ -323,6 +323,60 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     expect(await input()).toBeUndefined();
   });
 
+  test("resuming event drafts skips work ready during the pause, even after changing the delay", async () => {
+    const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+    const store = openStore();
+    const config = Config({});
+    const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+    const is = (who: string | undefined) => who === RESIDENT;
+    const getSandbox = () => undefined;
+    const tools = new ToolRegistry(createBuiltinTools({ storage, store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }));
+    const { runner, routines } = agentProvider({
+      city: CITY,
+      config,
+      store,
+      storage,
+      meter,
+      tools,
+      keys: new KeyState("mock"),
+      is,
+      now,
+      getSandbox,
+      getPublicGateUrl: () => undefined,
+      completer: {
+        provider: "Mock",
+        model: "editor",
+        chat: async () => {
+          throw new Error("No backfill requested");
+        },
+      },
+    });
+    onTestFinished(() => runner.dispose());
+    const settings = { owner: CITY, bot: "pol", prompt: "Write in English.", name: "Talks", schedule: "after-event:30" };
+    const initial = routines.save(RESIDENT, settings);
+    const id = initial.id;
+    routines.save(RESIDENT, { ...settings, id, enabled: false });
+    const start = now();
+    const event = `${RESIDENT}~break`;
+    const title = "A talk";
+    const end = start + 60_000;
+    const tx = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 1200, text: "The doors open.", sp: "1" }] }));
+    const slide = writeRawBlob(dir, SAMPLE_PNG);
+    await put("ev/event", "break", { title, start, end, place: "Hall", about: title });
+    await put("tape/take", "talk", { event, title, start, end, text: { file: tx.cid, size: tx.size } });
+    await put("arc/deck", "slides", { event, title, pages: 1, files: [{ ...slide, type: "image/png" }] });
+    advance(90 * 60_000);
+    const input = await nextRecap({ storage, city: CITY, now: now(), delay: 60, since: initial.createdAt, manual: false, history: [], is });
+    expect(input?.source.event).toBe(event);
+    const resumed = routines.save(RESIDENT, { ...settings, id, enabled: true });
+    expect(resumed.createdAt).toBe(initial.createdAt);
+    expect(await routines.tick()).toMatchObject([{ id, triggered: false, status: "no_new_materials" }]);
+    advance(10_000);
+    routines.save(RESIDENT, { ...settings, id, schedule: "after-event:60" });
+    expect(await routines.tick()).toMatchObject([{ id, triggered: false, status: "no_new_materials" }]);
+    expect(store.recapHistory(CITY)).toEqual([]);
+  });
+
   test("finds the remaining session across event files, checks existing prose and reads only uncovered audio", async () => {
     const { dir, CITY, RESIDENT, storage, now, put, advance, citySigner } = await signedCity();
     const start = now();

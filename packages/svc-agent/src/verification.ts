@@ -1,3 +1,4 @@
+import { RECAP_BOT, recapDelay } from "@pol/app-kit";
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
 import { eventRequest } from "./event-request.ts";
@@ -307,6 +308,43 @@ function matchingSources(sources: Map<string, string[]>, text: string) {
   return [...sources].filter(([ref, labels]) => labels.some((label) => unique.get(label) === ref && mentions(text, label)));
 }
 
+function resolvedEventSchedule(events: readonly AgentEventRow[]): boolean {
+  let request: { callId: string; schedule: string; decision: "pause" | "pending" | "approve" | "decline" } | undefined;
+  let decided = false;
+  for (const event of events) {
+    if (event.kind === "deliverable") return false;
+    if (event.kind !== "approval_req" && event.kind !== "approval_res" && event.kind !== "tool_call" && event.kind !== "tool_result")
+      continue;
+    const data = objectFromJson(event.data);
+    if (!data || !present(data.tool)) continue;
+    if (["declare_goal", "deliver_draft", "synthesize_deck_article", "handoff_to_bot", "propose_draft"].includes(data.tool)) return false;
+    if (data.tool !== "routine_save" || !present(data.callId)) continue;
+    if (event.kind === "approval_req" || event.kind === "tool_call") {
+      const args = present(data.input) ? objectFromJson(data.input) : asObject(data.input);
+      if (!args || !present(args.schedule) || recapDelay(args.schedule.trim()) === undefined) return false;
+      if (event.kind === "tool_call" && args.enabled !== false) continue;
+      request = { callId: data.callId, schedule: args.schedule.trim(), decision: args.enabled === false ? "pause" : "pending" };
+      decided = false;
+    } else if (event.kind === "approval_res" && data.callId === request?.callId && typeof data.allow === "boolean") {
+      request.decision = data.allow ? "approve" : "decline";
+    } else if (event.kind === "tool_result" && data.callId === request?.callId) {
+      const result = asObject(data.result);
+      const saved = asObject(result?.routine);
+      if (request.decision === "decline") decided = result?.denied === true;
+      else if (request.decision === "pause")
+        decided = result?.ok === true && (result.enabled === false || (saved?.bot === RECAP_BOT && saved.enabled === false));
+      else
+        decided =
+          request.decision === "approve" &&
+          result?.ok === true &&
+          saved?.bot === RECAP_BOT &&
+          saved.enabled === true &&
+          saved.schedule === request.schedule;
+    }
+  }
+  return decided;
+}
+
 export function verifyDelivery(input: {
   readonly goal: Goal;
   readonly text: string;
@@ -408,6 +446,14 @@ export function verifyDelivery(input: {
     distinct.set(draft.digest, item.id);
   }
   if (goal.kind === "draft" && distinct.size < goal.count) {
+    if (
+      !distinct.size &&
+      !attemptedPublication &&
+      goal.count <= 2 &&
+      (!goal.expected || goal.expected === "post_article") &&
+      resolvedEventSchedule(events)
+    )
+      return { ok: true, references: [] };
     const result = missing(
       "The requested drafts have not all been delivered.",
       "deliver_draft",

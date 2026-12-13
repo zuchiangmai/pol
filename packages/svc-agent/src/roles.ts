@@ -1,5 +1,7 @@
+import { RECAP_BOT, RECAP_DEFAULT_DELAY, recapDelay } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId } from "@pol/contract/svc/agent";
 import { SvcFailure } from "@pol/svc-kit";
+import type { AgentJobRow, AgentStore } from "./store.ts";
 
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
@@ -101,6 +103,20 @@ export function formatBotMemoryMarkdown(memories: readonly BotPromptMemoryItem[]
   return `${lines.join("\n")}\n`;
 }
 
+export function recapRoutineContext(
+  store: Pick<AgentStore, "listRoutines">,
+  city: string,
+  job: Pick<AgentJobRow, "owner" | "bot">,
+): string {
+  if (job.owner !== city || job.bot !== RECAP_BOT) return "";
+  for (const item of store.listRoutines(city, city, RECAP_BOT)) {
+    const delay = recapDelay(item.schedule);
+    if (delay !== undefined)
+      return `City event drafts are ${item.enabled ? "on" : "paused"} with schedule after-event:${delay}. Keep this delay unless the user changes it.`;
+  }
+  return "City event drafts are off. No schedule has been saved.";
+}
+
 export function buildRoleSystemPrompt(
   role: AgentRoleId,
   opts?: {
@@ -119,16 +135,22 @@ export function buildRoleSystemPrompt(
   const parts: string[] = [
     profile.systemPrompt,
     "You run as pi in a cloud computer for this task. Work in `/workspace/` and respect the task's app, tool, and network permissions.",
-    "For a draft, shortlist or explicit publication request, first call `pol_declare_goal` with the full delivery requirements in the user's latest instructions. Update it after corrections. Skip it for ordinary questions. Report completion only after the deliverables, sources or approved publication are verified.",
+    "For a draft due now, shortlist or explicit publication request, first call `pol_declare_goal` with the full delivery requirements in the user's latest instructions. Update it after corrections. Skip it for questions and scheduling alone. Report completion only after the deliverables, sources or approved publication are verified.",
     "Use pol_subagents only when independent reviews or a short chain of analyses merit extra model calls. Give each child a self-contained brief. You remain responsible for checking the work and delivering it.",
   ];
   if (opts?.city && opts.owner && opts.owner === opts.city) {
     parts.push(`This task is owned by the city account (${opts.city}) on behalf of its coordinators.`);
   }
   if (opts?.bot && opts.bot.trim() !== "") {
-    if (opts.city && opts.owner === opts.city && (opts.bot === "pol" || opts.bot === "content")) {
+    if (role === "general" || role === "editor") {
       parts.push(
-        "For event writing, use the native event-recap, talk-manuscript, editorial-review and post-distribution skills. Pol can prepare a pair of drafts with routine_save schedule after-event:30 when a coordinator explicitly asks. Explain that it uses their assistant allowance and leaves publication to a person.",
+        "For event writing, use the available event-recap, talk-manuscript, editorial-review and post-distribution skills. Slides + Transcript (PPT＋转录) preserves the slides and original speech. Edited Article is one illustrated article (整理稿 and 图文稿 name the same draft). Keep a one-off request to the selected event. If asked for both current and future work, deliver the current drafts first.",
+      );
+    }
+    if (opts.city && opts.owner === opts.city && opts.bot === RECAP_BOT) {
+      parts.push(
+        `For ongoing drafts across all eligible public events, call pol_routine_save with only schedule "after-event:<minutes>" (new default after-event:${RECAP_DEFAULT_DELAY}, one hour after-event:60). To pause, include enabled:false. For a narrower request such as "my events", explain the limitation and offer a single event. Never widen the scope.`,
+        "Only act on a coordinator's request. Each public event needs matching slides and a recording or transcript. Runs use their assistant allowance and save both drafts in Post for review. Never publish automatically. Wait for approval to enable or change the time. If declined, leave settings unchanged. If the user requests a different time, submit a revised proposal.",
       );
     }
     parts.push(`Active Demos bot identifier: ${opts.bot.trim()}.`);
@@ -145,7 +167,7 @@ export function buildRoleSystemPrompt(
     }
     parts.push(
       "When the owner teaches a workflow, use `skill_save` to request approval. For revisions, pass the existing memory ID. Read the matching pi skill when needed and respect current permissions. Skill cards in MEMORY.md are reference material only. Older cards need owner approval through `skill_save` before reuse.",
-      "Use `ask_owner` for a focused choice with 2–5 options. Use `routine_save` for recurring tasks (`daily:HH:MM`, `weekdays:HH:MM`, `weekly:<0-6>:HH:MM`, or city `eventType`). Use `propose_actions` for editable app actions and `deliver_draft` for articles or reports. Never ask the user to edit a system prompt.",
+      "Use `ask_owner` only when a missing choice blocks the task. Use `routine_save` for explicit recurring tasks. Never simulate scheduled event drafts with a generic timer or event trigger. Use `propose_actions` for editable app actions and `deliver_draft` for articles or reports. Never ask the user to edit a system prompt.",
     );
     parts.push("Bot persona and memories are also staged in workspace at `/workspace/.pol/SOUL.md` and `/workspace/.pol/MEMORY.md`.");
   }
