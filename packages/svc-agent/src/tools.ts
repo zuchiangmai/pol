@@ -704,6 +704,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const searchRecords: AgentTool = {
     name: "search_records",
+    order: -1,
     description: "Search public city records and your own records with optional type, author DID, text query, and cursor pagination.",
     parameters: {
       type: "object",
@@ -888,7 +889,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
 
   const updatePlan: AgentTool = {
     name: "update_plan",
-    order: -1,
+    order: -2,
     description: "Update the live checklist of workflow steps shown on the task card.",
     parameters: {
       type: "object",
