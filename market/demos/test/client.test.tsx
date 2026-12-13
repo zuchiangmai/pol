@@ -837,6 +837,10 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   await model.commands.open.run({ job: "failed-start" });
   await vi.waitFor(() => expect(failed()?.textContent).toContain(problem));
   expect(failed()?.querySelector("button")).not.toBeNull();
+  problem = "sandbox timed out after 120000ms";
+  await model.commands.open.run({ job: "old-timeout" });
+  await vi.waitFor(() => expect(failed()?.textContent).toContain("The assistant took too long to connect. Try again."));
+  expect(failed()?.textContent).not.toContain("sandbox");
   problem = "No cloud computer became available. Please try again later.";
   await applyLanguages(["zh-Hans"]);
   await model.commands.open.run({ job: "queue-expired" });

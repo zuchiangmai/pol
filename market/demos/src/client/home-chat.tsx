@@ -641,6 +641,9 @@ export function HomeChatStage({
       case "url":
         return t("Set a public HTTPS address for this city.");
     }
+    if (message === "The assistant took too long to connect. Try again." || /^sandbox timed out after \d+ms$/.test(message)) {
+      return t("The assistant took too long to connect. Try again.");
+    }
     if (message === "The assistant's cloud computer has no pi agent installed.") {
       return t("The cloud computer needs pi. Contact a coordinator.");
     }

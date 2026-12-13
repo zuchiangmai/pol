@@ -802,6 +802,14 @@ function extractPptxSlideContent(slideXml: string, slideNum: number): { readonly
     if (paras.length === 0) continue;
     if (!explicitTitle && (phType === "title" || phType === "ctrtitle")) {
       explicitTitle = paras.join(" ").trim();
+    } else if (
+      !phMatch &&
+      paras.length === 2 &&
+      paras.every((line) => /^[\p{L}\p{M}-]{1,24}$/u.test(line)) &&
+      /<([\w]+:)?pPr\b[^>]*\balgn=["']ctr["']/.test(spBody) &&
+      !/<(?:\w+:)?bu(?:AutoNum|Char|Blip)\b/.test(spBody)
+    ) {
+      bodyLines.push(paras.join(" "));
     } else {
       bodyLines.push(...paras);
     }

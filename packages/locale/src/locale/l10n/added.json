@@ -19522,6 +19522,9 @@
       "s": "Couldn’t start the cloud computer. Try again."
     },
     {
+      "s": "The assistant took too long to connect. Try again."
+    },
+    {
       "s": "Waiting for a cloud computer. This task will start automatically."
     },
     {

@@ -157,6 +157,15 @@ export function requestedGoal(input: string, previous: Goal = { kind: "answer" }
   ) {
     return { kind: "shortlist", count: requestedCount(text, "shortlist", previous) };
   }
+  const fragment =
+    /(?:写|起|拟|改|想)(?:个|[一二两三四五六七八九十\d]+[个段条种版])?(?:中文|英文|[简短小]{1,2})?(?:标题|题目|导语|开场|开头|图注|摘要)|(?:只|仅)(?:写|改|拟|给|需要)[^。？！\n]{0,24}的(?:标题|导语|开场|开头|图注|摘要)|\b(?:draft|write|revise|suggest|propose)\s+(?:(?:an?|the|two|three|short|brief)\s+)*(?:titles?|headlines?|captions?|opening|introduction|leads?)\b/.test(
+      text,
+    );
+  const fullDraft =
+    /(?:写|生成|整理|起草|交付|提供|做)(?:出|成|好|完)?(?:[一二两三四五六七八九十\d]+[篇份]|完整|全文|图文稿|文章|整理稿)|\b(?:draft|write|prepare|deliver|create|produce)\s+(?:(?:a|an|the|full|two|complete|illustrated)\s+)*(?:articles?|reports?|essays?|drafts?)\b/.test(
+      text,
+    );
+  if (previous.kind === "answer" && fragment && !fullDraft) return previous;
   const textOnly =
     /\b(?:text[ -]only|no (?:images?|illustrations?|pictures?)|without (?:any )?(?:images?|illustrations?|pictures?)|(?:don['’]t|do not) (?:illustrate|(?:add|include) (?:images?|illustrations?|pictures?)))\b|(?:不要|不需要|不必|不用|不加|无需|别|不)(?:加|生成|附上?)?(?:配图|插图|图片)|纯文字?/.test(
       text,

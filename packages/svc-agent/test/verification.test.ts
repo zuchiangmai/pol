@@ -114,6 +114,18 @@ function declare(args: Record<string, unknown>) {
   return { calls: [{ id: "goal", type: "function", function: { name: "pol_declare_goal", arguments: JSON.stringify(args) } }] };
 }
 
+test("a title and opening requested in chat are a reply, not a full draft", async () => {
+  const ask = "请根据讲座内容写一个中文标题及一段不超过120字的开场。只在此处回复草稿，不用工具、不发布。";
+  const h = mount({ text: "同样长的两晚，睡在同一时段吗？把两晚的记录上下对齐，就能看到差别。" });
+  expect((await h.request(ask)).job.state).toBe("done");
+  expect(requestedGoal("只写这篇图文稿的标题和导语，给我看看草稿。")).toEqual({ kind: "answer" });
+  expect(requestedGoal("Draft a title and an opening for this article.")).toEqual({ kind: "answer" });
+  expect(requestedGoal("写一篇图文稿，附上标题和导语。")).toMatchObject({ kind: "draft", illustrated: true });
+  expect(requestedGoal("Write an article with a title and opening.")).toMatchObject({ kind: "draft" });
+  const pending = requestedGoal("请写两篇文章。");
+  expect(requestedGoal(ask, pending)).toEqual(pending);
+});
+
 test("asking which event materials could become an article needs grounded candidates, not a finished draft", async () => {
   const question = "现在有什么活动，素材可以整理为图文稿。";
   const reply = { text: "社区工作坊有幻灯片和录音，可以整理为图文稿。" };

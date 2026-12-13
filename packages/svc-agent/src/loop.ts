@@ -51,7 +51,7 @@ import { type AgentGate, type GateRunSession, runPiInSandbox } from "./gate.ts";
 import { type ClaimedJob, inputDigest, LEASE_MS, type RunLease } from "./inbox.ts";
 import { AgentInterruption, toolInterruption } from "./interruption.ts";
 import { eventMaterials, nextRecap, recapStillPublic, recapVersion } from "./recap-sources.ts";
-import { resumeSequence } from "./resume.ts";
+import { resumeSequence, typedContinuation } from "./resume.ts";
 import { buildRoleSystemPrompt, canAccessJob, parseAgentRole, resolveJobOwner } from "./roles.ts";
 import { isBlockedHost, type SandboxBackend, type SandboxStagedFile } from "./sandbox.ts";
 import { SandboxCapacityError } from "./sandbox-capacity.ts";
@@ -637,6 +637,9 @@ export class AgentRunner {
 
   async sayChat(asker: string, jobId: string, text: string, options: SayJobOptions = {}) {
     const current = this.requireAccessible(asker, jobId);
+    if (typedContinuation(text.trim()) && (current.state === "stopped" || current.state === "failed")) {
+      return this.say(asker, jobId, text, options);
+    }
     if (current.asker === asker && current.bot && !isActiveTask(current) && resumeSequence(text.trim()) === undefined) {
       const editorial = this.store.recap(jobId);
       const input: StartJobInput = {
@@ -1623,15 +1626,20 @@ export class AgentRunner {
     const job = this.requireAccessible(asker, jobId);
     const steering = isActiveTask(job);
     if (job.owner === this.city && asker !== job.asker) throw new SvcFailure("deny", "Start your own session with this assistant.");
-    const resumeSeq = resumeSequence(message);
+    const commandSeq = resumeSequence(message);
+    const resumeSeq =
+      commandSeq ?? (typedContinuation(message) && samePiContext(job, opts) ? this.store.inbox.lastInterruption(job) : undefined);
     if (resumeSeq !== undefined && job.stopReason === AWAITING_DRAFT && job.taskId) {
       const { events } = this.store.receipts.evidence({ jobId, taskId: job.taskId });
       if (this.store.handoffs.drafts(job, events).working) throw new SvcFailure("bad", "This task can’t be resumed.");
     }
-    if (resumeSeq !== undefined && (opts?.attachments?.length || opts?.soul !== undefined || opts?.pluginSchemas !== undefined)) {
+    if (commandSeq !== undefined && (opts?.attachments?.length || opts?.soul !== undefined || opts?.pluginSchemas !== undefined)) {
       throw new SvcFailure("bad", "This task can’t be resumed.");
     }
-    const text = resumeSeq === undefined ? message : this.store.inbox.resumePrompt(job, resumeSeq);
+    const text =
+      resumeSeq === undefined
+        ? message
+        : [this.store.inbox.resumePrompt(job, resumeSeq), ...(commandSeq === undefined ? [message] : [])].join("\n");
     if (!steering) {
       this.cloudComputer();
       this.assertCapacity(asker);
@@ -1740,7 +1748,7 @@ export class AgentRunner {
       job.id,
       "user",
       {
-        ...(resumeSeq === undefined ? { text } : { text: "Resume", resumeSeq }),
+        ...(commandSeq === undefined ? { text: message } : { text: "Resume", resumeSeq }),
         ...(preparedAtts.attachmentPaths.length > 0 ? { attachments: preparedAtts.attachmentPaths } : {}),
       },
       now,
@@ -2602,6 +2610,7 @@ export class AgentRunner {
     let stepsUsed = job.stepsUsed;
     let tokensUsed = job.tokensUsed;
     let model = job.model;
+    let preparingWorkspace = false;
 
     try {
       this.requireAccessible(job.payer, jobId);
@@ -2612,7 +2621,9 @@ export class AgentRunner {
       this.gate.checkBudget(job.payer);
       const { sandbox, gateUrl } = this.cloudComputer();
       const profileSpec = job.profile ? AI_CAPABILITY_PROFILES[job.profile] : undefined;
+      preparingWorkspace = true;
       await this.prepareWorkspaceSession(job, run.controller.signal);
+      preparingWorkspace = false;
       const hostStepCap = readLive(this.limits.maxSteps);
       const stepCap = job.turnStartSteps + Math.min(job.maxSteps ?? hostStepCap, hostStepCap);
       const turnTokenLimit = readLive(this.limits.maxTokensPerJob);
@@ -2785,8 +2796,11 @@ export class AgentRunner {
         this.finishStopped(jobId, run, messages, stepsUsed, tokensUsed, model, this.disposed ? "host shutting down" : "stopped by user");
         return;
       }
-      if (err instanceof SandboxCapacityError) {
-        const outcome = this.store.inbox.deferCapacity(run.lease, err.message);
+      const connectionTimeout = preparingWorkspace && err instanceof Error && /^sandbox timed out after \d+ms$/.test(err.message);
+      if (err instanceof SandboxCapacityError || connectionTimeout) {
+        const outcome = connectionTimeout
+          ? this.store.inbox.deferCapacity(run.lease, "Waiting for a cloud computer. This task will start automatically.", 1)
+          : this.store.inbox.deferCapacity(run.lease, err.message);
         if (outcome === "queued") {
           if (run.backgroundHooks.length) this.queuedHooks.set(jobId, { taskId: run.lease.taskId, hooks: run.backgroundHooks });
           return;
@@ -2804,8 +2818,9 @@ export class AgentRunner {
           return;
         }
       }
-      const failure =
-        err instanceof SandboxCapacityError
+      const failure = connectionTimeout
+        ? new SvcFailure("busy", "The assistant took too long to connect. Try again.")
+        : err instanceof SandboxCapacityError
           ? new SvcFailure("busy", "No cloud computer became available. Please try again later.")
           : this.normalizeRunFailure(err);
       if (failure instanceof AgentInterruption && this.liveSandboxSessions.has(jobId) && !run.controller.signal.aborted) {

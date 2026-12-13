@@ -149,6 +149,18 @@ export class AgentInbox {
     return String(row.job_id);
   }
 
+  lastInterruption(job: AgentJobRow): number | undefined {
+    if (job.state !== "stopped" && job.state !== "failed") return;
+    const terminal = this.db
+      .prepare(`select seq, kind, json_extract(payload_json, '$.kind') as issue from agent_events
+      where job_id = ? and kind not in ('handoff', 'checkpoint') order by seq desc limit 1`)
+      .get(job.id);
+    if (!terminal || (terminal.kind !== "stopped" && terminal.kind !== "error")) return;
+    if (["no_progress", "context", "settlement", "provider_setup", "provider_payment", "price", "budget"].includes(String(terminal.issue)))
+      return;
+    return Number(terminal.seq);
+  }
+
   resumePrompt(job: AgentJobRow, seq: number) {
     return resumeInstruction(this.db, job, seq);
   }
@@ -282,7 +294,7 @@ export class AgentInbox {
     });
   }
 
-  deferCapacity(lease: RunLease, message: string): "queued" | "exhausted" | "dispatched" {
+  deferCapacity(lease: RunLease, message: string, maxAttempts = CAPACITY_BACKOFF_MS.length): "queued" | "exhausted" | "dispatched" {
     return this.store.transaction(() => {
       const at = lease.now();
       this.assertCurrent(lease, at);
@@ -291,7 +303,8 @@ export class AgentInbox {
         .get(lease.jobId, lease.taskId, lease.generation);
       if (sent || !this.hasPending(lease)) return "dispatched";
       const job = this.db.prepare("select capacity_attempts from agent_jobs where id = ?").get(lease.jobId);
-      const delay = CAPACITY_BACKOFF_MS[Number(job?.capacity_attempts)];
+      const attempt = Number(job?.capacity_attempts);
+      const delay = attempt < maxAttempts ? CAPACITY_BACKOFF_MS[attempt] : undefined;
       if (delay === undefined) return "exhausted";
       this.finish(lease.jobId, "capacity", at);
       this.db
