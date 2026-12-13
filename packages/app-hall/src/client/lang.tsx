@@ -1,11 +1,10 @@
-import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { HOME } from "../model.ts";
-import { type Dump, type HallProps, type LangRow, savePreference, type T } from "./kit.ts";
+import { type Dump, type HallProps, type LangRow, savePreference, type T, tHall } from "./kit.ts";
 import { section } from "./section.tsx";
 
 type SelectKit = typeof import("@pol/ui-kit/select");
@@ -333,8 +332,6 @@ function Copy({
     </Sheet>
   );
 }
-
-const tHall = domain("hall");
 
 export const plugin = section({
   id: "lang",

@@ -1,5 +1,5 @@
 import type { Coverage, DomainCoverage } from "@pol/locale/languages";
-import { domain } from "@pol/locale/words";
+import { appWords, domain } from "@pol/locale/words";
 import type { EntryProps, MainProps, RenderSlotOf, Source } from "@pol/ui";
 import type { Sketch } from "@pol/ui-theme";
 import {
@@ -12,6 +12,8 @@ import {
   OFFLINE,
   SWITCH_SYNC_FIRST,
 } from "../model.ts";
+
+export const tHall = appWords("hall");
 
 const tPol = domain("pol-hall");
 

@@ -1,13 +1,13 @@
 // The words of `t`: pol-hall.
 
 import { describe, type PermissionWord } from "@pol/locale/perm";
-import { appTitle, domain } from "@pol/locale/words";
+import { appTitle } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
 import { type HallApp, HOME } from "../model.ts";
-import type { HallProps, Say } from "./kit.ts";
+import { type HallProps, type Say, tHall } from "./kit.ts";
 import { section } from "./section.tsx";
 
 const decoded = (part: string): string => {
@@ -356,8 +356,6 @@ function AppDetail({
   );
 }
 
-const tHall = domain("hall");
-
 export const plugin = section({
   id: "apps",
   order: 30,
@@ -372,10 +370,10 @@ export const plugin = section({
     </>
   ),
   Pane: Apps,
-  Peek({ useHall, useApps, words, t }) {
+  Peek({ useHall, useApps, words }) {
     const rows = useHall((h) => h.apps);
     const apps = useApps((a) => a.length);
     const n = rows.filter((a) => a.error !== undefined || a.waiting !== undefined).length;
-    return n > 0 ? words["pol-hall"]("{n} to review", { n }) : t("{n}", { n: rows.length || apps });
+    return n > 0 ? words["pol-hall"]("{n} to review", { n }) : tHall("{n}", { n: rows.length || apps });
   },
 });

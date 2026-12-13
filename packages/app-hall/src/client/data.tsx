@@ -1,10 +1,9 @@
-import { domain } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { type ReactNode, useEffect, useState } from "react";
 import { isSyncCandidate } from "../model.ts";
-import type { HallProps, T } from "./kit.ts";
+import { type HallProps, type T, tHall } from "./kit.ts";
 import { section } from "./section.tsx";
 import { SyncSheet } from "./sync-sheet.tsx";
 
@@ -221,8 +220,6 @@ function Recover({
     </Sheet>
   );
 }
-
-const tHall = domain("hall");
 
 export const plugin = section({
   id: "data",

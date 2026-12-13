@@ -1,8 +1,7 @@
-import { domain } from "@pol/locale/words";
 import { Icon } from "@pol/ui-kit/figures";
 import type { Sketch, SketchBox } from "@pol/ui-theme";
 import type { ReactNode } from "react";
-import { type HallProps, savePreference } from "./kit.ts";
+import { type HallProps, savePreference, tHall } from "./kit.ts";
 import { section } from "./section.tsx";
 
 export function ThemesPane({ useThemes, chooseTheme, t, toast }: HallProps): ReactNode {
@@ -63,8 +62,6 @@ function Drawn({ sketch, on }: { readonly sketch: Sketch | undefined; readonly o
     </svg>
   );
 }
-
-const tHall = domain("hall");
 
 export const plugin = section({
   id: "theme",
