@@ -12,6 +12,7 @@ import { unitLabel } from "../model.ts";
 import { TopBar } from "../parts.tsx";
 import { pctText, RiskLine } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
+import { CvdInputs, type Enter } from "./cvd-inputs.tsx";
 import {
   bandLabel,
   bandLines,
@@ -134,7 +135,7 @@ function monitorRow(label: string, m: Measure | null, value: string, meta: strin
 
 const QUESTION_ORDER: readonly Question[] = ["known", "fh", "pregnant", "diabetes", "ckd", "bpMed", "lipidMed", "smoking", "family"];
 
-export function CvdPageView({ view, go }: { view: CvdView; go: (path: string) => void }) {
+export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: string) => void; enter?: Enter }) {
   const { record, result, labs, facts, now } = view;
   if (!record.panel)
     return (
@@ -207,6 +208,8 @@ export function CvdPageView({ view, go }: { view: CvdView; go: (path: string) =>
           {t("Edit answers")}
         </Button>
       </Section>
+
+      {model && enter && result.kind !== "group" ? <CvdInputs view={view} model={model} enter={enter} /> : null}
 
       <Section title={t("Lab tests")}>
         {labs.rows.length ? (
@@ -314,13 +317,17 @@ export function CvdPage({
   back,
   go,
   stamp,
+  on,
+  changed,
 }: {
-  deps: Pick<Deps, "db" | "profile">;
+  deps: Pick<Deps, "db" | "profile" | "shell">;
   back: () => void;
   go: (path: string) => void;
   stamp: number;
+  on: boolean;
+  changed: () => void;
 }) {
-  const { view, failed } = useCvd(deps, stamp);
+  const { view, failed, reload } = useCvd(deps, stamp, on);
   const seen = view?.nudges.join(",") ?? "";
   useEffect(() => {
     if (!view || !seen) return;
@@ -333,7 +340,24 @@ export function CvdPage({
     <div className="h-page h-cvd-page">
       <TopBar title={t("Cardiovascular risk")} back="page" onBack={back} />
       {failed && !view ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
-      {view ? <CvdPageView view={view} go={go} /> : null}
+      {view ? (
+        <CvdPageView
+          view={view}
+          go={go}
+          enter={async (entries) => {
+            try {
+              const r = await deps.db.rpc.enterManual({ entries });
+              if (r.rejected) return "rejected";
+            } catch {
+              return "failed";
+            }
+            deps.shell.toast(t("Saved"));
+            reload();
+            changed();
+            return "ok";
+          }}
+        />
+      ) : null}
     </div>
   );
 }

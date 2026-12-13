@@ -6878,6 +6878,90 @@
     },
     {
       "s": "The result is an estimate for people with similar results, not a diagnosis."
+    },
+    {
+      "s": "Add a blood pressure reading"
+    },
+    {
+      "s": "Add a result from a check-up, a lab report or a home monitor. Ranges follow the guideline for where you live."
+    },
+    {
+      "s": "Add blood lipid results"
+    },
+    {
+      "s": "Add eGFR result"
+    },
+    {
+      "s": "Add waist size"
+    },
+    {
+      "s": "Blood lipids"
+    },
+    {
+      "s": "Blood pressure is more accurate as an average: measure at home morning and evening for 3 to 7 days."
+    },
+    {
+      "s": "Check this number."
+    },
+    {
+      "s": "Date of the test"
+    },
+    {
+      "s": "Desirable below {a} (ESC 2016)"
+    },
+    {
+      "s": "Desirable below {a}; high from {b} (Chinese lipid guideline 2023)"
+    },
+    {
+      "s": "Desirable below {a}; high from {b} (NCEP ATP III)"
+    },
+    {
+      "s": "Diastolic (lower number)"
+    },
+    {
+      "s": "Enter both from the same blood test."
+    },
+    {
+      "s": "Healthy below {v} (Chinese standard WS/T 428)"
+    },
+    {
+      "s": "Healthy below {v} (IDF)"
+    },
+    {
+      "s": "Low below {v} (Chinese lipid guideline 2023)"
+    },
+    {
+      "s": "Low below {v} (ESC 2016)"
+    },
+    {
+      "s": "Low below {v} (NCEP ATP III)"
+    },
+    {
+      "s": "Normal below {a} mmHg; high from {b} mmHg (ACC/AHA 2017)"
+    },
+    {
+      "s": "Normal below {a} mmHg; high from {b} mmHg (Chinese guideline 2024)"
+    },
+    {
+      "s": "Normal below {a} mmHg; high from {b} mmHg (ESC 2024)"
+    },
+    {
+      "s": "Normal from {a}; reduced kidney function below {b} (KDIGO)"
+    },
+    {
+      "s": "Not on file"
+    },
+    {
+      "s": "Numbers for the estimate"
+    },
+    {
+      "s": "Systolic (upper number)"
+    },
+    {
+      "s": "The lower number must be smaller than the upper number."
+    },
+    {
+      "s": "{men} for men, {women} for women"
     }
   ],
   "hall": [

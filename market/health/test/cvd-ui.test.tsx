@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
 import { viewOf } from "../src/client/board/cvd-data.ts";
+import type { Enter } from "../src/client/board/cvd-inputs.tsx";
 import { CvdBoardCard, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
 import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
@@ -365,6 +366,82 @@ describe("detail page", () => {
     const seen = viewOf(record({ dismissed: { add: null, lpa: NOW, bp: NOW, flag: null } }), PROFILE, NOW);
     const again = await draw(<CvdPageView view={seen} go={vi.fn()} />);
     expect(again.textContent).toContain("Your lipoprotein(a) result is in the range guidelines treat as raised.");
+  });
+
+  it("lists every number the model needs with the guideline range and saves a lipid result from one blood test", async () => {
+    const cn = record({
+      region: "CN",
+      chinese: "yes",
+      north: "south",
+      urban: "urban",
+      labs: {},
+      lipids: null,
+      waist: { ...lab(0.88, "m", 40), source: "Tape", connector: "manual" },
+    });
+    const enter = vi.fn<Enter>(async () => "ok");
+    const host = await draw(<CvdPageView view={viewOf(cn, PROFILE, NOW)} go={vi.fn()} enter={enter} />);
+    const text = host.textContent ?? "";
+    expect(text).toContain("Numbers for the estimate");
+    expect(text).toContain("Systolic blood pressure140/85 mmHg");
+    expect(text).toContain("Normal below 120/80 mmHg; high from 140/90 mmHg (Chinese guideline 2024)");
+    expect(text).toContain("Total cholesterolNot on file");
+    expect(text).toContain("Desirable below 5.2 mmol/L; high from 6.2 mmol/L (Chinese lipid guideline 2023)");
+    expect(text).toContain("HDL cholesterolNot on file");
+    expect(text).toContain("Low below 1.0 mmol/L (Chinese lipid guideline 2023)");
+    expect(text).toContain("Waist88 cm");
+    expect(text).toContain("Healthy below 90 cm (Chinese standard WS/T 428)");
+    expect(text).not.toContain("eGFR (kidney function)Not on file");
+    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Add blood lipid results");
+    await act(async () => open?.click());
+    const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+    const field = (name: string) => {
+      const label = [...sheet.querySelectorAll("label")].find((l) => l.textContent?.startsWith(name));
+      return label?.querySelector("input") ?? (label?.htmlFor ? document.getElementById(label.htmlFor) : null);
+    };
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const fill = async (name: string, v: string) =>
+      act(async () => {
+        const input = field(name) as HTMLInputElement;
+        set?.call(input, v);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await fill("Total cholesterol", "5.6");
+    await fill("HDL cholesterol", "1.3");
+    await fill("Date of the test", "2026-05-02");
+    const save = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Save");
+    await act(async () => save?.click());
+    const at = { date: "2026-05-02", tz_min: -new Date("2026-05-02T12:00").getTimezoneOffset() };
+    expect(enter).toHaveBeenCalledWith([
+      { metric: "loinc:2093-3", value: 5.6, unit: "mmol/L", at },
+      { metric: "loinc:2085-9", value: 1.3, unit: "mmol/L", at },
+    ]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("does not save a blood pressure reading whose lower number is not below the upper one", async () => {
+    const enter = vi.fn<Enter>(async () => "ok");
+    const host = await draw(<CvdPageView view={viewOf(record({ region: "US" }), PROFILE, NOW)} go={vi.fn()} enter={enter} />);
+    expect(host.textContent).toContain("Normal below 120/80 mmHg; high from 130/80 mmHg (ACC/AHA 2017)");
+    expect(host.textContent).toContain("Low below 40 mg/dL (NCEP ATP III)");
+    expect(host.textContent).toContain("eGFR (kidney function)Not on file");
+    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Add a blood pressure reading");
+    await act(async () => open?.click());
+    const sheet = document.querySelector('[role="dialog"]') as HTMLElement;
+    const inputs = [...sheet.querySelectorAll("input")].filter((i) => i.inputMode === "decimal");
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    for (const [i, v] of [
+      [0, "120"],
+      [1, "130"],
+    ] as const)
+      await act(async () => {
+        const input = inputs[i] as HTMLInputElement;
+        set?.call(input, v);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const save = [...sheet.querySelectorAll("button")].find((b) => b.textContent === "Save");
+    await act(async () => save?.click());
+    expect(enter).not.toHaveBeenCalled();
+    expect(sheet.textContent).toContain("The lower number must be smaller than the upper number.");
   });
 
   it("offers a start when the questions are not answered", async () => {

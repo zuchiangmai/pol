@@ -40,6 +40,26 @@ const SURVEY = {
 } as const;
 
 describe("cvd record", () => {
+  it("pairs total and HDL cholesterol entered by hand for one blood test and reads waist and eGFR entered by hand", () => {
+    const db = device();
+    const h = createHandlers(db, { now: () => T });
+    const on = { date: "2026-05-02", tz_min: 480 };
+    h.enterManual({
+      entries: [
+        { metric: "loinc:2093-3", value: 5.6, unit: "mmol/L", at: on },
+        { metric: "loinc:2085-9", value: 1.3, unit: "mmol/L", at: on },
+        { metric: "x:waist_circumference", value: 88, unit: "cm", at: on },
+        { metric: "loinc:98979-8", value: 75, unit: "mL/min/{1.73_m2}", at: on },
+      ],
+    });
+    const r = cvdRecord(db, T);
+    expect(r.lipids?.tc.value).toBeCloseTo(5.6 * 38.6654, 1);
+    expect(r.lipids?.hdl.value).toBeCloseTo(1.3 * 38.6654, 1);
+    expect(r.lipids?.tc.at).toBe(r.lipids?.hdl.at);
+    expect(r.waist?.value).toBeCloseTo(0.88, 5);
+    expect(r.labs.egfr?.value).toBe(75);
+  });
+
   it("writes answers and residence in one step and reads the latest answer", () => {
     const db = device();
     let now = T - 10 * DAY;

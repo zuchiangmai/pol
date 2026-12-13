@@ -394,21 +394,36 @@ export function SurveyView({
   );
 }
 
-export function CvdSurvey({ deps, back, done }: { deps: Pick<Deps, "db" | "profile">; back: () => void; done: () => void }) {
+export function CvdSurvey({
+  deps,
+  back,
+  done,
+  on,
+}: {
+  deps: Pick<Deps, "db" | "profile">;
+  back: () => void;
+  done: () => void;
+  on: boolean;
+}) {
   const now = useToday();
   const [data, setData] = useState<{ record: CvdRecord; profile: Profile } | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
+    if (!on) return;
     let live = true;
     void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get().catch(() => ({}))]).then(
-      ([record, profile]) => live && setData({ record, profile }),
+      ([record, profile]) => {
+        if (!live) return;
+        setData({ record, profile });
+        setFailed(false);
+      },
       () => live && setFailed(true),
     );
     return () => {
       live = false;
     };
-  }, [deps, now]);
+  }, [deps, now, on]);
   const save = async (r: SurveyResult) => {
     setSaving(true);
     setFailed(false);

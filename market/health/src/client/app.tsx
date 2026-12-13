@@ -366,12 +366,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
-  } else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} />;
+  } else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
   else if (sub === "cvd/survey")
     page = (
       <CvdSurvey
         deps={deps}
         back={() => go("health/cvd")}
+        on={ready}
         done={() => {
           refresh();
           go("health/cvd");
