@@ -1,11 +1,11 @@
 import { loadAllAppSchemas } from "@pol/bundle-cli/catalog";
 import { expect, test } from "vitest";
 
-test("every market command input has a description in the plugin and tool schemas", async () => {
-  const market = (await loadAllAppSchemas()).filter((entry) => entry.group === "market");
-  expect(market.length).toBeGreaterThan(0);
+test("every built-in app command input has a description in the plugin and tool schemas", async () => {
+  const apps = await loadAllAppSchemas();
+  expect(apps.length).toBeGreaterThan(0);
   const missing: string[] = [];
-  for (const { app, commands, tools } of market) {
+  for (const { app, commands, tools } of apps) {
     for (const [name, command] of Object.entries(commands)) {
       const toolName = `${app}.${name}`;
       const tool = tools.find((entry) => entry.name === toolName);

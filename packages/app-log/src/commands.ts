@@ -122,10 +122,10 @@ export function logCommands(ops: LogCommandOps) {
         doc: "Query local signed records.",
         effect: "read",
         args: obj({
-          type: opt(str(128)),
-          by: opt(str(128)),
-          to: opt(str(128)),
-          pendingOnly: opt(s.boolean()),
+          type: opt(s.doc(str(128), "Exact record type to include")),
+          by: opt(s.doc(str(128), "DID of the record author")),
+          to: opt(s.doc(str(128), "Destination DID of the records to include")),
+          pendingOnly: opt(s.doc(s.boolean(), "Only show records waiting for delivery")),
           limit: opt(s.doc(s.int(), "Maximum number of items to return")),
           cursor: opt(s.doc(str(256), "Pagination cursor from a previous call")),
         }),
@@ -161,7 +161,7 @@ export function logCommands(ops: LogCommandOps) {
       inspect: {
         doc: "Inspect record JSON by CID.",
         effect: "read",
-        args: obj({ id: s.text(256) }),
+        args: obj({ id: s.doc(s.text(256), "Record CID from log.query") }),
         ret: obj({ id: str(), json: str(MAX) }),
         nextStep: "Run log.query.",
         async run({ id }) {
@@ -202,7 +202,7 @@ export function logCommands(ops: LogCommandOps) {
       export: {
         doc: "Export pol/records JSON.",
         effect: "read",
-        args: obj({ kind: opt(one("all", "mine")) }),
+        args: obj({ kind: opt(s.doc(one("all", "mine"), "Export all local records or only those you signed (default all)")) }),
         ret: obj({ kind: one("all", "mine"), text: str(MAX) }),
         async run({ kind }) {
           const chosen: LogExportKind = kind ?? "all";
@@ -212,7 +212,7 @@ export function logCommands(ops: LogCommandOps) {
       import: {
         doc: "Import pol/records JSON.",
         effect: "write",
-        args: obj({ text: str(50_000_000) }),
+        args: obj({ text: s.doc(str(50_000_000), "The pol/records JSON text returned by log.export") }),
         ret: obj({
           kept: s.int(),
           held: s.int(),
@@ -226,7 +226,7 @@ export function logCommands(ops: LogCommandOps) {
       transfer: {
         doc: "In-person record transfer.",
         effect: "write",
-        args: obj({ direction: one("give", "take") }),
+        args: obj({ direction: s.doc(one("give", "take"), "Send records to another device or receive them from it") }),
         ret: obj({ done: s.boolean() }),
         async run({ direction }) {
           try {
