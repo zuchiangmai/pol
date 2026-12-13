@@ -16,6 +16,7 @@ import {
 import { computeAdaptivePollDelayMs } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
 import { demosBotsUnit, demosReceiptsUnit } from "../src/units.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 
@@ -156,17 +157,11 @@ describe("demosReceiptsUnit and demosBotsUnit pure folds", () => {
   });
 });
 
-describe("Stage-1 Assistant positioning: default Pol & Content agents, clean manuscript formatter, and strict coordinator gate", () => {
-  test("declares Pol (default) and Content built-in City Agents and formats clean standalone manuscripts without raw blob URLs", () => {
-    expect(DEFAULT_CITY_BOTS.map((b) => b.id)).toEqual(["pol", "content"]);
+describe("Assistant positioning: one default Bot, clean manuscript formatter, and strict coordinator gate", () => {
+  test("declares one general Bot and formats clean standalone manuscripts without raw blob URLs", () => {
+    expect(DEFAULT_CITY_BOTS.map((b) => b.id)).toEqual(["pol"]);
     expect(DEFAULT_CITY_BOTS[0]?.scope).toBe("city");
     expect(DEFAULT_CITY_BOTS[0]?.role).toBe("general");
-    expect(DEFAULT_CITY_BOTS[1]?.scope).toBe("city");
-    expect(DEFAULT_CITY_BOTS[1]?.role).toBe("editor");
-    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("event_materials");
-    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("inspect_deck");
-    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("transcribe_audio");
-    expect(DEFAULT_CITY_BOTS[1]?.prompt).toContain("synthesize_deck_article");
 
     const deliverable: DemosDeliverable = {
       id: "deliv_talk_1",
@@ -393,7 +388,6 @@ describe("Stage-1 Assistant positioning: default Pol & Content agents, clean man
 
     const saved = await model.commands.saveBot.run({
       name: "Editor",
-      role: "editor",
       prompt: "Custom editorial reviewer",
     });
     expect(saved.ok).toBe(true);
@@ -613,7 +607,7 @@ describe("dead-host offline cold read and local sign-off", () => {
 });
 
 describe("100% city-identity execution (owner = cityDid), large binary attachments, and local sign-off", () => {
-  test("drives specialist roles under cityDid ownership, large base64 attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
+  test("uses one Bot for editing, cataloging and notices under cityDid ownership, large base64 attachments, question answer, steer, restore, and signing post/note, arc/item, and notice/post", async () => {
     const coordDevice = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
@@ -677,7 +671,8 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
         const role = typeof input.role === "string" ? input.role : "general";
         const bot = typeof input.bot === "string" ? input.bot : "pol";
         const ask = typeof input.ask === "string" ? input.ask : "";
-        const state = role === "editor" ? "waiting_approval" : "done";
+        expect(role).toBe("general");
+        const state = ask.startsWith("Synthesize") ? "waiting_approval" : "done";
         jobs.set(job, {
           job,
           bot,
@@ -720,8 +715,8 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
           };
         }
 
-        const deliverableByRole = () => {
-          if (j.role === "editor") {
+        const deliverableByRequest = () => {
+          if (j.ask.startsWith("Synthesize")) {
             return {
               id: `d_${j.job}`,
               kind: "post_article",
@@ -741,7 +736,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
               blobs: [{ path: "chart.png", cid: "bafkreichartcid002", mime: "image/png", size: 8192, alt: "Grid chart" }],
             };
           }
-          if (j.role === "curator") {
+          if (j.ask.startsWith("Curate")) {
             return {
               id: `d_${j.job}`,
               kind: "archive_batch",
@@ -768,7 +763,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
               blobs: [],
             };
           }
-          if (j.role === "clerk") {
+          if (j.ask.startsWith("Draft")) {
             return {
               id: `d_${j.job}`,
               kind: "bulletin_notice",
@@ -815,7 +810,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
             { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
             { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
           ],
-          deliverables: [deliverableByRole()],
+          deliverables: [deliverableByRequest()],
           events: [
             { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
             { seq: 3, kind: "done", at: NOW + 50, data: '{"text":"Completed deliverable."}' },
@@ -876,7 +871,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     const model = coordDevice.model<DemosModel>("demos");
 
     expect(model.sources.state.getSnapshot().activeBot.id).toBe("pol");
-    expect(model.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol", "content"]);
+    expect(model.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["pol"]);
 
     const rejectedSelfScope = await model.commands.dispatch.run({
       ask: "Attempt personal scope",
@@ -888,7 +883,7 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     const largeBase64 = "A".repeat(2_500_000);
     const d1 = await model.commands.dispatch.run({
       ask: "Synthesize townhall recording and slides into an illustrated article",
-      bot: "content",
+      bot: "pol",
       attachments: [
         { name: "townhall.m4a", mime: "audio/mp4", base64: largeBase64 },
         {
@@ -903,12 +898,12 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     if (!d1.ok) return;
     expect(d1.data.owner).toBe("did:zu:city");
     expect(d1.data.scope).toBe("city");
-    expect(d1.data.bot).toBe("content");
-    expect(d1.data.role).toBe("editor");
+    expect(d1.data.bot).toBe("pol");
+    expect(d1.data.role).toBe("general");
 
     const d1Dup = await model.commands.dispatch.run({
       ask: "Synthesize townhall recording and slides into an illustrated article",
-      bot: "content",
+      bot: "pol",
       idempotencyKey: "idem_content_1",
     });
     expect(d1Dup.ok && d1Dup.data.job).toBe(d1.data.job);
@@ -950,7 +945,6 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
 
     const d2 = await model.commands.dispatch.run({
       ask: "Curate seminar links and notes",
-      role: "curator",
     });
     expect(d2.ok).toBe(true);
     if (!d2.ok) return;
@@ -964,7 +958,6 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
 
     const d3 = await model.commands.dispatch.run({
       ask: "Draft Friday assembly notice",
-      role: "clerk",
     });
     expect(d3.ok).toBe(true);
     if (!d3.ok) return;
@@ -1157,13 +1150,12 @@ describe("100% city-identity execution (owner = cityDid), large binary attachmen
     expect(coordBots.ok).toBe(true);
     if (coordBots.ok) {
       const ids = coordBots.data.bots.map((b) => b.id);
-      expect(ids).toEqual(["pol", "content"]);
+      expect(ids).toEqual(["pol"]);
       expect(ids).not.toContain("city-forged");
     }
 
     const savedSalonBot = await coordModel.commands.saveBot.run({
       name: "Salon Host",
-      role: "clerk",
       prompt: "Coordinate evening salons.",
       plugins: ["spaces", "notes"],
     });
@@ -1292,6 +1284,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     });
     try {
       seedCoordinatorRole(device);
+      seedContent(device, "did:zu:ada", "did:zu:city");
       await device.settle();
       const model = device.model<DemosModel>("demos");
       await model.commands.configure.run({ bot: "content" });
@@ -1560,6 +1553,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
     });
     seedCoordinatorRole(dev1);
+    seedContent(dev1, "did:zu:ada", "did:zu:city");
     serveAgent(dev1);
     await dev1.settle();
     await settle();
@@ -1615,6 +1609,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW + 1000,
     });
     seedCoordinatorRole(dev2);
+    seedContent(dev2, "did:zu:ada", "did:zu:city");
     serveAgent(dev2);
     await dev2.settle();
     await settle();
@@ -1730,6 +1725,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       },
     });
     seedCoordinatorRole(device);
+    seedContent(device, "did:zu:ada", "did:zu:city");
     await device.settle();
     await settle();
 
@@ -2181,7 +2177,8 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, adaptive po
     expect(steeredWithFile.ok).toBe(true);
     expect(sayCalls).toHaveLength(1);
     expect(Array.isArray(sayCalls[0]?.attachments) && sayCalls[0]?.attachments).toHaveLength(1);
-    expect(String(sayCalls[0]?.soul)).toContain("synthesize_deck_article");
+    expect(sayCalls[0]?.soul).toBe("");
+    expect(startCalls.at(-1)?.soul).toBe("");
 
     nextTainted = true;
     await model.commands.configure.run({ refresh: true });

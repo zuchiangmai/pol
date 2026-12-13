@@ -4,7 +4,6 @@ import {
   botRemovalBlock,
   cleanBotIdList,
   cleanPluginsList,
-  defaultIconForRole,
   hasOpenTask,
   hexId,
   projectBotRoster,
@@ -61,6 +60,7 @@ import {
   isAgentRole,
   isMissingAiKeyText,
   isPlainRecord,
+  LEGACY_CONTENT_BOT,
   RETIRED_PRESET_BOT_IDS,
   resolveBotConnectedPlugins,
   SYSTEM_PLUGIN_APPS,
@@ -118,7 +118,6 @@ interface LocalDemosState {
   readonly unreadBots: readonly string[];
   readonly botOrder: readonly string[];
   readonly scope: DemosScope;
-  readonly activeRole: AgentRoleId;
   readonly activeBotId?: string;
   readonly activeJobId?: string;
   readonly byJob: ReadonlyMap<string, DemosTaskDetail>;
@@ -156,7 +155,6 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
   cityClosed: false,
   canManageCity: false,
   scope: "city",
-  activeRole: "general",
   activeBot: FALLBACK_BOT,
   bots: [],
   deletedBots: [],
@@ -205,7 +203,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     unreadBots: [],
     botOrder: [],
     scope: "city",
-    activeRole: "general",
     byJob: new Map(),
     stars: new Map(),
     deletedJobs: new Map(),
@@ -282,7 +279,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       unreadBots: patch.unreadBots ?? cur.unreadBots,
       botOrder: patch.botOrder ?? cur.botOrder,
       scope: "city",
-      activeRole: patch.activeRole ?? cur.activeRole,
       byJob: patch.byJob ?? cur.byJob,
       stars: patch.stars ?? cur.stars,
       deletedJobs: patch.deletedJobs ?? cur.deletedJobs,
@@ -464,12 +460,26 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const coordinators = new Set(view.holders.coordinator);
       const canManageCity = me !== "" && cityDid !== "" && coordinators.has(me);
 
+      const visibleDetails = canManageCity
+        ? [...local.byJob.values()]
+            .filter((task) => (task.owner === "" || task.owner === cityDid) && !RETIRED_PRESET_BOT_IDS.has(task.bot))
+            .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job))
+        : [];
+
+      const legacy = LEGACY_CONTENT_BOT.id;
       const { bots, deletedBots, managedBotIds } = canManageCity
         ? projectBotRoster(
             cityBotRecords,
             coordinators,
             me,
             (id) => local.deviceRemovals.size > 0 && local.deviceRemovals.has(botRemovalKey(cityDid, me, id)),
+            local.botStatuses.has(legacy) ||
+              visibleDetails.some((task) => task.bot === legacy) ||
+              local.memories.has(memoryScope(cityDid, legacy)) ||
+              [...local.routines.values()].some((r) => r.bot === legacy) ||
+              [...local.cityPasses.values()].some((pass) => pass.bot === legacy) ||
+              local.botOrder.includes(legacy) ||
+              local.pinnedBots.includes(legacy),
           )
         : { bots: [], deletedBots: [], managedBotIds: [] };
       const defaultVisibleBot =
@@ -485,13 +495,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const matchedBot = local.activeBotId !== undefined ? bots.find((b) => b.id === local.activeBotId) : (defaultVisibleBot ?? bots[0]);
 
       const activeBot: DemosBot = matchedBot ?? defaultVisibleBot ?? bots[0] ?? FALLBACK_BOT;
-      const effectiveRole: AgentRoleId = activeBot.role;
-
-      const visibleDetails = canManageCity
-        ? [...local.byJob.values()]
-            .filter((task) => (task.owner === "" || task.owner === cityDid) && !RETIRED_PRESET_BOT_IDS.has(task.bot))
-            .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.job.localeCompare(b.job))
-        : [];
 
       const chatDetails = visibleDetails.filter((task) => inChat(task) !== false);
       const tasks = chatDetails.map(toSummary);
@@ -579,7 +582,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         cityClosed: view.closed !== undefined,
         canManageCity,
         scope: "city",
-        activeRole: effectiveRole,
         activeBot,
         bots,
         deletedBots,
@@ -767,14 +769,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const cached = localState.getSnapshot().byJob.get(jobId);
     if (!agent) {
       if (cached && activate) {
-        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: "city", activeRole: cached.role, clearError: true });
+        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: "city", clearError: true });
       }
       return cached;
     }
 
     if (cached) {
       if (activate) {
-        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: "city", activeRole: cached.role, clearError: true });
+        updateLocal({ activeJobId: cached.job, activeBotId: cached.bot, scope: "city", clearError: true });
       }
       const raced = await raceClockPause(
         agent.call("get", { job: jobId, after: 0 }).then(
@@ -811,7 +813,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const newer = localState.getSnapshot().byJob.get(jobId);
       const detail = newer ?? (await applyRemoteSnapshot(jobId, snap, false));
       if (activate && revision === selectionRevision) {
-        updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: "city", activeRole: detail.role });
+        updateLocal({ activeJobId: detail.job, activeBotId: detail.bot, scope: "city" });
       }
       const lastSeq = lastPositiveSeq(detail.events);
       if (needsWatch(detail)) {
@@ -1009,16 +1011,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const generated = reserved(base) ? `${base}-${hexId(ctx.random.bytes(4))}` : base;
     const id = target?.id ?? (requested ? slugBotId(requested, generated) : generated);
     if (!target && (reserved(id) || DEFAULT_CITY_BOTS.some((bot) => bot.id === id))) return refused("This Bot ID is already in use.");
-    const role: AgentRoleId = input.role ?? existing?.role ?? "general";
     const savedBot: DemosBot =
       changingRoster && target
         ? target
         : {
             id,
             name: (input.name.trim() || existing?.name || id).slice(0, 120),
-            icon: (input.icon?.trim() || existing?.icon || defaultIconForRole(role)).slice(0, 48),
+            icon: (input.icon?.trim() || existing?.icon || "seal:aegean").slice(0, 48),
             scope: "city",
-            role,
+            role: "general",
             prompt: (input.prompt ?? existing?.prompt ?? "").slice(0, 4000),
             plugins: input.plugins !== undefined ? cleanPluginsList(input.plugins) : (existing?.plugins ?? []),
             updatedAt: now,
@@ -1049,7 +1050,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       });
     }
     if (!removed) {
-      updateLocal({ activeBotId: id, scope: "city", activeRole: savedBot.role, clearActiveJob: existing === undefined });
+      updateLocal({ activeBotId: id, scope: "city", clearActiveJob: existing === undefined });
     } else if ((localState.getSnapshot().activeBotId ?? snap.activeBot.id) === id) {
       updateLocal({ clearActiveBot: true, clearActiveJob: true });
     }
@@ -1086,11 +1087,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
     }
 
-    const role: AgentRoleId = options.role ?? selectedBot?.role ?? snap.activeRole;
-    const targetBot: DemosBot =
-      selectedBot ?? (options.role !== undefined ? (snap.bots.find((b) => b.role === role) ?? snap.activeBot) : snap.activeBot);
-
-    const botId = options.bot?.trim() || targetBot.id;
+    const targetBot = selectedBot ?? snap.activeBot;
+    const role = "general" as const;
+    const botId = targetBot.id;
     const owner = auth.cityDid;
     const check = agentCheck;
     const agent = ctx["svc.agent"];
@@ -1139,11 +1138,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!state.getSnapshot().bots.some((bot) => bot.id === botId)) {
       return { ok: false, error: { code: "not_found", field: "bot", retryable: false, messageKey: "No Agent matches that identifier." } };
     }
-    updateLocal({ busy: true, ...(selected ? { activeBotId: botId, scope: "city", activeRole: role, clearError: true } : {}) });
+    updateLocal({ busy: true, ...(selected ? { activeBotId: botId, scope: "city", clearError: true } : {}) });
     try {
       const request = {
         bot: botId,
-        ...(trimmedSoul !== "" ? { soul: trimmedSoul } : {}),
+        soul: trimmedSoul,
         continueBot: continueBotFlag,
         owner,
         role,
@@ -1591,7 +1590,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         job: target.job,
         text: input.text,
         ...(input.uiLang && { uiLang: input.uiLang }),
-        ...(trimmedSoul !== "" ? { soul: trimmedSoul } : {}),
+        soul: trimmedSoul,
         ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
         ...(allAttachments.length > 0
           ? {
@@ -1954,7 +1953,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     ActionOutcome<{
       readonly activeBot: string;
       readonly scope: DemosScope;
-      readonly activeRole: AgentRoleId;
       readonly webEnabled: boolean;
     }>
   > => {
@@ -1982,13 +1980,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         };
       }
       if (!shouldClearActive) {
-        const latestForBot = snap.tasks.find((t) => t.bot === nextBot?.id);
-        if (latestForBot) nextActiveJobId = latestForBot.job;
-        else shouldClearActive = true;
-      }
-    } else if (input.role !== undefined) {
-      nextBot = snap.bots.find((b) => b.role === input.role);
-      if (nextBot && !shouldClearActive) {
         const latestForBot = snap.tasks.find((t) => t.bot === nextBot?.id);
         if (latestForBot) nextActiveJobId = latestForBot.job;
         else shouldClearActive = true;
@@ -2052,8 +2043,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ...(nextHiddenBots !== undefined ? { hiddenBots: nextHiddenBots } : {}),
       ...(nextUnreadBots !== undefined ? { unreadBots: nextUnreadBots } : {}),
       ...(nextBotOrder !== undefined ? { botOrder: nextBotOrder } : {}),
-      ...(nextBot ? { activeBotId: nextBot.id, scope: "city", activeRole: nextBot.role } : {}),
-      ...(!nextBot && input.role !== undefined ? { activeRole: input.role } : {}),
+      ...(nextBot ? { activeBotId: nextBot.id, scope: "city" } : {}),
       ...(nextActiveJobId !== undefined ? { activeJobId: nextActiveJobId, clearError: true } : {}),
       ...(shouldClearActive ? { clearActiveJob: true, clearError: true } : {}),
     });
@@ -2134,7 +2124,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       data: {
         activeBot: updated.activeBot.id,
         scope: "city",
-        activeRole: updated.activeRole,
         webEnabled: updated.webEnabled,
       },
     };

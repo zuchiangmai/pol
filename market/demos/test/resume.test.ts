@@ -3,6 +3,7 @@ import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import { seedContent } from "./legacy-bot.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
@@ -45,6 +46,7 @@ async function session(agent: FakeService, now = NOW) {
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
+  seedContent(device, ME, CITY);
   await device.settle();
   const model = device.model<DemosModel>("demos");
   const opened = await model.commands.open.run({ job: JOB });

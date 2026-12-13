@@ -202,7 +202,7 @@ async function contentCity() {
 test("a signed device can review three sourced articles offline, then sign each approved target only once", async () => {
   const { device, sources, runner, prompts, signer, storage } = await contentCity();
   const first = await device(true);
-  const start = await first.commands.dispatch.run({ bot: "content", ask: request, web: false });
+  const start = await first.commands.dispatch.run({ bot: "pol", ask: request, web: false });
   if (!start.ok) throw new Error(JSON.stringify(start.error));
   const { job } = start.data;
   await runner.drain();

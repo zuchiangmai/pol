@@ -197,7 +197,7 @@ export function encodeBotIconSpec(shape: DemosBotShape, tone: DemosAgentTone): s
   return `${shape}:${tone}`;
 }
 
-export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "role" | "icon">): {
+export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "icon">): {
   readonly shape: DemosBotShape;
   readonly tone: DemosAgentTone;
 } {
@@ -212,9 +212,6 @@ export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "role" | "icon">): {
   }
   if (bot.id === "pol") return { shape: "tholos", tone: "emerald" };
   if (bot.id === "content") return { shape: "stylus", tone: "terracotta" };
-  if (bot.role === "editor") return { shape: "stylus", tone: "terracotta" };
-  if (bot.role === "clerk") return { shape: "clepsydra", tone: "aegean" };
-  if (bot.role === "curator") return { shape: "scrolls", tone: "teal" };
   let hash = 0;
   for (let i = 0; i < bot.id.length; i++) {
     hash = (hash * 31 + bot.id.charCodeAt(i)) >>> 0;
@@ -225,8 +222,8 @@ export function parseBotIconSpec(bot: Pick<DemosBot, "id" | "role" | "icon">): {
   };
 }
 
-export function agentToneOf(bot: Pick<DemosBot, "id" | "role"> & { readonly icon?: string }): DemosAgentTone {
-  return parseBotIconSpec({ id: bot.id, role: bot.role, icon: bot.icon ?? "" }).tone;
+export function agentToneOf(bot: Pick<DemosBot, "id"> & { readonly icon?: string }): DemosAgentTone {
+  return parseBotIconSpec({ id: bot.id, icon: bot.icon ?? "" }).tone;
 }
 
 export const RETIRED_PRESET_BOT_IDS: ReadonlySet<string> = new Set([
@@ -244,57 +241,22 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     icon: "tholos:emerald",
     scope: "city",
     role: "general",
-    prompt:
-      "Coordinate city operations in the name of the city: run daily event and room conflict checks, draft operational notices, manage automated routines, and hand off talk recordings or slide decks to Content.",
+    prompt: "",
     plugins: [],
     updatedAt: 0,
   },
-  {
-    id: "content",
-    name: "Content",
-    icon: "stylus:terracotta",
-    scope: "city",
-    role: "editor",
-    prompt:
-      "Check Archive with event_materials before recommending an event. When asked to prepare an event recap, verify that there is no article yet. Prepare the original slides with the timestamped transcript and one edited article illustrated with slides or photos. For requested work on uploads, use inspect_deck, transcribe_audio and synthesize_deck_article as needed. Keep tool names out of replies. Ask only about unresolved choices or missing access. Leave publication to the editor.",
-    plugins: [],
-    updatedAt: 0,
-  },
-] as const;
+];
 
-interface DemosRoleSpec {
-  readonly id: AgentRoleId;
-  readonly title: string;
-  readonly summary: string;
-  readonly defaultDeliverable: AgentDeliverableKind;
-}
-
-export const DEMOS_ROLES: readonly DemosRoleSpec[] = [
-  {
-    id: "editor",
-    title: "Editorial Lead",
-    summary: "Turn manuscripts, transcripts, and notes into structured illustrated articles.",
-    defaultDeliverable: "post_article",
-  },
-  {
-    id: "curator",
-    title: "Archive Curator",
-    summary: "Organize transcripts, PDFs, links, and raw notes into tagged Archive items.",
-    defaultDeliverable: "archive_batch",
-  },
-  {
-    id: "clerk",
-    title: "Operations Clerk",
-    summary: "Draft weekly digests, event briefings, announcements, and notices.",
-    defaultDeliverable: "bulletin_notice",
-  },
-  {
-    id: "general",
-    title: "General Studio",
-    summary: "Run data scripts, file conversions, and custom reports in a cloud workspace.",
-    defaultDeliverable: "report",
-  },
-] as const;
+export const LEGACY_CONTENT_BOT: DemosBot = {
+  id: "content",
+  name: "Content",
+  icon: "stylus:terracotta",
+  scope: "city",
+  role: "general",
+  prompt: "",
+  plugins: [],
+  updatedAt: 0,
+};
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -1202,7 +1164,6 @@ export interface DemosSnapshot {
   readonly cityClosed: boolean;
   readonly canManageCity: boolean;
   readonly scope: DemosScope;
-  readonly activeRole: AgentRoleId;
   readonly activeBot: DemosBot;
   readonly bots: readonly DemosBot[];
   readonly deletedBots: readonly DemosBot[];
