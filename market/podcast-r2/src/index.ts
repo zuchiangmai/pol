@@ -151,23 +151,27 @@ export function apply(ctx: R2Ctx): void {
   let disposed = false;
   const onDispose = new Set<() => void>();
   let barrier: PodcastBarrier | undefined;
-  ctx.effect(() => () => {
-    disposed = true;
-    for (const fn of [...onDispose]) fn();
-    onDispose.clear();
-  });
 
   const ready = (async (): Promise<void> => {
     const list = await ConfigStore.list(ctx.data);
+    if (disposed) return;
     const saved = list.find((item) => item.key === "primary")?.value;
     if (saved) {
       configCell.set(saved);
     } else {
       const init = emptyConfig();
       await ConfigStore.put(ctx.data, "primary", init);
-      configCell.set(init);
+      if (!disposed) configCell.set(init);
     }
   })();
+
+  const settled = ready.catch(() => undefined);
+  ctx.effect(() => () => {
+    disposed = true;
+    for (const fn of [...onDispose]) fn();
+    onDispose.clear();
+    return settled;
+  });
 
   const readConfig = async (): Promise<R2BucketConfig> => {
     await ready;
