@@ -1,7 +1,15 @@
 import { expect, test } from "vitest";
-import { eventDraftAddress, postRouteOf } from "../src/client/route.ts";
+import { eventDraftAddress, postRouteOf, recapRouteOf } from "../src/client/route.ts";
 
 const TALK = "did:zu:host~talk";
+
+test("Post opens one specific recap edition or the original job address", () => {
+  expect(recapRouteOf("recap/session")).toEqual({ job: "session" });
+  expect(recapRouteOf("recap/session/story")).toEqual({ job: "session", edition: "story" });
+  expect(recapRouteOf("recap/session/manuscript")).toEqual({ job: "session", edition: "manuscript" });
+  for (const sub of ["", "from/session", "recap/", "recap//story", "recap/session/unknown", "recap/session/story/again"])
+    expect(recapRouteOf(sub)).toBeUndefined();
+});
 
 test("reads a draft for an event: warm-up or recap, with any refs", () => {
   expect(postRouteOf(`from-event/${TALK}||promote`)).toEqual({ kind: "event", event: TALK, mode: "promote", refs: [] });

@@ -256,7 +256,7 @@ export const DEFAULT_CITY_BOTS: readonly DemosBot[] = [
     scope: "city",
     role: "editor",
     prompt:
-      "Check Archive with event_materials before recommending an event. Use its recording, slides and photos to prepare an illustrated story and a separate edited transcript for Post. Verify that there is no article yet. For direct uploads, use inspect_deck, transcribe_audio as needed, and synthesize_deck_article to align the two sources. Keep tool names out of the reply. Ask only about an unresolved choice or missing access. Leave publication to the editor.",
+      "Check Archive with event_materials before recommending an event. Prepare two drafts for Post: the original slides with the timestamped transcript, then one edited article illustrated with the event’s slides or photos. Verify that there is no article yet. For direct uploads, use inspect_deck, transcribe_audio as needed, and synthesize_deck_article to align the two sources. Keep tool names out of the reply. Ask only about an unresolved choice or missing access. Leave publication to the editor.",
     plugins: [],
     updatedAt: 0,
   },
@@ -675,6 +675,7 @@ function richBlocksToPlainText(nodes: readonly DemosRichBlockNode[]): string {
 
 interface DemosArticlePreviewBlock {
   readonly timeLabel?: string;
+  readonly slide?: number;
   readonly id: string;
   readonly kind: "heading" | "paragraph" | "quote" | "image" | "divider";
   readonly text?: string;
@@ -688,6 +689,7 @@ interface DemosArticlePreviewBlock {
 
 interface DemosArticlePreview {
   readonly kind: "post_article";
+  readonly transcriptSlides?: number;
   readonly title: string;
   readonly lead: string;
   readonly blocks: readonly DemosArticlePreviewBlock[];
@@ -850,7 +852,7 @@ export function deliverableToCleanArticleText(d: DemosDeliverable): string {
       if (block.kind === "image" || block.kind === "divider") continue;
       const blockText = (block.text ?? (block.richBlocks ? richBlocksToPlainText(block.richBlocks) : "")).trim();
       if (!blockText) continue;
-      if (block.timeLabel) parts.push(`[${block.timeLabel}]`);
+      if (block.timeLabel && !blockText.startsWith(`[${block.timeLabel}]`)) parts.push(`[${block.timeLabel}]`);
       if (block.kind === "heading") {
         parts.push(`${block.level === 3 ? "###" : "##"} ${blockText}`);
       } else if (block.kind === "quote") {
@@ -882,7 +884,7 @@ export function deliverableToMarkdown(d: DemosDeliverable): string {
     const parts: string[] = [`# ${preview.title}`];
     if (preview.lead) parts.push(preview.lead);
     for (const block of preview.blocks) {
-      if (block.timeLabel) parts.push(`[${block.timeLabel}]`);
+      if (block.timeLabel && block.kind !== "image" && !block.text?.startsWith(`[${block.timeLabel}]`)) parts.push(`[${block.timeLabel}]`);
       if (block.kind === "divider") {
         parts.push("---");
       } else if (block.kind === "heading" && block.text) {
@@ -969,7 +971,15 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
 
   if (d.kind === "post_article") {
     const title = (typeof parsed?.title === "string" && parsed.title.trim() ? parsed.title.trim() : d.title).slice(0, 300);
-    const summary = d.summary.trim() === title.trim() ? "" : d.summary;
+    const transcriptSlides =
+      parsed?.edition === "manuscript" &&
+      parsed.verbatim === true &&
+      typeof parsed.slideCount === "number" &&
+      Number.isSafeInteger(parsed.slideCount) &&
+      parsed.slideCount > 0
+        ? parsed.slideCount
+        : undefined;
+    const summary = transcriptSlides || d.summary.trim() === title.trim() ? "" : d.summary;
     const lead = (typeof parsed?.lead === "string" && parsed.lead.trim() ? parsed.lead.trim() : summary).slice(0, 1000);
     const blocks: DemosArticlePreviewBlock[] = [];
     const usedCids = new Set<string>();
@@ -978,6 +988,8 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       for (const item of parsed.blocks) {
         if (!isPlainRecord(item)) continue;
         const kind = item.kind;
+        const timeLabel =
+          typeof item.timeLabel === "string" && /^\d{1,4}:\d\d(?::\d\d)?$/.test(item.timeLabel) ? item.timeLabel : undefined;
         if (kind === "divider") {
           blocks.push({ id: `${d.id}-b-${blocks.length}`, kind: "divider" });
           continue;
@@ -991,6 +1003,8 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             id: `${d.id}-b-${blocks.length}`,
             kind: "image",
             width,
+            ...(typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? { slide: item.slide } : {}),
+            ...(transcriptSlides && timeLabel ? { timeLabel } : {}),
             ...(caption ? { caption } : {}),
             ...(blob ? { blob } : {}),
           });
@@ -1011,9 +1025,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
             ...(richBlocks && richBlocks.length > 0 ? { richBlocks } : {}),
             ...(kind === "heading" ? { level } : {}),
             ...(kind === "quote" && cite ? { cite } : {}),
-            ...(kind !== "heading" && typeof item.timeLabel === "string" && /^\d{1,4}:\d\d(?::\d\d)?$/.test(item.timeLabel)
-              ? { timeLabel: item.timeLabel }
-              : {}),
+            ...(kind !== "heading" && timeLabel ? { timeLabel } : {}),
           });
         }
       }
@@ -1050,7 +1062,7 @@ export function previewDeliverable(d: DemosDeliverable): DemosDeliverablePreview
       blocks.push({ id: `${d.id}-b-0`, kind: "paragraph", text: d.summary.trim() });
     }
 
-    return { kind: "post_article", title, lead, blocks };
+    return { kind: "post_article", title, lead, blocks, ...(transcriptSlides ? { transcriptSlides } : {}) };
   }
 
   if (d.kind === "archive_batch") {

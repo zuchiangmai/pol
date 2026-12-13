@@ -1778,7 +1778,7 @@
   margin-bottom: 0;
 }
 
-.ps-substack-prose .tiptap [data-recording-time]::before {
+.ps-substack-prose:not([data-transcript]) .tiptap [data-recording-time]::before {
   content: attr(data-recording-time);
   display: inline-block;
   padding-inline-end: 0.75em;
