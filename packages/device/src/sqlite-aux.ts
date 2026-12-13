@@ -1,7 +1,7 @@
 import { decodeHeld, encodeHeld, type Held, mergeHeld, normalizeHeld } from "@pol/contract/identity";
 import { decode, encode, equalBytes, type KeptDid, utf8 } from "@pol/zu";
 import type { Sealed } from "./data-db.ts";
-import type { StoredFile } from "./file-db.ts";
+import type { BlobRetry, StoredFile } from "./file-db.ts";
 import { opfsRecordSubdir, purgeOpfsRecordDb } from "./idb-migrate.ts";
 import type { SqlDriver, SqlStatement } from "./sqlite-core.ts";
 
@@ -1089,10 +1089,26 @@ async function reconcileKeyringIdb(
   return copied;
 }
 
+function isBlobRetry(value: unknown): value is BlobRetry {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    "origin" in value &&
+    typeof value.origin === "string" &&
+    "tries" in value &&
+    typeof value.tries === "number" &&
+    Number.isSafeInteger(value.tries) &&
+    value.tries > 0 &&
+    "retryAtMs" in value &&
+    Number.isSafeInteger(value.retryAtMs)
+  );
+}
+
 export function normalizeStoredFile(raw: unknown): StoredFile | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.cid !== "string" || typeof obj.size !== "number" || typeof obj.type !== "string") return undefined;
+  const unreferenced = obj.delivery === "pending" && Array.isArray(obj.unreferenced) ? obj.unreferenced.filter(isBlobRetry) : [];
   return {
     cid: obj.cid,
     size: obj.size,
@@ -1101,6 +1117,7 @@ export function normalizeStoredFile(raw: unknown): StoredFile | undefined {
     ...(typeof obj.queued === "number" ? { queued: obj.queued } : {}),
     ...(Array.isArray(obj.sentOrigins) ? { sentOrigins: obj.sentOrigins.filter((x): x is string => typeof x === "string") } : {}),
     ...(Array.isArray(obj.targetOrigins) ? { targetOrigins: obj.targetOrigins.filter((x): x is string => typeof x === "string") } : {}),
+    ...(unreferenced.length > 0 ? { unreferenced } : {}),
     ...(obj.kept === "copy" ? { kept: "copy" as const } : {}),
     ...(typeof obj.usedAt === "number" ? { usedAt: obj.usedAt } : {}),
   };
@@ -1111,6 +1128,8 @@ export function storedFilesEqual(a: StoredFile, b: StoredFile): boolean {
   const sb = b.sentOrigins ?? [];
   const ta = a.targetOrigins ?? [];
   const tb = b.targetOrigins ?? [];
+  const ra = a.unreferenced ?? [];
+  const rb = b.unreferenced ?? [];
   return (
     a.cid === b.cid &&
     a.size === b.size &&
@@ -1122,7 +1141,9 @@ export function storedFilesEqual(a: StoredFile, b: StoredFile): boolean {
     sa.length === sb.length &&
     sa.every((v, i) => v === sb[i]) &&
     ta.length === tb.length &&
-    ta.every((v, i) => v === tb[i])
+    ta.every((v, i) => v === tb[i]) &&
+    ra.length === rb.length &&
+    ra.every((v, i) => v.origin === rb[i]?.origin && v.tries === rb[i]?.tries && v.retryAtMs === rb[i]?.retryAtMs)
   );
 }
 
@@ -1136,6 +1157,21 @@ function maxDefined(a: number | undefined, b: number | undefined): number | unde
   if (a === undefined) return b;
   if (b === undefined) return a;
   return Math.max(a, b);
+}
+
+export function pendingBlobRetries(
+  sent: ReadonlySet<string>,
+  targets: readonly string[],
+  existing: StoredFile,
+  incoming: StoredFile,
+): BlobRetry[] {
+  const retries = new Map<string, BlobRetry>();
+  for (const retry of [...(existing.unreferenced ?? []), ...(incoming.unreferenced ?? [])]) {
+    if (sent.has(retry.origin) || (targets.length > 0 && !targets.includes(retry.origin))) continue;
+    const prior = retries.get(retry.origin);
+    if (!prior || prior.retryAtMs < retry.retryAtMs) retries.set(retry.origin, retry);
+  }
+  return [...retries.values()];
 }
 
 function mergeStoredFile(existing: StoredFile, incoming: StoredFile): StoredFile {
@@ -1159,6 +1195,7 @@ function mergeStoredFile(existing: StoredFile, incoming: StoredFile): StoredFile
     delivery = incoming.delivery;
   }
   const queued = delivery === "pending" ? minDefined(existing.queued, incoming.queued) : undefined;
+  const retries = delivery === "pending" ? pendingBlobRetries(sentSet, targetOrigins, existing, incoming) : [];
   const kept = existing.kept === "copy" && incoming.kept === "copy" ? ("copy" as const) : undefined;
   const usedAt = maxDefined(existing.usedAt, incoming.usedAt);
   const type = existing.type !== "application/octet-stream" ? existing.type : incoming.type;
@@ -1170,6 +1207,7 @@ function mergeStoredFile(existing: StoredFile, incoming: StoredFile): StoredFile
     ...(queued !== undefined ? { queued } : {}),
     ...(sentOrigins.length > 0 ? { sentOrigins } : {}),
     ...(targetOrigins.length > 0 ? { targetOrigins } : {}),
+    ...(retries.length > 0 ? { unreferenced: retries } : {}),
     ...(kept !== undefined ? { kept } : {}),
     ...(usedAt !== undefined ? { usedAt } : {}),
   };

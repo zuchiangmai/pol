@@ -9,9 +9,9 @@ import { type FileDb, isCopy, openFileDb, type StoredFile } from "./file-db.ts";
 import { grantedList, grantOf } from "./grant.ts";
 import { deleteIndexedDb, isPublicCopy, noteOpened, pageLocks, pageStorage, sweepIdle } from "./kept-names.ts";
 import { LinkError, type NextStep, sentenceOf, stepOf } from "./link-error.ts";
-import { deviceClockNow } from "./now.ts";
+import { deviceClockNow, wallClockNow } from "./now.ts";
 import { idbLockName } from "./record-db.ts";
-import { removeOpfsAuxDir } from "./sqlite-aux.ts";
+import { pendingBlobRetries, removeOpfsAuxDir } from "./sqlite-aux.ts";
 import { VERSION } from "./version.ts";
 
 export type { FileState, KeptFile } from "@pol/contract/files";
@@ -42,6 +42,7 @@ const CACHE_BYTES = 256 * 1024 * 1024;
 const PUBLIC_CACHE_DAYS = 30;
 const TOUCH_MS = 3_600_000;
 const MAX_RECHECK_MS = 6 * 3_600_000;
+const UPLOAD_LEASE_MARGIN_MS = 30_000;
 const LARGE_BLOB_PROBE_BYTES = 64 * 1024;
 
 export interface FileSource {
@@ -149,8 +150,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private opened: Promise<void> | undefined;
   private readonly m = {
     files: new Map<string, StoredFile>(),
+    unsavedRetries: new Set<string>(),
     later: new Map<string, number>(),
-    laterTries: new Map<string, number>(),
     laterTimer: undefined as ReturnType<typeof setTimeout> | undefined,
     fetching: new Map<string, Promise<Uint8Array | undefined>>(),
     shown: new Map<string, Shown>(),
@@ -374,12 +375,11 @@ export class FileService extends Service implements AppFacing, AppFiles {
     return out;
   }
 
-  /** Puts a refused file back in the queue: the person tries again (after making room, say). */
   async retry(cid: string): Promise<void> {
     await this.ensureOpen();
     const file = this.m.files.get(cid);
-    if (!file?.delivery?.startsWith("refused:")) return;
-    await this.settle(file, "pending");
+    if (!file || (!file.delivery?.startsWith("refused:") && !file.unreferenced?.length)) return;
+    await this.settle({ ...file, unreferenced: [] }, "pending");
     this.drain();
   }
 
@@ -483,9 +483,22 @@ export class FileService extends Service implements AppFacing, AppFiles {
     }).catch((err: unknown) => this.home.logger("files").warn(err));
   }
 
+  private async currentFile(cid: string): Promise<StoredFile | undefined> {
+    const file = await this.db.file(cid);
+    if (!this.m.unsavedRetries.has(cid)) return file;
+    const local = this.m.files.get(cid);
+    if (file?.delivery !== "pending" || !local || file.queued !== local.queued) {
+      this.m.unsavedRetries.delete(cid);
+      return file;
+    }
+    const unreferenced = pendingBlobRetries(new Set(file.sentOrigins), file.targetOrigins ?? [], file, local);
+    return { ...file, unreferenced };
+  }
+
   private async reread(cid: string): Promise<void> {
     await this.ensureOpen();
-    const file = await this.db.file(cid);
+    const file = await this.currentFile(cid);
+    this.m.later.delete(cid);
     if (!file) {
       if (this.m.files.delete(cid)) this.changed(cid);
       return;
@@ -562,16 +575,24 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const body = await store.bodyOf(entry);
     const cids = blobCidsIn(body);
     if (cids.size === 0) return;
+    const origin = this.linkForWrite(header.to)?.origin;
     let woke = false;
     for (const cid of cids) {
-      const cleared = this.m.later.delete(cid);
-      const reset = this.m.laterTries.delete(cid);
-      if (cleared || reset || this.m.files.get(cid)?.delivery === "pending") {
-        this.m.movedSeq += 1;
-        woke = true;
-      }
+      const file = this.m.files.get(cid);
+      if (file?.delivery !== "pending") continue;
+      this.m.movedSeq += 1;
+      await this.wake(file, origin);
+      woke = true;
     }
     if (woke) this.drain();
+  }
+
+  private async wake(file: StoredFile, origin: string | undefined, targets?: readonly string[]): Promise<boolean> {
+    const cleared = this.m.later.delete(file.cid);
+    if (!targets && !file.unreferenced?.some((r) => r.origin === origin)) return cleared;
+    const unreferenced = file.unreferenced?.filter((r) => r.origin !== origin) ?? [];
+    await this.settle({ ...file, unreferenced }, "pending", undefined, targets, targets !== undefined);
+    return true;
   }
 
   private needsUploadForOrigin(file: StoredFile, origin: string): boolean {
@@ -604,14 +625,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
           existing.delivery !== "pending" ||
           existing.targetOrigins?.length !== nextTargets.length ||
           !nextTargets.every((o, i) => existing.targetOrigins?.[i] === o);
-        if (changedTargets) {
-          this.m.later.delete(cid);
-          this.m.laterTries.delete(cid);
-          await this.settle(existing, "pending", undefined, nextTargets, true);
-          queuedAny = true;
-        } else if (this.m.later.delete(cid) || this.m.laterTries.delete(cid)) {
-          queuedAny = true;
-        }
+        if (await this.wake(existing, writeOrigin, changedTargets ? nextTargets : undefined)) queuedAny = true;
       }
     }
     if (queuedAny) this.drain();
@@ -626,7 +640,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       if (due < earliest) earliest = due;
     }
     if (!Number.isFinite(earliest)) return;
-    const delay = Math.max(0, earliest - deviceClockNow(this.home));
+    const delay = Math.max(0, earliest - wallClockNow());
     this.m.laterTimer = setTimeout(() => {
       this.m.laterTimer = undefined;
       this.drain();
@@ -661,68 +675,105 @@ export class FileService extends Service implements AppFacing, AppFiles {
     await this.ensureOpen();
     for (const initial of this.pending()) {
       if (this.m.stopped) return;
-      if ((this.m.later.get(initial.cid) ?? 0) > deviceClockNow(this.home)) continue;
-      let file = this.m.files.get(initial.cid) ?? initial;
+      if ((this.m.later.get(initial.cid) ?? 0) > wallClockNow()) continue;
+      this.m.later.delete(initial.cid);
+      const file = this.m.files.get(initial.cid);
+      if (file?.delivery !== "pending") continue;
       const rawTargets = file.targetOrigins && file.targetOrigins.length > 0 ? file.targetOrigins : [this.activeLink().origin];
-      const unsent = rawTargets.filter((origin) => origin === "" || !(file.sentOrigins?.includes(origin) ?? false));
+      const sent = file.sentOrigins;
+      const unsent = rawTargets.filter((origin) => origin === "" || !sent?.includes(origin));
       if (unsent.length === 0) {
-        this.m.later.delete(file.cid);
-        this.m.laterTries.delete(file.cid);
         await this.settle(file, undefined, undefined, [], true);
         continue;
       }
-      let sawLater = false;
+      let due = Number.POSITIVE_INFINITY;
       let sawWait = false;
-      let refusedWord: string | undefined;
       for (const origin of unsent) {
+        const current = this.m.files.get(initial.cid);
+        if (this.m.stopped || current?.delivery !== "pending") break;
         const link = this.resolveOriginLink(origin);
         if (!link || link.state === "down") {
           sawWait = true;
           continue;
         }
-        const seqBefore = this.m.movedSeq;
-        const word = await this.upload(file, link);
-        if (word === "wait") {
-          sawWait = true;
-          continue;
-        }
-        if (word === "later") {
-          if (this.m.movedSeq !== seqBefore) this.m.again = true;
-          else sawLater = true;
-          continue;
-        }
-        if (word !== "ok") {
-          refusedWord = word;
-          break;
-        }
-        const sentSet = new Set([...(file.sentOrigins ?? []), link.origin]);
-        const remaining = rawTargets.filter((o) => o !== "" && !sentSet.has(o));
-        await this.settle(file, remaining.length > 0 ? "pending" : undefined, link.origin, remaining, true);
-        file = this.m.files.get(file.cid) ?? file;
+        due = Math.min(due, await this.uploadOnce(current, link));
       }
-      if (refusedWord !== undefined) {
-        this.m.later.delete(file.cid);
-        this.m.laterTries.delete(file.cid);
-        await this.settle(file, `refused:${refusedWord}`, undefined, [], true);
-        continue;
+      if (sawWait && unsent.some((origin) => this.resolveOriginLink(origin)?.state === "up")) {
+        due = Math.min(due, wallClockNow() + this.config.recheckMs);
       }
-      if (sawLater) {
-        const tries = (this.m.laterTries.get(file.cid) ?? 0) + 1;
-        this.m.laterTries.set(file.cid, tries);
-        const delay = Math.min(this.config.recheckMs * 2 ** (tries - 1), MAX_RECHECK_MS);
-        this.m.later.set(file.cid, deviceClockNow(this.home) + delay);
-        continue;
-      }
-      if (sawWait) {
-        const anyUp = unsent.some((origin) => this.resolveOriginLink(origin)?.state === "up");
-        if (anyUp) {
-          this.m.later.set(file.cid, deviceClockNow(this.home) + this.config.recheckMs);
-        }
-        continue;
-      }
-      this.m.later.delete(file.cid);
-      this.m.laterTries.delete(file.cid);
+      if (Number.isFinite(due) && !this.m.again && this.m.files.get(file.cid)?.delivery === "pending") this.m.later.set(file.cid, due);
     }
+  }
+
+  private retryAt(file: StoredFile, origin: string): number | undefined {
+    const at = file.unreferenced?.find((r) => r.origin === origin)?.retryAtMs;
+    const now = wallClockNow();
+    return at !== undefined && at > now && at - now <= MAX_RECHECK_MS ? at : undefined;
+  }
+
+  private async uploadOnce(file: StoredFile, link: Context["link"]): Promise<number> {
+    const at = this.retryAt(file, link.origin);
+    if (at !== undefined) return at;
+    if (!this.db.tryUpload) return this.sendPending(file, link);
+    const holdMs = this.config.uploadMs + UPLOAD_LEASE_MARGIN_MS;
+    let due = wallClockNow() + Math.min(holdMs, this.config.recheckMs);
+    const send = async () => {
+      const current = await this.currentFile(file.cid);
+      if (this.m.stopped) return;
+      if (current) this.m.files.set(file.cid, current);
+      else this.m.files.delete(file.cid);
+      if (current?.delivery !== "pending") {
+        this.syncPendingHint();
+        this.changed(file.cid);
+        return;
+      }
+      due = this.retryAt(current, link.origin) ?? (await this.sendPending(current, link));
+    };
+    try {
+      await this.db.tryUpload(file.cid, holdMs, send);
+    } catch (err) {
+      this.home.logger("files").warn(err);
+    }
+    return due;
+  }
+
+  private async sendPending(file: StoredFile, link: Context["link"]): Promise<number> {
+    const origin = link.origin;
+    const targets = file.targetOrigins?.length ? file.targetOrigins : [this.activeLink().origin];
+    if (!targets.includes(origin) || file.sentOrigins?.includes(origin)) return Number.POSITIVE_INFINITY;
+    const seqBefore = this.m.movedSeq;
+    const word = await this.upload(file, link);
+    const latest = this.m.files.get(file.cid);
+    if (this.m.stopped || latest?.delivery !== "pending") return Number.POSITIVE_INFINITY;
+    if (word === "wait") return wallClockNow() + this.config.recheckMs;
+    if (word === "later") {
+      if (this.m.movedSeq !== seqBefore || (latest.targetOrigins?.length && !latest.targetOrigins.includes(origin))) {
+        this.m.again = true;
+        return Number.POSITIVE_INFINITY;
+      }
+      const tries = (file.unreferenced?.find((r) => r.origin === origin)?.tries ?? 0) + 1;
+      const retryAtMs = wallClockNow() + Math.min(this.config.recheckMs * 2 ** (tries - 1), MAX_RECHECK_MS);
+      const unreferenced = latest.unreferenced?.filter((r) => r.origin !== origin) ?? [];
+      unreferenced.push({ origin, tries, retryAtMs });
+      const next = { ...latest, unreferenced };
+      this.m.files.set(file.cid, next);
+      try {
+        await this.db.update(next);
+        this.m.unsavedRetries.delete(file.cid);
+      } catch (err) {
+        if (this.m.files.get(file.cid)?.unreferenced === unreferenced) this.m.unsavedRetries.add(file.cid);
+        this.home.logger("files").warn(err);
+      }
+      return retryAtMs;
+    }
+    if (word !== "ok") {
+      await this.settle(latest, `refused:${word}`, undefined, [], true);
+    } else {
+      const sent = new Set([...(latest.sentOrigins ?? []), origin]);
+      const remaining = (latest.targetOrigins ?? targets).filter((o) => o !== "" && !sent.has(o));
+      await this.settle(latest, remaining.length > 0 ? "pending" : undefined, origin, remaining, true);
+    }
+    return Number.POSITIVE_INFINITY;
   }
 
   private async upload(file: StoredFile, link: Context["link"]): Promise<string> {
@@ -812,6 +863,8 @@ export class FileService extends Service implements AppFacing, AppFiles {
     const origins = sentOrigin && sentOrigin !== "" ? [...new Set([...(file.sentOrigins ?? []), sentOrigin])] : file.sentOrigins;
     const mergedTargets = replaceTargets ? (targetOrigins ?? []) : [...new Set([...(file.targetOrigins ?? []), ...(targetOrigins ?? [])])];
     const keptTargets = delivery === "pending" ? mergedTargets.filter((o) => o !== "") : [];
+    const unreferenced =
+      delivery === "pending" ? file.unreferenced?.filter((r) => keptTargets.length === 0 || keptTargets.includes(r.origin)) : undefined;
     const next: StoredFile = {
       cid: file.cid,
       size: file.size,
@@ -820,9 +873,12 @@ export class FileService extends Service implements AppFacing, AppFiles {
       ...(delivery === "pending" ? { queued: file.delivery === "pending" && file.queued !== undefined ? file.queued : this.stamp() } : {}),
       ...(origins && origins.length > 0 ? { sentOrigins: origins } : {}),
       ...(keptTargets.length > 0 ? { targetOrigins: keptTargets } : {}),
+      ...(unreferenced?.length ? { unreferenced } : {}),
       ...(file.kept === "copy" && delivery === undefined ? { kept: "copy" as const } : {}),
       ...(file.usedAt === undefined ? {} : { usedAt: file.usedAt }),
     };
+    this.m.later.delete(file.cid);
+    this.m.unsavedRetries.delete(file.cid);
     this.m.files.set(file.cid, next);
     await this.db.update(next);
     this.syncPendingHint();

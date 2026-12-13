@@ -2,7 +2,8 @@ import type { LiveFields } from "@pol/boot/config";
 import { blobRef, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { FileError, FileService, type FilesConfig, MemoryFileDb } from "../src/index.ts";
+import { type FileDb, FileError, FileService, type FilesConfig, IndexedFileDb, MemoryFileDb } from "../src/index.ts";
+import { FakeIndexedDb } from "./fake-idb.ts";
 import { BOB, bob, CITY, make, type Rig, rig, T } from "./rig.ts";
 
 const PIC = "test/pic";
@@ -21,7 +22,7 @@ afterEach(async () => {
   await r.stop();
 });
 
-async function withFiles(device: Context, db: MemoryFileDb, config: Partial<LiveFields<FilesConfig>> = {}): Promise<Context> {
+async function withFiles(device: Context, db: FileDb, config: Partial<LiveFields<FilesConfig>> = {}): Promise<Context> {
   device.on("files/db", () => db);
   await device.use(FileService, { ...FILES, ...config });
   return device;
@@ -371,6 +372,290 @@ test("an unreferred 403 blob backs off exponentially, ignores unrelated record s
   await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "with-blob", body: { picture: orphan.ref }, to: CITY }));
   await vi.waitFor(async () => expect(await r.device.files.state(orphan.cid)).toBe("sent"), { timeout: 3_000 });
   expect(await onHost(orphan.cid)).toEqual(bytes);
+});
+
+test("a 403 survives restarts with its deadline and exponent, and a delivered reference still wakes the upload", async () => {
+  vi.useFakeTimers();
+  try {
+    const db = await start();
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    const uploads = () => r.calls.filter((c) => c === "PUT zu-blob").length;
+    const reopen = async () => {
+      await withFiles(await r.reopen(), db);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await r.device.files.state(file.cid)).toBe("pending");
+      expect(await r.device.files.read(file.cid)).toEqual(bytes);
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    expect(uploads()).toBe(1);
+    await reopen();
+    await vi.advanceTimersByTimeAsync(FILES.recheckMs - 1);
+    await reopen();
+    expect(uploads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(uploads()).toBe(2);
+    await reopen();
+    await vi.advanceTimersByTimeAsync(FILES.recheckMs);
+    expect(uploads()).toBe(2);
+    await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "ready", body: { picture: file.ref }, to: CITY }));
+    await vi.waitFor(async () => expect(await r.device.files.state(file.cid)).toBe("sent"));
+    expect(await onHost(file.cid)).toEqual(bytes);
+    expect((await db.file(file.cid))?.unreferenced).toBeUndefined();
+    await withFiles(await r.reopen(), db);
+    const sent = uploads();
+    await vi.advanceTimersByTimeAsync(2 * FILES.recheckMs);
+    expect(uploads()).toBe(sent);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("another tab and a reopened IndexedDB respect a queued blob's current 403 backoff", async () => {
+  r = await rig();
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  try {
+    const open = () => new IndexedFileDb("files-backoff");
+    const primary = open();
+    await withFiles(r.device, primary);
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.waitFor(async () => expect((await primary.file(file.cid))?.unreferenced).toHaveLength(1));
+    const other = await withFiles(await r.another(), open());
+    expect(await other.files.read(file.cid)).toEqual(bytes);
+    const row = await primary.file(file.cid);
+    const retry = row?.unreferenced?.[0];
+    if (!row || !retry) throw new Error("Missing 403 deadline");
+    const updated = { ...row, unreferenced: [{ ...retry, tries: 2, retryAtMs: retry.retryAtMs + FILES.recheckMs }] };
+    await primary.update(updated);
+    await vi.waitFor(() => expect(other.files.pending()).toEqual([updated]));
+    const reopened = await withFiles(await r.reopen(), open());
+    expect(await reopened.files.read(file.cid)).toEqual(bytes);
+    expect(reopened.files.pending()[0]?.unreferenced).toEqual(updated.unreferenced);
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+const wakes = ["reference", "retry", "deadline", "new target"].flatMap((event) => [
+  { event, locks: false },
+  { event, locks: true },
+]);
+
+test.each(wakes)("five tabs upload once after a 403 on $event (Web Locks $locks)", async ({ event, locks }) => {
+  const { Context } = await import("cordis");
+  const { LinkService } = await import("../src/index.ts");
+  const { LINK } = await import("./rig.ts");
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const responses: number[] = [];
+  const second = new Context();
+  r = await rig({
+    intercept: async (call, _, answer) => {
+      if (call !== "PUT zu-blob") return;
+      await pause(60);
+      const res = await answer();
+      responses.push(res.status);
+      return res;
+    },
+  });
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  try {
+    const open = () => new IndexedFileDb("files-five-tabs");
+    const db = open();
+    const tabs = [await withFiles(r.device, db)];
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.waitFor(async () => expect((await db.file(file.cid))?.unreferenced).toHaveLength(1));
+    for (let i = 1; i < 5; i++) {
+      const tab = await withFiles(await r.another(), open());
+      tabs.push(tab);
+      expect(await tab.files.state(file.cid)).toBe("pending");
+      await pause(100);
+    }
+    expect(responses).toEqual([403]);
+    if (!locks) vi.stubGlobal("navigator", {});
+    else if (!navigator.locks) vi.stubGlobal("navigator", { locks: (await import("./opfs-world.ts")).fakeLocks() });
+    if (event === "reference") {
+      await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "now", body: { picture: file.ref }, to: CITY }));
+    } else if (event === "retry") {
+      await r.device.files.retry(file.cid);
+    } else if (event === "deadline") {
+      const row = await db.file(file.cid);
+      if (!row) throw new Error("Missing queued file");
+      const updater = open();
+      await updater.update({ ...row, unreferenced: [{ origin: LINK.origin, tries: 1, retryAtMs: Date.now() + 250 }] });
+      updater.close();
+    } else {
+      const target = "http://other.test";
+      second.on("link/fetch", async () => {
+        await pause(60);
+        responses.push(201);
+        return new Response(null, { status: 201 });
+      });
+      await second.use(LinkService, { ...LINK, origin: target });
+      for (const tab of tabs) tab.provide("places", { shown: CITY, carrier: () => CITY, syncOf: () => ({ link: second.link }) });
+      await r.device.files.queueAll([file.cid], target);
+    }
+    await vi.waitFor(() => expect(responses.length).toBeGreaterThanOrEqual(2));
+    await pause(150);
+    expect(responses).toEqual([403, event === "retry" || event === "deadline" ? 403 : 201]);
+    for (const tab of tabs) {
+      expect(await tab.files.state(file.cid)).toBe(event === "reference" ? "sent" : "pending");
+    }
+  } finally {
+    await second.fiber.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("an abandoned IndexedDB upload can be reclaimed and the old owner cannot release its replacement", async () => {
+  r = await rig();
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  vi.stubGlobal("navigator", {});
+  const first = new IndexedFileDb("lease");
+  const second = new IndexedFileDb("lease");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  let start!: () => void;
+  let resume!: () => void;
+  const begun = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const upload = first.tryUpload("test", 100, async () => {
+    start();
+    await paused;
+  });
+  try {
+    await begun;
+    expect(await second.load()).toEqual([]);
+    const never = async () => {
+      throw new Error("Second sender entered before release");
+    };
+    expect(await second.tryUpload("test", 100, never)).toBe(false);
+    clock.mockReturnValue(1_101);
+    const replaced = await second.tryUpload("test", 100, async () => {
+      resume();
+      await upload;
+      expect(await first.tryUpload("test", 100, never)).toBe(false);
+    });
+    expect(replaced).toBe(true);
+    expect(await first.tryUpload("test", 100, async () => {})).toBe(true);
+  } finally {
+    resume();
+    await upload;
+    clock.mockRestore();
+    first.close();
+    second.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a 403 on one host does not delay a newly queued target or make the first host retry early", async () => {
+  const { Context } = await import("cordis");
+  const { LinkService } = await import("../src/index.ts");
+  const { LINK } = await import("./rig.ts");
+  const second = new Context();
+  const target = "http://other.test";
+  const uploaded: string[] = [];
+  vi.useFakeTimers();
+  try {
+    const db = await start();
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.advanceTimersByTimeAsync(0);
+    second.on("link/fetch", async (req) => {
+      uploaded.push(req.method);
+      return new Response(null, { status: 201 });
+    });
+    await second.use(LinkService, { ...LINK, origin: target });
+    r.device.provide("places", {
+      shown: CITY,
+      carrier: () => CITY,
+      syncOf: () => ({ link: second.link }),
+    });
+    await r.device.files.queueAll([file.cid], target);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(uploaded).toEqual(["PUT"]);
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(1);
+    expect(await db.file(file.cid)).toMatchObject({ delivery: "pending", sentOrigins: [target], targetOrigins: [LINK.origin] });
+    await withFiles(await r.reopen(), db);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(1);
+  } finally {
+    await second.fiber.dispose();
+    vi.useRealTimers();
+  }
+});
+
+test("a failed 403 metadata write keeps the local bytes and the in-memory retry", async () => {
+  vi.useFakeTimers();
+  try {
+    const db = await start();
+    vi.spyOn(db, "update").mockRejectedValueOnce(new Error("File metadata unavailable"));
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.advanceTimersByTimeAsync(FILES.recheckMs);
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(2);
+    expect((await db.file(file.cid))?.unreferenced?.[0]?.tries).toBe(2);
+    expect(await db.bytes(file.cid)).toEqual(bytes);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a shared file store resumes after an offline page closes and reopens with Web Locks", async () => {
+  r = await rig({ offline: true });
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  if (!navigator.locks) vi.stubGlobal("navigator", { locks: (await import("./opfs-world.ts")).fakeLocks() });
+  try {
+    const open = () => new IndexedFileDb("files-offline-reopen");
+    await withFiles(r.device, open());
+    const file = await asApp(r.device, ["image/png"], async (ctx) => {
+      const kept = await ctx.files.put(bytes, "image/png");
+      await ctx.store.write({ type: PIC, key: "offline", body: { picture: kept.ref }, to: CITY });
+      return kept;
+    });
+    const device = await withFiles(await r.reopen(), open());
+    expect(await device.files.state(file.cid)).toBe("pending");
+    expect(await device.files.read(file.cid)).toEqual(bytes);
+    r.online(true);
+    await vi.waitFor(async () => expect(await device.files.state(file.cid)).toBe("sent"), { timeout: 3_000 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("shared uploads keep a newer in-memory 403 backoff when the locked read finds an older row", async () => {
+  r = await rig();
+  vi.stubGlobal("indexedDB", new FakeIndexedDb());
+  if (!navigator.locks) vi.stubGlobal("navigator", { locks: (await import("./opfs-world.ts")).fakeLocks() });
+  const db = new IndexedFileDb("files-stale-retry");
+  try {
+    await withFiles(r.device, db, { recheckMs: 300 });
+    vi.spyOn(db, "update").mockRejectedValueOnce(new Error("File metadata unavailable"));
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.waitFor(() => expect(r.device.files.pending()[0]?.unreferenced?.[0]?.tries).toBe(1));
+    expect((await db.file(file.cid))?.unreferenced).toBeUndefined();
+    await vi.waitFor(async () => expect((await db.file(file.cid))?.unreferenced).toHaveLength(1));
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(2);
+    expect((await db.file(file.cid))?.unreferenced?.[0]?.tries).toBe(2);
+    expect(await db.bytes(file.cid)).toEqual(bytes);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("explicit retry overrides the wait for a missing blob reference", async () => {
+  vi.useFakeTimers();
+  try {
+    await start();
+    const file = await asApp(r.device, ["image/png"], (ctx) => ctx.files.put(bytes, "image/png"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(1);
+    await r.device.files.retry(file.cid);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.calls.filter((c) => c === "PUT zu-blob")).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("FileService runs without a background setInterval, probes HEAD rasl before > 64 KiB uploads, and uses uploadMs deadline for remote rasl fetches", async () => {
