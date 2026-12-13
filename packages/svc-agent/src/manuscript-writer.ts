@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   archiveDecksFromHeld,
@@ -11,9 +11,11 @@ import {
   type Manuscript,
   type ManuscriptBounds,
   parseHeld,
+  presentationFile,
   readTranscript,
   Takes,
   type TranscriptSeg,
+  transcriptGaps,
   translationLang,
   utf8,
   v02FromHeld,
@@ -120,6 +122,21 @@ function articleKey(deck: string, lang: string): string {
   return `${sha256Hex(deck).slice(0, 32)}-${lang || "orig"}`;
 }
 
+function blobLocation(storage: Storage, cid: Cid) {
+  return join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString());
+}
+
+export function hasStoredBlob(storage: Storage, raw: string, expected?: number) {
+  try {
+    const cid = Cid.parse(raw);
+    if (cid.codec === DRISL) return !!readStoredBlob(storage, raw);
+    const file = statSync(blobLocation(storage, cid));
+    return file.isFile() && file.size > 0 && (expected === undefined || file.size === expected);
+  } catch {
+    return false;
+  }
+}
+
 export function readStoredBlob(storage: Storage, rawCid: string | undefined): Uint8Array | undefined {
   if (!rawCid) return undefined;
   let parsedCid: Cid;
@@ -133,7 +150,7 @@ export function readStoredBlob(storage: Storage, rawCid: string | undefined): Ui
     return bytes && parsedCid.matches(bytes) ? bytes : undefined;
   }
   try {
-    const blobFile = join(storage.root, "blobs", toHex(parsedCid.digest.subarray(0, 1)), parsedCid.toString());
+    const blobFile = blobLocation(storage, parsedCid);
     const bytes = readFileSync(blobFile);
     return parsedCid.matches(bytes) ? bytes : undefined;
   } catch {
@@ -313,6 +330,8 @@ export class ManuscriptWriterScheduler {
       if (!transcriptBytes) continue;
       const transcript = readTranscript(transcriptBytes);
       if (!transcript?.segs.length) continue;
+      const duration = matchedTake.body.parts?.reduce((end, part) => Math.max(end, part.t0 + part.dur), 0);
+      if (duration && transcriptGaps(transcript.segs, duration).some((gap) => gap.endMs === duration)) continue;
       const primaryLang = detectPrimaryLanguage(transcript.segs);
       const secondaryLang = primaryLang === "zh-Hans" ? "en" : "zh-Hans";
       const required = primaryLang === "zh-Hans" ? ["", "zh-Hans", "en"] : ["", "zh-Hans"];
@@ -458,15 +477,7 @@ export class ManuscriptWriterScheduler {
     title: string,
     firstFile: { readonly cid: string; readonly type: string; readonly name?: string },
   ): Promise<string> {
-    const mime = firstFile.type.toLowerCase();
-    const name = (firstFile.name ?? "").toLowerCase();
-    const isPdfOrPptx =
-      mime.includes("pdf") ||
-      mime.includes("presentation") ||
-      mime.includes("powerpoint") ||
-      name.endsWith(".pdf") ||
-      name.endsWith(".pptx");
-    if (!isPdfOrPptx) {
+    if (!presentationFile(firstFile)) {
       return "(Slide deck stored as raster images; align chapters using the (#page) markers in the transcript.)";
     }
     const bytes = readStoredBlob(storage, firstFile.cid);

@@ -1023,6 +1023,7 @@ test("AgentGate authenticates ephemeral tokens, proxies JSON and SSE /v1/chat/co
     expect([...registered.keys()]).toEqual([
       "pol_update_plan",
       "pol_search_records",
+      "pol_event_materials",
       "pol_get_record",
       "pol_list_services",
       "pol_inspect_deck",

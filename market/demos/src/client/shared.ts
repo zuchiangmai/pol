@@ -1,4 +1,4 @@
-import { type ActionOutcome, presentationFile, presentationLabel, recapDelay } from "@pol/app-kit";
+import { type ActionOutcome, presentationFile, presentationLabel, recapDelay, recapEditions, recapSource } from "@pol/app-kit";
 import type { MainProps, Source } from "@pol/ui";
 import type { AdoptResult } from "../adopt.ts";
 import type {
@@ -25,6 +25,7 @@ import type {
   DemosRoutineItem,
   DemosScope,
   DemosSnapshot,
+  DemosTaskDetail,
 } from "../model.ts";
 import type { DemosStoreProps } from "./store.ts";
 
@@ -234,6 +235,7 @@ export function liveActivityLabel(labelKey: string | undefined, t: DemosTranslat
   if (labelKey === "Checking connections") return t("Checking connections");
   if (labelKey === "Searching the web") return t("Searching the web");
   if (labelKey === "Reading workspace files") return t("Reading workspace files");
+  if (labelKey === "Checking event materials") return t("Checking event materials");
   if (labelKey === "Reading slide deck") return t("Reading slide deck");
   if (labelKey === "Transcribing audio") return t("Transcribing audio");
   if (labelKey === "Organizing article draft") return t("Organizing article draft");
@@ -253,6 +255,14 @@ export function deliverableKindLabel(kind: AgentDeliverableKind, t: DemosTransla
   if (kind === "bulletin_notice") return t("Notices");
   if (kind === "plugin_actions") return t("Actions");
   return t("Report");
+}
+
+export function recapPath(task: DemosTaskDetail | undefined) {
+  if (task?.state !== "done" || task.tainted) return;
+  const trigger = task.events.find((event) => event.kind === "routine");
+  const source = trigger && recapSource(trigger.data);
+  if (source && recapEditions(task.deliverables, source)) return `/post/recap/${encodeURIComponent(task.job)}`;
+  return;
 }
 
 export function adoptNavButtonOf(target: AdoptTarget, t: DemosTranslator): { readonly label: string; readonly route: string } {

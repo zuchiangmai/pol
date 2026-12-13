@@ -19,6 +19,8 @@ import {
   Materials,
   newKey,
   type PAGE_SERVICES,
+  presentationFile,
+  presentationLink,
   probeImageMeta,
   readLivePack,
   readTranscript,
@@ -1043,6 +1045,24 @@ export function archiveOf(
     sttRuns.set(takeId, { mode, done });
     return done;
   };
+  const fillLinkedTake = (event: string | undefined, ref?: string) => {
+    if (stopped || !services.transcribing() || (!event && !ref)) return;
+    const candidates = slice.getSnapshot().takes.filter((t) => !t.archived && (ref ? `${t.by}~${t.key}` === ref : t.body.event === event));
+    const take = candidates[0];
+    if (
+      candidates.length !== 1 ||
+      !take ||
+      take.by !== me() ||
+      !take.body.end ||
+      take.body.end > ctx.clock.now() ||
+      !take.body.parts?.length
+    )
+      return;
+    if (event && take.body.event && take.body.event !== event) return;
+    const id = `${take.by}~${take.key}`;
+    if (sttRuns.has(id) || importing.has(id) || !world.tapes.has(id)) return;
+    void transcribe(id, [], take.body.text ? "fill" : undefined).catch(() => undefined);
+  };
   const resumeStt = async (): Promise<void> => {
     await localReady(slice);
     const jobs = await sttJobs();
@@ -1502,6 +1522,13 @@ export function archiveOf(
       if (!event) await place(c, ref);
       await load();
       if (autoTranscribeTake !== "" && services.transcribing()) void transcribe(autoTranscribeTake, []).catch(() => undefined);
+      else if (
+        !priv &&
+        event &&
+        ((it.kind === "link" && presentationLink(it.url ?? "")) ||
+          (it.kind === "file" && presentationFile(it) && presentationFile(it) !== "pdf"))
+      )
+        fillLinkedTake(event);
       const id = idOf(ref);
       if (it.tidy && !priv && (it.kind === "file" || it.kind === "link") && services.policy(to()).on) {
         await preferencesReady;
@@ -1621,6 +1648,7 @@ export function archiveOf(
       if (!event) await place(c, deckRef);
       await load();
       if (audioTake !== "" && services.transcribing()) void transcribe(audioTake, []).catch(() => undefined);
+      else if (!priv) fillLinkedTake(event, takeRef);
       return idOf(deckRef);
     },
 

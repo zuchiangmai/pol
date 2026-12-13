@@ -223,6 +223,21 @@ describe("editing an existing recording transcript", () => {
     expect(original?.langs.get("zh-Hans")?.get(0)?.text).toBe("开场");
   });
 
+  test("adding an event deck checks uncovered audio once for its owner and keeps prior captions", async () => {
+    const speech = stt();
+    const { api, read, takeId, device, segs } = await partial(speech.fake);
+    expect(speech.started).toHaveLength(0);
+    await api.addDeck(EVENT, { title: "Slides", bytes: PDF, name: "talk.pdf", type: "application/pdf", pages: 4, take: takeId });
+    const after = await until(read, (w) => w.checkedTranscript?.has(takeId) === true);
+    expect(speech.started).toHaveLength(2);
+    expect(after.tapes.get(takeId)?.segs).toEqual(expect.arrayContaining(segs.map((x) => expect.objectContaining(x))));
+    device.tick(200);
+    await api.addDeck(EVENT, { title: "Slides revision", bytes: PDF, name: "new.pdf", type: "application/pdf", pages: 5, take: takeId });
+    await read();
+    expect(speech.started).toHaveLength(2);
+    device.dispose();
+  });
+
   test("checks silence without changing existing captions and rejects an empty or failed replacement", async () => {
     let fail = false;
     const { run, read, takeId } = await partial(async (action) =>

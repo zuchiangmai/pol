@@ -40,6 +40,7 @@ const GATE_DRAFT_THROTTLE_MS = 80;
 const ALLOWED_GATE_RPC_TOOLS = new Set([
   "update_plan",
   "search_records",
+  "event_materials",
   "get_record",
   "list_services",
   "web_search",

@@ -16,6 +16,22 @@ const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const cleanup: Array<() => void> = [];
 
+test("missing illustrated recaps require matched event evidence, not a title from a generic search", () => {
+  const goal = requestedGoal("你看这周有哪些活动同时有录音和课件，还没有合成图文稿？");
+  expect(goal).toMatchObject({ kind: "shortlist", count: 1 });
+  const input = { goal, text: "City talks", deliverables: [], readable: () => false, published: [], pending: false };
+  const result = (tool: string, items: unknown[]) => ({
+    seq: 1,
+    at: 1,
+    kind: "tool_result" as const,
+    data: JSON.stringify({ tool, result: { items } }),
+  });
+  const row = { ref: "a~talk", title: "City talks", session: "key", article: "missing", ready: true };
+  expect(verifyDelivery({ ...input, events: [result("search_records", [row])] }).ok).toBe(false);
+  expect(verifyDelivery({ ...input, events: [result("event_materials", [{ ...row, article: "published" }])] }).ok).toBe(false);
+  expect(verifyDelivery({ ...input, events: [result("event_materials", [row])] }).ok).toBe(true);
+});
+
 afterEach(() => {
   for (const close of cleanup.splice(0)) close();
 });

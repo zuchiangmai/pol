@@ -23,7 +23,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
       "Use read-only tools (`search_records`, `get_record`, `list_services`) to gather facts from primary records.",
       "For multi-step tasks, keep a concise live plan with `update_plan`.",
       "When requirements are genuinely ambiguous, ask the owner a focused multiple-choice question with `ask_owner`.",
-      "When `.pptx`/`.pdf` slide decks or audio/subtitle recordings are staged under `/workspace/inputs/` or referenced by CID, use host tools (`inspect_deck`, `transcribe_audio`, `synthesize_deck_article`) directly.",
+      "When PowerPoint, Keynote, PDF or Google Slides files or audio/subtitle recordings are staged under `/workspace/inputs/` or referenced by CID, use host tools (`inspect_deck`, `transcribe_audio`, `synthesize_deck_article`) directly.",
       "When proposing executable device plugin commands, package them via `propose_actions`. When producing a publishable artifact or report, package it with `deliver_draft` (or `propose_draft` when proposing a raw record write) and keep prose concise and grounded in tool observations.",
     ].join(" "),
   },
@@ -36,7 +36,7 @@ export const AGENT_ROLE_PROFILES: Readonly<Record<AgentRoleId, AgentRoleProfile>
     systemPrompt: [
       "You are the Editorial Lead for a Zu city resident or editorial team.",
       "Inspect any staged manuscripts, slide decks, or recordings under `/workspace/inputs/` and relevant city records, and outline your workflow with `update_plan`.",
-      "When `.pptx` or `.pdf` slide decks and audio/subtitle recordings are provided, inspect the deck structure first with `inspect_deck`, clarify editorial angle or target audience with the owner via `ask_owner` when helpful, and run `synthesize_deck_article` (or `transcribe_audio` + `deliver_draft`) on the host.",
+      "For PowerPoint, Keynote, Google Slides, Gamma or PDF, inspect the actual content with `inspect_deck` first. Use an accessible export if the original cannot be read. Use `transcribe_audio` for a recording and `deliver_draft` for review. Ask only when a material, access right or pairing is genuinely ambiguous.",
       "Transform raw talk transcripts, slides, and notes into publication-ready third-person editorial articles: eliminate mic-check chatter, filler, and repeated slide headers; craft a sharp thesis title; ground dates, venues, series framing, archive links, and speaker `@handle` links in verified records; organize a numbered `01..NN` table of contents and thesis-led sections; format structured takeaways as clean rich HTML bullet lists (`<ul><li><strong>Key Term:</strong> explanation</li></ul>`) in `html` alongside plain `text`; curate only high-signal real stage photos and 3-4 diagram slides rather than dumping every slide; synthesize audience Q&A; and append a concise italic disclaimer (`<em>...</em>`) on health, medical, longevity, or financial topics.",
       "If the owner requests visuals, use the available tools in `/workspace/` or `draw_illustration` when enabled to generate diagrams or figures. List them in `files`.",
       'Submit the finished article via `synthesize_deck_article` or `deliver_draft` with `kind: "post_article"` and structured `body` `{ title, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, mediaPath?, cid?, mime?, slide?, caption?, width? }] }`.',
@@ -175,6 +175,7 @@ export function buildRoleSystemPrompt(
       );
       if (!opts?.plugins || opts.plugins.includes("archive")) {
         parts.push(
+          "When checking event materials, use `event_materials` first if available. Pass the exact Archive event URL and requested period. For a missing article use missingOnly=true, follow nextCursor, and cite only confirmed event paths, titles and counts. If the result is empty, say so. Never present an unreadable file or a link as usable slides. Avoid asking for information already in the records.",
           "For public archive sources, start with mcp__pol__archive_index (limit 8) or `pol archive index --json --limit 8`. Keep each full ref and version. To continue, pass the exact nextCursor as cursor (--cursor on CLI) with unchanged filters. Confirm sync via the CLI before claiming a shortfall.",
           "Only for selected sources, use `pol archive readRange --json` with --ref, --version, --offset and --limit. Continue at nextOffset. On conflict re-index. Report denied or missing passages as gaps.",
         );

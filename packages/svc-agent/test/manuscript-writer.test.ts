@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { cleanManuscript, fromUtf8, isManuscript, transcriptBytes, utf8 } from "@pol/app-kit";
+import { cleanManuscript, fromUtf8, isManuscript, shortCodeOfId, transcriptBytes, utf8 } from "@pol/app-kit";
 import { deliver, Storage as HostStorage, type Stat, staticKeys } from "@pol/host";
 import { KeyState, memoryLimits, memoryQuota, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
@@ -26,7 +27,7 @@ import { describe, expect, onTestFinished, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
 import type { CityRecordSigner } from "../src/city-pass.ts";
 import { type ManuscriptModelMessage, ManuscriptWriterScheduler } from "../src/manuscript-writer.ts";
-import { nextRecap } from "../src/recap-sources.ts";
+import { eventMaterials, nextRecap, recapStillPublic } from "../src/recap-sources.ts";
 import { AgentStore, agentDbPath } from "../src/store.ts";
 import { createPiVm } from "../src/testing.ts";
 import { createBuiltinTools, ToolRegistry } from "../src/tools.ts";
@@ -320,6 +321,230 @@ describe("ManuscriptWriterScheduler host-side automatic manuscript authoring", (
     await put("tape/take", "first", first);
     await put("arc/mark", `${RESIDENT}~first`, { to: "hide" });
     expect(await input()).toBeUndefined();
+  });
+
+  test("finds the remaining session across event files, checks existing prose and reads only uncovered audio", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance, citySigner } = await signedCity();
+    const start = now();
+    const speech = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 60_000, sp: "", text: "First section" }] }));
+    const audio = writeRawBlob(dir, SAMPLE_M4A),
+      tail = writeRawBlob(dir, new Uint8Array([...SAMPLE_M4A, 1]));
+    const pic = writeRawBlob(dir, SAMPLE_PNG);
+    const event = (key: string) => `${RESIDENT}~${key}`;
+    for (const key of ["missing", "covered"]) {
+      await put("ev/event", key, { title: key, start, end: start + 180_000, place: "Hall", about: key });
+      await put("tape/take", `t${key}`, {
+        event: event(key),
+        title: key,
+        start,
+        end: start + 180_000,
+        text: { file: speech.cid, size: speech.size },
+        parts: [audio, tail].map((part, n) => ({
+          n,
+          t0: n * 60_000,
+          dur: n ? 120_000 : 60_000,
+          file: part.cid,
+          size: part.size,
+          mime: "audio/mp4",
+          lv: "12",
+        })),
+      });
+      const deck = { event: event(key), title: key, pages: 1, files: [{ ...pic, type: "image/png" }] };
+      if (key === "covered") await citySigner.putRecord("arc/deck", "dcovered", deck);
+      else await put("arc/deck", "dmissing", deck);
+    }
+    const existing = writeRawBlob(
+      dir,
+      utf8(
+        JSON.stringify({
+          lang: "en",
+          sections: [{ t: 0, slide: 1, title: "Welcome", paragraphs: [{ t: 0, text: "A published account." }] }],
+        }),
+      ),
+    );
+    await put("arc/article", "existing", { deck: `${CITY}~dcovered`, lang: "", file: existing.cid, size: existing.size });
+    advance(200_000);
+    const opts = {
+      city: CITY,
+      storage,
+      now: now(),
+      manual: true,
+      since: 0,
+      delay: 0,
+      history: [],
+      is: (who: string | undefined) => who === RESIDENT,
+    };
+    const page = await eventMaterials(opts, { missingOnly: true });
+    expect(page.items.map((row) => row.title)).toEqual(["missing"]);
+    const channel = createHash("sha256").update(event("missing")).digest("hex").slice(0, 10);
+    expect(page.items[0]?.path).toBe(`/archive/e/missing-${channel}`);
+    expect((await eventMaterials(opts, { slug: `different-title-${channel}` })).items).toEqual(page.items);
+    expect((await eventMaterials(opts, { slug: "unknown-0000000000" })).total).toBe(0);
+    const chosen = await nextRecap({ ...opts, selection: page.items[0]?.session });
+    expect(chosen?.source.event).toBe(event("missing"));
+    expect(chosen?.source.parts?.map((part) => part.offset)).toEqual([60_000]);
+    expect(chosen?.source.transcript).toBe(speech.cid);
+    expect(chosen?.source.audio).toBe(tail.cid);
+    expect(JSON.parse(chosen?.material ?? "{}").transcript).toBeUndefined();
+    if (!chosen) throw Error("Missing selected pair");
+    for (const cid of [pic.cid, tail.cid]) {
+      const file = join(dir, "blobs", toHex(Cid.parse(cid).digest.subarray(0, 1)), cid);
+      renameSync(file, `${file}.paused`);
+      try {
+        expect((await eventMaterials(opts, { missingOnly: true })).items).toHaveLength(0);
+        expect((await eventMaterials(opts, { slug: channel })).items[0]?.ready).toBe(false);
+      } finally {
+        renameSync(`${file}.paused`, file);
+      }
+    }
+    expect(await recapStillPublic(opts, chosen.source, "delivery")).toBe(true);
+    await put("arc/article", "published", { deck: event("dmissing"), lang: "", file: existing.cid, size: existing.size });
+    expect(await recapStillPublic({ ...opts, now: now() }, chosen.source, "delivery")).toBe(false);
+    expect(await recapStillPublic({ ...opts, now: now() }, chosen.source)).toBe(true);
+    await put("arc/mark", event("tmissing"), { to: "hide" });
+    expect(await recapStillPublic({ ...opts, now: now() }, chosen.source)).toBe(false);
+    expect((await eventMaterials({ ...opts, now: now() }, { missingOnly: true })).items).toHaveLength(0);
+  });
+
+  test("a conversation can find and draft the sole missing pair without a city routine, even after an earlier turn", async () => {
+    const { dir, CITY, RESIDENT, storage, openStore, now, put, advance } = await signedCity();
+    const vm = createPiVm(join(dir, "vm"));
+    const sandbox = vm.sandbox();
+    const store = openStore();
+    const config = Config({});
+    const { meter } = memoryQuota(() => 800_000).register(agentMeter(config));
+    const tools = new ToolRegistry(
+      createBuiltinTools({ storage, store, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }),
+    );
+    const start = now(),
+      event = `${RESIDENT}~talk`;
+    const file = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 1000, d: 3000, sp: "", text: "A public talk." }] }));
+    const pic = writeRawBlob(dir, SAMPLE_PNG);
+    await put("ev/event", "talk", { title: "City talks", start, end: start + 60_000, place: "Hall", about: "Reading" });
+    await put("tape/take", "talk", { event, start, end: start + 60_000, title: "Recording", text: { file: file.cid, size: file.size } });
+    advance(140_000);
+    let calls = 0;
+    const { provider, gate, runner, routines } = agentProvider({
+      config,
+      city: CITY,
+      store,
+      storage,
+      meter,
+      tools,
+      keys: new KeyState("mock"),
+      completer: {
+        provider: "Mock",
+        model: "editor",
+        async chat() {
+          const answer = { text: "Two drafts ready for review.", tokens: 100, model: "editor", cut: false };
+          if (++calls !== 2) return answer;
+          const draft = (edition: string, blocks: object[]) => ({
+            type: "function",
+            id: edition,
+            function: {
+              name: "deliver_draft",
+              arguments: JSON.stringify({
+                kind: "post_article",
+                title: edition,
+                body: { edition, blocks },
+              }),
+            },
+          });
+          return {
+            ...answer,
+            calls: [
+              draft("story", [
+                { kind: "paragraph", text: "The event." },
+                { kind: "image", asset: 1 },
+              ]),
+              draft("manuscript", [{ kind: "paragraph", text: "A public reading.", timeLabel: "0:01" }]),
+            ],
+          };
+        },
+      },
+      getSandbox: () => sandbox,
+      getPublicGateUrl: vm.getPublicGateUrl,
+      is: (who) => who === RESIDENT,
+      now,
+    });
+    vm.attach(gate);
+    onTestFinished(async () => {
+      routines.dispose();
+      runner.dispose();
+      await sandbox.dispose?.();
+    });
+    const ctx = { asker: RESIDENT, to: CITY };
+    const bot = { bot: "custom-editor", owner: CITY, role: "editor", profile: "writing" };
+    const first = await provider.call("start", { ...bot, ask: "Hello", continueBot: true }, ctx);
+    await runner.drain();
+    await put("arc/deck", "slides", { event, title: "New slides", pages: 1, files: [{ ...pic, type: "image/png" }] });
+    const ask = `请帮我整理这场讲座，做图文稿和整理稿 /archive/e/talk-${shortCodeOfId(createHash("sha256").update(event).digest("hex"))}`;
+    if (typeof first.job !== "string") throw new Error("Missing initial turn");
+    const job = (await provider.call("say", { job: first.job, text: ask }, ctx)).job;
+    if (typeof job !== "string") throw new Error("Missing event draft");
+    await runner.drain();
+    expect(job).not.toBe(first.job);
+    const result = await provider.call("get", { job }, ctx);
+    expect(result.state).toBe("done");
+    expect(result.deliverables).toHaveLength(2);
+    expect(store.recap(job)?.event).toBe(event);
+    expect(store.getBotHead(CITY, CITY, bot.bot, RESIDENT)?.homeJobId).toBe(first.job);
+    expect((await provider.call("start", { ...bot, ask }, ctx)).job).toBe(job);
+    expect((await provider.call("say", { job, text: "Thanks" }, ctx)).job).toBe(first.job);
+    await runner.drain();
+    expect((await provider.call("get", { job }, ctx)).deliverables).toHaveLength(2);
+    await put("arc/mark", `${RESIDENT}~talk`, { to: "hide" });
+    expect((await provider.call("get", { job }, ctx)).deliverables).toBeUndefined();
+  }, 30000);
+
+  test("recognizes a presentation link without fetching it during discovery, then reads only the selected public export", async () => {
+    const { dir, CITY, RESIDENT, storage, now, put, advance } = await signedCity();
+    const start = now(),
+      event = `${RESIDENT}~public-talk`;
+    const text = writeRawBlob(dir, transcriptBytes({ segs: [{ t: 0, d: 60_000, sp: "", text: "An open discussion." }] }));
+    await put("ev/event", "public-talk", { title: "Talk", start, end: start + 60_000, place: "Hall", about: "Public slides" });
+    await put("tape/take", "recording", {
+      event,
+      title: "Main talk",
+      start,
+      end: start + 60_000,
+      text: { file: text.cid, size: text.size },
+    });
+    const item = { event, title: "Public slides", kind: "link", url: "https://docs.google.com/presentation/d/fixture/edit?utm=test" };
+    await put("arc/item", "slides", item);
+    advance(80_000);
+    const opts = {
+      city: CITY,
+      storage,
+      now: now(),
+      manual: true,
+      review: true,
+      since: 0,
+      delay: 0,
+      history: [],
+      is: (did: string | undefined) => did === RESIDENT,
+      keepBlob: (b: Uint8Array) => writeRawBlob(dir, b),
+    };
+    const page = await eventMaterials(opts);
+    const session = page.items[0]?.session;
+    expect(page.items[0]).toMatchObject({ ready: false, status: "check_access", links: ["google-slides"] });
+    expect(session).toBeTruthy();
+    expect((await eventMaterials(opts, { missingOnly: true })).total).toBe(0);
+    expect(await nextRecap({ ...opts, selection: session })).toBeUndefined();
+    const seen: string[] = [];
+    const chosen = await nextRecap({
+      ...opts,
+      selection: session,
+      read: async (url) => {
+        seen.push(url);
+        return { url, type: "application/octet-stream", bytes: buildSamplePptx() };
+      },
+    });
+    expect(seen).toEqual(["https://docs.google.com/presentation/d/fixture/export/pptx"]);
+    expect(chosen?.source.from).toContain(`${RESIDENT}~slides`);
+    expect(chosen?.source.pictures.length).toBeGreaterThan(0);
+    await put("arc/item", "slides", { ...item, private: true });
+    expect((await eventMaterials({ ...opts, now: now() })).items[0]?.session).toBeUndefined();
   });
 
   test("a damaged deck cannot starve a valid session or spend a model turn", async () => {

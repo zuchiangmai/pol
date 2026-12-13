@@ -1,4 +1,12 @@
-import { type RecapSource, readRecapEdition, readTranscript } from "@pol/app-kit";
+import {
+  fillTranscriptGaps,
+  type RecapSource,
+  readRecapEdition,
+  readTranscript,
+  type TranscriptSeg,
+  transcriptBytes,
+  transcriptGaps,
+} from "@pol/app-kit";
 import { asArray, asObject } from "@pol/svc-kit";
 import type { HostAttachmentStore, HostTranscriptSegment } from "./deck-audio.ts";
 import { formatClock } from "./manuscript-compose.ts";
@@ -11,31 +19,36 @@ export async function prepareRecapRecording(
   store: HostAttachmentStore,
   job: string,
   read: (cid: string, mime?: string) => Promise<{ readonly segments: readonly HostTranscriptSegment[] }>,
+  original: readonly TranscriptSeg[] = [],
 ) {
   if (!source.audio) throw new Error("This event has no raw audio.");
   if (recapCaptions(store, job)?.length) return;
+  if (source.transcript && (!original.length || !source.durationMs))
+    throw new Error("The saved transcript is unavailable. Refresh the recording.");
   const parts = source.parts ?? [{ cid: source.audio, offset: 0 }];
+  const gaps = source.durationMs ? transcriptGaps(original, source.durationMs) : undefined;
   const segments: HostTranscriptSegment[] = [];
   for (const [index, part] of parts.entries()) {
+    const end = parts[index + 1]?.offset ?? source.durationMs;
+    if (gaps && end && !gaps.some((gap) => part.offset < gap.endMs && gap.startMs < end)) continue;
     const key = `inputs/recap-audio-${index}-${part.offset}.json`;
     const prior = store.readFile(job, key);
     const spoken: readonly HostTranscriptSegment[] = prior
       ? JSON.parse(new TextDecoder().decode(prior))
       : (await read(part.cid, "mime" in part ? part.mime : undefined)).segments;
-    if (!prior && parts.length > 1) store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
+    if (!prior && parts.length > 1 && spoken.some((s) => s.text.trim()))
+      store.stageFiles(job, [{ path: key, bytes: new TextEncoder().encode(JSON.stringify(spoken)) }]);
     for (const line of spoken) {
       segments.push({ ...line, startMs: line.startMs + part.offset, endMs: line.endMs + part.offset });
     }
   }
   segments.sort((a, b) => a.startMs - b.startMs);
-  store.stageFiles(job, [
-    {
-      path: captionPath,
-      bytes: new TextEncoder().encode(
-        JSON.stringify({ segs: segments.map((s) => ({ t: s.startMs, d: s.endMs - s.startMs, sp: s.speaker ?? "", text: s.text })) }),
-      ),
-    },
-  ]);
+  const recognized = segments.map((s) => ({ t: s.startMs, d: s.endMs - s.startMs, sp: s.speaker ?? "", text: s.text }));
+  const segs = gaps ? fillTranscriptGaps(original, recognized, gaps) : recognized;
+  if (!segs.some((s) => s.text.trim())) throw new Error("No speech was found in this recording.");
+  if (source.durationMs && transcriptGaps(segs, source.durationMs).some((g) => g.endMs === source.durationMs))
+    throw new Error("The recording ends with a long gap. Check the ending or retry transcription before preparing both drafts.");
+  store.stageFiles(job, [{ path: captionPath, bytes: transcriptBytes({ segs }) }]);
 }
 
 export function recapCaptions(store: HostAttachmentStore, job: string) {

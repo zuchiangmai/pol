@@ -19206,6 +19206,9 @@
   ],
   "demos": [
     {
+      "s": "Checking event materials"
+    },
+    {
       "s": "{name} is too large for chat. Add it to the event in Archive, then paste the event link here."
     },
     {

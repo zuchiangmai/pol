@@ -47,6 +47,7 @@ import {
   liveActivityLabel,
   outcomeErrorMessage,
   pluginTitleOf,
+  recapPath,
   starterPromptLabel,
 } from "./shared.ts";
 import type { ChatUiState, DemosUiActions } from "./store.ts";
@@ -86,6 +87,7 @@ function extractEnumChoices(fieldDesc: FieldDescription | undefined): readonly s
 }
 
 function DeliverableAttachmentCard({
+  pair,
   useFile,
   job,
   deliverable,
@@ -106,6 +108,7 @@ function DeliverableAttachmentCard({
   readonly cityClosed: boolean;
   readonly busy: boolean;
   readonly adopt: DemosFace["adopt"];
+  readonly pair: string | undefined;
   readonly onOpenCanvas: () => void;
   readonly useFile: DemosProps["useFile"];
   readonly go: DemosProps["go"];
@@ -218,7 +221,11 @@ function DeliverableAttachmentCard({
             </button>
           ) : null}
 
-          {deliverable.kind === "post_article" ? (
+          {pair ? (
+            <button type="button" className="dm-pill-btn dm-pill-primary" onClick={() => go(pair)}>
+              {t("Open in Post")}
+            </button>
+          ) : deliverable.kind === "post_article" ? (
             <button type="button" className="dm-pill-btn dm-pill-primary" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
               {t("Save Draft")}
             </button>
@@ -660,6 +667,7 @@ export function HomeChatStage({
   const publishes = pendingTool === "publish_city_notice" || pendingTool === "publish_city_archive";
   const { turns, rows } = useMemo(() => projectChat(activeForCurrentBot, snap.libraryTasks), [activeForCurrentBot, snap.libraryTasks]);
   const latestDeliverable = activeForCurrentBot?.deliverables.at(-1);
+  const latestPair = recapPath(activeForCurrentBot);
   const otherBots = snap.bots.filter((b) => b.id !== snap.activeBot.id);
 
   const followUp =
@@ -874,8 +882,12 @@ export function HomeChatStage({
                   </button>
                   {latestDeliverable ? (
                     <>
-                      <button type="button" className="dm-popover-item" onClick={() => void onShareSaveDraft()}>
-                        {t("Save Draft")}
+                      <button
+                        type="button"
+                        className="dm-popover-item"
+                        onClick={() => (latestPair ? go(latestPair) : void onShareSaveDraft())}
+                      >
+                        {latestPair ? t("Open in Post") : t("Save Draft")}
                       </button>
                       <button
                         type="button"
@@ -1336,6 +1348,7 @@ export function HomeChatStage({
                       {...actions}
                     >
                       <DeliverableAttachmentCard
+                        pair={recapPath(task)}
                         useFile={useFile}
                         job={task.job}
                         deliverable={turn.deliverable}

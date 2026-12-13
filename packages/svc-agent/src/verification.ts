@@ -1,5 +1,6 @@
 import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
 import { asArray, asObject } from "@pol/svc-kit";
+import { eventRequest } from "./event-request.ts";
 import { inputDigest } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { AgentEventRow, DeliverableBlobItem, DeliverableItem } from "./store.ts";
@@ -22,7 +23,7 @@ export function draftKind(value: unknown) {
 
 export type Goal =
   | { readonly kind: "answer" }
-  | { readonly kind: "shortlist"; readonly count: number }
+  | { readonly kind: "shortlist"; readonly count: number; readonly missingOnly?: true }
   | {
       readonly kind: "draft";
       readonly count: number;
@@ -69,7 +70,8 @@ export function declaredGoal(input: Record<string, unknown>, current: Goal): Goa
   ) {
     throw new Error("Declare the full requested number of items.");
   }
-  if (kind === "shortlist" && expected === undefined && illustrated === undefined && sourced === undefined) return { kind, count };
+  if (kind === "shortlist" && expected === undefined && illustrated === undefined && sourced === undefined)
+    return { kind, count, ...(current.kind === "shortlist" && current.missingOnly ? { missingOnly: true } : {}) };
   const prior = current.kind === "draft" ? current : undefined;
   const format = draftKind(expected);
   if (
@@ -123,6 +125,10 @@ function requestedCount(text: string, kind: "draft" | "shortlist", previous: Goa
 
 export function requestedGoal(input: string, previous: Goal = { kind: "answer" }): Goal {
   const text = input.trim().toLowerCase();
+  const inquiry = eventRequest(text);
+  if (inquiry.missingOnly && !inquiry.draft && (previous.kind === "answer" || previous.kind === "shortlist")) {
+    return { kind: "shortlist", count: requestedCount(text, "shortlist", previous), missingOnly: true };
+  }
   if (/^(?:how|what|why|where|when|can i|should i|explain)\b|^(?:怎么|如何|为什么|什么是|我可以|我能否)/.test(text)) return previous;
   const review = /\b(?:do not|don['’]t|without|never) publish|for (?:my )?review\b|暂不发布|不要发布|别发布|先给我审/.test(text);
   const notice = /\b(?:notices?|bulletins?|announcements?)\b|公告|通知/.test(text);
@@ -344,6 +350,18 @@ export function verifyDelivery(input: {
     }
     if (goal.kind !== "shortlist" && !(goal.kind === "draft" && goal.sourced)) continue;
     if (!result || result.error || result.blocked) continue;
+    if (data.tool === "event_materials") {
+      const items = asArray(result.items);
+      if (!items) continue;
+      const eligible = items.filter((item) => {
+        const row = asObject(item);
+        return row?.ready === true && row.article === "missing" && present(row.session);
+      });
+      const missing = goal.kind === "shortlist" && goal.missingOnly;
+      searched = sourceEvidence({ ...result, items: missing ? eligible : items }, sources) && (!missing || result.missingOnly === true);
+      continue;
+    }
+    if (goal.kind === "shortlist" && goal.missingOnly) continue;
     if (data.tool === "get_record") sourceEvidence(result, sources);
     if (data.tool === "search_records") searched = sourceEvidence(result, sources);
     if (present(data.callId) && present(result.output)) {
@@ -397,7 +415,7 @@ export function verifyDelivery(input: {
         ? /\b(?:no matching|no results|none found|didn['’]t find any)\b|没有|未找到|未发现|无符合/i.test(text)
         : /\b(?:only|fewer|less than)\b|不足|只有|仅有|仅找到/i.test(text);
     if (matches.length < goal.count && !(searched && matches.length === sources.size && explained)) {
-      return missing("The requested list is missing verifiable sources.", "get_record", "search_records");
+      return missing("The requested list is missing verifiable sources.", "event_materials", "get_record", "search_records");
     }
     return { ok: true, references: matches.map(([ref]) => ref) };
   }

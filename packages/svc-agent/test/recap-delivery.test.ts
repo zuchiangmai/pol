@@ -1,6 +1,7 @@
 import { type RecapSource, recapEditions } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
-import { bindRecapEdition } from "../src/recap-delivery.ts";
+import { HostAttachmentStore } from "../src/deck-audio.ts";
+import { bindRecapEdition, prepareRecapRecording, recapCaptions } from "../src/recap-delivery.ts";
 
 const source: RecapSource = {
   id: "b1".repeat(16),
@@ -29,6 +30,83 @@ const manuscript = (blocks: object[]) => ({ edition: "manuscript", title: "Full 
 const submit = (body: unknown) => bindRecapEdition(source, body, [], segs);
 const receipt = (body: unknown) => ({ kind: "post_article", title: "Draft", body: JSON.stringify(body) });
 describe("scheduled event draft evidence", () => {
+  test("empty recognition of a missing ending cannot re-label a partial transcript as complete", async () => {
+    const store = new HostAttachmentStore();
+    const original = [{ t: 0, d: 5000, text: "First section", sp: "" }];
+    const take = {
+      ...source,
+      transcript: "old",
+      audio: "tail",
+      durationMs: 180000,
+      parts: [
+        { cid: "opening", offset: 0, mime: "audio/wav" },
+        { cid: "tail", offset: 90000, mime: "audio/wav" },
+      ],
+    };
+    const read: string[] = [];
+    const fill = () =>
+      prepareRecapRecording(
+        take,
+        store,
+        "empty-end",
+        async (cid) => {
+          read.push(cid);
+          return {
+            segments:
+              cid === "tail" && read.length === 2 ? [] : [{ startMs: 80_000, endMs: 85_000, index: 0, timeLabel: "1:20", text: cid }],
+          };
+        },
+        original,
+      );
+    await expect(fill()).rejects.toThrow(/ending|incomplete/);
+    expect(recapCaptions(store, "empty-end")).toBeUndefined();
+    await fill();
+    expect(read).toEqual(["opening", "tail", "tail"]);
+    expect(recapCaptions(store, "empty-end")?.at(-1)?.text).toBe("tail");
+  });
+  test("repairs holes in an existing transcript at recording time and resumes without paying for completed parts", async () => {
+    const store = new HostAttachmentStore();
+    const read: string[] = [];
+    const original = [
+      { t: 0, d: 10_000, text: "Welcome", sp: "p" },
+      { t: 93_000, d: 7000, text: "Summary", sp: "p" },
+    ];
+    const partial = {
+      ...source,
+      transcript: "old",
+      audio: "opening",
+      durationMs: 180_000,
+      parts: ["opening", "break", "close"].map((cid, i) => ({ cid, offset: i * 60_000, mime: "audio/wav", durationMs: 60_000 })),
+    };
+    const fill = () =>
+      prepareRecapRecording(
+        partial,
+        store,
+        "lecture",
+        async (cid) => {
+          read.push(cid);
+          if (cid === "close" && read.length === 3) throw new Error("Offline");
+          return {
+            segments: [0, 18_000].map((startMs, index) => ({ startMs, endMs: startMs + 1000, index, timeLabel: "0:00", text: cid })),
+          };
+        },
+        original,
+      );
+    await expect(fill()).rejects.toThrow("Offline");
+    expect(recapCaptions(store, "lecture")).toBeUndefined();
+    await fill();
+    await fill();
+    expect(read).toEqual(["opening", "break", "close", "close"]);
+    expect(recapCaptions(store, "lecture")?.map(({ t, text }) => [t, text])).toEqual([
+      [0, "Welcome"],
+      [18000, "opening"],
+      [60000, "break"],
+      [78000, "break"],
+      [93000, "Summary"],
+      [120000, "close"],
+      [138000, "close"],
+    ]);
+  });
   test("anchors a continuous verbatim quote to its first cue and keeps the public slide", () => {
     const a = submit(story);
     expect(a.blocks[1]).toMatchObject({ cid: "one", slide: 3, caption: "The library" });

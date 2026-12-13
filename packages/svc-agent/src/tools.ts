@@ -11,6 +11,7 @@ import {
   asObject,
   type CityServiceHub,
   drawCityImage,
+  fetchPublic,
   type GeneratedImage,
   type ImageRequest,
   type PublicWebPage,
@@ -31,13 +32,17 @@ import {
   type HostModelCallInput,
   type HostModelCallOutput,
   inspectDeckFile,
+  inspectPresentationLink,
+  type PresentationReader,
   synthesizeDeckArticle,
   type TranscribeAudioFn,
   transcribeHostAudio,
 } from "./deck-audio.ts";
+import { eventRequest } from "./event-request.ts";
 import type { RunLease } from "./inbox.ts";
 import { AgentInterruption } from "./interruption.ts";
 import { bindRecapEdition, prepareRecapRecording, recapCaptions, recordingFile } from "./recap-delivery.ts";
+import { eventMaterials } from "./recap-sources.ts";
 import type { PublicationAuthority } from "./receipts.ts";
 import type { SandboxBackend } from "./sandbox.ts";
 import type { AgentStore, DeliverableBlobItem, DeliverableItem, PlanStepItem, PlanStepStatus } from "./store.ts";
@@ -321,7 +326,7 @@ function decodeSearchCursor(raw: string): readonly [string, string, string] {
     throw new Error("invalid search_records cursor");
   }
   const arr = asArray(parsed);
-  if (!arr || arr.length !== 3 || typeof arr[0] !== "string" || typeof arr[1] !== "string" || typeof arr[2] !== "string") {
+  if (arr?.length !== 3 || typeof arr[0] !== "string" || typeof arr[1] !== "string" || typeof arr[2] !== "string") {
     throw new Error("invalid search_records cursor");
   }
   return [arr[0], arr[1], arr[2]];
@@ -661,6 +666,39 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       process.stdout.write(JSON.stringify({ ok: true }));
       `,
     );
+  };
+
+  const eventMaterialsTool: AgentTool = {
+    name: "event_materials",
+    description:
+      "Check completed public Archive events and their recording, slides, photos and existing article together. Pass missingOnly for draft candidates. Use nextCursor until the page is complete. Show the event path and title, never internal IDs. Only ready rows have confirmed material and no article. Access and pairing issues need attention first.",
+    needsApproval: false,
+    parameters: {
+      type: "object",
+      properties: {
+        event: { type: "string", description: "An Archive event URL or its slug." },
+        missingOnly: { type: "boolean" },
+        period: { type: "string", enum: ["today", "week", "lastWeek"] },
+        cursor: { type: "string" },
+      },
+    },
+    async execute(input, ctx) {
+      if (!opts.storage || (ctx.allowedPlugins && !ctx.allowedPlugins.includes("archive")))
+        throw new SvcFailure("deny", "Archive is unavailable.");
+      const raw = typeof input.event === "string" ? input.event.trim() : "";
+      const slug = eventRequest(raw.includes("/") ? raw : `/archive/e/${raw}`).slug;
+      if (raw && !slug) throw new SvcFailure("bad", "Provide the Archive event link.");
+      const is = ctx.is ?? opts.is;
+      return eventMaterials(
+        { city: ctx.city, storage: opts.storage, now: readNow(ctx), ...(is ? { is } : {}) },
+        {
+          slug,
+          period: typeof input.period === "string" ? input.period : undefined,
+          missingOnly: input.missingOnly === true,
+          ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
+        },
+      );
+    },
   };
 
   const searchRecords: AgentTool = {
@@ -1078,7 +1116,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       if (source) {
         if (title.length > 300) throw new Error("Shorten your draft title to 300 characters.");
         if (kind !== "post_article" || rawFiles.length) throw new Error("Use only the provided assets in two post_article editions.");
-        const raw = source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+        const raw = !source.audio && source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
         const segs = raw ? readTranscript(raw)?.segs : recapCaptions(ctx.attachments ?? attachments, ctx.jobId);
         parsedBody = bindRecapEdition(source, parsedBody, ctx.store?.getJob(ctx.jobId)?.deliverables ?? [], segs);
       }
@@ -1784,13 +1822,14 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   const inspectDeckTool: AgentTool = {
     name: "inspect_deck",
     description:
-      "Parse a `.pptx` or `.pdf` presentation from staged attachments (`path`) or a host blob (`cid`), extract slide order, titles, bullets, speaker notes, and embedded images, and mint crisp 16:9 `slideCid` visual blobs on the host.",
+      "Read slide order, text, notes and visuals from PowerPoint, PDF, Keynote, Google Slides or Gamma. Use path for an attachment, cid for a file, or url for public presentations with web access. If access or export is needed, request a PDF or PPTX, never invent content.",
     needsApproval: false,
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "Staged attachment path such as `/workspace/inputs/talk.pptx` or `inputs/talk.pdf`." },
-        cid: { type: "string", description: "Host blob CID of a `.pptx` or `.pdf` presentation." },
+        cid: { type: "string", description: "Host blob CID of a presentation." },
+        url: { type: "string", description: "A public Google Slides, Gamma or Keynote presentation." },
         title: { type: "string", description: "Optional presentation title override." },
       },
     },
@@ -1798,21 +1837,24 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
       const pathArg = typeof input.path === "string" && input.path.trim() !== "" ? input.path.trim() : undefined;
       const cidArg = typeof input.cid === "string" && input.cid.trim() !== "" ? input.cid.trim() : undefined;
       const titleArg = typeof input.title === "string" && input.title.trim() !== "" ? input.title.trim() : undefined;
-      let bytes: Uint8Array | undefined;
-      if (pathArg) {
-        bytes = await readStagedOrWorkspaceFile(ctx, pathArg);
-      } else if (cidArg) {
-        bytes = readAuthorizedHostBlob(ctx, cidArg);
-        if (!bytes) throw new SvcFailure("none", `deck blob ${cidArg} is not held by this host`);
-      } else {
-        throw new Error("inspect_deck requires path or cid");
-      }
-      return inspectDeckFile({
-        bytes,
-        ...(pathArg ? { fileName: pathArg } : {}),
+      const url = typeof input.url === "string" ? input.url.trim() : "";
+      if ([url, cidArg, pathArg].filter(Boolean).length !== 1) throw new Error("inspect_deck requires exactly one of path, cid or url");
+      const read: PresentationReader = (target, options) => {
+        if (!ctx.allowedTools?.has("web_fetch"))
+          throw new SvcFailure("deny", "Web access is unavailable. Attach the presentation instead.");
+        assertCanFlowTo(resolveScope(ctx), "public");
+        consumeWebCallBudget(ctx);
+        return fetchPublic(target, options);
+      };
+      const options = {
+        read,
         ...(titleArg ? { title: titleArg } : {}),
-        keepBlob: (blobBytes, mime) => storeBlob(ctx, blobBytes, mime),
-      });
+        keepBlob: (bytes: Uint8Array, mime: string) => storeBlob(ctx, bytes, mime),
+      };
+      if (url) return inspectPresentationLink({ ...options, url });
+      const bytes = pathArg ? await readStagedOrWorkspaceFile(ctx, pathArg) : cidArg ? readAuthorizedHostBlob(ctx, cidArg) : undefined;
+      if (!bytes) throw new SvcFailure("none", "The presentation is unavailable.");
+      return inspectDeckFile({ ...options, bytes, ...(pathArg ? { fileName: pathArg } : {}) });
     },
   };
 
@@ -1868,7 +1910,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
         const active = activeRecordings.get(ctx.jobId);
         if (active) return active;
         const prepare = async () => {
-          await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe);
+          const raw = source.transcript ? readAuthorizedHostBlob(ctx, source.transcript) : undefined;
+          await prepareRecapRecording(source, activeAttachments, ctx.jobId, transcribe, raw ? readTranscript(raw)?.segs : undefined);
           const result = recordingFile(activeAttachments, ctx.jobId);
           if (!result) throw new Error("No speech was found in this recording.");
           await stageBinaryToWorkspace(ctx, result.file.path, result.file.bytes);
@@ -2118,6 +2161,7 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
   };
 
   const builtinTools: readonly AgentTool[] = [
+    eventMaterialsTool,
     searchRecords,
     getRecord,
     listServices,

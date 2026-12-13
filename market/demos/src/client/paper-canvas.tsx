@@ -7,6 +7,7 @@ import {
   type DemosReceipt,
   deliverableToCleanArticleText,
   deliverableToMarkdown,
+  parseBodyJson,
   previewDeliverable,
 } from "../model.ts";
 import { ArticleImage } from "./article-image.tsx";
@@ -26,6 +27,7 @@ interface PaperCanvasProps {
   readonly job: string;
   readonly deliverable: DemosDeliverable;
   readonly deliverables: readonly DemosDeliverable[];
+  readonly pair?: string | undefined;
   readonly receipts: readonly DemosReceipt[];
   readonly canManageCity: boolean;
   readonly cityClosed: boolean;
@@ -41,6 +43,7 @@ interface PaperCanvasProps {
 }
 
 export function PaperCanvasPane({
+  pair,
   useFile,
   job,
   deliverable,
@@ -58,7 +61,16 @@ export function PaperCanvasPane({
   onClose,
   t,
 }: PaperCanvasProps): ReactNode {
-  const [edition, setEdition] = useState<"illustrated" | "manuscript">("illustrated");
+  const [view, setView] = useState<"illustrated" | "manuscript">("illustrated");
+  const edition = pair ? (parseBodyJson(deliverable.body)?.edition === "manuscript" ? "manuscript" : "illustrated") : view;
+  const selectEdition = (next: "illustrated" | "manuscript") => {
+    if (!pair) {
+      setView(next);
+      return;
+    }
+    const target = deliverables.find((item) => parseBodyJson(item.body)?.edition === (next === "illustrated" ? "story" : "manuscript"));
+    if (target) onSelectDeliverable(target.id);
+  };
   const [copiedMdId, setCopiedMdId] = useState<string | null>(null);
   const [copiedTextId, setCopiedTextId] = useState<string | null>(null);
   const preview = previewDeliverable(deliverable);
@@ -87,7 +99,7 @@ export function PaperCanvasPane({
   const navSpec = latestReceipt && latestReceipt.target !== "plugin_command" ? adoptNavButtonOf(latestReceipt.target, t) : undefined;
   const articleBlocks =
     preview.kind === "post_article"
-      ? edition === "manuscript"
+      ? !pair && edition === "manuscript"
         ? preview.blocks.filter((b) => b.kind !== "image" && b.kind !== "divider")
         : preview.blocks
       : [];
@@ -120,7 +132,7 @@ export function PaperCanvasPane({
                 className="dm-seg-btn"
                 data-edition="illustrated"
                 aria-pressed={edition === "illustrated"}
-                onClick={() => setEdition("illustrated")}
+                onClick={() => selectEdition("illustrated")}
               >
                 {t("Illustrated")}
               </button>
@@ -129,7 +141,7 @@ export function PaperCanvasPane({
                 className="dm-seg-btn"
                 data-edition="manuscript"
                 aria-pressed={edition === "manuscript"}
-                onClick={() => setEdition("manuscript")}
+                onClick={() => selectEdition("manuscript")}
               >
                 {t("Manuscript")}
               </button>
@@ -141,7 +153,7 @@ export function PaperCanvasPane({
         </div>
       </div>
 
-      {deliverables.length > 1 ? (
+      {!pair && deliverables.length > 1 ? (
         <div className="dm-canvas-tabs">
           {deliverables.map((d) => (
             <button
@@ -182,6 +194,11 @@ export function PaperCanvasPane({
                   if (block.kind === "quote") {
                     return (
                       <blockquote key={block.id} className="dm-quote" dir="auto">
+                        {block.timeLabel ? (
+                          <time className="dm-caption" dir="ltr">
+                            {block.timeLabel}
+                          </time>
+                        ) : null}
                         {block.richBlocks ? <RichHtmlBlocks blocks={block.richBlocks} /> : block.text}
                         {block.cite ? <cite className="dm-cite">{block.cite}</cite> : null}
                       </blockquote>
@@ -198,6 +215,16 @@ export function PaperCanvasPane({
                         />
                         {block.caption ? <figcaption className="dm-caption">{block.caption}</figcaption> : null}
                       </figure>
+                    );
+                  }
+                  if (block.timeLabel) {
+                    return (
+                      <div key={block.id}>
+                        <time className="dm-caption" dir="ltr">
+                          {block.timeLabel}
+                        </time>
+                        {block.richBlocks ? <RichHtmlBlocks blocks={block.richBlocks} /> : <Markdown text={block.text ?? ""} t={t} />}
+                      </div>
                     );
                   }
                   if (block.richBlocks && block.richBlocks.length > 0) {
@@ -291,11 +318,17 @@ export function PaperCanvasPane({
               </Button>
             ) : null}
 
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
-              {t("Save Draft")}
-            </Button>
+            {pair ? (
+              <Button type="button" variant="primary" onClick={() => go(pair)}>
+                {t("Open in Post")}
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => void handleAdopt("post_draft")}>
+                {t("Save Draft")}
+              </Button>
+            )}
 
-            {deliverable.kind === "post_article" && !cityClosed ? (
+            {!pair && deliverable.kind === "post_article" && !cityClosed ? (
               <Button type="button" variant="primary" disabled={busy} onClick={() => void handleAdopt("post_note")}>
                 {t("Publish Note")}
               </Button>

@@ -14,8 +14,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { Markdown } from "../src/client/markdown.tsx";
 import { readBrowserFileAttachment } from "../src/client/page.tsx";
+import { PaperCanvasPane } from "../src/client/paper-canvas.tsx";
 import * as demosApp from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
+import { type DemosDeliverable, type DemosModel, deliverableToCleanArticleText, deliverableToMarkdown } from "../src/model.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -1351,6 +1352,69 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   expect(device.calls.some(({ call }) => call === "start" || call === "say")).toBe(false);
   await app.dispose();
   device.dispose();
+});
+
+test("a paired canvas opens the other document and keeps its recording times through copy and review", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const drafts: DemosDeliverable[] = ["story", "manuscript"].map((edition, i) => ({
+    id: edition,
+    kind: "post_article",
+    title: edition,
+    summary: "",
+    createdAt: i + 1,
+    blobs: [],
+    body: JSON.stringify({
+      edition,
+      blocks: [{ kind: "paragraph", text: i ? "Talk sequence" : "Feature opening", ...(i ? { timeLabel: "77:16" } : {}) }],
+    }),
+  }));
+  const go = vi.fn();
+  function render(id: string) {
+    const deliverable = drafts.find((d) => d.id === id);
+    if (!deliverable) throw new Error("Unknown edition");
+    root.render(
+      <PaperCanvasPane
+        pair="/post/recap/talk"
+        useFile={vi.fn()}
+        job="talk"
+        deliverable={deliverable}
+        deliverables={drafts}
+        receipts={[]}
+        canManageCity
+        cityClosed={false}
+        busy={false}
+        adopt={vi.fn()}
+        go={go}
+        toast={vi.fn()}
+        onSelectDeliverable={render}
+        onClose={vi.fn()}
+        t={(key) => key}
+      />,
+    );
+  }
+  try {
+    render("story");
+    await vi.waitFor(() => expect(host.textContent).toContain("Feature opening"));
+    expect(host.querySelector(".dm-canvas-tabs")).toBeNull();
+    host.querySelector<HTMLButtonElement>('[data-edition="manuscript"]')?.click();
+    await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain("Talk sequence"));
+    expect(host.querySelector("article")?.textContent).not.toContain("Feature opening");
+    expect(host.querySelector("time")?.textContent).toBe("77:16");
+    const manuscript = drafts[1];
+    if (!manuscript) throw new Error("Missing manuscript");
+    expect(deliverableToMarkdown(manuscript)).toContain("[77:16]");
+    expect(deliverableToCleanArticleText(manuscript)).toContain("[77:16]");
+    expect(host.textContent).not.toMatch(/Save Draft|Publish/);
+    [...host.querySelectorAll("button")].find((b) => b.textContent === "Open in Post")?.click();
+    expect(go).toHaveBeenCalledWith("/post/recap/talk");
+    host.querySelector<HTMLButtonElement>('[data-edition="illustrated"]')?.click();
+    await vi.waitFor(() => expect(host.textContent).toContain("Feature opening"));
+  } finally {
+    root.unmount();
+    host.remove();
+  }
 });
 
 test("Markdown renders headings, lists, tables, code copy button, and [1] citations while rejecting XSS script tags and javascript: URLs", async () => {

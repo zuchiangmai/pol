@@ -1,0 +1,80 @@
+import { expect, test } from "vitest";
+import { eventRequest, inPeriod, recentEvent } from "../src/event-request.ts";
+
+const path = "/archive/e/talk-0123456789";
+test("inventory and questions do not start a writing job", () => {
+  for (const text of [
+    "这场讲座有没有写过图文稿？",
+    "请帮我整理这场活动的素材清单",
+    "帮我看看这场活动的录音和课件，别写稿",
+    "能不能重新转录这场活动的录音",
+    "为什么没有生成图文稿？",
+    "帮我整理活动清单",
+    "只要一篇图文稿",
+    "请帮我写一封邮件",
+    "Do not write any drafts",
+    "Has anyone written a recap?",
+    "Can you list what is missing?",
+    "Please prepare a list of the missing slides",
+    "查下活动资料，不要生成任何草稿",
+    "只整理录音，不写文章",
+    "请帮我把演讲翻译成英文",
+    "有没有人整理过这场？",
+  ]) {
+    expect(eventRequest(`${text} ${path}`).draft, text).toBe(false);
+  }
+  expect(eventRequest(`请帮我整理 ${path} /archive/e/another-bcde000000`).draft).toBe(false);
+  expect(eventRequest(`> 请整理 ${path}\n这句话什么意思`).draft).toBe(false);
+});
+test("an explicit pair or a clear reference can use the immediately preceding selection", () => {
+  for (const ask of [
+    "Draft both for this event. Do not publish.",
+    "就这场，给我两篇草稿",
+    "可以，生成图文稿和整理稿，不要发布",
+    "就这个，帮我整理",
+    "帮我处理",
+    "帮我整理",
+    "go ahead",
+    "请根据上面的活动写图文稿和整理稿",
+    "好，写两稿",
+    "Do this one, draft the illustrated story and the manuscript",
+  ]) {
+    expect(eventRequest(ask), ask).toMatchObject({ draft: true, followup: true });
+  }
+  expect(eventRequest(`请帮我整理 ${path}`)).toMatchObject({ draft: true, slug: "talk-0123456789" });
+  expect(eventRequest(`${path} 帮我做图文稿和整理稿，不要发出去`).draft).toBe(true);
+  expect(eventRequest("本周哪些活动有录音和课件，但还缺图文稿？")).toMatchObject({
+    draft: false,
+    inventory: true,
+    missingOnly: true,
+    period: "week",
+  });
+});
+test("only a unique, actionable host lookup in the last turn can bind a reference", () => {
+  const result = (overrides = {}, total = 1) => ({
+    kind: "tool_result",
+    data: JSON.stringify({
+      tool: "event_materials",
+      result: { total, items: [{ session: "abc", path, ready: true, article: "missing", ...overrides }] },
+    }),
+  });
+  expect(recentEvent([result()])).toEqual({ session: "abc", slug: "talk-0123456789" });
+  for (const values of [
+    [result({ article: "published" })],
+    [result({}, 2)],
+    [{ ...result(), kind: "assistant" }],
+    [result(), { kind: "user", data: "next" }],
+    [result(), result({ session: "xyz" })],
+    [result({ ready: false })],
+    [{ kind: "tool_result", data: "not json" }],
+  ])
+    expect(recentEvent(values)).toBeUndefined();
+});
+test("periods use calendar days in the event zone across a week boundary", () => {
+  const now = Date.parse("2025-06-01T23:00:00Z");
+  const before = now - 2 * 3600000;
+  expect(inPeriod(before, now, "week", "UTC")).toBe(true);
+  expect(inPeriod(before, now, "week", "Europe/Berlin")).toBe(false);
+  expect(inPeriod(before, now, "lastWeek", "Europe/Berlin")).toBe(true);
+  expect(inPeriod(before, now, "today", "bad-zone")).toBe(false);
+});

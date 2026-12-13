@@ -831,6 +831,7 @@ const TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
   list_files: "Reading workspace files",
   grep: "Reading workspace files",
   search: "Reading workspace files",
+  event_materials: "Checking event materials",
   inspect_deck: "Reading slide deck",
   transcribe_audio: "Transcribing audio",
   synthesize_deck_article: "Organizing article draft",

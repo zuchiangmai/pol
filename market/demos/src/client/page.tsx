@@ -10,7 +10,7 @@ import { useBotLifecycle } from "./bot-lifecycle.tsx";
 import type { HandoffTarget } from "./handoff.tsx";
 import { HomeChatStage, InlinePluginActionsCard } from "./home-chat.tsx";
 import { PaperCanvasPane } from "./paper-canvas.tsx";
-import { type DemosFace, type DemosProps, outcomeErrorMessage } from "./shared.ts";
+import { type DemosFace, type DemosProps, outcomeErrorMessage, recapPath } from "./shared.ts";
 import { draftFor } from "./store.ts";
 import "@pol/ui-kit/kiln.css";
 import "./demos.css";
@@ -260,6 +260,7 @@ export function DemosPage({
             {ui.drawerOpen && snap.bots.length > 0 ? (
               canvasDeliverable && canvasTask ? (
                 <PaperCanvasPane
+                  pair={recapPath("events" in canvasTask ? canvasTask : undefined)}
                   key={JSON.stringify([canvasTask.job, canvasDeliverable.id])}
                   actionCard={
                     actionPreview?.kind === "plugin_actions" ? (

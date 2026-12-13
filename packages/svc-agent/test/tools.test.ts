@@ -116,6 +116,7 @@ function makeFullHarness(
 }
 
 const HOST_TOOLS = [
+  "event_materials",
   "search_records",
   "get_record",
   "list_services",
