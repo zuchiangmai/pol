@@ -1,9 +1,9 @@
+import type { EventReminderSettings } from "../commands.ts";
 import type { AgentCalendar as Calendar, AgentCalendarEvent as EventRow } from "../event-calendar.ts";
 
 export type { Calendar, EventRow };
 
-type Focus = "personal" | "host" | "discover" | "off";
-export type Preference = { focus: Focus; topic: string; hidden: readonly string[] };
+export type Preference = EventReminderSettings & { hidden: readonly string[] };
 export const defaults: Preference = { focus: "personal", topic: "", hidden: [] };
 const hour = 3_600_000;
 

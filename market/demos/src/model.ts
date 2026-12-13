@@ -1,6 +1,6 @@
 import type { AppCommandSummary, Model, Source } from "@pol/app-kit";
 import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/agent";
-import type { DemosCommands } from "./commands.ts";
+import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
 
 export type { AgentDeliverableKind, AgentRoleId };
@@ -1181,6 +1181,7 @@ export interface DemosSnapshot {
   readonly botOrder: readonly string[];
   readonly libraryTasks: readonly DemosTaskDetail[];
   readonly starredItems: readonly string[];
+  readonly eventReminders?: EventReminderSettings;
   readonly tasks: readonly DemosTaskSummary[];
   readonly receipts: readonly DemosReceipt[];
   readonly active?: DemosTaskDetail;

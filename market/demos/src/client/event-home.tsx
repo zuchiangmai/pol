@@ -3,9 +3,11 @@ import { Icon } from "@pol/ui-kit/figures";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useMemo, useState } from "react";
 import { calendarAt } from "../event-calendar.ts";
+import type { DemosSnapshot } from "../model.ts";
 import { DrawerIcon } from "./drawer-icon.tsx";
 import {
   type Calendar,
+  defaults,
   type EventInbox,
   type EventRow,
   inboxFor,
@@ -26,20 +28,50 @@ export function useEventCalendar(
   return useMemo(() => (enabled ? calendarAt(at, entries, archive) : undefined), [at, enabled, entries, archive]);
 }
 
-export function useReminders(city: string | null, me: string, saved: EventInbox | null, save: (next: EventInbox) => void) {
+export function useReminders(
+  { city, me, eventReminders }: Pick<DemosSnapshot, "city" | "me" | "eventReminders">,
+  saved: EventInbox | null,
+  save: (next: EventInbox) => void,
+  { configure, t, toast }: Pick<DemosProps, "configure" | "t" | "toast">,
+) {
   const owner = JSON.stringify([city, me]);
   const [opened, setOpened] = useState("");
-  const inbox = useMemo(() => (saved?.owner === owner ? saved : inboxFor(owner)), [owner, saved]);
+  const [saving, setSaving] = useState(false);
+  const { focus, topic } = eventReminders ?? defaults;
+  const inbox = useMemo(
+    () =>
+      saved?.owner === owner && saved.prefs.focus === focus && saved.prefs.topic === topic
+        ? saved
+        : inboxFor(owner, { focus, topic, hidden: [] }),
+    [owner, saved, focus, topic],
+  );
   return {
     inbox,
     prefs: inbox.prefs,
     opened: opened === owner,
     open: () => setOpened(owner),
     close: () => setOpened(""),
-    save: (next: Preference) => {
-      if (next.focus !== inbox.prefs.focus || next.topic !== inbox.prefs.topic || next.hidden !== inbox.prefs.hidden)
-        save(inboxFor(owner, next));
-      setOpened("");
+    saving,
+    save: async (next: Preference) => {
+      if (!city || !me || saving) return;
+      const changed = next.focus !== focus || next.topic !== topic;
+      if (changed) {
+        setSaving(true);
+        try {
+          const result = await configure({ eventReminders: { city, me, focus: next.focus, topic: next.topic } });
+          if (!result.ok) {
+            toast(t("Couldn’t save Agent settings. Try again."), true);
+            return;
+          }
+        } catch {
+          toast(t("Couldn’t save Agent settings. Try again."), true);
+          return;
+        } finally {
+          setSaving(false);
+        }
+      }
+      if (changed || next.hidden !== inbox.prefs.hidden) save(inboxFor(owner, next));
+      setOpened((current) => (current === owner ? "" : current));
     },
     respond: (key: string, action: Parameters<typeof respondToEvent>[2]) => save(respondToEvent(inbox, key, action)),
   };
@@ -93,7 +125,7 @@ export function ReminderOptions({ context, t, go }: { context: HomeContext; t: D
         if (!open) reminders.close();
       }}
       actions={
-        <button className="dm-event-save" type="button" onClick={() => reminders.save(draft)}>
+        <button className="dm-event-save" type="button" disabled={reminders.saving} onClick={() => void reminders.save(draft)}>
           {t("Save")}
         </button>
       }
@@ -110,6 +142,7 @@ export function ReminderOptions({ context, t, go }: { context: HomeContext; t: D
           <button
             type="button"
             key={focus}
+            disabled={reminders.saving}
             data-focus={focus}
             aria-pressed={draft.focus === focus}
             onClick={() => set({ ...draft, focus })}
@@ -122,6 +155,8 @@ export function ReminderOptions({ context, t, go }: { context: HomeContext; t: D
         <>
           <input
             type="search"
+            disabled={reminders.saving}
+            maxLength={256}
             value={draft.topic}
             placeholder={t("Topic or venue")}
             aria-label={t("Topic or venue")}
