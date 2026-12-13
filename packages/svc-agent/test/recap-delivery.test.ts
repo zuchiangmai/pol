@@ -205,8 +205,8 @@ describe("scheduled event draft evidence", () => {
   test("the time shown for a new sentence is accepted as its verbatim quotation time", async () => {
     const files = new HostAttachmentStore();
     const captions = [
-      { startMs: 0, endMs: 1750, speaker: "a", text: "Welcome.", timeLabel: "0:00" },
-      { startMs: 2300, endMs: 5100, speaker: "a", text: "Today is our last day.", timeLabel: "0:02" },
+      { index: 1, startMs: 0, endMs: 1750, speaker: "a", text: "Welcome.", timeLabel: "0:00" },
+      { index: 2, startMs: 2300, endMs: 5100, speaker: "a", text: "Today is our last day.", timeLabel: "0:02" },
     ];
     await prepareRecapRecording({ ...source, audio: "recording" }, files, "talk", async () => ({ segments: captions }));
     const lines = recordingFile(files, "talk")?.receipt.lines;
