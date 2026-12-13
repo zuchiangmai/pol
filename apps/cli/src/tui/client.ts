@@ -1,7 +1,9 @@
 import { terminalPreferences } from "@pol/bundle-cli/preferences";
 import { type CliConfig, resolveCliDefaults } from "@pol/command/config-store";
 import { readSavedCity } from "@pol/command/service";
-import { runCommandCli } from "../command.ts";
+import { loadCommandSchemas, runCommandCli } from "../command.ts";
+import type { CommandRuntime } from "../runtime.ts";
+import type { TerminalTree } from "./tree.ts";
 
 export type Data = Record<string, unknown>;
 
@@ -29,6 +31,7 @@ export type Options = {
 export class AccountChanged extends Error {}
 
 export type Client = {
+  tree?: TerminalTree;
   label: string;
   local: boolean;
   host: string | undefined;
@@ -43,7 +46,19 @@ export type Client = {
   call(args: string[], signal?: AbortSignal, progress?: Progress, expectedDid?: string | null): Promise<Reply>;
 };
 
-export function client(options: Options): Client {
+export async function catalogOf(cli: Client, signal?: AbortSignal) {
+  const { tree, device } = cli;
+  if (!tree || !device) return loadCommandSchemas(device);
+  return tree.run({ dir: device.dir, local: cli.local, ...(device.city ? { city: device.city } : {}) }, signal, async (runtime) => {
+    await runtime.catchUp();
+    const entries = await runtime.schemas();
+    signal?.throwIfAborted();
+    await runtime.app.ctx.tuiPages.sync(entries);
+    return entries;
+  });
+}
+
+export function client(options: Options, tree?: TerminalTree): Client {
   const { dir, city: preferred, local, config, readTimeoutMs } = resolveCliDefaults(options);
   const appearance = terminalPreferences(dir);
   const saved = readSavedCity(dir);
@@ -69,10 +84,13 @@ export function client(options: Options): Client {
       },
     };
     const mode = args.includes("--local") || args.includes("--no-local") ? [] : [local ? "--local" : "--no-local"];
-    const code = await runCommandCli([...args, ...flags, ...mode], io, {
-      ...(signal ? { signal } : {}),
-      ...(expectedDid !== undefined ? { expectedDid } : {}),
-    });
+    const invoke = (runtime?: CommandRuntime) =>
+      runCommandCli([...args, ...flags, ...mode], io, {
+        ...(runtime ? { warmRuntime: runtime } : {}),
+        ...(signal ? { signal } : {}),
+        ...(expectedDid !== undefined ? { expectedDid } : {}),
+      });
+    const code = tree ? await tree.run({ dir, local, ...(city ? { city } : {}) }, signal, invoke) : await invoke();
     if (signal?.aborted) throw new Error("Cancelled.");
     const result = record(out ? JSON.parse(out) : undefined);
     if (code !== 0 || result.ok !== true) {
@@ -85,5 +103,12 @@ export function client(options: Options): Client {
   }
 
   const label = url?.host ?? (city === saved?.did ? saved?.label : city) ?? "This device";
-  return { call, local, host: url?.origin, label, device: { dir, config, readTimeoutMs, options, appearance, ...(city ? { city } : {}) } };
+  return {
+    call,
+    local,
+    ...(tree ? { tree } : {}),
+    host: url?.origin,
+    label,
+    device: { dir, config, readTimeoutMs, options, appearance, ...(city ? { city } : {}) },
+  };
 }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { TERMINAL_PREFS } from "@pol/command/config-store";
 
 const SETTLE_MS = 160;
+const RECONCILE_MS = 2000;
 
 function version(path: string) {
   const file = lstatSync(path, { throwIfNoEntry: false, bigint: true });
@@ -11,7 +12,7 @@ function version(path: string) {
 
 type Change = "accounts" | "apps" | "defaults";
 
-export function observeDevice(dir: string, busy: () => boolean, notify: (changes: Set<Change>) => Promise<void>) {
+export function observeDevice(dir: string, busy: () => boolean, notify: (changes: Set<Change>) => Promise<boolean>) {
   const files = new Map<string, Change>([
     ["keys-pol-keys.sqlite", "accounts"],
     ["keys-pol-keys.sqlite-wal", "accounts"],
@@ -19,7 +20,7 @@ export function observeDevice(dir: string, busy: () => boolean, notify: (changes
     ["config.json", "defaults"],
     [TERMINAL_PREFS, "defaults"],
   ]);
-  const versions = new Map<string, string>();
+  let versions = new Map<string, string>();
   let timer: NodeJS.Timeout | undefined;
   let running = false;
   let stopped = false;
@@ -27,41 +28,43 @@ export function observeDevice(dir: string, busy: () => boolean, notify: (changes
     if (!timer && !stopped) timer = setTimeout(check, SETTLE_MS);
   }
   function snapshot() {
-    const changes = new Set<Change>();
-    for (const [name, kind] of files) {
-      const next = version(join(dir, name));
-      if (versions.get(name) !== next) changes.add(kind);
-      versions.set(name, next);
-    }
-    return changes;
+    return new Map([...files.keys()].map((name) => [name, version(join(dir, name))]));
   }
   async function check() {
     timer = undefined;
+    if (stopped) return;
     if (running || busy()) return schedule();
     running = true;
     try {
-      const changes = snapshot();
-      if (changes.size) await notify(changes);
+      const next = snapshot();
+      const changes = new Set<Change>();
+      for (const [name, kind] of files) {
+        if (versions.get(name) !== next.get(name)) changes.add(kind);
+      }
+      if (changes.size && !(await notify(changes))) return schedule();
+      versions = next;
     } catch {
-      versions.clear();
+      return;
     } finally {
       running = false;
     }
   }
+  const reconcile = setInterval(schedule, RECONCILE_MS);
+  reconcile.unref();
   let watcher: ReturnType<typeof watch> | undefined;
-  function stop() {
-    stopped = true;
-    clearTimeout(timer);
-    watcher?.close();
-  }
   try {
-    snapshot();
+    versions = snapshot();
     watcher = watch(dir, { persistent: false }, (_, file) => {
       if (!file || files.has(file)) schedule();
     });
-    watcher.on("error", stop);
+    watcher.on("error", () => watcher?.close());
   } catch {
-    stop();
+    watcher?.close();
   }
-  return stop;
+  return () => {
+    stopped = true;
+    clearInterval(reconcile);
+    clearTimeout(timer);
+    watcher?.close();
+  };
 }
