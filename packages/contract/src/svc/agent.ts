@@ -736,8 +736,8 @@ export const description = service({
         req: ["title"],
         fields: {
           title: { type: "string", doc: "Archive item title (max 120 chars)." },
-          kind: { type: "string", doc: "Item kind: note, link, or quote." },
-          text: { type: "string", doc: "Optional text content (max 20000 chars)." },
+          kind: { type: "string", doc: "Choose text (default), transcript, questions, or link." },
+          text: { type: "string", doc: "Required for text, transcripts, and sign-up questions. Up to 300,000 UTF-16 code units." },
           url: { type: "string", doc: "Optional URL (max 2000 chars)." },
           about: { type: "string", doc: "Optional summary (max 1000 chars)." },
           desc: { type: "string", doc: "Optional short description (max 400 chars)." },
