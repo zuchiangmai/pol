@@ -50,7 +50,6 @@ import {
   type DemosDeliverable,
   type DemosEventItem,
   type DemosMemoryItem,
-  type DemosMode,
   type DemosModel,
   type DemosReceipt,
   type DemosRoutineItem,
@@ -106,8 +105,7 @@ function libraryKey(city: string, me: string, bot: string): string {
 
 interface LocalDemosState {
   readonly hydrated: boolean;
-  readonly mode: DemosMode;
-  readonly agentUnconfigured: boolean;
+  readonly connection: DemosSnapshot["connection"];
   readonly busy: boolean;
   readonly webEnabled: boolean;
   readonly disabledPlugins: readonly string[];
@@ -146,6 +144,7 @@ const FALLBACK_BOT: DemosBot = DEFAULT_CITY_BOTS[0] ?? {
 const EMPTY_SNAPSHOT: DemosSnapshot = {
   ready: false,
   mode: "none",
+  connection: "absent",
   busy: false,
   webEnabled: true,
   me: "",
@@ -187,16 +186,13 @@ function invalidPersonalScopeOutcome(): ActionOutcome<never> {
 }
 
 export function demosStudio(ctx: DemosCtx): DemosModel {
-  const modeOf = (agentUnconfigured = false): DemosMode => (ctx["svc.agent"] !== undefined && !agentUnconfigured ? "agent" : "none");
-
   const initialCityDid = ctx.city.now().did;
   const receiptSlice = ctx.projections.register(demosReceiptsUnit(initialCityDid));
   const cityBotSlice = ctx.projections.register(demosBotsUnit(initialCityDid));
 
   const localState = cell<LocalDemosState>({
     hydrated: false,
-    mode: modeOf(false),
-    agentUnconfigured: false,
+    connection: ctx["svc.agent"] ? "checking" : "absent",
     busy: false,
     webEnabled: true,
     disabledPlugins: [],
@@ -220,6 +216,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   let disposed = false;
   let selectionRevision = 0;
+  let agentCheck = 0;
   let starWrites: Promise<unknown> = Promise.resolve();
   const pollGenByJob = new Map<string, number>();
   const activeWatchers = new Set<string>();
@@ -267,14 +264,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (patch.activeBotId !== undefined || patch.activeJobId !== undefined || patch.clearActiveBot || patch.clearActiveJob) {
       selectionRevision += 1;
     }
-    const nextAgentUnconfigured = patch.agentUnconfigured ?? cur.agentUnconfigured;
     const nextError = patch.clearError ? undefined : patch.error !== undefined ? patch.error : cur.error;
     const nextActiveJob = patch.clearActiveJob ? undefined : patch.activeJobId !== undefined ? patch.activeJobId : cur.activeJobId;
     const nextActiveBot = patch.clearActiveBot ? undefined : patch.activeBotId !== undefined ? patch.activeBotId : cur.activeBotId;
     localState.set({
       hydrated: patch.hydrated ?? cur.hydrated,
-      mode: patch.mode ?? modeOf(nextAgentUnconfigured),
-      agentUnconfigured: nextAgentUnconfigured,
+      connection: patch.connection ?? cur.connection,
       busy: patch.busy ?? cur.busy,
       webEnabled: patch.webEnabled ?? cur.webEnabled,
       disabledPlugins: patch.disabledPlugins ?? cur.disabledPlugins,
@@ -305,31 +300,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const mergedMap = new Map(localState.getSnapshot().plugins.map((p) => [p.app, p]));
     for (const item of fetched) mergedMap.set(item.app, item);
     updateLocal({ plugins: [...mergedMap.values()].sort((a, b) => a.app.localeCompare(b.app)) });
-  };
-
-  const probeAgentUnconfigured = async (): Promise<boolean> => {
-    const agent = ctx["svc.agent"];
-    if (!agent) {
-      if (localState.getSnapshot().agentUnconfigured) {
-        updateLocal({ agentUnconfigured: false });
-      }
-      return false;
-    }
-    const raced = await raceClockPause(
-      agent.call("state", {}).then(
-        (res) => ({ ok: true as const, res }),
-        () => ({ ok: false as const }),
-      ),
-      ctx.clock.pause,
-    );
-    if (!raced.ok || !raced.value.ok) {
-      return localState.getSnapshot().agentUnconfigured;
-    }
-    const unconfigured = isAgentStateUnconfigured(raced.value.res);
-    if (!disposed) {
-      updateLocal({ agentUnconfigured: unconfigured });
-    }
-    return unconfigured;
   };
 
   const recordLocalReceiptInState = (receipt: DemosReceipt): void => {
@@ -605,7 +575,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
       return {
         ready: true,
-        mode: canManageCity ? modeOf(local.agentUnconfigured) : "none",
+        mode: canManageCity && local.connection === "ready" ? "agent" : "none",
+        connection: canManageCity ? local.connection : "absent",
         busy: local.busy,
         webEnabled: local.webEnabled,
         me,
@@ -893,25 +864,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
   };
 
-  const refresh = async (): Promise<void> => {
-    void listPlugins();
-    const auth = requireCoordinator();
-    if (!auth.ok) return;
-    const agent = ctx["svc.agent"];
-    if (!agent) {
-      updateLocal({ agentUnconfigured: false });
-      return;
-    }
-    await probeAgentUnconfigured();
-    if (disposed) return;
+  const syncTasks = async (agent: NonNullable<DemosCtx["svc.agent"]>, cityDid: string, check: number): Promise<void> => {
     resumeCachedRunningWatches();
     const curActiveBotId = state.getSnapshot().activeBot.id;
     await Promise.all([syncBotsStatusRef(), syncBotBrainRef(curActiveBotId, false), syncCityPasses()]);
-    if (disposed) return;
+    if (disposed || check !== agentCheck) return;
 
     try {
-      const res = await agent.call("list", { owner: auth.cityDid, limit: MAX_CACHED_TASKS_ITEMS });
-      if (disposed) return;
+      const res = await agent.call("list", { owner: cityDid, limit: MAX_CACHED_TASKS_ITEMS });
+      if (disposed || check !== agentCheck) return;
       const curSnap = localState.getSnapshot();
       const deletedSet = curSnap.deletedJobs;
       const curMap = new Map(curSnap.byJob);
@@ -923,7 +884,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const merged = mergeListedJobSummary({
           summary: j,
           existing: curMap.get(j.job),
-          cityDid: auth.cityDid,
+          cityDid,
         });
         curMap.set(merged.job, merged);
         toPersist.push(merged);
@@ -963,8 +924,36 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         await Promise.allSettled(uniqueHydrate.map((id) => openTask(id, false)));
       }
     } catch (err) {
-      if (!disposed) updateLocal({ error: errorMessage(err) });
+      if (!disposed && check === agentCheck) updateLocal({ error: errorMessage(err) });
     }
+  };
+
+  const refresh = async (): Promise<void> => {
+    void listPlugins();
+    const auth = requireCoordinator();
+    if (!auth.ok) return;
+    const check = ++agentCheck;
+    const agent = ctx["svc.agent"];
+    if (!agent) {
+      updateLocal({ connection: "absent" });
+      return;
+    }
+    if (localState.getSnapshot().connection !== "ready") updateLocal({ connection: "checking" });
+    const pending = agent.call("state", {}).then(
+      (reply) => (isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const)),
+      () => "offline" as const,
+    );
+    const apply = async (connection: Awaited<typeof pending>) => {
+      if (disposed || check !== agentCheck) return;
+      updateLocal({ connection });
+      if (connection !== "offline") await syncTasks(agent, auth.cityDid, check);
+    };
+    const timeout = ctx.clock.pause?.(3_000).then(() => "timeout" as const);
+    const result = timeout ? await Promise.race([pending, timeout]) : await pending;
+    if (result !== "timeout") return apply(result);
+    if (disposed || check !== agentCheck) return;
+    updateLocal({ connection: "offline" });
+    void pending.then(apply);
   };
 
   const saveBot = async (
@@ -1096,6 +1085,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const botId = options.bot?.trim() || targetBot.id;
     const owner = auth.cityDid;
+    const check = agentCheck;
     const agent = ctx["svc.agent"];
     if (!agent) {
       const msg = "Cloud Agent service is not connected.";
@@ -1231,7 +1221,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
       await upsertTask(detail, true);
       updateLocal({
-        agentUnconfigured: false,
+        ...(check === agentCheck ? { connection: "ready" } : {}),
         ...(state.getSnapshot().activeBot.id === botId ? { activeJobId: started.job, activeBotId: resolvedBot } : {}),
       });
       void watch(started.job, startCursor);
@@ -1248,10 +1238,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         },
       };
     } catch (err) {
-      const msg = errorMessage(err);
-      if (!disposed) {
+      const current = check === agentCheck;
+      const msg = current ? errorMessage(err) : "Couldn’t send message. Try again.";
+      if (!disposed && current) {
         updateLocal({
-          ...(isMissingAiKeyText(msg) ? { agentUnconfigured: true } : {}),
+          ...(isMissingAiKeyText(msg) ? { connection: "setup" } : {}),
           ...(state.getSnapshot().activeBot.id === botId ? { error: msg } : {}),
         });
       }
@@ -2077,26 +2068,37 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
-  const stopServices = ctx.on?.("services/changed", (svcName) => {
-    if (svcName === "agent") {
-      updateLocal({ mode: modeOf(localState.getSnapshot().agentUnconfigured) });
-      if (ctx["svc.agent"]) void refresh();
-    }
-  });
-
   ctx.effect(() => {
+    let coordinator: string | undefined;
+    const connect = (serviceChanged = false) => {
+      if (disposed || !localState.getSnapshot().hydrated) return;
+      const auth = requireCoordinator();
+      const next = auth.ok ? auth.me : undefined;
+      if (!serviceChanged && coordinator === next) return;
+      coordinator = next;
+      agentCheck += 1;
+      if (!coordinator || !ctx["svc.agent"]) {
+        updateLocal({ connection: "absent" });
+        return;
+      }
+      updateLocal({ connection: "checking" });
+      resumeCachedRunningWatches();
+      void refresh();
+    };
+    const stopCity = ctx.city.source.subscribe(() => connect());
+    const stopServices = ctx.on?.("services/changed", (name) => {
+      if (name === "agent") connect(true);
+    });
     void ensureReady().then(() => {
       if (disposed) return;
       void listPlugins();
-      if (ctx["svc.agent"] && requireCoordinator().ok) {
-        resumeCachedRunningWatches();
-        void refresh();
-      }
+      connect();
     });
     return () => {
       disposed = true;
       cancelAllWatches();
       stopServices?.();
+      stopCity();
     };
   }, "demos.lifecycle");
 

@@ -18390,6 +18390,9 @@
   ],
   "demos": [
     {
+      "s": "Not connected"
+    },
+    {
       "s": "Connect to the city to manage event recaps."
     },
     {

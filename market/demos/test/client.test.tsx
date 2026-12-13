@@ -923,7 +923,7 @@ test.each(["button", "继续", "Resume"])(
   },
 );
 
-test("offers Retry for a failed start and a follow-up for paid work, routes waiting_approval composer cleanly, filters system apps with zero scope toggle, and points readiness banner directly to Embassy", async () => {
+test("offers Retry for a failed start and a follow-up for paid work, routes waiting_approval composer cleanly and filters system apps with zero scope toggle", async () => {
   await applyLanguages(["en"]);
 
   let modePhase: "failed" | "stopped" | "question" | "tool_pending" | "done" = "failed";
@@ -1242,8 +1242,11 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
 
   await app.dispose();
   device.dispose();
+});
 
-  const unconfiguredDevice = start(demosApp, {
+test("keeps a draft through service discovery and only opens setup for a confirmed configuration problem", async () => {
+  await applyLanguages(["en"]);
+  const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
     roles: ["coordinator"],
@@ -1251,29 +1254,72 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
     now: NOW,
     offline: true,
   });
-  seedCoordinatorRole(unconfiguredDevice);
-  await unconfiguredDevice.settle();
-  const unconfiguredModel = unconfiguredDevice.model<DemosModel>("demos");
+  seedCoordinatorRole(device);
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
 
-  const unconfRoot = new Context();
-  root = unconfRoot;
-  await unconfRoot.use(ViewService);
-  await unconfRoot.use(renderer);
-  await unconfRoot.use(locale);
-  const unconfFrame = await framed(unconfRoot);
-  await unconfRoot.use(client);
-  const unconfApp = unconfRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", unconfiguredModel) }, "demos"));
-  await unconfApp;
-  await vi.waitFor(() => expect(hasMainEntry(unconfRoot, "demos")).toBe(true));
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
 
-  unconfFrame.open("demos");
-  await vi.waitFor(() => expect(unconfFrame.box.querySelector(".dm-alert-banner")).not.toBeNull());
-  expect(unconfFrame.box.textContent).toContain("Check the model and cloud computer in Embassy.");
-  expect(unconfFrame.box.textContent).toContain("Embassy");
-  expect(unconfFrame.box.textContent).not.toContain("AI Settings");
+  frame.open("demos");
+  const { box } = frame;
+  const connection = () => box.querySelector('.dm-composer-wrap [role="status"]');
+  const send = () => box.querySelector<HTMLButtonElement>(".dm-send-btn");
+  const draft = () => box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  await vi.waitFor(() => expect(draft()).not.toBeNull());
+  expect(box.querySelector(".dm-alert-banner")).toBeNull();
+  expect(box.textContent).not.toContain("Embassy");
+  expect(send()?.disabled).toBe(true);
+  expect(connection()).toBeNull();
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(draft(), "Keep this draft");
+  draft()?.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(connection()?.textContent).toContain("Not connected"));
 
-  await unconfApp.dispose();
-  unconfiguredDevice.dispose();
+  await applyLanguages(["zh-Hans"]);
+  await vi.waitFor(() => expect(connection()?.textContent).toBe("未连接"));
+  await applyLanguages(["zh-Hant-HK"]);
+  await vi.waitFor(() => expect(connection()?.textContent).toBe("未連接"));
+  await applyLanguages(["en"]);
+  device.serve("agent", async (call) => (call === "state" ? { configured: true } : { jobs: [] }));
+  await device.settle();
+  expect(send()?.disabled).toBe(true);
+  expect(box.querySelector(".dm-alert-banner")).toBeNull();
+  expect(box.querySelector(".dm-alert")).toBeNull();
+  const retry = await vi.waitFor(() => {
+    const button = [...box.querySelectorAll<HTMLButtonElement>(".dm-composer-wrap button")].find((item) => item.textContent === "Retry");
+    if (!button) throw new Error("Missing retry after a failed connection.");
+    return button;
+  });
+  device.online(true);
+  retry.click();
+  await vi.waitFor(() => expect(send()?.disabled).toBe(false));
+  expect(connection()).toBeNull();
+  expect(box.querySelector(".dm-alert-banner")).toBeNull();
+  expect(draft()?.value).toBe("Keep this draft");
+
+  device.serve("agent", async (call) => (call === "state" ? { configured: false } : { jobs: [] }));
+  await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).not.toBeNull());
+  expect(send()?.disabled).toBe(true);
+  expect(connection()).toBeNull();
+  expect(box.textContent).toContain("Check the model and cloud computer in Embassy.");
+  expect(box.textContent).toContain("Embassy");
+  expect(box.textContent).not.toContain("AI Settings");
+
+  device.serve("agent", undefined);
+  await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).toBeNull());
+  expect(send()?.disabled).toBe(true);
+  expect(draft()?.value).toBe("Keep this draft");
+  expect(device.calls.some(({ call }) => call === "start" || call === "say")).toBe(false);
+  await app.dispose();
+  device.dispose();
 });
 
 test("Markdown renders headings, lists, tables, code copy button, and [1] citations while rejecting XSS script tags and javascript: URLs", async () => {

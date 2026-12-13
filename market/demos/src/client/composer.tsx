@@ -323,6 +323,18 @@ export function HomeComposer({
         <span role="status" className="dm-work-sub">
           {t("Preparing files…")}
         </span>
+      ) : (snap.connection === "absent" || snap.connection === "offline") &&
+        (ui.draft.trim() || ui.attachments.length > 0 || (snap.connection === "offline" && activeForCurrentBot)) ? (
+        <div>
+          <span role="status" className="dm-work-sub">
+            {t("Not connected")}
+          </span>
+          {snap.connection === "offline" ? (
+            <button type="button" className="dm-mini-link" onClick={() => void configure({ refresh: true })}>
+              {t("Retry")}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <input
         ref={fileInputRef}
