@@ -527,8 +527,8 @@ function Detail({ desk, api, budget, refresh, update }: EditorProps) {
       {!desk.closed ? <Editor desk={desk} api={api} budget={budget} refresh={refresh} update={update} /> : null}
       <Spending desk={desk} budget={budget} api={api} />
       {budget.changes.length ? (
-        <details>
-          <summary>{t("Recent Changes")}</summary>
+        <section>
+          <h4>{t("Recent Changes")}</h4>
           {budget.changes.map((entry) => (
             <div key={String(entry.revision)} className="em-ai-change">
               <b>
@@ -541,7 +541,7 @@ function Detail({ desk, api, budget, refresh, update }: EditorProps) {
               {entry.reason ? <span>{entry.reason}</span> : null}
             </div>
           ))}
-        </details>
+        </section>
       ) : null}
     </>
   );
